@@ -192,12 +192,19 @@ Add the CLI/MCP surface only after tasks 1–7 are green.
 - **Falsifier.** The tool writes without a cited requirement, bypasses the
   gate, or generates from an ambiguous prompt without a clarify response.
 
-## 9. Docs and boundaries — `[ ]`
+## 9. Docs and boundaries — `[x]`
 
-- [ ] README and whitepaper define `generate_code` as **additive/corrective**,
-  with `heal` as the gate and `optimize` as the separate deletion/fold path.
-- [ ] Publish the game-codegen denominator and the Breakout refusal; no claim of
-  general high-level game synthesis.
+- [x] `README.md` and `docs/whitepaper.md` define `generate`/`generate_code` as
+  **additive/corrective**, with `heal` as the corrective `Update` gate, the
+  `ChangeSet` gate as admission, and `optimize` as the separate certified
+  deletion/fold path. README lists the six MCP tools and the CLI `generate`
+  surface; the whitepaper adds the codegen contract and falsifiers.
+- [x] Published game-codegen denominator and boundary: Pacman 8 features / 1
+  program row → maze family (17 bodies, 9 tests, 8/8 review implemented);
+  paddle-ball-brick behavior family (11 bodies, 8 tests, frobnicator parity);
+  name-only "breakout", pong bouncing motion, arbitrary game prose and general
+  high-level game synthesis refuse/are not claimed. `tmpagent` is not the
+  oracle.
 - **Falsifier.** Docs claim a general prose-to-game generator, or call codegen
   an optimizer.
 

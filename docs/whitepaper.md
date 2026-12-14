@@ -80,7 +80,7 @@ witness, and its refusal.
 | **Compact** | What is the smallest set of distinctions? | Span cuts, duplicate cuts, proof-carrying cuts, condensation. | The re-read ledger diff of zero, or the suite and the oracle. | A cut without a witness is refused. |
 | **Summarize** | What is the essential form? | The reading render, the essence, the discourse assembly. | Exact spans; the summary is a labelled lossy projection, not the invariance witness. | A paraphrase or an invented quote is refused; a summary is never called sound. |
 | **Heal** | What is the minimal repair? | Lint fix, drift repair, red→green, revert on red. | The covering test red before and green after; the suite. | A fix without a test is refused. |
-| **Generate** | What body realizes the spec? | Prose → spec → code or route; spec → prose. | A paired `Spec`/`Body` key and the project suite. | A generator that invents a body is refused. |
+| **Generate** | What body realizes the spec? | Feature document/prompt → reviewed `FeatureSpec` → deterministic generator → cited `Generate`/`Update` rows; prose → spec → code or route; spec → prose. | A cited `FeatureSpec`, `Change` row with feature/file citations and an oracle, and the project suite; a paired `Spec`/`Body` key for value laws. | A generator that invents a body, deletes code, overwrites a file, or guesses an ambiguous requirement is refused. |
 
 **Observe** is the reader and the census: a document becomes claims, events,
 numbers, definitions, and a discourse graph; a codebase becomes functions,
@@ -165,7 +165,9 @@ emission; a generated body without a covering test is a proposal; the composed
 spec and the route are seeds. A route spec may compose operations: a
 `kind: composed` spec with a count+sum list synthesizes one SQL statement and
 one witness from the same spec. A generator that invents a body or an operation
-the spec does not state refuses.
+the spec does not state refuses. Feature-level codegen is the same inverse with
+a cited `FeatureSpec` as the authority and the `ChangeSet` gate as admission;
+it is additive or corrective and never a deletion path (see §9).
 
 **The `Spec` key.** A `Spec`'s identity is its ordered effects, with every
 source-shape field and no span; the claim sentence is provenance, not identity.
@@ -719,6 +721,38 @@ oracle; a wrapper that only forwards is an identity; an abstraction with a
 net-negative distinction delta is refused. A 25–50% code core needs a
 product-level target, not this engine's own code.
 
+**Generated code is additive, reviewed, and gated.** `generate_code` is
+additive or corrective code generation, not compaction or optimization. A
+document's explicit `Feature:` blocks, or an explicit `Feature:`/`Inputs:`/
+`Outputs:`/`Acceptance:` prompt, parse into cited `FeatureSpec` rows. A
+read-only review maps each row to existing bodies, tests, and contracts as
+`implemented | missing | broken | ambiguous`. A deterministic backend — the
+existing `ProgramPlan`/`assemble` families and typed constructors, with no LLM
+in the generation decision — maps a defined row to `Kind::Generate` or
+`Kind::Update` `Change` rows carrying the feature citation, file citation,
+before-hashes, and an oracle command. Preview is the default. `--write` (CLI)
+or `write: true` (`generate_code` MCP) sends the rows through the existing
+`ChangeSet` gate: safe root, before-hash, oracle, restore on red. Codegen never
+emits `Kind::Delete` and never overwrites an existing file; deletion stays
+`optimize`'s certified path, and `heal` remains the corrective `Update` gate.
+An ambiguous prompt or document returns a clarify response; a defined feature
+with no deterministic backend returns a named gap, never a template guess.
+
+**Game-codegen denominator and boundary.** The authored positive corpus has two
+deterministic families. A Pacman feature document with 8 explicit `FeatureSpec`
+rows (1 whole-program row selecting the maze family; the other 7 rows kept as
+named gaps until covered by the generated crate) generates 17 non-test bodies
+and 9 passing tests, and reviews 8/8 implemented. A paddle-ball-brick prompt
+selected by behavior components (`paddle` + `ball` + `brick`, never the name
+"Breakout") generates 11 non-test bodies and 8 passing tests covering paddle
+movement, edge reflection, brick collision/scoring, win and loss. A frobnicator
+with the same behaviors has the same plan and shape; a request that only says
+"breakout" still names a missing motion component. Each generated crate is
+gated by its own suite and demo before write. These are bounded authored
+fixtures, not a general prose-to-game generator: pong's bouncing-ball motion
+remains a named missing law, arbitrary game prose is not a `FeatureSpec`, and a
+manual `tmpagent` tree is not the oracle.
+
 ## 10. Domain packs and the global library
 
 **A domain pack is data, not a second engine.** A `DomainPack` compiles
@@ -775,9 +809,13 @@ the engine and prose to `rheo-read`.
 **The CLI by task.** `ask` routes a prompt; `report` is the read-only project
 inventory; `optimize`/`compact`/`simplify` do the code work; `condense` is the
 prose/project ledger; `check` verifies a target; `heal` previews/applies a
-repair; `serve` starts the service; `doctor` checks inputs and next steps. A
-naked `simplify` is the local project; a naked `report` is `.`. The verb decides
-the route, not a guessed intent.
+corrective repair; `generate` previews/applies cited additive codegen (and
+`generate --review` is the read-only feature review); `serve` starts the
+service; `doctor` checks inputs and next steps. The MCP server exposes the
+same write gates as `edit` (`heal`), `optimize`, and `generate_code`
+(`generate` with `document`/`prompt`, `root`, `write`; preview default). A
+naked `simplify` is the local project; a naked `report` is `.`. The verb
+decides the route, not a guessed intent.
 
 ## 12. Provenance, tiers, and certificates
 
@@ -821,15 +859,22 @@ CPU-only, and a manifest that links one is a two-span contradiction.
 - a candidate is used as a premise, a pack rule fires without its witness, or an
   assumption upgrades above `Hypothetical`;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
+- a codegen `Change` row cites no requirement or oracle, omits its before-hash,
+  emits `Kind::Delete`, overwrites an existing file, or is produced from an
+  ambiguous prompt without a clarify response;
+- `generate_code` bypasses the `ChangeSet` gate, uses a lossy prose summary as
+  a codegen authority, or is described as an optimizer or a general
+  prose-to-game generator;
 - a natural text states a two-premise chain and derives nothing, while an
   authored closed corpus derives its stated closure;
 - a claim of speed, size, or percentage has no machine, corpus, percentile, and
   falsifier.
 
 **Non-goals.** Rheo is not a token predictor, a chatbot that always answers, a
-Prolog runtime, a graph database federation, a per-language linter, or a
-summarizer that invents. It is not a replacement for a compiler or a test
-suite: it is the reasoning layer that cites them.
+Prolog runtime, a graph database federation, a per-language linter, a
+summarizer that invents, or a general high-level game synthesizer. It is not a
+replacement for a compiler or a test suite: it is the reasoning layer that
+cites them.
 
 **dzog3d.** The graphics engine is a separate project. `rheo-algebra` is the one
 GA layer, consumed read-only by a pinned public revision; a change there is

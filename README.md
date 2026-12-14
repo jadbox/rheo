@@ -82,6 +82,11 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # A multi-file patch: the receipt, the suite, the red-before, then the copy.
 ./target/release/rheo heal --diff change.patch --goal "returns the sum of values" --write
 
+# Feature document or explicit Feature: prompt → reviewed, cited additive code.
+# Preview is the default; --write applies only through the ChangeSet gate.
+./target/release/rheo generate doc.md --root ./new-project --json
+./target/release/rheo generate doc.md --root ./new-project --write
+
 # Project-level, guide-first, read-only.
 ./target/release/rheo ask "report ./"
 
@@ -223,7 +228,7 @@ labelled, every act a witness, every unanswered question a named refusal.
 | **Compact** | What is the smallest set of distinctions? | A re-read ledger diff of zero, or the suite and the oracle. | `rheo ask "simplify src/lib.rs"` |
 | **Summarize** | What is the essential form? | Exact spans; a labelled lossy projection, not the invariance witness. | `rheo ask book.pdf --overview` |
 | **Heal** | What is the minimal repair? | The covering test red before, green after. | `rheo-lint --fix .` |
-| **Generate** | What body realizes the spec? | A paired `Spec`/`Body` key and the project suite. | `rheo ask -p "add a function ..."` |
+| **Generate** | What body realizes the spec? | A cited `FeatureSpec`, deterministic generator, and the project suite. | `rheo generate doc.md --write` |
 
 `rheo demo <DIR>` runs all six through the shipped binary; each line cites, and
 `acts: 6/6` with `unsupported: 0` is the gate.
@@ -312,6 +317,14 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
 - Generate: quantifier, `first`, `group_by`, `dedup`, and composite
   filter+map+sum requests write the body and a derived covering test; the
   applied crate is 2 green; expected values are evaluated from the body.
+- Feature codegen: `rheo generate` parses explicit `Feature:` rows, reviews
+  them against a project, and previews cited `Generate` rows; `--write` applies
+  through the `ChangeSet` gate. Authored game-codegen corpus: the Pacman
+  document (8 features, 1 program row) generates the maze family with 17
+  non-test bodies and 9 tests, reviewing 8/8 implemented; a paddle-ball-brick
+  prompt selected by behavior (paddle + ball + brick, not the name) generates
+  11 non-test bodies and 8 tests. Name-only "breakout" and pong's
+  bouncing-ball motion are named gaps; this is not general game synthesis.
 
 **Prose and discourse.**
 
@@ -361,6 +374,13 @@ one is refused by name, never smoothed over.
   not a contradiction.
 - **No LLM in the answer path.** A model may propose; Rheo heals and admits.
   A write that cannot be checked is refused, not guessed.
+- **Codegen is bounded and additive.** `generate`/`generate_code` needs an
+  explicit `FeatureSpec`; an ambiguous input clarifies, a defined feature with
+  no deterministic backend is a named gap, and generated writes never delete
+  or overwrite. Only the authored maze/Pacman and paddle-ball-brick/Breakout
+  behavior families are measured; arbitrary game prose and general high-level
+  synthesis refuse. `heal` is the corrective gate; `optimize` is the separate
+  deletion/fold path.
 - **A missing input is named.** A missing lexicon is a skip (a failure under
   `RHEO_REQUIRE_INPUTS=1`); a missing LSP is `Unknown`, not `Dead`; a missing
   corpus is named, never silently green.
@@ -383,6 +403,7 @@ nothing is written without `--write` (CLI) or `edit` (MCP).
 | Is this goal witnessed? | `rheo receipt --assess src/lib.rs:main --goal "returns the sum"` | 0/1/2 |
 | Review a patch, read-only | `rheo receipt --diff change.patch` | 0/1/2/3 |
 | Apply a change | `rheo heal … --write` | 0/1/2 |
+| Preview or add cited code | `rheo generate <doc\|prompt> [--write]` | 0/1 |
 | What is in this image or clip? | `rheo ask "assess shot.png"` / `"assess clip.mp4"` | 0/3 |
 
 `ask` routes the read prompts: `report`, `explain`, `check`, `audit`,
@@ -429,6 +450,12 @@ rheo gate
 # In CI/pre-commit, block on weak or compile-only changes.
 ./scripts/gate-ci.sh --test "cargo test -q"
 
+# Feature document or explicit Feature: prompt: cited additive code, preview.
+# --write applies through the same ChangeSet gate; existing targets refuse.
+rheo generate doc.md --root ./new-project --json
+rheo generate doc.md --root ./new-project --write
+rheo generate --prompt "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: \`maze\` runs" --root ./new-project
+
 # Optimize a file or project: certified rewrites, preview.
 rheo optimize src/lib.rs
 # The same combined operation under its other names.
@@ -447,6 +474,14 @@ rheo summarize notes.md
 rheo overview src/lib.rs
 ```
 
+- **Additive codegen is not an optimizer.** `rheo generate` parses a document
+  or explicit `Feature:` prompt into cited `FeatureSpec` rows, reviews them
+  (`implemented | missing | broken | ambiguous`), and previews cited
+  `Generate` rows with an oracle. `--write` uses the same `ChangeSet` gate:
+  safe root, before-hash, oracle, restore on red. It never emits `Delete` and
+  never overwrites an existing file; `heal` is the corrective `Update` gate
+  and `optimize` is the separate deletion/fold path. An ambiguous prompt
+  returns a `clarify` response; a missing backend is a named gap.
 - **Commit first.** The tree must be clean; `--base REV` writes against an
   older revision. The apply happens in a sibling worktree; your tree is
   untouched until the copy.
@@ -493,17 +528,20 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-Five tools: **`ask`**, **`edit`**, **`optimize`**, **`summarize`**,
-**`inspect_media`**. The server is named `rheo`, so agents see `rheo.ask` — no
-double prefix. `ask` is read-only (report, audit, explain, check, simplify);
-`edit` is the raw-file mutation (whole file, or a unified patch with `path`
-omitted) and refuses without a discriminating test; `optimize` previews a
-code fold or prose condensation, with `write` for the gated code write or a
-labelled lossy prose copy; `summarize` is read-only condensed prose for one
-document or code file; `inspect_media` assesses an image or a short video. The
-pre-rename names (`rheo_ask`, `rheo_write`, `rheo_inspect_img`,
-`rheo_inspect_video`) are accepted for one release but not advertised; `demo`
-is not advertised. A
+Six tools: **`ask`**, **`edit`**, **`optimize`**, **`summarize`**,
+**`generate_code`**, **`inspect_media`**. The server is named `rheo`, so agents
+see `rheo.ask` — no double prefix. `ask` is read-only (report, audit, explain,
+check, simplify); `edit` is the raw-file mutation (whole file, or a unified
+patch with `path` omitted) and refuses without a discriminating test;
+`optimize` previews a code fold or prose condensation, with `write` for the
+gated code write or a labelled lossy prose copy; `summarize` is read-only
+condensed prose for one document or code file; `generate_code` exposes
+`document` or `prompt`, `root`, and `write` for cited additive codegen
+(preview default; `write` applies through the gate; ambiguous input returns a
+clarify response; it never deletes or overwrites); `inspect_media` assesses an
+image or a short video. The pre-rename names (`rheo_ask`, `rheo_write`,
+`rheo_inspect_img`, `rheo_inspect_video`) are accepted for one release but not
+advertised; `demo` is not advertised. A
 refusal returns `isError: true` and the receipt. After a rebuild,
 `scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,
 `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
