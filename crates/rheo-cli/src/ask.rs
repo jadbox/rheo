@@ -1293,6 +1293,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::spec::maybe_spec(args)? {
         return Ok(code);
     }
+    if let Some(code) = crate::summary::maybe_summary(args)? {
+        return Ok(code);
+    }
     if let Some(code) = crate::code_prompts::maybe_file_prompt(args)? {
         return Ok(code);
     }
@@ -1318,9 +1321,10 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(code);
     }
     // `report ./` is the read-only project inventory, not a document question;
-    // `optimize ./` and `simplify ./` are the optimizer, read-only until
-    // `--write` (or `and save`/`and overwrite`). `condense <dir>` names both
-    // and refuses with the two remedies. One `ask` verb, no project verb.
+    // `optimize` and `simplify` are the combined operation, read-only until
+    // `--write` (or `and save`/`and overwrite`). `condense <file>` is the same
+    // operation; `condense <dir>` stays the two-remedy refusal because the
+    // directory has no single prose/code effect.
     if let Some(code) = crate::project::maybe_report(args)? {
         return Ok(code);
     }
@@ -1618,6 +1622,16 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
             String::from_utf8_lossy(&text_out.stdout).into_owned(),
         ))
     }
+}
+
+/// One prose condensation through the same reader the optimize route uses.
+/// It is public inside the crate so summarize/overview do not grow a second
+/// reader invocation with a different cache or lexicon.
+pub(crate) fn condense_prose(
+    doc_path: &str,
+    rest: &[String],
+) -> Result<(u8, String, String), String> {
+    rheo_simplify::ProseRunner::compact_prose(&CliProseRunner, doc_path, rest)
 }
 
 fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {

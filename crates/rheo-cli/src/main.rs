@@ -40,6 +40,7 @@ mod repair;
 mod repair_ledger;
 mod route;
 mod spec;
+mod summary;
 mod tool;
 mod tool_exec;
 mod vision_server;
@@ -124,7 +125,12 @@ fn run() -> Result<ExitCode, String> {
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
         Some("gate") => return gate::gate_command(&raw[1..]),
-        Some("optimize") => return optimize::optimize_command(&raw[1..]),
+        Some("optimize") | Some("simplify") | Some("condense") => {
+            return optimize::optimize_command(&raw[1..])
+        }
+        Some("summarize") | Some("summarise") | Some("overview") => {
+            return summary::summary_command(&raw[1..])
+        }
         Some("demo") => return demo::demo_command(&raw[1..]),
         Some("mcp") => return mcp::command(&raw[1..]),
         Some("suggest") => {
@@ -140,8 +146,8 @@ fn run() -> Result<ExitCode, String> {
         }
         Some(
             "numbers" | "branch" | "retract" | "rheom" | "check" | "check-reader" | "check-answer"
-            | "check-scope" | "check-ledger" | "branch-report" | "plan" | "fold" | "simplify"
-            | "join" | "pdf" | "prose-rename" | "modality-check" | "policy-check" | "plugins",
+            | "check-scope" | "check-ledger" | "branch-report" | "plan" | "fold" | "join" | "pdf"
+            | "prose-rename" | "modality-check" | "policy-check" | "plugins",
         ) => {
             let name = raw.first().map(String::as_str).unwrap_or("command");
             return Err(format!(
@@ -1049,7 +1055,8 @@ Library:
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
   rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--json]
-  rheo optimize <project|dir|file|fn> [--root DIR] [--write] [--json]
+  rheo optimize|simplify|condense <project|dir|file|fn> [--root DIR] [--lossy] [--write] [--json]
+  rheo summarize|overview <document|code> [--json]
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]

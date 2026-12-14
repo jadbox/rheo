@@ -431,11 +431,17 @@ rheo gate
 
 # Optimize a file or project: certified rewrites, preview.
 rheo optimize src/lib.rs
+# The same combined operation under its other names.
+rheo simplify src/lib.rs
+rheo condense notes.md
 
 # A prose file condenses only under the reader's invariance witness.
 rheo optimize notes.md
 # A labelled lossy reading copy; --write saves beside it, never over it.
 rheo optimize notes.md --lossy --write
+# Summary is a different effect: condensed prose, read-only.
+rheo summarize notes.md
+rheo overview src/lib.rs
 ```
 
 - **Commit first.** The tree must be clean; `--base REV` writes against an

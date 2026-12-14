@@ -3506,7 +3506,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 if write && mode == SimplifyMode::Preview {
                     mode = SimplifyMode::Overwrite;
                 }
-                if !target.is_empty() {
+                if !target.is_empty() && is_code_rewrite_target(&target, true) {
                     reject_unknown_flags(&rest)?;
                     return Ok(Some(simplify_target(&target, mode, json)?));
                 }
@@ -3522,13 +3522,33 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 if write && mode == SimplifyMode::Preview {
                     mode = SimplifyMode::Overwrite;
                 }
-                if !target.is_empty() && resolve_target(&target).is_ok() {
+                if !target.is_empty() && is_code_rewrite_target(&target, true) {
                     reject_unknown_flags(&rest)?;
                     return Ok(Some(simplify_target(&target, mode, json)?));
                 }
-                if verb == "simplify " && !after_verb.trim().is_empty() && !target.is_empty() {
+                if verb == "simplify "
+                    && resolve_target(&target).is_err()
+                    && !after_verb.trim().is_empty()
+                    && !target.is_empty()
+                {
                     return Ok(Some(simplify_plan(&target)?));
                 }
+            }
+        }
+        // `condense` is the same operation on a code file. A prose file and a
+        // directory fall through to the prose/ambiguity routes below.
+        if lower.starts_with("condense ") {
+            let raw = trimmed["condense ".len()..]
+                .trim()
+                .trim_matches('"')
+                .trim();
+            let (target, mut mode) = split_simplify_mode(raw);
+            if write && mode == SimplifyMode::Preview {
+                mode = SimplifyMode::Overwrite;
+            }
+            if !target.is_empty() && is_code_rewrite_target(&target, false) {
+                reject_unknown_flags(&rest)?;
+                return Ok(Some(simplify_target(&target, mode, json)?));
             }
         }
         // `compact <code path>` used to be a silent simplify alias. It is a
@@ -3774,6 +3794,19 @@ fn split_simplify_mode(text: &str) -> (String, SimplifyMode) {
 /// `simplify <path>`: the action. One executor behind every human verb
 /// (`simplify`, `clean up`, `reduce`, `tidy`); a directory runs the same pass
 /// per file and reports the totals. The default is a preview.
+/// The combined operation's code half. A prose file, a PDF, or an `.rhl`
+/// program is not a code rewrite target; it falls through to the prose/rh.l
+/// route. A directory is allowed only for optimize/simplify, where the
+/// existing `code_dir` dispatch owns it.
+fn is_code_rewrite_target(target: &str, allow_dir: bool) -> bool {
+    match resolve_target(target) {
+        Ok(Target::File(file)) => rheo_code::code_reader::is_code_path(&file),
+        Ok(Target::Function { file, .. }) => rheo_code::code_reader::is_code_path(&file),
+        Ok(Target::Dir(_)) => allow_dir,
+        Err(_) => false,
+    }
+}
+
 fn simplify_target(target: &str, mode: SimplifyMode, json: bool) -> Result<ExitCode, String> {
     match resolve_target(target)? {
         Target::File(file) => simplify_path(&file, mode, json),

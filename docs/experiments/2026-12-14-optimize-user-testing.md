@@ -64,8 +64,12 @@ only the sound render, so a dense book looked like a no-op.
   (`reduction_percent`, `lossy: true`) and never calls it sound. `--write`
   saves `<stem>.condensed.<ext>` beside the source; the source is untouched.
   Page markers are stripped unless page numbers were requested.
-- Tests `optimize` 7, `join_optimize` 1; the code-shared fixture remains a
-  measured gap, not a claimed fold.
+- `optimize`, `simplify`, and `condense` are one operation for a file: code
+  takes the optimizer, prose the condenser. `summarize`/`overview` are a
+  different, read-only effect: a labelled lossy condensation for a document,
+  and the reader's contract/mechanism prose for a code file.
+- Tests `optimize` 9, `summary` 2, `join_optimize` 1; the code-shared fixture
+  remains a measured gap, not a claimed fold.
 
 ## Next folds
 

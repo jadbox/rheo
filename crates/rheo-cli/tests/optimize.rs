@@ -9,12 +9,16 @@ fn run(args: &[&str]) -> (Option<i32>, String) {
 }
 
 fn run_env(args: &[&str], envs: &[(&str, &Path)]) -> (Option<i32>, String) {
+    run_named("optimize", args, envs)
+}
+
+fn run_named(verb: &str, args: &[&str], envs: &[(&str, &Path)]) -> (Option<i32>, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rheo"));
-    command.arg("optimize").args(args);
+    command.arg(verb).args(args);
     for (key, value) in envs {
         command.env(key, value);
     }
-    let output = command.output().expect("optimize");
+    let output = command.output().expect(verb);
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).into_owned()
@@ -76,6 +80,52 @@ fn the_verb_names_its_surface() {
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("project|dir|file|fn"), "{text}");
     assert!(text.contains("--write"), "{text}");
+}
+
+#[test]
+fn simplify_and_condense_share_the_code_operation() {
+    let dir = std::env::temp_dir().join(format!("rheo-rewrite-aliases-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("scratch");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"rewrite_aliases\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let file = dir.join("src/lib.rs");
+    fs::write(
+        &file,
+        "pub fn count(text: &str) -> usize {\n    let trimmed = text.trim();\n    trimmed.parse::<usize>().unwrap_or(0)\n}\n",
+    )
+    .expect("code");
+    for verb in ["optimize", "simplify", "condense"] {
+        let (code, text) = run_named(verb, &[file.to_str().unwrap()], &[]);
+        assert_eq!(code, Some(0), "{verb}: {text}");
+        assert!(text.contains("rewrite proposed"), "{verb}: {text}");
+        assert!(!text.contains("Code compaction"), "{verb}: {text}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn simplify_and_condense_share_the_prose_operation() {
+    let dir = std::env::temp_dir().join(format!("rheo-rewrite-prose-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch");
+    let doc = dir.join("notes.md");
+    fs::write(&doc, "# Plan\nThe pump is off.\n").expect("doc");
+    let reader = fake_reader(&dir, true);
+    for verb in ["optimize", "simplify", "condense"] {
+        let (code, text) = run_named(
+            verb,
+            &[doc.to_str().unwrap()],
+            &[("RHEO_READ_BIN", &reader)],
+        );
+        assert_eq!(code, Some(0), "{verb}: {text}");
+        assert!(text.contains("ok"), "{verb}: {text}");
+        assert!(!text.contains("prose ·"), "{verb}: {text}");
+    }
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

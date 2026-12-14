@@ -120,7 +120,9 @@ calls on tasks that need the unique capability, not total calls.
   [`docs/experiments/2026-12-14-build-performance.md`](./docs/experiments/2026-12-14-build-performance.md).
 - **Optimize folds.** User testing in `tmpagent/optimize-probe/`: a distinct
   doc no longer folds, previews report duplicate folds, code `--json` is JSON,
-  and prose `--lossy` is a labelled copy (never a source overwrite). The
+  and prose `--lossy` is a labelled copy (never a source overwrite).
+  `optimize`/`simplify`/`condense` share one file operation; `summarize`/
+  `overview` are read-only condensed prose for a document or code file. The
   repeated-block and discourse-fold gaps are recorded in
   [`docs/experiments/2026-12-14-optimize-user-testing.md`](./docs/experiments/2026-12-14-optimize-user-testing.md).
 

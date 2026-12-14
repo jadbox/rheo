@@ -214,7 +214,7 @@ export function opaque(text: string): number {
 }
 
 #[test]
-fn explain_and_summarize_a_code_path_are_the_audit() {
+fn explain_is_the_audit_and_summarize_is_a_code_summary() {
     let dir = rheo_host::test_support::temp_crate(
         "audit-alias",
         &[("a.rs", "fn main() {\n    println!(\"hi\");\n}\n")],
@@ -231,7 +231,12 @@ fn explain_and_summarize_a_code_path_are_the_audit() {
     };
     let audit = run("audit");
     assert_eq!(run("explain"), audit);
-    assert_eq!(run("summarize"), audit);
+    let summary = run("summarize");
+    assert!(summary.contains("code summary:"), "{summary}");
+    assert!(
+        summary.contains("1 functions, 1 explained, 0 refused"),
+        "{summary}"
+    );
     assert!(
         audit.contains("1 functions, 1 explained, 0 refused"),
         "{audit}"
