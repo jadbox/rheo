@@ -1,9 +1,10 @@
 //! `rheo mcp serve` — Rheo as a local MCP server.
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. It
-//! advertises three unprefixed tools — `ask`, `edit`, `inspect_media` — because
-//! the server is already named `rheo`. `ask` is read-only; `edit` is the one
-//! mutation. The pre-rename names are accepted for one release, not listed.
+//! advertises five unprefixed tools — `ask`, `edit`, `optimize`, `summarize`,
+//! `inspect_media` — because the server is already named `rheo`. `edit` is the
+//! one raw-file mutation; `optimize --write` is the gated fold write. The
+//! pre-rename names are accepted for one release, not listed.
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
@@ -84,7 +85,7 @@ fn serve_stdio() -> Result<ExitCode, String> {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "rheo", "version": "0.1.0"},
-                "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
+                "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `optimize` to preview a fold-aware code rewrite or a prose condensation; set `write` only for a gated code write or a labelled lossy prose copy. Use `summarize` for a read-only condensed prose projection of one document or code file. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": tools()})),
@@ -171,6 +172,26 @@ fn tools() -> Value {
             &["content"]
         ),
         tool(
+            "optimize",
+            "Preview or apply a fold-aware rewrite. A code file/directory/function returns certified, law-witnessed, and peephole rewrites plus duplicate folds; a prose document returns the invariance-witnessed condensation. The preview is the default and never writes. Set `write` for a gated code write; for prose, `lossy` previews the labelled lossy reading and `write` saves it beside the source. Do not use for formatting or general knowledge.",
+            json!({
+                "target": {"type": "string", "description": "A file, directory, `FILE:FN`, or `fn NAME in FILE`."},
+                "write": {"type": "boolean", "description": "Apply the gated code rewrite, or save the prose copy. Default false.", "default": false},
+                "lossy": {"type": "boolean", "description": "For a prose document, preview the labelled lossy reading; with `write`, save it beside the source. Default false.", "default": false},
+                "root": root_property()
+            }),
+            &["target"]
+        ),
+        tool(
+            "summarize",
+            "Read-only condensed prose for one document or code file. A document returns the reader's labelled lossy condensation with its reduction; a code file returns its contract/mechanism prose. It never writes and never calls a lossy read sound. Use `ask` when the answer needs cited evidence.",
+            json!({
+                "path": {"type": "string", "description": "One document or code file, relative to `root` or the server's working directory."},
+                "root": root_property()
+            }),
+            &["path"]
+        ),
+        tool(
             "inspect_media",
             "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
             json!({
@@ -239,6 +260,8 @@ fn call(params: &Value) -> Result<Value, String> {
     let name = match name {
         "rheo_ask" => "ask",
         "rheo_write" => "edit",
+        "rheo_optimize" => "optimize",
+        "rheo_summarize" | "rheo_summarise" => "summarize",
         "inspect" | "rheo_inspect_img" | "rheo_inspect_video" => "inspect_media",
         other => other,
     };
@@ -338,6 +361,29 @@ fn call(params: &Value) -> Result<Value, String> {
                 }
                 args
             }
+        }
+        "optimize" => {
+            let target = text("target").ok_or("`target` is required")?;
+            let mut args = vec!["optimize".to_string(), target.to_string()];
+            if arguments
+                .get("write")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                args.push("--write".to_string());
+            }
+            if arguments
+                .get("lossy")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                args.push("--lossy".to_string());
+            }
+            args
+        }
+        "summarize" => {
+            let path = text("path").ok_or("`path` is required")?;
+            vec!["summarize".to_string(), path.to_string()]
         }
         "inspect_media" => {
             let path = path.ok_or("`path` is required")?;

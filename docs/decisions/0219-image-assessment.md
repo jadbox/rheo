@@ -1,8 +1,8 @@
 # 0219 — image assessment is an advisory tool, not an engine act
 
 Status: landed 2026-12-12. MCP tool names renamed 2026-12-14 to `ask`,
-`edit`, and `inspect_media`; older `rheo_*` names elsewhere in this record are
-historical and are accepted for one release.
+`edit`, `optimize`, `summarize`, and `inspect_media`; older `rheo_*` names
+elsewhere in this record are historical and are accepted for one release.
 
 `rheo ask "assess <image.jpg|png>"` (also `inspect`, the source-first
 `ask image.png "assess this"`, and MCP `inspect_media`) runs a local

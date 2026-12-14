@@ -21,3 +21,8 @@ duration, error, root) is the denominator.
 
 Falsifier: a need-task where the agent uses a native workaround and the tool
 would have been correct.
+
+**Later (same day).** `optimize` and `summarize` were added as first-class
+tools, not aliases: optimize previews or applies a fold-aware code/prose
+rewrite, and summarize returns read-only condensed prose for a document or
+code file. The probe table above predates them.

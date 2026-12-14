@@ -8,6 +8,17 @@ use std::process::{Command, Stdio};
 #[test]
 fn the_mcp_server_lists_and_calls_rheo_tools() {
     let root = rheo_host::test_support::temp_crate("rheo-mcp", &[]);
+    std::fs::create_dir_all(root.join("src")).expect("src");
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"mcp_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "pub fn count(text: &str) -> usize {\n    let trimmed = text.trim();\n    trimmed.parse::<usize>().unwrap_or(0)\n}\n",
+    )
+    .expect("source");
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -27,6 +38,24 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
             "params":{
                 "name":"ask",
                 "arguments":{"question":"report .","root":root.to_string_lossy()}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":4,
+            "method":"tools/call",
+            "params":{
+                "name":"summarize",
+                "arguments":{"path":"src/lib.rs","root":root.to_string_lossy()}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":5,
+            "method":"tools/call",
+            "params":{
+                "name":"optimize",
+                "arguments":{"target":"src/lib.rs","root":root.to_string_lossy()}
             }
         }),
     ] {
@@ -52,7 +81,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in ["ask", "edit", "inspect_media"] {
+    for name in ["ask", "edit", "optimize", "summarize", "inspect_media"] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"
@@ -67,6 +96,20 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_str()
         .expect("text content");
     assert!(text.contains("bodies:"), "{text}");
+    let summary = responses
+        .iter()
+        .find(|response| response["id"] == 4)
+        .expect("summarize")["result"]["content"][0]["text"]
+        .as_str()
+        .expect("summary text");
+    assert!(summary.contains("code summary:"), "{summary}");
+    let optimized = responses
+        .iter()
+        .find(|response| response["id"] == 5)
+        .expect("optimize")["result"]["content"][0]["text"]
+        .as_str()
+        .expect("optimize text");
+    assert!(optimized.contains("rewrite proposed"), "{optimized}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

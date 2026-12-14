@@ -490,13 +490,17 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-Three tools: **`ask`**, **`edit`**, **`inspect_media`**. The server is named `rheo`,
-so agents see `rheo.ask` — no double prefix. `ask` is read-only (report, audit,
-explain, check, simplify); `edit` is the one mutation (whole file, or a unified
-patch with `path` omitted) and refuses without a discriminating test;
-`inspect_media` assesses an image or a short video. The pre-rename names
-(`rheo_ask`, `rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) are
-accepted for one release but not advertised; `demo` is not advertised. A
+Five tools: **`ask`**, **`edit`**, **`optimize`**, **`summarize`**,
+**`inspect_media`**. The server is named `rheo`, so agents see `rheo.ask` — no
+double prefix. `ask` is read-only (report, audit, explain, check, simplify);
+`edit` is the raw-file mutation (whole file, or a unified patch with `path`
+omitted) and refuses without a discriminating test; `optimize` previews a
+code fold or prose condensation, with `write` for the gated code write or a
+labelled lossy prose copy; `summarize` is read-only condensed prose for one
+document or code file; `inspect_media` assesses an image or a short video. The
+pre-rename names (`rheo_ask`, `rheo_write`, `rheo_inspect_img`,
+`rheo_inspect_video`) are accepted for one release but not advertised; `demo`
+is not advertised. A
 refusal returns `isError: true` and the receipt. After a rebuild,
 `scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,
 `~/.config/opencode`, and the `../dzog3d` sibling; add paths with

@@ -86,8 +86,8 @@ surface over project, directory, file, and function, for code and prose.
 The server is optional; zero calls on a plain crate is correct. The metric is
 calls on tasks that need the unique capability, not total calls.
 
-- [x] Three task-shaped tools (`ask`, `edit`, `inspect_media`), initialize
-  instructions, when/when-not descriptions.
+- [x] Five task-shaped tools (`ask`, `edit`, `optimize`, `summarize`,
+  `inspect_media`), initialize instructions, when/when-not descriptions.
 - [x] Usage log at `~/.cache/rheo/mcp-usage.jsonl` (tool, ms, error, root; no
   arguments), **current UTC day only** — a log from an earlier day is truncated
   before the first event.
@@ -108,8 +108,8 @@ calls on tasks that need the unique capability, not total calls.
 - **False proofs fixed.** Float bound split, substring bound, negative presence,
   Option alternative order/connective, test-`use` block swallowing, non-function
   production changes.
-- **MCP names.** `ask`, `edit`, `inspect_media`; no double prefix; old names
-  accepted for one release.
+- **MCP names.** `ask`, `edit`, `optimize`, `summarize`, `inspect_media`; no
+  double prefix; old names accepted for one release.
 - **Image guards.** Panel mode refuses the full comparison cue set
   (`same`/`match`/`contrast`/`similar` included); the shared vision server
   parses `/props` JSON and re-checks vision after it starts a server.
