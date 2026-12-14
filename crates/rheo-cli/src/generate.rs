@@ -15,7 +15,7 @@ use crate::feature_review::{
 use crate::library::{LibraryPassage as LibraryHint, passages_for};
 use rheo_code::feature_spec::{FeatureSpec, FeatureStatus, parse_prompt};
 use rheo_code::generator::{apply_changes, generate_feature};
-use rheo_code::proposal::{Change, Citation, Oracle};
+use rheo_code::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -38,6 +38,11 @@ pub(crate) struct FeaturePlan {
     /// Cited library passages for a missing concept; advisory only, never
     /// admitted as code or as a generator template.
     pub library: Vec<LibraryHint>,
+    /// Existing project utilities reused instead of custom emitted code.
+    pub reused_apis: Vec<String>,
+    pub imports_added: Vec<String>,
+    pub custom_lines: usize,
+    pub custom_lines_saved: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +94,10 @@ impl GenerationReport {
                         "derived": plan.derived,
                         "templated": plan.templated,
                         "library_checked": plan.library_checked,
+                        "reused_apis": plan.reused_apis,
+                        "imports_added": plan.imports_added,
+                        "custom_lines": plan.custom_lines,
+                        "custom_lines_saved": plan.custom_lines_saved,
                         "library": plan.library.iter().map(|hint| json!({
                             "document": hint.document,
                             "page": hint.page,
@@ -161,6 +170,14 @@ impl GenerationReport {
                     plan.derived.join(", "),
                     plan.templated.join(", ")
                 ));
+                if !plan.reused_apis.is_empty() {
+                    out.push_str(&format!(
+                        "    reuse: {} (imports: {}; custom lines: {})\n",
+                        plan.reused_apis.join(", "),
+                        plan.imports_added.join(", "),
+                        plan.custom_lines
+                    ));
+                }
             } else if row.status != ReviewStatus::Implemented {
                 if let Some(gap) = &plan.gap {
                     out.push_str(&format!("    generation: gap: {gap}\n"));
@@ -351,6 +368,61 @@ fn review_prompt(root: &Path, text: &str) -> (FeatureSpec, FeatureReviewReport) 
     (feature, report)
 }
 
+fn reuse_broken_change(
+    root: &Path,
+    row: &FeatureReview,
+    feature: &FeatureSpec,
+) -> Option<(Change, crate::api_reuse::ReuseProposal)> {
+    let cite = row.code.first()?;
+    let file = if cite.source.is_file() {
+        cite.source.clone()
+    } else {
+        root.join(&cite.source)
+    };
+    if !file.is_file() {
+        return None;
+    }
+    let name = cite.detail.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let goal = format!(
+        "{} {} {} {}",
+        feature.claim,
+        feature.inputs.join(" "),
+        feature.outputs.join(" "),
+        feature.acceptance.join(" ")
+    );
+    let proposal = crate::api_reuse::propose(root, &file, name, &goal)
+        .ok()
+        .flatten()?;
+    let root_canon = std::fs::canonicalize(root).ok()?;
+    let file_canon = std::fs::canonicalize(&file).ok()?;
+    let relative = file_canon.strip_prefix(&root_canon).ok()?.to_path_buf();
+    let change = Change::new(
+        Kind::Update,
+        feature.span.clone(),
+        Citation::new(
+            relative.clone(),
+            cite.line,
+            format!("calls existing {}", proposal.reused_apis.join(", ")),
+        ),
+        format!(
+            "reuse existing utility: {}",
+            proposal.reused_apis.join(", ")
+        ),
+        ProposalBasis::Inferred,
+        Default::default(),
+        Oracle::Command("cargo test --quiet".to_string()),
+    )
+    .with_files(vec![FileChange {
+        path: relative,
+        before: Some(proposal.before.clone()),
+        after: Some(proposal.after.clone()),
+    }]);
+    Some((change, proposal))
+}
+
 fn should_lookup_gap(gap: &str) -> bool {
     let lower = gap.to_ascii_lowercase();
     lower.contains("missing")
@@ -417,6 +489,10 @@ pub(crate) fn run_generate(
                 templated: Vec::new(),
                 library_checked: false,
                 library: Vec::new(),
+                reused_apis: Vec::new(),
+                imports_added: Vec::new(),
+                custom_lines: 0,
+                custom_lines_saved: 0,
             });
         }
         return Ok(GenerationReport {
@@ -442,8 +518,41 @@ pub(crate) fn run_generate(
                 templated: Vec::new(),
                 library_checked: false,
                 library: Vec::new(),
+                reused_apis: Vec::new(),
+                imports_added: Vec::new(),
+                custom_lines: 0,
+                custom_lines_saved: 0,
             });
             continue;
+        }
+        if row.status == ReviewStatus::Broken
+            && let Some((change, proposal)) = reuse_broken_change(root, row, &row.feature)
+        {
+            let mut conflict = false;
+            for file in &change.files {
+                if planned_paths.contains(&file.path) {
+                    conflict = true;
+                }
+            }
+            if !conflict {
+                for file in &change.files {
+                    planned_paths.insert(file.path.clone());
+                }
+                changes.push(change);
+                plans.push(FeaturePlan {
+                    ready: true,
+                    gap: None,
+                    derived: Vec::new(),
+                    templated: Vec::new(),
+                    library_checked: false,
+                    library: Vec::new(),
+                    reused_apis: proposal.reused_apis,
+                    imports_added: proposal.imports_added,
+                    custom_lines: proposal.custom_lines,
+                    custom_lines_saved: proposal.custom_lines_saved,
+                });
+                continue;
+            }
         }
         let generation = generate_feature(&row.feature);
         if !generation.ready() {
@@ -463,6 +572,10 @@ pub(crate) fn run_generate(
                 templated: generation.templated,
                 library_checked,
                 library,
+                reused_apis: Vec::new(),
+                imports_added: Vec::new(),
+                custom_lines: 0,
+                custom_lines_saved: 0,
             });
             continue;
         }
@@ -496,6 +609,10 @@ pub(crate) fn run_generate(
                 templated: generation.templated,
                 library_checked: false,
                 library: Vec::new(),
+                reused_apis: Vec::new(),
+                imports_added: Vec::new(),
+                custom_lines: 0,
+                custom_lines_saved: 0,
             });
             continue;
         }
@@ -512,6 +629,10 @@ pub(crate) fn run_generate(
             templated: generation.templated,
             library_checked: false,
             library: Vec::new(),
+            reused_apis: Vec::new(),
+            imports_added: Vec::new(),
+            custom_lines: 0,
+            custom_lines_saved: 0,
         });
     }
 
@@ -761,7 +882,8 @@ mod tests {
     fn a_defined_prompt_previews_without_writing_and_writes_through_the_gate() {
         let root = scratch("prompt");
         let prompt = "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `maze` runs and the suite passes";
-        let preview = run_generate(&root, Input::Prompt(prompt.to_string()), false).expect("preview");
+        let preview =
+            run_generate(&root, Input::Prompt(prompt.to_string()), false).expect("preview");
         assert_eq!(preview.status, "preview");
         assert_eq!(preview.changes.len(), 1);
         assert!(!preview.changes[0].files.is_empty());
@@ -773,15 +895,19 @@ mod tests {
         assert!(root.join("src/main.rs").is_file());
         let receipt = written.receipt.expect("receipt");
         assert!(!receipt.applied.is_empty());
-        assert!(receipt
-            .oracle
-            .iter()
-            .any(|oracle| oracle.contains("cargo test --quiet")));
-        assert!(written
-            .review
-            .rows
-            .iter()
-            .all(|row| row.status == ReviewStatus::Implemented));
+        assert!(
+            receipt
+                .oracle
+                .iter()
+                .any(|oracle| oracle.contains("cargo test --quiet"))
+        );
+        assert!(
+            written
+                .review
+                .rows
+                .iter()
+                .all(|row| row.status == ReviewStatus::Implemented)
+        );
         let again = run_generate(&root, Input::Prompt(prompt.to_string()), true).expect("again");
         assert_eq!(again.status, "no_changes", "{again:?}");
         let _ = fs::remove_dir_all(&root);
@@ -803,7 +929,11 @@ mod tests {
         assert_eq!(fs::read_dir(&root).expect("root").count(), 0);
         let json = report.to_json();
         assert_eq!(json["status"], "clarify");
-        assert!(json["clarify"].as_str().is_some_and(|text| !text.is_empty()));
+        assert!(
+            json["clarify"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -837,5 +967,4 @@ mod tests {
         assert!(error.contains("document not found"), "{error}");
         let _ = fs::remove_dir_all(&root);
     }
-
 }

@@ -8,3 +8,5 @@ description = "Language Server Protocol client and code-edit planner for the rhe
 
 [dependencies]
 plugin-api = { path = "../plugin-api" }
+rheo-code = { path = "../rheo-code" }
+rheo-reason = { path = "../rheo-reason" }

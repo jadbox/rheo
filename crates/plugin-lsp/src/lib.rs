@@ -10,16 +10,19 @@ mod client;
 pub use client::range_value;
 pub mod compact;
 pub mod constants;
+pub mod dead_code;
 pub mod json;
 mod merge;
 mod mutate;
 mod profile;
+pub mod resolve;
 mod search;
 mod tested;
 mod text;
+pub mod workspace;
 
-pub use api::{ApiCandidate, discover_api, discover_api_with};
-pub use client::{Budget, CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name, uri_path};
+pub use api::{ApiCandidate, ApiProbe, discover_api, discover_api_with};
+pub use client::{Budget, CodeAction, FUNCTION, Hover, METHOD, Session, Symbol, kind_name, uri_path};
 
 /// Whether a usable TypeScript server exists (a classic `tsserver.js`):
 /// TypeScript 7 ships none, so a caller must skip rather than fail.
@@ -34,15 +37,23 @@ pub use compact::{
     compact_workspace_with, condensed_code_path, preview_edits, proposed_edits,
 };
 pub use constants::{ConstItem, extract_constants};
+pub use dead_code::{
+    DeadCodeLedger, DeadCut, DeadFileCandidate, DeadFunctionCandidate, analyze_dead_code,
+};
 pub use merge::{bind_symbol, merge_patch};
 pub use profile::{GO, LanguageProfile, PYTHON, RUST, TYPESCRIPT, detect};
+pub use resolve::{
+    ApiNeed, ApiScope, ResolvedApi, need_from_spec, resolve_api, resolve_api_excluding,
+    resolve_api_with_profile, resolve_best, resolve_best_excluding,
+};
+pub use workspace::WorkspaceIndex;
 use std::path::{Path, PathBuf};
 
 use plugin_api::{strip_prefix_ci, unquote};
 
 pub use plugin_api::{
     Applied, EditStep, FileEdit, Json, Plan, Position, Range, ReportStep, StepHost, StepKind,
-    StepOutcome, TextEdit, apply, apply_many, edit_plan, make_file_edit, one, position_of,
+    StepOutcome, TextEdit, apply, apply_edits, apply_many, edit_plan, make_file_edit, one, position_of,
 };
 pub use search::{FunctionMatch, Located, find_functions};
 pub use tested::{TestedFunction, TestedReport, scan_file, scan_workspace};
@@ -1143,7 +1154,7 @@ fn plan_import(
     }))
 }
 
-pub(crate) fn construct_import(text: &str, import_path: &str) -> TextEdit {
+pub fn construct_import(text: &str, import_path: &str) -> TextEdit {
     let lines: Vec<&str> = text.lines().collect();
     let mut last_use = None;
     let mut first_item = None;

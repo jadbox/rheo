@@ -65,13 +65,15 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                     "receipt: --diff needs a patch or `-`",
                 )?)
             }
-            "--root" => root = Some(value(args, &mut index, "receipt: --root needs a directory")?),
+            "--root" => {
+                root = Some(value(
+                    args,
+                    &mut index,
+                    "receipt: --root needs a directory",
+                )?)
+            }
             "--base" => base = Some(value(args, &mut index, "receipt: --base needs a revision")?),
-            "--scope" => scopes.push(value(
-                args,
-                &mut index,
-                "receipt: --scope needs a path",
-            )?),
+            "--scope" => scopes.push(value(args, &mut index, "receipt: --scope needs a path")?),
             "--strict" => {
                 strict = true;
                 index += 1;
@@ -382,9 +384,9 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
         return claim_goal_check(file, line, doc.as_ref(), goal);
     };
     let goal_key = goal_body.key();
-    let doc_spec = doc.as_ref().and_then(|(doc, _)| {
-        rheo_reason::adapter::project_prose("doc", &lower_first(doc)).ok()
-    });
+    let doc_spec = doc
+        .as_ref()
+        .and_then(|(doc, _)| rheo_reason::adapter::project_prose("doc", &lower_first(doc)).ok());
     let doc_body = doc_spec
         .as_ref()
         .and_then(|spec| rheo_reason::adapter::body_from_spec(spec).ok());
@@ -425,16 +427,16 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
     {
         let open = slice.find('{').unwrap_or(0);
         return goal_row(
-                "proved",
-                goal,
-                goal.to_string(),
-                sentence.clone(),
-                goal_key,
-                body.key(),
-                format!("{file}:{line}"),
-                format!("{file}:{}", line + slice[..open].matches('\n').count() + 1),
-                None,
-            );
+            "proved",
+            goal,
+            goal.to_string(),
+            sentence.clone(),
+            goal_key,
+            body.key(),
+            format!("{file}:{line}"),
+            format!("{file}:{}", line + slice[..open].matches('\n').count() + 1),
+            None,
+        );
     }
     if let Some((sentence, body)) = body {
         let open = slice.find('{').unwrap_or(0);
@@ -452,9 +454,7 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
     }
     // The body is a state run or a quote, not a mechanism: the doc is the
     // goal's only attestation, and the suite is the behavior.
-    if doc_match
-        && let Some((doc, doc_line)) = &doc
-    {
+    if doc_match && let Some((doc, doc_line)) = &doc {
         return goal_row(
             "documented",
             goal,
@@ -495,7 +495,10 @@ fn goal_row(
     }
 }
 
-fn prose_claim(text: &str, is_verb: &dyn Fn(&str) -> bool) -> Option<rheo_reason::project_complex::SignedClaim> {
+fn prose_claim(
+    text: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<rheo_reason::project_complex::SignedClaim> {
     let document = rheo_read::query::prose::read_document("claim", text, is_verb);
     document
         .specs
@@ -536,10 +539,9 @@ fn claim_goal_check(
             .iter()
             .filter_map(rheo_reason::project_complex::signed_claim)
             .collect();
-    let Some(doc_claim) = doc_claims
-        .iter()
-        .find(|claim| claim.subject == goal_claim.subject && claim.predicate == goal_claim.predicate)
-    else {
+    let Some(doc_claim) = doc_claims.iter().find(|claim| {
+        claim.subject == goal_claim.subject && claim.predicate == goal_claim.predicate
+    }) else {
         return goal_row(
             "finding",
             goal,
@@ -693,7 +695,13 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 content = Some(value(args, &mut index, "heal: --content needs a document")?)
             }
             "--from" => from = Some(value(args, &mut index, "heal: --from needs a path")?),
-            "--diff" => diff = Some(value(args, &mut index, "heal: --diff needs a patch or `-`")?),
+            "--diff" => {
+                diff = Some(value(
+                    args,
+                    &mut index,
+                    "heal: --diff needs a patch or `-`",
+                )?)
+            }
             "--root" => root = Some(value(args, &mut index, "heal: --root needs a directory")?),
             "--base" => base = Some(value(args, &mut index, "heal: --base needs a revision")?),
             "--scope" => scopes.push(value(args, &mut index, "heal: --scope needs a path")?),
@@ -718,7 +726,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 index += 1;
             }
             other if other.starts_with('-') => {
-                return Err(format!("heal: unknown argument `{other}`"))
+                return Err(format!("heal: unknown argument `{other}`"));
             }
             other => {
                 target = Some(other.to_string());
@@ -775,8 +783,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let goal = goal.ok_or("heal: --goal <CLAIM> is required")?;
     let (file, name) = split_target(&target)?;
-    let source = fs::read_to_string(&file)
-        .map_err(|error| format!("heal: {file}: {error}"))?;
+    let source = fs::read_to_string(&file).map_err(|error| format!("heal: {file}: {error}"))?;
     let check = goal_check(&file, &source, &name, &goal);
     if check.status != "finding" {
         let status = if check.status == "proved" {
@@ -818,43 +825,72 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let prefix = &source[line_start..at];
     let open = slice.find('{').unwrap_or(0);
     let signature = format!("{prefix}{}", &slice[..open]).trim().to_string();
-    let (healed_source, sentence) = match heal_goal(&goal, &signature) {
-        Ok(healed) => healed,
-        Err(reason) => {
-            // A goal the emitter cannot turn into a compiling body is a
-            // refusal, not an input error: the exit contract is 1.
-            if as_json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "status": "refused",
-                        "file": file,
-                        "function": name,
-                        "goal": goal,
-                        "reason": reason,
-                    }))
-                    .map_err(|error| format!("heal: {error}"))?
-                );
-            } else {
-                println!("heal: refused: {reason}");
+    let root_for_reuse = workspace_root(Path::new(&file));
+    let reuse = crate::api_reuse::propose(root_for_reuse, Path::new(&file), &name, &goal)
+        .ok()
+        .flatten();
+    let (healed_source, sentence) = if let Some(proposal) = &reuse {
+        (proposal.healed_item.clone(), proposal.sentence.clone())
+    } else {
+        match heal_goal(&goal, &signature) {
+            Ok(healed) => healed,
+            Err(reason) => {
+                // A goal the emitter cannot turn into a compiling body is a
+                // refusal, not an input error: the exit contract is 1.
+                if as_json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "status": "refused",
+                            "file": file,
+                            "function": name,
+                            "goal": goal,
+                            "reason": reason,
+                        }))
+                        .map_err(|error| format!("heal: {error}"))?
+                    );
+                } else {
+                    println!("heal: refused: {reason}");
+                }
+                return Ok(ExitCode::from(1));
             }
-            return Ok(ExitCode::from(1));
         }
     };
-    let healed_function = healed_source
-        .split("#[cfg(test)]")
-        .next()
-        .unwrap_or(&healed_source)
-        .trim_end()
-        .to_string();
+    let healed_function = if reuse.is_some() {
+        healed_source
+            .lines()
+            .skip_while(|line| {
+                let line = line.trim_start();
+                line.starts_with("///")
+                    || line.starts_with("//!")
+                    || line.starts_with("#[")
+                    || line.starts_with("//")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim_end()
+            .to_string()
+    } else {
+        healed_source
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or(&healed_source)
+            .trim_end()
+            .to_string()
+    };
     let end = at + slice.len();
     let old_function = &source[line_start..end];
     let line = source[..line_start].matches('\n').count() + 1;
-    let mut healed = String::with_capacity(source.len());
-    healed.push_str(&source[..line_start]);
-    healed.push_str(&healed_function);
-    healed.push('\n');
-    healed.push_str(&source[end..]);
+    let healed = if let Some(proposal) = &reuse {
+        proposal.after.clone()
+    } else {
+        let mut healed = String::with_capacity(source.len());
+        healed.push_str(&source[..line_start]);
+        healed.push_str(&healed_function);
+        healed.push('\n');
+        healed.push_str(&source[end..]);
+        healed
+    };
     if as_json {
         println!(
             "{}",
@@ -867,6 +903,12 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "goal_check": check.to_json(),
                 "healed": healed_function,
                 "sentence": sentence,
+                "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
+                "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
+                "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
+        "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
+            "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
+                "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
             }))
             .map_err(|error| format!("heal: {error}"))?
         );
@@ -877,6 +919,12 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         );
         println!("goal: {}", check.summary());
         println!("healed: {sentence}");
+        if let Some(proposal) = &reuse {
+            println!("reused: {}", proposal.reused_apis.join(", "));
+            if !proposal.imports_added.is_empty() {
+                println!("imports added: {}", proposal.imports_added.join(", "));
+            }
+        }
         println!("--- {file}:{line}");
         for line in old_function.lines() {
             println!("-{line}");
@@ -919,6 +967,11 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             "diagnosis": check.summary(),
             "goal_cite": check.goal_cite,
             "body_cite": check.body_cite,
+            "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
+            "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
+            "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
+        "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
+            "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
             "test": "failed",
             "restored": true,
         });
@@ -933,6 +986,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                     "goal": goal,
                     "test": "failed",
                     "stderr": stderr,
+                    "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
+                    "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
+                    "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
+                    "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
                     "receipt": receipt,
                 }))
                 .map_err(|error| format!("heal: {error}"))?
@@ -962,6 +1019,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         "diagnosis": check.summary(),
         "goal_cite": check.goal_cite,
         "body_cite": check.body_cite,
+        "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
+        "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
+        "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
+        "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
         "test": "passed",
         "restored": false,
     });
@@ -982,6 +1043,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "function": name,
                 "goal": goal,
                 "test": "passed",
+                "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
+                "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
+                "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
+                "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
                 "receipt": receipt,
             }))
             .map_err(|error| format!("heal: {error}"))?
@@ -1056,6 +1121,14 @@ fn verify_heal_receipt(
             return Err(
                 "heal receipt: the restored body key does not match body_key_before".to_string(),
             );
+        }
+    } else if value
+        .get("reused_apis")
+        .and_then(|value| value.as_array())
+        .is_some_and(|apis| !apis.is_empty())
+    {
+        if let Some(reason) = value.get("reason").and_then(|reason| reason.as_str()) {
+            let _ = reason;
         }
     } else {
         if check.status != "proved" {
@@ -1169,7 +1242,12 @@ fn prose_assess(
     let goal_spec = match rheo_reason::adapter::project_prose("goal", goal) {
         Ok(spec) => spec,
         Err(reason) => {
-            return prose_refused(file, goal, &format!("the goal does not project: {reason}"), as_json)
+            return prose_refused(
+                file,
+                goal,
+                &format!("the goal does not project: {reason}"),
+                as_json,
+            );
         }
     };
     let goal_key = goal_spec.key();
@@ -1203,7 +1281,9 @@ fn prose_assess(
                 "the healed sentence re-reads to `{}`, not the goal `{goal_key}`",
                 spec.key()
             ))),
-            Err(reason) => Some(Err(format!("the healed sentence does not project: {reason}"))),
+            Err(reason) => Some(Err(format!(
+                "the healed sentence does not project: {reason}"
+            ))),
         }
     } else {
         None
@@ -1415,7 +1495,7 @@ pub(crate) fn structured_heal(
         _ => {
             return Err(format!(
                 "structured: {file} is not .json or .yaml; use --claim for prose or FILE:FN for code"
-            ))
+            ));
         }
     };
     let new_node = match format {
@@ -1430,7 +1510,7 @@ pub(crate) fn structured_heal(
                     &[],
                     false,
                     as_json,
-                )
+                );
             }
         },
         _ => match serde_yml::from_str::<serde_yml::Value>(content) {
@@ -1444,7 +1524,7 @@ pub(crate) fn structured_heal(
                     &[],
                     false,
                     as_json,
-                )
+                );
             }
         },
     };
@@ -1632,7 +1712,10 @@ pub(crate) fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {
         .map_err(|error| format!("heal: load WordNet: {error}"))
 }
 
-pub(crate) fn prose_contradictions(text: &str, is_verb: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
+pub(crate) fn prose_contradictions(
+    text: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Vec<(String, String)> {
     let document = rheo_read::query::prose::read_document("doc", text, is_verb);
     rheo_read::query::prose::claim_pack(&document).contradictions()
 }
@@ -1715,12 +1798,7 @@ fn prose_receipt(
     })
 }
 
-fn prose_refused(
-    file: &str,
-    goal: &str,
-    reason: &str,
-    as_json: bool,
-) -> Result<ExitCode, String> {
+fn prose_refused(file: &str, goal: &str, reason: &str, as_json: bool) -> Result<ExitCode, String> {
     if as_json {
         println!(
             "{}",
@@ -1804,8 +1882,7 @@ fn assess_receipt(
                             source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
                         let prefix = &source[line_start..at];
                         let open = slice.find('{').unwrap_or(0);
-                        let signature =
-                            format!("{prefix}{}", &slice[..open]).trim().to_string();
+                        let signature = format!("{prefix}{}", &slice[..open]).trim().to_string();
                         Some(heal_goal(
                             goal_check.as_ref().unwrap().claim.as_str(),
                             &signature,

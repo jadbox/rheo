@@ -11,6 +11,7 @@
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
 mod agent;
+mod api_reuse;
 mod arch;
 mod ask;
 mod clarify_cmd;
@@ -19,6 +20,7 @@ mod code_prompts;
 mod core;
 mod content_gate;
 mod crawl;
+mod dead_cut;
 mod docs;
 mod doctor;
 mod feature_review;

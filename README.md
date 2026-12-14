@@ -75,6 +75,9 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo ask "check crates/rheo-reason/src/synth_body.rs:separator_key"
 ./target/release/rheo optimize crates/rheo-reason/src/optimize.rs
 ./target/release/rheo optimize crates/rheo-reason/src/optimize.rs --write
+# Directory preview lists dead-code candidates; --write deletes only versioned
+# clean targets behind the suite gate and .rheo/undo snapshot.
+./target/release/rheo optimize .
 
 # A whole-file change (the common case): the goal, the suite, and a red-before.
 ./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
@@ -325,6 +328,23 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   prompt selected by behavior (paddle + ball + brick, not the name) generates
   11 non-test bodies and 8 tests. Name-only "breakout" and pong's
   bouncing-ball motion are named gaps; this is not general game synthesis.
+- **Certified dead-code compaction.** `optimize <dir>` previews removable dead
+  functions and private files from one shared LSP workspace ledger (compiler
+  `dead_code` + zero LSP references + name-scan guard). `--write` deletes only
+  when the target file's contents are tracked in `HEAD` and clean; before bytes
+  are snapshotted in `.rheo/undo`, `cargo test` is the oracle, and a red tree
+  restores the cut. Unversioned, dirty, staged, ignored, or non-git files are
+  reported `removable (unversioned; not deleted)` and never mutated. `pub` API,
+  trait/impl methods, FFI/`no_mangle`/`extern`, `cfg`-gated, macro/test-reached,
+  and generated/vendored items stay guarded. `codegen`/`heal` never delete.
+- **LSP-backed API reuse.** `generate`/`heal` resolve a typed need against
+  existing project utilities first, then installed dependency crates, then the
+  standard library through LSP completion/auto-import; missing or ambiguous LSP
+  is `Unknown`/clarify, never a guessed call. Reuse preserves signatures, docs,
+  and tests, applies the server's import edit, and records `reused_apis`,
+  `imports_added`, and custom lines in the receipt. The old template remains a
+  labelled fallback; no network dependency is installed and global-library
+  prose is never code authority.
 - **Missing-concept lookup.** When a feature gap names a missing component, codegen
   asks the global library for the concept and attaches cited passages (document,
   page, quote) from every matching book to the gap. The lookup is advisory
@@ -389,6 +409,18 @@ one is refused by name, never smoothed over.
   and paddle-ball-brick/Breakout behavior families are measured; arbitrary game
   prose and general high-level synthesis refuse. `heal` is the corrective
   gate; `optimize` is the separate deletion/fold path.
+- **Deletion needs a witness and a versioned clean file.** A dead-code cut is
+  refused unless compiler diagnostics, zero LSP references, and the name-scan
+  guard agree; a whole-file cut also needs an unreferenced private `mod` and no
+  `include!`, manifest, build-script, or string path. `optimize --write` refuses
+  unversioned/dirty/staged/non-git content. Version control is durable
+  recovery; `rheo undo` is only the session-local last-plan snapshot and restores
+  a cut only when nothing changed afterward. There is no dedicated deletion flag; the read-only `audit --dead-code` report remains a separate alias over the same ledger.
+- **API reuse is compiler-verified, not prose-guessed.** A candidate with only
+  documentation overlap is not admitted, an uninstalled crate cannot be
+  selected, a compatible project utility is preferred, and ambiguous or absent
+  LSP resolution refuses or falls back to a labelled template. The compile/test
+  gate decides acceptance, not the resolver.
 - **A how-to question does not execute an unrelated book example.** A
   book-backed code example must match the request's artifact words (two for a
   multi-word artifact, one for a single-word artifact; generic "hello world

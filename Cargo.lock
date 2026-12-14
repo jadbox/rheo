@@ -469,6 +469,8 @@ name = "plugin-lsp"
 version = "0.1.0"
 dependencies = [
  "plugin-api",
+ "rheo-code",
+ "rheo-reason",
 ]
 
 [[package]]

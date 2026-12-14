@@ -1,9 +1,10 @@
 //! Code compaction projection: compiler-attested dead code, workspace-wide
 //! `pub` reachability audit, and structural skeleton & dispatch analysis.
 
-use crate::client::{Budget, Session, Symbol};
+use crate::client::Symbol;
 use crate::json::Value;
 use crate::search;
+use crate::workspace::WorkspaceIndex;
 use plugin_api::{Position, Range, TextEdit, apply_edits, text_at};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -159,6 +160,7 @@ pub struct CodeCompactReport {
     pub residual_functions: Vec<FunctionRef>,
     pub impl_groups: Vec<ImplGroup>,
     pub dispatch_functions: Vec<DispatchFunctionReport>,
+    pub dead_code_ledger: crate::dead_code::DeadCodeLedger,
     pub notes: Vec<String>,
 }
 
@@ -373,6 +375,7 @@ impl CodeCompactReport {
             ("residual_functions", Value::array(residual_json)),
             ("impl_groups", Value::array(impls_json)),
             ("dispatch_functions", Value::array(dispatch_json)),
+            ("dead_code_ledger", self.dead_code_ledger.to_json()),
             (
                 "notes",
                 Value::array(self.notes.iter().map(Value::string).collect()),
@@ -493,6 +496,33 @@ impl CodeCompactReport {
             }
         }
 
+        lines.push(self.dead_code_ledger.summary());
+        for item in &self.dead_code_ledger.functions {
+            lines.push(format!(
+                "  dead-code function {}:{} `{}` -> {}",
+                item.file.display(),
+                item.line,
+                item.name,
+                if item.cut.removable() {
+                    "removable".to_string()
+                } else {
+                    format!("report-only: {}", item.cut.reason().unwrap_or("refused"))
+                }
+            ));
+        }
+        for file in &self.dead_code_ledger.files {
+            lines.push(format!(
+                "  dead-code file {} `{}` -> {}",
+                file.file.display(),
+                file.module_name,
+                if file.cut.removable() {
+                    "removable".to_string()
+                } else {
+                    format!("report-only: {}", file.cut.reason().unwrap_or("refused"))
+                }
+            ));
+        }
+
         if !self.notes.is_empty() {
             lines.push("Notes:".to_string());
             for note in &self.notes {
@@ -544,9 +574,32 @@ pub fn compact_workspace_with(
         notes.push("source file list truncated at search limit".to_string());
     }
 
+    let mut workspace = if use_lsp {
+        let index = WorkspaceIndex::open(&root, crate::profile::RUST, budget);
+        if !index.available() {
+            notes.push(format!(
+                "LSP unavailable: {}",
+                index.error().unwrap_or("unknown reason")
+            ));
+        }
+        Some(index)
+    } else {
+        None
+    };
     let (pub_reachability, lsp_used) =
-        audit_pub_reachability(&root, &files, use_lsp, &mut notes, budget);
+        audit_pub_reachability(&root, &files, use_lsp, workspace.as_mut(), &mut notes);
     let shape_report = analyze_shapes(&root, &files)?;
+    let dead_code_ledger = match workspace.as_mut() {
+        Some(index) => crate::dead_code::analyze_dead_code_with_compiler_and_index(
+            &root, use_lsp, budget, &dead_code, index,
+        ),
+        None => {
+            crate::dead_code::analyze_dead_code_with_compiler(&root, use_lsp, budget, &dead_code)
+        }
+    };
+    if let Some(index) = workspace {
+        index.shutdown();
+    }
 
     Ok(CodeCompactReport {
         root,
@@ -560,6 +613,7 @@ pub fn compact_workspace_with(
         residual_functions: shape_report.residual_functions,
         impl_groups: shape_report.impl_groups,
         dispatch_functions: shape_report.dispatch_functions,
+        dead_code_ledger,
         notes,
     })
 }
@@ -590,6 +644,7 @@ pub fn compact_file(path: &Path) -> Result<CodeCompactReport, String> {
         residual_functions: shape_report.residual_functions,
         impl_groups: shape_report.impl_groups,
         dispatch_functions: shape_report.dispatch_functions,
+        dead_code_ledger: crate::dead_code::DeadCodeLedger::empty(&root),
         notes: Vec::new(),
     })
 }
@@ -657,7 +712,7 @@ fn run_bounded(
     })
 }
 
-fn collect_cargo_dead_code(
+pub(crate) fn collect_cargo_dead_code(
     root: &Path,
     budget: Option<Duration>,
 ) -> Result<(Vec<DeadCodeItem>, Vec<String>), String> {
@@ -822,7 +877,7 @@ fn collect_fixes_from_spans(spans: &[Value], out: &mut Vec<SuggestedFix>) {
     }
 }
 
-fn is_test_path(root: &Path, path: &Path) -> bool {
+pub(crate) fn is_test_path(root: &Path, path: &Path) -> bool {
     let rel = path.strip_prefix(root).unwrap_or(path);
     rel.components().any(|comp| {
         let s = comp.as_os_str().to_string_lossy();
@@ -830,7 +885,7 @@ fn is_test_path(root: &Path, path: &Path) -> bool {
     })
 }
 
-fn is_test_location(root: &Path, path: &Path, line_zero_based: u32) -> bool {
+pub(crate) fn is_test_location(root: &Path, path: &Path, line_zero_based: u32) -> bool {
     if is_test_path(root, path) {
         return true;
     }
@@ -873,8 +928,8 @@ fn audit_pub_reachability(
     root: &Path,
     files: &[PathBuf],
     use_lsp: bool,
+    workspace: Option<&mut WorkspaceIndex>,
     notes: &mut Vec<String>,
-    budget: Option<Duration>,
 ) -> (Vec<PubReachabilityItem>, bool) {
     let source_files: Vec<PathBuf> = files
         .iter()
@@ -887,19 +942,11 @@ fn audit_pub_reachability(
         return (items, false);
     }
 
-    let opened = match budget {
-        Some(limit) => {
-            Session::open_with_budget(root, crate::profile::RUST, Budget::from_limit(limit))
-        }
-        None => Session::open(root),
-    };
-    let mut session = match opened {
-        Ok(session) => session,
-        Err(error) => {
-            notes.push(format!("LSP unavailable: {error}"));
-            let items = scan_pub_items_unknown(root, &source_files, "LSP unavailable");
-            return (items, false);
-        }
+    let Some(session) = workspace.filter(|index| index.available()) else {
+        // The caller already recorded the unavailable reason when it opened
+        // the shared index; this branch keeps the read-only fallback intact.
+        let items = scan_pub_items_unknown(root, &source_files, "LSP unavailable");
+        return (items, false);
     };
 
     let mut items = Vec::new();
@@ -928,11 +975,7 @@ fn audit_pub_reachability(
             }
             let rel_file = file.strip_prefix(root).unwrap_or(file).to_path_buf();
             let probe_name = format!("{}_rheo_probe", sym.name);
-            let pos = Position {
-                line: sym.line,
-                character: sym.character,
-            };
-            match session.rename(file, pos, &probe_name) {
+            match session.rename(file, sym.line, sym.character, &probe_name) {
                 Ok(file_edits) => {
                     let mut prod_refs = 0usize;
                     let mut test_refs = 0usize;
@@ -992,7 +1035,7 @@ fn audit_pub_reachability(
         }
     }
 
-    session.shutdown();
+    let _ = session;
     (items, true)
 }
 
@@ -1893,6 +1936,7 @@ mod tests {
             residual_functions: Vec::new(),
             impl_groups: Vec::new(),
             dispatch_functions: Vec::new(),
+            dead_code_ledger: crate::dead_code::DeadCodeLedger::empty(Path::new("/tmp/root")),
             notes: Vec::new(),
         };
         let json = report.to_json();

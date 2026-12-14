@@ -8,6 +8,7 @@
 
 use crate::route::{Target, bare_function_name, resolve_target, unquote};
 use rheo_reason::cut_certificate::{CutCertificate, CutReplay, CutSpan};
+#[cfg(test)]
 use rheo_reason::reference::ReferenceVerdict;
 use std::collections::BTreeMap;
 use std::fs;
@@ -1430,10 +1431,7 @@ fn save_copy(file: &Path, report: &rheo_host::update::OptimizeReport) -> Result<
 /// WGSL has no cargo oracle and no semantic rewrite pass. Its safe cuts are
 /// static: an unreachable helper cannot run; an adjacent pure `let` with the
 /// same rhs reuses the first binding. The proof is the certificate.
-fn optimize_wgsl(
-    file: &Path,
-    preview: bool,
-) -> Result<rheo_host::update::OptimizeReport, String> {
+fn optimize_wgsl(file: &Path, preview: bool) -> Result<rheo_host::update::OptimizeReport, String> {
     let source =
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let edits = rheo_wgsl::safe_edits(&source)?;
@@ -1604,6 +1602,10 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>, json: bool) -> Result<Ex
     let mut code_files = 0usize;
     let mut failed = 0usize;
     let mut contexts: BTreeMap<PathBuf, rheo_host::update::CrateContext> = BTreeMap::new();
+    let has_rust = files
+        .iter()
+        .any(|file| file.extension().is_some_and(|ext| ext == "rs"))
+        || dir.join("Cargo.toml").is_file();
     let dir_test = crate::policy::root_for(dir)
         .map(|root| crate::policy::Policy::load(&root))
         .transpose()?
@@ -1653,6 +1655,20 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>, json: bool) -> Result<Ex
             Err(reason) => {
                 failed += 1;
                 println!("  {}: {reason}", file.display());
+            }
+        }
+    }
+    if has_rust {
+        let ledger = crate::dead_cut::analyze(dir);
+        println!("dead code:");
+        print!("{}", crate::dead_cut::render_ledger(&ledger));
+        if matches!(simplify, Some(SimplifyMode::Overwrite)) {
+            match crate::dead_cut::apply(dir, &ledger) {
+                Ok(outcome) => print!("{}", crate::dead_cut::render_outcome(dir, &outcome)),
+                Err(error) => {
+                    failed += 1;
+                    println!("  dead-code cut refused: {error}");
+                }
             }
         }
     }
@@ -1707,175 +1723,52 @@ fn note_emit(file: &Path) {
     );
 }
 
-/// `audit --dead-code <path>`: candidates for unreferenced functions. A
-/// name-reference scan, not a call graph (decision 0162): a bare name that
-/// occurs no more than once in the searched code files is a candidate, and
-/// the report says so rather than claiming proof.
+/// `audit --dead-code <path>`: one evidence-bearing ledger over the project.
+/// The LSP reference path and the name-scan guard share one report; a missing
+/// server is `Unknown`, never a dead guess.
 fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
     let root = if path.is_dir() {
         path.to_path_buf()
     } else {
         path.parent().unwrap_or(path).to_path_buf()
     };
-    let mut files = Vec::new();
-    collect_code(&root, &mut files)?;
-    let mut sources: Vec<(PathBuf, rheo_code::code_reader::Language, String)> = Vec::new();
-    for file in &files {
-        let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
-            continue;
-        };
-        let Some(language) = adapter.language else {
-            continue;
-        };
-        if let Ok(source) = fs::read_to_string(file) {
-            sources.push((file.clone(), language, source));
-        }
-    }
-    if sources.is_empty() {
-        return Err(format!(
-            "{} holds no code file with an adapter",
-            root.display()
-        ));
-    }
-    let total: usize = sources
-        .iter()
-        .map(|(_, language, source)| {
-            rheo_code::code_reader::function_names(*language, source).len()
-        })
-        .sum();
-    let language = sources.first().map(|(_, language, _)| *language);
-    let homogeneous =
-        language.is_some_and(|only| sources.iter().all(|(_, other, _)| *other == only));
-    // The LSP answers workspace-wide references (other files, other crates).
-    // Its absence is not a verdict: the name scan is the labelled fallback.
-    let project = language.filter(|_| homogeneous).and_then(|language| {
-        lsp_project(path).filter(|(_, manifest_language)| *manifest_language == language)
-    });
-    let (candidates, unresolved, guarded, platform, mode) = match (project, language) {
-        (Some((project, _)), Some(language)) => match lsp_dead_code(&project, &sources, language) {
-            Ok((candidates, unresolved, platform)) => {
-                // A file outside the server's project model is invisible to
-                // the LSP. A name the text still references is not dead: the
-                // scan is a guard, not a competitor.
-                let mut kept = Vec::new();
-                let mut guarded = 0usize;
-                for candidate in candidates {
-                    let bare = candidate
-                        .name
-                        .rsplit(['.', ':'])
-                        .next()
-                        .unwrap_or(candidate.name.as_str())
-                        .trim();
-                    let scanned: usize = sources
-                        .iter()
-                        .map(|(_, _, text)| word_count(text, bare))
-                        .sum();
-                    if scanned > 1 {
-                        guarded += 1;
-                    } else {
-                        kept.push(candidate);
-                    }
-                }
-                (
-                    kept,
-                    unresolved,
-                    guarded,
-                    platform,
-                    format!("LSP workspace + name-scan guard: {}", project.display()),
-                )
-            }
-            Err(reason) => {
-                eprintln!("note: LSP unavailable for dead-code ({reason}); using the name scan");
-                let (fallback, platform) = split_platform(name_scan(&sources, &root), &sources);
-                let fallback = fallback
-                    .into_iter()
-                    .map(|mut candidate| {
-                        candidate.verdict = ReferenceVerdict::unknown(
-                            "lsp",
-                            format!(
-                                "unavailable: {reason}; {}",
-                                candidate.verdict.render().trim_end()
-                            ),
-                        );
-                        candidate
-                    })
-                    .collect();
-                (
-                    fallback,
-                    0,
-                    0,
-                    platform,
-                    format!("name scan in {} (LSP unknown)", root.display()),
-                )
-            }
-        },
-        _ => {
-            let (fallback, platform) = split_platform(name_scan(&sources, &root), &sources);
-            (
-                fallback,
-                0,
-                0,
-                platform,
-                format!("name scan in {}", root.display()),
-            )
-        }
-    };
-    for candidate in &candidates {
+    let ledger = plugin_lsp::dead_code::analyze_dead_code(&root, true, None);
+    for item in &ledger.functions {
+        let display = root.join(&item.file);
         println!(
-            "{}:{}  candidate ({} reference(s); {mode})",
-            candidate.file.display(),
-            candidate.name,
-            candidate.references
+            "{}:{}  candidate ({} reference(s); {})",
+            display.display(),
+            item.name,
+            item.references,
+            ledger.mode
         );
-        print!("{}", candidate.verdict.render());
+        print!("{}", item.verdict.render());
     }
-    if unresolved > 0 {
-        println!("{unresolved} function(s) unresolved by the LSP (not called dead)");
-    }
-    if guarded > 0 {
-        println!("{guarded} LSP candidate(s) reached by the name scan (not called dead)");
-    }
-    if platform > 0 {
+    if ledger.unresolved > 0 {
         println!(
-            "{platform} cfg-gated function(s) are Unknown (platform-specific; not called dead)"
+            "{} function(s) unresolved by the LSP (not called dead)",
+            ledger.unresolved
+        );
+    }
+    if ledger.guarded > 0 {
+        println!(
+            "{} LSP candidate(s) reached by the name scan (not called dead)",
+            ledger.guarded
+        );
+    }
+    if ledger.platform > 0 {
+        println!(
+            "{} cfg-gated function(s) are Unknown (platform-specific; not called dead)",
+            ledger.platform
         );
     }
     println!(
-        "{total} functions, {} unreferenced candidate(s) ({mode})",
-        candidates.len()
+        "{} functions, {} unreferenced candidate(s) ({})",
+        ledger.total_functions,
+        ledger.functions.len(),
+        ledger.mode
     );
     Ok(ExitCode::SUCCESS)
-}
-
-/// The manifest that makes a language server useful, searched upward.
-fn lsp_project(start: &Path) -> Option<(PathBuf, rheo_code::code_reader::Language)> {
-    use rheo_code::code_reader::Language;
-    let mut dir = if start.is_dir() {
-        start.to_path_buf()
-    } else {
-        start.parent()?.to_path_buf()
-    };
-    for _ in 0..8 {
-        if dir.join("Cargo.toml").is_file() {
-            return Some((dir, Language::Rust));
-        }
-        if dir.join("package.json").is_file() {
-            return Some((dir, Language::TypeScript));
-        }
-        if dir.join("pyproject.toml").is_file() || dir.join("setup.py").is_file() {
-            return Some((dir, Language::Python));
-        }
-        dir = dir.parent()?.to_path_buf();
-    }
-    None
-}
-
-/// One dead-code candidate with the reference verdict that judges it.
-struct DeadCandidate {
-    file: PathBuf,
-    name: String,
-    references: usize,
-    verdict: ReferenceVerdict,
 }
 
 /// The Rust LSP's reference verdict for one function: `Live` with the
@@ -1918,8 +1811,8 @@ fn lsp_reference_verdict_with(
     verdict
 }
 
-/// The per-symbol reference query, shared by the single-target oracle and the
-/// dead-code audit so both use one session shape.
+/// The per-symbol reference query used by the single-target oracle test.
+#[cfg(test)]
 fn lsp_reference_verdict_for(
     session: &mut plugin_lsp::Session,
     root: &Path,
@@ -1980,147 +1873,10 @@ fn lsp_reference_verdict_for(
     }
 }
 
-/// Workspace references through the language server. A symbol the server
-/// cannot answer is `unresolved`, never a candidate: silence is not evidence.
-fn lsp_dead_code(
-    root: &Path,
-    sources: &[(PathBuf, rheo_code::code_reader::Language, String)],
-    language: rheo_code::code_reader::Language,
-) -> Result<(Vec<DeadCandidate>, usize, usize), String> {
-    use rheo_code::code_reader::Language;
-    let profile = match language {
-        Language::Rust => plugin_lsp::RUST,
-        Language::TypeScript => plugin_lsp::TYPESCRIPT,
-        Language::Python => plugin_lsp::PYTHON,
-        // No WGSL language server in the table: the name scan is the labelled
-        // fallback, not a proof.
-        Language::Wgsl => return Err("WGSL has no language server".to_string()),
-    };
-    let mut session = plugin_lsp::Session::open_with(root, profile)?;
-    let mut candidates = Vec::new();
-    let mut unresolved = 0usize;
-    let mut platform = 0usize;
-    for (file, _, source) in sources {
-        let symbols = match session.document_symbols(file) {
-            Ok(symbols) => symbols,
-            Err(_) => {
-                unresolved += rheo_code::code_reader::function_names(language, source).len();
-                continue;
-            }
-        };
-        for name in rheo_code::code_reader::function_names(language, source) {
-            let bare = name
-                .rsplit(['.', ':'])
-                .next()
-                .unwrap_or(name.as_str())
-                .trim();
-            // An entry point is called from outside the file (the test
-            // harness, `main`, a consumer): never a dead candidate. The check
-            // uses the bare name so a nested `#[test]` is seen.
-            if rheo_code::code_reader::entry_point(language, source, bare) {
-                continue;
-            }
-            // A cfg-gated body is compiled on another target: its references
-            // are target-specific, so the current target cannot call it dead.
-            if rheo_code::code_reader::cfg_gated(language, source, bare) {
-                platform += 1;
-                continue;
-            }
-            let verdict =
-                lsp_reference_verdict_for(&mut session, root, file, &name, &symbols, profile);
-            match verdict {
-                ReferenceVerdict::Dead { .. } => candidates.push(DeadCandidate {
-                    file: file.clone(),
-                    name,
-                    references: 0,
-                    verdict,
-                }),
-                ReferenceVerdict::Live { .. } => {}
-                ReferenceVerdict::Unknown { .. } => unresolved += 1,
-            }
-        }
-    }
-    session.shutdown();
-    Ok((candidates, unresolved, platform))
-}
-
-/// Remove a cfg-gated name from a name-scan list; it is target-specific, not
-/// an unreferenced body. The count is the platform boundary the audit names.
-fn split_platform(
-    candidates: Vec<DeadCandidate>,
-    sources: &[(PathBuf, rheo_code::code_reader::Language, String)],
-) -> (Vec<DeadCandidate>, usize) {
-    let mut kept = Vec::new();
-    let mut platform = 0usize;
-    for candidate in candidates {
-        let bare = candidate
-            .name
-            .rsplit(['.', ':'])
-            .next()
-            .unwrap_or(candidate.name.as_str())
-            .trim();
-        let gated = sources
-            .iter()
-            .find(|(file, _, _)| *file == candidate.file)
-            .is_some_and(|(_, language, source)| {
-                rheo_code::code_reader::cfg_gated(*language, source, bare)
-            });
-        if gated {
-            platform += 1;
-        } else {
-            kept.push(candidate);
-        }
-    }
-    (kept, platform)
-}
-
 fn word_count(text: &str, needle: &str) -> usize {
     text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
         .filter(|word| *word == needle)
         .count()
-}
-
-/// The labelled fallback: a whole-word count over the searched files.
-fn name_scan(
-    sources: &[(PathBuf, rheo_code::code_reader::Language, String)],
-    root: &Path,
-) -> Vec<DeadCandidate> {
-    let mut candidates = Vec::new();
-    for (file, language, source) in sources {
-        for name in rheo_code::code_reader::function_names(*language, source) {
-            // An entry point is called from outside the file: the test
-            // harness, a consumer, a route.
-            if rheo_code::code_reader::entry_point(*language, source, &name) {
-                continue;
-            }
-            let bare = name
-                .rsplit(['.', ':'])
-                .next()
-                .unwrap_or(name.as_str())
-                .trim();
-            let references: usize = sources
-                .iter()
-                .map(|(_, _, text)| word_count(text, bare))
-                .sum();
-            if references <= 1 {
-                let verdict = ReferenceVerdict::dead(
-                    "name scan",
-                    format!("{}:{name}", file.display()),
-                    vec![format!(
-                        "{references} name reference(s); a name scan is a candidate, not an LSP proof"
-                    )],
-                );
-                candidates.push(DeadCandidate {
-                    file: file.clone(),
-                    name,
-                    references,
-                    verdict,
-                });
-            }
-        }
-    }
-    let _ = root;
-    candidates
 }
 
 /// A3: the formatter table. A language with no installed formatter refuses
@@ -3601,10 +3357,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         // `condense` is the same operation on a code file. A prose file and a
         // directory fall through to the prose/ambiguity routes below.
         if lower.starts_with("condense ") {
-            let raw = trimmed["condense ".len()..]
-                .trim()
-                .trim_matches('"')
-                .trim();
+            let raw = trimmed["condense ".len()..].trim().trim_matches('"').trim();
             let (target, mut mode) = split_simplify_mode(raw);
             if write && mode == SimplifyMode::Preview {
                 mode = SimplifyMode::Overwrite;

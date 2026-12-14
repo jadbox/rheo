@@ -56,92 +56,154 @@ pub fn discover_api_with(
     profile: crate::profile::LanguageProfile,
 ) -> Result<Vec<ApiCandidate>, String> {
     let prefix = prefix.trim();
-    if prefix.len() < 2
-        || !prefix
-            .chars()
-            .all(|ch| ch.is_ascii_alphabetic() || ch == '_')
-    {
+    if !valid_prefix(prefix) {
         return Err(format!("`{prefix}` is not an identifier prefix"));
     }
-    let file = match file {
-        Some(file) => crate::resolve_file(root, file)?,
-        None => first_source_file(root, profile)?,
+    let Some(mut probe) = ApiProbe::open(root, &[prefix.to_string()], context, file, profile)?
+    else {
+        return Ok(Vec::new());
     };
-    let original =
-        std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let (probe, line) = probe_text(&original, prefix, profile);
-    let position = Position {
-        line,
-        character: profile.probe_indent.len() as u32 + prefix.len() as u32,
-    };
-    let mut session = Session::open_with_buffer_profile(root, &file, probe, profile)?;
-    let items = session.completion(&file, position)?;
+    let candidates = probe.candidates_for(prefix);
+    probe.shutdown();
+    candidates
+}
 
-    let words: BTreeSet<String> = context
-        .iter()
-        .map(|word| word.to_ascii_lowercase())
-        .filter(|word| word.len() >= 3)
-        .collect();
-    let lower_prefix = prefix.to_ascii_lowercase();
-    let mut picked: Vec<Completion> = items
-        .into_iter()
-        .filter(|item| matches!(item.kind, 2 | 3))
-        .filter(|item| item.name.to_ascii_lowercase().starts_with(&lower_prefix))
-        .filter(|item| {
-            item.detail.as_deref().is_none_or(|detail| {
-                !detail.contains("unsafe") && !detail.starts_with("macro_rules!")
-            })
-        })
-        .take(16)
-        .collect();
-    for item in &mut picked {
-        let _ = session.resolve(item);
+fn valid_prefix(prefix: &str) -> bool {
+    prefix.len() >= 2
+        && prefix
+            .chars()
+            .all(|ch| ch.is_ascii_alphabetic() || ch == '_')
+}
+
+/// One language-server session holding several identifier probes in an
+/// unsaved buffer. Each prefix is a separate probe function so a resolve
+/// request for one candidate cannot affect another prefix.
+pub struct ApiProbe {
+    session: Session,
+    file: PathBuf,
+    positions: std::collections::BTreeMap<String, Position>,
+    words: BTreeSet<String>,
+}
+
+impl ApiProbe {
+    pub fn open(
+        root: &Path,
+        prefixes: &[String],
+        context: &[String],
+        file: Option<&Path>,
+        profile: crate::profile::LanguageProfile,
+    ) -> Result<Option<Self>, String> {
+        let mut valid = Vec::new();
+        for raw in prefixes {
+            let prefix = raw.trim();
+            if valid_prefix(prefix) && !valid.iter().any(|known: &String| known == prefix) {
+                valid.push(prefix.to_string());
+            }
+        }
+        if valid.is_empty() {
+            return Ok(None);
+        }
+        let file = match file {
+            Some(file) => crate::resolve_file(root, file)?,
+            None => first_source_file(root, profile)?,
+        };
+        let original = std::fs::read_to_string(&file)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let (probe, positions) = batch_probe_text(&original, &valid, profile);
+        let session = Session::open_with_buffer_profile(root, &file, probe, profile)?;
+        let words: BTreeSet<String> = context
+            .iter()
+            .map(|word| word.to_ascii_lowercase())
+            .filter(|word| word.len() >= 3)
+            .collect();
+        Ok(Some(Self {
+            session,
+            file,
+            positions,
+            words,
+        }))
     }
-    session.shutdown();
 
-    let mut candidates: Vec<ApiCandidate> = picked
-        .into_iter()
-        .map(|item| {
-            let docs = item.docs.clone();
-            let mut score = 0;
-            if item.name.eq_ignore_ascii_case(prefix) {
-                score += 3;
-            }
-            if !item.imports.is_empty() {
-                score += 1;
-            }
-            let docs_lower = docs.as_deref().unwrap_or("").to_ascii_lowercase();
-            for word in &words {
-                if docs_lower.contains(word) {
-                    score += 2;
+    pub fn candidates_for(&mut self, prefix: &str) -> Result<Vec<ApiCandidate>, String> {
+        let Some(position) = self.positions.get(prefix).cloned() else {
+            return Ok(Vec::new());
+        };
+        let mut items = self.session.completion(&self.file, position)?;
+        items.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+                .then(a.detail.cmp(&b.detail))
+                .then(a.imports.cmp(&b.imports))
+                .then_with(|| {
+                    let left = a.edits.first().map(|edit| edit.new_text.as_str()).unwrap_or("");
+                    let right = b.edits.first().map(|edit| edit.new_text.as_str()).unwrap_or("");
+                    left.cmp(right)
+                })
+        });
+        let lower_prefix = prefix.to_ascii_lowercase();
+        let mut picked: Vec<Completion> = items
+            .into_iter()
+            .filter(|item| matches!(item.kind, 2 | 3))
+            .filter(|item| item.name.to_ascii_lowercase().starts_with(&lower_prefix))
+            .filter(|item| {
+                item.detail.as_deref().is_none_or(|detail| {
+                    !detail.contains("unsafe") && !detail.starts_with("macro_rules!")
+                })
+            })
+            .take(32)
+            .collect();
+        for item in &mut picked {
+            let _ = self.session.resolve(item);
+        }
+        let mut candidates: Vec<ApiCandidate> = picked
+            .into_iter()
+            .map(|item| {
+                let docs = item.docs.clone();
+                let mut score = 0;
+                if item.name.eq_ignore_ascii_case(prefix) {
+                    score += 3;
                 }
-            }
-            if item
-                .detail
-                .as_deref()
-                .is_some_and(|detail| detail.contains("Result"))
-            {
-                score += 1;
-            }
-            ApiCandidate {
-                kind: item.kind,
-                name: item.name,
-                import_path: item.imports.first().cloned(),
-                detail: item.detail,
-                docs,
-                import_edits: item.edits,
-                score,
-            }
-        })
-        .collect();
-    candidates.sort_by(|a, b| {
-        b.score
-            .cmp(&a.score)
-            .then(a.name.cmp(&b.name))
-            .then(a.import_path.cmp(&b.import_path))
-    });
-    candidates.dedup_by(|a, b| a.name == b.name && a.import_path == b.import_path);
-    Ok(candidates)
+                if !item.imports.is_empty() {
+                    score += 1;
+                }
+                let docs_lower = docs.as_deref().unwrap_or("").to_ascii_lowercase();
+                for word in &self.words {
+                    if docs_lower.contains(word) {
+                        score += 2;
+                    }
+                }
+                if item
+                    .detail
+                    .as_deref()
+                    .is_some_and(|detail| detail.contains("Result"))
+                {
+                    score += 1;
+                }
+                ApiCandidate {
+                    kind: item.kind,
+                    name: item.name,
+                    import_path: item.imports.first().cloned(),
+                    detail: item.detail,
+                    docs,
+                    import_edits: item.edits,
+                    score,
+                }
+            })
+            .collect();
+        candidates.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then(a.name.cmp(&b.name))
+                .then(a.import_path.cmp(&b.import_path))
+        });
+        candidates.dedup_by(|a, b| a.name == b.name && a.import_path == b.import_path);
+        Ok(candidates)
+    }
+
+    pub fn shutdown(self) {
+        self.session.shutdown();
+    }
 }
 
 fn first_source_file(
@@ -155,26 +217,44 @@ fn first_source_file(
         .ok_or_else(|| format!("no {} files under {}", profile.name, root.display()))
 }
 
-/// Append a valid probe item; the returned line is the prefix line.
-fn probe_text(
+/// Append one probe item per prefix; each map value is the prefix position.
+fn batch_probe_text(
     original: &str,
-    prefix: &str,
+    prefixes: &[String],
     profile: crate::profile::LanguageProfile,
-) -> (String, u32) {
+) -> (String, std::collections::BTreeMap<String, Position>) {
     let mut text = original.to_string();
     if !text.ends_with('\n') {
         text.push('\n');
     }
-    let base = text.lines().count() as u32;
     text.push('\n');
-    text.push_str(profile.probe_open);
-    text.push('\n');
-    text.push_str(profile.probe_indent);
-    text.push_str(prefix);
-    text.push('\n');
-    text.push_str(profile.probe_close);
-    text.push('\n');
-    (text, base + 2)
+    let mut line = text.matches('\n').count() as u32;
+    let mut positions = std::collections::BTreeMap::new();
+    for (index, prefix) in prefixes.iter().enumerate() {
+        let open = profile.probe_open.replacen(
+            "__rheo_api_probe",
+            &format!("__rheo_api_probe_{index}"),
+            1,
+        );
+        text.push_str(&open);
+        text.push('\n');
+        line += 1;
+        text.push_str(profile.probe_indent);
+        text.push_str(prefix);
+        positions.insert(
+            prefix.clone(),
+            Position {
+                line,
+                character: (profile.probe_indent.len() + prefix.len()) as u32,
+            },
+        );
+        text.push('\n');
+        line += 1;
+        text.push_str(profile.probe_close);
+        text.push('\n');
+        line += 1;
+    }
+    (text, positions)
 }
 
 /// Compose `<discovered>(path, value)?;` inside `function`, with the server's
@@ -418,9 +498,15 @@ mod tests {
 
     #[test]
     fn probe_line_is_the_prefix_line() {
-        let (text, line) = probe_text("fn a() {}\n", "write", crate::profile::RUST);
+        let (text, positions) = batch_probe_text(
+            "fn a() {}\n",
+            &["write".to_string()],
+            crate::profile::RUST,
+        );
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[line as usize], "    write");
+        let position = positions.get("write").expect("write probe");
+        assert_eq!(lines[position.line as usize], "    write");
+        assert_eq!(position.character, 9);
     }
 
     #[test]

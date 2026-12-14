@@ -746,6 +746,42 @@ multi-book retrieval and cite passage witnesses per document; a book-backed
 code example tries candidate books in order until a matching listing is found.
 An explicit folder, reader, or file scope keeps its named target.
 
+**Certified dead-code deletion is one ledger.** `optimize <dir>` previews
+removable free functions and private files from one shared LSP workspace view:
+compiler `dead_code` diagnostics, zero LSP references, and the name-scan guard
+must agree; witness, span, references, guard status, and refusal reason travel
+per candidate. `pub` API, trait/impl methods, `#[no_mangle]`/`extern`/FFI,
+`cfg`-gated or macro/test-reached bodies, and generated/vendored files are
+refused. A whole-file cut requires every top-level item removable, a private
+unreferenced `mod` declaration, and no `include!`, build-script, manifest, or
+string path naming it; the wiring update and deletion share one transaction.
+There is no dedicated deletion flag (`audit --dead-code` remains the read-only
+alias over the same ledger). `optimize --write` deletes only when the
+target file's current contents are tracked in `HEAD` and clean (no staged or
+unstaged difference); untracked, dirty, ignored, or non-git files are reported
+`removable (unversioned; not deleted)` and never mutated. Before bytes are
+captured in `.rheo/undo`, `cargo test` is the oracle, and a red tree restores
+the cut. Version control is durable recovery; `rheo undo` is the session-local
+last-plan safety net and restores only when the post-plan hashes still match.
+`codegen`/`heal` never emit `Delete` and never enter this path.
+
+**LSP-backed API reuse is compiler-verified.** A typed `Need` built from the
+`Spec`/effect IR and the function contract is resolved deterministically:
+same-project utility via workspace symbols and signature compatibility, then an
+installed dependency crate, then a standard-library API via LSP
+completion/auto-import, then an existing template/law, then clarify/refuse. A
+candidate is admitted only with semantic name/signature evidence plus output
+and error compatibility; documentation may rank but never admit alone. Only
+dependencies already present in project metadata are eligible; no network
+install, invented feature flag, LLM choice, or global-library prose can select
+an API. Missing or ambiguous LSP results are `Unknown`/clarify, never a guessed
+call. Generator and `heal` reuse emits a call with the server's import edit (or
+a thin adapter for a close signature), preserves the original signature, docs,
+and tests, and records `reused_apis`, `imports_added`, and custom lines in the
+receipt; the compile/test gate decides acceptance and restores on red, and the
+old template remains the labelled fallback. The global library remains advisory
+only, never code authority.
+
 **Game-codegen denominator and boundary.** The authored positive corpus has two
 deterministic families. A Pacman feature document with 8 explicit `FeatureSpec`
 rows (1 whole-program row selecting the maze family; the other 7 rows kept as
@@ -886,6 +922,12 @@ CPU-only, and a manifest that links one is a two-span contradiction.
 - `generate_code` bypasses the `ChangeSet` gate, uses a lossy prose summary as
   a codegen authority, or is described as an optimizer or a general
   prose-to-game generator;
+- a dead-code cut lacks compiler + LSP + name-scan agreement, deletes an
+  unversioned/dirty/non-git file, leaves a dangling `mod`/`include!`, or cannot
+  be restored by the undo snapshot after a red oracle;
+- an API-reuse candidate is chosen from documentation alone, comes from an
+  uninstalled crate, skips a compatible project utility, guesses past a missing
+  or ambiguous LSP, or breaks compilation/tests;
 - a natural text states a two-premise chain and derives nothing, while an
   authored closed corpus derives its stated closure;
 - a claim of speed, size, or percentage has no machine, corpus, percentile, and
