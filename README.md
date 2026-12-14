@@ -423,6 +423,8 @@ rheo heal --diff change.patch --check
 
 # The commit gate: the working diff, read-only.
 rheo gate
+# In CI/pre-commit, block on weak or compile-only changes.
+./scripts/gate-ci.sh --test "cargo test -q"
 
 # Optimize a file or project: certified rewrites, preview.
 rheo optimize src/lib.rs

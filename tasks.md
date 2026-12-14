@@ -28,7 +28,8 @@ reverted production; the check is read-only, the write is for handoff.
   p50 ≈ 6 s.
 - [x] **`rheo gate` verb.** Reads the working diff (or `--diff`), runs the
   check, exits 1 on weak/compile and 0 on witnessed/partial. Tests `gate` 3.
-- [ ] **CI wrapper.** A workflow/pre-commit example around `rheo gate`.
+- [x] **CI wrapper.** `scripts/gate-ci.sh` runs `rheo gate` with a test
+  command; exit 1 blocks. README shows the pre-commit/CI call.
 - [ ] **Falsifier.** A pinned replay admits a patch whose test passes on the
   revert, or a manifest is marked verified.
 
@@ -76,10 +77,12 @@ calls on tasks that need the unique capability, not total calls.
 - [x] Usage log at `~/.cache/rheo/mcp-usage.jsonl` (tool, ms, error, root; no
   arguments), **current UTC day only** — a log from an earlier day is truncated
   before the first event.
-- [ ] No-context experiment with three need-tasks: a cited local-library
-  question, a weak-test change, a local image.
-- **Falsifier.** Zero correct calls on the need-tasks after the descriptions and
-  instructions; then the MCP server is a harness capability, not the product.
+- [x] **No-context need-task probe.** A fresh subagent used `ask` (library
+  citation, HTML5 Cookbook p193), `edit` (weak-test change; `red-before:
+  assert`), and `inspect_media` (red square) for the three tasks; no friction.
+  The earlier plain-crate zero was demand, not discoverability.
+- **Falsifier.** A need-task where the agent uses a native workaround and the
+  tool would have been correct.
 
 ## Landed recently (evidence)
 
