@@ -413,6 +413,9 @@ rheo heal src/lib.rs --from new.rs --goal "returns the sum of values" --write
 
 # A patch: one or more files, the changed test target.
 rheo heal --diff change.patch --write
+
+# Feature-gated code: name the suite that can see the change.
+rheo heal --diff change.patch --test "cargo test --features v7" --write
 ```
 
 - **Commit first.** The tree must be clean; `--base REV` writes against an
@@ -425,7 +428,9 @@ rheo heal --diff change.patch --write
   production for the red-before, and copies back only on green. It keeps a
   `.rheo/proposal/<digest>/` backup, a `restore:` line, and a receipt.
   `red: assert` is behavioral; `red: compile` on a new surface is a compile
-  witness, not behavior.
+  witness, not behavior. `--test CMD` overrides the derived command; a test
+  behind a non-default feature is invisible without it. The red keeps tests
+  anywhere in the file, not only a tail module.
 - **Tiers.** `documented` = the doc predates the body; `self-attested` = they
   arrived together (agreement, not evidence); `proved` = the shared key;
   `finding` = a two-citation mismatch; `unread` = the suite is the only witness.

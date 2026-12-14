@@ -72,6 +72,16 @@ fn patch_after(dir: &Path, edit: impl FnOnce()) -> String {
 }
 
 fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32>, String) {
+    heal_with_suite(dir, patch, goal, write, None)
+}
+
+fn heal_with_suite(
+    dir: &Path,
+    patch: &str,
+    goal: Option<&str>,
+    write: bool,
+    suite: Option<&str>,
+) -> (Option<i32>, String) {
     let path = dir.join("change.patch");
     fs::write(&path, patch).expect("patch");
     let mut command = Command::new(binary());
@@ -84,6 +94,9 @@ fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32
     ]);
     if let Some(goal) = goal {
         command.args(["--goal", goal]);
+    }
+    if let Some(suite) = suite {
+        command.args(["--test", suite]);
     }
     if write {
         command.arg("--write");
@@ -276,6 +289,22 @@ fn a_multi_file_patch_adds_the_test() {
     assert!(output.contains("red: assert"), "{output}");
     assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
     assert_eq!(fs::read_to_string(dir.join("tests/check.rs")).expect("test"), test);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_suite_override_is_the_command_that_runs() {
+    let before = "pub fn f() -> i64 {\n    1\n}\n";
+    let after = "pub fn f() -> i64 {\n    2\n}\n";
+    let dir = repo("suite", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    // A command that always fails proves the override reached the gate.
+    let (code, output) = heal_with_suite(&dir, &patch, None, true, Some("false"));
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("the suite failed on the patch (false)"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
     let _ = fs::remove_dir_all(&dir);
 }
 

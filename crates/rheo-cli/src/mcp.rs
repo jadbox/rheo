@@ -164,6 +164,7 @@ fn tools() -> Value {
                 "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
                 "goal": {"type": "string", "description": "Optional claim; narrows the checked function."},
                 "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
+                "suite": {"type": "string", "description": "Optional test command, e.g. `cargo test --features v7`; the default is derived from the changed files."},
                 "root": root_property()
             }),
             &["content"]
@@ -312,6 +313,10 @@ fn call(params: &Value) -> Result<Value, String> {
                 if let Some(base) = base {
                     args.push("--base".to_string());
                     args.push(base.to_string());
+                }
+                if let Some(suite) = text("suite") {
+                    args.push("--test".to_string());
+                    args.push(suite.to_string());
                 }
                 args
             } else {

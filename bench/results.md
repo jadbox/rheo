@@ -81,6 +81,39 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## Real-commit replay — 2026-12-14
+
+The gate replayed on merged `uuid` commits (pinned clone; patch = `git show <sha>`):
+
+| commit | change | verdict |
+|---|---|---|
+| `285967d` | case-insensitive `urn:uuid:` prefix | **written**, red assert |
+| `34ec102` | v7 counter below the version nibble | **written**, red assert (with `--features v7`) |
+| `4639d67` | subsec ordering for earlier seconds | **written**, red assert (with `--features v7`) |
+| `97eceffa` | `with_additional_precision_bits` | refused: compile-red on an existing function |
+| `fda00eb` | overflow panic fix + benches/Cargo.toml | refused: the diff gate handles `.rs`/`.md`/`.txt` |
+
+**Three real commits witnessed; zero false admits after the fix.** The replay
+found three gate bugs the authored pilot could not:
+
+1. **Coverage misclassification.** `changed_functions` skipped any function
+   below the first `#[cfg(test)]` in a file, so a production change in a module
+   after an early test module was written as a *coverage* change with no
+   red-before. The filter is gone; `library_function_names` already excludes
+   test functions.
+2. **Tail-only red.** `test_module` took everything from the first
+   `#[cfg(test)]` to EOF, so a non-tail test was kept in name only and the
+   production was never reverted. `revert_production` now replaces each changed
+   function with its before slice and keeps every test.
+3. **Feature-gated tests were invisible.** The derived command runs the default
+   feature set; `--test "cargo test --features v7"` names the suite. Two of the
+   five commits (`34ec102`, `4639d67`) need it; without it they are refused as
+   weak.
+
+Boundaries named: a compile-red on an existing function still refuses
+(`97eceffa`); a patch touching manifests or benches refuses by shape
+(`fda00eb`).
+
 ## Proof labels and the refusal boundary — 2026-12-14
 
 **Echoes stop proving when the body moves.** Two sampled echo proofs, body

@@ -833,8 +833,30 @@ fn refused(
 
 /// The production functions whose body differs between the two sources. A
 /// test function (after the first `#[cfg(test)]`) is not a goal target.
+/// The after source with every changed production function reverted to its
+/// before slice. Tests anywhere in the file are kept, not just a tail module.
+/// None when the production text changed outside a function (unwitnessable).
+fn revert_production(before: &str, after: &str) -> Option<String> {
+    let changed = changed_functions(before, after);
+    if changed.is_empty() {
+        return None;
+    }
+    let mut red = after.to_string();
+    for name in changed {
+        let after_slice = rheo_reason::adapter::function_slice(after, &name)?;
+        let before_slice = rheo_reason::adapter::function_slice(before, &name).unwrap_or("");
+        let at = red.find(after_slice)?;
+        red.replace_range(at..at + after_slice.len(), before_slice);
+    }
+    Some(red)
+}
+
 fn changed_functions(before: &str, after: &str) -> Vec<String> {
-    let test_at = after.find("#[cfg(test)]").unwrap_or(after.len());
+    // `function_names` is the library list: it already drops functions inside
+    // `#[cfg(test)]` modules. A second "after the first cfg(test)" filter
+    // skipped real production code that lives below an early test module
+    // (uuid's timestamp.rs), so the patch was written as a coverage change
+    // with no red-before.
     let mut changed = Vec::new();
     for name in rheo_code::code_reader::function_names(
         rheo_code::code_reader::Language::Rust,
@@ -843,10 +865,6 @@ fn changed_functions(before: &str, after: &str) -> Vec<String> {
         let Some(after_slice) = rheo_reason::adapter::function_slice(after, &name) else {
             continue;
         };
-        let at = after.find(after_slice).unwrap_or(0);
-        if at >= test_at {
-            continue;
-        }
         if Some(after_slice) != rheo_reason::adapter::function_slice(before, &name) {
             changed.push(name);
         }
@@ -904,19 +922,8 @@ fn choose_function(changed: &[String], goal: Option<&str>) -> Option<String> {
 /// The test module at the end is kept; the production before it is reverted.
 /// A test module in the middle is not split by guess.
 fn red_content(before: &str, after: &str) -> Option<String> {
-    let test_at = after.find("#[cfg(test)]")?;
-    let after_test = &after[test_at..];
-    if after_test
-        .lines()
-        .any(|line| line.starts_with("fn ") || line.starts_with("pub fn "))
-    {
-        return None;
-    }
-    let before_production = match before.find("#[cfg(test)]") {
-        Some(at) => &before[..at],
-        None => before,
-    };
-    Some(format!("{before_production}{after_test}"))
+    // Revert the changed production functions, keep every test.
+    revert_production(before, after)
 }
 
 fn test_command(root: &Path, file: &Path) -> Result<String, String> {
@@ -1133,6 +1140,7 @@ pub(crate) fn heal_diff(
     goal: Option<&str>,
     write: bool,
     as_json: bool,
+    suite: Option<&str>,
 ) -> Result<ExitCode, String> {
     if !write {
         let code = crate::diff_receipt::diff_receipt(
@@ -1308,14 +1316,21 @@ pub(crate) fn heal_diff(
     } else {
         test_files
     };
-    let mut commands: Vec<String> = Vec::new();
-    for path in scoped {
-        let command = test_command_for(&root, &root.join(path))?;
-        if !commands.contains(&command) {
-            commands.push(command);
+    let tests = match suite {
+        // A feature-gated crate needs `cargo test --features …`; the derived
+        // command runs the default set and cannot see the change.
+        Some(command) => vec![command.to_string()],
+        None => {
+            let mut commands: Vec<String> = Vec::new();
+            for path in scoped {
+                let command = test_command_for(&root, &root.join(path))?;
+                if !commands.contains(&command) {
+                    commands.push(command);
+                }
+            }
+            commands
         }
-    }
-    let tests = commands;
+    };
     let test = tests.first().cloned();
     let coverage = changed.is_empty() && goal.is_none();
     let mut red_kind = if tests.is_empty() {
@@ -1540,19 +1555,15 @@ fn diff_red(
         } else if path.ends_with(".rs") {
             match (b, a) {
                 (Some(b), Some(a)) => {
-                    let b_test = test_module(b);
-                    let a_test = test_module(a);
-                    let b_prod = &b[..b.len() - b_test.len()];
-                    let a_prod = &a[..a.len() - a_test.len()];
+                    let b_prod = rheo_reason::code_source::without_tests(b);
+                    let a_prod = rheo_reason::code_source::without_tests(a);
                     if b_prod == a_prod {
                         red.insert(path.clone(), Some(a.to_string()));
-                    } else if a_test.is_empty() {
-                        red.insert(path.clone(), Some(b.to_string()));
                     } else if let Some(content) = red_content(b, a) {
                         red.insert(path.clone(), Some(content));
                     } else {
                         return Err(format!(
-                            "{path}: the test module is not at the end; split the change"
+                            "{path}: the production change is not inside a function; split the change"
                         ));
                     }
                 }

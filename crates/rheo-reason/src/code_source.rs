@@ -216,6 +216,16 @@ fn masked_brace(source: &str, mask: &[bool], open: usize) -> Option<usize> {
     None
 }
 
+/// The source with every `#[cfg(test)]` module removed. Two files with the
+/// same production text compare equal whatever their test layout.
+pub fn without_tests(source: &str) -> String {
+    let mut out = source.to_string();
+    for (start, end) in cfg_test_ranges(source).into_iter().rev() {
+        out.replace_range(start..=end, "");
+    }
+    out
+}
+
 /// The literal functions outside `#[cfg(test)]` modules.
 pub fn library_function_names(source: &str) -> Vec<String> {
     library_entries(source)

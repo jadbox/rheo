@@ -667,6 +667,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut base: Option<String> = None;
     let mut scopes: Vec<String> = Vec::new();
     let mut strict = false;
+    let mut suite: Option<String> = None;
     let mut write = false;
     let mut as_json = false;
     let mut index = 0usize;
@@ -681,7 +682,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                     "       rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]"
                 );
                 println!(
-                    "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
+                    "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -695,6 +696,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             "--root" => root = Some(value(args, &mut index, "heal: --root needs a directory")?),
             "--base" => base = Some(value(args, &mut index, "heal: --base needs a revision")?),
             "--scope" => scopes.push(value(args, &mut index, "heal: --scope needs a path")?),
+            "--test" => suite = Some(value(args, &mut index, "heal: --test needs a command")?),
             "--strict" => {
                 strict = true;
                 index += 1;
@@ -729,6 +731,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             goal.as_deref(),
             write,
             as_json,
+            suite.as_deref(),
         );
     }
     if !scopes.is_empty() || base.is_some() || strict {
