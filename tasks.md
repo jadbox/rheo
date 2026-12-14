@@ -839,8 +839,10 @@ the working diff, reports `witnessed`/`weak`/`compile`, and writes nothing.
 Tests `a_check_witnesses_without_writing`, `a_check_refuses_a_weak_patch`
 (`diff_write` 18). A no-context subagent built a standalone crate and used **no
 Rheo tool**: the task had no verification moment. Consequence: the trigger is
-the commit/PR, not the agent's memory. Next: mixed files as `unchecked` +
-`partial`, then a `rheo gate` verb and the CI wrapper.
+the commit/PR, not the agent's memory. Mixed files are now `unchecked`:
+`--check` returns `partial` with a digest per file, `--write` refuses the mixed
+diff (tests `a_mixed_diff_is_a_partial_check`, `a_mixed_diff_write_refuses`;
+`diff_write` 20). Next: a `rheo gate` verb and the CI wrapper.
 
 ## The claim we can defend
 
