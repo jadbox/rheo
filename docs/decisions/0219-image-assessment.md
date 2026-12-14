@@ -54,8 +54,10 @@ uncertain).
 `--panels 2` crops the image into two equal columns with ffmpeg, assesses each
 with a panel-local coordinate instruction, and validates boxes per panel. That
 is the supported experimental form; more than two panels refuses by name. The
-model still often emits sheet-sized boxes per panel, so the box check stays
-essential.
+crops are independent: each prompt says the other panel is not visible, so a
+comparison question refuses by name rather than returning two descriptions as a
+verdict. The model still often emits sheet-sized boxes per panel, so the box
+check stays essential.
 
 `--region x1,y1,x2,y2` (MCP `region`) states the reviewer's focus box in
 full-image pixels: the model marks a defect outside it as `outside the region`.

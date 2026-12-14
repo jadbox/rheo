@@ -481,8 +481,9 @@ refuses.
 
 A question with an image is the focus (`assess <path> for clipping`). `--panels
 2` splits a contact sheet into two columns; `--roles a,b` labels them; `--region
-x1,y1,x2,y2` scopes one box. Higher panel counts and a region with panels
-refuse. MCP `inspect` is the shortcut.
+x1,y1,x2,y2` scopes one box. Each crop is assessed on its own; a comparison
+question refuses. Higher panel counts and a region with panels refuse. MCP
+`inspect` is the shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.

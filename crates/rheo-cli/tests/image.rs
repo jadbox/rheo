@@ -262,6 +262,34 @@ fn panels_split_a_contact_sheet() {
 }
 
 #[test]
+fn a_panel_comparison_is_refused_by_name() {
+    let (dir, _image, model, mmproj) = fixture("panel-compare");
+    let image = dir.join("sheet.png");
+    fs::write(&image, PANELS).expect("image");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {} compare the two panels", image.display()),
+            "--panels",
+            "2",
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(
+        text.contains("a pairwise comparison is not supported"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn more_than_two_panels_is_refused() {
     let (dir, image, model, mmproj) = fixture("too-many-panels");
     for panels in ["3", "2x2"] {

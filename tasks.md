@@ -766,7 +766,13 @@ the Undivided book **direct 69**, a **hypothetical** property
   two panels left to right. The panel prompt names left/right, says to assess
   only the crop, and treats a `photo` role as not a render; MCP docs say a 4x2
   sheet is reviewed as single frames. Tests `image` 8.
-- [x] **Write base and integration tests.** MCP `rheo_write` takes `base`
+- [x] **Panel comparison is a named refusal.** The two crops are independent,
+  so a comparison question now exits 3 ("a pairwise comparison is not
+  supported") instead of forwarding an unanswerable question to each crop.
+  Fallback: one question per panel, or the full sheet. Tests `image` 9
+  (`a_panel_comparison_is_refused_by_name`, red before the guard),
+  `image::tests` 9.
+- [x] **Write base and integration tests.** MCP `edit` (formerly `rheo_write`) takes `base`
   (dirty tree allowed against a named base). A `tests/*.rs` change is a
   coverage write gated by the suite; a new test file under a missing `tests/`
   is created. Tests `mcp` 16, `diff_write` 14.

@@ -169,7 +169,7 @@ fn tools() -> Value {
         ),
         tool(
             "inspect",
-            "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
+            "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
             json!({
                 "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},

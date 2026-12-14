@@ -221,6 +221,25 @@ fn generic_question(question: &str) -> bool {
     )
 }
 
+/// A panel split assesses two independent crops; each prompt says the other
+/// panel is not visible. A comparison question is unanswerable, so it refuses
+/// instead of returning two descriptions as a verdict.
+fn asks_for_panel_comparison(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    [
+        "compare",
+        "comparison",
+        "versus",
+        " vs ",
+        "differ",
+        "both panels",
+        "which panel",
+        "pairwise",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
 fn build_prompt(
     question: &str,
     dimensions: Option<(u32, u32)>,
@@ -568,6 +587,12 @@ fn run(
                 roles.len(),
                 grid.count()
             ));
+        }
+        if asks_for_panel_comparison(question) {
+            return Err(
+                "`--panels` assesses each crop on its own (the other panel is not visible); a pairwise comparison is not supported. Ask one question per panel, or pass the full sheet without `--panels`."
+                    .to_string(),
+            );
         }
         let Some((width, height)) = dimensions else {
             return Err(format!(
@@ -1503,6 +1528,15 @@ mod tests {
         assert!(text.contains("2.5s video"), "{text}");
         let focused = video_frame_question("Is the door closed?", 1, 1, 1.0);
         assert!(focused.contains("Is the door closed?"), "{focused}");
+    }
+
+    #[test]
+    fn a_panel_comparison_is_named() {
+        assert!(asks_for_panel_comparison("compare the two panels"));
+        assert!(asks_for_panel_comparison("Which panel has the seam?"));
+        assert!(asks_for_panel_comparison("Do the two halves differ?"));
+        assert!(!asks_for_panel_comparison("Check the door for clipping."));
+        assert!(!asks_for_panel_comparison(""));
     }
 
     #[test]
