@@ -50,6 +50,11 @@ fn the_contract_corpus_census() {
             eprintln!("DISENGAGED\t{}\t{}", disengaged.cause, disengaged.doc);
         }
     }
+    if std::env::var_os("RHEO_PRINT_REFUSALS").is_some() {
+        for refusal in &report.refusals {
+            eprintln!("REFUSED\t{}\t{}", refusal.reason, refusal.doc);
+        }
+    }
     for proof in report.proofs.iter().take(20000) {
         eprintln!(
             "  proof {} [{}] {} vs {}",

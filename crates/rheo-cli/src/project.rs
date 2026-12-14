@@ -659,6 +659,17 @@ fn surface_receipts(dir: &Path) -> Vec<rheo_code::surface::SurfaceFinding> {
 
 /// A proof the checker judged from the doc. An `echo` is a self-attested
 /// label — the doc quotes the body — and must not inflate a "proven" count.
+/// The refusal reasons, grouped: the denominator's failure partition.
+fn refusal_causes(
+    report: &rheo_read::contracts::ContractReport,
+) -> std::collections::BTreeMap<String, usize> {
+    let mut causes: std::collections::BTreeMap<String, usize> = Default::default();
+    for refusal in &report.refusals {
+        *causes.entry(refusal.reason.clone()).or_default() += 1;
+    }
+    causes
+}
+
 fn judged_proofs(report: &rheo_read::contracts::ContractReport) -> usize {
     report
         .proofs
@@ -820,6 +831,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "total": contract_report.proofs.len(),
             "findings": contract_report.findings.len(),
             "refused": contract_report.refusals.len(),
+            "refused_causes": refusal_causes(&contract_report),
             "disengaged": contract_report.disengaged.len(),
             "disengaged_causes": contract_report.disengaged_causes,
         },
@@ -1103,9 +1115,10 @@ fn report(dir: &Path) -> Result<(), String> {
         || public_functions > 0;
     if any_denominators {
         println!("denominators:");
+        let judged = judged_proofs(&contract_report);
         println!(
-            "  contracts proven {} \u{b7} pairs {} \u{b7} refused {}",
-            contract_report.proofs.len(),
+            "  contracts judged {judged} \u{b7} echo {} \u{b7} pairs {} \u{b7} refused {}",
+            contract_report.proofs.len() - judged,
             pairs.len(),
             contract_report.refusals.len()
         );
@@ -1579,10 +1592,19 @@ fn report(dir: &Path) -> Result<(), String> {
             pairs.len(),
             refusals.len()
         );
-        for proof in proofs.iter().take(5) {
+        for (reason, count) in refusal_causes(&contract_report).iter().take(3) {
+            println!("  refused {count}: {reason}");
+        }
+        for proof in proofs.iter().filter(|proof| proof.law != "echo").take(5) {
             println!(
                 "  proven: {} {} vs {} ({})",
                 proof.name, proof.doc, proof.body, proof.law
+            );
+        }
+        for proof in proofs.iter().filter(|proof| proof.law == "echo").take(2) {
+            println!(
+                "  echo: {} {} vs {}",
+                proof.name, proof.doc, proof.body
             );
         }
         for (doc, body, law) in pairs.iter().take(5) {
