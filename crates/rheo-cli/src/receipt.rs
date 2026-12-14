@@ -668,6 +668,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut scopes: Vec<String> = Vec::new();
     let mut strict = false;
     let mut suite: Option<String> = None;
+    let mut check = false;
     let mut write = false;
     let mut as_json = false;
     let mut index = 0usize;
@@ -704,6 +705,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             "--replace" => {
                 replace = Some(value(args, &mut index, "heal: --replace needs a sentence")?)
             }
+            "--check" => {
+                check = true;
+                index += 1;
+            }
             "--write" => {
                 write = true;
                 index += 1;
@@ -732,6 +737,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             write,
             as_json,
             suite.as_deref(),
+            check,
         );
     }
     if !scopes.is_empty() || base.is_some() || strict {

@@ -830,6 +830,16 @@ test counted as coverage. Fixed by the library-name filter removal,
 check on `without_tests` (a structural change refuses). Tests `diff_write` 16,
 `content_gate` 10, `mcp` 17.
 
+**Gate workflow (2026-12-14).** An agent experiment (`tmpagent/gate-experiment`,
+note in `docs/experiments/2026-12-14-gate-workflow.md`) showed the write path
+does not fit the loop: MCP `edit` is fast (0.9–1.0 s) but needs a clean tree;
+the preview is policy-only; `--write` refuses a dirty diff and mixed files. The
+read-only `heal --diff --check` landed: it runs the suite and the red-before on
+the working diff, reports `witnessed`/`weak`/`compile`, and writes nothing.
+Tests `a_check_witnesses_without_writing`, `a_check_refuses_a_weak_patch`
+(`diff_write` 18). Next: mixed files as `unchecked` + `partial`, then a
+`rheo gate` verb and the CI wrapper.
+
 ## The claim we can defend
 
 On a closed domain — code, manifests, specs, and prose that states its

@@ -1044,7 +1044,7 @@ Library:
   rheo receipt --diff <PATCH|-> [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
-  rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--write] [--json]
+  rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]
   rheo mcp serve                       the stdio MCP server (tools are rheo_*)

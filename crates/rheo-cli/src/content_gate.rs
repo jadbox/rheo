@@ -1156,8 +1156,12 @@ pub(crate) fn heal_diff(
     write: bool,
     as_json: bool,
     suite: Option<&str>,
+    check: bool,
 ) -> Result<ExitCode, String> {
-    if !write {
+    // A check runs the same gate on the patch without copying it back; it does
+    // not require a clean tree, because the patch is the caller's working diff
+    // and the gate applies it in its own worktree.
+    if !write && !check {
         let code = crate::diff_receipt::diff_receipt(
             patch_arg, root_arg, scopes, base, strict, false, as_json,
         )?;
@@ -1186,7 +1190,7 @@ pub(crate) fn heal_diff(
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     let root = git_toplevel(&root)?;
-    if base.is_none() && dirty(&root)? {
+    if !check && base.is_none() && dirty(&root)? {
         return Err("heal: the tree has uncommitted changes; commit first".to_string());
     }
     let rev = git_rev(&root, base.unwrap_or("HEAD"))?;
@@ -1439,6 +1443,39 @@ pub(crate) fn heal_diff(
             1,
             as_json,
         );
+    }
+    if check {
+        let status = if red_kind == "assert" || red_kind == "compile" {
+            "witnessed"
+        } else {
+            "coverage"
+        };
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "status": status,
+                    "red": red_kind,
+                    "test": test,
+                    "tests": tests,
+                    "functions": changed
+                        .iter()
+                        .map(|(file, name)| format!("{file}:{name}"))
+                        .collect::<Vec<_>>(),
+                    "checks": checks_json,
+                }))
+                .map_err(|error| format!("heal: {error}"))?
+            );
+        } else {
+            println!("status: {status} (red-before: {red_kind})");
+            if let Some(test) = &test {
+                println!("test: {test}");
+            }
+            for (file, name) in &changed {
+                println!("function: {file}:{name}");
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     let digest = format!("{:016x}", digest(&patch_text));
     crate::receipt::ensure_ignore(&root);

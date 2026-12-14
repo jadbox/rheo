@@ -29,6 +29,23 @@ planned robustly enough to ship without a silent hole?
 - No multi-book library is in the public tree; corpora are local and
   git-ignored.
 
+## Update — workflow experiment (2026-12-14)
+
+An agent experiment in `tmpagent/gate-experiment` changed the first slice:
+
+- MCP `edit` works and is fast (0.9–1.0 s) with a receipt, but requires a clean
+  tree; a second edit without a commit refuses.
+- `heal --diff` preview is policy-only (`status: clean`), never the suite or the
+  red-before; `--write` refuses a dirty tree and a diff already applied.
+- A mixed manifest patch refuses by shape.
+- A new read-only `heal --diff --check` runs the gate on the working diff,
+  reports `witnessed`/`weak`/`compile`, and changes nothing. That is the
+  agent's question before a commit.
+
+**Revised first slice:** the read-only check, not a CI write wrapper. The write
+path stays for tool handoff; the check is the loop. Mixed files as `unchecked`
+with a `partial` verdict, then a `rheo gate` verb and the CI wrapper.
+
 ## Constraints
 
 - No false admit; a pass-through file is *named* and digested, never silently

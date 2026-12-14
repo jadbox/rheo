@@ -75,12 +75,27 @@ fn heal(dir: &Path, patch: &str, goal: Option<&str>, write: bool) -> (Option<i32
     heal_with_suite(dir, patch, goal, write, None)
 }
 
+fn heal_check(dir: &Path, patch: &str) -> (Option<i32>, String) {
+    heal_full(dir, patch, None, false, None, true)
+}
+
 fn heal_with_suite(
     dir: &Path,
     patch: &str,
     goal: Option<&str>,
     write: bool,
     suite: Option<&str>,
+) -> (Option<i32>, String) {
+    heal_full(dir, patch, goal, write, suite, false)
+}
+
+fn heal_full(
+    dir: &Path,
+    patch: &str,
+    goal: Option<&str>,
+    write: bool,
+    suite: Option<&str>,
+    check: bool,
 ) -> (Option<i32>, String) {
     let path = dir.join("change.patch");
     fs::write(&path, patch).expect("patch");
@@ -97,6 +112,9 @@ fn heal_with_suite(
     }
     if let Some(suite) = suite {
         command.args(["--test", suite]);
+    }
+    if check {
+        command.arg("--check");
     }
     if write {
         command.arg("--write");
@@ -304,6 +322,38 @@ fn a_suite_override_is_the_command_that_runs() {
     let (code, output) = heal_with_suite(&dir, &patch, None, true, Some("false"));
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("the suite failed on the patch (false)"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_check_witnesses_without_writing() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let dir = repo("check", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    // The patch is the working diff; the tree stays as it was.
+    let (code, output) = heal_check(&dir, &patch);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: witnessed"), "{output}");
+    assert!(output.contains("red-before: assert"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_check_refuses_a_weak_patch() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let dir = repo("check-weak", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal_check(&dir, &patch);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("UnknownWeakOracle"), "{output}");
     assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
     let _ = fs::remove_dir_all(&dir);
 }

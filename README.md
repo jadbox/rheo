@@ -416,6 +416,9 @@ rheo heal --diff change.patch --write
 
 # Feature-gated code: name the suite that can see the change.
 rheo heal --diff change.patch --test "cargo test --features v7" --write
+
+# Check a working diff without writing it: the agent's pre-commit question.
+rheo heal --diff change.patch --check
 ```
 
 - **Commit first.** The tree must be clean; `--base REV` writes against an
