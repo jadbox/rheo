@@ -42,8 +42,9 @@
 - [x] README leads with the strong capabilities; the whitepaper is compacted
   to 832 lines of high-level architecture, philosophy, and the key designs
   (triad, packs, CEGIS/join/math, oracles, signed claims, library default).
-- [ ] P1: `rheo-rust` `code_prose_transfer` still flags the WGSL `return;` as
-  "return nothing". The explanation is not attested by the source.
+- [x] P1: `rheo-rust` `code_prose_transfer` flagged the WGSL `return;` as
+  "return nothing" (not source-attested). Fixed 2026-12-13: a bare `return;`
+  reads as `return`, the attested keyword; the round-trip is 0 wrong.
 - [ ] P1: measure the all-library reader default's p95 and precision on a
   multi-book library; `--reader NAME` is the scoped opt-in.
 

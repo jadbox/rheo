@@ -1885,7 +1885,16 @@ mod raw_mask_tests {
 
 #[cfg(test)]
 mod slice_tests {
-    use super::{function_slice, library_function_names};
+    use super::{function_slice, library_function_names, without_tests};
+
+    #[test]
+    fn production_after_a_test_module_survives_without_tests() {
+        let source = "pub fn before() -> i32 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\npub fn after() -> i32 { 2 }\n";
+        let out = without_tests(source);
+        assert!(!out.contains("#[cfg(test)]"), "{out}");
+        assert!(out.contains("fn before"), "{out}");
+        assert!(out.contains("fn after"), "{out}");
+    }
 
     #[test]
     fn a_doc_comment_mention_is_not_the_definition() {

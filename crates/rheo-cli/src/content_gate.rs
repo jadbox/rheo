@@ -512,7 +512,7 @@ fn rust_content(
                         "planned (compile-red is a new surface; the test module is kept, the production is reverted)"
                     }
                 } else {
-                    "none (no test module at the end; a write would refuse)"
+                    "none (the production change is not inside a function; a write would refuse)"
                 }
             );
             print!("{diff}");
@@ -556,7 +556,7 @@ fn rust_content(
         return refused(
             file,
             goal,
-            "no test module at the end; the suite is green but the change is not witnessed",
+            "the production change is not inside a function; the suite is green but the change is not witnessed",
             as_json,
         );
     };
@@ -768,7 +768,7 @@ fn next_step(reason: &str) -> Option<&'static str> {
         Some(
             "add or strengthen a test that fails against the old production; a test-only change is a coverage write and needs no --goal",
         )
-    } else if reason.contains("no test module at the end") {
+    } else if reason.contains("the production change is not inside a function") {
         Some(
             "add an inline `#[cfg(test)] mod tests` at the end, or use a `tests/*.rs` integration test",
         )
@@ -919,7 +919,7 @@ fn choose_function(changed: &[String], goal: Option<&str>) -> Option<String> {
     None
 }
 
-/// The test module at the end is kept; the production before it is reverted.
+/// The changed production functions are reverted in place; every test is kept.
 /// A test module in the middle is not split by guess.
 fn red_content(before: &str, after: &str) -> Option<String> {
     // Revert the changed production functions, keep every test.
@@ -1022,10 +1022,9 @@ fn run_suite(worktree: &Path, command: &str, real_root: &Path) -> Result<(bool, 
     );
     let mut process = Command::new("sh");
     process.arg("-c").arg(&command).current_dir(worktree);
-    let target = real_root.join("target");
-    if target.is_dir() {
-        process.env("CARGO_TARGET_DIR", &target);
-    }
+    // The fixture's own target, always: inheriting the caller's shared target
+    // let two tests compile over each other and fail under parallelism.
+    process.env("CARGO_TARGET_DIR", real_root.join("target"));
     let output = process
         .output()
         .map_err(|error| format!("suite `{command}`: {error}"))?;
