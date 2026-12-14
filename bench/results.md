@@ -81,6 +81,35 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## Scale pass — the fragment's real reach — 2026-12-13
+
+The census lists 77 condition proofs on this tree. `bench/harvest.py` proposes
+one literal body change per proof (a numeric comparison bound, or a membership
+set swap) and runs `check` on the untouched file and the mutant:
+
+```text
+harvest: 77 proofs -> 77 hold -> 7 mutated -> 7 detected | gaps 0 | false-admit 0
+$ python3 bench/mutate.py --rows bench/scale.json
+mutations: 7 rows | mutants 7/7 detected | equivalents 0/0 preserved | gaps 0 | false 0
+```
+
+**Seven of 77 proven pairs admit a one-token mutation (9%); all seven are
+detected.** The other 70 are echoes, member predicates without a literal, or
+guards — no one-token contradiction exists to seed. This is the honest scale
+of the fragment, and it is why the corpus is 12 rows (5 hand-written, 7
+harvested), not 50: a larger number would be authored, not real.
+
+The harvest found two soundness bugs in the checker, both fixed:
+
+- **Float bound split.** `body_condition_facts` took the segment after the dot,
+  so `self.avgdl > 1.0` read as `> 0` and *held* against a doc saying `> 0`.
+  `bound_segment` now canonicalizes a decimal as one token.
+- **Substring bound.** `condition_agrees` accepted `body_bound.contains(doc_bound)`,
+  so `> 1.0` contained `0`. The bound is now an identity.
+
+The `is_fitted` mutant is the witness: before the fix it held; now it cites
+`self.avgdl`: the doc says `> 0`, the body says `> 1`.
+
 ## Write gate — real slice — 2026-12-13
 
 The claim: a proposal is admitted only with a failing test. Witness on a real

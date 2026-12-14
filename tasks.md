@@ -549,8 +549,13 @@ the Undivided book **direct 69**, a **hypothetical** property
    `a_worded_threshold_with_a_different_bound_is_a_two_citation_finding`,
    `the_authored_corpus_judges_each_side_as_labelled`.
    **Real rows (2026-12-13).** `scripts/bench-mutations.sh` seeds one literal
-   body change in a real function and leaves the doc: 5 rows, **3 mutants
-   detected, 2 equivalent rewrites preserved, 0 false verdicts**. The detector exposed two one-sided admissions.
+   body change in a real function and leaves the doc: 12 rows, **10 mutants
+   detected, 2 equivalent rewrites preserved, 0 false verdicts**. Seven rows
+   are harvested from the 77 condition proofs on this tree
+   (`scripts/bench-harvest.sh`); the funnel is 77 proofs -> 7 mutable -> 7
+   detected, so most proven pairs admit no one-token contradiction. The
+   harvest found and fixed two checker soundness bugs: a float bound split
+   (`> 1.0` read as `> 0`) and a substring bound. The detector exposed two one-sided admissions.
    A partial-doc threshold (`contains_word_ci`, doc `> 0`, body seeded to
    `> 1`) now compares the worded pair. A flipped conjunction atom
    (`exclusive::contains`, `!=` → `==`) and a swapped membership set

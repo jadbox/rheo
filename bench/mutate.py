@@ -29,6 +29,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROWS = Path(__file__).with_name("mutations.json")
+if "--rows" in sys.argv:
+    ROWS = Path(sys.argv[sys.argv.index("--rows") + 1])
 RHEO = Path(os.environ.get("RHEO_BIN", ROOT / "target" / "debug" / "rheo"))
 
 

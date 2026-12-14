@@ -1755,6 +1755,11 @@ fn condition_identifier(token: &str) -> String {
 /// and the body's bound are one identity.
 fn bound_segment(token: &str) -> String {
     let token = token.trim_end_matches(['.', ',', ';', ':']);
+    // A decimal is one token: `1.0` is not the segment `0`. The canonical
+    // number also normalizes `1.80` and a trailing period.
+    if let Some(value) = canonical_number(token) {
+        return value;
+    }
     let segment = token
         .rsplit(['.', ':'])
         .find(|segment| !segment.is_empty())
@@ -2173,11 +2178,12 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
             let complete = body.quantifier != Quantifier::Any || doc.methods == body.methods;
             // The doc side is lowercased by its reader, so bound identity
             // is case-insensitive (`pure` names `PURE`).
+            // The bound is an identity, not a substring: `1.0` does not
+            // contain the doc's `0`, and treating it as `> 0` proved a
+            // changed threshold.
             complete
                 && doc_op == body_op
-                && (doc_bound.is_empty()
-                    || doc_bound.eq_ignore_ascii_case(body_bound)
-                    || body_bound.to_lowercase().contains(doc_bound))
+                && (doc_bound.is_empty() || doc_bound.eq_ignore_ascii_case(body_bound))
         }
         (Some(_), None) => false,
         (None, Some(_)) => {
@@ -9725,6 +9731,14 @@ mod tests {
             normalize_atom("right != left")
         );
         assert_eq!(normalize_atom("a == b"), normalize_atom("b == a"));
+    }
+
+    #[test]
+    fn a_decimal_bound_is_one_token() {
+        assert_eq!(bound_segment("1.8"), "1.8");
+        assert_eq!(bound_segment("1.80"), "1.8");
+        assert_eq!(bound_segment("0."), "0");
+        assert_eq!(bound_segment("self.start"), "start");
     }
 
     #[test]

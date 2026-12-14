@@ -1,0 +1,67 @@
+{
+  "rows": [
+    {
+      "id": "scale-01-is_fitted",
+      "kind": "mutant",
+      "file": "crates/rheo-library/src/ledger.rs",
+      "function": "is_fitted",
+      "from": "self.avgdl > 0",
+      "to": "self.avgdl > 1",
+      "note": "one literal body change from the contract census"
+    },
+    {
+      "id": "scale-02-is_determiner",
+      "kind": "mutant",
+      "file": "crates/rheo-read/src/closure.rs",
+      "function": "is_determiner",
+      "from": "DETERMINERS.contains",
+      "to": "INTERROGATIVES.contains",
+      "note": "one literal body change from the contract census"
+    },
+    {
+      "id": "scale-03-is_preposition",
+      "kind": "mutant",
+      "file": "crates/rheo-read/src/closure.rs",
+      "function": "is_preposition",
+      "from": "PREPOSITIONS.contains",
+      "to": "INTERROGATIVES.contains",
+      "note": "one literal body change from the contract census"
+    },
+    {
+      "id": "scale-04-is_auxiliary",
+      "kind": "mutant",
+      "file": "crates/rheo-read/src/closure.rs",
+      "function": "is_auxiliary",
+      "from": "AUXILIARIES.contains",
+      "to": "INTERROGATIVES.contains",
+      "note": "one literal body change from the contract census"
+    },
+    {
+      "id": "scale-05-is_pronoun",
+      "kind": "mutant",
+      "file": "crates/rheo-read/src/closure.rs",
+      "function": "is_pronoun",
+      "from": "PRONOUNS.contains",
+      "to": "INTERROGATIVES.contains",
+      "note": "one literal body change from the contract census"
+    },
+    {
+      "id": "scale-06-is_interrogative",
+      "kind": "mutant",
+      "file": "crates/rheo-read/src/closure.rs",
+      "function": "is_interrogative",
+      "from": "INTERROGATIVES.contains",
+      "to": "DETERMINERS.contains",
+      "note": "one literal body change from the contract census"
+    },
+    {
+      "id": "scale-07-bridge_relation",
+      "kind": "mutant",
+      "file": "crates/rheo-reason/src/spec.rs",
+      "function": "bridge_relation",
+      "from": "relation.split_whitespace().count() > 1",
+      "to": "relation.split_whitespace().count() > 2",
+      "note": "one literal body change from the contract census"
+    }
+  ]
+}
