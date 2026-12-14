@@ -556,11 +556,14 @@ the Undivided book **direct 69**, a **hypothetical** property
    detected, so most proven pairs admit no one-token contradiction. The
    harvest found and fixed two checker soundness bugs: a float bound split
    (`> 1.0` read as `> 0`) and a substring bound. The false-proof audit
-   (`scripts/bench-audit.sh`, first 41 mutable docs) found one more:
-   `is_code_path`'s "A is present and its language is present" still proved
-   with the first changed to "absent"; a negative presence phrase now refuses.
-   Audit 41/41 withdrawn, 0 false; the census is 113 proofs (one withdrawn by
-   the stricter presence model). The detector exposed two one-sided admissions.
+   (`scripts/bench-audit.sh`, first 50) found two more: `is_code_path`'s
+   "A is present and its language is present" still proved with the first
+   changed to "absent" (a negative presence phrase now refuses), and
+   `cluster_arms`'s Option doc still proved with `None` moved first (a
+   None-first doc is now the inverse and refuses). Audit 50/50 withdrawn, 0
+   false; the census is 113 proofs (one withdrawn by the stricter presence
+   model). The audit rejects its own commutative swaps (an `or` list, a
+   swapped `!=`) as non-contradictions. The detector exposed two one-sided admissions.
    A partial-doc threshold (`contains_word_ci`, doc `> 0`, body seeded to
    `> 1`) now compares the worded pair. A flipped conjunction atom
    (`exclusive::contains`, `!=` → `==`) and a swapped membership set

@@ -89,20 +89,28 @@ membership phrase, then runs `check`; `holds` after the change is a false
 proof.
 
 ```text
-audit: 77 proofs -> 41 checked -> 41 withdrawn | false proofs 0 | unmutable 36
+audit: 77 proofs -> 50 checked -> 50 withdrawn | false proofs 0 | unmutable 12
 ```
 
-**One false proof found and fixed.** `is_code_path`'s doc says "adapter_for is
-present and its language is present". Changing the first to "absent" still
-held: `is_some_and_field_doc` required the word `present` but not the absence
-of a negative. It now refuses any doc with a negative presence phrase. The
-original still proves; the mutant refuses with `doc … body …`.
+**Two more false proofs found and fixed.**
+
+- `is_code_path`: "adapter_for is present and its language is present"; changing
+  the first to "absent" still held. `is_some_and_field_doc` now refuses a doc
+  with a negative presence phrase.
+- `cluster_arms`: the Option doc "`!(rest.is_empty())`, or `None` otherwise"
+  swapped to "`None`, or `!(rest.is_empty())` otherwise" still held; the
+  reader dropped the `None` span. A doc that leads with `None` is now the
+  inverse and refuses.
+
+The audit also *rejected two of its own mutations* as non-contradictions: an
+`or` list of quoted words and a swapped `!=` are commutative, not a new claim.
+That is the label being honest, not the checker.
 
 One proof was withdrawn by the stricter presence model
 (`parse_attribution_question`, 114 -> 113): its `None`/`!(is_empty)` doc cannot
 be carried by one polarity fact. That is the sound trade, not a regression.
 
-**Limit.** 36 of 77 docs have no mutation in this table; the audit is a first
+**Limit.** 12 of 77 docs have no mutation in this table; the audit is a first
 50-check pass, not exhaustive. The echo proofs (37) are excluded: they are
 labels, not judgments.
 

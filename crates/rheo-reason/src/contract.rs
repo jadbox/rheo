@@ -3730,6 +3730,16 @@ fn presence_phrases(text: &str) -> usize {
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
+    // The Option form states the value's condition first and `None` second.
+    // A doc that leads with `None` (`when None, or !(rest.is_empty())`) is the
+    // inverse; reading it as the same pair proved a swapped doc.
+    if let Some((rest, _)) = return_cue_rest(doc) {
+        // `fenced_spans` drops the bare literals, so read the first token.
+        let first = rest.trim_start().to_lowercase();
+        if first.starts_with("`none`") || first.starts_with("none") || first.starts_with("`absent`") {
+            return None;
+        }
+    }
     // A boolean sentence is only a contract when the function returns a bool.
     // A machine-written `Returns `true` when `Vec::new()`` on a `Vec<T>`
     // function claims a boolean the signature cannot return; the loose
@@ -9775,6 +9785,16 @@ mod tests {
             normalize_atom("right != left")
         );
         assert_eq!(normalize_atom("a == b"), normalize_atom("b == a"));
+    }
+
+    #[test]
+    fn an_option_doc_that_leads_with_none_is_the_inverse() {
+        let doc = "Returns the value when `None`, or `!(rest.is_empty())` otherwise.";
+        let body = "pub fn cluster(terms: &[i32]) -> Option<i32> {\n    let (first, rest) = terms.split_first()?;\n    if rest.is_empty() {\n        return None;\n    }\n    Some(*first)\n}\n";
+        assert!(!matches!(
+            check_in_file(doc, body, "cluster", "src.rs:1"),
+            Verdict::Satisfied
+        ));
     }
 
     #[test]

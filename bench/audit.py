@@ -69,9 +69,37 @@ def doc_mutation(doc: str) -> str | None:
         (" is absent", " is present"),
         (" contains ", " does not contain "),
         (" does not contain ", " contains "),
+        ("greater than or equal to", "less than or equal to"),
+        ("less than or equal to", "greater than or equal to"),
+        ("greater than", "less than"),
+        ("less than", "greater than"),
     ]:
         if phrase in doc:
             return doc.replace(phrase, replacement, 1)
+    # Swap two quoted spans *in the condition sentence*: the preamble is
+    # narrative, and swapping its words is not a different contract.
+    cue = None
+    for match in re.finditer(r"returns[^.]*?\b(when|if)\b", doc, re.IGNORECASE):
+        cue = match
+    if cue:
+        head, suffix = doc[: cue.end()], doc[cue.end() :]
+        spans = [match.span() for match in re.finditer(r"`([^`]+)`", suffix)]
+        if len(spans) >= 2:
+            (a_start, a_end), (b_start, b_end) = spans[0], spans[1]
+            between = suffix[a_end:b_start].strip().lower()
+            symmetric = between in (
+                "or", "/", "and", "is not equal to", "is equal to", "equals", "==", "!=",
+            )
+            if not symmetric or "otherwise" in suffix.lower():
+                first, second = suffix[a_start:a_end], suffix[b_start:b_end]
+                swapped = (
+                    suffix[:a_start] + second + suffix[a_end:b_start] + first + suffix[b_end:]
+                )
+                return head + swapped
+    # A local-class noun: a different noun is a different class.
+    match = re.search(r"(the token is (?:a|an) )([a-z_]+)", doc)
+    if match:
+        return doc[: match.start(2)] + "widget" + doc[match.end(2) :]
     return None
 
 
