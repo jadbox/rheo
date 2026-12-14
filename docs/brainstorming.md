@@ -244,9 +244,10 @@ narrow order — triage the reds, one real vertical slice, then widen — and a
 demoted pilot label.
 
 [`brainstorming/2026-12-14-big-wins-tool.md`](./brainstorming/2026-12-14-big-wins-tool.md)
-is the product example: a witness gate, a change-scoped contract review, and a
-change digest. The outcome is one product (the gate) with the doc note
-non-blocking, the digest deferred, and a ten-PR measurement before shipping.
+is the product example: a witness gate, a change-scoped contract review, a
+change digest — and the correction that the gate already exists. The outcome
+is contract-driven mutation testing (does a test kill the contradiction the
+doc forbids?), with the gate wrapper and the digest deferred.
 
 ## Sources
 

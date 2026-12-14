@@ -1,33 +1,32 @@
-# 2026-12-14 — New big wins for Rheo as a tool
+# 2026-12-14 — New big wins for Rheo as a tool (v2)
 
 ## Question
 
-Which new tool bet is worth the next quarter: a **witness gate** that refuses
-patches whose test does not discriminate them, a **change-scoped contract
-review** that annotates only the functions a patch touches, or an **attested
-change digest** that writes release notes from cited bodies?
-
-The 2026-12-12 multi-file gate / e-graph / spec-compiler plan is out of scope
-for this meeting. These are different products.
+Counterfactual test patching already exists (`rheo heal --diff`,
+`rheo_write`: worktree, suite, revert the production, rerun the test, refuse
+`UnknownWeakOracle`). So the witness gate is not a new capability. Given that,
+which **new** tool win is worth the next quarter: contract-driven mutation
+testing, change-scoped contract review, or an attested change digest?
 
 ## Evidence
 
-- **The witness mechanism is live.** On a real crate (`dashmap`), a seeded bug
-  plus a proposed fix and test was admitted with `red-before: assert` and a
-  receipt carrying the failing assertion on the reverted production. A wrong
-  candidate (`Locked`) and a weak test were refused, writing nothing. This is
-  the only candidate with an end-to-end measurement.
-- **The reader is exact on real code.** 756 of 759 functions across uuid,
-  once_cell, dashmap, semver, and heck re-emit byte-identically; 0 wrong, 3
-  named refusals. A review or digest tool inherits this substrate.
-- **The doc/body checker is precise but narrow.** 76 judged proofs on this tree
-  (37 echoes reported separately), 7 named refusals with causes; 8 of 225
-  documented functions on real crates (3.6%). Review comments would be rare.
-- **The proof path survived a full mutation audit.** 76/76 judged proofs were
-  withdrawn by a semantics-changing doc edit; five false-proof classes were
-  found and fixed along the way. Precision is now evidenced, not asserted.
-- **No PR-scale number exists.** The 7-task pilot, 12 mutation rows, and 76/76
-  audit are controls. Nothing yet measures the gate on merged changes.
+- **The counterfactual patch gate is built.** `heal --diff` and the MCP
+  `rheo_write` path compile a worktree, run the user's suite, revert the
+  production hunks, and rerun the test; a patch whose test survives the revert
+  is refused. The dashmap slice admitted with `red-before: assert` and a
+  receipt; a wrong candidate and a weak test were refused. The mechanism is
+  not the gap; a CI wrapper and a PR-scale number are.
+- **The semantic mutant selector exists as a bench.** `bench/harvest.py` turns
+  a proven doc/body pair into the contradiction the doc forbids (a changed
+  bound, a swapped set); 77 proofs yield 7 mutable pairs, 7/7 detected by
+  `check`. `bench/mutate.py` runs mutants through the checker, not the suite.
+- **The reader is exact.** 756/759 real functions byte-exact across uuid,
+  once_cell, dashmap, semver, heck; 0 wrong, 3 named refusals.
+- **The contract base is small but real.** 76 judged proofs on this tree (37
+  echoes separate), 7 named refusals; 8 proofs on real crates.
+- **Nothing runs a suite per mutant.** The gate runs a suite per *patch*; the
+  mutation bench runs the checker per mutant. No product answers "does a test
+  kill the contradiction this doc forbids?"
 
 Machine: Razer Blade 18, i9-13950HX, 64 GB, RTX 4090 Laptop; tree at
 `bea02937`.
@@ -35,9 +34,9 @@ Machine: Razer Blade 18, i9-13950HX, 64 GB, RTX 4090 Laptop; tree at
 ## Constraints
 
 - One law, one ledger; no LLM in the answer path.
-- A gate reports its denominator, its refusal causes, and its p50/p95.
-- Thin adapters; no per-repository spelling branches.
-- A refusal is a result; a false admit is the only failure.
+- A mutant is the contradiction the doc names, not a random token flip.
+- A report names its denominator, refusal causes, and p50/p95 per mutant.
+- A refusal is a result; a false "tested" claim is the failure.
 - Public tree: no corpora, no local paths.
 - The loser is recorded.
 
@@ -45,95 +44,98 @@ Machine: Razer Blade 18, i9-13950HX, 64 GB, RTX 4090 Laptop; tree at
 
 ### Carmack
 
-The witness gate. It is the smallest thing that ships and it is already
-mechanically true: run the suite on the patch, revert the production, run it
-again. If the test still passes, the patch is unwitnessed — refuse. No diff
-engine, no e-graph, no LLM. The product is one CI step:
-`rheo witness --base origin/main --test "cargo test -q --lib"`. Cost is two
-suite runs and the flakiness of the user's tests; make the second run optional
-(`--revert-only`) and cache the build. Ten real PRs will tell us whether the
-value is real. If a PR's test passes on the revert, that is the finding, and it
-sells the tool better than any demo.
+The witness gate is already built; stop renaming it. The new win is
+**contract-driven mutation testing**, and the smallest version is one command on
+one crate: for every judged doc/body proof, seed the contradiction the doc
+forbids, run the covering test command in a worktree, and list what survived.
+If everything dies, the report says the documented contracts are tested; if
+something survives, it names an untested contract with two citations. Cost is
+suite time per mutant; cap the mutant count, cache the build, and report
+timeouts instead of hiding them. No service, no dashboard.
 
 ### Hiley
 
-The gate is half the whole. A change is admitted by its witness, but the
-reviewer also needs the *intent*: the doc that says what the change is for.
-The doc/body checker is the second projection, and it is cheap to add to the
-same command as a non-blocking annotation with two citations. A tool that
-checks only the test proves consistency, not purpose. But do not make the
-annotation blocking: coverage is 3.6%, and a gate that is silent 96% of the
-time teaches users to ignore it. One command, two projections, one verdict:
-the test is the gate, the doc is the note.
+The doc, the body, and the test are one triangle; the patch gate proves a
+change, mutation testing proves the *suite's relation to the contract*. The
+whole is the contract, and a mutant must be its negation — `> 0` to `> 1`, a
+swapped set — not a random edit. A random mutant measures test coverage; a
+contract mutant measures whether the doc's law is enforced. That distinction is
+the tool. If the suite is silent on a semantic mutant, the contract is
+documentation, not a law. Falsifier: a survivor caused by the mutant being
+unreachable or outside the suite's scope, not by a missing test.
 
 ### Data
 
-Only the witness gate has a measured mechanism. The contract review has 76
-judged proofs and 0 findings on this tree, but no false-positive rate on real
-patches; the audit is not a review simulation. The digest has no measurement at
-all — summary quality is unmeasured and the prose writer is narrow. I accept
-the witness gate with the doc annotation as non-blocking, subject to one
-number: the red-before rate on ten merged PRs, with the cause of every failure.
-If the rate is low, the honest product is test-strengthening, not a gate.
+The existing gate removes the witness product from the new list: only the CI
+wrapper is missing, and that is packaging. The mutation report is new and has a
+measurable denominator: of the 76 judged contracts on this tree, how many have a
+surviving semantic mutant, with the cause. The digest has no measurement. I
+accept the mutation report, subject to one table: killed, survived,
+unreachable, timeout, p50/p95 per mutant. A survivor is only a finding when the
+suite's scope covers the function; otherwise it is a coverage statement wearing
+a contract's clothes.
 
 ## Dialectic
 
-They agree on the witness gate and disagree on the second projection. Carmack
-would ship the gate alone; Hiley wants the doc note in the same command; Data
-accepts it only as non-blocking and measured separately. The evidence that
-settles the product is the PR table: red-before rate, gate verdict, and cause
-(weak test, flaky test, non-replayable). The evidence that settles the note is
-a false-positive count on touched functions, not the whole crate.
+They agree the witness gate is not new. Carmack and Data want the mutation
+report shipped as a command; Hiley wants the mutant definition restricted to
+the doc's negation. The evidence that settles the product is one table on this
+tree and one real crate: for each judged proof, the semantic mutant, the suite
+verdict, the cause, and the time. The evidence that settles the marketing is
+whether a survivor is a missing test or an out-of-scope suite.
 
 ## Critique
 
-All three assume a merged PR's test is runnable in the parent commit. Many are
-not: the test imports new helpers, the fix spans crates, or the suite is slow.
-The unexamined assumption is that the *witness* exists upstream. If it does
-not, the tool's real win is telling the author to write one — a refusal, not a
-pass. That is still a product, but a different one.
+All three assume the judged proofs have a runnable covering suite. Most do not:
+the 76 proofs live in libraries whose tests may not exercise the function, and
+a mutant killed by a *different* test is not a contract witness. The
+unexamined assumption is that suite coverage is known; the tool must report
+the covering test, not just the verdict.
 
 ## Decision
 
-**Ship the witness gate as the next tool; measure it on ten real PRs first.**
-Add the change-scoped doc annotation as a non-blocking second line in the same
-command. Defer the digest.
+**Build the contract-driven mutation report; do not re-ship the gate.**
+Start with the 7 harvested semantic mutants on this tree, then extend to every
+judged proof whose doc admits a negation and whose suite is runnable.
 
-Accept: `rheo witness` (CI step, receipt, refusal causes).
-Accept as non-blocking: doc/body annotations for touched functions.
-Defer: the attested change digest.
+Accept: `rheo contracts --mutants [--test CMD]` (name pending) with a receipt
+per mutant.
+Defer: the witness CI wrapper (exists; needs only a measurement).
+Defer: the doc review and the digest.
 
 ## Tasks
 
-- [ ] `rheo witness --base REV --test CMD [--json]`: check out the parent, run
-      the suite (expect green), apply the patch, run it (expect green), revert
-      the production hunks, run it again (expect red); refuse otherwise.
-- [ ] Receipt: patch digest, parent revision, test command, both runs, the
-      failing assertion, p50/p95.
-- [ ] Ten merged PRs from a pinned repository, each with a test: replay and
-      record red-before, verdict, cause.
-- [ ] Doc note: run `check` only on the patch's touched functions; print
-      two-citation findings; never block.
-- [ ] Gate: red-before ≥ 8/10 and 0 false admits → ship the CI action. If
-      weak-oracle dominates → ship the refusal and the test-strengthening
-      advice. If non-replayable dominates → name the scope.
+- [ ] Reuse the harvest selector; for each mutant, run the suite in a worktree
+      with the mutant applied; record killed / survived / unreachable / timeout.
+- [ ] Report the covering test for each kill; a kill by an unrelated test is
+      labelled, not counted as a contract witness.
+- [ ] Run on the 7 rows, then on the 8 external proofs (uuid, once_cell,
+      dashmap) where a negation exists.
+- [ ] Metrics: contracts, mutable, killed, survived, unreachable, timeout,
+      p50/p95 per mutant; survivors with doc/body spans.
+- [ ] Gate: if survivors are dominated by missing tests, ship the report as
+      "untested documented contracts". If kill rates are high and timeouts low,
+      ship it as a CI check.
 
 ## Falsifier
 
-The gate admits a patch whose test passes on the reverted production. Or the
-ten-PR red-before rate is below 5/10: then the tool's value is bounded by test
-quality, and the honest product is a test-strengthening check, not a gate.
+A survivor that the covering suite cannot reach for scope reasons, or a kill
+that only an unrelated test produces: either means the report measures coverage,
+not contracts. Also: per-mutant time above the suite's own runtime by an order
+of magnitude makes the tool a batch job, not a gate.
 
 ## Losers
 
-- The attested change digest — no measurement, narrow prose writer.
-- A blocking doc/body review — 3.6% coverage would train users to ignore it.
-- The 2026-12-12 multi-file/e-graph/spec-compiler plan — not this product.
-- "The gate needs the engine" — the landed slice says the hard part is the
-  user's test, not the checker.
+- The witness gate as a new win — it already exists; only a CI wrapper is
+  missing.
+- The attested change digest — no measurement.
+- A blocking doc/body review — 3.6% coverage.
+- Random token mutation testing — it measures coverage; the doc's negation is
+  the law.
 
 ## Sources
 
-`bench/results.md` (gate slice, reader census, proof audit); commits `bea02937`,
-`fa62c520`, `d37ba942`, `b14668f1`; `rheo help`; `bench/mutate.py`,
-`bench/audit.py`; the dashmap replay and the ten-PR plan above.
+`bench/results.md`; `bench/harvest.py`, `bench/mutate.py`, `bench/audit.py`;
+`crates/rheo-cli/src/content_gate.rs` (`red_content`, `diff_red`, `run_suite`);
+`rheo help` (`heal --diff`); commits `bea02937`, `fa62c520`, `d37ba942`,
+`b14668f1`.
