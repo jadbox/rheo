@@ -81,6 +81,39 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## Write gate — real slice — 2026-12-13
+
+The claim: a proposal is admitted only with a failing test. Witness on a real
+crate (`dashmap`), seeded with a wrong-variant bug in `TryResult::is_present`;
+the proposal is the correct body plus a covering test. The gate compiles the
+worktree, runs the suite, reverts the production, and reruns the test.
+
+```text
+$ rheo heal …/gate-dashmap/src/try_result.rs --from fixed.rs --write
+status: written (suite green; red-before: assert)
+receipt: …/.rheo/heal/heal_1797206756920.json
+```
+
+The receipt carries the failing assertion on the reverted production:
+
+```text
+---- try_result::gate_tests::present_is_reported_present stdout ----
+panicked at 'assertion failed: result.is_present()'
+```
+
+The weak twin — same fix, a test that passes on the bug (`!result.is_locked()`)
+— is refused and writes nothing:
+
+```text
+status: refused
+reason: the test passes on the reverted production (UnknownWeakOracle)
+next: add or strengthen a test that fails against the old production
+```
+
+The doc check reports `documented` (the doc states a condition, not a proved
+law); the suite is the witness, as designed. This is the mechanical half of
+Phase 1: the gate admits a change only when a test discriminates it.
+
 ## External crates — 2026-12-13
 
 The same commands on registry sources, not this repository. This is the

@@ -562,6 +562,12 @@ the Undivided book **direct 69**, a **hypothetical** property
    **Boundary.** 7 authored functions + 3 real rows, one model, one prompt: a
    pilot, not the benchmark. Missing: 30–50 real tasks pinned by revision and
    seed, a digest, and the candidate → `check` admission path.
+   **Write-gate slice (2026-12-13).** On a real crate (`dashmap`), a seeded
+   wrong-variant bug in `TryResult::is_present` plus a proposed fix and test is
+   **written** with `red-before: assert` and a receipt carrying the failing
+   assertion on the reverted production. The weak twin (a test that passes on
+   the bug) is **refused** as `UnknownWeakOracle` and writes nothing. The
+   doc/body check is `documented`; the suite is the witness.
    **Falsifier.** A task whose doc and body agree is reported `violated`, or a
    correct sighting is admitted without two citations.
    **Adjacent reds (fixed 2026-12-13).** The write gate ran the worktree's
