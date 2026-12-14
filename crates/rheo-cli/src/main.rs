@@ -21,6 +21,7 @@ mod content_gate;
 mod crawl;
 mod docs;
 mod doctor;
+mod feature_review;
 mod fix;
 mod gate;
 mod image;
@@ -128,6 +129,7 @@ fn run() -> Result<ExitCode, String> {
         Some("optimize") | Some("simplify") | Some("condense") => {
             return optimize::optimize_command(&raw[1..])
         }
+        Some("generate") => return feature_review::review_command(&raw[1..]),
         Some("summarize") | Some("summarise") | Some("overview") => {
             return summary::summary_command(&raw[1..])
         }
@@ -1057,6 +1059,7 @@ Library:
   rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--json]
   rheo optimize|simplify|condense <project|dir|file|fn> [--root DIR] [--lossy] [--write] [--json]
   rheo summarize|overview <document|code> [--json]
+  rheo generate --review <document> [--root DIR] [--json]
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]

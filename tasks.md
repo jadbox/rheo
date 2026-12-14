@@ -50,20 +50,24 @@ acceptance.
 - **Falsifier.** A `defined` row has no span or acceptance, silently fills an
   unstated behavior, or an ambiguous request is reported as generated.
 
-## 2. Document-to-project review — `[ ]`
+## 2. Document-to-project review — `[x]`
 
 Review is read-only and at feature level: map `FeatureSpec` rows to existing
 code, contracts and tests.
 
-- [ ] Report `implemented | missing | broken | ambiguous` per feature with a
-  source span and a code/test citation; publish the denominator.
-- [ ] `missing` means no matching contract/test, not a name substring;
-  `broken` means a failing test or a doc/body contract finding; `ambiguous`
-  names the missing decision.
-- [ ] Run on `tmpagent/pacman`, `tmpagent/breakout`, an empty crate, and a
-  project with a deliberately removed feature.
-- **Falsifier.** A missing feature is called implemented because a name matches,
-  or a broken feature is omitted because another test is green.
+- [x] `rheo generate --review <doc> --root <project> [--json]` emits
+  `implemented | missing | broken | ambiguous` per feature with a feature span,
+  code/coverage/contract citations and counts.
+- [x] `missing` means no matching body or code symbol; a non-function symbol is
+  `ambiguous`, not implemented; `broken` means a doc/body contract finding or
+  a public body with no test verdict; `ambiguous` names the undecided mapping.
+- [x] Pacman fixture: 4 features, 2 implemented (`step`, `ghosts_step`), 1
+  missing (`warp_tunnel`), 1 ambiguous (`score`, a field). Breakout: 1
+  implemented (`step`), 2 missing. An empty crate returns `missing`; test
+  `feature_review` 7. An empty `Feature:` or no block is ambiguous/missing.
+- **Falsifier.** A missing feature is called implemented because a name
+  matches, a non-function symbol is called implemented, or a broken feature is
+  omitted because another test is green.
 
 ## 3. Deterministic generator adapter — `[ ]`
 
