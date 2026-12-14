@@ -104,16 +104,24 @@ Codegen and heal share the existing `ChangeSet`/`heal` path; no second writer.
 - **Falsifier.** A write bypasses `ChangeSet`, overwrites an existing file,
   writes outside the root, or leaves a red tree.
 
-## 5. Existing-project heal — `[ ]`
+## 5. Existing-project heal — `[x]`
 
 Heal is corrective codegen, not optimization.
 
-- [ ] A broken feature becomes an `Update` of its body/contract; missing glue
-  is a `Generate`; no `Delete` row is admitted.
-- [ ] Require a red-before for an existing function and a covering test for the
-  new behavior; a compile-only change is labelled a new surface.
-- [ ] Repair a failing test, a missing guard, or a mismatch between the
-  document and the body; preserve the rest of the file.
+- [x] `rheo_code::heal` admits `Kind::Update` only; a `Delete` row is refused
+  by `heal_kind`. `update_function` replaces one Rust function item (including
+  visibility and doc block) from `code_source::function_item`; `update_file`
+  replaces one whole file.
+- [x] `apply_heal` requires red-before: the row's oracle must fail on the
+  current tree (`assert` or `compile`), and the same oracle must pass through
+  `ChangeSet::apply` after writing. `RedWitness::is_new_surface` labels a
+  compile-only witness.
+- [x] A red/heal guard refuses any file edit whose `after` drops a `#[test]`
+  name (`removed_test`). Unrelated functions, docs and tests survive; a red
+  post-write oracle restores the file.
+- [x] Fixtures: assert-red function repaired; compile-red new function labelled
+  new surface; green preview refused (`red_before`); test removal refused;
+  Delete refused; before-hashes pinned. Tests `heal` 5.
 - **Falsifier.** Heal deletes code, removes a test, or calls a green unrelated
   suite a witness for the broken feature.
 

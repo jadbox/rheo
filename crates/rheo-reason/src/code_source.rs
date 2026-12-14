@@ -365,6 +365,18 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     cut_function(source, at)
 }
 
+/// A function item: from its line start (including visibility, doc comments
+/// and attributes) through its closing brace.
+pub fn function_item<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    let at = function_entries(source)
+        .into_iter()
+        .find(|(printed, _)| printed == name)?
+        .1;
+    let start = item_start(source, at);
+    let end = at + cut_function(source, at)?.len();
+    Some(&source[start..end])
+}
+
 /// The scalar writer shape: `fn name(bytes: &mut Vec<u8>, value: T)` whose
 /// body is exactly `bytes.extend_from_slice(&value.to_le_bytes());`. Four such
 /// functions differ only in `T`; one macro emits them and the duplicate bodies
