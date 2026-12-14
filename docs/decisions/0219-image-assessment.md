@@ -1,9 +1,11 @@
 # 0219 — image assessment is an advisory tool, not an engine act
 
-Status: landed 2026-12-12.
+Status: landed 2026-12-12. MCP tool names renamed 2026-12-14 to `ask`,
+`edit`, and `inspect_media`; older `rheo_*` names elsewhere in this record are
+historical and are accepted for one release.
 
 `rheo ask "assess <image.jpg|png>"` (also `inspect`, the source-first
-`ask image.png "assess this"`, and MCP `rheo_inspect_img`) runs a local
+`ask image.png "assess this"`, and MCP `inspect_media`) runs a local
 Gemma-4-12B through a shared `llama-server` (or the one-shot `llama-mtmd-cli`
 when `RHEO_VISION_SERVER=0`) and prints a scene assessment.
 
@@ -40,8 +42,8 @@ General-purpose scene analysis, not the original render-QA prompt:
 A source image plus any question is the focused form: the question is
 prepended as "The reviewer asks: …" and the model is told to address it inside
 the three sections, not repeat the summary. `rheo ask shot.png "Analyze this
-frame for clipping."` and MCP `rheo_ask { source: "shot.png", question: "…" }`
-are the same path; `rheo_inspect_img { path, question?, panels?, region?, roles?, root }` is the
+frame for clipping."` and MCP `ask { source: "shot.png", question: "…" }`
+are the same path; `inspect_media { path, question?, panels?, region?, roles?, root }` is the
 shortcut: no question is the canned overall/objects/oddities review, a question
 focuses it, `panels: 2` splits a contact sheet into two columns, `roles` labels
 the two panels left to right, and `region` scopes the focus to one pixel box.

@@ -259,14 +259,15 @@ green.
    **Falsifier:** the demo hides a refusal, or an act is a canned transcript.
 
 **MCP server [x].** `rheo mcp serve` is the stdio MCP server over the shipped
-CLI (`crates/rheo-cli/src/mcp.rs`). Four tools, all prefixed `rheo_`:
-`rheo_ask` (read-only questions; the CLI routes report, audit, explain, check,
-simplify, and prose), `rheo_write` (the one mutation: `content` is a whole file
-or a unified patch, detected by shape; prose/code/JSON/YAML by extension; the
-gate reads each changed function's doc, runs the changed crates' suites, and
-keeps a backup), `rheo_inspect_img` (local .jpg/.png assessment through
-Gemma-4-12B; advisory), and `rheo_demo`. `rheo_heal` is gone: one write tool, no
-mode matrix. Tests:
+CLI (`crates/rheo-cli/src/mcp.rs`). Three unprefixed tools (renamed 2026-12-14;
+the server is already named `rheo`): `ask` (read-only questions; the CLI routes
+report, audit, explain, check, simplify, and prose), `edit` (the one mutation:
+`content` is a whole file or a unified patch, detected by shape;
+prose/code/JSON/YAML by extension; the gate reads each changed function's doc,
+runs the changed crates' suites, and keeps a backup), and `inspect_media`
+(local image or short video through Gemma-4-12B; advisory). `demo` is no longer
+advertised; the pre-rename names are accepted for one release. `rheo_heal` is
+gone: one write tool, no mode matrix. Tests:
 `the_mcp_server_lists_and_calls_rheo_tools`,
 `rheo_write_refuses_a_contradicting_prose_claim`,
 `rheo_write_attests_a_doc_that_arrives_with_the_body`,
@@ -841,7 +842,7 @@ fluency or breadth. Those are hypotheses until the benchmark in P0 exists.
 `rheo ask "assess <clip.mp4|webm>"` sends the clip to the shared server, which
 decodes it at **6 fps** with **1024 image tokens** and a **32k context**. The
 one-shot fallback samples up to four frames. A clip longer than **4 s** refuses
-before the model starts. MCP exposes the same path as `rheo_inspect_video`.
+before the model starts. MCP exposes the same path as `inspect_media`.
 
 - Clips: 3 s 640x360 MP4, 2 s 320x240 WebM, 4 s 640x360 MP4, 5 s MP4.
 - Direct 6 fps, 1024 tokens: 3 s **9.752 s** (18 frames, 18,655 prompt tokens);

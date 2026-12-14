@@ -1,8 +1,9 @@
 //! `rheo mcp serve` — Rheo as a local MCP server.
 //!
-//! The server is a thin stdio transport over the shipped `rheo` CLI. Every
-//! tool is prefixed `rheo_`, so a call is visibly Rheo's, and the read-only
-//! tools stay read-only. `rheo_write` is the one mutation and says so.
+//! The server is a thin stdio transport over the shipped `rheo` CLI. It
+//! advertises three unprefixed tools — `ask`, `edit`, `inspect_media` — because
+//! the server is already named `rheo`. `ask` is read-only; `edit` is the one
+//! mutation. The pre-rename names are accepted for one release, not listed.
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
