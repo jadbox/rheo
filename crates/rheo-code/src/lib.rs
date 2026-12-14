@@ -8,6 +8,7 @@
 pub mod assemble;
 pub mod code_reader;
 pub mod feature_spec;
+pub mod generator;
 pub mod proposal;
 pub mod surface;
 pub mod transform;

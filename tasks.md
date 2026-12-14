@@ -69,16 +69,21 @@ code, contracts and tests.
   matches, a non-function symbol is called implemented, or a broken feature is
   omitted because another test is green.
 
-## 3. Deterministic generator adapter — `[ ]`
+## 3. Deterministic generator adapter — `[x]`
 
 The generator proposes code from a `defined` row; it never invents the spec.
 
-- [ ] Select an existing deterministic backend: `ProgramPlan`/`assemble`,
-  a typed constructor, or a synthesis rule; no game-name branch and no LLM.
-- [ ] Produce `Change` rows with `Kind::Generate` or `Kind::Update`, cited
-  spec/code spans, `FileChange`s, before-hashes, and an oracle command.
-- [ ] A defined feature with no backend is a named refusal and a clarify
-  question, never a template guess.
+- [x] `rheo_code::generator::generate_feature` selects the existing
+  `ProgramPlan`/`assemble` backend from the feature sentence; no game-name
+  branch and no LLM.
+- [x] Produces one `Kind::Generate` `Change` with the feature citation, a
+  generated-file citation, `FileChange`s (`before: None`), before-hashes, and
+  `Oracle::Command("cargo test --quiet")` (or `node --test`).
+- [x] A defined feature with no backend, a missing grid/motion, or a
+  non-defined feature is a named gap with no changes; updates and deletions
+  are not emitted here.
+- [x] Maze fixture: 1 additive change with `Cargo.toml` and `src/main.rs`;
+  Breakout is a `motion` gap; tests `generator` 4.
 - **Falsifier.** A generated row cites no requirement, has no oracle, uses an
   LLM decision, or emits `Kind::Delete`.
 
