@@ -3,11 +3,13 @@
 **Status:** Phase 1 `[~]` started 2026-12-13. A phase ends only when its gate
 is measured; these labels replace the earlier "week" plan.
 
-The pilot harness and the candidate baseline are live: 6/7 on the authored
-contract corpus, and a local `gemma-4-12B` candidate is also 6/7 with no
-receipt and one loop. The 30–50 real-task corpus, the pinned revisions, and
-the candidate→`check` admission path are the remaining Phase 1 work.
-`bench/results.md` holds the run.
+The mechanism is live end to end on real code: on a seeded `dashmap` bug,
+`gemma-4-12B` proposed the correct body and the write gate admitted it with an
+assert-red receipt; a wrong candidate and a weak test were both refused. The
+reader re-emits 756/759 real functions byte-exactly. The doc checker engages
+3.6% of documented functions on real crates — a named inadequacy, not a hidden
+one. The remaining Phase 1 work is scale: 30–50 pinned real tasks and the
+public run. `bench/results.md` holds the measurements.
 
 ## Phase 1 — external proof
 
