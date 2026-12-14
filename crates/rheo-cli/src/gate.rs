@@ -14,6 +14,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
     let mut base: Option<String> = None;
     let mut suite: Option<String> = None;
     let mut diff: Option<String> = None;
+    let mut plan: Option<String> = None;
     let mut json = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -49,17 +50,75 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
                         .clone(),
                 );
             }
+            "--plan" | "--receipt" => {
+                index += 1;
+                plan = Some(
+                    args.get(index)
+                        .ok_or("gate: `--plan` needs a receipt path")?
+                        .clone(),
+                );
+            }
             "--json" => json = true,
             "--help" | "-h" => {
                 println!(
-                    "usage: rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--json]"
+                    "usage: rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--plan RECEIPT] [--json]"
                 );
                 println!("  read-only: run the suite, revert the production, report witnessed/weak/compile");
+                println!("  --plan accepts a verified applied change-plan/v1 receipt as the witness");
                 return Ok(ExitCode::SUCCESS);
             }
             other => return Err(format!("gate: unexpected `{other}`")),
         }
         index += 1;
+    }
+    if let Some(plan_path) = plan {
+        let value = crate::plan::verify_receipt_path(std::path::Path::new(&plan_path), false)?;
+        let status = value
+            .get("status")
+            .and_then(|value| value.as_str())
+            .unwrap_or("unknown");
+        if status != "applied" {
+            return Err(format!(
+                "gate: plan receipt status `{status}` is not an applied change"
+            ));
+        }
+        if value
+            .get("oracle_error")
+            .and_then(|value| value.as_str())
+            .is_some()
+        {
+            return Err("gate: plan receipt has a failed oracle".to_string());
+        }
+        let plan_id = value
+            .get("plan_id")
+            .and_then(|value| value.as_str())
+            .unwrap_or("unknown");
+        let plan_hash = value
+            .get("plan_hash")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let files = value
+            .get("files")
+            .and_then(|value| value.as_array())
+            .map(Vec::len)
+            .unwrap_or(0);
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "witnessed",
+                    "source": "plan",
+                    "plan_id": plan_id,
+                    "plan_hash": plan_hash,
+                    "files": files,
+                })
+            );
+        } else {
+            println!(
+                "gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)"
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     let root = crate::worktree::git_toplevel(&root)?;
     // The working diff is against HEAD; the base lets the gate read a dirty

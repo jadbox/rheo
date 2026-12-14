@@ -2,6 +2,8 @@
 //! undo snapshot, and the crate oracle.
 
 use plugin_lsp::dead_code::{DeadCodeLedger, DeadCut, DeadFileCandidate, DeadFunctionCandidate};
+use crate::plan::versioned_clean;
+use rheo_code::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
 use rheo_reason::code_source::function_item;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -73,62 +75,6 @@ pub(crate) fn render_ledger(ledger: &DeadCodeLedger) -> String {
         out.push_str(&format!("  note: {note}\n"));
     }
     out
-}
-
-fn git_output(root: &Path, args: &[&str]) -> Option<std::process::Output> {
-    let repo = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .ok()?;
-    if !repo.status.success() {
-        return None;
-    }
-    let top = PathBuf::from(String::from_utf8_lossy(&repo.stdout).trim().to_string());
-    let mut command = Command::new("git");
-    command.arg("-C").arg(&top).args(args);
-    command.output().ok()
-}
-
-/// The file's current contents are versioned and clean: tracked in HEAD and
-/// no staged, unstaged, or untracked difference from HEAD.
-pub(crate) fn versioned_clean(root: &Path, file: &Path) -> bool {
-    let abs = root.join(file);
-    let Ok(canonical) = abs.canonicalize() else {
-        return false;
-    };
-    let Some(repo) = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-    else {
-        return false;
-    };
-    let top = PathBuf::from(String::from_utf8_lossy(&repo.stdout).trim().to_string());
-    let Ok(relative) = canonical.strip_prefix(&top) else {
-        return false;
-    };
-    let relative = relative.display().to_string();
-    let tracked = git_output(root, &["ls-files", "--error-unmatch", "--", &relative])
-        .is_some_and(|output| output.status.success());
-    let in_head = git_output(root, &["cat-file", "-e", &format!("HEAD:{relative}")])
-        .is_some_and(|output| output.status.success());
-    let clean = git_output(
-        root,
-        &[
-            "status",
-            "--porcelain",
-            "--untracked-files=no",
-            "--",
-            &relative,
-        ],
-    )
-    .is_some_and(|output| output.status.success() && output.stdout.is_empty());
-    tracked && in_head && clean
 }
 
 fn relative_safe(root: &Path, relative: &Path) -> bool {
@@ -302,7 +248,6 @@ pub(crate) fn apply(root: &Path, ledger: &DeadCodeLedger) -> Result<DeadCutOutco
         return Ok(outcome);
     }
 
-    // Exact original spans, combined per file before any write.
     let mut ranges: BTreeMap<PathBuf, Vec<(usize, usize)>> = BTreeMap::new();
     let mut originals: BTreeMap<PathBuf, String> = BTreeMap::new();
     for (file, items) in &selected_functions {
@@ -362,36 +307,94 @@ pub(crate) fn apply(root: &Path, ledger: &DeadCodeLedger) -> Result<DeadCutOutco
         edits.insert(file.clone(), updated);
     }
 
-    let mut touched: BTreeSet<PathBuf> = BTreeSet::new();
-    for file in selected_files.keys() {
-        touched.insert(file.clone());
-    }
-    for file in ranges.keys() {
-        touched.insert(file.clone());
-    }
-    let touched_vec: Vec<PathBuf> = touched.into_iter().collect();
-    let session = crate::undo::session_id(None);
-    let plan = crate::undo::plan_id();
-    let mut backup = crate::undo::Backup::capture(&root, &session, &plan, &touched_vec, false)?;
-
-    for (file, text) in &edits {
-        let path = root.join(file);
-        if let Err(error) = fs::write(&path, text) {
-            let _ = backup.restore(&root);
-            backup.discard();
-            return Err(format!("{}: {error}", path.display()));
-        }
+    let mut rows = Vec::new();
+    let oracle = Oracle::Command("cargo test --quiet".to_string());
+    for (file, updated) in &edits {
+        let before = originals.get(file).cloned().unwrap_or_default();
+        let citation = selected_functions
+            .get(file)
+            .and_then(|items| items.first())
+            .map(|item| Citation::new(file.clone(), item.line as usize, item.name.clone()))
+            .unwrap_or_else(|| Citation::new(file.clone(), 1, "module wiring".to_string()));
+        rows.push(
+            Change::new(
+                Kind::Update,
+                Citation::new(file.clone(), citation.line, "dead-code cut".to_string()),
+                citation,
+                format!("update dead-code span(s) in {}", file.display()),
+                ProposalBasis::Inferred,
+                Default::default(),
+                oracle.clone(),
+            )
+            .with_files(vec![FileChange {
+                path: file.clone(),
+                before: Some(before),
+                after: Some(updated.clone()),
+            }]),
+        );
     }
     for (file, candidate) in &selected_files {
-        let path = root.join(file);
-        if let Err(error) = fs::remove_file(&path) {
-            let _ = backup.restore(&root);
-            backup.discard();
-            return Err(format!("{}: {error}", path.display()));
+        let before = fs::read_to_string(root.join(file))
+            .map_err(|error| format!("{}: {error}", root.join(file).display()))?;
+        let line = candidate.module_line.map(|line| line as usize).unwrap_or(1);
+        rows.push(
+            Change::new(
+                Kind::Delete,
+                Citation::new(
+                    candidate
+                        .module_file
+                        .clone()
+                        .unwrap_or_else(|| file.clone()),
+                    line,
+                    format!("private module `{}`", candidate.module_name),
+                ),
+                Citation::new(file.clone(), 1, candidate.module_name.clone()),
+                format!("delete dead file {}", file.display()),
+                ProposalBasis::Inferred,
+                Default::default(),
+                oracle.clone(),
+            )
+            .with_files(vec![FileChange {
+                path: file.clone(),
+                before: Some(before),
+                after: None,
+            }]),
+        );
+    }
+    let plan = crate::plan::ChangePlan::new(rows);
+    let expected = plan.plan_hash.clone();
+    let oracle_root = root.clone();
+    let mut oracle_checked = false;
+    let mut oracle_result: Result<(), String> = Ok(());
+    let result = crate::plan::apply(
+        &plan,
+        &root,
+        None,
+        Some(&expected),
+        &BTreeSet::new(),
+        move |_| {
+            if !oracle_checked {
+                oracle_checked = true;
+                oracle_result = verify_crate(&oracle_root);
+            }
+            oracle_result.clone()
+        },
+    );
+    let applied = match result {
+        Ok(applied) => applied,
+        Err(refusal) => {
+            let suffix = if refusal.code == "oracle" {
+                "; dead-code cuts restored"
+            } else {
+                ""
+            };
+            return Err(format!("{}: {}{}", refusal.code, refusal.detail, suffix));
         }
+    };
+    for candidate in selected_files.values() {
         outcome.applied_files.push(format!(
             "{} (mod {} in {})",
-            file.display(),
+            candidate.file.display(),
             candidate.module_name,
             candidate
                 .module_file
@@ -411,13 +414,7 @@ pub(crate) fn apply(root: &Path, ledger: &DeadCodeLedger) -> Result<DeadCutOutco
             ));
         }
     }
-    if let Err(error) = verify_crate(&root) {
-        let _ = backup.restore(&root);
-        backup.discard();
-        return Err(format!("{error}; dead-code cuts restored"));
-    }
-    backup.finish(&root)?;
-    outcome.undo_session = Some(session);
+    outcome.undo_session = Some(applied.session);
     Ok(outcome)
 }
 
@@ -523,23 +520,23 @@ mod tests {
         let dir = temp("clean-git");
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(dir.join("src/lib.rs"), "fn dead() {}\n").unwrap();
-        assert!(!versioned_clean(&dir, Path::new("src/lib.rs")));
+        assert!(!crate::plan::versioned_clean(&dir, Path::new("src/lib.rs")));
         commit_base(&dir);
-        assert!(versioned_clean(&dir, Path::new("src/lib.rs")));
+        assert!(crate::plan::versioned_clean(&dir, Path::new("src/lib.rs")));
         fs::write(dir.join("src/lib.rs"), "// change\nfn dead() {}\n").unwrap();
-        assert!(!versioned_clean(&dir, Path::new("src/lib.rs")));
+        assert!(!crate::plan::versioned_clean(&dir, Path::new("src/lib.rs")));
         git(&dir, &["checkout", "--", "src/lib.rs"]);
-        assert!(versioned_clean(&dir, Path::new("src/lib.rs")));
+        assert!(crate::plan::versioned_clean(&dir, Path::new("src/lib.rs")));
         fs::write(dir.join("src/lib.rs"), "// staged\nfn dead() {}\n").unwrap();
         git(&dir, &["add", "src/lib.rs"]);
-        assert!(!versioned_clean(&dir, Path::new("src/lib.rs")));
+        assert!(!crate::plan::versioned_clean(&dir, Path::new("src/lib.rs")));
         git(&dir, &["checkout", "--", "src/lib.rs"]);
         fs::write(dir.join("src/new.rs"), "fn untracked() {}\n").unwrap();
         assert!(!versioned_clean(&dir, Path::new("src/new.rs")));
         let outside = temp("clean-nongit");
         fs::create_dir_all(outside.join("src")).unwrap();
         fs::write(outside.join("src/lib.rs"), "fn dead() {}\n").unwrap();
-        assert!(!versioned_clean(&outside, Path::new("src/lib.rs")));
+        assert!(!crate::plan::versioned_clean(&outside, Path::new("src/lib.rs")));
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(outside);
     }

@@ -38,7 +38,9 @@ mod demo;
 mod diff;
 mod diff_receipt;
 mod mcp;
+mod operations;
 mod optimize;
+mod plan;
 mod receipt;
 mod repair;
 mod repair_ledger;
@@ -1108,4 +1110,8 @@ Probability and rolls (exact spaces):
   rheo ask "roll 2d6" --seed 42
 "#
     );
+    println!("Operations (typed registry):");
+    for line in operations::help_lines() {
+        println!("{line}");
+    }
 }

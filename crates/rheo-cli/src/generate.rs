@@ -14,7 +14,7 @@ use crate::feature_review::{
 };
 use crate::library::{LibraryPassage as LibraryHint, passages_for};
 use rheo_code::feature_spec::{FeatureSpec, FeatureStatus, parse_prompt};
-use rheo_code::generator::{apply_changes, generate_feature};
+use rheo_code::generator::{generate_feature, run_oracle};
 use rheo_code::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,6 +50,9 @@ pub(crate) struct WriteReceipt {
     pub applied: Vec<String>,
     pub files: Vec<PathBuf>,
     pub oracle: Vec<String>,
+    pub plan_id: String,
+    pub plan_hash: String,
+    pub receipt: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -61,6 +64,9 @@ pub(crate) struct GenerationReport {
     pub review: FeatureReviewReport,
     pub plans: Vec<FeaturePlan>,
     pub changes: Vec<Change>,
+    pub plan_id: Option<String>,
+    pub plan_hash: Option<String>,
+    pub plan: Option<Value>,
     pub clarifications: Vec<String>,
     pub refusals: Vec<String>,
     pub receipt: Option<WriteReceipt>,
@@ -115,6 +121,9 @@ impl GenerationReport {
                 "applied": receipt.applied,
                 "files": receipt.files.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
                 "oracle": receipt.oracle,
+                "plan_id": receipt.plan_id,
+                "plan_hash": receipt.plan_hash,
+                "receipt": receipt.receipt.as_ref().map(|path| path.display().to_string()),
             })
         });
         json!({
@@ -131,6 +140,9 @@ impl GenerationReport {
                 "ambiguous": self.review.counts.ambiguous,
             },
             "changes": changes,
+            "plan_id": self.plan_id,
+            "plan_hash": self.plan_hash,
+            "plan": self.plan,
             "oracle": self.changes.iter().map(|change| change.oracle.label()).collect::<Vec<_>>(),
             "receipt": receipt,
             "clarify": self.clarifications.first(),
@@ -502,6 +514,9 @@ pub(crate) fn run_generate(
             root: root.to_path_buf(),
             review,
             plans,
+            plan_id: None,
+            plan_hash: None,
+            plan: None,
             changes,
             clarifications,
             refusals,
@@ -638,39 +653,62 @@ pub(crate) fn run_generate(
 
     let status;
     let mut receipt = None;
+    let mut plan_id = None;
+    let mut plan_hash = None;
+    let mut plan_json = None;
     if !changes.is_empty() {
-        if write {
-            if root.exists() && !root.is_dir() {
-                return Err(format!("--root is not a directory: {}", root.display()));
-            }
-            std::fs::create_dir_all(root)
-                .map_err(|error| format!("--root {}: {error}", root.display()))?;
-            match apply_changes(root, changes.clone()) {
-                Ok(applied) => {
-                    status = "written";
-                    receipt = Some(WriteReceipt {
-                        applied: applied.changes,
-                        files: applied.files,
-                        oracle: changes
-                            .iter()
-                            .map(|change| format!("passed {}", change.oracle.label()))
-                            .collect(),
-                    });
-                    // The receipt describes the tree after the gate wrote it.
-                    review = review_document(root, &label, &text);
-                    for (row, plan) in review.rows.iter().zip(&mut plans) {
-                        if row.status == ReviewStatus::Implemented && !plan.ready {
-                            plan.gap = None;
+        if changes.iter().any(|change| change.kind == Kind::Delete) {
+            status = "refused";
+            refusals.push("delete: codegen never deletes; optimize is the deletion path".to_string());
+        } else {
+            let plan = crate::plan::ChangePlan::new(changes.clone());
+            plan_id = Some(plan.plan_id.clone());
+            plan_hash = Some(plan.plan_hash.clone());
+            plan_json = Some(plan.preview_json(root));
+            if write {
+                if root.exists() && !root.is_dir() {
+                    return Err(format!("--root is not a directory: {}", root.display()));
+                }
+                std::fs::create_dir_all(root)
+                    .map_err(|error| format!("--root {}: {error}", root.display()))?;
+                let expected = plan.plan_hash.clone();
+                match crate::plan::apply(
+                    &plan,
+                    root,
+                    None,
+                    Some(&expected),
+                    &BTreeSet::new(),
+                    |change| run_oracle(root, change),
+                ) {
+                    Ok(applied) => {
+                        status = "written";
+                        receipt = Some(WriteReceipt {
+                            applied: applied.rows,
+                            files: applied.files,
+                            oracle: changes
+                                .iter()
+                                .map(|change| format!("passed {}", change.oracle.label()))
+                                .collect(),
+                            plan_id: applied.plan_id,
+                            plan_hash: applied.plan_hash,
+                            receipt: Some(applied.receipt),
+                        });
+                        // The receipt describes the tree after the gate wrote it.
+                        review = review_document(root, &label, &text);
+                        for (row, plan) in review.rows.iter().zip(&mut plans) {
+                            if row.status == ReviewStatus::Implemented && !plan.ready {
+                                plan.gap = None;
+                            }
                         }
                     }
+                    Err(refusal) => {
+                        status = "refused";
+                        refusals.push(format!("{}: {}", refusal.code, refusal.detail));
+                    }
                 }
-                Err(refusal) => {
-                    status = "refused";
-                    refusals.push(refusal.to_string());
-                }
+            } else {
+                status = "preview";
             }
-        } else {
-            status = "preview";
         }
     } else if review
         .rows
@@ -707,6 +745,9 @@ pub(crate) fn run_generate(
         root: root.to_path_buf(),
         review,
         plans,
+        plan_id,
+        plan_hash,
+        plan: plan_json,
         changes,
         clarifications,
         refusals,
@@ -777,6 +818,27 @@ fn print_usage() {
     println!("       rheo generate --prompt TEXT [--root DIR] [--write] [--json]");
     println!("       rheo generate --review <document> [--root DIR] [--json]");
     println!("  preview is the default; --write applies the cited Generate rows through the gate");
+}
+
+/// One typed generate operation, shared by the CLI and the resident MCP
+/// dispatcher.
+pub(crate) fn run_operation(
+    root: &Path,
+    document: Option<&str>,
+    prompt: Option<&str>,
+    write: bool,
+) -> Result<GenerationReport, String> {
+    let input = match (document, prompt) {
+        (Some(_), Some(_)) => {
+            return Err("generate: give one document or prompt, not both".to_string());
+        }
+        (None, None) => {
+            return Err("generate: needs a document or a `Feature:` prompt".to_string());
+        }
+        (Some(document), None) => resolve_document(root, document)?,
+        (None, Some(prompt)) => Input::Prompt(prompt.to_string()),
+    };
+    run_generate(root, input, write)
 }
 
 /// `rheo generate ...` command entry.

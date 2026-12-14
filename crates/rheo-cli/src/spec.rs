@@ -179,7 +179,26 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     let outcome = if matches!(accept, Accept::Preview) {
         None
     } else {
-        Some(set.apply(&root, &accept, &frozen, |change| run_oracle(&root, change)))
+        Some(match set.select(&accept) {
+            Ok(selected) => {
+                let rows = selected.into_iter().cloned().collect::<Vec<_>>();
+                let plan = crate::plan::ChangePlan::new(rows);
+                let expected = plan.plan_hash.clone();
+                crate::plan::apply(
+                    &plan,
+                    &root,
+                    None,
+                    Some(&expected),
+                    &frozen,
+                    |change| run_oracle(&root, change),
+                )
+                .map(|applied| rheo_code::proposal::Applied {
+                    changes: applied.rows,
+                    files: applied.files,
+                })
+            }
+            Err(error) => Err(error),
+        })
     };
     print_report(
         &common.json,

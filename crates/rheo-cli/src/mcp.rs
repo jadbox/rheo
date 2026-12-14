@@ -131,135 +131,12 @@ impl RpcError {
     }
 }
 
-fn root_property() -> Value {
-    json!({"type": "string", "description": "Workspace root; defaults to the server's current directory."})
-}
-
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
-    json!({
-        "name": name,
-        "description": description,
-        "inputSchema": {
-            "type": "object",
-            "properties": properties,
-            "required": required
-        }
-    })
-}
-
 fn tools() -> Value {
-    json!([
-        tool(
-            "ask",
-            "Read-only, cited answers over local sources. Use when the answer must cite a file, document, or the local library (report, audit, explain, check, simplify). Do not use for arithmetic, general knowledge, or edits; use your native tools for those. Returns text with spans, or a named refusal; it never changes the tree.",
-            json!({
-                "question": {"type": "string", "description": "The question or command prompt."},
-                "source": {"type": "string", "description": "Optional document or code path; a relative path resolves under `root` or the server's working directory."},
-                "root": root_property()
-            }),
-            &["question"]
-        ),
-        tool(
-            "edit",
-            "One gated mutation. `content` is a whole file or a unified patch. Use when a code change needs a test that fails on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell instead. Rheo keeps a backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt.",
-            json!({
-                "path": {"type": "string", "description": "The file to write; omit for a patch."},
-                "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
-                "goal": {"type": "string", "description": "Optional claim; narrows the checked function."},
-                "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
-                "suite": {"type": "string", "description": "Optional test command, e.g. `cargo test --features v7`; the default is derived from the changed files."},
-                "root": root_property()
-            }),
-            &["content"]
-        ),
-        tool(
-            "optimize",
-            "Preview or apply a fold-aware rewrite. A code file/directory/function returns certified, law-witnessed, and peephole rewrites plus duplicate folds; WGSL takes static safe cuts (unreachable helpers, duplicate pure lets); a prose document returns the invariance-witnessed condensation. The preview is the default and never writes. Set `write` for a gated code write; for prose, `lossy` previews the labelled lossy reading and `write` saves it beside the source. Do not use for formatting or general knowledge.",
-            json!({
-                "target": {"type": "string", "description": "A file, directory, `FILE:FN`, or `fn NAME in FILE`."},
-                "write": {"type": "boolean", "description": "Apply the gated code rewrite, or save the prose copy. Default false.", "default": false},
-                "lossy": {"type": "boolean", "description": "For a prose document, return a shortened reading summary. It drops detail, is never sound, and with `write` is saved beside the source, never over it. Default false.", "default": false},
-                "root": root_property()
-            }),
-            &["target"]
-        ),
-        tool(
-            "summarize",
-            "Read-only condensed prose for one document or code file. A document returns the reader's labelled lossy condensation with its reduction; a code file returns its contract/mechanism prose. It never writes and never calls a lossy read sound. Use `ask` when the answer needs cited evidence.",
-            json!({
-                "path": {"type": "string", "description": "One document or code file, relative to `root` or the server's working directory."},
-                "root": root_property()
-            }),
-            &["path"]
-        ),
-        tool(
-            "generate_code",
-            "Preview or apply additive code generated from a feature document or an explicit Feature:/Inputs:/Outputs:/Acceptance: prompt. Returns status, feature review rows, cited Generate rows, oracle and write receipt. Preview is the default and never writes. Set `write` to apply through the ChangeSet gate. Ambiguous input returns a clarify response. It never deletes code, never overwrites an existing file, and never uses a lossy prose summary.",
-            json!({
-                "document": {"type": "string", "description": "Path to a feature document, relative to `root` or absolute."},
-                "prompt": {"type": "string", "description": "An explicit feature prompt with Feature:, Inputs:, Outputs:, and Acceptance: fields."},
-                "write": {"type": "boolean", "description": "Apply the cited Generate rows through the gate. Default false.", "default": false},
-                "root": root_property()
-            }),
-            &[]
-        ),
-        tool(
-            "inspect_media",
-            "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
-            json!({
-                "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
-                "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
-                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "For an image, split a contact sheet into a two-panel strip (1 or 2)."},
-                "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
-                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right."},
-                "root": root_property()
-            }),
-            &["path"]
-        )
-    ])
-}
-
-fn panels_argument(arguments: &Value) -> Option<String> {
-    arguments
-        .get("panels")
-        .and_then(Value::as_u64)
-        .map(|panels| panels.to_string())
-}
-
-fn region_argument(arguments: &Value) -> Option<String> {
-    arguments
-        .get("region")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|region| !region.is_empty())
-        .map(str::to_string)
-}
-
-fn roles_argument(arguments: &Value) -> Option<String> {
-    let roles: Vec<&str> = arguments
-        .get("roles")
-        .and_then(Value::as_array)?
+    let list: Vec<Value> = crate::operations::tools()
         .iter()
-        .filter_map(Value::as_str)
-        .map(str::trim)
-        .filter(|role| !role.is_empty())
+        .map(crate::operations::tool_json)
         .collect();
-    (!roles.is_empty()).then(|| roles.join(","))
-}
-
-fn is_video_source(path: &str) -> bool {
-    matches!(
-        std::path::Path::new(path)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("mp4" | "webm")
-    )
-}
-
-fn is_vision_source(path: &str) -> bool {
-    is_image_source(path) || is_video_source(path)
+    json!(list)
 }
 
 fn call(params: &Value) -> Result<Value, String> {
@@ -268,196 +145,71 @@ fn call(params: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .ok_or("missing tool name")?;
     let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    // Advertise three names; accept the pre-rename names for one release.
-    let name = match name {
-        "rheo_ask" => "ask",
-        "rheo_write" => "edit",
-        "rheo_optimize" => "optimize",
-        "rheo_summarize" | "rheo_summarise" => "summarize",
-        "rheo_generate_code" => "generate_code",
-        "inspect" | "rheo_inspect_img" | "rheo_inspect_video" => "inspect_media",
-        other => other,
-    };
-    let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-    let root = text("root");
-    let path = text("path");
-    let goal = text("goal");
-    let base = text("base");
-    let content = text("content");
-    let mut cleanup: Option<PathBuf> = None;
-    if name == "inspect_media"
-        && let Some(path) = path
-        && Path::new(path).is_relative()
-        && !Path::new(path).is_file()
-        && root.is_none()
+    let operation = crate::operations::parse(name, &arguments)?;
+    let canonical = operation.canonical_name();
+    if let crate::operations::Operation::InspectMedia(args) = &operation
+        && Path::new(&args.path).is_relative()
+        && !Path::new(&args.path).is_file()
+        && args.root.is_none()
     {
         let cwd = std::env::current_dir()
             .map(|dir| dir.display().to_string())
             .unwrap_or_else(|_| ".".to_string());
         return Err(format!(
-            "vision source not found: {path} (relative to {cwd}; pass `root` or an absolute path)"
+            "vision source not found: {} (relative to {cwd}; pass `root` or an absolute path)",
+            args.path
         ));
     }
-    let cli = match name {
-        "ask" => {
-            let question = text("question").ok_or("question is required")?;
-            let mut args = match text("source") {
-                Some(source) => vec![
-                    "ask".to_string(),
-                    source.to_string(),
-                    question.to_string(),
-                ],
-                None => vec!["ask".to_string(), question.to_string()],
-            };
-            if let Some(panels) = panels_argument(&arguments) {
-                args.push("--panels".to_string());
-                args.push(panels);
+    if let crate::operations::Operation::GenerateCode(args) = &operation {
+        let root = args
+            .root
+            .as_deref()
+            .map(Path::new)
+            .unwrap_or_else(|| Path::new("."));
+        let started = Instant::now();
+        return match crate::generate::run_operation(
+            root,
+            args.document.as_deref(),
+            args.prompt.as_deref(),
+            args.write,
+        ) {
+            Ok(report) => {
+                let data = report.to_json();
+                let text = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
+                let is_error = !report.ok();
+                log_usage(
+                    canonical,
+                    started.elapsed().as_millis(),
+                    is_error,
+                    args.root.as_deref(),
+                );
+                Ok(json!({
+                    "content": [{"type": "text", "text": text}],
+                    "structuredContent": data,
+                    "isError": is_error
+                }))
             }
-            if let Some(region) = region_argument(&arguments) {
-                args.push("--region".to_string());
-                args.push(region);
+            Err(error) => {
+                log_usage(
+                    canonical,
+                    started.elapsed().as_millis(),
+                    true,
+                    args.root.as_deref(),
+                );
+                Ok(json!({
+                    "content": [{"type": "text", "text": error}],
+                    "structuredContent": {
+                        "status": "error",
+                        "error_class": "error",
+                        "message": error
+                    },
+                    "isError": true
+                }))
             }
-            if let Some(roles) = roles_argument(&arguments) {
-                args.push("--roles".to_string());
-                args.push(roles);
-            }
-            args
-        }
-        "edit" => {
-            let content = content.ok_or("content is required")?;
-            let proposed = content_file(content)?;
-            cleanup = Some(proposed.clone());
-            // A patch names its own files; a whole file names one. Detection
-            // by shape, not by a mode.
-            let is_patch = content.trim_start().starts_with("diff --git ")
-                || content
-                    .lines()
-                    .next()
-                    .is_some_and(|line| line.trim_start().starts_with("--- "));
-            if is_patch {
-                // A patch names its own files; a redundant `path` is ignored,
-                // not a contradiction. The patch is still the only content.
-                let mut args = vec![
-                    "heal".to_string(),
-                    "--diff".to_string(),
-                    proposed.display().to_string(),
-                    "--write".to_string(),
-                ];
-                if let Some(goal) = goal {
-                    args.push("--goal".to_string());
-                    args.push(goal.to_string());
-                }
-                if let Some(base) = base {
-                    args.push("--base".to_string());
-                    args.push(base.to_string());
-                }
-                if let Some(suite) = text("suite") {
-                    args.push("--test".to_string());
-                    args.push(suite.to_string());
-                }
-                args
-            } else {
-                if base.is_some() {
-                    return Err("`base` applies to a patch; omit it for a whole-file write".to_string());
-                }
-                let path = path.ok_or("`path` is required for a whole-file write")?;
-                let mut args = vec![
-                    "heal".to_string(),
-                    path.to_string(),
-                    "--from".to_string(),
-                    proposed.display().to_string(),
-                    "--write".to_string(),
-                ];
-                if let Some(goal) = goal {
-                    args.push("--goal".to_string());
-                    args.push(goal.to_string());
-                }
-                args
-            }
-        }
-        "optimize" => {
-            let target = text("target").ok_or("`target` is required")?;
-            let mut args = vec!["optimize".to_string(), target.to_string()];
-            if arguments
-                .get("write")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                args.push("--write".to_string());
-            }
-            if arguments
-                .get("lossy")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                args.push("--lossy".to_string());
-            }
-            args
-        }
-        "summarize" => {
-            let path = text("path").ok_or("`path` is required")?;
-            vec!["summarize".to_string(), path.to_string()]
-        }
-        "generate_code" => {
-            let document = text("document");
-            let prompt = text("prompt");
-            let mut args = vec!["generate".to_string()];
-            match (document, prompt) {
-                (Some(_), Some(_)) => {
-                    return Err("give `document` or `prompt`, not both".to_string());
-                }
-                (None, None) => return Err("`document` or `prompt` is required".to_string()),
-                (Some(document), None) => {
-                    args.push("--document".to_string());
-                    args.push(document.to_string());
-                }
-                (None, Some(prompt)) => {
-                    args.push("--prompt".to_string());
-                    args.push(prompt.to_string());
-                }
-            }
-            args.push("--json".to_string());
-            if arguments
-                .get("write")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                args.push("--write".to_string());
-            }
-            args
-        }
-        "inspect_media" => {
-            let path = path.ok_or("`path` is required")?;
-            let video = Path::new(path)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "mp4" | "webm"));
-            let mut args = vec!["ask".to_string(), path.to_string()];
-            if let Some(question) = text("question").filter(|question| !question.trim().is_empty()) {
-                args.push(question.to_string());
-            }
-            if !video {
-                if let Some(panels) = panels_argument(&arguments) {
-                    args.push("--panels".to_string());
-                    args.push(panels);
-                }
-                if let Some(roles) = roles_argument(&arguments) {
-                    args.push("--roles".to_string());
-                    args.push(roles);
-                }
-            }
-            if let Some(region) = region_argument(&arguments) {
-                args.push("--region".to_string());
-                args.push(region);
-            }
-            args
-        }
-        "rheo_demo" => vec![
-            "demo".to_string(),
-            text("dir").ok_or("dir is required")?.to_string(),
-        ],
-        other => return Err(format!("unknown tool `{other}`")),
-    };
+        };
+    }
+    let (cli, cleanup) = operation.prepare_cli()?;
+    let root = operation.root();
     let bin = std::env::var_os("RHEO_BIN")
         .map(PathBuf::from)
         .unwrap_or_else(rheo_bin);
@@ -466,13 +218,16 @@ fn call(params: &Value) -> Result<Value, String> {
     if let Some(root) = root {
         command.current_dir(root);
     }
-    if name == "inspect_media"
-        || (name == "ask"
-            && arguments
-                .get("source")
-                .and_then(Value::as_str)
-                .is_some_and(is_vision_source))
-    {
+    let vision = matches!(operation, crate::operations::Operation::InspectMedia(_))
+        || matches!(
+            &operation,
+            crate::operations::Operation::Ask(args)
+                if args
+                    .source
+                    .as_deref()
+                    .is_some_and(crate::operations::is_vision_source)
+        );
+    if vision {
         // The long-lived MCP owns the vision session lease; the reaper stops
         // the shared server when this process dies.
         command.env("RHEO_VISION_SESSION", std::process::id().to_string());
@@ -485,9 +240,14 @@ fn call(params: &Value) -> Result<Value, String> {
     let output = match result {
         Ok(output) => output,
         Err(reason) => {
-            log_usage(name, started.elapsed().as_millis(), true, root);
+            log_usage(canonical, started.elapsed().as_millis(), true, root);
             return Ok(json!({
                 "content": [{"type": "text", "text": reason}],
+                "structuredContent": {
+                    "status": "error",
+                    "error_class": "timeout",
+                    "message": reason
+                },
                 "isError": true
             }));
         }
@@ -496,14 +256,23 @@ fn call(params: &Value) -> Result<Value, String> {
     content.push_str(&String::from_utf8_lossy(&output.stderr));
     // `ask` answers with a verdict: a contract finding exits 1 and is the
     // answer, not a failed tool call. A write that refuses stays an error.
-    let is_error = if name == "ask" {
+    let is_error = if canonical == "ask" {
         content.trim().is_empty()
     } else {
         !output.status.success()
     };
-    log_usage(name, started.elapsed().as_millis(), is_error, root);
+    let structured = serde_json::from_str::<Value>(&content).unwrap_or_else(|_| {
+        json!({
+            "status": if is_error { "error" } else { "ok" },
+            "operation": canonical,
+            "body": content,
+            "is_error": is_error,
+        })
+    });
+    log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],
+        "structuredContent": structured,
         "isError": is_error
     }))
 }
@@ -557,17 +326,6 @@ fn log_usage(tool: &str, ms: u128, error: bool, root: Option<&str>) {
     {
         let _ = writeln!(file, "{line}");
     }
-}
-
-fn is_image_source(path: &str) -> bool {
-    matches!(
-        std::path::Path::new(path)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("jpg" | "jpeg" | "png")
-    )
 }
 
 fn budget() -> Duration {
@@ -632,23 +390,6 @@ fn run_bounded(
         stdout,
         stderr,
     })
-}
-
-/// A proposed structured document is passed to `heal --from` through a temp
-/// file: it avoids ARG_MAX and shell quoting, and the file is removed after
-/// the call.
-fn content_file(content: &str) -> Result<PathBuf, String> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let path = std::env::temp_dir().join(format!(
-        "rheo-content-{}-{stamp}.tmp",
-        std::process::id()
-    ));
-    std::fs::write(&path, content)
-        .map_err(|error| format!("content: {}: {error}", path.display()))?;
-    Ok(path)
 }
 
 fn rheo_bin() -> PathBuf {

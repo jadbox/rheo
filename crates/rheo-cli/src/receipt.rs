@@ -6,13 +6,14 @@
 //! A weak live test is reported as `unknown`, never as a green claim.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
 use crate::ledger_io;
+use rheo_code::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
 
 /// The next argument, its message, and the two-step advance (the arm inversion).
 fn value(args: &[String], index: &mut usize, msg: &str) -> Result<String, String> {
@@ -39,6 +40,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "--help" | "-h" => {
                 println!("usage: rheo receipt --ledger <path> [--json]");
+                println!("       rheo receipt --verify <path> [--json]");
                 println!(
                     "       rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]"
                 );
@@ -49,6 +51,9 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
             }
             "--ledger" => {
                 ledger_path = Some(value(args, &mut index, "receipt: --ledger needs a path")?)
+            }
+            "--verify" => {
+                ledger_path = Some(value(args, &mut index, "receipt: --verify needs a path")?)
             }
             "--assess" => {
                 assess = Some(value(
@@ -132,6 +137,10 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let text = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
+    if value.get("semantics").and_then(|value| value.as_str()) == Some(crate::plan::PLAN_SEMANTICS) {
+        crate::plan::verify_receipt_file(Path::new(&path), as_json)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if value.get("semantics").and_then(|value| value.as_str()) == Some("heal/v1") {
         return verify_heal_receipt(Path::new(&path), &value, as_json);
     }
@@ -891,6 +900,31 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         healed.push_str(&source[end..]);
         healed
     };
+    let root_for_plan = workspace_root(Path::new(&file)).to_path_buf();
+    let plan_root = root_for_plan
+        .canonicalize()
+        .unwrap_or_else(|_| root_for_plan.clone());
+    let file_canon = Path::new(&file)
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from(&file));
+    let rel_file = file_canon
+        .strip_prefix(&plan_root)
+        .unwrap_or(&file_canon)
+        .to_path_buf();
+    let plan = crate::plan::ChangePlan::new(vec![Change::new(
+        Kind::Update,
+        Citation::new(rel_file.clone(), line, goal.clone()),
+        Citation::new(rel_file.clone(), line, name.clone()),
+        format!("heal {name}"),
+        ProposalBasis::Inferred,
+        Default::default(),
+        Oracle::Command("cargo test -q".to_string()),
+    )
+    .with_files(vec![FileChange {
+        path: rel_file,
+        before: Some(source.clone()),
+        after: Some(healed.clone()),
+    }])]);
     if as_json {
         println!(
             "{}",
@@ -900,14 +934,15 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "function": name,
                 "goal": goal,
                 "line": line,
+                "plan_id": plan.plan_id,
+                "plan_hash": plan.plan_hash,
+                "plan": plan.preview_json(&plan_root),
                 "goal_check": check.to_json(),
                 "healed": healed_function,
                 "sentence": sentence,
                 "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
                 "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
                 "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
-        "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
-            "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
                 "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
             }))
             .map_err(|error| format!("heal: {error}"))?
@@ -919,6 +954,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         );
         println!("goal: {}", check.summary());
         println!("healed: {sentence}");
+        println!("plan: {} ({})", plan.plan_id, plan.plan_hash);
         if let Some(proposal) = &reuse {
             println!("reused: {}", proposal.reused_apis.join(", "));
             if !proposal.imports_added.is_empty() {
@@ -937,72 +973,108 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     if !write {
         return Ok(ExitCode::SUCCESS);
     }
-    fs::write(&file, &healed).map_err(|error| format!("heal: write {file}: {error}"))?;
-    // Cargo's mtime check can miss a write in the same second; wait one tick
-    // so the oracle rebuilds the test binary from the healed source.
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    let root = workspace_root(Path::new(&file));
-    let output = Command::new("cargo")
-        .args(["test", "-q"])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("heal: cargo test: {error}"))?;
-    let passed = output.status.success();
-    if !passed {
-        fs::write(&file, &source).map_err(|error| format!("heal: restore {file}: {error}"))?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let original_digest = format!("{:016x}", rheo_read::index::document_hash(&source));
-        let healed_digest = format!("{:016x}", rheo_read::index::document_hash(&healed));
-        let record = json!({
-            "semantics": "heal/v1",
-            "file": file,
-            "function": name,
-            "goal": goal,
-            "line": line,
-            "goal_key": check.goal_key,
-            "body_key_before": check.body_key,
-            "body_key_after": check.goal_key,
-            "original_digest": original_digest,
-            "healed_digest": healed_digest,
-            "diagnosis": check.summary(),
-            "goal_cite": check.goal_cite,
-            "body_cite": check.body_cite,
-            "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
-            "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
-            "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
-        "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
-            "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
-            "test": "failed",
-            "restored": true,
-        });
-        let receipt = write_heal_receipt(root, record).unwrap_or_default();
-        if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "status": "restored",
-                    "file": file,
-                    "function": name,
-                    "goal": goal,
-                    "test": "failed",
-                    "stderr": stderr,
-                    "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
-                    "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
-                    "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
-                    "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
-                    "receipt": receipt,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
-        } else {
-            println!("heal: restored (cargo test failed)");
-            if !receipt.is_empty() {
-                println!("receipt: {receipt}");
+    let expected = plan.plan_hash.clone();
+    let stderr_cell = std::cell::RefCell::new(String::new());
+    let mut oracle_checked = false;
+    let mut oracle_result: Result<(), String> = Ok(());
+    let applied = match crate::plan::apply(
+        &plan,
+        &plan_root,
+        None,
+        Some(&expected),
+        &std::collections::BTreeSet::new(),
+        |_| {
+            if !oracle_checked {
+                oracle_checked = true;
+                // Cargo's mtime check can miss a write in the same second;
+                // wait one tick so the oracle rebuilds the healed source.
+                std::thread::sleep(std::time::Duration::from_millis(1100));
+                oracle_result = match Command::new("cargo")
+                    .args(["test", "-q"])
+                    .current_dir(&plan_root)
+                    .output()
+                {
+                    Ok(output) if output.status.success() => Ok(()),
+                    Ok(output) => {
+                        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+                        let tail = stderr
+                            .lines()
+                            .rev()
+                            .take(8)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        *stderr_cell.borrow_mut() = stderr;
+                        Err(format!("cargo test failed\n{tail}"))
+                    }
+                    Err(error) => Err(format!("heal: cargo test: {error}")),
+                };
             }
-            print!("{stderr}");
+            oracle_result.clone()
+        },
+    ) {
+        Ok(applied) => applied,
+        Err(refusal) => {
+            let stderr = stderr_cell.borrow().clone();
+            let original_digest = format!("{:016x}", rheo_read::index::document_hash(&source));
+            let healed_digest = format!("{:016x}", rheo_read::index::document_hash(&healed));
+            let record = json!({
+                "semantics": "heal/v1",
+                "file": file,
+                "function": name,
+                "goal": goal,
+                "line": line,
+                "goal_key": check.goal_key,
+                "body_key_before": check.body_key,
+                "body_key_after": check.goal_key,
+                "original_digest": original_digest,
+                "healed_digest": healed_digest,
+                "diagnosis": check.summary(),
+                "goal_cite": check.goal_cite,
+                "body_cite": check.body_cite,
+                "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
+                "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
+                "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
+                "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
+                "plan_id": plan.plan_id,
+                "plan_hash": plan.plan_hash,
+                "test": "failed",
+                "restored": true,
+            });
+            let receipt = write_heal_receipt(&plan_root, record).unwrap_or_default();
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "restored",
+                        "file": file,
+                        "function": name,
+                        "goal": goal,
+                        "test": "failed",
+                        "stderr": stderr,
+                        "error": format!("{}: {}", refusal.code, refusal.detail),
+                        "plan_id": plan.plan_id,
+                        "plan_hash": plan.plan_hash,
+                        "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
+                        "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
+                        "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
+                        "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
+                        "receipt": receipt,
+                    }))
+                    .map_err(|error| format!("heal: {error}"))?
+                );
+            } else {
+                println!("heal: restored (cargo test failed)");
+                if !receipt.is_empty() {
+                    println!("receipt: {receipt}");
+                }
+                print!("{stderr}");
+            }
+            return Ok(ExitCode::from(1));
         }
-        return Ok(ExitCode::from(1));
-    }
+    };
     let original_digest = format!("{:016x}", rheo_read::index::document_hash(&source));
     let healed_digest = format!("{:016x}", rheo_read::index::document_hash(&healed));
     let record = json!({
@@ -1023,10 +1095,13 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
         "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
         "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
+        "plan_id": applied.plan_id,
+        "plan_hash": applied.plan_hash,
+        "plan_receipt": applied.receipt.display().to_string(),
         "test": "passed",
         "restored": false,
     });
-    let receipt = match write_heal_receipt(root, record) {
+    let receipt = match write_heal_receipt(&plan_root, record) {
         Ok(path) => path,
         Err(error) => {
             fs::write(&file, &source)
@@ -1043,6 +1118,9 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "function": name,
                 "goal": goal,
                 "test": "passed",
+                "plan_id": applied.plan_id,
+                "plan_hash": applied.plan_hash,
+                "plan_receipt": applied.receipt.display().to_string(),
                 "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
                 "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
                 "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),

@@ -183,7 +183,7 @@ pub fn apply_changes(root: &Path, changes: Vec<Change>) -> Result<Applied, Refus
     })
 }
 
-pub(crate) fn run_oracle(root: &Path, change: &Change) -> Result<(), String> {
+pub fn run_oracle(root: &Path, change: &Change) -> Result<(), String> {
     match &change.oracle {
         Oracle::Command(command) => {
             let output = Command::new("sh")

@@ -156,6 +156,17 @@ fn heal_reuses_a_project_utility_and_records_the_edit() {
         "{}",
         String::from_utf8_lossy(&verify.stderr)
     );
+    let plan_receipt = value["plan_receipt"].as_str().expect("plan receipt");
+    assert!(std::path::Path::new(plan_receipt).is_file(), "{plan_receipt}");
+    let verify_plan = Command::new(binary())
+        .args(["receipt", "--verify", plan_receipt])
+        .output()
+        .expect("verify plan");
+    assert!(
+        verify_plan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify_plan.stderr)
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
