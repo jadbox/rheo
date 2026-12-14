@@ -83,7 +83,8 @@ fn serve_stdio() -> Result<ExitCode, String> {
             "initialize" => Ok(json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "rheo", "version": "0.1.0"}
+                "serverInfo": {"name": "rheo", "version": "0.1.0"},
+                "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": tools()})),
@@ -148,7 +149,7 @@ fn tools() -> Value {
     json!([
         tool(
             "ask",
-            "Read-only. Answer a question about a file, a directory, or the local library, with citations. Routes report, audit, explain, check, and simplify. Use it before editing to find the code or doc you need; it never changes the tree.",
+            "Read-only, cited answers over local sources. Use when the answer must cite a file, document, or the local library (report, audit, explain, check, simplify). Do not use for arithmetic, general knowledge, or edits; use your native tools for those. Returns text with spans, or a named refusal; it never changes the tree.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
                 "source": {"type": "string", "description": "Optional document or code path; a relative path resolves under `root` or the server's working directory."},
@@ -158,7 +159,7 @@ fn tools() -> Value {
         ),
         tool(
             "edit",
-            "One gated mutation. `content` is a whole file or a unified patch. Rheo keeps a backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt. Use for code, prose, JSON/YAML.",
+            "One gated mutation. `content` is a whole file or a unified patch. Use when a code change needs a test that fails on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell instead. Rheo keeps a backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt.",
             json!({
                 "path": {"type": "string", "description": "The file to write; omit for a patch."},
                 "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
