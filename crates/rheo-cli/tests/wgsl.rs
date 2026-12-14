@@ -52,6 +52,21 @@ fn check_refuses_a_wgsl_file_by_name() {
 }
 
 #[test]
+fn optimize_refuses_a_wgsl_write_by_name() {
+    let (dir, file) = shader("optimize");
+    let output = Command::new(binary())
+        .args(["optimize", &file])
+        .output()
+        .expect("optimize");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("optimize has no WGSL write pass"), "{text}");
+    assert!(text.contains("summarize"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn heal_refuses_a_wgsl_write_by_name() {
     let (dir, file) = shader("heal");
     let new = dir.join("new.wgsl");

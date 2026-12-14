@@ -3840,7 +3840,7 @@ fn simplify_path(file: &Path, mode: SimplifyMode, json: bool) -> Result<ExitCode
     };
     if !adapter.has(rheo_code::code_reader::Verb::Optimize) {
         return Err(format!(
-            "simplify has no {} write pass yet; {}",
+            "optimize has no {} write pass yet; {}; use `summarize` for a read-only summary or `audit` for the structural review",
             adapter.name,
             adapter.capabilities()
         ));
