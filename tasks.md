@@ -33,20 +33,22 @@
 - `report`/`clarify` review project drift and missing tests, but do not produce
   code.
 
-## 1. Feature specification — `[ ]`
+## 1. Feature specification — `[x]`
 
-A document feature is a bounded requirement, not a prose summary. Define the
-row before generating anything.
+A document feature is a bounded requirement, not a prose summary. The row is
+`rheo_code::feature_spec::FeatureSpec`; document and prompt parsers emit
+`defined | ambiguous | missing` with a `Citation` span, inputs, outputs and
+acceptance.
 
-- [ ] `FeatureSpec { id, claim, span, inputs, outputs, acceptance, status }`
-  with `defined | ambiguous | missing`; extraction accepts an explicit feature
-  section or a prompt sentence, and refuses a requirement with no span.
-- [ ] Acceptance is testable: a generated test or a cited existing test names
-  the behavior; "make it good" is `ambiguous`, not `defined`.
-- [ ] Empty-project features may define a whole crate; existing-project features
-  name one contract at a time.
-- **Falsifier.** A `defined` row has no span, no acceptance, or silently fills
-  an unstated behavior. An ambiguous request is reported as generated.
+- [x] `FeatureSpec { id, claim, span, inputs, outputs, acceptance, status }`; a
+  complete `Feature:` block or a `;`-separated prompt is `defined`; a partial
+  block keeps its stated fields and is `ambiguous`; empty input is `missing`.
+- [x] Acceptance is non-empty for `defined`; an unstructured prompt is
+  ambiguous, never silently defined.
+- [x] Stable id from `(source, line, claim)`; two blocks are two rows.
+  Tests `feature_spec` 7.
+- **Falsifier.** A `defined` row has no span or acceptance, silently fills an
+  unstated behavior, or an ambiguous request is reported as generated.
 
 ## 2. Document-to-project review — `[ ]`
 

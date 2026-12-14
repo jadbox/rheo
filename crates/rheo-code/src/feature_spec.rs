@@ -1,0 +1,391 @@
+//! The codegen unit: a document or prompt statement of one feature.
+//!
+//! A `FeatureSpec` is not a prose summary and not a function body. It is the
+//! smallest citable requirement a generator may act on: a claim span, declared
+//! inputs and outputs, a testable acceptance, and a status. A row without all
+//! four is `Ambiguous` or `Missing`; it never becomes `Defined` by filling a
+//! field with a guess.
+
+use crate::proposal::Citation;
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeatureStatus {
+    Defined,
+    Ambiguous,
+    Missing,
+}
+
+impl FeatureStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Defined => "defined",
+            Self::Ambiguous => "ambiguous",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+/// One feature requirement with its source span.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeatureSpec {
+    /// Stable from `(source, line, claim)`; a changed claim is a new row.
+    pub id: String,
+    pub claim: String,
+    pub span: Citation,
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+    pub acceptance: Vec<String>,
+    pub status: FeatureStatus,
+    /// Why the row is not `Defined`; `None` for `Defined`.
+    pub reason: Option<String>,
+}
+
+impl FeatureSpec {
+    pub fn defined(
+        source: &str,
+        line: usize,
+        claim: &str,
+        inputs: Vec<String>,
+        outputs: Vec<String>,
+        acceptance: Vec<String>,
+    ) -> Self {
+        let claim = claim.trim().to_string();
+        let id = feature_id(source, line, &claim);
+        Self {
+            id,
+            claim: claim.clone(),
+            span: Citation::new(source, line, claim),
+            inputs,
+            outputs,
+            acceptance,
+            status: FeatureStatus::Defined,
+            reason: None,
+        }
+    }
+
+    pub fn ambiguous(source: &str, line: usize, claim: &str, reason: &str) -> Self {
+        let claim = claim.trim().to_string();
+        let id = feature_id(source, line, &claim);
+        Self {
+            id,
+            claim: claim.clone(),
+            span: Citation::new(source, line, claim),
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            acceptance: Vec::new(),
+            status: FeatureStatus::Ambiguous,
+            reason: Some(reason.to_string()),
+        }
+    }
+
+    pub fn missing(source: &str, line: usize, reason: &str) -> Self {
+        let id = feature_id(source, line, "");
+        Self {
+            id,
+            claim: String::new(),
+            span: Citation::new(source, line, ""),
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            acceptance: Vec::new(),
+            status: FeatureStatus::Missing,
+            reason: Some(reason.to_string()),
+        }
+    }
+
+    pub fn is_defined(&self) -> bool {
+        self.status == FeatureStatus::Defined
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "claim": self.claim,
+            "span": {
+                "source": self.span.file.display().to_string(),
+                "line": self.span.line,
+                "sentence": self.span.sentence,
+            },
+            "inputs": self.inputs,
+            "outputs": self.outputs,
+            "acceptance": self.acceptance,
+            "status": self.status.label(),
+            "reason": self.reason,
+        })
+    }
+}
+
+/// Parse explicit feature blocks from a document or prompt.
+///
+/// The accepted block is deliberately small:
+///
+/// ```text
+/// Feature: score
+/// Inputs: a pellet is eaten
+/// Outputs: the score drops by one
+/// Acceptance: eating a pellet changes the score
+/// ```
+///
+/// Fields may also be separated by `;` on one line. Markdown heading prefixes
+/// and list bullets are ignored. A document with no feature block is one
+/// `Missing` row, not an empty success.
+pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
+    let mut rows = Vec::new();
+    let mut current: Option<Builder> = None;
+    for (index, raw) in text.lines().enumerate() {
+        let line = index + 1;
+        let parts: Vec<&str> = if field_count(raw) > 1 {
+            raw.split(';').collect()
+        } else {
+            vec![raw]
+        };
+        for part in parts {
+            if let Some(claim) = field(part, "feature:") {
+                if let Some(builder) = current.take() {
+                    rows.push(builder.finish(source));
+                }
+                current = Some(Builder {
+                    line,
+                    claim: claim.to_string(),
+                    inputs: Vec::new(),
+                    outputs: Vec::new(),
+                    acceptance: Vec::new(),
+                });
+            } else if let Some(value) = field(part, "inputs:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.inputs.extend(split_items(value));
+            } else if let Some(value) = field(part, "outputs:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.outputs.extend(split_items(value));
+            } else if let Some(value) = field(part, "acceptance:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.acceptance.extend(split_items(value));
+            }
+        }
+    }
+    if let Some(builder) = current {
+        rows.push(builder.finish(source));
+    }
+    if rows.is_empty() {
+        rows.push(FeatureSpec::missing(
+            source,
+            1,
+            "no explicit `Feature:` block",
+        ));
+    }
+    rows
+}
+
+/// Parse a prompt. A prompt without an explicit block is a claimed feature
+/// with missing fields: it is `Ambiguous`, never silently defined.
+pub fn parse_prompt(prompt: &str) -> FeatureSpec {
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return FeatureSpec::missing("<prompt>", 1, "empty feature prompt");
+    }
+    let rows = parse_document("<prompt>", prompt);
+    if rows
+        .iter()
+        .any(|row| row.status != FeatureStatus::Missing)
+    {
+        return rows.into_iter().next().expect("non-empty");
+    }
+    let claim = prompt
+        .lines()
+        .next()
+        .unwrap_or(prompt)
+        .trim()
+        .to_string();
+    FeatureSpec::ambiguous(
+        "<prompt>",
+        1,
+        &claim,
+        "prompt does not state feature, inputs, outputs, and acceptance",
+    )
+}
+
+fn feature_id(source: &str, line: usize, claim: &str) -> String {
+    format!(
+        "{:016x}",
+        rheo_effect::document_hash(&format!("{source}:{line}:{claim}"))
+    )
+}
+
+struct Builder {
+    line: usize,
+    claim: String,
+    inputs: Vec<String>,
+    outputs: Vec<String>,
+    acceptance: Vec<String>,
+}
+
+impl Builder {
+    fn finish(self, source: &str) -> FeatureSpec {
+        if self.claim.trim().is_empty() {
+            return FeatureSpec::missing(source, self.line, "the feature claim is empty");
+        }
+        let mut missing = Vec::new();
+        if self.inputs.is_empty() {
+            missing.push("inputs");
+        }
+        if self.outputs.is_empty() {
+            missing.push("outputs");
+        }
+        if self.acceptance.is_empty() {
+            missing.push("acceptance");
+        }
+        if !missing.is_empty() {
+            let mut row = FeatureSpec::ambiguous(
+                source,
+                self.line,
+                &self.claim,
+                &format!("missing {}", missing.join(", ")),
+            );
+            // Keep the fields the document did state; an ambiguous row is a
+            // review item, not a reason to throw away its evidence.
+            row.inputs = self.inputs;
+            row.outputs = self.outputs;
+            row.acceptance = self.acceptance;
+            return row;
+        }
+        FeatureSpec::defined(
+            source,
+            self.line,
+            &self.claim,
+            self.inputs,
+            self.outputs,
+            self.acceptance,
+        )
+    }
+}
+
+fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let line = line.trim_start_matches(|ch: char| ch == '#' || ch.is_whitespace());
+    let line = line.trim_start_matches(['-', '*']).trim_start();
+    let lower = line.to_ascii_lowercase();
+    if !lower.starts_with(key) {
+        return None;
+    }
+    Some(line[key.len()..].trim())
+}
+
+fn field_count(line: &str) -> usize {
+    let lower = line.to_ascii_lowercase();
+    ["feature:", "inputs:", "outputs:", "acceptance:"]
+        .iter()
+        .filter(|key| lower.contains(*key))
+        .count()
+}
+
+fn split_items(value: &str) -> Vec<String> {
+    value
+        .split(';')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_complete_block_is_defined_and_cited() {
+        let text = "\
+## Feature: score
+Inputs: a pellet is eaten
+Outputs: score drops by one
+Acceptance: eating a pellet changes the score
+";
+        let rows = parse_document("docs/pacman.md", text);
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row.status, FeatureStatus::Defined);
+        assert_eq!(row.claim, "score");
+        assert_eq!(row.span.file.display().to_string(), "docs/pacman.md");
+        assert_eq!(row.span.line, 1);
+        assert_eq!(row.inputs, ["a pellet is eaten"]);
+        assert_eq!(row.outputs, ["score drops by one"]);
+        assert_eq!(row.acceptance, ["eating a pellet changes the score"]);
+        assert!(row.is_defined());
+        assert!(row.reason.is_none());
+    }
+
+    #[test]
+    fn a_block_missing_a_field_is_ambiguous_not_defined() {
+        let text = "Feature: score\nInputs: pellet\nOutputs: points\n";
+        let row = &parse_document("doc.md", text)[0];
+        assert_eq!(row.status, FeatureStatus::Ambiguous);
+        assert_eq!(row.reason.as_deref(), Some("missing acceptance"));
+        assert_eq!(row.inputs, ["pellet"]);
+        assert_eq!(row.outputs, ["points"]);
+        assert!(!row.is_defined());
+    }
+
+    #[test]
+    fn a_document_without_a_feature_is_missing() {
+        let row = &parse_document("doc.md", "# A game\nIt has a score.\n")[0];
+        assert_eq!(row.status, FeatureStatus::Missing);
+        assert_eq!(row.claim, "");
+        assert!(row.reason.as_deref().is_some_and(|reason| reason.contains("Feature:")));
+    }
+
+    #[test]
+    fn multiple_blocks_keep_distinct_ids_and_lines() {
+        let text = "Feature: score\nInputs: pellet\nOutputs: point\nAcceptance: score changes\n\nFeature: ghosts\nInputs: tick\nOutputs: ghost moves\nAcceptance: a ghost moves\n";
+        let rows = parse_document("doc.md", text);
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0].id, rows[1].id);
+        assert_eq!(rows[0].span.line, 1);
+        assert_eq!(rows[1].span.line, 6);
+        assert!(rows.iter().all(FeatureSpec::is_defined));
+    }
+
+    #[test]
+    fn a_one_line_prompt_can_be_fully_defined() {
+        let row = parse_prompt(
+            "Feature: score; inputs: pellet; outputs: points; acceptance: the score changes",
+        );
+        assert_eq!(row.status, FeatureStatus::Defined);
+        assert_eq!(row.span.file.display().to_string(), "<prompt>");
+        assert_eq!(row.inputs, ["pellet"]);
+        assert_eq!(row.outputs, ["points"]);
+        assert_eq!(row.acceptance, ["the score changes"]);
+    }
+
+    #[test]
+    fn an_unstructured_prompt_is_ambiguous() {
+        let row = parse_prompt("add a score counter");
+        assert_eq!(row.status, FeatureStatus::Ambiguous);
+        assert_eq!(row.claim, "add a score counter");
+        assert!(row.reason.as_deref().is_some_and(|reason| reason.contains("does not state")));
+    }
+
+    #[test]
+    fn the_id_is_stable_and_claim_sensitive() {
+        let one = parse_document(
+            "doc.md",
+            "Feature: score\nInputs: p\nOutputs: q\nAcceptance: r\n",
+        )[0]
+        .id
+        .clone();
+        let same = parse_document(
+            "doc.md",
+            "Feature: score\nInputs: p\nOutputs: q\nAcceptance: r\n",
+        )[0]
+        .id
+        .clone();
+        let changed = parse_document(
+            "doc.md",
+            "Feature: points\nInputs: p\nOutputs: q\nAcceptance: r\n",
+        )[0]
+        .id
+        .clone();
+        assert_eq!(one, same);
+        assert_ne!(one, changed);
+    }
+}
