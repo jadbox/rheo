@@ -798,12 +798,39 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // Parse the document once; every score below runs over the same listings.
     let mut corpus = listings(pages);
     corpus.extend(markup_regions(pages, &corpus));
+    if corpus.is_empty() {
+        return None;
+    }
     // The deliverable is the request's most specifically attested construction,
     // so a nested part (`function bob()`) or the language name cannot outrank
-    // the program itself. No phrase attests nothing, so fall back to the
-    // document's first listing — its canonical opening example.
+    // the program itself. When the request names a multi-word artifact, a
+    // single incidental word in a heading (`game` in `guessing_game`) is not
+    // an attestation: require at least two artifact words in the same listing.
     let phrases = artifact_phrases(&program);
-    let tokens = choose_artifact(&phrases);
+    // "hello world output" names a tutorial genre, not a specific artifact;
+    // the document's canonical opening example may answer it. Any other
+    // multi-word artifact needs at least two matching words in the listing.
+    let tokens = choose_artifact(&phrases).filter(|tokens| {
+        !tokens
+            .iter()
+            .all(|token| matches!(token.as_str(), "hello" | "world" | "output"))
+    });
+    let eligible_program: Option<Vec<Listing>> = match &tokens {
+        Some(tokens) if !tokens.is_empty() => {
+            let required = if tokens.len() >= 2 { 2 } else { 1 };
+            let filtered: Vec<Listing> = corpus
+                .iter()
+                .filter(|listing| artifact_matches(listing, tokens) >= required)
+                .cloned()
+                .collect();
+            if filtered.is_empty() {
+                return None;
+            }
+            Some(filtered)
+        }
+        _ => None,
+    };
+    let program_corpus = eligible_program.as_deref().unwrap_or(&corpus);
     let binding_tokens = tokens.clone().unwrap_or_default();
     // A name on the deliverable itself (`make a function called bob()`) binds
     // the chosen listing; a name on a nested definition is a part, below.
@@ -827,22 +854,22 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // component.
     let (mut program_listing, format_listing) = match (tokens, format_listing) {
         (Some(tokens), Some(format)) => match scan(
-            &corpus,
+            program_corpus,
             &tokens,
             |example| references_file(&example.code, &format.file),
             true,
         ) {
             Some(program) => (program, Some(format)),
-            None => (scan(&corpus, &tokens, |_| true, true)?, None),
+            None => (scan(program_corpus, &tokens, |_| true, true)?, None),
         },
         (Some(tokens), None) => {
             // An explicit name is the strongest artifact: do not let the
             // behavior clause replace the listing whose symbol carries it.
             let selected = if name.is_some() {
-                scan(&corpus, &tokens, |_| true, true)?
+                scan(program_corpus, &tokens, |_| true, true)?
             } else {
-                scan_with_behavior(&corpus, &tokens, &behavior, |_| true)
-                    .or_else(|| scan(&corpus, &tokens, |_| true, true))?
+                scan_with_behavior(program_corpus, &tokens, &behavior, |_| true)
+                    .or_else(|| scan(program_corpus, &tokens, |_| true, true))?
             };
             (selected, None)
         }
@@ -1510,6 +1537,12 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 next += 1;
                 continue;
             }
+            // A prose sentence after code started ends the listing; PDF text
+            // extraction can omit the blank line between a code block and the
+            // next paragraph, which previously pulled prose into the code body.
+            if !code.is_empty() && is_prose_line(line) {
+                break;
+            }
             code.push(line.to_string());
             next += 1;
         }
@@ -1765,6 +1798,17 @@ fn scan(
     scan_scored(corpus, tokens, keep, score_heading).map(|(_, example)| example)
 }
 
+/// How many distinct artifact tokens a listing's code or section heading
+/// attests.
+fn artifact_matches(listing: &Listing, tokens: &[String]) -> usize {
+    tokens
+        .iter()
+        .filter(|token| {
+            contains_word(&listing.code_words, token) || contains_word(&listing.heading_words, token)
+        })
+        .count()
+}
+
 /// The score of one listing against `tokens`, under the same weights `scan`
 /// uses. Code words weigh double when the section heading joins the score.
 fn score(listing: &Listing, tokens: &[String], score_heading: bool) -> usize {
@@ -1889,6 +1933,26 @@ fn choose_artifact(phrases: &[(usize, String)]) -> Option<Vec<String>> {
         }
     }
     None
+}
+
+/// A prose sentence, not a code line: no code punctuation and several words
+/// with a prose function word. Comment lines are excluded so a comment is not
+/// mistaken for a paragraph that ends the listing.
+fn is_prose_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.starts_with("//") || trimmed.starts_with('#') || trimmed.starts_with("/*") {
+        return false;
+    }
+    if trimmed.chars().any(|ch| {
+        matches!(
+            ch,
+            '=' | '(' | ')' | '{' | '}' | '[' | ']' | '<' | '>' | '|' | '$' | ';' | ':'
+        )
+    }) {
+        return false;
+    }
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    words.len() >= 5 && words.iter().any(|word| is_prose_word(word))
 }
 
 /// Whether a listing's body is code rather than a prose paragraph that follows
@@ -2750,7 +2814,7 @@ fn compile_clause(
             "no source document is in scope; name the book (for example `in Go`) and add it to the library".to_string()
         } else {
             format!(
-                "no code example in the scoped document matches `{clause}`; rephrase with the example's own words, or name the file directly"
+                "no code example in the scoped document matches `{clause}`; rephrase with the example's own words, name the file directly, or use `rheo generate` for a feature document"
             )
         });
     }
@@ -3676,6 +3740,55 @@ mod tests {
         assert!(steps[0].command.contains("Hello, world!"));
         assert_eq!(steps[1].command, "rustc main.rs");
         assert_eq!(steps[2].command, "./main");
+    }
+
+    #[test]
+    fn prose_after_a_listing_does_not_leak_into_the_code_body() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let pages = vec![
+            Page {
+                number: 22,
+                text: "Filename: Cargo.toml\n[package]\nname = \"guessing_game\"\nversion = \"0.1.0\"\nedition = \"2021\"\n# See more keys at https://doc.rust-lang.org/cargo\n[dependencies]\nAs you saw in Chapter 1, cargo new generates a Hello, world! program for you.\n".to_string(),
+            },
+            Page {
+                number: 23,
+                text: "Filename: src/main.rs\nfn main() {\nprintln!(\"Hello, world!\");\n}\n$ rustc main.rs\n$ ./main\n".to_string(),
+            },
+        ];
+        let steps = plan(
+            "make a hello world rust file",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert!(steps[0].command.contains("main.rs"), "{:?}", steps[0]);
+        assert!(
+            !steps.iter().any(|step| step.command.contains("guessing_game")),
+            "{steps:?}"
+        );
+        assert!(
+            !steps[0].command.contains("As you saw"),
+            "{:?}",
+            steps[0]
+        );
+    }
+
+    #[test]
+    fn an_unrelated_listing_is_refused_instead_of_falling_back() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let pages = vec![Page {
+            number: 22,
+            text: "2.1. Guessing Game\nFilename: Cargo.toml\n[package]\nname = \"guessing_game\"\nversion = \"0.1.0\"\nedition = \"2021\"\n".to_string(),
+        }];
+        let error = plan(
+            "build a bouncing ball game in rust",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect_err("an unrelated listing must refuse");
+        assert!(error.contains("no code example"), "{error}");
     }
 
     #[test]

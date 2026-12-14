@@ -387,6 +387,13 @@ one is refused by name, never smoothed over.
   and paddle-ball-brick/Breakout behavior families are measured; arbitrary game
   prose and general high-level synthesis refuse. `heal` is the corrective
   gate; `optimize` is the separate deletion/fold path.
+- **A how-to question does not execute an unrelated book example.** A
+  book-backed code example must match the request's artifact words (two for a
+  multi-word artifact, one for a single-word artifact; generic "hello world
+  output" may use the document's canonical example); when no listing matches,
+  `ask` names the refusal instead of falling back to an unrelated opening
+  example, and prose extracted after a code block never leaks into the heredoc.
+  A contextual how-to with a literal file keeps its file action.
 - **A missing input is named.** A missing lexicon is a skip (a failure under
   `RHEO_REQUIRE_INPUTS=1`); a missing LSP is `Unknown`, not `Dead`; a missing
   corpus is named, never silently green.

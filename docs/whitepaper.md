@@ -804,6 +804,16 @@ host is a `stale_reader` refusal with a remedy, not an old-shape envelope. A
 refusal has a next step by construction: a command or a question. A preview
 writes nothing; a write needs `--write`/`--yes`.
 
+**How-to questions and book examples.** A contextual how-to that names a
+literal file (`In bash, how do I make a file x?`) remains that file action. A
+book-backed code example must match the request's artifact words (two for a
+multi-word artifact, one for a single-word artifact; a generic "hello world
+output" request may use the document's canonical example); a listing that
+merely shares a word in its heading is refused, never replaced by the
+document's opening example. A prose line after a code block ends that listing,
+so extracted prose never leaks into a generated heredoc. An unmatched how-to
+refuses by name instead of proposing the book's first listing.
+
 **The service.** OpenAI `/v1/chat/completions`, SSE streaming, tools/resources,
 uploads, and MCP aggregation. An uploaded code document is previewed by its
 adapter and is read-only; a named workspace file is written only with consent.

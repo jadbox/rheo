@@ -1017,6 +1017,47 @@ fn agent_sorts_ls_by_creation_date() {
 }
 
 #[test]
+fn a_how_to_code_question_does_not_plan_an_unrelated_book_example() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-unrelated-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    fs::create_dir_all(&library).expect("library");
+    fs::create_dir_all(&project).expect("project");
+    fs::write(
+        library.join("rust_book.md"),
+        "2.1. Guessing Game\nFilename: Cargo.toml\n[package]\nname = \"guessing_game\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("book");
+    for prompt in [
+        "how do I build a bouncing ball game in rust?",
+        "build a bouncing ball game in rust",
+    ] {
+        let output = Command::new(binary())
+            .args(["ask", prompt, "--yes", "--root"])
+            .arg(&project)
+            .env("RHEO_LIBRARY_DIR", &library)
+            .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+            .env("RHEO_TEXT_DIR", dir.join("text"))
+            .env("RHEO_READ_BIN", "/bin/true")
+            .output()
+            .expect("ask how-to");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let text = format!("{stdout}{stderr}");
+        assert!(!text.contains("guessing_game"), "{prompt}: {text}");
+        assert!(!text.contains("Proceed?"), "{prompt}: {text}");
+        assert!(
+            !project.join("Cargo.toml").exists(),
+            "{prompt}: wrote an unrelated book example into the project"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_cargo_question_without_a_source_names_the_next_step() {
     let dir = root()
         .join("tmpagent")

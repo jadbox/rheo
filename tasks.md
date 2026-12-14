@@ -223,6 +223,13 @@ Uncommitted scratch scenarios live under git-ignored `tmpagent/user-testing-2026
   Tests `generate` unit 7, CLI `generate` 6.
 - [x] Polish: prose "The door is open/closed" remains a state change, not a
   contradiction (no false finding); no code change needed.
+- [x] Polish how-to ask: book-backed code-example lookup requires two
+  matching artifact words (one for a single-word artifact), treats a generic
+  "hello world output" request as the document's canonical example, and
+  refuses an unrelated book listing instead of falling back to its opening
+  example; prose lines after a code block no longer leak into the heredoc;
+  parts/dependencies still resolve from the full document. Tests: plugin-bash
+  44, CLI 78 (including how-to, contextual how-to and cargo-question).
 
 ## Guardrails
 
