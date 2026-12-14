@@ -11,8 +11,9 @@ cargo build --release
 echo "== clippy (warnings are errors)"
 cargo clippy --workspace --all-targets -- -D warnings
 
-echo "== tests (strict inputs)"
-RHEO_REQUIRE_INPUTS=1 cargo test --workspace
+echo "== tests (strict inputs, all binaries in parallel)"
+RHEO_REQUIRE_INPUTS=1 GATE_WALL_LIMIT=1800 GATE_SUITE_TIMEOUT=900 \
+  python3 scripts/test-parallel.sh
 
 echo "== demo (the bundled six-act fixture)"
 cargo test -p rheo-cli --test demo

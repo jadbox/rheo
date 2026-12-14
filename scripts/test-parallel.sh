@@ -5,8 +5,8 @@
 so a sequential run wastes most of the machine. This builds once, then packs
 the binaries into a fixed thread budget:
 
-  * a heavy suite (>= 20 tests) runs with GATE_TEST_THREADS test threads and
-    costs that many slots;
+  * a heavy suite (>= GATE_HEAVY_TESTS tests) runs with GATE_TEST_THREADS
+    test threads and costs that many slots;
   * a light suite runs one test at a time and costs one slot.
 
 The budget is a ceiling, not a target: the machine is a workstation and a gate
@@ -18,6 +18,8 @@ Environment:
   GATE_THREADS       thread ceiling (default 13: 40% of a 32-thread
                      workstation, so the desktop keeps breathing room)
   GATE_TEST_THREADS  test threads for a heavy suite (default 2)
+  GATE_HEAVY_TESTS   minimum tests for a heavy suite (default 8; a
+                     9-test corpus suite timed out serialized at 120 s)
   GATE_SUITE_TIMEOUT seconds per suite (default 120)
   GATE_WALL_LIMIT    seconds for the test phase (default 170)
   GATE_SERIAL        binaries to run alone first (default "serve")
@@ -35,6 +37,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 budget = max(1, int(os.environ.get("GATE_THREADS", "13")))
 threads = max(1, min(int(os.environ.get("GATE_TEST_THREADS", "2")), budget))
+heavy_tests = max(1, int(os.environ.get("GATE_HEAVY_TESTS", "8")))
 suite_limit = float(os.environ.get("GATE_SUITE_TIMEOUT", "120"))
 wall_limit = float(os.environ.get("GATE_WALL_LIMIT", "170"))
 serial = [part for part in os.environ.get("GATE_SERIAL", "serve").split(",") if part]
@@ -120,10 +123,10 @@ for exe, pkg in serial_suites:
 
 rest = [(exe, pkg) for exe, pkg in targets.items() if (exe, pkg) not in serial_suites]
 heavy = sorted(
-    [(exe, pkg) for exe, pkg in rest if counts[exe] >= 20],
+    [(exe, pkg) for exe, pkg in rest if counts[exe] >= heavy_tests],
     key=lambda pair: -counts[pair[0]],
 )
-light = [(exe, pkg) for exe, pkg in rest if counts[exe] < 20]
+light = [(exe, pkg) for exe, pkg in rest if counts[exe] < heavy_tests]
 
 slots = threading.Semaphore(budget)
 

@@ -114,6 +114,10 @@ calls on tasks that need the unique capability, not total calls.
   (`same`/`match`/`contrast`/`similar` included); the shared vision server
   parses `/props` JSON and re-checks vision after it starts a server.
   Tests `image` 10, vision unit 1.
+- **Build latency.** Dev line tables, no redundant lld flag, a real
+  `gate-fast`, and the exhaustive parallel runner in the release gate. The
+  measurements and deferrals are in
+  [`docs/experiments/2026-12-14-build-performance.md`](./docs/experiments/2026-12-14-build-performance.md).
 
 ## Accepted boundaries
 

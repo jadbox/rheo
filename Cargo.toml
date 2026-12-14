@@ -11,6 +11,11 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 
+# Dev builds are for the CLI/MCP handoff, not debugging: full debug info made
+# target/debug/rheo 289 MB; line tables keep file:line and cut it to 128 MB.
+[profile.dev]
+debug = "line-tables-only"
+
 # The scale gates are measured in the test profile; keep it optimized enough to
 # be meaningful without a release build.
 [profile.test]
