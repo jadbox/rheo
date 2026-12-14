@@ -81,6 +81,33 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## Proof labels and the refusal boundary — 2026-12-14
+
+**Echoes stop proving when the body moves.** Two sampled echo proofs, body
+mutated, doc untouched:
+
+| function | mutation | verdict |
+|---|---|---|
+| `page_has` | negated the quoted tail | `violated` (with both spans) |
+| `command_on_path` | `any` -> `all` | `refused: doc … any … body … all …` |
+
+An echo is a label, not a proof; it is not a false proof when the body
+diverges, it withdraws. The other 35 are unaudited by this sample.
+
+**The 5 prose-part refusals are correct.** Every one is an Option doc that
+states one guard while the body has several:
+
+```text
+/// Returns the value when `!(GENERATION.iter().any(|cue| lower.contains(cue)))`, or `None` otherwise.
+pub fn request(prompt: &str) -> Option<Request> {
+    let body = CUES.iter().find_map(|cue| lower.strip_prefix(cue))?;
+    if GENERATION.iter().any(...) { return None; }
+```
+
+The value is also absent when the cue does not match, so proving "returns the
+value when X" from this doc would be unsound. The gap is the doc (and the
+derived-doc writer, which should state every guard), not the checker.
+
 ## False-proof audit — first 41 — 2026-12-13
 
 A proof is load-bearing only if a semantics-changing edit stops it. The audit
