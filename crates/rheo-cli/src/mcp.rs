@@ -168,7 +168,7 @@ fn tools() -> Value {
             &["content"]
         ),
         tool(
-            "inspect",
+            "inspect_media",
             "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
             json!({
                 "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
@@ -236,7 +236,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let name = match name {
         "rheo_ask" => "ask",
         "rheo_write" => "edit",
-        "rheo_inspect_img" | "rheo_inspect_video" => "inspect",
+        "inspect" | "rheo_inspect_img" | "rheo_inspect_video" => "inspect_media",
         other => other,
     };
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
@@ -246,7 +246,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let base = text("base");
     let content = text("content");
     let mut cleanup: Option<PathBuf> = None;
-    if name == "inspect"
+    if name == "inspect_media"
         && let Some(path) = path
         && Path::new(path).is_relative()
         && !Path::new(path).is_file()
@@ -332,7 +332,7 @@ fn call(params: &Value) -> Result<Value, String> {
                 args
             }
         }
-        "inspect" => {
+        "inspect_media" => {
             let path = path.ok_or("`path` is required")?;
             let video = Path::new(path)
                 .extension()
@@ -372,7 +372,7 @@ fn call(params: &Value) -> Result<Value, String> {
     if let Some(root) = root {
         command.current_dir(root);
     }
-    if name == "inspect"
+    if name == "inspect_media"
         || (name == "ask"
             && arguments
                 .get("source")

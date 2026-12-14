@@ -52,7 +52,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in ["ask", "edit", "inspect"] {
+    for name in ["ask", "edit", "inspect_media"] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"

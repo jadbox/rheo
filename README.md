@@ -457,11 +457,11 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-Three tools: **`ask`**, **`edit`**, **`inspect`**. The server is named `rheo`,
+Three tools: **`ask`**, **`edit`**, **`inspect_media`**. The server is named `rheo`,
 so agents see `rheo.ask` — no double prefix. `ask` is read-only (report, audit,
 explain, check, simplify); `edit` is the one mutation (whole file, or a unified
 patch with `path` omitted) and refuses without a discriminating test;
-`inspect` assesses an image or a short video. The pre-rename names
+`inspect_media` assesses an image or a short video. The pre-rename names
 (`rheo_ask`, `rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) are
 accepted for one release but not advertised; `demo` is not advertised. A
 refusal returns `isError: true` and the receipt. After a rebuild,
