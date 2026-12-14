@@ -1151,8 +1151,87 @@ fn prose_summary(file: &Path) -> (usize, usize, usize) {
     )
 }
 
+fn optimize_tier(report: &rheo_host::update::OptimizeReport, name: &str) -> usize {
+    // A join edit carries its mechanism in parentheses; the certificate names
+    // the bare function and then `:`. Match the certificate owner.
+    let owner = name.split(" (").next().unwrap_or(name);
+    if report
+        .certificates
+        .iter()
+        .any(|c| c.strip_prefix(owner).is_some_and(|r| r.starts_with(':')))
+    {
+        0
+    } else if report.law_proven.iter().any(|n| n == name) {
+        1
+    } else {
+        2
+    }
+}
+
+/// The machine form of a preview or write report. `--json` must not print a
+/// human diff and call it JSON.
+fn emit_optimize_json(file: &Path, report: &rheo_host::update::OptimizeReport, written: bool) {
+    let tiers = (0..3)
+        .map(|tier| {
+            report
+                .edits
+                .iter()
+                .filter(|edit| optimize_tier(report, &edit.name) == tier)
+                .count()
+        })
+        .collect::<Vec<_>>();
+    let edits = report
+        .edits
+        .iter()
+        .map(|edit| {
+            serde_json::json!({
+                "name": edit.name,
+                "applies": edit.applies,
+                "before": edit.before,
+                "after": edit.after,
+            })
+        })
+        .collect::<Vec<_>>();
+    let value = serde_json::json!({
+        "status": if written
+            && (!report.rewritten.is_empty()
+                || !report.folds.is_empty()
+                || report.backup.is_some())
+        {
+            "written"
+        } else if report.edits.is_empty() && report.folds.is_empty() {
+            "canonical"
+        } else {
+            "proposed"
+        },
+        "target_kind": "code_file",
+        "file": file.display().to_string(),
+        "rewritten": report.rewritten,
+        "unchanged": report.unchanged,
+        "no_test": report.no_test,
+        "certified": tiers[0],
+        "law_witnessed": report.law_proven,
+        "peephole": tiers[2],
+        "folds": report.folds,
+        "edits": edits,
+        "refused": report.refused.iter().map(|(name, reason)| {
+            serde_json::json!({"name": name, "reason": reason})
+        }).collect::<Vec<_>>(),
+        "certificates": report.certificates,
+        "backup": report.backup.as_ref().map(|path| path.display().to_string()),
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string())
+    );
+}
+
 /// Print one optimize report; the file name is the report's header.
-fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport) {
+fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport, json: bool) {
+    if json {
+        emit_optimize_json(file, report, true);
+        return;
+    }
     println!(
         "{}: {} rewritten, {} unchanged, {} no test, {} refused",
         file.display(),
@@ -1172,6 +1251,9 @@ fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport
     }
     for name in &report.law_proven {
         println!("  {name:<24} by law witness (the crate suite is the oracle)");
+    }
+    for fold in &report.folds {
+        println!("  fold: {fold}");
     }
     for certificate in &report.certificates {
         println!("  certificate: {certificate}");
@@ -1236,27 +1318,26 @@ fn print_body_diff(path: &std::path::Path, start: usize, before: &str, after: &s
 /// Edits rank by witness strength — certificate-bearing algorithmic
 /// rewrites first, law-witnessed line laws next, plain peephole proposals
 /// last — so a preview's signal is not buried under let-inlines.
-fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
-    if report.edits.is_empty() {
+fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: bool) {
+    if json {
+        emit_optimize_json(file, report, false);
+        return;
+    }
+    if report.edits.is_empty() && report.folds.is_empty() {
         println!("{}: already canonical", file.display());
+    } else if report.edits.is_empty() {
+        println!(
+            "{}: {} fold{} ready (no line rewrites)",
+            file.display(),
+            report.folds.len(),
+            if report.folds.len() == 1 { "" } else { "s" }
+        );
+        for fold in &report.folds {
+            println!("  fold: {fold}");
+        }
+        println!("  apply: --write applies folds behind the suite");
     } else {
-        let tier = |name: &str| -> usize {
-            // A join edit carries its mechanism in parentheses; the
-            // certificate names the bare function and then `:`. Match the
-            // certificate owner, not the display suffix.
-            let owner = name.split(" (").next().unwrap_or(name);
-            if report
-                .certificates
-                .iter()
-                .any(|c| c.strip_prefix(owner).is_some_and(|r| r.starts_with(':')))
-            {
-                0
-            } else if report.law_proven.iter().any(|n| n == name) {
-                1
-            } else {
-                2
-            }
-        };
+        let tier = |name: &str| -> usize { optimize_tier(report, name) };
         // A recorded loser is not re-proposed. The pack keys by the body
         // digest; a changed body is a different site, so the record expires.
         let pack = rheo_reason::law_pack::local();
@@ -1289,6 +1370,9 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
         let source = fs::read_to_string(file).unwrap_or_default();
         if skipped > 0 {
             println!("  {skipped} proposal(s) skipped: recorded losers in law-pack.txt");
+        }
+        for fold in &report.folds {
+            println!("  fold: {fold}");
         }
         for edit in ranked {
             let note = if report.law_proven.iter().any(|n| n == &edit.name) {
@@ -1363,24 +1447,38 @@ fn optimize_code_file(
     }
     // A same-file identical-body pair is a duplicate the census reported and
     // this pass can prove: delete the copy, rename its call sites, and gate
-    // the write by the crate suite. A red suite restores the file.
-    if !preview {
+    // the write by the crate suite. A red suite restores the file. The
+    // preview sees the same fold without writing, so a preview is not silent
+    // about an abstraction the write will apply.
+    let mut folds = Vec::new();
+    if preview {
+        if rheo_host::update::crate_of(file).is_some() {
+            match rheo_host::update::preview_dedupe_identical_file(file) {
+                Ok(Some(dedupe)) => folds.push(format!(
+                    "duplicate {} -> {} (write applies behind the suite)",
+                    dedupe.removed.join(", "),
+                    dedupe.kept
+                )),
+                Ok(None) => {}
+                Err(reason) => eprintln!("  {}: {reason}", file.display()),
+            }
+        }
+    } else {
         match rheo_host::update::collapse_scalar_writers(file) {
-            Ok(Some(group)) => println!(
-                "  {}: scalar writers collapsed ({})",
-                file.display(),
-                group.names.join(", ")
-            ),
+            Ok(Some(group)) => {
+                folds.push(format!("scalar writers {}", group.names.join(", ")));
+            }
             Ok(None) => {}
             Err(reason) => eprintln!("  {}: {reason}", file.display()),
         }
         match rheo_host::update::dedupe_identical_file(file) {
-            Ok(Some(dedupe)) => println!(
-                "  {}: identical pair cut ({} -> {})",
-                file.display(),
-                dedupe.removed.join(", "),
-                dedupe.kept
-            ),
+            Ok(Some(dedupe)) => {
+                folds.push(format!(
+                    "duplicate {} -> {}",
+                    dedupe.removed.join(", "),
+                    dedupe.kept
+                ));
+            }
             Ok(None) => {}
             Err(reason) => eprintln!("  {}: {reason}", file.display()),
         }
@@ -1388,11 +1486,13 @@ fn optimize_code_file(
     // Rust: one context per crate. The crate's classes and test text are
     // scanned once, not once per file and once per function.
     let Some(key) = rheo_host::update::crate_of(file) else {
-        return if preview {
+        let mut report = if preview {
             rheo_host::update::preview_file(file)
         } else {
             rheo_host::update::optimize_file(file)
-        };
+        }?;
+        report.folds = folds;
+        return Ok(report);
     };
     if !contexts.contains_key(&key) {
         contexts.insert(
@@ -1401,16 +1501,18 @@ fn optimize_code_file(
         );
     }
     let context = contexts.get(&key).expect("just inserted");
-    if preview {
+    let mut report = if preview {
         rheo_host::update::preview_file_in(file, context)
     } else {
         rheo_host::update::optimize_file_in(file, context)
-    }
+    }?;
+    report.folds = folds;
+    Ok(report)
 }
 
 /// One directory, one effect. `simplify` previews by default and writes only
 /// with an explicit mode; `optimize` keeps the gated in-place write.
-fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, String> {
+fn code_dir(dir: &Path, simplify: Option<SimplifyMode>, json: bool) -> Result<ExitCode, String> {
     let mut files = if dir.join("Cargo.toml").is_file() || !crate::crawl::members(dir).is_empty() {
         // The human crawl: the guide, then each member's entry points and src.
         crate::crawl::crawl(dir)
@@ -1480,7 +1582,7 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, Stri
                 totals.1 += report.unchanged.len();
                 totals.2 += report.no_test.len();
                 totals.3 += report.refused.len();
-                print_preview(file, &report);
+                print_preview(file, &report, json);
                 if mode == SimplifyMode::Save {
                     save_copy(file, &report)?;
                 }
@@ -3067,10 +3169,7 @@ fn mentions_function(text: &str, names: &[String]) -> bool {
 
 /// Resolve a target from the cwd first, then under `--root`. The error is the
 /// cwd error, so a genuinely missing path still names the path.
-fn resolve_target_in(
-    root: Option<&std::path::Path>,
-    text: &str,
-) -> Result<Target, String> {
+fn resolve_target_in(root: Option<&std::path::Path>, text: &str) -> Result<Target, String> {
     match resolve_target(text) {
         Ok(target) => Ok(target),
         Err(reason) => {
@@ -3182,7 +3281,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             } else {
                 SimplifyMode::Preview
             };
-            return Ok(Some(simplify_target(&project, mode)?));
+            return Ok(Some(simplify_target(&project, mode, json)?));
         }
         // A3: one formatter per language, no LSP; absent is a named refusal.
         if lower.starts_with("format ") {
@@ -3409,7 +3508,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 }
                 if !target.is_empty() {
                     reject_unknown_flags(&rest)?;
-                    return Ok(Some(simplify_target(&target, mode)?));
+                    return Ok(Some(simplify_target(&target, mode, json)?));
                 }
             }
         }
@@ -3425,7 +3524,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 }
                 if !target.is_empty() && resolve_target(&target).is_ok() {
                     reject_unknown_flags(&rest)?;
-                    return Ok(Some(simplify_target(&target, mode)?));
+                    return Ok(Some(simplify_target(&target, mode, json)?));
                 }
                 if verb == "simplify " && !after_verb.trim().is_empty() && !target.is_empty() {
                     return Ok(Some(simplify_plan(&target)?));
@@ -3631,7 +3730,13 @@ enum SimplifyMode {
 /// Flags a file/function route reads from the common parser's leftovers.
 /// Everything the common parser consumes (`-p`, `--json`, `--root`,
 /// `--timeout`, ...) never reaches this list.
-const FILE_PROMPT_FLAGS: &[&str] = &["--explain", "--dead-code", "--docstring", "--code", "--prose"];
+const FILE_PROMPT_FLAGS: &[&str] = &[
+    "--explain",
+    "--dead-code",
+    "--docstring",
+    "--code",
+    "--prose",
+];
 
 fn reject_unknown_flags(rest: &[String]) -> Result<(), String> {
     if let Some(flag) = rest
@@ -3669,19 +3774,19 @@ fn split_simplify_mode(text: &str) -> (String, SimplifyMode) {
 /// `simplify <path>`: the action. One executor behind every human verb
 /// (`simplify`, `clean up`, `reduce`, `tidy`); a directory runs the same pass
 /// per file and reports the totals. The default is a preview.
-fn simplify_target(target: &str, mode: SimplifyMode) -> Result<ExitCode, String> {
+fn simplify_target(target: &str, mode: SimplifyMode, json: bool) -> Result<ExitCode, String> {
     match resolve_target(target)? {
-        Target::File(file) => simplify_path(&file, mode),
-        Target::Dir(dir) => code_dir(&dir, Some(mode)),
+        Target::File(file) => simplify_path(&file, mode, json),
+        Target::Dir(dir) => code_dir(&dir, Some(mode), json),
         Target::Function { file, name } => match mode {
             SimplifyMode::Overwrite => {
                 let report = rheo_host::update::optimize_function(&file, &name)?;
-                print_optimize_report(&file, &report);
+                print_optimize_report(&file, &report, json);
                 Ok(ExitCode::SUCCESS)
             }
             _ => {
                 let report = rheo_host::update::preview_function(&file, &name)?;
-                print_preview(&file, &report);
+                print_preview(&file, &report, json);
                 if mode == SimplifyMode::Save {
                     save_copy(&file, &report)?;
                 }
@@ -3693,7 +3798,7 @@ fn simplify_target(target: &str, mode: SimplifyMode) -> Result<ExitCode, String>
 
 /// One file: prose is a report, code is the optimizer. A preview prints the
 /// proposal; an overwrite reuses the gated write law unchanged.
-fn simplify_path(file: &Path, mode: SimplifyMode) -> Result<ExitCode, String> {
+fn simplify_path(file: &Path, mode: SimplifyMode, json: bool) -> Result<ExitCode, String> {
     if rheo_code::code_reader::is_prose_path(file) {
         return prose_report(file);
     }
@@ -3737,7 +3842,7 @@ fn simplify_path(file: &Path, mode: SimplifyMode) -> Result<ExitCode, String> {
             &mut contexts,
             policy.as_ref().and_then(|policy| policy.test.as_deref()),
         )?;
-        print_optimize_report(file, &report);
+        print_optimize_report(file, &report, json);
         report
     } else {
         let mut contexts = BTreeMap::new();
@@ -3747,7 +3852,7 @@ fn simplify_path(file: &Path, mode: SimplifyMode) -> Result<ExitCode, String> {
             &mut contexts,
             policy.as_ref().and_then(|policy| policy.test.as_deref()),
         )?;
-        print_preview(file, &report);
+        print_preview(file, &report, json);
         if mode == SimplifyMode::Save {
             save_copy(file, &report)?;
         }
@@ -3947,8 +4052,7 @@ fn flat(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContractLine, ReferenceVerdict, bare_rust_name, contract_line,
-        lsp_reference_verdict_with,
+        ContractLine, ReferenceVerdict, bare_rust_name, contract_line, lsp_reference_verdict_with,
     };
     use rheo_code::code_reader::Language;
     use std::path::Path;

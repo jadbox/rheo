@@ -22,6 +22,26 @@ fn run_env(args: &[&str], envs: &[(&str, &Path)]) -> (Option<i32>, String) {
     )
 }
 
+fn fake_lossy_reader(dir: &Path) -> PathBuf {
+    let reader = dir.join("lossy-reader.sh");
+    let invariance = r#"{"invariance":{"sound":true},"compacted_text":"full","condensation":{"lossy":true,"text":"folded text","reduction_percent":50.0}}"#;
+    fs::write(
+        &reader,
+        format!(
+            "#!/bin/sh\ncase \" $* \" in\n  *\" --json \"*) echo '{invariance}' ;;\n  *) echo 'folded text' ;;\nesac\n"
+        ),
+    )
+    .expect("reader");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&reader).expect("reader").permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&reader, perms).expect("reader mode");
+    }
+    reader
+}
+
 fn fake_reader(dir: &Path, sound: bool) -> PathBuf {
     let reader = dir.join(if sound {
         "fake-reader.sh"
@@ -93,6 +113,122 @@ fn a_prose_file_condenses_and_writes_only_with_consent() {
         "ok",
         "the invariance-witnessed condensation is the write"
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_duplicate_fold_is_visible_in_the_preview() {
+    let dir = rheo_host::test_support::temp_crate(
+        "optimize-fold-preview",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"fold_preview\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+            ),
+            (
+                "src/lib.rs",
+                "/// Doubles a value.\nfn twice_a(x: i64) -> i64 {\n    x * 2\n}\n\n/// Doubles a value.\nfn twice_b(x: i64) -> i64 {\n    x * 2\n}\n\npub fn both(x: i64) -> i64 {\n    twice_a(x) + twice_b(x)\n}\n",
+            ),
+        ],
+    );
+    let file = dir.join("src/lib.rs");
+    let (code, text) = run(&[file.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("fold: duplicate twice_b -> twice_a"),
+        "the preview hides an abstraction fold: {text}"
+    );
+    assert_eq!(
+        fs::read_to_string(&file).expect("source"),
+        "/// Doubles a value.\nfn twice_a(x: i64) -> i64 {\n    x * 2\n}\n\n/// Doubles a value.\nfn twice_b(x: i64) -> i64 {\n    x * 2\n}\n\npub fn both(x: i64) -> i64 {\n    twice_a(x) + twice_b(x)\n}\n",
+        "a preview must not write"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn code_optimize_json_is_machine_readable() {
+    let dir = rheo_host::test_support::temp_crate(
+        "optimize-json",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"optimize_json\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+            ),
+            (
+                "src/lib.rs",
+                "fn twice_a(x: i64) -> i64 {\n    x * 2\n}\n\nfn twice_b(x: i64) -> i64 {\n    x * 2\n}\n\npub fn both(x: i64) -> i64 {\n    twice_a(x) + twice_b(x)\n}\n",
+            ),
+        ],
+    );
+    let file = dir.join("src/lib.rs");
+    let (code, text) = run(&[file.to_str().unwrap(), "--json"]);
+    assert_eq!(code, Some(0), "{text}");
+    let value: serde_json::Value =
+        serde_json::from_str(text.trim()).unwrap_or_else(|_| panic!("not json: {text}"));
+    assert_eq!(value["status"], "proposed", "{text}");
+    assert!(
+        value["folds"]
+            .as_array()
+            .is_some_and(|folds| folds.iter().any(|fold| fold
+                .as_str()
+                .is_some_and(|fold| fold.starts_with("duplicate ")))),
+        "{text}"
+    );
+    assert_eq!(value["edits"].as_array().map(Vec::len), Some(0), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_lossy_condensation_is_labelled_and_saved_beside_the_source() {
+    let dir = std::env::temp_dir().join(format!("rheo-optimize-lossy-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch");
+    let doc = dir.join("notes.md");
+    let original = "# Plan\nThe pump is off.\n";
+    fs::write(&doc, original).expect("doc");
+    let reader = fake_lossy_reader(&dir);
+
+    let (code, text) = run_env(
+        &[doc.to_str().unwrap(), "--lossy"],
+        &[("RHEO_READ_BIN", &reader)],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("lossy condensation"), "{text}");
+    assert!(text.contains("folded text"), "{text}");
+    assert_eq!(
+        fs::read_to_string(&doc).expect("doc"),
+        original,
+        "a lossy preview must not write"
+    );
+
+    let (code, text) = run_env(
+        &[doc.to_str().unwrap(), "--lossy", "--write"],
+        &[("RHEO_READ_BIN", &reader)],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        fs::read_to_string(&doc).expect("doc"),
+        original,
+        "a lossy write never replaces the source"
+    );
+    let copy = dir.join("notes.condensed.md");
+    assert_eq!(
+        fs::read_to_string(&copy).expect("copy"),
+        "folded text",
+        "the labelled lossy copy is the write"
+    );
+
+    let (code, text) = run_env(
+        &[doc.to_str().unwrap(), "--lossy", "--json"],
+        &[("RHEO_READ_BIN", &reader)],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    let value: serde_json::Value =
+        serde_json::from_str(text.trim()).unwrap_or_else(|_| panic!("not json: {text}"));
+    assert_eq!(value["status"], "lossy", "{text}");
+    assert_eq!(value["lossy"], true, "{text}");
+    assert_eq!(value["reduction_percent"], 50.0, "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
 

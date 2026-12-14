@@ -905,6 +905,77 @@ pub fn execute(
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             let (weed_label, weed_exit) = weed_status(&parsed);
+            // A labelled lossy condensation is the reader's reading artifact,
+            // not the invariance witness. It may be previewed and saved beside
+            // the source, never substituted for it.
+            let lossy = req.rest.iter().any(|arg| arg == "--lossy");
+            if lossy {
+                if req.rest.iter().any(|arg| arg == "--overwrite") {
+                    return Err(
+                        "`--lossy` cannot overwrite the source; use --save-condensed for a copy"
+                            .to_string(),
+                    );
+                }
+                let condensation = parsed.get("condensation");
+                let labelled =
+                    condensation.and_then(|c| c.get("lossy")).and_then(Value::as_bool) == Some(true);
+                let text = condensation
+                    .and_then(|c| c.get("text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if !labelled || text.is_empty() {
+                    return Err(
+                        "the reader returned no labelled lossy condensation; use --lossy without --core"
+                            .to_string(),
+                    );
+                }
+                let reduction = condensation
+                    .and_then(|c| c.get("reduction_percent"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0);
+                let save_requested = req
+                    .rest
+                    .iter()
+                    .any(|arg| arg == "--save-condensed" || arg == "--out");
+                let display_text = if crate::intent::wants_page_numbers(req.prompt) {
+                    text.to_string()
+                } else {
+                    crate::intent::strip_page_markers(text)
+                };
+                if req.json {
+                    let (_, save_options) = if save_requested {
+                        offer_or_save_condensed(&orig_path, &display_text, req.rest, true)?
+                    } else {
+                        (None, Value::Null)
+                    };
+                    let mut extra = vec![
+                        ("lossy", Value::Bool(true)),
+                        ("reduction_percent", Value::from(reduction)),
+                    ];
+                    if !save_options.is_null() {
+                        extra.push(("save_options", save_options));
+                    }
+                    emit_routed_json(&json_out, "lossy", "prose_document", req.intent, extra)?;
+                } else {
+                    println!(
+                        "--- lossy condensation (labelled, not sound; {reduction:.1}% shorter) ---"
+                    );
+                    println!("{}", display_text.trim());
+                    if save_requested {
+                        let (saved_path, _) =
+                            offer_or_save_condensed(&orig_path, &display_text, req.rest, false)?;
+                        if let Some(saved) = saved_path {
+                            println!("saved: {saved}");
+                        }
+                    } else {
+                        println!(
+                            "save: `rheo optimize {} --lossy --write` writes a copy",
+                            orig_path.display()
+                        );
+                    }
+                }
+                return Ok(Some(ExitCode::from(code.max(weed_exit))));
+            }
             // An unsound condensation is a refusal, not a successful preview:
             // a write is withheld and the exit says so. The JSON status
             // already says `refused`; the code must agree.

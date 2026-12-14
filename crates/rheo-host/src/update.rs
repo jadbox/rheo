@@ -1796,6 +1796,9 @@ pub struct OptimizeReport {
     pub gate_refused_with_law: usize,
     pub gate_refused_with_law_names: Vec<String>,
     pub refused: Vec<(String, String)>,
+    /// Abstraction folds the preview can see without writing (for example a
+    /// duplicate-body pair). A line rewrite is not the same tier.
+    pub folds: Vec<String>,
     pub backup: Option<PathBuf>,
     /// The proposed rewrites, filled by a preview pass and empty on a write.
     pub edits: Vec<OptimizeEdit>,
@@ -1815,6 +1818,7 @@ fn empty_report() -> OptimizeReport {
         gate_refused_with_law: 0,
         gate_refused_with_law_names: Vec::new(),
         refused: Vec::new(),
+        folds: Vec::new(),
         backup: None,
         edits: Vec::new(),
         proposal: None,
@@ -3612,28 +3616,50 @@ pub struct DedupeReport {
 /// Only the shape the engine can prove is cut: a same-file free function with
 /// an identical signature (name excluded) and body. A method on another
 /// `impl` binds a different type and is refused by `identical_pairs`.
-pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String> {
+struct DedupeEntry {
+    file: PathBuf,
+    name: String,
+    start: usize,
+    end: usize,
+    key: (String, String, String),
+}
+
+struct DedupePlan {
+    texts: Vec<(PathBuf, String)>,
+    entries: Vec<DedupeEntry>,
+    cuts: Vec<(usize, String)>,
+    keepers: std::collections::BTreeSet<usize>,
+}
+
+/// The duplicate fold without writing: the names and the retained name.
+pub fn preview_dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String> {
+    let Some(plan) = dedupe_plan(file)? else {
+        return Ok(None);
+    };
+    Ok(Some(DedupeReport {
+        removed: plan
+            .cuts
+            .iter()
+            .map(|(index, _)| plan.entries[*index].name.clone())
+            .collect(),
+        kept: plan.cuts[0].1.clone(),
+        backup: None,
+    }))
+}
+
+fn dedupe_plan(file: &Path) -> Result<Option<DedupePlan>, String> {
     let dir = crate_dir(file)?;
     // The library modules only: an example, a test, or a bench is a separate
     // compilation unit, and a `pub(crate)` body is not visible there.
     let src = dir.join("src");
     let files = rust_files_under(if src.is_dir() { &src } else { dir });
-    // One entry per free function: the file, the printed name, the item span,
-    // and the normalized signature (name excluded) with its body.
-    struct Entry {
-        file: PathBuf,
-        name: String,
-        start: usize,
-        end: usize,
-        key: (String, String),
-    }
     let mut texts: Vec<(PathBuf, String)> = Vec::new();
     for path in &files {
         if let Ok(text) = std::fs::read_to_string(path) {
             texts.push((path.clone(), text));
         }
     }
-    let mut entries: Vec<Entry> = Vec::new();
+    let mut entries: Vec<DedupeEntry> = Vec::new();
     for (path, text) in &texts {
         for (printed, at) in rheo_reason::code_source::function_entries(text) {
             // The same visibility law as `identical_pairs`: a bare `pub` name
@@ -3673,18 +3699,20 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
                 continue;
             }
             let start = item_start(text, at);
-            entries.push(Entry {
+            let prefix = text[start..at].trim().to_string();
+            entries.push(DedupeEntry {
                 file: path.clone(),
                 name: printed,
                 start,
                 end: at + slice.len(),
-                key: (header, body),
+                key: (header, body, prefix),
             });
         }
     }
     // Identical copies across files are one operation; a same-file pair is the
     // same law with one file. A group with one occurrence is not a duplicate.
-    let mut groups: std::collections::BTreeMap<(String, String), Vec<usize>> = Default::default();
+    let mut groups: std::collections::BTreeMap<(String, String, String), Vec<usize>> =
+        Default::default();
     for (index, entry) in entries.iter().enumerate() {
         groups.entry(entry.key.clone()).or_default().push(index);
     }
@@ -3734,6 +3762,25 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
             keepers.insert(index);
         }
     }
+    Ok(Some(DedupePlan {
+        texts,
+        entries,
+        cuts,
+        keepers,
+    }))
+}
+
+pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String> {
+    let Some(DedupePlan {
+        texts,
+        entries,
+        cuts,
+        keepers,
+    }) = dedupe_plan(file)?
+    else {
+        return Ok(None);
+    };
+    let dir = crate_dir(file)?;
     // Apply: delete the copies, rename their calls crate-wide, make the kept
     // function `pub(crate)`, and import it where it is now called.
     let mut next: std::collections::BTreeMap<PathBuf, String> = texts.iter().cloned().collect();
@@ -3891,6 +3938,7 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
         backup: None,
     }))
 }
+
 
 /// The `.rs` files under a crate directory, `target` excluded.
 fn rust_files_under(dir: &Path) -> Vec<PathBuf> {
@@ -4882,6 +4930,36 @@ mod tests {
         check_file, edit_clause, optimize_function, reads_back, recorded_loser, rust_source_laws,
         squeezed,
     };
+
+    /// A duplicate body is not a duplicate contract: a distinct doc block is
+    /// the function's own words, and folding it away would lose them.
+    #[test]
+    fn a_duplicate_with_a_different_doc_is_not_folded() {
+        let dir = crate::test_support::temp_crate(
+            "host-dedupe-doc",
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"dedupe-doc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+                ),
+                (
+                    "src/lib.rs",
+                    "/// Doubles a value.\nfn twice_a(x: i64) -> i64 {\n    x * 2\n}\n\n/// Doubles a value, alternate spelling.\nfn twice_b(x: i64) -> i64 {\n    x * 2\n}\n\npub fn both(x: i64) -> i64 {\n    twice_a(x) + twice_b(x)\n}\n",
+                ),
+            ],
+        );
+        let file = dir.join("src/lib.rs");
+        assert!(
+            crate::update::dedupe_identical_file(&file)
+                .expect("dedupe")
+                .is_none(),
+            "two docs, two contracts: no fold"
+        );
+        assert!(std::fs::read_to_string(&file)
+            .expect("source")
+            .contains("alternate spelling"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A recorded loser is refused at the write, not only hidden in a preview:
     /// the same predicate (`skips_body`) answers both, and a changed body

@@ -118,6 +118,11 @@ calls on tasks that need the unique capability, not total calls.
   `gate-fast`, and the exhaustive parallel runner in the release gate. The
   measurements and deferrals are in
   [`docs/experiments/2026-12-14-build-performance.md`](./docs/experiments/2026-12-14-build-performance.md).
+- **Optimize folds.** User testing in `tmpagent/optimize-probe/`: a distinct
+  doc no longer folds, previews report duplicate folds, code `--json` is JSON,
+  and prose `--lossy` is a labelled copy (never a source overwrite). The
+  repeated-block and discourse-fold gaps are recorded in
+  [`docs/experiments/2026-12-14-optimize-user-testing.md`](./docs/experiments/2026-12-14-optimize-user-testing.md).
 
 ## Accepted boundaries
 

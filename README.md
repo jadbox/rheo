@@ -434,6 +434,8 @@ rheo optimize src/lib.rs
 
 # A prose file condenses only under the reader's invariance witness.
 rheo optimize notes.md
+# A labelled lossy reading copy; --write saves beside it, never over it.
+rheo optimize notes.md --lossy --write
 ```
 
 - **Commit first.** The tree must be clean; `--base REV` writes against an

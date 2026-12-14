@@ -1575,10 +1575,13 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
         let reader = reader_binary().ok_or_else(|| {
             "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
         })?;
+        let lossy = rest.iter().any(|arg| arg == "--lossy");
         let build_cmd = |json_mode: bool| {
             let mut cmd = Command::new(&reader);
             rheo_effect::reader_contract(&mut cmd);
-            cmd.arg("--compact").arg("--text").arg(&text_path);
+            cmd.arg(if lossy { "--condense" } else { "--compact" })
+                .arg("--text")
+                .arg(&text_path);
             for flag in ["--chapter", "--pages", "--roster"] {
                 if let Some(val) = rest_flag(flag) {
                     cmd.arg(flag).arg(val);

@@ -20,6 +20,7 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
     let mut root: Option<String> = None;
     let mut json = false;
     let mut write = false;
+    let mut lossy = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -33,17 +34,21 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
             }
             "--write" | "--overwrite" => write = true,
             "--json" => json = true,
+            "--lossy" => lossy = true,
             "--help" | "-h" => {
                 println!(
-                    "usage: rheo optimize <project|dir|file|fn> [--root DIR] [--write] [--json]"
+                    "usage: rheo optimize <project|dir|file|fn> [--root DIR] [--lossy] [--write] [--json]"
                 );
                 println!("  preview certified rewrites; --write applies through the suite gate");
-                println!("  a prose file condenses only under the reader's invariance witness");
+                println!("  a prose file condenses under the reader's invariance witness");
+                println!(
+                    "  --lossy previews a labelled reading condensation; --write saves it as a copy"
+                );
                 println!("  a function target is a prompt focus: `FILE:FN` or `fn NAME in FILE`");
                 return Ok(ExitCode::SUCCESS);
             }
             other if other.starts_with('-') => {
-                return Err(format!("optimize: unexpected `{other}`"))
+                return Err(format!("optimize: unexpected `{other}`"));
             }
             other if target.is_none() => target = Some(other.to_string()),
             other => return Err(format!("optimize: unexpected `{other}`")),
@@ -72,6 +77,9 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     };
+    if lossy && !prose {
+        return Err("optimize: `--lossy` applies to a prose file, not code".to_string());
+    }
     let mut ask = vec![prompt];
     if let Some(root) = root {
         ask.push("--root".to_string());
@@ -80,11 +88,23 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
     if json {
         ask.push("--json".to_string());
     }
+    if lossy {
+        ask.push("--lossy".to_string());
+    }
     if write {
-        // The prose writer names its effect `--overwrite`; the code writer
-        // names it `--write`. One flag at this surface, the route's own word
-        // below it.
-        ask.push(if prose { "--overwrite" } else { "--write" }.to_string());
+        // A sound prose condense overwrites the source; a labelled lossy
+        // condensation is a reading artifact and only saves beside it. The
+        // code writer has its own `--write`.
+        ask.push(
+            if lossy {
+                "--save-condensed"
+            } else if prose {
+                "--overwrite"
+            } else {
+                "--write"
+            }
+            .to_string(),
+        );
     }
     crate::ask::ask_command(&ask)
 }
