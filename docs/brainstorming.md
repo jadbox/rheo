@@ -249,6 +249,11 @@ change digest — and the correction that the gate already exists. The outcome
 is contract-driven mutation testing (does a test kill the contradiction the
 doc forbids?), with the gate wrapper and the digest deferred.
 
+[`brainstorming/2026-12-14-two-tasks-review.md`](./brainstorming/2026-12-14-two-tasks-review.md)
+is the robustness review: the gate product and the library default. The
+outcome is a beta gate with a **partial** verdict and named unchecked files,
+a pinned ten-commit replay, and a measured default rule for the library.
+
 ## Sources
 
 Profiles retrieved via Perplexity search, 2026-11-21:
