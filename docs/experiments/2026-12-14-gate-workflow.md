@@ -45,8 +45,9 @@ tool, one mixed manifest change, and one read-only check on a dirty diff.
 Task 1's first slice is **the read-only check**, not a CI write wrapper. The
 write path stays for tool handoff (MCP `edit`); the check is the agent loop.
 `heal --diff --check` landed with tests (`a_check_witnesses_without_writing`,
-`a_check_refuses_a_weak_patch`). Next: mixed files as `unchecked` with a
-`partial` verdict, then a `rheo gate` verb and the CI wrapper.
+`a_check_refuses_a_weak_patch`). Mixed files as `unchecked` with a `partial`
+verdict have since landed (`--check` partial with a digest per file; `--write`
+refuses the mixed diff). Next: a `rheo gate` verb and the CI wrapper.
 
 ## Falsifier
 
