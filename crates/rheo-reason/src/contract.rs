@@ -3739,6 +3739,14 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
         if first.starts_with("`none`") || first.starts_with("none") || first.starts_with("`absent`") {
             return None;
         }
+        // The alternative is `or None otherwise`; `and None otherwise` is a
+        // conjunction, not the value's alternative, and was proved anyway.
+        let lower = rest.to_lowercase();
+        if let Some(at) = lower.find("`none`")
+            && lower[..at].trim_end().ends_with("and")
+        {
+            return None;
+        }
     }
     // A boolean sentence is only a contract when the function returns a bool.
     // A machine-written `Returns `true` when `Vec::new()`` on a `Vec<T>`

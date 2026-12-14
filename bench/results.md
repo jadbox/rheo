@@ -89,8 +89,15 @@ membership phrase, then runs `check`; `holds` after the change is a false
 proof.
 
 ```text
-audit: 77 proofs -> 50 checked -> 50 withdrawn | false proofs 0 | unmutable 12
+audit: 76 proofs -> 76 checked -> 76 withdrawn | false proofs 0 | unmutable 0
 ```
+
+The table now covers the full condition/guard set: numbers, polarity, comparison
+direction, value mechanisms (sum/count/min/max/product), quoted constants,
+fenced connectives, local-class nouns, and claim-only span swaps. Only the
+claim sentence is mutated; the preamble is narrative. The corpus is regenerated
+against the current tree by `scripts/bench-corpus.sh` (the earlier 3 empty docs
+were stale line numbers).
 
 **Two more false proofs found and fixed.**
 
@@ -100,7 +107,8 @@ audit: 77 proofs -> 50 checked -> 50 withdrawn | false proofs 0 | unmutable 12
 - `cluster_arms`: the Option doc "`!(rest.is_empty())`, or `None` otherwise"
   swapped to "`None`, or `!(rest.is_empty())` otherwise" still held; the
   reader dropped the `None` span. A doc that leads with `None` is now the
-  inverse and refuses.
+  inverse and refuses. The same doc with `and` for `or` ("`!(...)`, and `None`
+  otherwise") also held; `None` preceded by `and` now refuses.
 
 The audit also *rejected two of its own mutations* as non-contradictions: an
 `or` list of quoted words and a swapped `!=` are commutative, not a new claim.

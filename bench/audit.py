@@ -57,6 +57,21 @@ def check(path: Path, name: str) -> str:
 
 def doc_mutation(doc: str) -> str | None:
     """The doc block with one semantics-changing phrase, or None."""
+    # Only the claim sentence is the contract; the preamble is narrative.
+    cue = None
+    for match in re.finditer(r"returns\b.*?\b(when|if)\b", doc, re.IGNORECASE | re.DOTALL):
+        cue = match
+    if cue:
+        head, cond = doc[: cue.end()], doc[cue.end() :]
+    elif "returns the " in doc.lower():
+        head, cond = "", doc
+    else:
+        return None
+    mutated = clause_mutation(cond)
+    return None if mutated is None else head + mutated
+
+
+def clause_mutation(doc: str) -> str | None:
     for match in NUMERIC.finditer(doc):
         value = match.group(2)
         new = f"{float(value) + 1:g}" if "." in value else str(int(value) + 1)
@@ -76,30 +91,65 @@ def doc_mutation(doc: str) -> str | None:
     ]:
         if phrase in doc:
             return doc.replace(phrase, replacement, 1)
-    # Swap two quoted spans *in the condition sentence*: the preamble is
-    # narrative, and swapping its words is not a different contract.
-    cue = None
-    for match in re.finditer(r"returns[^.]*?\b(when|if)\b", doc, re.IGNORECASE):
-        cue = match
-    if cue:
-        head, suffix = doc[: cue.end()], doc[cue.end() :]
-        spans = [match.span() for match in re.finditer(r"`([^`]+)`", suffix)]
-        if len(spans) >= 2:
-            (a_start, a_end), (b_start, b_end) = spans[0], spans[1]
-            between = suffix[a_end:b_start].strip().lower()
-            symmetric = between in (
-                "or", "/", "and", "is not equal to", "is equal to", "equals", "==", "!=",
-            )
-            if not symmetric or "otherwise" in suffix.lower():
-                first, second = suffix[a_start:a_end], suffix[b_start:b_end]
-                swapped = (
-                    suffix[:a_start] + second + suffix[a_end:b_start] + first + suffix[b_end:]
-                )
-                return head + swapped
+    # Swap two quoted spans in the claim: the preamble is narrative, and
+    # swapping its words is not a different contract.
+    suffix = doc
+    spans = [match.span() for match in re.finditer(r"`([^`]+)`", suffix)]
+    if len(spans) >= 2:
+        (a_start, a_end), (b_start, b_end) = spans[0], spans[1]
+        between = suffix[a_end:b_start].strip().lower()
+        symmetric = between in (
+            "or", "/", "and", "is not equal to", "is equal to", "equals", "==", "!=",
+        )
+        if not symmetric or "otherwise" in suffix.lower():
+            first, second = suffix[a_start:a_end], suffix[b_start:b_end]
+            return suffix[:a_start] + second + suffix[a_end:b_start] + first + suffix[b_end:]
     # A local-class noun: a different noun is a different class.
     match = re.search(r"(the token is (?:a|an) )([a-z_]+)", doc)
     if match:
         return doc[: match.start(2)] + "widget" + doc[match.end(2) :]
+    # A value sentence: a different mechanism is a different contract.
+    for one, other in [
+        ("the sum of", "the count of"),
+        ("the count of", "the sum of"),
+        ("the maximum of", "the minimum of"),
+        ("the minimum of", "the maximum of"),
+        ("the product of", "the sum of"),
+    ]:
+        if one in doc:
+            return doc.replace(one, other, 1)
+    # Worded comparison and result polarity.
+    for one, other in [
+        ("is not equal to", "is equal to"),
+        ("is equal to", "is not equal to"),
+        (" is ok", " is err"),
+        (" is err", " is ok"),
+        (" or ", " and "),
+        (" and ", " or "),
+    ]:
+        if one in doc:
+            return doc.replace(one, other, 1)
+    # A quoted constant: another constant of the same file is a different
+    # witness (`Self::PURE` -> `Self::IDEMPOTENT`).
+    consts = sorted(
+        set(re.findall(r"Self::([A-Z][A-Z0-9_]{2,})", doc))
+    )
+    if consts:
+        others = sorted(
+            set(re.findall(r"Self::([A-Z][A-Z0-9_]{2,})", doc.replace(consts[0], "")))
+        )
+        if not others:
+            others = [name for name in ("PURE", "IDEMPOTENT", "OBSERVED") if name != consts[0]]
+        if others:
+            return doc.replace(f"Self::{consts[0]}", f"Self::{others[0]}", 1)
+    # A fenced boolean expression: flipping one connective is a different
+    # predicate.
+    for open_at in [m.start() for m in re.finditer(r"`", doc)][::2]:
+        close = doc.find("`", open_at + 1)
+        inner = doc[open_at + 1 : close]
+        for one, other in [("==", "!="), ("!=", "=="), ("&&", "||"), ("||", "&&")]:
+            if one in inner:
+                return doc[: open_at + 1] + inner.replace(one, other, 1) + doc[close:]
     return None
 
 
