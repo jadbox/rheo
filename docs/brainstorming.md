@@ -243,6 +243,11 @@ is the sequencing example: a red gate against a 6/7 pilot. The outcome is a
 narrow order — triage the reds, one real vertical slice, then widen — and a
 demoted pilot label.
 
+[`brainstorming/2026-12-14-big-wins-tool.md`](./brainstorming/2026-12-14-big-wins-tool.md)
+is the product example: a witness gate, a change-scoped contract review, and a
+change digest. The outcome is one product (the gate) with the doc note
+non-blocking, the digest deferred, and a ten-PR measurement before shipping.
+
 ## Sources
 
 Profiles retrieved via Perplexity search, 2026-11-21:
