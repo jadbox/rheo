@@ -114,6 +114,27 @@ The doc check reports `documented` (the doc states a condition, not a proved
 law); the suite is the witness, as designed. This is the mechanical half of
 Phase 1: the gate admits a change only when a test discriminates it.
 
+### The candidate proposes
+
+The same slice with a local `gemma-4-12B` (greedy) as the proposer. The prompt
+is the enum, the buggy body, and the failing test; the model returns one line:
+
+```text
+matches!(self, TryResult::Present(_))
+```
+
+The gate admits it: `status: written (suite green; red-before: assert)`,
+receipt `heal_1797206997044.json`, `red: assert`. A wrong candidate
+(`Locked`) is refused and writes nothing:
+
+```text
+status: refused (the suite failed on the content)
+```
+
+End to end: **a model proposed; the gate admitted only the proposal that made
+the test pass and died on the reverted production.** The test is ours, not the
+model's; the weak-test twin was refused earlier.
+
 ## External crates — 2026-12-13
 
 The same commands on registry sources, not this repository. This is the

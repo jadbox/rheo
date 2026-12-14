@@ -567,7 +567,12 @@ the Undivided book **direct 69**, a **hypothetical** property
    **written** with `red-before: assert` and a receipt carrying the failing
    assertion on the reverted production. The weak twin (a test that passes on
    the bug) is **refused** as `UnknownWeakOracle` and writes nothing. The
-   doc/body check is `documented`; the suite is the witness.
+   doc/body check is `documented`; the suite is the witness. With
+   `gemma-4-12B` as the proposer (enum + buggy body + failing test in the
+   prompt), the candidate returns `matches!(self, TryResult::Present(_))` and
+   the gate admits it; a wrong candidate (`Locked`) is refused because the
+   suite fails on the content. End to end: a model proposed, the gate admitted
+   only the witnessed change.
    **Falsifier.** A task whose doc and body agree is reported `violated`, or a
    correct sighting is admitted without two citations.
    **Adjacent reds (fixed 2026-12-13).** The write gate ran the worktree's
