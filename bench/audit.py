@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A 50-check false-proof audit.
+"""A false-proof audit over the condition/guard proofs.
 
 A proof is load-bearing only if a semantics-changing edit to the doc stops it.
 For each proof (condition/guard only; echoes are labels, not judgments) the
@@ -7,7 +7,7 @@ audit changes one doc bound, polarity, or membership phrase, then runs `check`
 on the file. `holds` after the change is a false proof (fatal); `refused` or
 `violated` means the proof was correctly withdrawn.
 
-The first 50 mutable proofs are checked, numeric bounds first.
+Every mutable proof is checked; `--limit N` caps the run.
 
 Usage: python3 bench/audit.py [--limit N] [--json]
 """
@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROOFS = ROOT / "bench/corpus/proofs.tsv"
 RHEO = Path(__import__("os").environ.get("RHEO_BIN", ROOT / "target" / "debug" / "rheo"))
-LIMIT = 50
+LIMIT = 10**9
 
 NUMERIC = re.compile(
     r"(greater than or equal to|less than or equal to|no more than|no less than|"
