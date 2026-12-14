@@ -564,7 +564,11 @@ the Undivided book **direct 69**, a **hypothetical** property
    joined by `and` (both now refuse). The census is 113 proofs: **76 judged + 37 echo** (the report now names
    both, so an echo never counts as "proven"). The audit
    rejects its own commutative swaps (an `or` list, a swapped `!=`) as
-   non-contradictions. The detector exposed two one-sided admissions.
+   non-contradictions. Echo integrity: a mutated body withdraws the label
+   (`page_has` -> `violated`, `command_on_path` -> `refused`); an echo is not a
+   false proof. The 5 prose-part refusals are incomplete Option docs (one
+   guard stated, several present); proving them would be unsound, so the
+   derived writer must state every guard. The detector exposed two one-sided admissions.
    A partial-doc threshold (`contains_word_ci`, doc `> 0`, body seeded to
    `> 1`) now compares the worded pair. A flipped conjunction atom
    (`exclusive::contains`, `!=` → `==`) and a swapped membership set
