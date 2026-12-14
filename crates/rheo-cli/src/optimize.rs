@@ -42,7 +42,7 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
                 println!("  preview certified rewrites; --write applies through the suite gate");
                 println!("  a prose file condenses under the reader's invariance witness");
                 println!(
-                    "  --lossy previews a labelled reading condensation; --write saves it as a copy"
+                    "  --lossy = shortened summary (drops detail; never sound); --write saves a copy"
                 );
                 println!("  a function target is a prompt focus: `FILE:FN` or `fn NAME in FILE`");
                 return Ok(ExitCode::SUCCESS);

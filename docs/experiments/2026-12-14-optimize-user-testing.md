@@ -46,6 +46,23 @@ current pass only detects identical whole bodies and forwarding wrappers.
 | sound `--compact` | 12,180 | 0.2% | claims 48/48, numbers 2/2, 0 cuts |
 | labelled `--condense` | 7,081 | 42.0% | 44 essential kept; 14 candidate + 25 unparsed dropped |
 
+Across four more local documents, the labelled condensation removed **39.7–63.5%**
+and dropped `candidate`, `unparsed`, `scaffolding`, `duplicate`, and
+`navigation` sentences:
+
+| document | reduction | notable dropped |
+|---|---:|---|
+| `README.md` | 42.8% | 77 unparsed, 25 candidate |
+| `docs/whitepaper.md` | 39.7% | 112 unparsed, 53 candidate, 5 duplicate |
+| `docs/testing.md` | 63.5% | 253 unparsed, 63 candidate |
+| HTML5 reference | 55.7% | 872 unparsed, 144 candidate, 23 navigation |
+
+That is a summary, not a faithful replacement. It can drop commands, URLs,
+examples, qualifications, and navigation. `optimize` keeps it opt-in; `--write`
+saves a copy and never replaces the source. `summarize` always uses this
+reading because a summary is inherently lossy, but it is read-only and labelled
+`lossy`, `derives_claims: false`. Do not make `optimize --lossy` the default.
+
 Natural expository prose states its facts once, so the sound cut has almost
 nothing to remove. The lossy reading condensation is extractive: it drops
 candidate and unparsed sentences, leaves page headers and some broken

@@ -437,7 +437,7 @@ rheo condense notes.md
 
 # A prose file condenses only under the reader's invariance witness.
 rheo optimize notes.md
-# A labelled lossy reading copy; --write saves beside it, never over it.
+# A shortened summary (labelled lossy; drops detail); --write saves a copy.
 rheo optimize notes.md --lossy --write
 # Summary is a different effect: condensed prose, read-only.
 rheo summarize notes.md

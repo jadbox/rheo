@@ -177,7 +177,7 @@ fn tools() -> Value {
             json!({
                 "target": {"type": "string", "description": "A file, directory, `FILE:FN`, or `fn NAME in FILE`."},
                 "write": {"type": "boolean", "description": "Apply the gated code rewrite, or save the prose copy. Default false.", "default": false},
-                "lossy": {"type": "boolean", "description": "For a prose document, preview the labelled lossy reading; with `write`, save it beside the source. Default false.", "default": false},
+                "lossy": {"type": "boolean", "description": "For a prose document, return a shortened reading summary. It drops detail, is never sound, and with `write` is saved beside the source, never over it. Default false.", "default": false},
                 "root": root_property()
             }),
             &["target"]
