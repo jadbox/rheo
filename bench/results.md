@@ -98,7 +98,7 @@ measured baseline:
 | `c2d313f` | v7 timestamp overflow | compile-red on an existing function |
 | `02c404f` | fill in additional precision | compile-red on an existing function |
 | `6888837` | context refactoring | compile-red on an existing function |
-| `fda00eb` | overflow fix + benches/Cargo.toml | shape (`.rs`/`.md`/`.txt` only) |
+| `fda00eb` | overflow fix + benches/Cargo.toml | **unchecked** (write refuses a mixed diff; `--check` returns partial) |
 
 **5 written, 5 refused with causes, 0 false admits.** p50 ≈ 6 s, p95 ≈ 11 s
 per commit on this machine, excluding the first compile.
@@ -121,8 +121,9 @@ The corpus found three more gate bugs, all fixed:
    (the allowed compile witness).
 
 Boundaries named: a compile-red on an existing function refuses; a patch that
-touches manifests/benches refuses by shape (a mixed-file pass-through is the
-next product step).
+touches manifests/benches is `unchecked` — `--check` returns **partial** with a
+digest per file, `--write` refuses the mixed diff. The code-only part can land
+alone.
 
 ## Proof labels and the refusal boundary — 2026-12-14
 

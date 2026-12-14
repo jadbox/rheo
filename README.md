@@ -433,7 +433,9 @@ rheo heal --diff change.patch --check
   `red: assert` is behavioral; `red: compile` on a new surface is a compile
   witness, not behavior. `--test CMD` overrides the derived command; a test
   behind a non-default feature is invisible without it. The red keeps tests
-  anywhere in the file, not only a tail module.
+  anywhere in the file, not only a tail module. A manifest, bench, example, or
+  build script is **unchecked**: `--check` returns `partial` with a digest per
+  file, and `--write` refuses the mixed diff so it cannot land unjudged files.
 - **Tiers.** `documented` = the doc predates the body; `self-attested` = they
   arrived together (agreement, not evidence); `proved` = the shared key;
   `finding` = a two-citation mismatch; `unread` = the suite is the only witness.

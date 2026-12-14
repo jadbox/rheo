@@ -57,8 +57,10 @@ def verdict(status: str, red: str, reason: str) -> str:
         return "weak"
     if "did not compile" in reason:
         return "compile"
-    if "diff write handles" in reason:
-        return "shape"
+    if "diff write handles" in reason or "unchecked files" in reason:
+        return "unchecked"
+    if "is not inside a function" in reason:
+        return "structural"
     return "refused"
 
 

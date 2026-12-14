@@ -35,7 +35,8 @@
       "repo": "https://github.com/uuid-rs/uuid",
       "sha": "fda00eb",
       "suite": null,
-      "expect": "shape"
+      "expect": "unchecked",
+      "note": "manifest/benches are unchecked; a write refuses a mixed diff, a check returns partial"
     },
     {
       "id": "nonnil-ord",

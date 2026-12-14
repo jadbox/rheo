@@ -753,6 +753,16 @@ fn coverage_content(
     Ok(ExitCode::SUCCESS)
 }
 
+/// A file the contract/suite law does not judge: manifests, data, benches,
+/// examples, a build script. Named `unchecked` with a digest, never silent.
+fn unchecked_path(path: &str) -> bool {
+    let prose = path.ends_with(".md") || path.ends_with(".txt");
+    (!path.ends_with(".rs") && !prose)
+        || path.starts_with("benches/")
+        || path.starts_with("examples/")
+        || path == "build.rs"
+}
+
 fn test_module(source: &str) -> &str {
     source
         .find("#[cfg(test)]")
@@ -1196,19 +1206,23 @@ pub(crate) fn heal_diff(
     let rev = git_rev(&root, base.unwrap_or("HEAD"))?;
     let code_files: Vec<String> = files
         .iter()
-        .filter(|path| path.ends_with(".rs"))
+        .filter(|path| path.ends_with(".rs") && !unchecked_path(path))
         .cloned()
         .collect();
-    let other: Vec<&String> = files
+    // A real diff touches manifests, benches, and data. Those files are not
+    // gated by the contract/suite law; they are named `unchecked` with a
+    // digest, and the verdict is `partial`. Never silent, never refused.
+    let unchecked: Vec<String> = files
         .iter()
-        .filter(|path| {
-            !path.ends_with(".rs") && !path.ends_with(".md") && !path.ends_with(".txt")
-        })
+        .filter(|path| unchecked_path(path))
+        .cloned()
         .collect();
-    if !other.is_empty() {
+    // The write gate lands only files it judged; a mixed diff can be checked
+    // (partial) but not written as one.
+    if !check && !unchecked.is_empty() {
         return diff_refused(
             patch_arg,
-            "the diff write handles .rs and .md/.txt; use heal --content for .py/JSON/YAML/TOML",
+            "the diff has unchecked files (manifest, bench, example, or build script); run --check for a partial verdict, or land the code-only part",
             None,
             1,
             as_json,
@@ -1359,6 +1373,9 @@ pub(crate) fn heal_diff(
         if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
             return true;
         }
+        if unchecked_path(path) {
+            return true;
+        }
         match (
             before.get(path).and_then(|value| value.as_ref()),
             after.get(path).and_then(|value| value.as_ref()),
@@ -1370,7 +1387,9 @@ pub(crate) fn heal_diff(
         }
     });
     let coverage = production_unchanged && changed.is_empty() && goal.is_none();
-    let mut red_kind = if tests.is_empty() {
+    let mut red_kind = if tests.is_empty() && !unchecked.is_empty() {
+        "none (no suite; unchecked only)"
+    } else if tests.is_empty() {
         "none (prose)"
     } else if coverage {
         "none (coverage)"
@@ -1444,8 +1463,21 @@ pub(crate) fn heal_diff(
             as_json,
         );
     }
+    let unchecked_json: Vec<serde_json::Value> = unchecked
+        .iter()
+        .map(|path| {
+            let digest = after
+                .get(path)
+                .and_then(|value| value.as_ref())
+                .map(|text| format!("{:016x}", digest(text)))
+                .unwrap_or_default();
+            json!({"path": path, "digest": digest})
+        })
+        .collect();
     if check {
-        let status = if red_kind == "assert" || red_kind == "compile" {
+        let status = if !unchecked.is_empty() {
+            "partial"
+        } else if red_kind == "assert" || red_kind == "compile" {
             "witnessed"
         } else {
             "coverage"
@@ -1463,6 +1495,8 @@ pub(crate) fn heal_diff(
                         .map(|(file, name)| format!("{file}:{name}"))
                         .collect::<Vec<_>>(),
                     "checks": checks_json,
+                    "partial": !unchecked.is_empty(),
+                    "unchecked": unchecked_json,
                 }))
                 .map_err(|error| format!("heal: {error}"))?
             );
@@ -1473,6 +1507,9 @@ pub(crate) fn heal_diff(
             }
             for (file, name) in &changed {
                 println!("function: {file}:{name}");
+            }
+            for path in &unchecked {
+                println!("unchecked: {path} (digest {})", after.get(path).and_then(|value| value.as_ref()).map(|text| format!("{:016x}", digest(text))).unwrap_or_default());
             }
         }
         return Ok(ExitCode::SUCCESS);
@@ -1500,6 +1537,8 @@ pub(crate) fn heal_diff(
             "tests": tests,
             "red": red_kind,
             "coverage": coverage,
+            "partial": !unchecked.is_empty(),
+            "unchecked": unchecked_json,
             "production_unchanged": production_unchanged,
             "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
             "backup": backup_root.display().to_string(),
@@ -1520,6 +1559,8 @@ pub(crate) fn heal_diff(
                 "tests": tests,
                 "red": red_kind,
                 "coverage": coverage,
+                "partial": !unchecked.is_empty(),
+                "unchecked": unchecked_json,
                 "production_unchanged": production_unchanged,
                 "backup": backup_root.display().to_string(),
                 "receipt": receipt,
@@ -1625,6 +1666,10 @@ fn diff_red(
     for path in files {
         let b = before.get(path).and_then(|value| value.as_ref());
         let a = after.get(path).and_then(|value| value.as_ref());
+        if unchecked_path(path) {
+            red.insert(path.clone(), a.cloned());
+            continue;
+        }
         if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
             red.insert(path.clone(), a.cloned());
         } else if path.ends_with(".rs") {
@@ -1651,7 +1696,9 @@ fn diff_red(
                 (None, None) => {}
             }
         } else {
-            red.insert(path.clone(), b.cloned());
+            // Unchecked: keep the after file so the suite sees the manifest
+            // or data it needs; the receipt says it was not judged.
+            red.insert(path.clone(), a.cloned());
         }
     }
     Ok(red)

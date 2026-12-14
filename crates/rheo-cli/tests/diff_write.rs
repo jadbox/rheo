@@ -327,6 +327,50 @@ fn a_suite_override_is_the_command_that_runs() {
 }
 
 #[test]
+fn a_mixed_diff_is_a_partial_check() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let dir = repo("partial", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+        let manifest = fs::read_to_string(dir.join("Cargo.toml")).expect("manifest");
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("{manifest}\n[package.metadata]\nprobe = true\n"),
+        )
+        .expect("manifest");
+    });
+    let (code, output) = heal_check(&dir, &patch);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: partial"), "{output}");
+    assert!(output.contains("red-before: assert"), "{output}");
+    assert!(output.contains("unchecked: Cargo.toml"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_mixed_diff_write_refuses() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let dir = repo("partial-write", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+        let manifest = fs::read_to_string(dir.join("Cargo.toml")).expect("manifest");
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("{manifest}\n[package.metadata]\nprobe = true\n"),
+        )
+        .expect("manifest");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("unchecked files"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_check_witnesses_without_writing() {
     let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
     let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
