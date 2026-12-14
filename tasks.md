@@ -87,16 +87,20 @@ The generator proposes code from a `defined` row; it never invents the spec.
 - **Falsifier.** A generated row cites no requirement, has no oracle, uses an
   LLM decision, or emits `Kind::Delete`.
 
-## 4. Additive write gate — `[ ]`
+## 4. Additive write gate — `[x]`
 
 Codegen and heal share the existing `ChangeSet`/`heal` path; no second writer.
 
-- [ ] Empty project: `Generate` rows create `Cargo.toml`, `src/lib.rs` or
-  `src/main.rs`, and tests; `before: None` refuses an existing file.
-- [ ] Existing project: generate a new module/function plus its `mod` wiring
-  and test; keep every unrelated function, doc and test.
-- [ ] Preview is the default; `--write` applies only after the oracle passes;
-  a red oracle restores the files.
+- [x] `generator::apply_generation` applies ready rows through
+  `ChangeSet::apply` with `Accept::All`, no frozen paths, the row oracle, and
+  restore on red. `ChangeSet::apply` now creates a generated file's parent
+  directories under the safe root.
+- [x] Empty project: a maze generation creates `Cargo.toml` and `src/main.rs`,
+  runs `cargo test`, and leaves a green scaffold.
+- [x] Existing project: an additive `src/added.rs` plus `mod added;` keeps the
+  existing function and runs the suite; a red test restores both files.
+- [x] Stale preview and `../escape` path refuse before writing; before-hashes
+  are `None` for generated files and pinned for updates. Tests `generator` 9.
 - **Falsifier.** A write bypasses `ChangeSet`, overwrites an existing file,
   writes outside the root, or leaves a red tree.
 

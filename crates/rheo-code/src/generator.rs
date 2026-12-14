@@ -9,9 +9,14 @@
 
 use crate::assemble::{GeneratedProgram, assemble};
 use crate::feature_spec::{FeatureSpec, FeatureStatus};
-use crate::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
+use crate::proposal::{
+    Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
+};
+use crate::transform::Refusal;
 use rheo_reason::program_plan::plan_program;
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// One feature's deterministic generation result.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,6 +144,64 @@ pub fn generate_features(features: &[FeatureSpec]) -> Vec<Generation> {
     features.iter().map(generate_feature).collect()
 }
 
+/// Apply a ready generation through the existing proposal gate.
+///
+/// The gate checks the safe root, every before image, the file hashes the
+/// preview planned against, writes the files, runs the row's oracle, and
+/// restores the original files if the oracle fails. A gap is refused before a
+/// byte is written.
+pub fn apply_generation(root: &Path, generation: &Generation) -> Result<Applied, Refusal> {
+    if let Some(gap) = &generation.gap {
+        return Err(Refusal::new("generation_gap", gap.clone()));
+    }
+    if generation.changes.is_empty() {
+        return Err(Refusal::new(
+            "generation_gap",
+            "the feature has no generated change".to_string(),
+        ));
+    }
+    ChangeSet::new(generation.changes.clone()).apply(
+        root,
+        &Accept::All,
+        &BTreeSet::new(),
+        |change| run_oracle(root, change),
+    )
+}
+
+fn run_oracle(root: &Path, change: &Change) -> Result<(), String> {
+    match &change.oracle {
+        Oracle::Command(command) => {
+            let output = Command::new("sh")
+                .arg("-c")
+                .arg(command)
+                .current_dir(root)
+                // A generated crate has its own target; an inherited shared
+                // target can run another fixture's stale binary.
+                .env("CARGO_TARGET_DIR", root.join("target"))
+                .output()
+                .map_err(|error| format!("`{command}`: {error}"))?;
+            if output.status.success() {
+                Ok(())
+            } else {
+                let tail = String::from_utf8_lossy(&output.stderr)
+                    .lines()
+                    .rev()
+                    .take(8)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Err(format!("`{command}` failed\n{tail}"))
+            }
+        }
+        Oracle::Refused(reason) => Err(reason.clone()),
+        Oracle::Postcondition { old, new } => {
+            Err(format!("postcondition old={old} new={new} has no runner"))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +229,10 @@ mod tests {
         assert_eq!(change.kind, Kind::Generate);
         assert_eq!(change.spec, feature.span);
         assert!(change.files.iter().all(|file| file.before.is_none()));
+        assert!(change
+            .before_hashes
+            .values()
+            .all(std::option::Option::is_none));
         assert!(has_file(&change.files, "Cargo.toml"));
         assert!(has_file(&change.files, "src/main.rs"));
         assert!(matches!(change.oracle, Oracle::Command(ref command) if command == "cargo test --quiet"));
@@ -202,5 +269,159 @@ mod tests {
             .changes
             .iter()
             .all(|change| change.kind != Kind::Delete));
+    }
+
+    fn scratch(tag: &str, source: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-generation-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).expect("scratch");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"generation_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .expect("manifest");
+        std::fs::write(dir.join("src/lib.rs"), source).expect("lib");
+        dir
+    }
+
+    fn module_generation(feature: FeatureSpec, existing: &str, failing: bool) -> Generation {
+        let expected = if failing { 2 } else { 1 };
+        let module = format!(
+            "pub fn added() -> i32 {{\n    1\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn adds() {{\n        assert_eq!(added(), {expected});\n    }}\n}}\n"
+        );
+        let after_lib = format!("{existing}mod added;\n");
+        let change = Change::new(
+            Kind::Generate,
+            feature.span.clone(),
+            Citation::new("src/added.rs", 0, "generated module"),
+            "new module".to_string(),
+            ProposalBasis::Inferred,
+            Default::default(),
+            Oracle::Command("cargo test --quiet".to_string()),
+        )
+        .with_files(vec![
+            FileChange {
+                path: PathBuf::from("src/lib.rs"),
+                before: Some(existing.to_string()),
+                after: Some(after_lib),
+            },
+            FileChange {
+                path: PathBuf::from("src/added.rs"),
+                before: None,
+                after: Some(module),
+            },
+        ]);
+        Generation {
+            feature_id: feature.id,
+            changes: vec![change],
+            derived: Vec::new(),
+            templated: Vec::new(),
+            gap: None,
+        }
+    }
+
+    #[test]
+    fn an_empty_project_is_scaffolded_and_tested() {
+        let root = std::env::temp_dir().join(format!(
+            "rheo-generation-empty-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("empty root");
+        let generation = generate_feature(&feature(
+            "a 20x20 maze with ghosts, pellets, walls, score, and arrows",
+        ));
+        let applied = apply_generation(&root, &generation).expect("scaffold");
+        assert!(!applied.files.is_empty());
+        assert!(root.join("Cargo.toml").is_file());
+        assert!(root.join("src/main.rs").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_existing_project_gets_an_additive_module() {
+        let existing = "pub fn existing() -> i32 {\n    1\n}\n";
+        let root = scratch("module", existing);
+        let generation = module_generation(feature("added"), existing, false);
+        apply_generation(&root, &generation).expect("module");
+        let lib = std::fs::read_to_string(root.join("src/lib.rs")).expect("lib");
+        assert!(lib.starts_with(existing), "{lib}");
+        assert!(lib.contains("mod added;"), "{lib}");
+        assert!(root.join("src/added.rs").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_red_oracle_restores_the_generated_module() {
+        let existing = "pub fn existing() -> i32 {\n    1\n}\n";
+        let root = scratch("restore", existing);
+        let generation = module_generation(feature("added"), existing, true);
+        let error = apply_generation(&root, &generation).expect_err("red oracle");
+        assert_eq!(error.code, "oracle", "{error:?}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/lib.rs")).expect("lib"),
+            existing
+        );
+        assert!(!root.join("src/added.rs").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_stale_preview_refuses_before_writing() {
+        let existing = "pub fn existing() -> i32 {\n    1\n}\n";
+        let root = scratch("stale", existing);
+        let generation = module_generation(feature("added"), existing, false);
+        std::fs::write(
+            root.join("src/lib.rs"),
+            format!("{existing}// changed after preview\n"),
+        )
+        .expect("change");
+        let error = apply_generation(&root, &generation).expect_err("stale");
+        assert_eq!(error.code, "stale", "{error:?}");
+        assert!(!root.join("src/added.rs").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_generation_path_outside_the_root_refuses() {
+        let feature = feature("added");
+        let change = Change::new(
+            Kind::Generate,
+            feature.span.clone(),
+            Citation::new("../escape.rs", 0, "escape"),
+            "escape".to_string(),
+            ProposalBasis::Inferred,
+            Default::default(),
+            Oracle::Command("cargo test --quiet".to_string()),
+        )
+        .with_files(vec![FileChange {
+            path: PathBuf::from("../escape.rs"),
+            before: None,
+            after: Some("pub fn escape() {}\n".to_string()),
+        }]);
+        let generation = Generation {
+            feature_id: feature.id,
+            changes: vec![change],
+            derived: Vec::new(),
+            templated: Vec::new(),
+            gap: None,
+        };
+        let root = std::env::temp_dir().join(format!(
+            "rheo-generation-escape-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        let error = apply_generation(&root, &generation).expect_err("escape");
+        assert_eq!(error.code, "path", "{error:?}");
+        assert!(!root
+            .parent()
+            .expect("parent")
+            .join("escape.rs")
+            .exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

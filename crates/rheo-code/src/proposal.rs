@@ -407,8 +407,23 @@ impl ChangeSet {
                 }
                 originals.push((path.clone(), current));
                 let written = match &file.after {
-                    Some(after) => std::fs::write(&path, after)
-                        .map_err(|error| Refusal::new("write", format!("{}: {error}", path.display()))),
+                    Some(after) => {
+                        // A generated file may name a new module directory.
+                        // The safe root is still the parent chain the applier
+                        // creates; an update's parent already exists.
+                        if let Some(parent) = path.parent()
+                            && let Err(error) = std::fs::create_dir_all(parent)
+                        {
+                            restore(&originals)?;
+                            return Err(Refusal::new(
+                                "write",
+                                format!("{}: {error}", parent.display()),
+                            ));
+                        }
+                        std::fs::write(&path, after).map_err(|error| {
+                            Refusal::new("write", format!("{}: {error}", path.display()))
+                        })
+                    }
                     None => std::fs::remove_file(&path)
                         .map_err(|error| Refusal::new("remove", format!("{}: {error}", path.display()))),
                 };
