@@ -241,8 +241,11 @@ fn review_one(
                 matches.len()
             ));
             for body in matches {
-                row.code
-                    .push(ReviewCitation::new(&body.file, body_line(body), body.name.clone()));
+                row.code.push(ReviewCitation::new(
+                    &body.file,
+                    body_line(body),
+                    body.name.clone(),
+                ));
             }
         }
     }
@@ -276,7 +279,10 @@ fn is_symbol(text: &str) -> bool {
         && text
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':'))
-        && text.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        && text
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
 }
 
 fn matches_anchor(body: &rheo_census::BodyFact, anchor: &str) -> bool {
@@ -291,7 +297,9 @@ fn citation_parts(citation: &str) -> (PathBuf, usize) {
     let (path, line) = citation
         .rsplit_once(':')
         .filter(|(_, line)| line.chars().all(|ch| ch.is_ascii_digit()))
-        .map_or((citation, 0), |(path, line)| (path, line.parse().unwrap_or(0)));
+        .map_or((citation, 0), |(path, line)| {
+            (path, line.parse().unwrap_or(0))
+        });
     (PathBuf::from(path), line)
 }
 
@@ -313,7 +321,10 @@ fn source_symbol(root: &Path, anchor: &str) -> Option<ReviewCitation> {
             let is_word = line
                 .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
                 .any(|word| word == name);
-            let is_symbol = line.contains(':') || line.contains('=') || line.contains("struct ") || line.contains("enum ");
+            let is_symbol = line.contains(':')
+                || line.contains('=')
+                || line.contains("struct ")
+                || line.contains("enum ");
             if is_word && is_symbol {
                 return Some(ReviewCitation::new(
                     &file,
@@ -344,12 +355,14 @@ fn test_verdict(report: &plugin_lsp::TestedReport, body: &rheo_census::BodyFact)
                 || function.file.ends_with(&body.file)
                 || body.file.ends_with(&function.file))
     };
-    if report.tested.iter().any(same) {
+    if report.tested.iter().any(same) || report.reachable.iter().any(same) {
         Some(true)
     } else if report.untested.iter().any(same) || report.public.iter().any(same) {
         Some(false)
     } else {
-        None
+        // The body exists in the census; a body the test graph never reaches
+        // (including a private helper) has no test witness.
+        Some(false)
     }
 }
 
@@ -361,7 +374,10 @@ fn contract_verdict(
         finding.body.contains(&body.name) || same_citation_file(&finding.body, &body.file)
     }) {
         let (source, line) = citation_parts(&finding.body);
-        return Some((false, ReviewCitation::new(source, line, finding.law.clone())));
+        return Some((
+            false,
+            ReviewCitation::new(source, line, finding.law.clone()),
+        ));
     }
     report
         .proofs
@@ -444,7 +460,12 @@ pub(crate) fn review_command(args: &[String]) -> Result<std::process::ExitCode, 
                 println!("    {reason}");
             }
             for cite in &row.code {
-                println!("    code: {}:{} {}", cite.source.display(), cite.line, cite.detail);
+                println!(
+                    "    code: {}:{} {}",
+                    cite.source.display(),
+                    cite.line,
+                    cite.detail
+                );
             }
             for cite in &row.tests {
                 println!(
@@ -507,12 +528,57 @@ mod tests {
     }
 
     #[test]
+    fn a_tested_private_body_is_implemented() {
+        let root = crate_with(
+            "private",
+            "fn step(x: i32) -> i32 {\n    x + 1\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn steps() {\n        assert_eq!(step(1), 2);\n    }\n}\n",
+        );
+        let report = review_document(&root, "doc.md", &document("step"));
+        assert_eq!(report.rows[0].status, ReviewStatus::Implemented);
+        assert!(!report.rows[0].tests.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_pacman_corpus_generates_and_reviews_all_features_implemented() {
+        let text = include_str!("../../rheo-code/tests/fixtures/pacman.md");
+        let features = parse_document("crates/rheo-code/tests/fixtures/pacman.md", text);
+        let ready = features
+            .iter()
+            .map(rheo_code::generator::generate_feature)
+            .find(|generation| generation.ready())
+            .expect("the program feature generates the maze family");
+        let root = std::env::temp_dir().join(format!("rheo-pacman-review-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        rheo_code::generator::apply_generation(&root, &ready).expect("apply maze");
+        let report = review_document(&root, "crates/rheo-code/tests/fixtures/pacman.md", text);
+        assert_eq!(report.counts.features, 8);
+        assert_eq!(report.counts.defined, 8);
+        assert_eq!(report.counts.implemented, 8, "{report:?}");
+        assert_eq!(report.counts.missing, 0);
+        assert_eq!(report.counts.broken, 0);
+        assert_eq!(report.counts.ambiguous, 0);
+        for row in &report.rows {
+            assert_eq!(row.status, ReviewStatus::Implemented, "{row:?}");
+            assert!(!row.code.is_empty(), "{row:?}");
+            assert!(!row.tests.is_empty(), "{row:?}");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_public_body_without_a_test_is_broken() {
         let root = crate_with("broken", "pub fn step(x: i32) -> i32 {\n    x + 1\n}\n");
         let report = review_document(&root, "doc.md", &document("step"));
         assert_eq!(report.rows[0].status, ReviewStatus::Broken);
         assert_eq!(report.counts.broken, 1);
-        assert!(report.rows[0].reason.as_deref().is_some_and(|reason| reason.contains("test")));
+        assert!(
+            report.rows[0]
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("test"))
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -522,7 +588,12 @@ mod tests {
         let report = review_document(&root, "doc.md", &document("step"));
         assert_eq!(report.rows[0].status, ReviewStatus::Missing);
         assert_eq!(report.counts.missing, 1);
-        assert!(report.rows[0].reason.as_deref().is_some_and(|reason| reason.contains("no code body")));
+        assert!(
+            report.rows[0]
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("no code body"))
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -535,26 +606,27 @@ mod tests {
         let report = review_document(&root, "doc.md", &document("wrong_threshold"));
         assert_eq!(report.rows[0].status, ReviewStatus::Broken);
         assert!(!report.rows[0].contracts.is_empty());
-        assert!(report.rows[0]
-            .reason
-            .as_deref()
-            .is_some_and(|reason| reason.contains("contract")));
+        assert!(
+            report.rows[0]
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("contract"))
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn a_non_function_code_symbol_is_ambiguous_not_missing() {
-        let root = crate_with(
-            "symbol",
-            "pub struct Game {\n    pub score: u32,\n}\n",
-        );
+        let root = crate_with("symbol", "pub struct Game {\n    pub score: u32,\n}\n");
         let report = review_document(&root, "doc.md", &document("score"));
         assert_eq!(report.rows[0].status, ReviewStatus::Ambiguous);
         assert!(!report.rows[0].code.is_empty());
-        assert!(report.rows[0]
-            .reason
-            .as_deref()
-            .is_some_and(|reason| reason.contains("code symbol")));
+        assert!(
+            report.rows[0]
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("code symbol"))
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

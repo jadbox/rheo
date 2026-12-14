@@ -25,6 +25,9 @@ pub struct TestedReport {
     pub tested: Vec<TestedFunction>,
     pub untested: Vec<TestedFunction>,
     pub ambiguous_calls: usize,
+    /// Every non-test function reachable from a test, public or private.
+    /// `tested` remains the public subset for the public-coverage policy.
+    pub reachable: Vec<TestedFunction>,
 }
 
 impl TestedReport {
@@ -305,8 +308,15 @@ fn coverage(definitions: Vec<Definition>) -> TestedReport {
     let mut public = Vec::new();
     let mut tested = Vec::new();
     let mut untested = Vec::new();
+    let mut reachable_functions = Vec::new();
     for (index, definition) in definitions.iter().enumerate() {
-        if !definition.public || definition.test {
+        if definition.test {
+            continue;
+        }
+        if reachable.contains(&index) {
+            reachable_functions.push(definition.reference.clone());
+        }
+        if !definition.public {
             continue;
         }
         public.push(definition.reference.clone());
@@ -319,12 +329,15 @@ fn coverage(definitions: Vec<Definition>) -> TestedReport {
     public.sort();
     tested.sort();
     untested.sort();
+    reachable_functions.sort();
+    reachable_functions.dedup();
     TestedReport {
         functions: definitions.len(),
         public,
         tested,
         untested,
         ambiguous_calls,
+        reachable: reachable_functions,
     }
 }
 
@@ -387,6 +400,7 @@ mod tests {
                 line: 3,
             }],
             ambiguous_calls: 1,
+            reachable: Vec::new(),
         };
         let text = report.format_text("policy");
         assert!(text.contains("policy: policy"), "{text}");
@@ -401,5 +415,16 @@ mod tests {
         let source = "pub fn git_commit() -> bool { true }\n\n#[test]\nfn checks() { assert!(!git_commit()); }\n";
         let report = scan_file(Path::new("x.rs"), source);
         assert_eq!(report.tested.len(), 1, "{report:?}");
+    }
+
+    #[test]
+    fn a_reachable_private_function_is_in_reachable_not_public_tested() {
+        let source =
+            "fn helper() -> i32 { 1 }\n\n#[test]\nfn checks() { assert_eq!(helper(), 1); }\n";
+        let report = scan_file(Path::new("x.rs"), source);
+        assert!(report.public.is_empty(), "{report:?}");
+        assert!(report.tested.is_empty(), "{report:?}");
+        assert_eq!(report.reachable.len(), 1, "{report:?}");
+        assert_eq!(report.reachable[0].name, "helper");
     }
 }

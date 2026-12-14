@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rheo_reason::adapter::{
-    CoreIR, CoreNode, EGraph, Guards, Spec, apply_lgg, body_from_spec, code_mask,
-    fusion_site, generalize_with, project_prose, site_term, skipped_dir,
+    CoreIR, CoreNode, EGraph, Guards, Spec, apply_lgg, body_from_spec, code_mask, fusion_site,
+    generalize_with, project_prose, site_term, skipped_dir,
 };
 
 use crate::code_prose::{explain_function, guard_chain_effects};
@@ -108,12 +108,7 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
             {
                 continue;
             }
-            let mut preamble_start = at.saturating_sub(160);
-            while preamble_start > 0 && !text.is_char_boundary(preamble_start) {
-                preamble_start -= 1;
-            }
-            let preamble = &text[preamble_start..at];
-            if preamble.contains("#[test]") || preamble.contains("#[tokio::test]") {
+            if has_test_attribute(&text, at) {
                 continue;
             }
             if in_test_module(&text, &mask, at) {
@@ -997,6 +992,41 @@ fn in_test_module(text: &str, mask: &[bool], at: usize) -> bool {
     false
 }
 
+/// Whether the item at `fn` has only a test attribute in its own contiguous
+/// attribute/doc block. A fixed-width preamble would read a closed test module
+/// above a normal function as that function's attribute.
+fn has_test_attribute(text: &str, at: usize) -> bool {
+    let is_test = |line: &str| {
+        let trimmed = line.trim();
+        trimmed.starts_with("#[test]")
+            || trimmed.starts_with("#[tokio::test]")
+            || (trimmed.starts_with("#[") && trimmed.ends_with("::test]"))
+    };
+    let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    if is_test(&text[line_start..at]) {
+        return true;
+    }
+    let mut cursor = line_start;
+    while cursor > 0 {
+        let previous_end = cursor - 1;
+        let previous_start = text[..previous_end]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let line = &text[previous_start..previous_end];
+        let trimmed = line.trim();
+        if trimmed.starts_with("#[") || trimmed.starts_with("///") || trimmed.starts_with("//!") {
+            if is_test(trimmed) {
+                return true;
+            }
+            cursor = previous_start;
+        } else {
+            break;
+        }
+    }
+    false
+}
+
 fn function_item(text: &str, at: usize) -> bool {
     let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let prefix = text[line_start..at].trim();
@@ -1063,6 +1093,20 @@ mod tests {
             .operation_keys
             .insert(("a".into(), "b".into(), "c".into()), 10);
         assert_eq!(summary.distinct_keys(), 2);
+    }
+
+    #[test]
+    fn a_test_attribute_in_a_closed_module_does_not_hide_the_next_function() {
+        let source = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn synthesized() {}\n}\n\nfn maze() -> i32 {\n    1\n}\n";
+        let maze = source.find("fn maze").expect("maze");
+        assert!(!has_test_attribute(source, maze));
+        let test = source.find("fn synthesized").expect("test");
+        assert!(has_test_attribute(source, test));
+        let framed = "#[test]\nfn checks() {}";
+        assert!(has_test_attribute(
+            framed,
+            framed.find("fn checks").expect("checks")
+        ));
     }
 
     #[test]

@@ -60,11 +60,14 @@ code, contracts and tests.
   code/coverage/contract citations and counts.
 - [x] `missing` means no matching body or code symbol; a non-function symbol is
   `ambiguous`, not implemented; `broken` means a doc/body contract finding or
-  a public body with no test verdict; `ambiguous` names the undecided mapping.
+  a body with no test reachability; `ambiguous` names the undecided mapping.
+  `plugin_lsp::TestedReport::reachable` now includes private functions reached
+  from a `#[test]`; the public-only `tested`/`untested` policy is unchanged.
 - [x] Pacman fixture: 4 features, 2 implemented (`step`, `ghosts_step`), 1
   missing (`warp_tunnel`), 1 ambiguous (`score`, a field). Breakout: 1
   implemented (`step`), 2 missing. An empty crate returns `missing`; test
-  `feature_review` 7. An empty `Feature:` or no block is ambiguous/missing.
+  `feature_review` 9 (including the generated Pacman corpus). An empty
+  `Feature:` or no block is ambiguous/missing.
 - **Falsifier.** A missing feature is called implemented because a name
   matches, a non-function symbol is called implemented, or a broken feature is
   omitted because another test is green.
@@ -125,16 +128,25 @@ Heal is corrective codegen, not optimization.
 - **Falsifier.** Heal deletes code, removes a test, or calls a green unrelated
   suite a witness for the broken feature.
 
-## 6. Pacman document corpus — `[ ]`
+## 6. Pacman document corpus — `[x]`
 
 The first positive doc-to-code target.
 
-- [ ] Write a high-level Pacman document with explicit, testable feature
-  requirements (maze, player move, pellets, ghosts, collision, score, win/loss).
-- [ ] Extract `FeatureSpec` rows; generate the maze family through the existing
-  `ProgramPlan`/`assemble_maze` backend; require its tests and demo.
-- [ ] Measure per-feature `implemented | missing | broken | ambiguous` and the
-  generated body/test count; a manual `tmpagent/pacman` is not the oracle.
+- [x] `crates/rheo-code/tests/fixtures/pacman.md`: 8 explicit blocks covering
+  the program (20x20 maze), walls, player move (`step`), pellets (`scatter`),
+  ghosts (`chase`), collision (`contact`), score (`collect`) and win/loss
+  (`won`).
+- [x] `parse_document` keeps 8 defined rows; `generate_features` makes exactly
+  row 0 ready and names the other 7 gaps. The ready row generates the maze
+  family through `ProgramPlan`/`assemble`; `apply_generation` writes the crate
+  and its oracle passes.
+- [x] Maze templates now define `won` (empty pellets), end the loop on a win,
+  and cover player movement, ghost contact and last-pellet win in the contract
+  tests. Generated count: 17 non-test bodies, 9 tests; demo prints
+  `demo: 3 frames`.
+- [x] Review of the generated project: 8 features, 8 defined, 8 implemented,
+  0 missing/broken/ambiguous. The census test-attribute bug that hid `maze`
+  after a closed test module is fixed (`has_test_attribute`).
 - **Falsifier.** The doc is treated as a single prompt and the feature rows are
   lost, or generated tests do not exercise the stated rules.
 

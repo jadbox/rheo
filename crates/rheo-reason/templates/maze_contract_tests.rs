@@ -51,6 +51,25 @@ mod contract {
     }
 
     #[test]
+    fn the_player_moves_only_into_free_cells() {
+        let mut game = open_game();
+        game.player = nearest_free(&game, 1, 1);
+        let start = game.player;
+        for dir in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            game.player = start;
+            game.dir = dir;
+            let target = (start.0 + dir.0, start.1 + dir.1);
+            let free = walkable(&game, target.0, target.1);
+            {step}(&mut game);
+            if free {
+                assert_eq!(game.player, target);
+            } else {
+                assert_eq!(game.player, start);
+            }
+        }
+    }
+
+    #[test]
     fn a_collected_pellet_scores() {
         let mut game = open_game();
         {spawn}(&mut game);
@@ -59,6 +78,24 @@ mod contract {
         {collect}(&mut game);
         assert_eq!(game.pellets.len(), before - 1);
         assert_eq!(game.score, {score}(1));
+    }
+
+    #[test]
+    fn a_ghost_on_the_player_ends_the_game() {
+        let mut game = open_game();
+        game.ghosts.push(game.player);
+        {contact}(&mut game);
+        assert!(game.over);
+    }
+
+    #[test]
+    fn clearing_the_pellets_wins() {
+        let mut game = open_game();
+        {spawn}(&mut game);
+        assert!(!{won}(&game));
+        game.pellets = vec![game.player];
+        {collect}(&mut game);
+        assert!({won}(&game));
     }
 
     #[test]

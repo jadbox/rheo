@@ -8,3 +8,7 @@ fn {collect}({state}: &mut {state_ty}) {
         {state}.score += {score}(1);
     }
 }
+
+fn {won}({state}: &{state_ty}) -> bool {
+    {state}.pellets.is_empty()
+}

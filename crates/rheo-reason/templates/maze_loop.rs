@@ -76,6 +76,10 @@ fn main() {
             println!("game over: score {}", {state}.score);
             break;
         }
+        if {won}(&{state}) {
+            println!("you win: score {}", {state}.score);
+            break;
+        }
         if demo && frames >= {demo_frames} {
             println!("demo: {demo_frames} frames");
             break;
