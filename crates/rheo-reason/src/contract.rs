@@ -225,7 +225,7 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     }
     let contract = contract_from_doc(doc);
     if !contract.panics && !contract.safety && !contract.errors {
-        return Verdict::Refused("no # Panics, # Safety, or # Errors section".to_string());
+        return Verdict::Refused(NO_SECTION.to_string());
     }
     let Some((facts, line)) = body_facts(source, name) else {
         return Verdict::Refused("no source body".to_string());
@@ -6942,6 +6942,10 @@ pub fn doc_matches_derived(doc: &str, source: &str, name: &str) -> Option<bool> 
     }
 }
 
+/// The section law found no `# Panics`/`# Safety`/`# Errors` section: there is
+/// no claimed obligation to refuse, only a doc with nothing to check.
+pub const NO_SECTION: &str = "no # Panics, # Safety, or # Errors section";
+
 pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     if let Some(verdict) = delegated_flag_return(doc, source, name) {
         return verdict;
@@ -7687,7 +7691,7 @@ impl WorkspaceFacts {
     pub fn check(&self, path: &std::path::Path, doc: &str, name: &str, doc_span: &str) -> Verdict {
         let contract = contract_from_doc(doc);
         if !contract.panics && !contract.safety && !contract.errors {
-            return Verdict::Refused("no # Panics, # Safety, or # Errors section".to_string());
+            return Verdict::Refused(NO_SECTION.to_string());
         }
         let Some(&file) = self.index.get(path) else {
             return Verdict::Refused("file not indexed".to_string());

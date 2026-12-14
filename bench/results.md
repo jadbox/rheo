@@ -343,13 +343,13 @@ model in the path.
 checkable condition (plain description, non-boolean return, or a prose
 condition); 1 refuses. Workspace-wide the census engages 123 proofs (76
 judged + 37 echo) of 1436 documented functions — a judged coverage of 5.3%.
-The CLI report, with the guide, shows 77 judged / 37 echo / 12 refused; the
+The CLI report, with the guide, shows 77 judged / 37 echo / 7 refused; the
 guide is the only difference. The checker engages a small, exact fragment of real code.
 
 **Fixed.** The census resolved a relative `RHEO_CONTRACT_DIR` against the
 crate's directory, so `crates/rheo-reason/src` silently measured nothing; it
 now resolves against the workspace root. The guided CLI report (77 judged / 37 echo /
-12 refused) differs from the unguided census (76 / 37 / 10) by the guide text,
+7 refused) differs from the unguided census (76 / 37 / 7) by the guide text,
 not by a denominator: both now agree on the tree, and both name the echoes.
 
 ### Red found by the pilot, fixed

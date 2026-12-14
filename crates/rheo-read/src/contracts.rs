@@ -612,6 +612,19 @@ fn scan_with_pack(
         }
         let law = match &verdict {
             rheo_reason::contract::Verdict::Violated { law, .. } => (*law).to_string(),
+            // No section is no claimed obligation. Count it as disengaged, not
+            // as a refused claim: the denominator is claims the doc states.
+            rheo_reason::contract::Verdict::Refused(reason)
+                if reason == rheo_reason::contract::NO_SECTION =>
+            {
+                let cause = "no_section";
+                *report.disengaged_causes.entry(cause).or_default() += 1;
+                report.disengaged.push(ContractDisengagement {
+                    doc: doc_span,
+                    cause,
+                });
+                continue;
+            }
             rheo_reason::contract::Verdict::Refused(reason) => {
                 report.refusals.push(ContractRefusal {
                     doc: doc_span,
