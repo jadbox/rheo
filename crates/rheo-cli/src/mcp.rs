@@ -390,6 +390,7 @@ fn call(params: &Value) -> Result<Value, String> {
         // the shared server when this process dies.
         command.env("RHEO_VISION_SESSION", std::process::id().to_string());
     }
+    let started = Instant::now();
     let result = run_bounded(command, budget(), "rheo");
     if let Some(path) = &cleanup {
         let _ = std::fs::remove_file(path);
@@ -397,6 +398,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let output = match result {
         Ok(output) => output,
         Err(reason) => {
+            log_usage(name, started.elapsed().as_millis(), true, root);
             return Ok(json!({
                 "content": [{"type": "text", "text": reason}],
                 "isError": true
@@ -412,10 +414,51 @@ fn call(params: &Value) -> Result<Value, String> {
     } else {
         !output.status.success()
     };
+    log_usage(name, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],
         "isError": is_error
     }))
+}
+
+/// Local usage log: tool, duration, error, root. No arguments, no content.
+/// `RHEO_MCP_LOG=0` disables; a path overrides; unset writes
+/// `~/.cache/rheo/mcp-usage.jsonl`.
+fn log_usage(tool: &str, ms: u128, error: bool, root: Option<&str>) {
+    let setting = std::env::var("RHEO_MCP_LOG").ok();
+    if setting.as_deref() == Some("0") {
+        return;
+    }
+    let path = match setting.as_deref() {
+        Some("1") | None => std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join(".cache/rheo/mcp-usage.jsonl")),
+        Some(path) => Some(PathBuf::from(path)),
+    };
+    let Some(path) = path else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let line = json!({
+        "ts": ts,
+        "tool": tool,
+        "ms": ms,
+        "error": error,
+        "root": root,
+    })
+    .to_string();
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 fn is_image_source(path: &str) -> bool {
