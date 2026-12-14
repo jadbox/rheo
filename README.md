@@ -73,8 +73,8 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo ask "explain separator_key in crates/rheo-reason/src/synth_body.rs"
 ./target/release/rheo ask "audit crates/rheo-read/src"
 ./target/release/rheo ask "check crates/rheo-reason/src/synth_body.rs:separator_key"
-./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs"
-./target/release/rheo ask "simplify crates/rheo-reason/src/optimize.rs and overwrite"
+./target/release/rheo optimize crates/rheo-reason/src/optimize.rs
+./target/release/rheo optimize crates/rheo-reason/src/optimize.rs --write
 
 # A whole-file change (the common case): the goal, the suite, and a red-before.
 ./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
@@ -177,10 +177,13 @@ boundary:
   passage retrieval answer with exact cites or refuse. A contradiction is a
   two-citation receipt; quoted speech is attributed, not asserted; a
   cross-page action is a revision.
-- **A global library as one cited scope.** Add files or folders once; every
-  normal prose question scopes every readable text resource by default, and
-  `--reader NAME` narrows it (e.g. `rheo ask -p "what is a canvas element"
-  --reader html5-pocket-reference.txt`). The library is the domain, not truth.
+- **A global library with a ranked CLI winner.** Add files or folders once; a
+  normal CLI prose question ranks the searchable documents and loads one
+  entry. `--reader NAME` narrows the pool to one entry (e.g. `rheo ask -p
+  "what is a canvas element" --reader html5-pocket-reference.txt`), and `--all`
+  is the explicit scope quantifier, not the default. `rheo serve` without
+  `--reader` keeps the whole-library scope (decision 0134). The library is the
+  domain, not truth.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.
@@ -428,6 +431,9 @@ rheo gate
 
 # Optimize a file or project: certified rewrites, preview.
 rheo optimize src/lib.rs
+
+# A prose file condenses only under the reader's invariance witness.
+rheo optimize notes.md
 ```
 
 - **Commit first.** The tree must be clean; `--base REV` writes against an

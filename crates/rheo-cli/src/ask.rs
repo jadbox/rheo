@@ -5736,6 +5736,7 @@ Options:
       --through-page N   Scope events through this page
       --through-scope ID Scope events through this profile scope
       --reader NAME      Answer from one library entry (a book or folder)
+      --any | --all      Scope quantifier: some document / every document
       --limit N          Entity proxy size (default: profile limit)
       --against FILE     Validate the answer against a narrative .rhl
       --timeout SECS     Wall-clock budget for one external phase (repair, LSP, cargo)

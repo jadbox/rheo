@@ -71,3 +71,7 @@ longer pins `--reader books`: deployment policy stays out of the build config.
 a ranking claim. Measure p95 and answer precision on a multi-book library; if
 the default regresses, pass `--reader NAME` for one entry. A scoped reader is
 the supported opt-in; the default stays the whole library.
+
+**CLI note (2026-12-14).** This whole-library default is the service's. The
+CLI `ask` default is the ranked entry, measured and recorded in decision 0220.
+The two surfaces are not the same scope.

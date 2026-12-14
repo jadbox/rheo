@@ -71,6 +71,63 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
 }
 
 #[test]
+fn the_usage_log_keeps_only_the_current_day() {
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch");
+    let log = dir.join("usage.jsonl");
+    std::fs::write(&log, "{\"ts\":1,\"tool\":\"yesterday\"}\n").expect("old log");
+    let stale = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&log)
+        .expect("log");
+    file.set_times(std::fs::FileTimes::new().set_modified(stale))
+        .expect("mtime");
+    drop(file);
+
+    let root = rheo_host::test_support::temp_crate("rheo-mcp-log", &[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", &log)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"ask",
+                "arguments":{"question":"report .","root":root.to_string_lossy()}
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let _ = child.wait_with_output().expect("rheo-mcp output");
+
+    let lines: Vec<Value> = std::fs::read_to_string(&log)
+        .expect("log")
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json row"))
+        .collect();
+    assert_eq!(lines.len(), 1, "only today survives: {lines:?}");
+    assert_eq!(lines[0]["tool"], "ask", "{lines:?}");
+    assert_ne!(lines[0]["ts"], 1, "{lines:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn rheo_write_refuses_a_contradicting_prose_claim() {
     let root = rheo_host::test_support::temp_crate("rheo-mcp-prose", &[]);
     let doc = root.join("doc.md");

@@ -5,6 +5,12 @@
 //! validated, the prompt is built once, and the read-only report is the
 //! default. `--write` applies through the same `--write` route the ask surface
 //! uses; a function target is a prompt focus, not a separate engine.
+//!
+//! A prose file is the condenser's, not the code optimizer's: the verb asks
+//! for a condensation, and the reader's invariance witness decides whether a
+//! write is allowed. Only text prose (`.md`/`.txt`) takes this path: a PDF is
+//! readable but not rewritten in place. A directory keeps the code/prose
+//! dispatch it has.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -28,8 +34,11 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
             "--write" | "--overwrite" => write = true,
             "--json" => json = true,
             "--help" | "-h" => {
-                println!("usage: rheo optimize <project|dir|file|fn> [--root DIR] [--write] [--json]");
+                println!(
+                    "usage: rheo optimize <project|dir|file|fn> [--root DIR] [--write] [--json]"
+                );
                 println!("  preview certified rewrites; --write applies through the suite gate");
+                println!("  a prose file condenses only under the reader's invariance witness");
                 println!("  a function target is a prompt focus: `FILE:FN` or `fn NAME in FILE`");
                 return Ok(ExitCode::SUCCESS);
             }
@@ -44,17 +53,23 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
     let target = target.unwrap_or_else(|| ".".to_string());
     // A function target names its file: `FILE:FN` becomes `fn FN in FILE`, the
     // prompt the rewrite engine reads; the file is the unit it rewrites.
-    let prompt = match target.rsplit_once(':') {
+    let (prompt, prose) = match target.rsplit_once(':') {
         Some((file, name)) if !file.is_empty() && !name.is_empty() && Path::new(file).exists() => {
-            format!("optimize fn {name} in {file}")
+            (format!("optimize fn {name} in {file}"), false)
         }
         _ => {
-            if !Path::new(&target).exists() {
+            let path = Path::new(&target);
+            if !path.exists() {
                 return Err(format!(
                     "optimize: `{target}` does not name a file or directory"
                 ));
             }
-            format!("optimize {target}")
+            let prose = rheo_code::code_reader::is_prose_path(path);
+            if prose {
+                (format!("condense {target}"), true)
+            } else {
+                (format!("optimize {target}"), false)
+            }
         }
     };
     let mut ask = vec![prompt];
@@ -66,7 +81,10 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
         ask.push("--json".to_string());
     }
     if write {
-        ask.push("--write".to_string());
+        // The prose writer names its effect `--overwrite`; the code writer
+        // names it `--write`. One flag at this surface, the route's own word
+        // below it.
+        ask.push(if prose { "--overwrite" } else { "--write" }.to_string());
     }
     crate::ask::ask_command(&ask)
 }

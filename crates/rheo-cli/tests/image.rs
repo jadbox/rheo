@@ -1,9 +1,14 @@
 //! `assess`/`inspect` route a local image to the advisory Gemma-4-12B tool.
 
 use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_rheo")
@@ -266,27 +271,90 @@ fn a_panel_comparison_is_refused_by_name() {
     let (dir, _image, model, mmproj) = fixture("panel-compare");
     let image = dir.join("sheet.png");
     fs::write(&image, PANELS).expect("image");
+    for question in [
+        "compare the two panels",
+        "Are these the same place?",
+        "Do the two crops match?",
+        "How do they contrast?",
+    ] {
+        let output = Command::new(binary())
+            .args([
+                "ask",
+                &format!("assess {} {question}", image.display()),
+                "--panels",
+                "2",
+            ])
+            .env("RHEO_VISION_SERVER", "0")
+            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+            .env("RHEO_VISION_MODEL", &model)
+            .env("RHEO_VISION_MMPROJ", &mmproj)
+            .output()
+            .expect("assess");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(3), "{question}: {text}");
+        assert!(
+            text.contains("a pairwise comparison is not supported"),
+            "{question}: {text}"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_text_only_shared_server_is_refused_by_name() {
+    let (dir, image, model, mmproj) = fixture("text-only");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("addr").port();
+    listener.set_nonblocking(true).expect("nonblocking");
+    let stop = Arc::new(AtomicBool::new(false));
+    let server_stop = stop.clone();
+    let server = std::thread::spawn(move || {
+        while !server_stop.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+                    let mut request = [0u8; 1024];
+                    let n = stream.read(&mut request).unwrap_or(0);
+                    let request = String::from_utf8_lossy(&request[..n]);
+                    let body = if request.starts_with("GET /props ") {
+                        r#"{"vision": false}"#
+                    } else {
+                        r#"{"status":"ok"}"#
+                    };
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
     let output = Command::new(binary())
-        .args([
-            "ask",
-            &format!("assess {} compare the two panels", image.display()),
-            "--panels",
-            "2",
-        ])
-        .env("RHEO_VISION_SERVER", "0")
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_PORT", port.to_string())
+        .env("RHEO_VISION_DIR", dir.join("vision"))
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env_remove("RHEO_VISION_SERVER")
+        .env_remove("RHEO_VISION_URL")
         .output()
         .expect("assess");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(
-        text.contains("a pairwise comparison is not supported"),
-        "{text}"
-    );
+    stop.store(true, Ordering::Relaxed);
+    let _ = TcpStream::connect(("127.0.0.1", port));
+    let _ = server.join();
     let _ = fs::remove_dir_all(&dir);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("has no image support"), "{text}");
 }
 
 #[test]

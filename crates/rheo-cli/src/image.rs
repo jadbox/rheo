@@ -232,6 +232,10 @@ fn asks_for_panel_comparison(question: &str) -> bool {
         "versus",
         " vs ",
         "differ",
+        "same",
+        "match",
+        "contrast",
+        "similar",
         "both panels",
         "which panel",
         "pairwise",
@@ -1535,6 +1539,9 @@ mod tests {
         assert!(asks_for_panel_comparison("compare the two panels"));
         assert!(asks_for_panel_comparison("Which panel has the seam?"));
         assert!(asks_for_panel_comparison("Do the two halves differ?"));
+        assert!(asks_for_panel_comparison("Are these the same place?"));
+        assert!(asks_for_panel_comparison("Do the two crops match?"));
+        assert!(asks_for_panel_comparison("How do they contrast?"));
         assert!(!asks_for_panel_comparison("Check the door for clipping."));
         assert!(!asks_for_panel_comparison(""));
     }

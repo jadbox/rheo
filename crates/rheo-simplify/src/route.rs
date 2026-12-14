@@ -905,6 +905,10 @@ pub fn execute(
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             let (weed_label, weed_exit) = weed_status(&parsed);
+            // An unsound condensation is a refusal, not a successful preview:
+            // a write is withheld and the exit says so. The JSON status
+            // already says `refused`; the code must agree.
+            let unsound = u8::from(!sound);
             if req.json {
                 let (saved_path, save_options) = if sound && !compacted_text.is_empty() {
                     offer_or_save_condensed(&orig_path, compacted_text, req.rest, true)?
@@ -940,7 +944,7 @@ pub fn execute(
                     }
                 }
             }
-            Ok(Some(ExitCode::from(code.max(weed_exit))))
+            Ok(Some(ExitCode::from(code.max(weed_exit).max(unsound))))
         }
     }
 }

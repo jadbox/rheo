@@ -57,9 +57,12 @@ uncertain).
 with a panel-local coordinate instruction, and validates boxes per panel. That
 is the supported experimental form; more than two panels refuses by name. The
 crops are independent: each prompt says the other panel is not visible, so a
-comparison question refuses by name rather than returning two descriptions as a
-verdict. The model still often emits sheet-sized boxes per panel, so the box
-check stays essential.
+comparison-cued question (`compare`, `comparison`, `versus`, `vs`, `differ`,
+`same`, `match`, `contrast`, `similar`, `both panels`, `which panel`,
+`pairwise`) refuses by name rather than returning two descriptions as a
+verdict. This is a cue list, not a semantic proof; an unlisted comparison
+question still gets two independent descriptions. The model still often emits
+sheet-sized boxes per panel, so the box check stays essential.
 
 `--region x1,y1,x2,y2` (MCP `region`) states the reviewer's focus box in
 full-image pixels: the model marks a defect outside it as `outside the region`.
@@ -70,7 +73,7 @@ must match the two panels. A 4x2 contact sheet is not a two-panel strip: review
 single frames, because a mixed strip can still conflate the kinds.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
-and a 1024 minimum image-token budget. The server uses one slot and a 16384
+and a 1024 minimum image-token budget. The server uses one slot and a 32768
 context, plus `--cache-reuse 256`.
 
 ## Speculative decoding
@@ -103,7 +106,8 @@ aliasing are all reported; there is no repetition, and Gemma's box problem is
 unchanged.
 
 The draft head adds a 242 MB file; model, projector, and draft fit the 16 GB
-laptop GPU (10.4 GB measured with the 16384 context).
+laptop GPU (10.4 GB measured at the earlier 16384 context; the current 32768
+server has not been re-measured).
 
 ## Shared server lifecycle
 

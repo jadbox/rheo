@@ -142,6 +142,14 @@ fn ensure() -> Result<String, String> {
                 let result = start_server(&dir, &url);
                 let _ = fs::remove_dir_all(&lock);
                 result?;
+                if let Err(error) = require_vision(&url) {
+                    // Do not leave a server we just started without a
+                    // projector (or without a readable guard) behind.
+                    if let Some(pid) = read_pid(&dir.join("server.pid")) {
+                        stop(&dir, pid);
+                    }
+                    return Err(error);
+                }
                 touch(&dir);
                 ensure_reaper(&dir)?;
                 return Ok(url);
@@ -335,17 +343,30 @@ fn detach(command: &mut Command) -> Result<(), String> {
 fn require_vision(url: &str) -> Result<(), String> {
     let output = Command::new("curl")
         .args(["-s", "--max-time", "1", &format!("{url}/props")])
-        .output();
-    let Ok(output) = output else {
-        return Ok(());
-    };
+        .output()
+        .map_err(|error| format!("cannot check {url}/props: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cannot verify image support at {url}/props (curl exited {}); stop the server or set RHEO_VISION_URL",
+            output.status.code().unwrap_or(-1)
+        ));
+    }
     let props = String::from_utf8_lossy(&output.stdout);
-    if props.contains("\"vision\":false") {
+    if props_says_no_vision(&props) {
         return Err(format!(
             "the server at {url} has no image support (another llama-server may hold the port without --mmproj); stop it or set RHEO_VISION_PORT"
         ));
     }
     Ok(())
+}
+
+/// Parse `/props` instead of matching a substring: whitespace, field order,
+/// or a pretty-printed body must not hide `"vision": false`.
+fn props_says_no_vision(props: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(props)
+        .ok()
+        .and_then(|value| value.get("vision").and_then(serde_json::Value::as_bool))
+        == Some(false)
 }
 
 fn healthy(url: &str) -> bool {
@@ -457,5 +478,21 @@ fn cleanup(dir: &Path) {
     }
     for name in ["active", "sessions", "startup"] {
         let _ = fs::remove_dir_all(dir.join(name));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::props_says_no_vision;
+
+    #[test]
+    fn the_props_json_decides_vision_not_a_substring() {
+        assert!(props_says_no_vision(r#"{"vision": false}"#));
+        assert!(props_says_no_vision(
+            "{\n  \"vision\": false,\n  \"model\": \"text-only\"\n}"
+        ));
+        assert!(!props_says_no_vision(r#"{"vision": true}"#));
+        assert!(!props_says_no_vision(r#"{"model": "no-field"}"#));
+        assert!(!props_says_no_vision("not json"));
     }
 }

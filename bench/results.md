@@ -90,19 +90,39 @@ that holds it. `bench/library.py`.
 
 | run | correct | refused | wrong | p50 | p95 |
 |---|---:|---:|---:|---:|---:|
-| all-library default | 18/20 | 0 | 2 | 0.76 s | 2.58 s |
+| ranked CLI default | 18/20 | 0 | 2 | 0.76 s | 2.58 s |
 | `--reader` (one book) | 18/20 | 2 | 0 | 1.4 s | 2.14 s |
 
-The two all-library “wrong” rows are terms the other book also mentions
+The two ranked-default “wrong” rows are terms the other book also mentions
 (`conceptualization`, `anuttaratantras`): label ambiguity, not a resolver
 failure. The two scoped refusals are an OCR token and a term the reader cannot
 define. **`--reader NAME` was documented but unimplemented**; it is now an
 alias for the scope tag and the scoped run uses it.
 
-Budget: both p95s exceed the proposed 2 s; the medians are under 1.5 s. Keep
-the all default (the resolver already picks one winner) and keep `--reader` as
-the scoped opt-in. Next: a human-labelled 20-question gold and a budget
-decision; the mechanical term label is a first pass.
+Both decision triggers fired: p95 > 2 s and the ranked default is 10 pp below
+scoped precision. The default already resolves one ranked winner, so it stays;
+`--reader NAME` is the scoped opt-in, and `--all` is the explicit scope
+quantifier (now in `ask --help`). There is no all-library default. Next: a
+human-labelled 20-question gold; the mechanical term label is a first pass.
+
+## Optimize — first certified receipt — 2026-12-14
+
+The `rheo optimize` verb over the join fixture (`count_orphaned_holds`
+equi-join, covering crate test):
+
+| surface | result |
+|---|---|
+| preview | 1 rewrite, **1 certified**, 0 peephole |
+| receipt | `count_orphaned_holds: join holds join asserts: 2 -> 1 distinctions; … red-before 3d71188d…; re-read ok` |
+| `--write` | applied, covering test green, backup named |
+
+The tier count had a real bug: the join edit's display name carries
+` (equi-join)`, so a certificate-bearing rewrite was counted as peephole. The
+tier now matches the certificate owner. A prose file takes the condenser:
+`optimize <doc>` asks `condense`, and `--write` maps to the reader's
+`--overwrite` only when the invariance witness is sound; an unsound cut writes
+nothing and exits non-zero. The audit keeps `ask "audit <doc>"`. Tests
+`join_optimize` 1, `optimize` 4.
 
 ## Real-commit replay — 2026-12-14
 

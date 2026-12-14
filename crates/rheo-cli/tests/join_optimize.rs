@@ -78,14 +78,22 @@ fn the_cli_previews_and_writes_the_join_plan_behind_its_test() {
     let binary = env!("CARGO_BIN_EXE_rheo");
     let preview = Command::new(binary)
         .current_dir(root())
-        .args(["ask", &format!("optimize {}", file.display())])
+        .args(["optimize", file.to_str().unwrap()])
         .output()
         .expect("preview runs");
     let stdout = String::from_utf8_lossy(&preview.stdout);
     assert!(stdout.contains("1 rewrite proposed"), "{stdout}");
+    assert!(
+        stdout.contains("1 certified"),
+        "a join certificate is not a peephole: {stdout}"
+    );
     assert!(stdout.contains("equi-join"), "{stdout}");
     assert!(stdout.contains("HashMap"), "{stdout}");
     assert!(stdout.contains("Quad -> Linear"), "{stdout}");
+    assert!(
+        stdout.contains("certificate: count_orphaned_holds:"),
+        "the certified rewrite carries its per-rewrite receipt: {stdout}"
+    );
     assert!(stdout.contains("red-before"), "{stdout}");
     assert!(
         fs::read_to_string(&file)
@@ -96,7 +104,7 @@ fn the_cli_previews_and_writes_the_join_plan_behind_its_test() {
 
     let written = Command::new(binary)
         .current_dir(root())
-        .args(["ask", &format!("optimize {} and overwrite", file.display())])
+        .args(["optimize", file.to_str().unwrap(), "--write"])
         .output()
         .expect("write runs");
     assert!(written.status.success(), "{:?}", written);

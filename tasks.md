@@ -12,7 +12,7 @@
 > **Legend.** `[x]` landed with a test and a gate; `[~]` a slice landed; `[ ]`
 > open. Every task names a falsifier.
 
-## 1. Gate product — `[~]`
+## 1. Gate product — `[x]`
 
 The witnessed change: a patch is admitted only when its test dies on the
 reverted production; the check is read-only, the write is for handoff.
@@ -30,13 +30,15 @@ reverted production; the check is read-only, the write is for handoff.
   check, exits 1 on weak/compile and 0 on witnessed/partial. Tests `gate` 3.
 - [x] **CI wrapper.** `scripts/gate-ci.sh` runs `rheo gate` with a test
   command; exit 1 blocks. README shows the pre-commit/CI call.
-- [ ] **Falsifier.** A pinned replay admits a patch whose test passes on the
-  revert, or a manifest is marked verified.
+- [x] **Falsifier checked.** Replay 10/10 expected, 0 false admits;
+  `precision-bits` is `weak`, `overflow-benches` is `unchecked`/`partial`,
+  and the mixed write refuses. `content_gate` 10, `diff_write` 20.
 
-## 2. Library default — `[~]`
+## 2. Library default — `[x]`
 
-The README and whitepaper claim “every readable text resource by default”; the
-p95 and precision on a multi-book library are unmeasured.
+The README and whitepaper claim “every readable text resource by default”.
+Measured on four books: the default resolves one ranked winner; `--reader NAME`
+is the scoped fallback.
 
 - [x] Four local books (digest `b07cb1052c05484b`); 20 terms unique to one
   book; `bench/library.py`.
@@ -44,30 +46,42 @@ p95 and precision on a multi-book library are unmeasured.
   p95 2.58 s; scoped 18/20, 0 wrong (2 refusals), p50 1.4 s / p95 2.14 s.
 - [x] `--reader NAME` was documented but absent; it is now the alias for the
   scope tag (help + route).
-- [ ] Decision rule: if all p95 > 2 s or precision < scoped − 5 pp, default to
-  the ranked entry and make `--all` explicit.
+- [x] **Decision.** Both triggers fired: p95 2.58 s > 2 s and the all-default
+  is 10 pp below scoped precision. The default stays the ranked entry (one
+  winner), `--reader NAME` is the scoped opt-in, and `--all` is the explicit
+  scope quantifier (now in `ask --help`). No all-library CLI default; the
+  service keeps its own whole-library default (decision 0134). See
+  [`0220`](./docs/decisions/0220-library-cli-default.md).
 - **Falsifier.** A default that is slower than the budget or cites the wrong
-  book without a scoped fallback.
+  book without a scoped fallback. The two `all` misses are terms the other
+  book also mentions; the scoped run resolves both.
 
-## 3. Optimize verb — `[~]`
+## 3. Optimize verb — `[x]`
 
-`ask "simplify …"` routes a prompt, but there is no first-class optimize
-command and no project/dir/file/function surface. This is a key capability:
-perfecting code and prose.
+`ask "simplify …"` routed a prompt; `rheo optimize` is now the first-class
+surface over project, directory, file, and function, for code and prose.
 
 - [x] `rheo optimize <project|dir|file|fn> [--write]`: a first-class verb over
   the ask route; preview is the default; `--write` applies with the suite and
-  a backup; `FILE:FN` is a prompt focus. Tests `optimize` 2.
-- [ ] Certified rewrites and a per-rewrite receipt; the current report is
-  `0 certified, 1 law-witnessed`.
-- [ ] Prose: condensation is the invariance witness (re-read ledger diff zero)
-  or a labelled lossy summary — never both in one number.
-- [ ] A rewrite without a certificate or oracle refuses by name; a cut that
-  changes the ledger refuses.
+  a backup; `FILE:FN` is a prompt focus.
+- [x] **Certified rewrite and per-rewrite receipt.** A join fixture reports
+  `1 certified` (the tier bug counted the ` (equi-join)` display suffix as a
+  peephole) and carries `certificate: count_orphaned_holds: … red-before …`;
+  `optimize --write` lands it behind the covering test. Tests `optimize` 4,
+  `join_optimize` 1.
+- [x] **Prose.** A prose file is the condenser's: `optimize <doc>` asks for a
+  condensation, and `--write` maps to the reader's invariance-witnessed
+  save. The audit keeps `ask "audit <doc>"`. A document `condense` is no
+  longer mistaken for a bare directory request.
+- [x] **Refusal.** A rewrite without a covering test is `no test`; a body that
+  does not read back, loses a comment, erases a computation, or borrows a
+  temporary refuses by name. A prose condensation whose invariance is unsound
+  writes nothing and exits non-zero. The join certificate is the oracle
+  receipt. Tests `optimize` 4.
 - **Falsifier.** An optimize write changes behavior without a red-before, or a
   prose condense is called sound with a non-zero ledger.
 
-## 4. MCP need-task usage — `[~]`
+## 4. MCP need-task usage — `[x]`
 
 The server is optional; zero calls on a plain crate is correct. The metric is
 calls on tasks that need the unique capability, not total calls.
@@ -96,6 +110,10 @@ calls on tasks that need the unique capability, not total calls.
   production changes.
 - **MCP names.** `ask`, `edit`, `inspect_media`; no double prefix; old names
   accepted for one release.
+- **Image guards.** Panel mode refuses the full comparison cue set
+  (`same`/`match`/`contrast`/`similar` included); the shared vision server
+  parses `/props` JSON and re-checks vision after it starts a server.
+  Tests `image` 10, vision unit 1.
 
 ## Accepted boundaries
 
@@ -113,10 +131,12 @@ calls on tasks that need the unique capability, not total calls.
 
 ## Claim we can defend
 
-An exact Rust reader/writer; a witnessed write gate with a read-only check and
-a partial verdict for unchecked files; 76 audited doc/body contracts; a cited
-discourse/library reader that abstains. 756/759 real functions exact; 0 false
-admissions on the ten-commit replay.
+An exact Rust reader/writer; a witnessed write gate with a read-only check, a
+`rheo gate` verb, and a partial verdict for unchecked files; a first-class
+optimize with a certified join receipt and an invariance-witnessed prose
+condenser; 76 audited doc/body contracts; a cited discourse/library reader that
+abstains. 756/759 real functions exact; 0 false admissions on the ten-commit
+replay.
 
 ## Claim we cannot defend
 

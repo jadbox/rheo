@@ -735,9 +735,12 @@ a named gap, never a guessed premise.
 **The global library is the domain.** The library is content plus one JSON
 ledger; plain files and folder symlinks are the source of truth, and the caches
 are deletable. `rheo add` ingests a file or folder; `ask` stat-syncs and ranks
-every searchable document. A term comparison or profile question ranks one
-entry; a normal prose question scopes **every readable text resource** by
-default (`--reader NAME` narrows it). An absent library is a refusal, not a
+every searchable document. A CLI term comparison, profile question, or normal
+prose question ranks the searchable documents and loads one entry; it does not
+answer from the whole library by default. `--reader NAME` narrows the pool to
+one entry; `--all` is the explicit scope quantifier for a multi-document scope.
+The service is the exception: `rheo serve` without `--reader` keeps the
+whole-library scope (decision 0134). An absent library is a refusal, not a
 guess. The library is the domain, not truth: every answer still carries its
 source span.
 

@@ -444,6 +444,17 @@ fn log_usage(tool: &str, ms: u128, error: bool, root: Option<&str>) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0);
+    // Only today's events: a log last written on an earlier UTC day is
+    // truncated before the first event of the new day.
+    let today = ts / 86_400;
+    let stale = std::fs::metadata(&path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+        .is_some_and(|stamp| stamp.as_secs() / 86_400 != today);
+    if stale {
+        let _ = std::fs::write(&path, "");
+    }
     let line = json!({
         "ts": ts,
         "tool": tool,

@@ -363,9 +363,15 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
 /// document and a code compaction of a tree. Refuse with both remedies rather
 /// than guess. A document target keeps the prose verb.
 pub(crate) fn maybe_ambiguous_condense(args: &[String]) -> Result<Option<ExitCode>, String> {
-    let Some(prompt) = crate::agent::prompt(args) else {
+    let Some((prompt, document)) = crate::agent::prompt_and_document(args) else {
         return Ok(None);
     };
+    // A named document keeps the prose verb: only a directory is the
+    // ambiguous object. `parse_request` strips the document from the prompt,
+    // so a bare `condense` with a document is not a bare condense.
+    if document.is_some() {
+        return Ok(None);
+    }
     if first_verb(&prompt) != Some("condense") {
         return Ok(None);
     }

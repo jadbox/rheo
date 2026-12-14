@@ -1241,10 +1241,14 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
         println!("{}: already canonical", file.display());
     } else {
         let tier = |name: &str| -> usize {
+            // A join edit carries its mechanism in parentheses; the
+            // certificate names the bare function and then `:`. Match the
+            // certificate owner, not the display suffix.
+            let owner = name.split(" (").next().unwrap_or(name);
             if report
                 .certificates
                 .iter()
-                .any(|c| c.strip_prefix(name).is_some_and(|r| r.starts_with(':')))
+                .any(|c| c.strip_prefix(owner).is_some_and(|r| r.starts_with(':')))
             {
                 0
             } else if report.law_proven.iter().any(|n| n == name) {
