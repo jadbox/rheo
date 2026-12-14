@@ -1,10 +1,11 @@
 //! `rheo mcp serve` — Rheo as a local MCP server.
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. It
-//! advertises five unprefixed tools — `ask`, `edit`, `optimize`, `summarize`,
-//! `inspect_media` — because the server is already named `rheo`. `edit` is the
-//! one raw-file mutation; `optimize --write` is the gated fold write. The
-//! pre-rename names are accepted for one release, not listed.
+//! advertises six unprefixed tools — `ask`, `edit`, `optimize`, `summarize`,
+//! `generate_code`, `inspect_media` — because the server is already named
+//! `rheo`. `edit` is the one raw-file mutation; `optimize --write` is the
+//! gated fold write; `generate_code --write` is the gated additive codegen
+//! write. The pre-rename names are accepted for one release, not listed.
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
@@ -85,7 +86,7 @@ fn serve_stdio() -> Result<ExitCode, String> {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "rheo", "version": "0.1.0"},
-                "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `optimize` to preview a fold-aware code rewrite or a prose condensation; set `write` only for a gated code write or a labelled lossy prose copy. Use `summarize` for a read-only condensed prose projection of one document or code file. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
+                "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `optimize` to preview a fold-aware code rewrite or a prose condensation; set `write` only for a gated code write or a labelled lossy prose copy. Use `generate_code` to preview cited additive code for a feature document or explicit feature prompt; set `write` only to apply through the gate, and expect a clarify response for ambiguous input. Use `summarize` for a read-only condensed prose projection of one document or code file. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": tools()})),
@@ -192,6 +193,17 @@ fn tools() -> Value {
             &["path"]
         ),
         tool(
+            "generate_code",
+            "Preview or apply additive code generated from a feature document or an explicit Feature:/Inputs:/Outputs:/Acceptance: prompt. Returns status, feature review rows, cited Generate rows, oracle and write receipt. Preview is the default and never writes. Set `write` to apply through the ChangeSet gate. Ambiguous input returns a clarify response. It never deletes code, never overwrites an existing file, and never uses a lossy prose summary.",
+            json!({
+                "document": {"type": "string", "description": "Path to a feature document, relative to `root` or absolute."},
+                "prompt": {"type": "string", "description": "An explicit feature prompt with Feature:, Inputs:, Outputs:, and Acceptance: fields."},
+                "write": {"type": "boolean", "description": "Apply the cited Generate rows through the gate. Default false.", "default": false},
+                "root": root_property()
+            }),
+            &[]
+        ),
+        tool(
             "inspect_media",
             "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
             json!({
@@ -262,6 +274,7 @@ fn call(params: &Value) -> Result<Value, String> {
         "rheo_write" => "edit",
         "rheo_optimize" => "optimize",
         "rheo_summarize" | "rheo_summarise" => "summarize",
+        "rheo_generate_code" => "generate_code",
         "inspect" | "rheo_inspect_img" | "rheo_inspect_video" => "inspect_media",
         other => other,
     };
@@ -384,6 +397,34 @@ fn call(params: &Value) -> Result<Value, String> {
         "summarize" => {
             let path = text("path").ok_or("`path` is required")?;
             vec!["summarize".to_string(), path.to_string()]
+        }
+        "generate_code" => {
+            let document = text("document");
+            let prompt = text("prompt");
+            let mut args = vec!["generate".to_string()];
+            match (document, prompt) {
+                (Some(_), Some(_)) => {
+                    return Err("give `document` or `prompt`, not both".to_string());
+                }
+                (None, None) => return Err("`document` or `prompt` is required".to_string()),
+                (Some(document), None) => {
+                    args.push("--document".to_string());
+                    args.push(document.to_string());
+                }
+                (None, Some(prompt)) => {
+                    args.push("--prompt".to_string());
+                    args.push(prompt.to_string());
+                }
+            }
+            args.push("--json".to_string());
+            if arguments
+                .get("write")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                args.push("--write".to_string());
+            }
+            args
         }
         "inspect_media" => {
             let path = path.ok_or("`path` is required")?;

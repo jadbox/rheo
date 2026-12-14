@@ -81,7 +81,14 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in ["ask", "edit", "optimize", "summarize", "inspect_media"] {
+    for name in [
+        "ask",
+        "edit",
+        "optimize",
+        "summarize",
+        "generate_code",
+        "inspect_media",
+    ] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"
@@ -111,6 +118,135 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .expect("optimize text");
     assert!(optimized.contains("rewrite proposed"), "{optimized}");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn generate_code_previews_clarifies_and_writes_through_the_gate() {
+    let document = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .join("crates/rheo-code/tests/fixtures/pacman.md");
+    let preview_root = std::env::temp_dir().join(format!("rheo-mcp-preview-{}", std::process::id()));
+    let write_root = std::env::temp_dir().join(format!("rheo-mcp-write-{}", std::process::id()));
+    for root in [&preview_root, &write_root] {
+        let _ = std::fs::remove_dir_all(root);
+        std::fs::create_dir_all(root).expect("root");
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":3,
+            "method":"tools/call",
+            "params":{
+                "name":"generate_code",
+                "arguments":{
+                    "document":document.to_string_lossy(),
+                    "root":preview_root.to_string_lossy()
+                }
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":4,
+            "method":"tools/call",
+            "params":{
+                "name":"generate_code",
+                "arguments":{
+                    "prompt":"build me a game",
+                    "root":preview_root.to_string_lossy()
+                }
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":5,
+            "method":"tools/call",
+            "params":{
+                "name":"generate_code",
+                "arguments":{
+                    "document":document.to_string_lossy(),
+                    "root":write_root.to_string_lossy(),
+                    "write":true
+                }
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    let tools = responses
+        .iter()
+        .find(|response| response["id"] == 2)
+        .expect("tools")["result"]["tools"]
+        .as_array()
+        .expect("tools array")
+        .clone();
+    let tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "generate_code")
+        .unwrap_or_else(|| panic!("missing generate_code: {tools:?}"));
+    let properties = tool["inputSchema"]["properties"]
+        .as_object()
+        .expect("properties");
+    for key in ["document", "prompt", "root", "write"] {
+        assert!(properties.contains_key(key), "missing {key}: {tool:?}");
+    }
+
+    let preview = responses.iter().find(|response| response["id"] == 3).expect("preview");
+    assert_eq!(preview["result"]["isError"], false, "{preview:?}");
+    let preview_text = preview["result"]["content"][0]["text"]
+        .as_str()
+        .expect("preview text");
+    let preview_json: Value = serde_json::from_str(preview_text).expect("preview json");
+    assert_eq!(preview_json["status"], "preview", "{preview_json}");
+    assert_eq!(preview_json["changes"].as_array().expect("changes").len(), 1);
+    assert!(preview_json["changes"][0]["spec"]["sentence"]
+        .as_str()
+        .is_some_and(|sentence| sentence.contains("20x20 maze")));
+    assert!(preview_json["receipt"].is_null());
+    assert_eq!(std::fs::read_dir(&preview_root).expect("root").count(), 0);
+
+    let clarify = responses.iter().find(|response| response["id"] == 4).expect("clarify");
+    assert_eq!(clarify["result"]["isError"], true, "{clarify:?}");
+    let clarify_text = clarify["result"]["content"][0]["text"]
+        .as_str()
+        .expect("clarify text");
+    let clarify_json: Value = serde_json::from_str(clarify_text).expect("clarify json");
+    assert_eq!(clarify_json["status"], "clarify", "{clarify_json}");
+    assert!(clarify_json["clarify"]
+        .as_str()
+        .is_some_and(|text| !text.is_empty()));
+
+    let written = responses.iter().find(|response| response["id"] == 5).expect("written");
+    assert_eq!(written["result"]["isError"], false, "{written:?}");
+    let written_text = written["result"]["content"][0]["text"]
+        .as_str()
+        .expect("written text");
+    let written_json: Value = serde_json::from_str(written_text).expect("written json");
+    assert_eq!(written_json["status"], "written", "{written_json}");
+    assert!(written_json["receipt"]["applied"].is_array());
+    assert!(write_root.join("Cargo.toml").is_file());
+    assert!(write_root.join("src/main.rs").is_file());
+    let _ = std::fs::remove_dir_all(&preview_root);
+    let _ = std::fs::remove_dir_all(&write_root);
 }
 
 #[test]

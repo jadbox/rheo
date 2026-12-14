@@ -1,0 +1,229 @@
+//! Task 8: `rheo generate <document|prompt>` previews cited codegen rows and
+//! writes only through the `ChangeSet` gate. Ambiguous prompts clarify; no
+//! input refuses; existing targets are never overwritten.
+
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_rheo")
+}
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+fn pacman_document() -> PathBuf {
+    workspace_root().join("crates/rheo-code/tests/fixtures/pacman.md")
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("rheo-generate-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("scratch root");
+    root
+}
+
+fn run(root: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(binary())
+        .args(args)
+        .arg("--root")
+        .arg(root)
+        .output()
+        .expect("rheo generate")
+}
+
+fn json(output: &std::process::Output) -> Value {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    serde_json::from_str(stdout.trim()).unwrap_or_else(|error| panic!("not json ({error}): {stdout}"))
+}
+
+#[test]
+fn generate_previews_the_pacman_document_without_writing() {
+    let root = scratch("preview");
+    let document = pacman_document();
+    let output = run(
+        &root,
+        &[
+            "generate",
+            document.to_str().expect("document path"),
+            "--json",
+        ],
+    );
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value = json(&output);
+    assert_eq!(value["status"], "preview", "{value}");
+    assert_eq!(value["counts"]["features"], 8, "{value}");
+    assert_eq!(value["counts"]["defined"], 8, "{value}");
+    assert_eq!(value["changes"].as_array().expect("changes").len(), 1, "{value}");
+    let change = &value["changes"][0];
+    assert_eq!(change["kind"], "generate", "{value}");
+    assert!(
+        change["spec"]["file"]
+            .as_str()
+            .is_some_and(|file| file.ends_with("pacman.md")),
+        "{value}"
+    );
+    assert_eq!(change["spec"]["line"], 7, "{value}");
+    assert_eq!(
+        change["spec"]["sentence"],
+        "a 20x20 maze with ghosts, pellets, walls, score, and arrows",
+        "{value}"
+    );
+    assert_eq!(change["oracle_command"], "cargo test --quiet", "{value}");
+    assert!(change["oracle"].as_str().is_some_and(|oracle| oracle.contains("cargo test --quiet")));
+    assert!(value["receipt"].is_null(), "{value}");
+    let files = change["files"].as_array().expect("files");
+    assert!(files.iter().any(|file| file == "Cargo.toml"), "{value}");
+    assert!(files.iter().any(|file| file == "src/main.rs"), "{value}");
+    assert_eq!(fs::read_dir(&root).expect("root").count(), 0, "preview wrote files");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn generate_write_applies_through_the_gate_and_then_reports_no_changes() {
+    let root = scratch("write");
+    let document = pacman_document();
+    let document = document.to_str().expect("document path");
+    let output = run(&root, &["generate", document, "--write", "--json"]);
+    assert!(
+        output.status.success(),
+        "stderr: {}\nstdout: {}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let value = json(&output);
+    assert_eq!(value["status"], "written", "{value}");
+    assert_eq!(value["counts"]["implemented"], 8, "{value}");
+    assert_eq!(value["receipt"]["applied"].as_array().expect("applied").len(), 1, "{value}");
+    assert!(
+        value["receipt"]["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .any(|file| file == "src/main.rs"),
+        "{value}"
+    );
+    assert!(
+        value["receipt"]["oracle"]
+            .as_array()
+            .expect("oracle")
+            .iter()
+            .any(|line| line
+                .as_str()
+                .is_some_and(|line| line.contains("passed") && line.contains("cargo test --quiet"))),
+        "{value}"
+    );
+    assert!(root.join("Cargo.toml").is_file());
+    let source = fs::read_to_string(root.join("src/main.rs")).expect("main.rs");
+    assert!(source.contains("fn maze("), "{source}");
+    assert_eq!(source.matches("#[test]").count(), 9);
+
+    let again = run(&root, &["generate", document, "--json"]);
+    assert!(again.status.success());
+    let value = json(&again);
+    assert_eq!(value["status"], "no_changes", "{value}");
+    assert!(value["changes"].as_array().expect("changes").is_empty(), "{value}");
+    assert!(value["receipt"].is_null(), "{value}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn generate_clarifies_an_ambiguous_prompt_and_refuses_no_input() {
+    let root = scratch("clarify");
+    let output = run(&root, &["generate", "--prompt", "build me a game", "--json"]);
+    assert!(!output.status.success(), "ambiguous prompt must clarify");
+    let value = json(&output);
+    assert_eq!(value["status"], "clarify", "{value}");
+    assert!(value["clarify"].as_str().is_some_and(|text| !text.is_empty()), "{value}");
+    assert!(value["changes"].as_array().expect("changes").is_empty(), "{value}");
+    assert!(value["receipt"].is_null(), "{value}");
+    assert_eq!(fs::read_dir(&root).expect("root").count(), 0);
+
+    let missing = Command::new(binary())
+        .args(["generate", "--root"])
+        .arg(&root)
+        .output()
+        .expect("rheo generate");
+    assert!(!missing.status.success(), "no input must refuse");
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(stderr.contains("needs a document"), "{stderr}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn generate_explicit_prompt_previews_and_existing_targets_refuse_overwrite() {
+    let root = scratch("prompt");
+    let prompt = "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `maze` runs and the suite passes";
+    let output = Command::new(binary())
+        .args(["generate", prompt, "--root"])
+        .arg(&root)
+        .arg("--json")
+        .output()
+        .expect("rheo generate");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value = json(&output);
+    assert_eq!(value["status"], "preview", "{value}");
+    assert_eq!(value["changes"].as_array().expect("changes").len(), 1, "{value}");
+    assert_eq!(value["changes"][0]["kind"], "generate", "{value}");
+    assert_eq!(fs::read_dir(&root).expect("root").count(), 0);
+    let _ = fs::remove_dir_all(&root);
+
+    let existing = scratch("conflict");
+    let manifest = "[package]\nname = \"existing\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
+    fs::write(existing.join("Cargo.toml"), manifest).expect("manifest");
+    fs::create_dir_all(existing.join("src")).expect("src");
+    fs::write(existing.join("src/lib.rs"), "pub fn kept() -> i32 {\n    1\n}\n").expect("lib");
+    let output = Command::new(binary())
+        .args(["generate", prompt, "--write", "--root"])
+        .arg(&existing)
+        .arg("--json")
+        .output()
+        .expect("rheo generate");
+    assert!(!output.status.success(), "existing target must refuse");
+    let value = json(&output);
+    assert_eq!(value["status"], "refused", "{value}");
+    assert!(
+        value["refusals"]
+            .as_array()
+            .expect("refusals")
+            .iter()
+            .any(|reason| reason.as_str().is_some_and(|reason| reason.contains("already exists"))),
+        "{value}"
+    );
+    assert_eq!(fs::read_to_string(existing.join("Cargo.toml")).expect("manifest"), manifest);
+    assert!(!existing.join("src/main.rs").exists());
+    assert_eq!(
+        fs::read_to_string(existing.join("src/lib.rs")).expect("lib"),
+        "pub fn kept() -> i32 {\n    1\n}\n"
+    );
+    let _ = fs::remove_dir_all(&existing);
+}
+
+#[test]
+fn generate_refuses_a_missing_document_and_no_input() {
+    let root = scratch("missing");
+    let output = run(&root, &["generate", "missing.md"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing.md"), "{stderr}");
+    let output = run(&root, &["generate"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("needs a document"), "{stderr}");
+    let _ = fs::remove_dir_all(&root);
+}

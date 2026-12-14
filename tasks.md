@@ -169,17 +169,26 @@ Breakout is the missing-component control, not a hidden Pacman branch.
 - **Falsifier.** Breakout is claimed generated without a motion law, or the
   generator special-cases the game name.
 
-## 8. `generate_code` surfaces — `[ ]`
+## 8. `generate_code` surfaces — `[x]`
 
 Add the CLI/MCP surface only after tasks 1–7 are green.
 
-- [ ] `rheo generate <document|prompt> --root <project>` previews `Change`
-  rows; `--write` applies through the same gate; no document/prompt is a
-  refusal.
-- [ ] `generate_code` MCP tool exposes the same operation with `document`/`prompt`,
-  `root`, and `write`; preview is the default.
-- [ ] The tool reports status, feature rows, citations, oracle and receipt; it
-  never removes code and never calls a lossy prose summary codegen.
+- [x] `rheo generate <document|prompt> [--root DIR] [--write] [--json]`
+  (also `--document FILE` / `--prompt TEXT`; `--review` keeps the read-only
+  review) previews cited `Change` rows; `--write` applies them through
+  `generator::apply_changes` → `ChangeSet::apply` with the row oracle and
+  restore. No document/prompt refuses; a missing document refuses; an existing
+  target refuses rather than overwriting; no `Delete` is admitted.
+- [x] `generate_code` MCP tool exposes the same operation with `document`,
+  `prompt`, `root`, and `write` (preview default, JSON report). It reports
+  status, feature rows with spans/citations, oracle and write receipt, and a
+  clarify response for ambiguous input.
+- [x] Measured on the Pacman corpus: preview 8 features / 1 Generate change
+  (row 0, `cargo test --quiet`) with root untouched; `--write` → written, 8
+  implemented, 9 tests, receipt with applied id/files/oracle; rerun →
+  `no_changes`. Ambiguous prompt (`build me a game`) → clarify, no files.
+  Tests: `generate` unit 6, CLI `generate` 5, MCP `generate_code` 1, MCP tool
+  list 1.
 - **Falsifier.** The tool writes without a cited requirement, bypasses the
   gate, or generates from an ambiguous prompt without a clarify response.
 

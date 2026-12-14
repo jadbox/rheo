@@ -410,7 +410,7 @@ pub(crate) fn review_command(args: &[String]) -> Result<std::process::ExitCode, 
             "--json" => json = true,
             "--help" | "-h" => {
                 println!("usage: rheo generate --review <document> [--root DIR] [--json]");
-                println!("  read-only feature review; the write path is not landed");
+                println!("  read-only feature review; use `rheo generate <document|prompt> [--write]` for codegen");
                 return Ok(std::process::ExitCode::SUCCESS);
             }
             other if other.starts_with('-') => {

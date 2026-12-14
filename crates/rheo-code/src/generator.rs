@@ -160,12 +160,27 @@ pub fn apply_generation(root: &Path, generation: &Generation) -> Result<Applied,
             "the feature has no generated change".to_string(),
         ));
     }
-    ChangeSet::new(generation.changes.clone()).apply(
-        root,
-        &Accept::All,
-        &BTreeSet::new(),
-        |change| run_oracle(root, change),
-    )
+    apply_changes(root, generation.changes.clone())
+}
+
+/// Apply already-previewed codegen rows through the one `ChangeSet` gate.
+/// Codegen never admits `Delete`; deletion is `optimize`'s certified path.
+pub fn apply_changes(root: &Path, changes: Vec<Change>) -> Result<Applied, Refusal> {
+    if changes.is_empty() {
+        return Err(Refusal::new(
+            "no_edits",
+            "there are no generated changes to apply".to_string(),
+        ));
+    }
+    if changes.iter().any(|change| change.kind == Kind::Delete) {
+        return Err(Refusal::new(
+            "delete",
+            "codegen never deletes; optimize is the deletion path".to_string(),
+        ));
+    }
+    ChangeSet::new(changes).apply(root, &Accept::All, &BTreeSet::new(), |change| {
+        run_oracle(root, change)
+    })
 }
 
 pub(crate) fn run_oracle(root: &Path, change: &Change) -> Result<(), String> {
@@ -282,6 +297,29 @@ mod tests {
         let generation = generate_feature(&feature);
         assert!(!generation.ready());
         assert!(generation.gap.as_deref().is_some_and(|gap| gap.contains("ambiguous")));
+    }
+
+    #[test]
+    fn apply_changes_refuses_a_delete_row() {
+        let feature = feature("a 20x20 maze with ghosts, pellets, walls, score, and arrows");
+        let change = Change::new(
+            Kind::Delete,
+            feature.span.clone(),
+            Citation::new("src/main.rs", 1, "delete"),
+            "delete".to_string(),
+            ProposalBasis::Inferred,
+            Default::default(),
+            Oracle::Command("cargo test --quiet".to_string()),
+        );
+        let root = std::env::temp_dir().join(format!(
+            "rheo-generation-delete-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        let error = apply_changes(&root, vec![change]).expect_err("delete");
+        assert_eq!(error.code, "delete", "{error:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
