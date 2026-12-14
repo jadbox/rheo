@@ -128,6 +128,46 @@ fn report_names_the_cut_ledger() {
 }
 
 #[test]
+fn report_retains_the_tested_duplicate_and_removes_the_untested_copy() {
+    let dir = scratch("duplicate-retain-tested");
+    fs::write(
+        dir.join("src/a.rs"),
+        "pub fn unused_helper(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n",
+    )
+    .expect("a.rs");
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() {\n        assert_eq!(total(&[1, 2, 3]), 6);\n    }\n}\n",
+    )
+    .expect("lib.rs");
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(root())
+        .args(["ask", "--json", &format!("report {}", dir.display())])
+        .output()
+        .expect("rheo runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    let rows = value["cuts"]["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("cuts rows: {stdout}"));
+    assert_eq!(rows.len(), 1, "{stdout}");
+    let row = &rows[0];
+    assert!(
+        row["removed"].as_str().unwrap().contains("a.rs")
+            && row["removed"].as_str().unwrap().contains("unused_helper"),
+        "{stdout}"
+    );
+    assert!(
+        row["retained"].as_str().unwrap().contains("lib.rs")
+            && row["retained"].as_str().unwrap().contains("total"),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn report_names_the_prose_cut_ledger() {
     let dir = std::env::temp_dir().join(format!("rheo-report-prose-cut-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

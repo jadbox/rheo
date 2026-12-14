@@ -106,23 +106,31 @@ pub(crate) fn proposals(
 
     // A duplicate is a Delete only for a real operation. Trait defaults,
     // named constructors, private-state scaffolding, and quoted aliases are
-    // named refusals.
+    // named refusals. Retain the tested owner when one exists; never propose
+    // deleting the copy that a covering test reaches.
+    let tested = plugin_lsp::scan_workspace(root).ok();
     for group in rheo_rust::census::duplicate_groups(facts) {
         match duplicate_class(&group, facts) {
             DuplicateClass::Real => {
+                let retained = choose_retained(&group.members, facts, tested.as_ref());
+                let removed = group
+                    .members
+                    .iter()
+                    .find(|member| *member != &retained)
+                    .unwrap_or(&group.members[0]);
                 let spec = Citation::new(
                     "docs/whitepaper.md",
                     0,
                     "two identical predicates are one operation".to_string(),
                 );
-                let code = citation(&group.members[0], &group.members[0]);
+                let code = citation(removed, removed);
                 changes.push(Change::new(
                     Kind::Delete,
                     spec,
                     code,
                     String::new(),
                     ProposalBasis::Inferred,
-                    before_hash(root, &group.members[0]),
+                    before_hash(root, removed),
                     Oracle::Refused(
                         "delete the duplicate copy; a covering test names the retained owner"
                             .to_string(),
@@ -213,22 +221,27 @@ pub(crate) struct CutRow {
 }
 
 /// The duplicate cut rows over a root: one row per redundant body, retaining
-/// the first sorted member. A named refusal (constructors, trait scaffolding,
-/// private state, quotes) is not a row.
+/// the tested owner when one exists, else the first sorted member. A named
+/// refusal (constructors, trait scaffolding, private state, quotes) is not a
+/// row.
 pub(crate) fn cut_rows(root: &Path, facts: &[BodyFact]) -> Vec<CutRow> {
     let mut rows = Vec::new();
+    let tested = plugin_lsp::scan_workspace(root).ok();
     for group in rheo_rust::census::duplicate_groups(facts) {
         if !matches!(duplicate_class(&group, facts), DuplicateClass::Real) {
             continue;
         }
-        let retained = &group.members[0];
-        for member in &group.members[1..] {
+        let retained = choose_retained(&group.members, facts, tested.as_ref());
+        for member in &group.members {
+            if member == &retained {
+                continue;
+            }
             let Some(fact) = find_fact(facts, member) else {
                 continue;
             };
             rows.push(CutRow {
                 removed: cited(root, member),
-                retained: cited(root, retained),
+                retained: cited(root, &retained),
                 oracle: "a covering test names the retained owner".to_string(),
                 suite: format!("cargo test -p {}", group.artifact),
                 lines: fact.source_lines,
@@ -238,6 +251,33 @@ pub(crate) fn cut_rows(root: &Path, facts: &[BodyFact]) -> Vec<CutRow> {
     }
     rows.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.removed.cmp(&b.removed)));
     rows
+}
+
+/// Retain a duplicate member reached from a test when one exists; ties and
+/// the no-test case stay alphabetical so the ledger is deterministic.
+fn choose_retained(
+    members: &[String],
+    facts: &[BodyFact],
+    tested: Option<&plugin_lsp::TestedReport>,
+) -> String {
+    let Some(report) = tested else {
+        return members[0].clone();
+    };
+    for member in members {
+        let Some(fact) = find_fact(facts, member) else {
+            continue;
+        };
+        let same = |function: &plugin_lsp::TestedFunction| {
+            function.name == fact.name
+                && (function.file == fact.file
+                    || function.file.ends_with(&fact.file)
+                    || fact.file.ends_with(&function.file))
+        };
+        if report.reachable.iter().any(same) || report.tested.iter().any(same) {
+            return member.clone();
+        }
+    }
+    members[0].clone()
 }
 
 /// `file:line `name`` for a census member (`file:name`). The line is the

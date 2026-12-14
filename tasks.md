@@ -208,6 +208,22 @@ Add the CLI/MCP surface only after tasks 1–7 are green.
 - **Falsifier.** Docs claim a general prose-to-game generator, or call codegen
   an optimizer.
 
+## Post-codegen user testing — 2026-12-14
+
+Uncommitted scratch scenarios live under git-ignored `tmpagent/user-testing-2026-12-14/`.
+- [x] Codegen document/prompt scenarios: Pacman maze, paddle-ball-brick, and a
+  pong refusal; prose `what is` queries and code `explain`/`check`/`report`/
+  `simplify` scenarios exercised.
+- [x] Polish: duplicate cut ledger retains a test-reachable owner even when an
+  untested copy sorts first; reports/ledger agree on the removed copy. Test
+  `report_verb` 6.
+- [x] Polish: codegen reports only blocking refusals on success, clears
+  generated gaps after write, and looks up missing concepts in the global
+  library as cited advisory passages (strict term/gap overlap; never code).
+  Tests `generate` unit 7, CLI `generate` 6.
+- [x] Polish: prose "The door is open/closed" remains a state change, not a
+  contradiction (no false finding); no code change needed.
+
 ## Guardrails
 
 - One `Spec`/`Effect`/`Span` representation; no second codegen ontology.

@@ -736,7 +736,11 @@ or `write: true` (`generate_code` MCP) sends the rows through the existing
 emits `Kind::Delete` and never overwrites an existing file; deletion stays
 `optimize`'s certified path, and `heal` remains the corrective `Update` gate.
 An ambiguous prompt or document returns a clarify response; a defined feature
-with no deterministic backend returns a named gap, never a template guess.
+with no deterministic backend returns a named gap, never a template guess. For
+such a gap the CLI/MCP report searches the global library for the missing
+concept and attaches cited passages (document, page, quote) to the feature row;
+the passages are advisory references, never code authority or truth, and the
+gap stays refused until a declared law or template can discharge it.
 
 **Game-codegen denominator and boundary.** The authored positive corpus has two
 deterministic families. A Pacman feature document with 8 explicit `FeatureSpec`

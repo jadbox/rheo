@@ -325,6 +325,11 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   prompt selected by behavior (paddle + ball + brick, not the name) generates
   11 non-test bodies and 8 tests. Name-only "breakout" and pong's
   bouncing-ball motion are named gaps; this is not general game synthesis.
+- **Missing-concept lookup.** When a feature gap names a missing component, codegen
+  asks the global library for the concept and attaches cited passages (document,
+  page, quote) to the gap. The lookup is advisory reference material: it never
+  turns book prose into code or truth; the gap remains until a declared law or
+  template can discharge it.
 
 **Prose and discourse.**
 
@@ -377,10 +382,11 @@ one is refused by name, never smoothed over.
 - **Codegen is bounded and additive.** `generate`/`generate_code` needs an
   explicit `FeatureSpec`; an ambiguous input clarifies, a defined feature with
   no deterministic backend is a named gap, and generated writes never delete
-  or overwrite. Only the authored maze/Pacman and paddle-ball-brick/Breakout
-  behavior families are measured; arbitrary game prose and general high-level
-  synthesis refuse. `heal` is the corrective gate; `optimize` is the separate
-  deletion/fold path.
+  or overwrite. A global-library lookup on a missing concept cites reference
+  passages only; it never admits prose as code. Only the authored maze/Pacman
+  and paddle-ball-brick/Breakout behavior families are measured; arbitrary game
+  prose and general high-level synthesis refuse. `heal` is the corrective
+  gate; `optimize` is the separate deletion/fold path.
 - **A missing input is named.** A missing lexicon is a skip (a failure under
   `RHEO_REQUIRE_INPUTS=1`); a missing LSP is `Unknown`, not `Dead`; a missing
   corpus is named, never silently green.

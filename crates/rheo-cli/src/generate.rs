@@ -16,7 +16,7 @@ use rheo_code::feature_spec::{FeatureSpec, FeatureStatus, parse_prompt};
 use rheo_code::generator::{apply_changes, generate_feature};
 use rheo_code::proposal::{Change, Citation, Oracle};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -26,12 +26,26 @@ pub(crate) enum Input {
     Prompt(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct FeaturePlan {
     pub ready: bool,
     pub gap: Option<String>,
     pub derived: Vec<String>,
     pub templated: Vec<String>,
+    /// Whether the global library was searched for a missing concept.
+    pub library_checked: bool,
+    /// Cited library passages for a missing concept; advisory only, never
+    /// admitted as code or as a generator template.
+    pub library: Vec<LibraryHint>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct LibraryHint {
+    pub document: String,
+    pub page: usize,
+    pub quote: String,
+    pub score: f32,
+    pub matched: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +96,14 @@ impl GenerationReport {
                         "gap": plan.gap,
                         "derived": plan.derived,
                         "templated": plan.templated,
+                        "library_checked": plan.library_checked,
+                        "library": plan.library.iter().map(|hint| json!({
+                            "document": hint.document,
+                            "page": hint.page,
+                            "quote": hint.quote,
+                            "score": hint.score,
+                            "matched": hint.matched,
+                        })).collect::<Vec<_>>(),
                     },
                 })
             })
@@ -147,8 +169,24 @@ impl GenerationReport {
                     plan.derived.join(", "),
                     plan.templated.join(", ")
                 ));
-            } else if let Some(gap) = &plan.gap {
-                out.push_str(&format!("    generation: gap: {gap}\n"));
+            } else if row.status != ReviewStatus::Implemented {
+                if let Some(gap) = &plan.gap {
+                    out.push_str(&format!("    generation: gap: {gap}\n"));
+                }
+                if plan.library_checked {
+                    if plan.library.is_empty() {
+                        out.push_str("    library: no matching passage\n");
+                    }
+                    for hint in &plan.library {
+                        out.push_str(&format!(
+                            "    library: {} p{} \"{}\" (matched: {})\n",
+                            hint.document,
+                            hint.page,
+                            hint.quote,
+                            hint.matched.join(", ")
+                        ));
+                    }
+                }
             }
             for cite in &row.code {
                 out.push_str(&format!(
@@ -321,6 +359,180 @@ fn review_prompt(root: &Path, text: &str) -> (FeatureSpec, FeatureReviewReport) 
     (feature, report)
 }
 
+fn should_lookup_gap(gap: &str) -> bool {
+    let lower = gap.to_ascii_lowercase();
+    lower.contains("missing")
+        || lower.contains("not buildable")
+        || lower.contains("not declared")
+        || lower.contains("no deterministic backend")
+}
+
+fn query_terms(text: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "are", "was", "were", "has",
+        "have", "had", "not", "but", "can", "will", "its", "their", "them", "then", "than", "when",
+        "where", "which", "while", "onto", "upon", "over", "under", "about", "also", "all", "any",
+        "each", "every", "it", "is", "of", "to", "in", "on", "at", "as", "by", "or", "if", "be",
+        "do", "does", "how", "what", "why", "who", "use", "using", "make", "makes", "build",
+        "building", "built", "plan", "plans", "needs", "need", "missing", "declared", "buildable",
+        "two", "one", "a", "an",
+    ];
+    let mut seen = BTreeSet::new();
+    text.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .map(|word| word.to_ascii_lowercase())
+        .filter(|word| {
+            word.len() >= 3
+                && word.chars().any(|ch| ch.is_ascii_alphabetic())
+                && !STOP.contains(&word.as_str())
+        })
+        .filter(|word| seen.insert(word.clone()))
+        .collect()
+}
+
+fn word_matches(term: &str, word: &str) -> bool {
+    word == term
+        || (term.len() >= 3 && word.starts_with(term))
+        || (word.len() >= 3 && term.starts_with(word))
+}
+
+/// The best line in a document for the query terms: highest distinct-term
+/// overlap, then earliest page/line. The overall overlap and the gap-concept
+/// overlap both have floors, so an incidental word cannot become a citation.
+fn best_passage(
+    text: &str,
+    terms: &[String],
+    gap_terms: &[String],
+) -> Option<(usize, String, Vec<String>)> {
+    let min_match = if terms.len() >= 4 { 3 } else { 2 };
+    let min_gap = gap_terms.len().min(2);
+    let mut best: Option<(usize, usize, usize, String, Vec<String>)> = None;
+    for (page_index, page) in text.split('\u{c}').enumerate() {
+        for (line_index, raw) in page.lines().enumerate() {
+            let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+            if line.len() < 24 {
+                continue;
+            }
+            let mut matched: Vec<String> = Vec::new();
+            for word in line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
+                let lower = word.to_ascii_lowercase();
+                if lower.len() < 3 {
+                    continue;
+                }
+                for term in terms {
+                    if !matched.iter().any(|known| known == term)
+                        && word_matches(term, &lower)
+                    {
+                        matched.push(term.clone());
+                    }
+                }
+            }
+            if matched.len() < min_match {
+                continue;
+            }
+            if !gap_terms.is_empty() {
+                let gap_hits = matched
+                    .iter()
+                    .filter(|term| gap_terms.contains(term))
+                    .count();
+                if gap_hits < min_gap {
+                    continue;
+                }
+            }
+            let score = matched.len();
+            let quote = if line.chars().count() > 240 {
+                format!("{}…", line.chars().take(239).collect::<String>())
+            } else {
+                line
+            };
+            let replace = match &best {
+                None => true,
+                Some((best_score, best_page, best_line, _, _)) => {
+                    score > *best_score
+                        || (score == *best_score
+                            && (page_index, line_index) < (*best_page, *best_line))
+                }
+            };
+            if replace {
+                best = Some((score, page_index, line_index, quote, matched));
+            }
+        }
+    }
+    best.map(|(_, page, _, quote, matched)| (page + 1, quote, matched))
+}
+
+/// Search the global library for a missing implementation concept. The result
+/// is a cited reference, not code: the deterministic generator still refuses
+/// until a declared law or template can discharge the component.
+fn library_lookup(
+    claim: &str,
+    gap: &str,
+    cache: &mut BTreeMap<PathBuf, String>,
+) -> (bool, Vec<LibraryHint>) {
+    if !rheo_library::has_entries() {
+        return (false, Vec::new());
+    }
+    let gap_terms = query_terms(gap);
+    let mut terms = query_terms(claim);
+    for term in &gap_terms {
+        if !terms.iter().any(|known| known == term) {
+            terms.push(term.clone());
+        }
+    }
+    if terms.len() < 2 {
+        return (true, Vec::new());
+    }
+    let _ = rheo_library::sync_entries(None);
+    let Ok(mut ledger) = rheo_library::ledger::load_default() else {
+        return (true, Vec::new());
+    };
+    if !ledger.config.is_fitted() {
+        let _ = rheo_library::reindex();
+        if let Ok(reloaded) = rheo_library::ledger::load_default() {
+            ledger = reloaded;
+        }
+    }
+    if !ledger.config.is_fitted() {
+        return (true, Vec::new());
+    }
+    let records: Vec<rheo_library::ledger::LedgerRecord> =
+        ledger.records.values().cloned().collect();
+    let query = terms.join(" ");
+    let ranked = rheo_library::bm25::query_ranked(&records, &query, &ledger.config, 5);
+    let mut hints: Vec<LibraryHint> = Vec::new();
+    for (relpath, score) in ranked {
+        if score <= 0.0 || hints.len() >= 3 {
+            continue;
+        }
+        let Some(record) = ledger.records.get(&relpath) else {
+            continue;
+        };
+        let path = PathBuf::from(&record.abs_path);
+        let text = cache
+            .entry(path.clone())
+            .or_insert_with(|| std::fs::read_to_string(&path).unwrap_or_default());
+        if text.is_empty() {
+            continue;
+        }
+        let Some((page, quote, matched)) = best_passage(text, &terms, &gap_terms) else {
+            continue;
+        };
+        if hints
+            .iter()
+            .any(|hint| hint.document == relpath && hint.quote == quote)
+        {
+            continue;
+        }
+        hints.push(LibraryHint {
+            document: relpath,
+            page,
+            quote,
+            score,
+            matched,
+        });
+    }
+    (true, hints)
+}
+
 pub(crate) fn run_generate(
     root: &Path,
     input: Input,
@@ -344,6 +556,7 @@ pub(crate) fn run_generate(
     let mut clarifications = Vec::new();
     let mut refusals = Vec::new();
     let mut planned_paths: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut library_cache: BTreeMap<PathBuf, String> = BTreeMap::new();
 
     if review
         .rows
@@ -376,6 +589,8 @@ pub(crate) fn run_generate(
                 gap: Some(reason),
                 derived: Vec::new(),
                 templated: Vec::new(),
+                library_checked: false,
+                library: Vec::new(),
             });
         }
         return Ok(GenerationReport {
@@ -399,6 +614,8 @@ pub(crate) fn run_generate(
                 gap: None,
                 derived: Vec::new(),
                 templated: Vec::new(),
+                library_checked: false,
+                library: Vec::new(),
             });
             continue;
         }
@@ -408,17 +625,18 @@ pub(crate) fn run_generate(
                 .gap
                 .clone()
                 .unwrap_or_else(|| "the feature has no deterministic backend".to_string());
-            refusals.push(format!(
-                "{}:{} `{}`: {gap}",
-                row.feature.span.file.display(),
-                row.feature.span.line,
-                row.feature.claim
-            ));
+            let (library_checked, library) = if should_lookup_gap(&gap) {
+                library_lookup(&row.feature.claim, &gap, &mut library_cache)
+            } else {
+                (false, Vec::new())
+            };
             plans.push(FeaturePlan {
                 ready: false,
                 gap: Some(gap),
                 derived: generation.derived,
                 templated: generation.templated,
+                library_checked,
+                library,
             });
             continue;
         }
@@ -450,6 +668,8 @@ pub(crate) fn run_generate(
                 gap: Some(gap),
                 derived: generation.derived,
                 templated: generation.templated,
+                library_checked: false,
+                library: Vec::new(),
             });
             continue;
         }
@@ -464,6 +684,8 @@ pub(crate) fn run_generate(
             gap: None,
             derived: generation.derived,
             templated: generation.templated,
+            library_checked: false,
+            library: Vec::new(),
         });
     }
 
@@ -489,6 +711,11 @@ pub(crate) fn run_generate(
                     });
                     // The receipt describes the tree after the gate wrote it.
                     review = review_document(root, &label, &text);
+                    for (row, plan) in review.rows.iter().zip(&mut plans) {
+                        if row.status == ReviewStatus::Implemented && !plan.ready {
+                            plan.gap = None;
+                        }
+                    }
                 }
                 Err(refusal) => {
                     status = "refused";
@@ -506,6 +733,21 @@ pub(crate) fn run_generate(
         status = "no_changes";
     } else {
         status = "refused";
+        if refusals.is_empty() {
+            for (row, plan) in review.rows.iter().zip(&plans) {
+                if row.status == ReviewStatus::Implemented {
+                    continue;
+                }
+                if let Some(gap) = &plan.gap {
+                    refusals.push(format!(
+                        "{}:{} `{}`: {gap}",
+                        row.feature.span.file.display(),
+                        row.feature.span.line,
+                        row.feature.claim
+                    ));
+                }
+            }
+        }
         if refusals.is_empty() {
             refusals.push("no feature produced a deterministic change".to_string());
         }
@@ -768,5 +1010,26 @@ mod tests {
         let error = classify_positional(&root, "missing.md").expect_err("missing");
         assert!(error.contains("document not found"), "{error}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_library_passage_needs_matching_terms_and_names_its_page() {
+        let terms = query_terms("bouncing ball reflects velocity at edge");
+        let gap = query_terms("reflect a velocity at an edge");
+        let text = "A bouncing ball reflects its velocity at an edge.\n\u{c}\nA door is open.";
+        let (page, quote, matched) = best_passage(text, &terms, &gap).expect("passage");
+        assert_eq!(page, 1);
+        assert!(quote.contains("bouncing ball"), "{quote}");
+        assert!(matched.len() >= 3, "{matched:?}");
+        assert!(best_passage("A door is open.", &terms, &gap).is_none());
+        assert!(
+            best_passage(
+                "The velocity of a ball thrown upward changes.",
+                &terms,
+                &gap
+            )
+            .is_none(),
+            "two incidental words without the gap concept must not cite"
+        );
     }
 }

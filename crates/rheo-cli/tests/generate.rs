@@ -215,6 +215,54 @@ fn generate_explicit_prompt_previews_and_existing_targets_refuse_overwrite() {
 }
 
 #[test]
+fn generate_gap_looks_up_missing_concepts_in_the_global_library() {
+    let scratch = scratch("library-hint");
+    let library = scratch.join("library");
+    let project = scratch.join("project");
+    fs::create_dir_all(&library).expect("library");
+    fs::create_dir_all(&project).expect("project");
+    fs::write(
+        library.join("concepts.md"),
+        "A bouncing ball reflects its velocity at an edge by flipping the horizontal or vertical direction when it reaches the boundary.\n",
+    )
+    .expect("concept");
+    let prompt = "Feature: a 20x20 pong with two paddles, a bouncing ball, and score; Inputs: arrows; Outputs: a bouncing ball and score; Acceptance: the ball reflects velocity at an edge";
+    let output = Command::new(binary())
+        .args(["generate", "--prompt", prompt, "--root"])
+        .arg(&project)
+        .arg("--json")
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", scratch.join("ledger"))
+        .env("RHEO_TEXT_DIR", scratch.join("text"))
+        .output()
+        .expect("rheo generate");
+    assert!(!output.status.success(), "pong still refuses without a motion law");
+    let value = json(&output);
+    assert_eq!(value["status"], "refused", "{value}");
+    let feature = &value["features"][0];
+    assert_eq!(feature["generation"]["library_checked"], true, "{value}");
+    let hints = feature["generation"]["library"]
+        .as_array()
+        .expect("library hints");
+    assert!(!hints.is_empty(), "{value}");
+    let hint = &hints[0];
+    assert_eq!(hint["document"], "concepts.md", "{value}");
+    assert!(
+        hint["quote"]
+            .as_str()
+            .is_some_and(|quote| quote.contains("reflects its velocity at an edge")),
+        "{value}"
+    );
+    assert_eq!(hint["page"], 1, "{value}");
+    assert_eq!(
+        fs::read_dir(&project).expect("project").count(),
+        0,
+        "library lookup must not write code"
+    );
+    let _ = fs::remove_dir_all(&scratch);
+}
+
+#[test]
 fn generate_refuses_a_missing_document_and_no_input() {
     let root = scratch("missing");
     let output = run(&root, &["generate", "missing.md"]);
