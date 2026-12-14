@@ -85,8 +85,8 @@ The generator proposes code from a `defined` row; it never invents the spec.
 - [x] A defined feature with no backend, a missing grid/motion, or a
   non-defined feature is a named gap with no changes; updates and deletions
   are not emitted here.
-- [x] Maze fixture: 1 additive change with `Cargo.toml` and `src/main.rs`;
-  Breakout is a `motion` gap; tests `generator` 4.
+- [x] Maze and paddle-ball-brick fixtures generate additive changes; a
+  bouncing-ball pong request is the motion gap; tests `generator` 10.
 - **Falsifier.** A generated row cites no requirement, has no oracle, uses an
   LLM decision, or emits `Kind::Delete`.
 
@@ -103,7 +103,7 @@ Codegen and heal share the existing `ChangeSet`/`heal` path; no second writer.
 - [x] Existing project: an additive `src/added.rs` plus `mod added;` keeps the
   existing function and runs the suite; a red test restores both files.
 - [x] Stale preview and `../escape` path refuse before writing; before-hashes
-  are `None` for generated files and pinned for updates. Tests `generator` 9.
+  are `None` for generated files and pinned for updates.
 - **Falsifier.** A write bypasses `ChangeSet`, overwrites an existing file,
   writes outside the root, or leaves a red tree.
 
@@ -150,15 +150,22 @@ The first positive doc-to-code target.
 - **Falsifier.** The doc is treated as a single prompt and the feature rows are
   lost, or generated tests do not exercise the stated rules.
 
-## 7. Breakout motion component — `[ ]`
+## 7. Breakout motion component — `[x]`
 
 Breakout is the missing-component control, not a hidden Pacman branch.
 
-- [ ] Add a paddle/ball/brick motion law and templates, or name the exact
-  missing realization and refuse.
-- [ ] The plan must select the component by behavior (paddle movement, ball
-  reflection, brick collision, score, win/loss), never by the word "Breakout".
-- [ ] Gate the generated Breakout core by its own tests; no manual file edits.
+- [x] Added declared templates `ball_state`, `ball_motion` (paddle move and
+  edge reflection), `center_spawn`, `brick_collision` (paddle return, brick
+  removal/scoring, loss and win), `paddle_render`, `paddle_loop` and
+  `brick_contract_tests`; `assemble_paddle` is selected by
+  `ComponentKind::Motion` = `ball_motion`, not by a game name.
+- [x] `paddle_game` selects the plan components from `paddle` + `ball` +
+  `brick` behavior. A frobnicator with the same behavior produces the same
+  plan/shape; `a 20x20 breakout with score` still names no motion and refuses.
+- [x] Generated core is gated by its own 8 tests (`breakout_core` fixture:
+  8 tests, 11 non-test bodies, `demo: 3 frames`), written only through
+  `generate_feature` → `apply_generation` → `ChangeSet::apply`; no manual
+  edits. The pong bouncing-ball gap remains named (`reflect a velocity`).
 - **Falsifier.** Breakout is claimed generated without a motion law, or the
   generator special-cases the game name.
 

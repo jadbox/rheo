@@ -242,11 +242,34 @@ mod tests {
 
     #[test]
     fn a_missing_backend_is_a_named_gap() {
-        let feature = feature("a 20x20 breakout with a paddle, a ball, bricks, and score");
+        let feature = feature("a 20x20 pong with two paddles, a bouncing ball, and score");
         let generation = generate_feature(&feature);
         assert!(!generation.ready());
         assert!(generation.changes.is_empty());
         assert!(generation.gap.as_deref().is_some_and(|gap| gap.contains("motion")));
+    }
+
+    #[test]
+    fn a_paddle_ball_brick_feature_generates_by_behavior_not_name() {
+        let named = feature("a 20x20 breakout with a paddle, a ball, bricks, and score");
+        let generic = feature("a 20x20 frobnicator with a paddle, a ball, bricks, and score");
+        let named = generate_feature(&named);
+        let generic = generate_feature(&generic);
+        assert!(named.ready(), "{named:?}");
+        assert!(generic.ready(), "{generic:?}");
+        assert_eq!(named.derived, generic.derived);
+        assert_eq!(named.templated, generic.templated);
+        let paths = |generation: &Generation| -> Vec<String> {
+            generation.changes[0]
+                .files
+                .iter()
+                .map(|file| file.path.display().to_string())
+                .collect()
+        };
+        assert_eq!(paths(&named), paths(&generic));
+        let name_only = generate_feature(&feature("a 20x20 breakout with score"));
+        assert!(!name_only.ready());
+        assert!(name_only.changes.is_empty());
     }
 
     #[test]

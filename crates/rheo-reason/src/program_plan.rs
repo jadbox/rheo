@@ -116,6 +116,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     // An adversary means a maze: walls block, and the render and loop carry
     // the adversary. Still structural cues, not a game's name.
     let adversary = lower.contains("ghost") || lower.contains("enem") || lower.contains("adversar");
+    let paddle = paddle_game(&lower);
     let mut components = vec![ProgramComponent {
         kind: ComponentKind::Board,
         obligation: format!("`0 <= x < {width}` and `0 <= y < {height}`"),
@@ -167,6 +168,14 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             realization: template_or_missing("pellet_collect"),
             params: template_params("pellet_collect"),
         });
+    } else if lower.contains("brick") && (lower.contains("paddle") || lower.contains("ball")) {
+        components.push(ProgramComponent {
+            kind: ComponentKind::Collision,
+            obligation: "a paddle returns the ball and a brick hit removes the brick and scores"
+                .to_string(),
+            realization: template_or_missing("brick_collision"),
+            params: template_params("brick_collision"),
+        });
     } else if lower.contains("paddle") || lower.contains("collide") {
         components.push(ProgramComponent {
             kind: ComponentKind::Collision,
@@ -213,14 +222,18 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             params: Vec::new(),
         });
     }
-    let render_template = if adversary {
+    let render_template = if paddle {
+        "paddle_render"
+    } else if adversary {
         "maze_render"
     } else if falling {
         "falling_render"
     } else {
         "terminal_render"
     };
-    let loop_template = if adversary {
+    let loop_template = if paddle {
+        "paddle_loop"
+    } else if adversary {
         "maze_loop"
     } else if falling {
         "falling_loop"
@@ -304,6 +317,12 @@ fn names_an_obstacle(lower: &str) -> bool {
         .any(|obstacle| lower.contains(obstacle))
 }
 
+/// A paddle, a ball, and bricks are the behavioral signature of a
+/// paddle-ball-brick board; the game's name selects nothing.
+fn paddle_game(lower: &str) -> bool {
+    lower.contains("paddle") && lower.contains("ball") && lower.contains("brick")
+}
+
 fn motion(lower: &str, falling: bool, adversary: bool) -> ProgramComponent {
     let (obligation, realization, params): (&str, Realization, Vec<&'static str>) = if adversary {
         (
@@ -316,6 +335,12 @@ fn motion(lower: &str, falling: bool, adversary: bool) -> ProgramComponent {
             "the piece falls one row per tick until it is blocked",
             template_or_missing("gravity_step"),
             template_params("gravity_step"),
+        )
+    } else if paddle_game(lower) {
+        (
+            "the paddle moves horizontally and the ball reflects at edges and bricks",
+            template_or_missing("ball_motion"),
+            template_params("ball_motion"),
         )
     } else if lower.contains("wrap") {
         (
@@ -478,6 +503,47 @@ mod tests {
         assert!(kinds.contains(&ComponentKind::Loop));
         assert_eq!(pong.name, "pong");
         assert!(!kinds.contains(&ComponentKind::Growth));
+    }
+
+    #[test]
+    fn a_paddle_ball_brick_plan_is_selected_by_behavior_not_name() {
+        let breakout =
+            plan_program("a 20x20 breakout with a paddle, a ball, bricks, and score")
+                .expect("breakout plan");
+        let frobnicator =
+            plan_program("a 20x20 frobnicator with a paddle, a ball, bricks, and score")
+                .expect("frobnicator plan");
+        let shape = |plan: &ProgramPlan| -> Vec<(ComponentKind, Realization)> {
+            plan.components
+                .iter()
+                .map(|component| (component.kind, component.realization.clone()))
+                .collect()
+        };
+        assert_eq!(shape(&breakout), shape(&frobnicator));
+        assert!(breakout.components.iter().any(|component| {
+            component.kind == ComponentKind::Motion
+                && component.realization == Realization::Template("ball_motion")
+        }));
+        assert!(breakout.components.iter().any(|component| {
+            component.kind == ComponentKind::Collision
+                && component.realization == Realization::Template("brick_collision")
+        }));
+        assert!(breakout.components.iter().any(|component| {
+            component.realization == Realization::Template("center_spawn")
+        }));
+        assert!(breakout.components.iter().any(|component| {
+            component.realization == Realization::Template("paddle_render")
+        }));
+        assert!(breakout.components.iter().any(|component| {
+            component.realization == Realization::Template("paddle_loop")
+        }));
+        assert_eq!(breakout.summary(), (2, 5, 0));
+        // The name alone claims no component.
+        let name_only = plan_program("a 20x20 breakout with score").expect("plan");
+        assert!(name_only.components.iter().any(|component| {
+            component.kind == ComponentKind::Motion
+                && matches!(component.realization, Realization::Missing(_))
+        }));
     }
 
     #[test]
