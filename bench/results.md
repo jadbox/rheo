@@ -83,36 +83,46 @@ none, and one task ends without a verdict at all.
 
 ## Real-commit replay — 2026-12-14
 
-The gate replayed on merged `uuid` commits (pinned clone; patch = `git show <sha>`):
+Ten merged `uuid` commits through `heal --diff`, pinned by SHA in
+`bench/replay.json`; `scripts/bench-replay.sh`. Expected verdicts are the
+measured baseline:
 
 | commit | change | verdict |
 |---|---|---|
-| `285967d` | case-insensitive `urn:uuid:` prefix | **written**, red assert |
-| `34ec102` | v7 counter below the version nibble | **written**, red assert (with `--features v7`) |
-| `4639d67` | subsec ordering for earlier seconds | **written**, red assert (with `--features v7`) |
-| `97eceffa` | `with_additional_precision_bits` | refused: compile-red on an existing function |
-| `fda00eb` | overflow panic fix + benches/Cargo.toml | refused: the diff gate handles `.rs`/`.md`/`.txt` |
+| `285967d` | case-insensitive `urn:uuid:` prefix | **written** (assert) |
+| `34ec102` | v7 counter below the version nibble | **written** (assert, `--features v7`) |
+| `4639d67` | subsec ordering for earlier seconds | **written** (assert, `--features v7`) |
+| `50d44ad` | derive `Ord`/`PartialOrd` for `NonNilUuid` | **written** (compile, new surface) |
+| `6dfb4b1` | `SystemTime` conversions | **written** (compile, new surface) |
+| `97eceffa` | `with_additional_precision_bits` | weak (test exercises only the new method) |
+| `c2d313f` | v7 timestamp overflow | compile-red on an existing function |
+| `02c404f` | fill in additional precision | compile-red on an existing function |
+| `6888837` | context refactoring | compile-red on an existing function |
+| `fda00eb` | overflow fix + benches/Cargo.toml | shape (`.rs`/`.md`/`.txt` only) |
 
-**Three real commits witnessed; zero false admits after the fix.** The replay
-found three gate bugs the authored pilot could not:
+**5 written, 5 refused with causes, 0 false admits.** p50 ≈ 6 s, p95 ≈ 11 s
+per commit on this machine, excluding the first compile.
 
-1. **Coverage misclassification.** `changed_functions` skipped any function
-   below the first `#[cfg(test)]` in a file, so a production change in a module
-   after an early test module was written as a *coverage* change with no
-   red-before. The filter is gone; `library_function_names` already excludes
-   test functions.
-2. **Tail-only red.** `test_module` took everything from the first
-   `#[cfg(test)]` to EOF, so a non-tail test was kept in name only and the
-   production was never reverted. `revert_production` now replaces each changed
-   function with its before slice and keeps every test.
-3. **Feature-gated tests were invisible.** The derived command runs the default
-   feature set; `--test "cargo test --features v7"` names the suite. Two of the
-   five commits (`34ec102`, `4639d67`) need it; without it they are refused as
-   weak.
+The corpus found three more gate bugs, all fixed:
 
-Boundaries named: a compile-red on an existing function still refuses
-(`97eceffa`); a patch touching manifests or benches refuses by shape
-(`fda00eb`).
+1. **Coverage meant “no recognized function”, not “test-only”.** A derive or a
+   trait-impl change with a test was written without a red-before. Coverage now
+   requires the production text (`without_tests`) to be unchanged; a production
+   change outside a function refuses as structural (test:
+   `a_derive_change_with_a_test_refuses_as_structural`).
+2. **`#[cfg(test)] use ...;` swallowed the file.** `block_ranges` ran from the
+   attribute to the next brace, so production after a test-only `use` looked
+   test-only. A test attribute on a statement now ends at its `;` (test:
+   `a_test_statement_does_not_swallow_the_production`).
+3. **New-function red policy.** Removing a new helper that changed callers
+   still reference produced a false compile-red (`urn-prefix`). New functions
+   are kept when an existing function changed; when *all* changed functions are
+   new, they are removed so the test compiles only against the new surface
+   (the allowed compile witness).
+
+Boundaries named: a compile-red on an existing function refuses; a patch that
+touches manifests/benches refuses by shape (a mixed-file pass-through is the
+next product step).
 
 ## Proof labels and the refusal boundary — 2026-12-14
 

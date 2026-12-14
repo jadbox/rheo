@@ -1,0 +1,79 @@
+{
+  "repo": "https://github.com/uuid-rs/uuid",
+  "rows": [
+    {
+      "id": "urn-prefix",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "285967d",
+      "suite": null,
+      "expect": "written"
+    },
+    {
+      "id": "counter-nibble",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "34ec102",
+      "suite": "cargo test --features v7",
+      "expect": "written"
+    },
+    {
+      "id": "subsec-order",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "4639d67",
+      "suite": "cargo test --features v7",
+      "expect": "written"
+    },
+    {
+      "id": "precision-bits",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "97eceffa",
+      "suite": "cargo test --features v7",
+      "expect": "weak",
+      "note": "the test exercises only the new method; the changed existing method is untested -> weak"
+    },
+    {
+      "id": "overflow-benches",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "fda00eb",
+      "suite": null,
+      "expect": "shape"
+    },
+    {
+      "id": "nonnil-ord",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "50d44ad",
+      "suite": "cargo test --features v7",
+      "expect": "written"
+    },
+    {
+      "id": "systemtime",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "6dfb4b1",
+      "suite": "cargo test --features v7",
+      "expect": "written"
+    },
+    {
+      "id": "v7-overflow",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "c2d313f",
+      "suite": "cargo test --features v7",
+      "expect": "compile",
+      "note": "compile-red on an existing function; the law needs an assert-red"
+    },
+    {
+      "id": "precision-fill",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "02c404f",
+      "suite": "cargo test --features v7",
+      "expect": "compile",
+      "note": "compile-red on an existing function; the law needs an assert-red"
+    },
+    {
+      "id": "context-refactor",
+      "repo": "https://github.com/uuid-rs/uuid",
+      "sha": "6888837",
+      "suite": "cargo test --features v7",
+      "expect": "compile",
+      "note": "compile-red on an existing function; the law needs an assert-red"
+    }
+  ]
+}

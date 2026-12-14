@@ -309,6 +309,30 @@ fn a_suite_override_is_the_command_that_runs() {
 }
 
 #[test]
+fn a_derive_change_with_a_test_refuses_as_structural() {
+    // A production change outside a function (a derive) with a test is not a
+    // coverage write; it must refuse, never write without a red.
+    let before = "use std::fmt;\n\n#[derive(Debug)]\npub struct S;\n\nimpl fmt::Display for S {\n    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {\n        write!(f, \"s\")\n    }\n}\n";
+    let after = before.replace("#[derive(Debug)]", "#[derive(Debug, Clone)]");
+    let test = "use diff_write_fixture::S;\n\n#[test]\nfn clones() {\n    let _ = S.clone();\n}\n";
+    let dir = repo("derive", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), &after).expect("after");
+        fs::create_dir_all(dir.join("tests")).expect("tests");
+        fs::write(dir.join("tests/check.rs"), test).expect("test");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(1), "{output}");
+    assert!(
+        output.contains("the production change is not inside a function"),
+        "{output}"
+    );
+    assert!(!output.contains("written"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_weak_test_refuses() {
     let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
     let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
@@ -379,13 +403,13 @@ fn a_frozen_path_refuses_before_the_write() {
 
 #[test]
 fn a_compile_red_on_an_existing_function_refuses() {
-    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
-    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\npub fn g() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn g_is_two() {\n        assert_eq!(super::g(), 2);\n    }\n}\n";
+    let before = "/// Returns x.\npub fn f(x: i64) -> i64 {\n    x\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(1), 1);\n    }\n}\n";
+    let after = "/// Returns x.\npub fn f(x: i32) -> i32 {\n    x\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        let x: i32 = 2;\n        assert_eq!(super::f(x), 2);\n    }\n}\n";
     let dir = repo("compile", &[("src/lib.rs", before)]);
     let patch = patch_after(&dir, || {
         fs::write(dir.join("src/lib.rs"), after).expect("after");
     });
-    let (code, output) = heal(&dir, &patch, Some("f returns 2"), true);
+    let (code, output) = heal(&dir, &patch, None, true);
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("assert-red"), "{output}");
     assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);

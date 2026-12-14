@@ -208,8 +208,8 @@ fn a_test_only_content_is_coverage_not_a_production_repair() {
 
 #[test]
 fn an_existing_function_with_a_compile_red_refuses() {
-    let before = "pub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn f_is_one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
-    let after = "pub fn f() -> i64 {\n    2\n}\n\npub fn g() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn g_is_two() {\n        assert_eq!(super::g(), 2);\n    }\n\n    #[test]\n    fn f_is_two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let before = "pub fn f(x: i64) -> i64 {\n    x\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(1), 1);\n    }\n}\n";
+    let after = "pub fn f(x: i32) -> i32 {\n    x\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        let x: i32 = 2;\n        assert_eq!(super::f(x), 2);\n    }\n}\n";
     let dir = repo("compile-red", before);
     let (code, output) = heal(&dir, after, "f returns 2", true);
     assert_eq!(code, Some(1), "{output}");

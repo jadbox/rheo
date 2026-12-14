@@ -817,15 +817,18 @@ witness.
 - **Clean checkout.** A commit is validated from a checkout with no other
   agent's work; stage only files you own end-to-end.
 
-**Real-commit replay (2026-12-14).** Five merged uuid commits through
-`heal --diff`: three **written** with `red: assert` (`285967d`, `34ec102`,
-`4639d67`), one refused as compile-red on an existing function (`97eceffa`),
-one refused by file shape (`fda00eb`: benches/Cargo.toml). The replay found
-three gate bugs: production below an early `#[cfg(test)]` was misclassified as
-coverage; the red kept only a tail test module; feature-gated tests were
-invisible. Fixed by removing the first-cfg filter, reverting changed functions
-in place, and adding `--test CMD` (CLI) / `suite` (MCP `edit`). Tests
-`diff_write` 15 (suite override), `content_gate` 10, `mcp` 17.
+**Real-commit replay (2026-12-14).** Ten merged uuid commits through
+`heal --diff`, pinned in `bench/replay.json`: **5 written, 5 refused with
+causes, 0 false admits**; p50 ≈ 6 s. Written: `285967d`, `34ec102`, `4639d67`
+(assert), `50d44ad`, `6dfb4b1` (compile, new surface). Refused: `97eceffa`
+(weak), `c2d313f`/`02c404f`/`6888837` (compile-red on an existing function),
+`fda00eb` (file shape). The replay found four gate bugs: production below an
+early `#[cfg(test)]` counted as coverage; the red kept only a tail test
+module; feature-gated tests were invisible; a derive/trait-impl change with a
+test counted as coverage. Fixed by the library-name filter removal,
+`revert_production`, `--test CMD` (CLI) / `suite` (MCP `edit`), and a coverage
+check on `without_tests` (a structural change refuses). Tests `diff_write` 16,
+`content_gate` 10, `mcp` 17.
 
 ## The claim we can defend
 

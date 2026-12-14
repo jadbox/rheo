@@ -842,9 +842,25 @@ fn revert_production(before: &str, after: &str) -> Option<String> {
         return None;
     }
     let mut red = after.to_string();
-    for name in changed {
-        let after_slice = rheo_reason::adapter::function_slice(after, &name)?;
-        let before_slice = rheo_reason::adapter::function_slice(before, &name).unwrap_or("");
+    let existing: Vec<&String> = changed
+        .iter()
+        .filter(|name| rheo_reason::adapter::function_slice(before, name).is_some())
+        .collect();
+    if existing.is_empty() {
+        // Only new functions: remove them. The test cannot compile against
+        // the old surface, which is the allowed compile witness of a new one.
+        for name in &changed {
+            let after_slice = rheo_reason::adapter::function_slice(after, name)?;
+            let at = red.find(after_slice)?;
+            red.replace_range(at..at + after_slice.len(), "");
+        }
+        return Some(red);
+    }
+    // Revert the existing functions; keep new ones, which changed callers may
+    // still reference. A test that exercises only the new surface is weak.
+    for name in existing {
+        let after_slice = rheo_reason::adapter::function_slice(after, name)?;
+        let before_slice = rheo_reason::adapter::function_slice(before, name)?;
         let at = red.find(after_slice)?;
         red.replace_range(at..at + after_slice.len(), before_slice);
     }
@@ -1331,7 +1347,25 @@ pub(crate) fn heal_diff(
         }
     };
     let test = tests.first().cloned();
-    let coverage = changed.is_empty() && goal.is_none();
+    // Coverage means *test-only*. A production change outside the recognized
+    // functions (a derive, a trait impl) is not coverage; it must refuse,
+    // never write without a red.
+    let production_unchanged = files.iter().all(|path| {
+        // A test file and a prose file are not production text.
+        if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
+            return true;
+        }
+        match (
+            before.get(path).and_then(|value| value.as_ref()),
+            after.get(path).and_then(|value| value.as_ref()),
+        ) {
+            (Some(b), Some(a)) => rheo_reason::code_source::without_tests(b)
+                == rheo_reason::code_source::without_tests(a),
+            (None, None) => true,
+            _ => false,
+        }
+    });
+    let coverage = production_unchanged && changed.is_empty() && goal.is_none();
     let mut red_kind = if tests.is_empty() {
         "none (prose)"
     } else if coverage {
@@ -1353,7 +1387,10 @@ pub(crate) fn heal_diff(
         }
     }
     if !coverage && !tests.is_empty() {
-        let red = diff_red(&before, &after, &files)?;
+        let red = match diff_red(&before, &after, &files) {
+            Ok(red) => red,
+            Err(reason) => return diff_refused(patch_arg, &reason, None, 1, as_json),
+        };
         for (path, content) in &red {
             match content {
                 Some(content) => write_at(worktree.dir(), Path::new(path), content)?,
@@ -1426,6 +1463,7 @@ pub(crate) fn heal_diff(
             "tests": tests,
             "red": red_kind,
             "coverage": coverage,
+            "production_unchanged": production_unchanged,
             "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
             "backup": backup_root.display().to_string(),
         }),
@@ -1445,6 +1483,7 @@ pub(crate) fn heal_diff(
                 "tests": tests,
                 "red": red_kind,
                 "coverage": coverage,
+                "production_unchanged": production_unchanged,
                 "backup": backup_root.display().to_string(),
                 "receipt": receipt,
             }))

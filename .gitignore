@@ -118,3 +118,4 @@ colmap/
 # Local feedback logs; both stay on disk, neither is versioned.
 /feedback.md
 /feedback-resolved.md
+bench/.cache/

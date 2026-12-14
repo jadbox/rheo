@@ -268,12 +268,31 @@ fn block_ranges(source: &str, needle: &str) -> Vec<(usize, usize)> {
     let mut from = 0usize;
     while let Some(at) = find_code(source, &mask, needle, from) {
         from = at + needle.len();
+        // A `#[cfg(test)]` on a statement (`use ...;`) is that statement, not
+        // a block that runs to the next brace; treating it as a block removed
+        // production code and made a derive change look test-only.
         let mut open = None;
+        let mut semi = None;
         for (offset, ch) in source[at..].char_indices() {
-            if ch == '{' && mask[at + offset] {
-                open = Some(at + offset);
-                break;
+            if !mask[at + offset] {
+                continue;
             }
+            match ch {
+                ';' => {
+                    semi = Some(at + offset);
+                    break;
+                }
+                '{' => {
+                    open = Some(at + offset);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let Some(semi) = semi {
+            out.push((at, semi));
+            from = semi + 1;
+            continue;
         }
         let Some(open) = open else {
             continue;
@@ -1886,6 +1905,14 @@ mod raw_mask_tests {
 #[cfg(test)]
 mod slice_tests {
     use super::{function_slice, library_function_names, without_tests};
+
+    #[test]
+    fn a_test_statement_does_not_swallow_the_production() {
+        let source = "#[cfg(test)]\nuse std::fmt;\npub fn after() -> i32 { 2 }\n";
+        let out = without_tests(source);
+        assert!(!out.contains("cfg(test)"), "{out}");
+        assert!(out.contains("fn after"), "{out}");
+    }
 
     #[test]
     fn production_after_a_test_module_survives_without_tests() {
