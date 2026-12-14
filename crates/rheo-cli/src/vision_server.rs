@@ -118,7 +118,7 @@ fn ensure() -> Result<String, String> {
     if healthy(&url) {
         require_vision(&url)?;
         touch(&dir);
-        ensure_reaper(&dir)?;
+        ensure_reaper(&dir);
         return Ok(url);
     }
     let lock = dir.join("startup");
@@ -127,7 +127,7 @@ fn ensure() -> Result<String, String> {
         if healthy(&url) {
             require_vision(&url)?;
             touch(&dir);
-            ensure_reaper(&dir)?;
+            ensure_reaper(&dir);
             return Ok(url);
         }
         match fs::create_dir(&lock) {
@@ -136,7 +136,7 @@ fn ensure() -> Result<String, String> {
                     require_vision(&url)?;
                     let _ = fs::remove_dir_all(&lock);
                     touch(&dir);
-                    ensure_reaper(&dir)?;
+                    ensure_reaper(&dir);
                     return Ok(url);
                 }
                 let result = start_server(&dir, &url);
@@ -151,7 +151,7 @@ fn ensure() -> Result<String, String> {
                     return Err(error);
                 }
                 touch(&dir);
-                ensure_reaper(&dir)?;
+                ensure_reaper(&dir);
                 return Ok(url);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -290,20 +290,26 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
     ))
 }
 
-fn ensure_reaper(dir: &Path) -> Result<(), String> {
+fn ensure_reaper(dir: &Path) {
     let pid_file = dir.join("reaper.pid");
     if let Some(pid) = read_pid(&pid_file)
         && alive(pid)
     {
-        return Ok(());
+        return;
     }
-    let exe = std::env::current_exe().map_err(|error| format!("current executable: {error}"))?;
-    let log = OpenOptions::new()
+    let Some(exe) = reaper_path() else {
+        eprintln!("vision: reaper unavailable: no executable path");
+        return;
+    };
+    let Ok(log) = OpenOptions::new()
         .create(true)
         .append(true)
         .open(dir.join("reaper.log"))
-        .map_err(|error| format!("{}: {error}", dir.join("reaper.log").display()))?;
-    let mut command = Command::new(exe);
+    else {
+        eprintln!("vision: reaper unavailable: cannot open reaper.log");
+        return;
+    };
+    let mut command = Command::new(&exe);
     command.args([
         "vision-reaper",
         "--dir",
@@ -312,15 +318,66 @@ fn ensure_reaper(dir: &Path) -> Result<(), String> {
         &idle().to_string(),
     ]);
     command.stdin(Stdio::null());
-    command.stdout(log.try_clone().map_err(|error| error.to_string())?);
+    let Ok(stdout) = log.try_clone() else {
+        eprintln!("vision: reaper unavailable: cannot clone log");
+        return;
+    };
+    command.stdout(stdout);
     command.stderr(log);
-    detach(&mut command)?;
-    let child = command
-        .spawn()
-        .map_err(|error| format!("vision-reaper: {error}"))?;
-    fs::write(&pid_file, child.id().to_string())
-        .map_err(|error| format!("{}: {error}", pid_file.display()))?;
-    Ok(())
+    if let Err(error) = detach(&mut command) {
+        eprintln!("vision: reaper unavailable: {error}");
+        return;
+    }
+    // A rebuild can replace the executable path between current_exe() and
+    // spawn(); retry briefly, then let the image request proceed without a
+    // reaper rather than turning a lifecycle helper into a 500.
+    let mut child = None;
+    for attempt in 0..3 {
+        match command.spawn() {
+            Ok(pid) => {
+                child = Some(pid);
+                break;
+            }
+            Err(error) if attempt < 2 => {
+                eprintln!(
+                    "vision: reaper spawn retry {} ({}): {error}",
+                    attempt + 1,
+                    exe.display()
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => {
+                eprintln!("vision: reaper unavailable ({}): {error}", exe.display());
+                return;
+            }
+        }
+    }
+    let Some(child) = child else {
+        return;
+    };
+    if let Err(error) = fs::write(&pid_file, child.id().to_string()) {
+        eprintln!("vision: reaper pid unavailable: {error}");
+    }
+}
+
+/// The current executable, an explicit `RHEO_BIN`, or `rheo` on `PATH`. A
+/// build may briefly remove the running path; the fallback keeps the reaper
+/// best-effort instead of failing the image request.
+fn reaper_path() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe()
+        && exe.is_file()
+    {
+        return Some(exe);
+    }
+    if let Some(bin) = std::env::var_os("RHEO_BIN").map(PathBuf::from)
+        && bin.is_file()
+    {
+        return Some(bin);
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("rheo"))
+        .find(|candidate| candidate.is_file())
 }
 
 fn detach(command: &mut Command) -> Result<(), String> {
