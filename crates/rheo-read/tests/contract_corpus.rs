@@ -29,9 +29,15 @@ fn the_contract_corpus_census() {
     let report = rheo_read::contracts::report(&dir);
     let dir = dir.display();
     let engaged = report.proofs.len() + report.findings.len() + report.refusals.len();
+    let echo = report
+        .proofs
+        .iter()
+        .filter(|proof| proof.law == "echo")
+        .count();
     eprintln!(
-        "CONTRACT dir={dir} engaged={engaged} proofs={} findings={} refusals={} disengaged={}",
+        "CONTRACT dir={dir} engaged={engaged} proofs={} (judged={} echo={echo}) findings={} refusals={} disengaged={}",
         report.proofs.len(),
+        report.proofs.len() - echo,
         report.findings.len(),
         report.refusals.len(),
         report.disengaged.len()

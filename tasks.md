@@ -561,7 +561,8 @@ the Undivided book **direct 69**, a **hypothetical** property
    `is_code_path`'s "A is present and its language is present" still proved
    with the first changed to "absent" (a negative presence phrase now refuses),
    and `cluster_arms`'s Option doc still proved with `None` moved first or
-   joined by `and` (both now refuse). The census is 113 proofs. The audit
+   joined by `and` (both now refuse). The census is 113 proofs: **76 judged + 37 echo** (the report now names
+   both, so an echo never counts as "proven"). The audit
    rejects its own commutative swaps (an `or` list, a swapped `!=`) as
    non-contradictions. The detector exposed two one-sided admissions.
    A partial-doc threshold (`contains_word_ci`, doc `> 0`, body seeded to

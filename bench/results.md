@@ -115,8 +115,9 @@ The audit also *rejected two of its own mutations* as non-contradictions: an
 That is the label being honest, not the checker.
 
 One proof was withdrawn by the stricter presence model
-(`parse_attribution_question`, 114 -> 113): its `None`/`!(is_empty)` doc cannot
-be carried by one polarity fact. That is the sound trade, not a regression.
+(`parse_attribution_question`): its `None`/`!(is_empty)` doc cannot be carried
+by one polarity fact. The total is 113 proofs, of which **76 are judged and 37
+are echoes** — the report now names both, so an echo never inflates "proven".
 
 **Limit.** 12 of 77 docs have no mutation in this table; the audit is a first
 50-check pass, not exhaustive. The echo proofs (37) are excluded: they are
@@ -324,7 +325,7 @@ The census reports the denominator for each tree:
 ```text
 $ RHEO_CONTRACT_DIR=crates/rheo-read cargo test -p rheo-read --test contract_corpus -- --ignored --nocapture
 CONTRACT dir=…/crates/rheo-read engaged=23 proofs=22 findings=0 refusals=1 disengaged=163
-$ RHEO_CONTRACT_DIR=. …  engaged=123 proofs=114 findings=0 refusals=9 disengaged=1313
+$ RHEO_CONTRACT_DIR=. …  engaged=123 proofs=113 (judged=76 echo=37) findings=0 refusals=10 disengaged=1313
 ```
 
 A chosen proof, with both spans:
@@ -340,14 +341,16 @@ model in the path.
 
 **Boundary.** 163 of 186 documented functions in `rheo-read` state no
 checkable condition (plain description, non-boolean return, or a prose
-condition); 1 refuses. Workspace-wide the ratio is 114 engaged of 1427
-documented. The checker engages a small, exact fragment of real code.
+condition); 1 refuses. Workspace-wide the census engages 123 proofs (76
+judged + 37 echo) of 1436 documented functions — a judged coverage of 5.3%.
+The CLI report, with the guide, shows 77 judged / 37 echo / 12 refused; the
+guide is the only difference. The checker engages a small, exact fragment of real code.
 
 **Fixed.** The census resolved a relative `RHEO_CONTRACT_DIR` against the
 crate's directory, so `crates/rheo-reason/src` silently measured nothing; it
-now resolves against the workspace root. The guided CLI report (115 proven /
-11 refused) differs from the unguided census (114 / 9) by the guide text, not
-by a denominator: both now agree on the tree.
+now resolves against the workspace root. The guided CLI report (77 judged / 37 echo /
+12 refused) differs from the unguided census (76 / 37 / 10) by the guide text,
+not by a denominator: both now agree on the tree, and both name the echoes.
 
 ### Red found by the pilot, fixed
 

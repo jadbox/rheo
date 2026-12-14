@@ -657,6 +657,16 @@ fn surface_receipts(dir: &Path) -> Vec<rheo_code::surface::SurfaceFinding> {
     findings
 }
 
+/// A proof the checker judged from the doc. An `echo` is a self-attested
+/// label — the doc quotes the body — and must not inflate a "proven" count.
+fn judged_proofs(report: &rheo_read::contracts::ContractReport) -> usize {
+    report
+        .proofs
+        .iter()
+        .filter(|proof| proof.law != "echo")
+        .count()
+}
+
 fn report_json(dir: &Path) -> Result<(), String> {
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let pack = domain_pack()?;
@@ -805,7 +815,9 @@ fn report_json(dir: &Path) -> Result<(), String> {
             },
         },
         "contracts": {
-            "proven": contract_report.proofs.len(),
+            "proven": judged_proofs(&contract_report),
+            "echo": contract_report.proofs.len() - judged_proofs(&contract_report),
+            "total": contract_report.proofs.len(),
             "findings": contract_report.findings.len(),
             "refused": contract_report.refusals.len(),
             "disengaged": contract_report.disengaged.len(),
@@ -1560,9 +1572,10 @@ fn report(dir: &Path) -> Result<(), String> {
     let refusals = &contract_report.refusals;
     let proofs = &contract_report.proofs;
     if !pairs.is_empty() || !refusals.is_empty() || !proofs.is_empty() {
+        let judged = judged_proofs(&contract_report);
         println!(
-            "contracts: {} proven, {} pairs, {} refusals",
-            proofs.len(),
+            "contracts: {judged} judged, {} echo, {} pairs, {} refusals",
+            proofs.len() - judged,
             pairs.len(),
             refusals.len()
         );
