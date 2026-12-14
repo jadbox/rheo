@@ -25,7 +25,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
             "id":3,
             "method":"tools/call",
             "params":{
-                "name":"rheo_ask",
+                "name":"ask",
                 "arguments":{"question":"report .","root":root.to_string_lossy()}
             }
         }),
@@ -52,13 +52,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in [
-        "rheo_ask",
-        "rheo_write",
-        "rheo_inspect_img",
-        "rheo_inspect_video",
-        "rheo_demo",
-    ] {
+    for name in ["ask", "edit", "inspect"] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
             "missing {name}: {tools:?}"
@@ -442,7 +436,7 @@ fn rheo_write_advertises_the_patch_shape() {
         .as_array()
         .expect("tools")
         .iter()
-        .find(|tool| tool["name"] == "rheo_write")
+        .find(|tool| tool["name"] == "edit")
         .expect("rheo_write");
     for property in ["content", "path", "goal"] {
         assert_eq!(

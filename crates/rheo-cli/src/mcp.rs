@@ -146,59 +146,39 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 fn tools() -> Value {
     json!([
         tool(
-            "rheo_ask",
-            "Ask Rheo a read-only question. The CLI routes report, audit, explain, check, simplify, prose, image, and short-video questions; pass `source` for a document, code file, image, or .mp4/.webm. An image source runs the local Gemma-4-12B assessment with the question as its focus; a video is decoded by the server at 6 fps with a 32k context and refuses beyond 4 seconds. `panels` splits an image contact sheet into a two-panel strip only, and `roles` labels the two panels left to right.",
+            "ask",
+            "Read-only. Answer a question about a file, a directory, or the local library, with citations. Routes report, audit, explain, check, and simplify. Use it before editing to find the code or doc you need; it never changes the tree.",
             json!({
                 "question": {"type": "string", "description": "The question or command prompt."},
-                "source": {"type": "string", "description": "Optional document, code, or image source. A relative path resolves under `root` or the server's working directory."},
-                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "For an image source, split a contact sheet into a two-panel strip (1 or 2). For more frames, use single images."},
-                "region": {"type": "string", "description": "For an image source, an optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
-                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right (e.g. observed, dissolve); strongly recommended, because the model can conflate a photo and a render."},
+                "source": {"type": "string", "description": "Optional document or code path; a relative path resolves under `root` or the server's working directory."},
                 "root": root_property()
             }),
             &["question"]
         ),
         tool(
-            "rheo_write",
-            "Apply one write. `content` is the whole file (prose, Rust, Python, JSON/YAML by `path`) or a unified patch (Rust/Markdown/text). A whole-file `.py` is syntax-gated; a patch is gated by the changed test target (an integration file runs `--test stem`). The gate keeps a backup and refuses on a contradiction, a failed suite, a weak red, or a frozen path. `goal` narrows to the function it names; when omitted, each changed function's own doc is the subject. One mutation.",
+            "edit",
+            "One gated mutation. `content` is a whole file or a unified patch. Rheo keeps a backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt. Use for code, prose, JSON/YAML.",
             json!({
                 "path": {"type": "string", "description": "The file to write; omit for a patch."},
                 "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
                 "goal": {"type": "string", "description": "Optional claim; narrows the checked function."},
-                "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD); a dirty tree is allowed when `base` is set."},
+                "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
                 "root": root_property()
             }),
             &["content"]
         ),
         tool(
-            "rheo_inspect_img",
-            "Assess a local .jpg or .png with Gemma-4-12B via llama.cpp. The default covers the overall scene, every object/region, and oddities; with `question`, the question is the focus and the three sections remain; `panels` splits a contact sheet into a two-panel strip only, and `roles` labels the two panels left to right; for a sheet with more frames, review each frame as a single image. Advisory, not attested; boxes are estimates and checked against the frame. Requires llama-mtmd-cli and the Gemma-4-12B model (RHEO_VISION_BIN/RHEO_VISION_MODEL/RHEO_VISION_MMPROJ overrides).",
+            "inspect",
+            "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
             json!({
-                "path": {"type": "string", "description": "Image path (.jpg/.jpeg/.png), relative to `root` or the server's working directory."},
+                "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
                 "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
-                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "Split a contact sheet into a two-panel strip (1 or 2) and assess each. For more frames, use single images."},
-                "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
-                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right; strongly recommended, because the model can conflate a photo and a render."},
+                "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "For an image, split a contact sheet into a two-panel strip (1 or 2)."},
+                "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
+                "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right."},
                 "root": root_property()
             }),
             &["path"]
-        ),
-        tool(
-            "rheo_inspect_video",
-            "Assess up to 4 seconds of a local .mp4 or .webm with Gemma-4-12B via llama.cpp. The shared server decodes at 6 fps with 1024 image tokens and a 32k context; the one-shot fallback samples up to four frames. A longer clip refuses (trim it first). Advisory, not attested. Requires ffmpeg, llama.cpp, and the Gemma-4-12B model.",
-            json!({
-                "path": {"type": "string", "description": "Video path (.mp4/.webm), relative to `root` or the server's working directory."},
-                "question": {"type": "string", "description": "Optional focus question applied to each sampled frame."},
-                "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels; defects outside it are marked outside the region."},
-                "root": root_property()
-            }),
-            &["path"]
-        ),
-        tool(
-            "rheo_demo",
-            "Run the six acts over a pinned repo with a demo.json; prints one ledger.",
-            json!({"dir": {"type": "string"}}),
-            &["dir"]
         )
     ])
 }
@@ -252,6 +232,13 @@ fn call(params: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .ok_or("missing tool name")?;
     let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    // Advertise three names; accept the pre-rename names for one release.
+    let name = match name {
+        "rheo_ask" => "ask",
+        "rheo_write" => "edit",
+        "rheo_inspect_img" | "rheo_inspect_video" => "inspect",
+        other => other,
+    };
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
     let root = text("root");
     let path = text("path");
@@ -259,7 +246,7 @@ fn call(params: &Value) -> Result<Value, String> {
     let base = text("base");
     let content = text("content");
     let mut cleanup: Option<PathBuf> = None;
-    if (name == "rheo_inspect_img" || name == "rheo_inspect_video")
+    if name == "inspect"
         && let Some(path) = path
         && Path::new(path).is_relative()
         && !Path::new(path).is_file()
@@ -273,7 +260,7 @@ fn call(params: &Value) -> Result<Value, String> {
         ));
     }
     let cli = match name {
-        "rheo_ask" => {
+        "ask" => {
             let question = text("question").ok_or("question is required")?;
             let mut args = match text("source") {
                 Some(source) => vec![
@@ -297,7 +284,7 @@ fn call(params: &Value) -> Result<Value, String> {
             }
             args
         }
-        "rheo_write" => {
+        "edit" => {
             let content = content.ok_or("content is required")?;
             let proposed = content_file(content)?;
             cleanup = Some(proposed.clone());
@@ -345,31 +332,25 @@ fn call(params: &Value) -> Result<Value, String> {
                 args
             }
         }
-        "rheo_inspect_img" => {
+        "inspect" => {
             let path = path.ok_or("`path` is required")?;
+            let video = Path::new(path)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "mp4" | "webm"));
             let mut args = vec!["ask".to_string(), path.to_string()];
             if let Some(question) = text("question").filter(|question| !question.trim().is_empty()) {
                 args.push(question.to_string());
             }
-            if let Some(panels) = panels_argument(&arguments) {
-                args.push("--panels".to_string());
-                args.push(panels);
-            }
-            if let Some(region) = region_argument(&arguments) {
-                args.push("--region".to_string());
-                args.push(region);
-            }
-            if let Some(roles) = roles_argument(&arguments) {
-                args.push("--roles".to_string());
-                args.push(roles);
-            }
-            args
-        }
-        "rheo_inspect_video" => {
-            let path = path.ok_or("`path` is required")?;
-            let mut args = vec!["ask".to_string(), path.to_string()];
-            if let Some(question) = text("question").filter(|question| !question.trim().is_empty()) {
-                args.push(question.to_string());
+            if !video {
+                if let Some(panels) = panels_argument(&arguments) {
+                    args.push("--panels".to_string());
+                    args.push(panels);
+                }
+                if let Some(roles) = roles_argument(&arguments) {
+                    args.push("--roles".to_string());
+                    args.push(roles);
+                }
             }
             if let Some(region) = region_argument(&arguments) {
                 args.push("--region".to_string());
@@ -391,9 +372,8 @@ fn call(params: &Value) -> Result<Value, String> {
     if let Some(root) = root {
         command.current_dir(root);
     }
-    if name == "rheo_inspect_img"
-        || name == "rheo_inspect_video"
-        || (name == "rheo_ask"
+    if name == "inspect"
+        || (name == "ask"
             && arguments
                 .get("source")
                 .and_then(Value::as_str)
@@ -420,7 +400,7 @@ fn call(params: &Value) -> Result<Value, String> {
     content.push_str(&String::from_utf8_lossy(&output.stderr));
     // `ask` answers with a verdict: a contract finding exits 1 and is the
     // answer, not a failed tool call. A write that refuses stays an error.
-    let is_error = if name == "rheo_ask" {
+    let is_error = if name == "ask" {
         content.trim().is_empty()
     } else {
         !output.status.success()

@@ -367,7 +367,7 @@ The full ledger is `tasks.md`; the settled choices are `docs/decisions/`.
 
 Rheo is read-mostly with **one mutation**. The loop is read → plan → write →
 verify; every answer carries spans, every refusal names a next command, and
-nothing is written without `--write` (CLI) or `rheo_write` (MCP).
+nothing is written without `--write` (CLI) or `edit` (MCP).
 
 ### The CLI, by task
 
@@ -457,12 +457,14 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-Five tools: `rheo_ask`, `rheo_write`, `rheo_inspect_img`,
-`rheo_inspect_video`, `rheo_demo`. `rheo_ask` is the same read prompts;
-`rheo_write` is the one mutation (whole file, or a unified patch with `path`
-omitted); `rheo_inspect_img` and `rheo_inspect_video` shortcut the assessments;
-`rheo_demo` runs the six acts. A refusal returns
-`isError: true` and the receipt. After a rebuild,
+Three tools: **`ask`**, **`edit`**, **`inspect`**. The server is named `rheo`,
+so agents see `rheo.ask` — no double prefix. `ask` is read-only (report, audit,
+explain, check, simplify); `edit` is the one mutation (whole file, or a unified
+patch with `path` omitted) and refuses without a discriminating test;
+`inspect` assesses an image or a short video. The pre-rename names
+(`rheo_ask`, `rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) are
+accepted for one release but not advertised; `demo` is not advertised. A
+refusal returns `isError: true` and the receipt. After a rebuild,
 `scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,
 `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
 `RHEO_MCP_DIRS`. Set `RHEO_BIN` if the config points elsewhere.
@@ -480,7 +482,7 @@ refuses.
 A question with an image is the focus (`assess <path> for clipping`). `--panels
 2` splits a contact sheet into two columns; `--roles a,b` labels them; `--region
 x1,y1,x2,y2` scopes one box. Higher panel counts and a region with panels
-refuse. MCP `rheo_inspect_img` and `rheo_inspect_video` are the shortcuts.
+refuse. MCP `inspect` is the shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
