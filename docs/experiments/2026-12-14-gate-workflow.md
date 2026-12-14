@@ -53,6 +53,31 @@ write path stays for tool handoff (MCP `edit`); the check is the agent loop.
 An agent check that writes to the tree, or a mixed diff that cannot be checked
 at all without hand-splitting.
 
+## Update — no-context agent (2026-12-14)
+
+A fresh subagent with no project context built the same kind of crate
+(`parse_duration` + tests) in `tmpagent/workflow-probe`. Report, verbatim in
+substance:
+
+- Tools: shell (`git init`, `cargo test`), direct file write/edit. One test
+  failure (an overflow mapping), fixed by an edit, rerun green.
+- Rheo use: **none** — no `rheo.ask`, `rheo.edit`, `rheo.inspect_media`, no CLI.
+- Reason: "the task was a self-contained Rust crate, so direct file and Cargo
+  tools were sufficient."
+- Again: no.
+
+This is not a tooling failure; it is a fit failure. A self-contained crate with
+an exact test has **no verification moment**: the test is already the witness,
+and no contract or diff needs checking. The gate matters when the test's
+discrimination is uncertain, the doc states a condition, or a risky diff is
+about to land. The agent will not remember a niche tool for a task that does
+not need it.
+
+**Consequence for Task 1:** stop selling the gate as the agent's write path.
+Put the check where the decision is — the commit/PR — and make the mixed-file
+`partial` verdict work so real diffs can be checked. CI is the trigger; the
+agent is not.
+
 ## Sources
 
 `tmpagent/gate-experiment` (local), `crates/rheo-cli/src/content_gate.rs`,

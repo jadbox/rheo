@@ -46,6 +46,12 @@ An agent experiment in `tmpagent/gate-experiment` changed the first slice:
 path stays for tool handoff; the check is the loop. Mixed files as `unchecked`
 with a `partial` verdict, then a `rheo gate` verb and the CI wrapper.
 
+**No-context agent (same day).** A fresh subagent built a standalone crate with
+an exact test and used **no Rheo tool at all**: direct edits and `cargo test`
+were sufficient. The task had no verification moment. The gate's trigger is the
+commit/PR, not the agent's memory: put the check there, and make real mixed
+diffs checkable.
+
 ## Constraints
 
 - No false admit; a pass-through file is *named* and digested, never silently
