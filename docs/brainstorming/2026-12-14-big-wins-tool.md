@@ -31,6 +31,26 @@ testing, change-scoped contract review, or an attested change digest?
 Machine: Razer Blade 18, i9-13950HX, 64 GB, RTX 4090 Laptop; tree at
 `bea02937`.
 
+## Update — both candidates measured and falsified
+
+**Contract-driven mutation testing.** Two semantic mutants against the existing
+suite: `contains_word_ci` (`count > 0` -> `> 1`) fails 3 tests; `is_determiner`
+(`DETERMINERS` -> `INTERROGATIVES`) fails 6. The tests already pin the
+behavior, so the report is an all-killed list. Mutation testing pays only on
+weak suites; a precise assertion kills the mutant by construction.
+
+**Change-scoped contract review.** Ran the checker on the functions touched by
+real commits:
+
+| tree | commits | touched fns | engaged | findings |
+|---|---:|---:|---:|---:|
+| uuid | 9 | 40 | **0** | 0 |
+| this repo | 10 | 23 | **1** | 0 |
+
+On a contract-rich crate the review says nothing; on our own recent work it
+says nothing. Coverage (3.6%) is not the problem; the touched functions do not
+state conditions.
+
 ## Constraints
 
 - One law, one ledger; no LLM in the answer path.
@@ -94,28 +114,25 @@ the covering test, not just the verdict.
 
 ## Decision
 
-**Build the contract-driven mutation report; do not re-ship the gate.**
-Start with the 7 harvested semantic mutants on this tree, then extend to every
-judged proof whose doc admits a negation and whose suite is runnable.
+**Build neither.** Both new candidates were falsified before implementation:
+mutation testing is redundant on precise tests, and the change-scoped review
+has no engagements on real commits. The only measured tool win is the witness
+gate, and it already exists. The next solid step is to measure the gate on ten
+real PRs; if the red-before rate is low, the honest outcome is that Rheo's tool
+value is the gate plus the exact reader, not a new surface.
 
-Accept: `rheo contracts --mutants [--test CMD]` (name pending) with a receipt
-per mutant.
-Defer: the witness CI wrapper (exists; needs only a measurement).
-Defer: the doc review and the digest.
+Accept: the gate's ten-PR replay.
+Reject: the mutation report and the contract review (recorded losers).
+Defer: the digest.
 
 ## Tasks
 
-- [ ] Reuse the harvest selector; for each mutant, run the suite in a worktree
-      with the mutant applied; record killed / survived / unreachable / timeout.
-- [ ] Report the covering test for each kill; a kill by an unrelated test is
-      labelled, not counted as a contract witness.
-- [ ] Run on the 7 rows, then on the 8 external proofs (uuid, once_cell,
-      dashmap) where a negation exists.
-- [ ] Metrics: contracts, mutable, killed, survived, unreachable, timeout,
-      p50/p95 per mutant; survivors with doc/body spans.
-- [ ] Gate: if survivors are dominated by missing tests, ship the report as
-      "untested documented contracts". If kill rates are high and timeouts low,
-      ship it as a CI check.
+- [ ] Ten merged PRs from uuid (or another pinned repo): parent checkout, apply
+      only the test, run it (expect red), apply production (expect green).
+- [ ] Replay each diff through `heal --diff`; record red-before, verdict, cause.
+- [ ] Metrics: red-before rate, false admits, false refusals, p50/p95.
+- [ ] If the rate is low: stop feature work; the tool's solid claim is the
+      reader and the gate, and the preview says so.
 
 ## Falsifier
 
@@ -126,12 +143,12 @@ of magnitude makes the tool a batch job, not a gate.
 
 ## Losers
 
-- The witness gate as a new win — it already exists; only a CI wrapper is
-  missing.
+- Contract-driven mutation testing — precise tests kill the mutants; the
+  report is noise. Falsified with 3 and 6 failing tests.
+- The change-scoped contract review — 0/40 engagements on uuid, 1/23 here.
 - The attested change digest — no measurement.
-- A blocking doc/body review — 3.6% coverage.
-- Random token mutation testing — it measures coverage; the doc's negation is
-  the law.
+- Random token mutation testing — it measures coverage, not contracts.
+- The witness gate as a *new* win — it exists; only a replay number is missing.
 
 ## Sources
 
