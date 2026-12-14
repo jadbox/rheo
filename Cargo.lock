@@ -598,6 +598,7 @@ dependencies = [
  "rheo-simplify",
  "rheo-tool",
  "rheo-ts",
+ "rheo-wgsl",
  "serde_json",
  "serde_yml",
  "world-plugin",

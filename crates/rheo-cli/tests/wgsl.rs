@@ -52,17 +52,70 @@ fn check_refuses_a_wgsl_file_by_name() {
 }
 
 #[test]
-fn optimize_refuses_a_wgsl_write_by_name() {
-    let (dir, file) = shader("optimize");
+fn optimize_cuts_unreachable_wgsl_and_duplicate_lets() {
+    let dir = std::env::temp_dir().join(format!("rheo-wgsl-optimize-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("room.wgsl");
+    let source = r#"
+struct Camera { position: vec4<f32>, }
+@group(0) @binding(0) var<uniform> camera: Camera;
+
+fn dead() -> f32 {
+    return 1.0;
+}
+
+@compute @workgroup_size(1)
+fn main() {
+    let d = 2.0;
+    let a = d * d;
+    let b = d * d;
+    let c = a + b;
+}
+"#;
+    fs::write(&file, source).expect("shader");
+    let preview = Command::new(binary())
+        .args(["optimize", &file.display().to_string()])
+        .output()
+        .expect("optimize");
+    let text = String::from_utf8_lossy(&preview.stdout).into_owned()
+        + &String::from_utf8_lossy(&preview.stderr);
+    assert_eq!(preview.status.code(), Some(0), "{text}");
+    assert!(text.contains("unused fn dead"), "{text}");
+    assert!(text.contains("duplicate let b -> a"), "{text}");
+    assert!(text.contains("certified"), "{text}");
+    assert_eq!(fs::read_to_string(&file).expect("source"), source);
+
+    let written = Command::new(binary())
+        .args(["optimize", &file.display().to_string(), "--write"])
+        .output()
+        .expect("optimize write");
+    let text = String::from_utf8_lossy(&written.stdout).into_owned()
+        + &String::from_utf8_lossy(&written.stderr);
+    assert_eq!(written.status.code(), Some(0), "{text}");
+    let edited = fs::read_to_string(&file).expect("edited");
+    assert!(!edited.contains("fn dead"), "{edited}");
+    assert!(edited.contains("let b = a;"), "{edited}");
+    assert!(edited.contains("let c = a + b;"), "{edited}");
+    assert!(dir.join("room.wgsl.rheo-backup").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn optimize_without_a_wgsl_entry_point_refuses_by_name() {
+    let dir = std::env::temp_dir().join(format!("rheo-wgsl-no-root-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("lib.wgsl");
+    fs::write(&file, "fn helper() -> f32 { return 1.0; }\n").expect("shader");
     let output = Command::new(binary())
-        .args(["optimize", &file])
+        .args(["optimize", &file.display().to_string()])
         .output()
         .expect("optimize");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("optimize has no WGSL write pass"), "{text}");
-    assert!(text.contains("summarize"), "{text}");
+    assert!(text.contains("no @vertex/@fragment/@compute"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
 

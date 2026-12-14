@@ -149,9 +149,10 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             name: "WGSL",
             language: Some(Language::Wgsl),
             // The shared sentence reader reads the Rust-shaped body; the
-            // adapter owns the spelling. `check` and the rewrite passes do
-            // not exist for a shader yet.
-            verbs: &[Verb::Read],
+            // adapter owns the spelling. `optimize` is a static safe-cut pass:
+            // unreachable functions and duplicate pure lets. `check` and the
+            // semantic rewrites do not exist for a shader yet.
+            verbs: &[Verb::Read, Verb::Optimize],
         },
     ),
     unread(&["go"], "Go"),

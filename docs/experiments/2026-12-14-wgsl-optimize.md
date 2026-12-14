@@ -2,21 +2,27 @@
 
 ## Current state
 
-The WGSL adapter is **Read-only** (`rheo-code/src/code_reader.rs`):
-`optimize`, `simplify`, and `condense` refuse by name with
-“optimize has no WGSL write pass yet; WGSL reads; use `summarize` for a
-read-only summary or `audit` for the structural review.” `summarize` and
-`audit` do work: the adapter reads functions, entry points, bindings, and
-structural review facts.
+WGSL now has a **static safe-cut** optimize pass (`rheo_wgsl::safe_edits`;
+decision [`0221`](../decisions/0221-wgsl-safe-cuts.md)):
 
-`tmpagent/optimize-probe/shader.wgsl` confirms:
+1. **Unreachable helper removal.** A function not reachable from any
+   `@vertex`/`@fragment`/`@compute` root, attribute-marked function, or global
+   initializer cannot run; removing it is semantics-preserving. A module with
+   no stage entry point has no proof root and refuses.
+2. **Adjacent duplicate pure `let` collapse.** Two consecutive single-line
+   `let` bindings with the same rhs at the same indentation become
+   `let second = first;`. The rhs must contain no call, constructor, or
+   statement; the first binding is in scope. This removes the duplicate
+   operation without changing evaluation order.
 
-```text
-$ rheo optimize tmpagent/optimize-probe/shader.wgsl
-rheo: optimize has no WGSL write pass yet; WGSL reads; ...
-$ rheo summarize tmpagent/optimize-probe/shader.wgsl
-code summary: ... (2 functions, 2 explained, 0 refused)
-```
+`--write` applies those proofs with a `.rheo-backup` copy. `summarize` and
+`audit` remain read-only and work on WGSL. Workgroup size, precision,
+vectorization, and pipeline variants are **not** rewritten: those need a
+target-GPU benchmark and output differential, so they stay advisory here.
+
+`tmpagent/optimize-probe/shader.wgsl` has no unused helper or duplicate let,
+so its preview is “already canonical”; a fixture with both cuts removes/rewrites
+them and keeps the entry point. Tests: `rheo-wgsl` 9, `wgsl` CLI 10.
 
 ## Perplexity findings
 
@@ -73,11 +79,10 @@ Naga/wgpu validation guidance.
 
 ## Recommendation
 
-Do **not** add source rewrites yet. Workgroup size, precision, vectorization,
-and pipeline variants need a target-GPU benchmark and an output differential;
-a static rewrite would violate the “no sound rewrite without an oracle” rule.
-The safe first slice is a read-only WGSL report over the existing `review`
-facts (unused helpers, dynamic indexes, struct copies, workgroup size and
-binding layout) plus a benchmark harness. A write pass lands only with a Naga
-validation + GPU differential oracle and a named falsifier: output differs, or
-p95 regresses on the target.
+The static cuts are the safe default: an unreachable function or a duplicate
+pure `let` has a proof, not a performance guess. Do **not** add the performance
+rewrites yet. Workgroup size, precision, vectorization, and pipeline variants
+need a target-GPU benchmark and an output differential; a static rewrite would
+violate the “no sound rewrite without an oracle” rule. Those land only with a
+Naga validation + GPU differential oracle and a named falsifier: output
+differs, or p95 regresses on the target.

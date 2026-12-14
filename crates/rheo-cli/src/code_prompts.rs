@@ -1399,9 +1399,19 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: 
     if !report.edits.is_empty() {
         let copy = rheo_simplify::save::condensed_output_path(file);
         println!("  save:  `and save` writes {}", copy.display());
-        println!(
-            "  apply: `and overwrite`, `--write`, or `--yes` writes in place (backup + covering tests)"
-        );
+        if file
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("wgsl"))
+        {
+            println!(
+                "  apply: `and overwrite`, `--write`, or `--yes` writes in place (static proof + backup)"
+            );
+        } else {
+            println!(
+                "  apply: `and overwrite`, `--write`, or `--yes` writes in place (backup + covering tests)"
+            );
+        }
     }
 }
 
@@ -1415,6 +1425,52 @@ fn save_copy(file: &Path, report: &rheo_host::update::OptimizeReport) -> Result<
     fs::write(&copy, proposal).map_err(|error| format!("{}: {error}", copy.display()))?;
     println!("saved copy {}", copy.display());
     Ok(())
+}
+
+/// WGSL has no cargo oracle and no semantic rewrite pass. Its safe cuts are
+/// static: an unreachable helper cannot run; an adjacent pure `let` with the
+/// same rhs reuses the first binding. The proof is the certificate.
+fn optimize_wgsl(
+    file: &Path,
+    preview: bool,
+) -> Result<rheo_host::update::OptimizeReport, String> {
+    let source =
+        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let edits = rheo_wgsl::safe_edits(&source)?;
+    let mut report = rheo_host::update::OptimizeReport {
+        rewritten: Vec::new(),
+        unchanged: Vec::new(),
+        no_test: Vec::new(),
+        law_proven: Vec::new(),
+        certificates: edits
+            .iter()
+            .map(|edit| format!("{}: {}", edit.name, edit.proof))
+            .collect(),
+        gate_refused_with_law: 0,
+        gate_refused_with_law_names: Vec::new(),
+        refused: Vec::new(),
+        folds: Vec::new(),
+        backup: None,
+        edits: edits
+            .iter()
+            .map(|edit| rheo_host::update::OptimizeEdit {
+                name: edit.name.clone(),
+                before: edit.before.clone(),
+                after: edit.after.clone(),
+                applies: true,
+            })
+            .collect(),
+        proposal: preview.then(|| rheo_wgsl::apply_edits(&source, &edits)),
+    };
+    if !preview && !edits.is_empty() {
+        let updated = rheo_wgsl::apply_edits(&source, &edits);
+        let backup = PathBuf::from(format!("{}.rheo-backup", file.display()));
+        fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+        fs::write(file, updated).map_err(|error| format!("{}: {error}", file.display()))?;
+        report.rewritten = edits.iter().map(|edit| edit.name.clone()).collect();
+        report.backup = Some(backup);
+    }
+    Ok(report)
 }
 
 fn optimize_code_file(
@@ -1444,6 +1500,13 @@ fn optimize_code_file(
         } else {
             rheo_host::update::optimize_py(file)
         };
+    }
+    let wgsl = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
+        adapter.has(rheo_code::code_reader::Verb::Optimize)
+            && adapter.language == Some(rheo_code::code_reader::Language::Wgsl)
+    });
+    if wgsl {
+        return optimize_wgsl(file, preview);
     }
     // A same-file identical-body pair is a duplicate the census reported and
     // this pass can prove: delete the copy, rename its call sites, and gate

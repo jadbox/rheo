@@ -118,10 +118,11 @@ calls on tasks that need the unique capability, not total calls.
   `gate-fast`, and the exhaustive parallel runner in the release gate. The
   measurements and deferrals are in
   [`docs/experiments/2026-12-14-build-performance.md`](./docs/experiments/2026-12-14-build-performance.md).
-- **WGSL optimize boundary.** The adapter is read-only: `optimize`/`simplify`/
-  `condense` refuse WGSL by name; `summarize`/`audit` read it. The runtime and
-  compilation research, and the benchmark-oracle requirement before any write
-  pass, is in
+- **WGSL safe cuts.** `optimize`/`simplify`/`condense` remove unreachable
+  functions and collapse adjacent duplicate pure `let` bindings; `--write`
+  keeps a `.rheo-backup`. No entry point refuses. `summarize`/`audit` remain
+  read-only. Performance rewrites still need a target-GPU benchmark; research
+  in
   [`docs/experiments/2026-12-14-wgsl-optimize.md`](./docs/experiments/2026-12-14-wgsl-optimize.md).
 - **Optimize folds.** User testing in `tmpagent/optimize-probe/`: a distinct
   doc no longer folds, previews report duplicate folds, code `--json` is JSON,

@@ -205,6 +205,19 @@ pub struct Review {
     pub largest_struct: Option<(String, usize)>,
 }
 
+/// One source cut with its static proof. A safe edit never needs a GPU
+/// benchmark: an unreachable function cannot execute, and a duplicate pure
+/// `let` in the same block has the same value as its first binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SafeEdit {
+    pub name: String,
+    pub start: usize,
+    pub end: usize,
+    pub before: String,
+    pub after: String,
+    pub proof: String,
+}
+
 /// Every function name with its byte range, scanning the masked source once.
 fn ranges(source: &str) -> Vec<(String, usize, usize)> {
     let masked = masked(source);
@@ -496,6 +509,237 @@ pub fn review(source: &str) -> Review {
     }
 }
 
+fn line_bounds(source: &str, at: usize) -> (usize, usize) {
+    let start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let end = source[at..]
+        .find('\n')
+        .map(|offset| at + offset + 1)
+        .unwrap_or(source.len());
+    (start, end)
+}
+
+/// The item start through attached attributes and comments, never a blank
+/// separator. A removed function must not orphan its `@...` line.
+fn item_start(source: &str, fn_at: usize) -> usize {
+    let mut start = line_bounds(source, fn_at).0;
+    while start > 0 {
+        let prev_end = start - 1;
+        let prev_start = source[..prev_end]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let line = source[prev_start..prev_end].trim();
+        if line.is_empty() {
+            break;
+        }
+        if line.starts_with('@')
+            || line.starts_with("//")
+            || line.starts_with("/*")
+            || line.starts_with('*')
+            || line.starts_with("*/")
+        {
+            start = prev_start;
+        } else {
+            break;
+        }
+    }
+    start
+}
+
+fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// A single-line `let name = rhs;` whose rhs is a pure expression: no call,
+/// constructor, or statement. Consecutive pure lets with identical rhs are
+/// the duplicate-operation fold.
+fn pure_let(trimmed: &str, original: &str, indent: &str) -> Option<(String, String, String)> {
+    if original.contains("//") || original.contains("/*") {
+        return None;
+    }
+    if !trimmed.starts_with("let ") || !trimmed.ends_with(';') {
+        return None;
+    }
+    let rest = trimmed[4..trimmed.len() - 1].trim();
+    let (name, rhs) = rest.split_once('=')?;
+    let name = name.trim();
+    let rhs = rhs.trim();
+    if !is_name(name) || rhs.is_empty() {
+        return None;
+    }
+    if rhs.contains('(') || rhs.contains('{') || rhs.contains(';') {
+        return None;
+    }
+    Some((name.to_string(), rhs.to_string(), indent.to_string()))
+}
+
+fn has_attribute(source: &str, fn_at: usize) -> bool {
+    let start = item_start(source, fn_at);
+    source[start..fn_at]
+        .lines()
+        .any(|line| line.trim_start().starts_with('@'))
+}
+
+/// Safe source cuts with static proofs:
+/// - an unreachable helper cannot run from any `@vertex`/`@fragment`/`@compute`
+///   root;
+/// - adjacent pure `let`s with an identical rhs can reuse the first binding.
+///
+/// No entry point means no proof root: refuse rather than cut every function.
+pub fn safe_edits(source: &str) -> Result<Vec<SafeEdit>, String> {
+    let ranges = ranges(source);
+    if !ranges
+        .iter()
+        .any(|(name, _, _)| entry_point(source, name))
+    {
+        return Err(
+            "no @vertex/@fragment/@compute entry point: no safe cut root".to_string(),
+        );
+    }
+    let masked = masked(source);
+    let names: std::collections::BTreeSet<String> =
+        ranges.iter().map(|(name, _, _)| name.clone()).collect();
+    let mut roots: std::collections::BTreeSet<String> = ranges
+        .iter()
+        .filter(|(name, start, _)| {
+            entry_point(source, name) || has_attribute(source, *start)
+        })
+        .map(|(name, _, _)| name.clone())
+        .collect();
+    // A global initializer can call a helper outside every function body; it
+    // is a root too. Blank the function ranges before scanning.
+    let mut global = masked.as_bytes().to_vec();
+    for (_, start, end) in &ranges {
+        global[*start..*end].fill(b' ');
+    }
+    let global = String::from_utf8_lossy(&global);
+    for callee in calls(&global) {
+        if names.contains(callee) {
+            roots.insert(callee.to_string());
+        }
+    }
+    let mut callees_by: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for (name, start, end) in &ranges {
+        for callee in calls(&masked[*start..*end]) {
+            if names.contains(callee) {
+                callees_by
+                    .entry(name.clone())
+                    .or_default()
+                    .push(callee.to_string());
+            }
+        }
+    }
+    let mut reachable = roots.clone();
+    let mut stack: Vec<String> = roots.into_iter().collect();
+    while let Some(name) = stack.pop() {
+        if let Some(callees) = callees_by.get(&name) {
+            for callee in callees {
+                if reachable.insert(callee.clone()) {
+                    stack.push(callee.clone());
+                }
+            }
+        }
+    }
+    let unused: std::collections::BTreeSet<String> = names
+        .into_iter()
+        .filter(|name| !reachable.contains(name))
+        .collect();
+    let mut edits = Vec::new();
+    for (name, start, end) in &ranges {
+        if !unused.contains(name) {
+            continue;
+        }
+        let start = item_start(source, *start);
+        let end = if source[*end..].starts_with('\n') {
+            *end + 1
+        } else {
+            *end
+        };
+        edits.push(SafeEdit {
+            name: format!("unused fn {name}"),
+            before: source[start..end].to_string(),
+            after: String::new(),
+            proof: format!(
+                "`{name}` is unreachable from every stage entry point, attribute root, and global initializer"
+            ),
+            start,
+            end,
+        });
+    }
+    for (name, start, end) in &ranges {
+        if unused.contains(name) {
+            continue;
+        }
+        let mut at = *start;
+        let end = *end;
+        let mut previous: Option<(String, String, String)> = None;
+        while at < end {
+            let (line_start, line_end) = line_bounds(source, at);
+            if line_end <= at {
+                break;
+            }
+            let original = &source[line_start..line_end];
+            let code = &masked[line_start..line_end];
+            let trimmed = code.trim();
+            let indent = &code[..code.len() - code.trim_start().len()];
+            if let Some((let_name, rhs, indent)) = pure_let(trimmed, original, indent) {
+                if let Some((previous_rhs, previous_name, previous_indent)) = &previous
+                    && previous_rhs == &rhs
+                    && previous_indent == &indent
+                    && previous_name != &let_name
+                {
+                    let newline = if original.ends_with("\r\n") {
+                        "\r\n"
+                    } else if original.ends_with('\n') {
+                        "\n"
+                    } else {
+                        ""
+                    };
+                    edits.push(SafeEdit {
+                        name: format!("duplicate let {let_name} -> {previous_name}"),
+                        before: original.to_string(),
+                        after: format!("{indent}let {let_name} = {previous_name};{newline}"),
+                        proof: format!(
+                            "adjacent pure `let` with the same right-hand side; `{previous_name}` is in scope"
+                        ),
+                        start: line_start,
+                        end: line_end,
+                    });
+                }
+                previous = Some((rhs, let_name, indent));
+            } else {
+                previous = None;
+            }
+            at = line_end;
+        }
+    }
+    edits.sort_by_key(|edit| edit.start);
+    let mut kept = Vec::new();
+    let mut last_end = 0;
+    for edit in edits {
+        if edit.start >= last_end {
+            last_end = edit.end;
+            kept.push(edit);
+        }
+    }
+    Ok(kept)
+}
+
+/// Apply non-overlapping safe edits in source order.
+pub fn apply_edits(source: &str, edits: &[SafeEdit]) -> String {
+    let mut ordered: Vec<&SafeEdit> = edits.iter().filter(|edit| edit.start < edit.end).collect();
+    ordered.sort_by_key(|edit| edit.start);
+    let mut out = source.to_string();
+    for edit in ordered.into_iter().rev() {
+        out.replace_range(edit.start..edit.end.min(out.len()), &edit.after);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,6 +834,75 @@ fn main() {
         assert_eq!(review.largest_struct, Some(("Big".to_string(), 4)), "{review:?}");
         assert!(review.largest.iter().any(|(name, _)| name == "sample"), "{review:?}");
         assert!(review.deepest[0].1 >= 3, "{review:?}");
+    }
+
+    #[test]
+    fn safe_edits_cut_unreachable_functions_and_duplicate_lets() {
+        let source = r#"
+@group(0) @binding(0) var<uniform> camera: Camera;
+
+fn dead() -> f32 {
+    return 1.0;
+}
+
+@compute @workgroup_size(1)
+fn main() {
+    let d = 2.0;
+    let a = d * d;
+    let b = d * d;
+    let c = a + b;
+}
+"#;
+        let edits = safe_edits(source).expect("safe edits");
+        assert!(
+            edits.iter().any(|edit| edit.name == "unused fn dead"),
+            "{edits:?}"
+        );
+        assert!(
+            edits
+                .iter()
+                .any(|edit| edit.name == "duplicate let b -> a"),
+            "{edits:?}"
+        );
+        let edited = apply_edits(source, &edits);
+        assert!(!edited.contains("fn dead"), "{edited}");
+        assert!(edited.contains("let b = a;"), "{edited}");
+        assert!(edited.contains("let c = a + b;"), "{edited}");
+    }
+
+    #[test]
+    fn safe_edits_refuse_without_an_entry_point() {
+        let error = safe_edits("fn helper() -> f32 { return 1.0; }").expect_err("no root");
+        assert!(error.contains("no @vertex/@fragment/@compute"), "{error}");
+    }
+
+    #[test]
+    fn safe_edits_keep_a_helper_called_by_a_global_initializer() {
+        let source = r#"
+const VALUE: f32 = helper();
+fn helper() -> f32 { return 1.0; }
+@compute @workgroup_size(1)
+fn main() {
+    let x = VALUE;
+}
+"#;
+        let edits = safe_edits(source).expect("safe edits");
+        assert!(
+            !edits.iter().any(|edit| edit.name == "unused fn helper"),
+            "{edits:?}"
+        );
+    }
+
+    #[test]
+    fn safe_edits_keep_a_reachable_helper() {
+        let source = r#"
+fn helper() -> f32 { return 1.0; }
+@compute @workgroup_size(1)
+fn main() {
+    let x = helper();
+}
+"#;
+        assert!(safe_edits(source).expect("safe edits").is_empty());
     }
 
     #[test]

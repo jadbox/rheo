@@ -435,6 +435,9 @@ rheo optimize src/lib.rs
 rheo simplify src/lib.rs
 rheo condense notes.md
 
+# WGSL: static safe cuts (unreachable helpers, duplicate pure lets).
+rheo optimize room.wgsl
+
 # A prose file condenses only under the reader's invariance witness.
 rheo optimize notes.md
 # A shortened summary (labelled lossy; drops detail); --write saves a copy.
