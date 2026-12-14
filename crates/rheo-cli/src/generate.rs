@@ -12,6 +12,7 @@ use crate::feature_review::{
     FeatureReview, FeatureReviewReport, ReviewCitation, ReviewCounts, ReviewStatus,
     review_document,
 };
+use crate::library::{LibraryPassage as LibraryHint, passages_for};
 use rheo_code::feature_spec::{FeatureSpec, FeatureStatus, parse_prompt};
 use rheo_code::generator::{apply_changes, generate_feature};
 use rheo_code::proposal::{Change, Citation, Oracle};
@@ -37,15 +38,6 @@ pub(crate) struct FeaturePlan {
     /// Cited library passages for a missing concept; advisory only, never
     /// admitted as code or as a generator template.
     pub library: Vec<LibraryHint>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct LibraryHint {
-    pub document: String,
-    pub page: usize,
-    pub quote: String,
-    pub score: f32,
-    pub matched: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -367,172 +359,6 @@ fn should_lookup_gap(gap: &str) -> bool {
         || lower.contains("no deterministic backend")
 }
 
-fn query_terms(text: &str) -> Vec<String> {
-    const STOP: &[&str] = &[
-        "the", "and", "for", "with", "that", "this", "from", "into", "are", "was", "were", "has",
-        "have", "had", "not", "but", "can", "will", "its", "their", "them", "then", "than", "when",
-        "where", "which", "while", "onto", "upon", "over", "under", "about", "also", "all", "any",
-        "each", "every", "it", "is", "of", "to", "in", "on", "at", "as", "by", "or", "if", "be",
-        "do", "does", "how", "what", "why", "who", "use", "using", "make", "makes", "build",
-        "building", "built", "plan", "plans", "needs", "need", "missing", "declared", "buildable",
-        "two", "one", "a", "an",
-    ];
-    let mut seen = BTreeSet::new();
-    text.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-        .map(|word| word.to_ascii_lowercase())
-        .filter(|word| {
-            word.len() >= 3
-                && word.chars().any(|ch| ch.is_ascii_alphabetic())
-                && !STOP.contains(&word.as_str())
-        })
-        .filter(|word| seen.insert(word.clone()))
-        .collect()
-}
-
-fn word_matches(term: &str, word: &str) -> bool {
-    word == term
-        || (term.len() >= 3 && word.starts_with(term))
-        || (word.len() >= 3 && term.starts_with(word))
-}
-
-/// The best line in a document for the query terms: highest distinct-term
-/// overlap, then earliest page/line. The overall overlap and the gap-concept
-/// overlap both have floors, so an incidental word cannot become a citation.
-fn best_passage(
-    text: &str,
-    terms: &[String],
-    gap_terms: &[String],
-) -> Option<(usize, String, Vec<String>)> {
-    let min_match = if terms.len() >= 4 { 3 } else { 2 };
-    let min_gap = gap_terms.len().min(2);
-    let mut best: Option<(usize, usize, usize, String, Vec<String>)> = None;
-    for (page_index, page) in text.split('\u{c}').enumerate() {
-        for (line_index, raw) in page.lines().enumerate() {
-            let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-            if line.len() < 24 {
-                continue;
-            }
-            let mut matched: Vec<String> = Vec::new();
-            for word in line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
-                let lower = word.to_ascii_lowercase();
-                if lower.len() < 3 {
-                    continue;
-                }
-                for term in terms {
-                    if !matched.iter().any(|known| known == term)
-                        && word_matches(term, &lower)
-                    {
-                        matched.push(term.clone());
-                    }
-                }
-            }
-            if matched.len() < min_match {
-                continue;
-            }
-            if !gap_terms.is_empty() {
-                let gap_hits = matched
-                    .iter()
-                    .filter(|term| gap_terms.contains(term))
-                    .count();
-                if gap_hits < min_gap {
-                    continue;
-                }
-            }
-            let score = matched.len();
-            let quote = if line.chars().count() > 240 {
-                format!("{}…", line.chars().take(239).collect::<String>())
-            } else {
-                line
-            };
-            let replace = match &best {
-                None => true,
-                Some((best_score, best_page, best_line, _, _)) => {
-                    score > *best_score
-                        || (score == *best_score
-                            && (page_index, line_index) < (*best_page, *best_line))
-                }
-            };
-            if replace {
-                best = Some((score, page_index, line_index, quote, matched));
-            }
-        }
-    }
-    best.map(|(_, page, _, quote, matched)| (page + 1, quote, matched))
-}
-
-/// Search the global library for a missing implementation concept. The result
-/// is a cited reference, not code: the deterministic generator still refuses
-/// until a declared law or template can discharge the component.
-fn library_lookup(
-    claim: &str,
-    gap: &str,
-    cache: &mut BTreeMap<PathBuf, String>,
-) -> (bool, Vec<LibraryHint>) {
-    if !rheo_library::has_entries() {
-        return (false, Vec::new());
-    }
-    let gap_terms = query_terms(gap);
-    let mut terms = query_terms(claim);
-    for term in &gap_terms {
-        if !terms.iter().any(|known| known == term) {
-            terms.push(term.clone());
-        }
-    }
-    if terms.len() < 2 {
-        return (true, Vec::new());
-    }
-    let _ = rheo_library::sync_entries(None);
-    let Ok(mut ledger) = rheo_library::ledger::load_default() else {
-        return (true, Vec::new());
-    };
-    if !ledger.config.is_fitted() {
-        let _ = rheo_library::reindex();
-        if let Ok(reloaded) = rheo_library::ledger::load_default() {
-            ledger = reloaded;
-        }
-    }
-    if !ledger.config.is_fitted() {
-        return (true, Vec::new());
-    }
-    let records: Vec<rheo_library::ledger::LedgerRecord> =
-        ledger.records.values().cloned().collect();
-    let query = terms.join(" ");
-    let ranked = rheo_library::bm25::query_ranked(&records, &query, &ledger.config, 5);
-    let mut hints: Vec<LibraryHint> = Vec::new();
-    for (relpath, score) in ranked {
-        if score <= 0.0 || hints.len() >= 3 {
-            continue;
-        }
-        let Some(record) = ledger.records.get(&relpath) else {
-            continue;
-        };
-        let path = PathBuf::from(&record.abs_path);
-        let text = cache
-            .entry(path.clone())
-            .or_insert_with(|| std::fs::read_to_string(&path).unwrap_or_default());
-        if text.is_empty() {
-            continue;
-        }
-        let Some((page, quote, matched)) = best_passage(text, &terms, &gap_terms) else {
-            continue;
-        };
-        if hints
-            .iter()
-            .any(|hint| hint.document == relpath && hint.quote == quote)
-        {
-            continue;
-        }
-        hints.push(LibraryHint {
-            document: relpath,
-            page,
-            quote,
-            score,
-            matched,
-        });
-    }
-    (true, hints)
-}
-
 pub(crate) fn run_generate(
     root: &Path,
     input: Input,
@@ -626,7 +452,7 @@ pub(crate) fn run_generate(
                 .clone()
                 .unwrap_or_else(|| "the feature has no deterministic backend".to_string());
             let (library_checked, library) = if should_lookup_gap(&gap) {
-                library_lookup(&row.feature.claim, &gap, &mut library_cache)
+                passages_for(&row.feature.claim, Some(&gap), 3, &mut library_cache)
             } else {
                 (false, Vec::new())
             };
@@ -1012,24 +838,4 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn a_library_passage_needs_matching_terms_and_names_its_page() {
-        let terms = query_terms("bouncing ball reflects velocity at edge");
-        let gap = query_terms("reflect a velocity at an edge");
-        let text = "A bouncing ball reflects its velocity at an edge.\n\u{c}\nA door is open.";
-        let (page, quote, matched) = best_passage(text, &terms, &gap).expect("passage");
-        assert_eq!(page, 1);
-        assert!(quote.contains("bouncing ball"), "{quote}");
-        assert!(matched.len() >= 3, "{matched:?}");
-        assert!(best_passage("A door is open.", &terms, &gap).is_none());
-        assert!(
-            best_passage(
-                "The velocity of a ball thrown upward changes.",
-                &terms,
-                &gap
-            )
-            .is_none(),
-            "two incidental words without the gap concept must not cite"
-        );
-    }
 }

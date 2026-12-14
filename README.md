@@ -327,9 +327,11 @@ and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-d
   bouncing-ball motion are named gaps; this is not general game synthesis.
 - **Missing-concept lookup.** When a feature gap names a missing component, codegen
   asks the global library for the concept and attaches cited passages (document,
-  page, quote) to the gap. The lookup is advisory reference material: it never
-  turns book prose into code or truth; the gap remains until a declared law or
-  template can discharge it.
+  page, quote) from every matching book to the gap. The lookup is advisory
+  reference material: it never turns book prose into code or truth; the gap
+  remains until a declared law or template can discharge it. How-to questions
+  from the implicit library use the same multi-book retrieval; a book-backed
+  code example tries candidate books in order until one has a matching listing.
 
 **Prose and discourse.**
 
@@ -393,7 +395,9 @@ one is refused by name, never smoothed over.
   output" may use the document's canonical example); when no listing matches,
   `ask` names the refusal instead of falling back to an unrelated opening
   example, and prose extracted after a code block never leaks into the heredoc.
-  A contextual how-to with a literal file keeps its file action.
+  An implicit-library how-to cites matching passages across multiple books;
+  explicit folder/reader/file scope stays scoped. A contextual how-to with a
+  literal file keeps its file action.
 - **A missing input is named.** A missing lexicon is a skip (a failure under
   `RHEO_REQUIRE_INPUTS=1`); a missing LSP is `Unknown`, not `Dead`; a missing
   corpus is named, never silently green.

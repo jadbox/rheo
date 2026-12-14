@@ -226,6 +226,11 @@ fn generate_gap_looks_up_missing_concepts_in_the_global_library() {
         "A bouncing ball reflects its velocity at an edge by flipping the horizontal or vertical direction when it reaches the boundary.\n",
     )
     .expect("concept");
+    fs::write(
+        library.join("motion.md"),
+        "Bouncing ball motion and reflection: velocity flips at an edge boundary.\n",
+    )
+    .expect("motion concept");
     let prompt = "Feature: a 20x20 pong with two paddles, a bouncing ball, and score; Inputs: arrows; Outputs: a bouncing ball and score; Acceptance: the ball reflects velocity at an edge";
     let output = Command::new(binary())
         .args(["generate", "--prompt", prompt, "--root"])
@@ -244,16 +249,20 @@ fn generate_gap_looks_up_missing_concepts_in_the_global_library() {
     let hints = feature["generation"]["library"]
         .as_array()
         .expect("library hints");
-    assert!(!hints.is_empty(), "{value}");
-    let hint = &hints[0];
-    assert_eq!(hint["document"], "concepts.md", "{value}");
+    assert!(hints.len() >= 2, "{value}");
+    let documents: Vec<&str> = hints
+        .iter()
+        .filter_map(|hint| hint["document"].as_str())
+        .collect();
+    assert!(documents.contains(&"concepts.md"), "{value}");
+    assert!(documents.contains(&"motion.md"), "{value}");
     assert!(
-        hint["quote"]
+        hints.iter().any(|hint| hint["quote"]
             .as_str()
-            .is_some_and(|quote| quote.contains("reflects its velocity at an edge")),
+            .is_some_and(|quote| quote.contains("reflects its velocity at an edge"))),
         "{value}"
     );
-    assert_eq!(hint["page"], 1, "{value}");
+    assert!(hints.iter().all(|hint| hint["page"] == 1), "{value}");
     assert_eq!(
         fs::read_dir(&project).expect("project").count(),
         0,

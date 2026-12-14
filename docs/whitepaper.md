@@ -737,10 +737,14 @@ emits `Kind::Delete` and never overwrites an existing file; deletion stays
 `optimize`'s certified path, and `heal` remains the corrective `Update` gate.
 An ambiguous prompt or document returns a clarify response; a defined feature
 with no deterministic backend returns a named gap, never a template guess. For
-such a gap the CLI/MCP report searches the global library for the missing
-concept and attaches cited passages (document, page, quote) to the feature row;
-the passages are advisory references, never code authority or truth, and the
-gap stays refused until a declared law or template can discharge it.
+such a gap the CLI/MCP report searches every indexed library book for the
+missing concept and attaches cited passages (document, page, quote) from all
+matching books to the feature row; the passages are advisory references, never
+code authority or truth, and the gap stays refused until a declared law or
+template can discharge it. Implicit-library how-to questions use the same
+multi-book retrieval and cite passage witnesses per document; a book-backed
+code example tries candidate books in order until a matching listing is found.
+An explicit folder, reader, or file scope keeps its named target.
 
 **Game-codegen denominator and boundary.** The authored positive corpus has two
 deterministic families. A Pacman feature document with 8 explicit `FeatureSpec`
@@ -812,7 +816,10 @@ output" request may use the document's canonical example); a listing that
 merely shares a word in its heading is refused, never replaced by the
 document's opening example. A prose line after a code block ends that listing,
 so extracted prose never leaks into a generated heredoc. An unmatched how-to
-refuses by name instead of proposing the book's first listing.
+refuses by name instead of proposing the book's first listing. Multiple books
+may answer one implicit-library how-to when each contributes a cited passage;
+the answer is labelled as passages, not a procedure, and an explicit
+folder/reader/file scope is never widened.
 
 **The service.** OpenAI `/v1/chat/completions`, SSE streaming, tools/resources,
 uploads, and MCP aggregation. An uploaded code document is previewed by its

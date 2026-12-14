@@ -177,82 +177,114 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
             root.join(path)
         }
     });
-    let doc_text = match &document_path {
-        Some(path) => Some(ask::load_document(
-            &path.to_string_lossy(),
-            request.cache_dir.as_deref(),
-            request.refresh,
-        )?),
-        // A construction is synthesized from its typed goal, never cited from a
-        // page, so it takes no implicit basis: owning more books must not make a
-        // supported construction fail (it once aborted before the builder ran).
-        None if plugin_bash::needs_evidence(&crate::plugin_host::clean_action_prompt(
-            &request.prompt,
-        )) && crate::library::has_books()
-            && !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(
-                &request.prompt,
-            )) =>
+    // An explicit document is one candidate. A code-example request resolves
+    // multiple candidate books (name-matched first, then BM25) and tries each
+    // until one has a matching example; an unrelated first book must not end
+    // the search.
+    let mut candidates: Vec<(Option<String>, PathBuf)> = Vec::new();
+    if let Some(path) = &document_path {
+        candidates.push((None, path.clone()));
+    } else if plugin_bash::needs_evidence(&crate::plugin_host::clean_action_prompt(&request.prompt))
+        && crate::library::has_books()
+        && !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&request.prompt))
+    {
+        for (label, path) in
+            crate::library::resolve_basis_candidates(&request.prompt, request.top)?
         {
-            let picked = crate::library::resolve_for_basis(&request.prompt, request.top)?;
+            candidates.push((Some(label), path));
+        }
+    } else {
+        candidates.push((None, PathBuf::new()));
+    }
+
+    let help = |cmd: &str, modifier: &str| registry.lookup_command_flags(cmd, modifier);
+    let mut plan = None;
+    let mut last_error: Option<String> = None;
+    for (label, path) in candidates {
+        let doc_text = if path.as_os_str().is_empty() {
+            None
+        } else {
             Some(ask::load_document(
-                &picked,
+                &path.to_string_lossy(),
                 request.cache_dir.as_deref(),
                 request.refresh,
             )?)
+        };
+        let pages: Vec<plugin_bash::Page> = doc_text
+            .as_deref()
+            .map(|text| {
+                ask::parse_pages(text)
+                    .into_iter()
+                    .map(|page| plugin_bash::Page {
+                        number: page.number,
+                        text: page.text,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let document = if path.as_os_str().is_empty() {
+            None
+        } else {
+            Some(path.to_string_lossy().into_owned())
+        };
+        let ctx = ActionContext {
+            prompt: &request.prompt,
+            root: &root,
+            pages: &pages,
+            document: document.as_deref(),
+            help: &help,
+        };
+        match registry.plan_action(&ctx) {
+            Some(Ok(found)) => {
+                if let Some(label) = &label {
+                    eprintln!("basis document: {label}");
+                }
+                plan = Some(found);
+                break;
+            }
+            Some(Err(PlanFailure::Help(error))) => {
+                // The shell planner could not resolve a flag; offer the cited
+                // --help surface, or return the error if nothing is attested.
+                if let Some(fallback) = registry.resolve_fallback(&FallbackContext {
+                    question: &request.prompt,
+                    document: None,
+                    suggest: false,
+                }) {
+                    eprintln!("help: {}", fallback.source);
+                    for (line, quote) in fallback.lines {
+                        println!("  {line} — {quote}");
+                    }
+                    return Ok(Some(ExitCode::SUCCESS));
+                }
+                return Err(error);
+            }
+            // Try the next book when this one has no matching code example;
+            // other code-intelligence refusals are hard.
+            Some(Err(PlanFailure::Refuse(error)))
+                if label.is_some() && error.contains("no code example") =>
+            {
+                last_error = Some(error);
+            }
+            Some(Err(PlanFailure::Refuse(error))) => return Err(error),
+            None => {
+                last_error = Some(format!(
+                    "refused: no attested plan for `{}`; name a file and an attested source",
+                    request.prompt
+                ));
+                if label.is_some() {
+                    continue;
+                }
+                break;
+            }
         }
-        None => None,
-    };
-    let pages: Vec<plugin_bash::Page> = doc_text
-        .as_deref()
-        .map(|text| {
-            ask::parse_pages(text)
-                .into_iter()
-                .map(|page| plugin_bash::Page {
-                    number: page.number,
-                    text: page.text,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let help = |cmd: &str, modifier: &str| registry.lookup_command_flags(cmd, modifier);
-    let document = document_path
-        .as_ref()
-        .map(|path| path.to_string_lossy().into_owned());
-    let ctx = ActionContext {
-        prompt: &request.prompt,
-        root: &root,
-        pages: &pages,
-        document: document.as_deref(),
-        help: &help,
-    };
-    let plan = match registry.plan_action(&ctx) {
-        None => {
-            return Err(format!(
+    }
+    let Some(plan) = plan else {
+        return Err(last_error.unwrap_or_else(|| {
+            format!(
                 "refused: no attested plan for `{}`; name a file and an attested source",
                 request.prompt
-            ));
-        }
-        Some(Ok(plan)) => plan,
-        Some(Err(PlanFailure::Help(error))) => {
-            // The shell planner could not resolve a flag; offer the cited
-            // --help surface, or return the error if nothing is attested.
-            if let Some(fallback) = registry.resolve_fallback(&FallbackContext {
-                question: &request.prompt,
-                document: None,
-                suggest: false,
-            }) {
-                eprintln!("help: {}", fallback.source);
-                for (line, quote) in fallback.lines {
-                    println!("  {line} — {quote}");
-                }
-                return Ok(Some(ExitCode::SUCCESS));
-            }
-            return Err(error);
-        }
-        // A code-intelligence refusal is hard: a command help listing would
-        // hide the real reason.
-        Some(Err(PlanFailure::Refuse(error))) => return Err(error),
+            )
+        }));
     };
     let verifier = registry.verifier(&root);
     run_plan(&request, &root, plan, verifier)

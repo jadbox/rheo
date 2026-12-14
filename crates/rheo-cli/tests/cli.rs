@@ -1058,6 +1058,106 @@ fn a_how_to_code_question_does_not_plan_an_unrelated_book_example() {
 }
 
 #[test]
+fn how_to_code_example_falls_through_to_a_second_book() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-multibook-code-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    fs::create_dir_all(&library).expect("library");
+    fs::create_dir_all(&project).expect("project");
+    fs::write(
+        library.join("go_bad.md"),
+        "1.1. Notes\nFilename: notes.md\nlet x = 1;\n",
+    )
+    .expect("unrelated book");
+    fs::write(
+        library.join("go_guide.md"),
+        "20.1. Web Server\nFilename: server.go\npackage main\nimport \"net/http\"\nfunc main() {\nhttp.HandleFunc(\"/\", func(w http.ResponseWriter, r *http.Request) {\nw.Write([]byte(\"hello\"))\n})\n}\n$ go run server.go\n",
+    )
+    .expect("matching book");
+    let output = Command::new(binary())
+        .args(["-p", "How do I make a web server program in Go?", "--root"])
+        .arg(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask multi-book how-to");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("server.go"), "{stdout}{stderr}");
+    assert!(stdout.contains("go run server.go"), "{stdout}{stderr}");
+    assert!(stderr.contains("basis document: go_guide.md"), "{stdout}{stderr}");
+    assert!(stdout.contains("aborted: no commands executed"), "{stdout}{stderr}");
+    assert!(!project.join("server.go").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn how_to_answer_cites_passages_from_multiple_books() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-multibook-answer-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    fs::create_dir_all(&library).expect("library");
+    fs::create_dir_all(&project).expect("project");
+    fs::write(
+        library.join("bread.md"),
+        "To bake bread in an oven, preheat the oven to 230 C and bake the dough until golden.\n",
+    )
+    .expect("bread book");
+    fs::write(
+        library.join("oven.md"),
+        "An oven bakes bread evenly when the rack is centered.\n",
+    )
+    .expect("oven book");
+    let output = Command::new(binary())
+        .args(["ask", "how do I bake bread in an oven?"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask multi-book how-to");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("sources: 2 library document(s)"), "{stdout}{stderr}");
+    assert!(stdout.contains("bread.md"), "{stdout}{stderr}");
+    assert!(stdout.contains("oven.md"), "{stdout}{stderr}");
+    assert!(stdout.contains("not a procedure"), "{stdout}{stderr}");
+
+    let output = Command::new(binary())
+        .args(["ask", "how do I bake bread in an oven?", "--json"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask multi-book how-to json");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    let documents: Vec<&str> = value["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter_map(|row| row["document"].as_str())
+        .collect();
+    assert!(documents.contains(&"bread.md"), "{stdout}");
+    assert!(documents.contains(&"oven.md"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_cargo_question_without_a_source_names_the_next_step() {
     let dir = root()
         .join("tmpagent")

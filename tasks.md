@@ -229,7 +229,15 @@ Uncommitted scratch scenarios live under git-ignored `tmpagent/user-testing-2026
   refuses an unrelated book listing instead of falling back to its opening
   example; prose lines after a code block no longer leak into the heredoc;
   parts/dependencies still resolve from the full document. Tests: plugin-bash
-  44, CLI 78 (including how-to, contextual how-to and cargo-question).
+  44, CLI 80 (including how-to, contextual how-to and cargo-question).
+- [x] Multi-book answers: implicit-library how-to questions retrieve cited
+  passages across all matching books (`sources: N library document(s)`; JSON
+  witness rows carry document/page/quote); code-example planning tries
+  candidate books in order until one has a matching unit; codegen missing-
+  concept lookup cites passages from multiple books (shared `library::passages_for`
+  / `resolve_basis_candidates`). Explicit folder/reader/file scope keeps its
+  named target. Tests: CLI how-to multi-book code + multi-book answer, generate
+  multi-book concept lookup.
 
 ## Guardrails
 

@@ -45,6 +45,9 @@ struct Options {
     /// The library entry the resolver picked, when the document came from the
     /// global library (not an explicit path).
     library_entry: Option<String>,
+    /// The document was an implicit global-library guess (not an explicit
+    /// folder/reader/file), so multi-book retrieval may replace it.
+    library_implicit: bool,
     questions: Vec<String>,
     profile: Option<String>,
     limit: Option<usize>,
@@ -2667,6 +2670,16 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
         }
         return Ok(0);
     }
+    // A how-to question from the implicit library may need more than the
+    // single BM25 winner: retrieve cited passages across multiple books before
+    // falling through to single-document discovery. An explicit folder, reader,
+    // or file keeps its named scope.
+    if options.library_implicit
+        && asks_how_to(options.question())
+        && let Some(code) = answer_library_howto(options)?
+    {
+        return Ok(code);
+    }
     // Essence: "Summarize/Essence of/Brief me on/Tell me about/Explain X"
     // (and "What is X?" when X names a document) condenses that document.
     // An unresolved phrase falls through to the routes below.
@@ -3753,6 +3766,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     if compare.len() < 2 {
         compare.clear();
     }
+    let mut library_implicit = false;
     let document = if let Some(tag) = &scope_tag {
         tag.clone()
     } else {
@@ -3768,6 +3782,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                     quiet,
                 )?;
                 library_entry = Some(entry);
+                library_implicit = true;
                 path
             }
             None => {
@@ -3845,6 +3860,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         document,
         compare,
         library_entry,
+        library_implicit,
         questions,
         profile,
         limit,
@@ -4731,6 +4747,79 @@ fn asks_how_to(question: &str) -> bool {
     ]
     .iter()
     .any(|prefix| lower.starts_with(prefix))
+}
+
+/// Answer an implicit-library how-to from cited passages across all matching
+/// books. This is evidence, not a synthesized procedure; it returns `None`
+/// when no library passage meets the term floors so the normal reader path can
+/// still answer or refuse.
+fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
+    let mut cache = BTreeMap::new();
+    let (checked, passages) =
+        crate::library::passages_for(options.question(), None, 4, &mut cache);
+    if !checked || passages.is_empty() {
+        return Ok(None);
+    }
+    let documents: BTreeSet<&str> = passages
+        .iter()
+        .map(|passage| passage.document.as_str())
+        .collect();
+    if options.json {
+        let mut rows = vec![Json::object(vec![
+            ("label", Json::string("answer")),
+            (
+                "detail",
+                Json::string(format!(
+                    "{} cited passages from {} library document(s); passages, not a procedure",
+                    passages.len(),
+                    documents.len()
+                )),
+            ),
+            ("question", Json::string(options.question())),
+        ])];
+        for passage in &passages {
+            rows.push(Json::object(vec![
+                ("label", Json::string("witness")),
+                (
+                    "detail",
+                    Json::string(format!(
+                        "{} p{} — \"{}\"",
+                        passage.document, passage.page, passage.quote
+                    )),
+                ),
+                ("document", Json::string(&passage.document)),
+                ("page", Json::number(passage.page as f64)),
+                ("quote", Json::string(&passage.quote)),
+                (
+                    "matched",
+                    Json::array(passage.matched.iter().map(Json::string).collect()),
+                ),
+            ]));
+        }
+        let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
+        let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
+        envelope.reason_code = "passages".to_string();
+        println!("{}", envelope.render());
+    } else {
+        println!("question: {}", options.question());
+        println!(
+            "sources: {} library document(s); cited passages (not a procedure)",
+            documents.len()
+        );
+        for passage in &passages {
+            println!(
+                "  - {} p{} — \"{}\" (matched: {})",
+                passage.document,
+                passage.page,
+                passage.quote,
+                passage.matched.join(", ")
+            );
+        }
+        println!(
+            "note: passages, not a procedure; each quote is from the named library document"
+        );
+    }
+    Ok(Some(0))
 }
 
 /// Detect explicit user intent asking for a suggestion (`suggest ...`,

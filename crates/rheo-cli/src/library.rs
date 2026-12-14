@@ -500,14 +500,192 @@ fn basis_word(word: &str, token: &str) -> bool {
     word == token || word.trim_end_matches(|ch: char| ch.is_ascii_digit()) == token
 }
 
-/// Resolve the best document for an action's basis, printing only the winner
-/// (the five-candidate list is for `ask`, not for planner provenance).
-pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, String> {
-    // A domain token in the prompt ("bash", "rust") is a strong hint for the
-    // basis document; prefer a library document whose name carries it. Fall
-    // back to BM25 ranking when no name matches.
-    // Convert any newly-added folder PDF first, so a book dropped into a linked
-    // folder resolves without a separate extraction step.
+/// One cited passage or concept match found in a library document.
+#[derive(Clone, Debug)]
+pub(crate) struct LibraryPassage {
+    pub document: String,
+    pub page: usize,
+    pub quote: String,
+    pub score: f32,
+    pub matched: Vec<String>,
+}
+
+/// Content terms of a query, with the question/plan boilerplate removed.
+pub(crate) fn query_terms(text: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "are", "was", "were", "has",
+        "have", "had", "not", "but", "can", "will", "its", "their", "them", "then", "than", "when",
+        "where", "which", "while", "onto", "upon", "over", "under", "about", "also", "all", "any",
+        "each", "every", "it", "is", "of", "to", "in", "on", "at", "as", "by", "or", "if", "be",
+        "do", "does", "how", "what", "why", "who", "use", "using", "make", "makes", "build",
+        "building", "built", "plan", "plans", "needs", "need", "missing", "declared", "buildable",
+        "two", "one", "a", "an",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    text.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .map(|word| word.to_ascii_lowercase())
+        .filter(|word| {
+            word.len() >= 3
+                && word.chars().any(|ch| ch.is_ascii_alphabetic())
+                && !STOP.contains(&word.as_str())
+        })
+        .filter(|word| seen.insert(word.clone()))
+        .collect()
+}
+
+fn word_matches(term: &str, word: &str) -> bool {
+    word == term
+        || (term.len() >= 3 && word.starts_with(term))
+        || (word.len() >= 3 && term.starts_with(word))
+}
+
+/// The best line in a document for the query terms: highest distinct-term
+/// overlap, then earliest page/line. The overall overlap and any required
+/// concept overlap both have floors, so an incidental word cannot cite.
+fn best_passage(
+    text: &str,
+    terms: &[String],
+    requirement_terms: &[String],
+) -> Option<(usize, String, Vec<String>)> {
+    let min_match = if terms.len() >= 4 { 3 } else { 2 };
+    let min_requirement = requirement_terms.len().min(2);
+    let mut best: Option<(usize, usize, usize, String, Vec<String>)> = None;
+    for (page_index, page) in text.split('\u{c}').enumerate() {
+        for (line_index, raw) in page.lines().enumerate() {
+            let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+            if line.len() < 24 {
+                continue;
+            }
+            let mut matched: Vec<String> = Vec::new();
+            for word in line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
+                let lower = word.to_ascii_lowercase();
+                if lower.len() < 3 {
+                    continue;
+                }
+                for term in terms {
+                    if !matched.iter().any(|known| known == term)
+                        && word_matches(term, &lower)
+                    {
+                        matched.push(term.clone());
+                    }
+                }
+            }
+            if matched.len() < min_match {
+                continue;
+            }
+            if !requirement_terms.is_empty() {
+                let hits = matched
+                    .iter()
+                    .filter(|term| requirement_terms.contains(term))
+                    .count();
+                if hits < min_requirement {
+                    continue;
+                }
+            }
+            let score = matched.len();
+            let quote = if line.chars().count() > 240 {
+                format!("{}…", line.chars().take(239).collect::<String>())
+            } else {
+                line
+            };
+            let replace = match &best {
+                None => true,
+                Some((best_score, best_page, best_line, _, _)) => {
+                    score > *best_score
+                        || (score == *best_score
+                            && (page_index, line_index) < (*best_page, *best_line))
+                }
+            };
+            if replace {
+                best = Some((score, page_index, line_index, quote, matched));
+            }
+        }
+    }
+    best.map(|(_, page, _, quote, matched)| (page + 1, quote, matched))
+}
+
+/// Search every indexed library document for passages matching `claim`. When
+/// `requirement` names a missing concept, at least two of its terms must also
+/// occur in the passage. Multiple books are searched and cited independently.
+pub(crate) fn passages_for(
+    claim: &str,
+    requirement: Option<&str>,
+    limit: usize,
+    cache: &mut BTreeMap<PathBuf, String>,
+) -> (bool, Vec<LibraryPassage>) {
+    if !lib::has_entries() {
+        return (false, Vec::new());
+    }
+    let requirement_terms = requirement.map(query_terms).unwrap_or_default();
+    let mut terms = query_terms(claim);
+    for term in &requirement_terms {
+        if !terms.iter().any(|known| known == term) {
+            terms.push(term.clone());
+        }
+    }
+    if terms.len() < 2 || limit == 0 {
+        return (true, Vec::new());
+    }
+    let _ = lib::sync_entries(None);
+    let Ok(mut ledger) = lib::ledger::load_default() else {
+        return (true, Vec::new());
+    };
+    if !ledger.config.is_fitted() {
+        let _ = lib::reindex();
+        if let Ok(reloaded) = lib::ledger::load_default() {
+            ledger = reloaded;
+        }
+    }
+    if !ledger.config.is_fitted() {
+        return (true, Vec::new());
+    }
+    let records: Vec<lib::ledger::LedgerRecord> = ledger.records.values().cloned().collect();
+    let query = terms.join(" ");
+    let candidate_count = (limit * 3).clamp(5, 10);
+    let ranked = lib::bm25::query_ranked(&records, &query, &ledger.config, candidate_count);
+    let mut passages: Vec<LibraryPassage> = Vec::new();
+    for (relpath, score) in ranked {
+        if score <= 0.0 || passages.len() >= limit {
+            continue;
+        }
+        let Some(record) = ledger.records.get(&relpath) else {
+            continue;
+        };
+        let path = PathBuf::from(&record.abs_path);
+        let text = cache
+            .entry(path.clone())
+            .or_insert_with(|| fs::read_to_string(&path).unwrap_or_default());
+        if text.is_empty() {
+            continue;
+        }
+        let Some((page, quote, matched)) = best_passage(text, &terms, &requirement_terms) else {
+            continue;
+        };
+        if passages
+            .iter()
+            .any(|passage| passage.document == relpath && passage.quote == quote)
+        {
+            continue;
+        }
+        passages.push(LibraryPassage {
+            document: relpath,
+            page,
+            quote,
+            score,
+            matched,
+        });
+    }
+    (true, passages)
+}
+
+/// Resolve multiple candidate basis documents for an action that needs a book.
+/// Name-matched books come first (the language/tool hint), then BM25-ranked
+/// candidates; a how-to/code request is tried against each book in order when
+/// the first one has no matching example.
+pub(crate) fn resolve_basis_candidates(
+    question: &str,
+    top: usize,
+) -> Result<Vec<(String, PathBuf)>, String> {
     convert_missing_folder_pdfs(None);
     const STOP: &[&str] = &[
         "the", "and", "for", "with", "that", "this", "from", "into", "how", "do", "does", "did",
@@ -523,14 +701,13 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
         if STOP.contains(&lower.as_str()) {
             continue;
         }
-        // A capitalized token is a proper noun (a language or tool name) and is
-        // kept even when short: `Go`, `Bun`, `Rust`.
         let capital = token.chars().next().is_some_and(char::is_uppercase);
         let keep = (capital && token.len() >= 2) || token.len() >= 3;
         if keep && seen.insert(lower.clone()) {
             tokens.push(lower);
         }
     }
+    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
     if let Ok(entries) = lib::enumerate() {
         for token in &tokens {
             for entry in &entries {
@@ -540,33 +717,36 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
                         .to_ascii_lowercase()
                         .split(|ch: char| !ch.is_alphanumeric())
                         .any(|word| basis_word(word, token));
-                    if words {
-                        eprintln!("basis document: {}", entry.name);
-                        return Ok(entry.path.display().to_string());
+                    if words && !candidates.iter().any(|(_, path)| path == &entry.path) {
+                        candidates.push((entry.name.clone(), entry.path.clone()));
                     }
                 }
                 for doc in &entry.docs {
                     if !doc.is_text {
                         continue;
                     }
-                    // Whole-word match: "for" must not match "clifford".
                     let words = doc
                         .relpath
                         .to_ascii_lowercase()
                         .split(|ch: char| !ch.is_alphanumeric())
                         .any(|word| basis_word(word, token));
-                    if words {
-                        eprintln!("basis document: {}", doc.relpath);
-                        return Ok(doc.text_path.display().to_string());
+                    if words
+                        && !candidates
+                            .iter()
+                            .any(|(_, path)| path == &doc.text_path)
+                    {
+                        candidates.push((doc.relpath.clone(), doc.text_path.clone()));
                     }
                 }
             }
         }
     }
-    // A code request cites its book by name. Falling back to BM25 for code
+    // A code request cites its book by name. Falling back only to BM25 for code
     // would answer from the nearest prose, not the source that attests the
-    // language; refuse instead.
-    if plugin_bash::is_code_request(&crate::plugin_host::clean_action_prompt(question)) {
+    // language; refuse instead when no book carries the domain token.
+    if plugin_bash::is_code_request(&crate::plugin_host::clean_action_prompt(question))
+        && candidates.is_empty()
+    {
         let remedy = if rheo_reason::program_plan::plan_program(question).is_ok() {
             "; or build it from the description: `build <description> into <dir>`"
         } else {
@@ -577,9 +757,37 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
             question.trim()
         ));
     }
-    let outcome = lib::resolve_question(question, top)?;
-    eprintln!("basis document: {}", outcome.winner_relpath);
-    Ok(outcome.winner_path.display().to_string())
+    // Append BM25 candidates after the name matches so a second relevant book
+    // can answer when the first lacks the matching code example.
+    if let Ok(outcome) = lib::resolve_question(&retrieval_hint(question), top.max(3)) {
+        let ledger = lib::ledger::load_default().ok();
+        let mut ranked: Vec<(String, PathBuf)> = Vec::new();
+        for (relpath, score) in &outcome.candidates {
+            if *score <= 0.0 {
+                continue;
+            }
+            let path = ledger
+                .as_ref()
+                .and_then(|ledger| ledger.records.get(relpath))
+                .map(|record| PathBuf::from(&record.abs_path));
+            if let Some(path) = path {
+                ranked.push((relpath.clone(), path));
+            }
+        }
+        if ranked.is_empty() {
+            ranked.push((outcome.winner_relpath, outcome.winner_path));
+        }
+        for (relpath, path) in ranked {
+            if candidates.iter().any(|(_, known)| known == &path) {
+                continue;
+            }
+            candidates.push((relpath, path));
+            if candidates.len() >= top.clamp(3, 5) {
+                break;
+            }
+        }
+    }
+    Ok(candidates)
 }
 
 /// The retrieval hint for a library guess: the question's content words
@@ -850,6 +1058,27 @@ mod tests {
         );
         assert_eq!(retrieval_hint("What is cancer?"), "cancer");
         assert_eq!(retrieval_hint(""), "");
+    }
+
+    #[test]
+    fn a_library_passage_needs_matching_terms_and_names_its_page() {
+        let terms = query_terms("bouncing ball reflects velocity at edge");
+        let requirement = query_terms("reflect a velocity at an edge");
+        let text = "A bouncing ball reflects its velocity at an edge.\n\u{c}\nA door is open.";
+        let (page, quote, matched) = best_passage(text, &terms, &requirement).expect("passage");
+        assert_eq!(page, 1);
+        assert!(quote.contains("bouncing ball"), "{quote}");
+        assert!(matched.len() >= 3, "{matched:?}");
+        assert!(best_passage("A door is open.", &terms, &requirement).is_none());
+        assert!(
+            best_passage(
+                "The velocity of a ball thrown upward changes.",
+                &terms,
+                &requirement
+            )
+            .is_none(),
+            "two incidental words without the requirement must not cite"
+        );
     }
 
     #[test]
