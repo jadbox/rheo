@@ -179,7 +179,8 @@ boundary:
   cross-page action is a revision.
 - **A global library as one cited scope.** Add files or folders once; every
   normal prose question scopes every readable text resource by default, and
-  `--reader NAME` narrows it. The library is the domain, not truth.
+  `--reader NAME` narrows it (e.g. `rheo ask -p "what is a canvas element"
+  --reader html5-pocket-reference.txt`). The library is the domain, not truth.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.
@@ -419,6 +420,12 @@ rheo heal --diff change.patch --test "cargo test --features v7" --write
 
 # Check a working diff without writing it: the agent's pre-commit question.
 rheo heal --diff change.patch --check
+
+# The commit gate: the working diff, read-only.
+rheo gate
+
+# Optimize a file or project: certified rewrites, preview.
+rheo optimize src/lib.rs
 ```
 
 - **Commit first.** The tree must be clean; `--base REV` writes against an

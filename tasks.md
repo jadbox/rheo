@@ -26,34 +26,39 @@ reverted production; the check is read-only, the write is for handoff.
 - [x] **Pinned replay.** Ten merged `uuid` commits (`bench/replay.json`,
   `scripts/bench-replay.sh`): 5 written, 5 refused with causes, 0 false admits,
   p50 ≈ 6 s.
-- [ ] **`rheo gate` verb + CI wrapper.** Run the check at the commit/PR, not
-  from agent memory. Exit 1 on weak/compile; `partial` on unchecked files.
+- [x] **`rheo gate` verb.** Reads the working diff (or `--diff`), runs the
+  check, exits 1 on weak/compile and 0 on witnessed/partial. Tests `gate` 3.
+- [ ] **CI wrapper.** A workflow/pre-commit example around `rheo gate`.
 - [ ] **Falsifier.** A pinned replay admits a patch whose test passes on the
   revert, or a manifest is marked verified.
 
-## 2. Library default — `[ ]`
+## 2. Library default — `[~]`
 
 The README and whitepaper claim “every readable text resource by default”; the
 p95 and precision on a multi-book library are unmeasured.
 
-- [ ] Local 3–5 book corpus with a digest; 20 questions with expected
-  cites/refusals.
-- [ ] Measure all-library vs `--reader NAME`: p50/p95, correct cite, refusal,
-  wrong-book.
+- [x] Four local books (digest `b07cb1052c05484b`); 20 terms unique to one
+  book; `bench/library.py`.
+- [x] Measure all vs `--reader NAME`: all 18/20 correct, 2 wrong, p50 0.76 s /
+  p95 2.58 s; scoped 18/20, 0 wrong (2 refusals), p50 1.4 s / p95 2.14 s.
+- [x] `--reader NAME` was documented but absent; it is now the alias for the
+  scope tag (help + route).
 - [ ] Decision rule: if all p95 > 2 s or precision < scoped − 5 pp, default to
   the ranked entry and make `--all` explicit.
 - **Falsifier.** A default that is slower than the budget or cites the wrong
   book without a scoped fallback.
 
-## 3. Optimize verb — `[ ]`
+## 3. Optimize verb — `[~]`
 
 `ask "simplify …"` routes a prompt, but there is no first-class optimize
 command and no project/dir/file/function surface. This is a key capability:
 perfecting code and prose.
 
-- [ ] `rheo optimize <project|dir|file|fn> [--prose] [--write]`: plan certified
-  rewrites (e-graph, CEGIS, join, fold), each with an oracle and a covering
-  test; apply only through the write gate; a receipt per rewrite.
+- [x] `rheo optimize <project|dir|file|fn> [--write]`: a first-class verb over
+  the ask route; preview is the default; `--write` applies with the suite and
+  a backup; `FILE:FN` is a prompt focus. Tests `optimize` 2.
+- [ ] Certified rewrites and a per-rewrite receipt; the current report is
+  `0 certified, 1 law-witnessed`.
 - [ ] Prose: condensation is the invariance witness (re-read ledger diff zero)
   or a labelled lossy summary — never both in one number.
 - [ ] A rewrite without a certificate or oracle refuses by name; a cut that

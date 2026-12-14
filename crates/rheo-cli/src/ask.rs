@@ -3611,11 +3611,11 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                     "a ground atom",
                 )?)
             }
-            "--scope-tag" => {
+            "--reader" | "--scope-tag" => {
                 scope_tag = Some(next_value(
                     rest,
                     &mut index,
-                    "--scope-tag",
+                    "--reader",
                     "a library entry name",
                 )?)
             }
@@ -5735,6 +5735,7 @@ Options:
       --as-of N          Answer a state relation at page N (alive/dead)
       --through-page N   Scope events through this page
       --through-scope ID Scope events through this profile scope
+      --reader NAME      Answer from one library entry (a book or folder)
       --limit N          Entity proxy size (default: profile limit)
       --against FILE     Validate the answer against a narrative .rhl
       --timeout SECS     Wall-clock budget for one external phase (repair, LSP, cargo)

@@ -115,6 +115,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--section",
     "--pages",
     "--scope-tag",
+    "--reader",
     "--retract",
     "--query-atom",
     "--answer-cert",

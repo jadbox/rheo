@@ -22,6 +22,7 @@ mod crawl;
 mod docs;
 mod doctor;
 mod fix;
+mod gate;
 mod image;
 mod ledger_io;
 mod library;
@@ -33,6 +34,7 @@ mod demo;
 mod diff;
 mod diff_receipt;
 mod mcp;
+mod optimize;
 mod receipt;
 mod repair;
 mod repair_ledger;
@@ -121,6 +123,8 @@ fn run() -> Result<ExitCode, String> {
         Some("ledger") => return library::ledger_command(&raw[1..]),
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
+        Some("gate") => return gate::gate_command(&raw[1..]),
+        Some("optimize") => return optimize::optimize_command(&raw[1..]),
         Some("demo") => return demo::demo_command(&raw[1..]),
         Some("mcp") => return mcp::command(&raw[1..]),
         Some("suggest") => {
@@ -1044,6 +1048,8 @@ Library:
   rheo receipt --diff <PATCH|-> [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
+  rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--json]
+  rheo optimize <project|dir|file|fn> [--root DIR] [--write] [--json]
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]

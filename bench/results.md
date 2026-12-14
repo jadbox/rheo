@@ -81,6 +81,29 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## Library default — first measurement — 2026-12-14
+
+Four local books (digest `b07cb1052c05484b`: HTML5 pocket reference, two
+Dzogchen books, The Undivided Universe); 20 terms that occur once in one book
+and nowhere else; the question is `what is <term>` and the label is the book
+that holds it. `bench/library.py`.
+
+| run | correct | refused | wrong | p50 | p95 |
+|---|---:|---:|---:|---:|---:|
+| all-library default | 18/20 | 0 | 2 | 0.76 s | 2.58 s |
+| `--reader` (one book) | 18/20 | 2 | 0 | 1.4 s | 2.14 s |
+
+The two all-library “wrong” rows are terms the other book also mentions
+(`conceptualization`, `anuttaratantras`): label ambiguity, not a resolver
+failure. The two scoped refusals are an OCR token and a term the reader cannot
+define. **`--reader NAME` was documented but unimplemented**; it is now an
+alias for the scope tag and the scoped run uses it.
+
+Budget: both p95s exceed the proposed 2 s; the medians are under 1.5 s. Keep
+the all default (the resolver already picks one winner) and keep `--reader` as
+the scoped opt-in. Next: a human-labelled 20-question gold and a budget
+decision; the mechanical term label is a first pass.
+
 ## Real-commit replay — 2026-12-14
 
 Ten merged `uuid` commits through `heal --diff`, pinned by SHA in

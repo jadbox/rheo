@@ -1,0 +1,186 @@
+{
+  "corpus": "b07cb1052c05484b",
+  "books": [
+    "html5-pocket-reference.txt",
+    "dzogchen-atiyoga.txt",
+    "dzogchen-introduction.txt",
+    "The_Undivided_universe.md"
+  ],
+  "questions": 20,
+  "all": {
+    "correct": 18,
+    "refused": 0,
+    "wrong": 2,
+    "p50_seconds": 0.76,
+    "p95_seconds": 2.58
+  },
+  "scoped": {
+    "correct": 18,
+    "refused": 2,
+    "wrong": 0,
+    "p50_seconds": 1.4,
+    "p95_seconds": 2.14
+  },
+  "rows": [
+    {
+      "term": "createcertificate",
+      "expected": "html5-pocket-reference.txt",
+      "all_source": "html5-pocket-reference.txt",
+      "scoped_source": "html5-pocket-reference.txt",
+      "all_seconds": 0.72,
+      "scoped_seconds": 1.4
+    },
+    {
+      "term": "requestfullscreen",
+      "expected": "html5-pocket-reference.txt",
+      "all_source": "html5-pocket-reference.txt",
+      "scoped_source": "html5-pocket-reference.txt",
+      "all_seconds": 0.67,
+      "scoped_seconds": 1.49
+    },
+    {
+      "term": "oncanplaythrough",
+      "expected": "html5-pocket-reference.txt",
+      "all_source": "html5-pocket-reference.txt",
+      "scoped_source": "html5-pocket-reference.txt",
+      "all_seconds": 1.28,
+      "scoped_seconds": 1.39
+    },
+    {
+      "term": "ondurationchange",
+      "expected": "html5-pocket-reference.txt",
+      "all_source": "html5-pocket-reference.txt",
+      "scoped_source": "html5-pocket-reference.txt",
+      "all_seconds": 1.28,
+      "scoped_seconds": 1.4
+    },
+    {
+      "term": "onloadedmetadata",
+      "expected": "html5-pocket-reference.txt",
+      "all_source": "html5-pocket-reference.txt",
+      "scoped_source": "html5-pocket-reference.txt",
+      "all_seconds": 1.24,
+      "scoped_seconds": 1.38
+    },
+    {
+      "term": "conceptualization",
+      "expected": "dzogchen-atiyoga.txt",
+      "all_source": "The_Undivided_universe.md",
+      "scoped_source": "dzogchen-atiyoga.txt",
+      "all_seconds": 2.27,
+      "scoped_seconds": 1.48
+    },
+    {
+      "term": "characterization",
+      "expected": "dzogchen-atiyoga.txt",
+      "all_source": "dzogchen-atiyoga.txt",
+      "scoped_source": "dzogchen-atiyoga.txt",
+      "all_seconds": 0.47,
+      "scoped_seconds": 1.2
+    },
+    {
+      "term": "unenlightenments",
+      "expected": "dzogchen-atiyoga.txt",
+      "all_source": "dzogchen-atiyoga.txt",
+      "scoped_source": "dzogchen-atiyoga.txt",
+      "all_seconds": 0.78,
+      "scoped_seconds": 1.28
+    },
+    {
+      "term": "anuttaratantras",
+      "expected": "dzogchen-atiyoga.txt",
+      "all_source": "dzogchen-introduction.txt",
+      "scoped_source": "dzogchen-atiyoga.txt",
+      "all_seconds": 0.45,
+      "scoped_seconds": 1.32
+    },
+    {
+      "term": "samyaksambuddha",
+      "expected": "dzogchen-atiyoga.txt",
+      "all_source": "dzogchen-atiyoga.txt",
+      "scoped_source": "dzogchen-atiyoga.txt",
+      "all_seconds": 0.49,
+      "scoped_seconds": 1.28
+    },
+    {
+      "term": "guhyagarbhamayajala",
+      "expected": "dzogchen-introduction.txt",
+      "all_source": "dzogchen-introduction.txt",
+      "scoped_source": null,
+      "all_seconds": 0.74,
+      "scoped_seconds": 1.45
+    },
+    {
+      "term": "pratyekabuddhayana",
+      "expected": "dzogchen-introduction.txt",
+      "all_source": "dzogchen-introduction.txt",
+      "scoped_source": "dzogchen-introduction.txt",
+      "all_seconds": 0.44,
+      "scoped_seconds": 1.21
+    },
+    {
+      "term": "incontrovertible",
+      "expected": "dzogchen-introduction.txt",
+      "all_source": "dzogchen-introduction.txt",
+      "scoped_source": "dzogchen-introduction.txt",
+      "all_seconds": 0.44,
+      "scoped_seconds": 1.35
+    },
+    {
+      "term": "bodhisatrvayana",
+      "expected": "dzogchen-introduction.txt",
+      "all_source": "dzogchen-introduction.txt",
+      "scoped_source": "dzogchen-introduction.txt",
+      "all_seconds": 0.46,
+      "scoped_seconds": 1.28
+    },
+    {
+      "term": "bodhisattvayana",
+      "expected": "dzogchen-introduction.txt",
+      "all_source": "dzogchen-introduction.txt",
+      "scoped_source": "dzogchen-introduction.txt",
+      "all_seconds": 0.47,
+      "scoped_seconds": 1.29
+    },
+    {
+      "term": "mmarannnannnananannlwy",
+      "expected": "The_Undivided_universe.md",
+      "all_source": "The_Undivided_universe.md",
+      "scoped_source": null,
+      "all_seconds": 2.62,
+      "scoped_seconds": 4.21
+    },
+    {
+      "term": "neurophysiological",
+      "expected": "The_Undivided_universe.md",
+      "all_source": "The_Undivided_universe.md",
+      "scoped_source": "The_Undivided_universe.md",
+      "all_seconds": 1.56,
+      "scoped_seconds": 2.14
+    },
+    {
+      "term": "contradistinction",
+      "expected": "The_Undivided_universe.md",
+      "all_source": "The_Undivided_universe.md",
+      "scoped_source": "The_Undivided_universe.md",
+      "all_seconds": 1.41,
+      "scoped_seconds": 1.96
+    },
+    {
+      "term": "counterproductive",
+      "expected": "The_Undivided_universe.md",
+      "all_source": "The_Undivided_universe.md",
+      "scoped_source": "The_Undivided_universe.md",
+      "all_seconds": 2.58,
+      "scoped_seconds": 2.03
+    },
+    {
+      "term": "relativisitically",
+      "expected": "The_Undivided_universe.md",
+      "all_source": "The_Undivided_universe.md",
+      "scoped_source": "The_Undivided_universe.md",
+      "all_seconds": 1.44,
+      "scoped_seconds": 2.09
+    }
+  ]
+}
