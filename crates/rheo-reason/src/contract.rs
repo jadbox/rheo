@@ -2134,6 +2134,16 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
     if !doc.methods.is_empty() && !doc.methods.is_subset(&body.methods) {
         return false;
     }
+    // The fact model states one presence polarity, not one per receiver. A
+    // doc with two presence atoms (`adapter is present and its language is
+    // present`) makes the single fact ambiguous: mutating the first to
+    // "absent" still proved, so the pair refuses instead.
+    let body_presence = |text: &str| {
+        text.matches(".is_some()").count() + text.matches(".is_none()").count()
+    };
+    if presence_phrases(doc_text) > 1 || body_presence(body_text) > 1 {
+        return false;
+    }
     if let Some(presence) = doc.presence
         && body.presence != Some(presence)
     {
@@ -2791,6 +2801,23 @@ fn is_some_and_field_doc(rest: &str, body: &str) -> bool {
     let Some((call, field, value)) = is_some_and_field_shape(body) else {
         return false;
     };
+    // The body proves the call's value is present; a doc that negates a
+    // presence (`A is absent and its language is present`) states the
+    // opposite of the call's `is_some_and`. One polarity fact cannot carry
+    // two receivers, so a negative phrase refuses the proof.
+    let lower = rest.to_lowercase();
+    if [
+        " is absent",
+        " is none",
+        " is missing",
+        " is not present",
+        " does not contain",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
+    {
+        return false;
+    }
     if !rest.contains("present") {
         return false;
     }
@@ -3683,6 +3710,23 @@ fn split_boolean(text: &str) -> Vec<String> {
     }
     out.push(text[start..].to_string());
     out
+}
+
+/// Presence phrases in a doc block. The fact model states one polarity, not
+/// one per receiver.
+fn presence_phrases(text: &str) -> usize {
+    let lower = text.to_lowercase();
+    [
+        " is present",
+        " is absent",
+        " is some",
+        " is none",
+        " exists",
+        " is missing",
+    ]
+    .iter()
+    .map(|phrase| lower.matches(phrase).count())
+    .sum()
 }
 
 fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {

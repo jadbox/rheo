@@ -81,6 +81,31 @@ none, and one task ends without a verdict at all.
   one prompt. The 30–50 real tasks and the LLM-proposal → gate-admission path
   are the rest of Phase 1.
 
+## False-proof audit — first 41 — 2026-12-13
+
+A proof is load-bearing only if a semantics-changing edit stops it. The audit
+takes the condition/guard proofs and changes one doc bound, polarity, or
+membership phrase, then runs `check`; `holds` after the change is a false
+proof.
+
+```text
+audit: 77 proofs -> 41 checked -> 41 withdrawn | false proofs 0 | unmutable 36
+```
+
+**One false proof found and fixed.** `is_code_path`'s doc says "adapter_for is
+present and its language is present". Changing the first to "absent" still
+held: `is_some_and_field_doc` required the word `present` but not the absence
+of a negative. It now refuses any doc with a negative presence phrase. The
+original still proves; the mutant refuses with `doc … body …`.
+
+One proof was withdrawn by the stricter presence model
+(`parse_attribution_question`, 114 -> 113): its `None`/`!(is_empty)` doc cannot
+be carried by one polarity fact. That is the sound trade, not a regression.
+
+**Limit.** 36 of 77 docs have no mutation in this table; the audit is a first
+50-check pass, not exhaustive. The echo proofs (37) are excluded: they are
+labels, not judgments.
+
 ## Scale pass — the fragment's real reach — 2026-12-13
 
 The census lists 77 condition proofs on this tree. `bench/harvest.py` proposes
