@@ -1,161 +1,162 @@
 # Tasks — Rheo, the Language Derivation Engine
 
-> **Fresh list, 2026-12-14.** The previous 894-line ledger is archived at
-> [`docs/archive/tasks-2026-12-14.md`](./docs/archive/tasks-2026-12-14.md).
-> The phase plan is [`docs/phases.md`](./docs/phases.md); the measurements are
-> [`bench/results.md`](./bench/results.md).
+> **Fresh list, 2026-12-14.** The completed four-task ledger is archived at
+> [`docs/archive/tasks-2026-12-14-four-task-ledger.md`](./docs/archive/tasks-2026-12-14-four-task-ledger.md).
+> The design conversation is
+> [`docs/brainstorming/2026-12-14-prose-to-codegen.md`](./docs/brainstorming/2026-12-14-prose-to-codegen.md).
 >
-> **The category.** Rheo is a **Language Derivation Engine (LDE)**: a partial
-> function from a prompt to `(answer, support, status)` over one attested
-> complex of prose and code. No language model is in the answer path.
+> **Current focus: prose-to-codegen and heal.** Review a document or an
+> explicit feature prompt against a project, then propose additive or
+> corrective code that passes the existing write gate. Codegen must not delete
+> code; deletion stays `optimize`'s certified path.
 >
-> **Legend.** `[x]` landed with a test and a gate; `[~]` a slice landed; `[ ]`
-> open. Every task names a falsifier.
+> **Legend.** `[ ]` open; a landed slice uses `[~]`. Every task names a
+> falsifier. A claim is not done because it prints a proposal; it is done when a
+> cited requirement, a generated edit, and an oracle agree.
 
-## 1. Gate product — `[x]`
+## Starting point (evidence, not a task)
 
-The witnessed change: a patch is admitted only when its test dies on the
-reverted production; the check is read-only, the write is for handoff.
+- `rheo heal` is a write gate, not a generator: it needs a goal and a proposed
+  change, then checks the suite and the red-before.
+- `rheo-code::proposal::{Change, ChangeSet}` already models
+  `Delete | Update | Generate`, file edits, before-hashes, preview/apply,
+  safe roots and an oracle; `apply` refuses a `Generate` with no edit and an
+  existing file with no before (`crates/rheo-code/src/proposal.rs`).
+- `proposal::proposals` already reviews missing tests as `Generate` rows, but
+  they are review items with `Oracle::Refused` and no file edits.
+- `rheo-build`/`build_into` deterministically assembles a program from one
+  typed sentence and runs its tests. A Pacman-like maze prompt produced a
+  generated core with 6 passing tests; a Breakout prompt refused at the missing
+  motion law.
+- `tmpagent/pacman` and `tmpagent/breakout` are manually gate-built games, not
+  doc-derived codegen.
+- `report`/`clarify` review project drift and missing tests, but do not produce
+  code.
 
-- [x] **Read-only check.** `rheo heal --diff <patch> --check` runs the suite,
-  reverts the changed functions in place, and reports `witnessed | weak |
-  compile` without writing. It does not require a clean tree.
-- [x] **Mixed files.** Manifest, bench, example, and build-script files are
-  `unchecked` with a digest; the check returns `partial`, the write refuses the
-  mixed diff.
-- [x] **Pinned replay.** Ten merged `uuid` commits (`bench/replay.json`,
-  `scripts/bench-replay.sh`): 5 written, 5 refused with causes, 0 false admits,
-  p50 ≈ 6 s.
-- [x] **`rheo gate` verb.** Reads the working diff (or `--diff`), runs the
-  check, exits 1 on weak/compile and 0 on witnessed/partial. Tests `gate` 3.
-- [x] **CI wrapper.** `scripts/gate-ci.sh` runs `rheo gate` with a test
-  command; exit 1 blocks. README shows the pre-commit/CI call.
-- [x] **Falsifier checked.** Replay 10/10 expected, 0 false admits;
-  `precision-bits` is `weak`, `overflow-benches` is `unchecked`/`partial`,
-  and the mixed write refuses. `content_gate` 10, `diff_write` 20.
+## 1. Feature specification — `[ ]`
 
-## 2. Library default — `[x]`
+A document feature is a bounded requirement, not a prose summary. Define the
+row before generating anything.
 
-The README and whitepaper claim “every readable text resource by default”.
-Measured on four books: the default resolves one ranked winner; `--reader NAME`
-is the scoped fallback.
+- [ ] `FeatureSpec { id, claim, span, inputs, outputs, acceptance, status }`
+  with `defined | ambiguous | missing`; extraction accepts an explicit feature
+  section or a prompt sentence, and refuses a requirement with no span.
+- [ ] Acceptance is testable: a generated test or a cited existing test names
+  the behavior; "make it good" is `ambiguous`, not `defined`.
+- [ ] Empty-project features may define a whole crate; existing-project features
+  name one contract at a time.
+- **Falsifier.** A `defined` row has no span, no acceptance, or silently fills
+  an unstated behavior. An ambiguous request is reported as generated.
 
-- [x] Four local books (digest `b07cb1052c05484b`); 20 terms unique to one
-  book; `bench/library.py`.
-- [x] Measure all vs `--reader NAME`: all 18/20 correct, 2 wrong, p50 0.76 s /
-  p95 2.58 s; scoped 18/20, 0 wrong (2 refusals), p50 1.4 s / p95 2.14 s.
-- [x] `--reader NAME` was documented but absent; it is now the alias for the
-  scope tag (help + route).
-- [x] **Decision.** Both triggers fired: p95 2.58 s > 2 s and the all-default
-  is 10 pp below scoped precision. The default stays the ranked entry (one
-  winner), `--reader NAME` is the scoped opt-in, and `--all` is the explicit
-  scope quantifier (now in `ask --help`). No all-library CLI default; the
-  service keeps its own whole-library default (decision 0134). See
-  [`0220`](./docs/decisions/0220-library-cli-default.md).
-- **Falsifier.** A default that is slower than the budget or cites the wrong
-  book without a scoped fallback. The two `all` misses are terms the other
-  book also mentions; the scoped run resolves both.
+## 2. Document-to-project review — `[ ]`
 
-## 3. Optimize verb — `[x]`
+Review is read-only and at feature level: map `FeatureSpec` rows to existing
+code, contracts and tests.
 
-`ask "simplify …"` routed a prompt; `rheo optimize` is now the first-class
-surface over project, directory, file, and function, for code and prose.
+- [ ] Report `implemented | missing | broken | ambiguous` per feature with a
+  source span and a code/test citation; publish the denominator.
+- [ ] `missing` means no matching contract/test, not a name substring;
+  `broken` means a failing test or a doc/body contract finding; `ambiguous`
+  names the missing decision.
+- [ ] Run on `tmpagent/pacman`, `tmpagent/breakout`, an empty crate, and a
+  project with a deliberately removed feature.
+- **Falsifier.** A missing feature is called implemented because a name matches,
+  or a broken feature is omitted because another test is green.
 
-- [x] `rheo optimize <project|dir|file|fn> [--write]`: a first-class verb over
-  the ask route; preview is the default; `--write` applies with the suite and
-  a backup; `FILE:FN` is a prompt focus.
-- [x] **Certified rewrite and per-rewrite receipt.** A join fixture reports
-  `1 certified` (the tier bug counted the ` (equi-join)` display suffix as a
-  peephole) and carries `certificate: count_orphaned_holds: … red-before …`;
-  `optimize --write` lands it behind the covering test. Tests `optimize` 4,
-  `join_optimize` 1.
-- [x] **Prose.** A prose file is the condenser's: `optimize <doc>` asks for a
-  condensation, and `--write` maps to the reader's invariance-witnessed
-  save. The audit keeps `ask "audit <doc>"`. A document `condense` is no
-  longer mistaken for a bare directory request.
-- [x] **Refusal.** A rewrite without a covering test is `no test`; a body that
-  does not read back, loses a comment, erases a computation, or borrows a
-  temporary refuses by name. A prose condensation whose invariance is unsound
-  writes nothing and exits non-zero. The join certificate is the oracle
-  receipt. Tests `optimize` 4.
-- **Falsifier.** An optimize write changes behavior without a red-before, or a
-  prose condense is called sound with a non-zero ledger.
+## 3. Deterministic generator adapter — `[ ]`
 
-## 4. MCP need-task usage — `[x]`
+The generator proposes code from a `defined` row; it never invents the spec.
 
-The server is optional; zero calls on a plain crate is correct. The metric is
-calls on tasks that need the unique capability, not total calls.
+- [ ] Select an existing deterministic backend: `ProgramPlan`/`assemble`,
+  a typed constructor, or a synthesis rule; no game-name branch and no LLM.
+- [ ] Produce `Change` rows with `Kind::Generate` or `Kind::Update`, cited
+  spec/code spans, `FileChange`s, before-hashes, and an oracle command.
+- [ ] A defined feature with no backend is a named refusal and a clarify
+  question, never a template guess.
+- **Falsifier.** A generated row cites no requirement, has no oracle, uses an
+  LLM decision, or emits `Kind::Delete`.
 
-- [x] Five task-shaped tools (`ask`, `edit`, `optimize`, `summarize`,
-  `inspect_media`), initialize instructions, when/when-not descriptions.
-- [x] Usage log at `~/.cache/rheo/mcp-usage.jsonl` (tool, ms, error, root; no
-  arguments), **current UTC day only** — a log from an earlier day is truncated
-  before the first event.
-- [x] **No-context need-task probe.** A fresh subagent used `ask` (library
-  citation, HTML5 Cookbook p193), `edit` (weak-test change; `red-before:
-  assert`), and `inspect_media` (red square) for the three tasks; no friction.
-  The earlier plain-crate zero was demand, not discoverability.
-- **Falsifier.** A need-task where the agent uses a native workaround and the
-  tool would have been correct.
+## 4. Additive write gate — `[ ]`
 
-## Landed recently (evidence)
+Codegen and heal share the existing `ChangeSet`/`heal` path; no second writer.
 
-- **Proof audit.** 76/76 judged doc/body proofs withdrawn by a semantic doc
-  edit; five false-proof classes found and fixed. Echoes are labels; the
-  report separates 76 judged from 37 echo.
-- **Reader.** 756/759 real functions byte-exact across uuid, once_cell,
-  dashmap, semver, heck; 0 wrong, 3 named refusals.
-- **False proofs fixed.** Float bound split, substring bound, negative presence,
-  Option alternative order/connective, test-`use` block swallowing, non-function
-  production changes.
-- **MCP names.** `ask`, `edit`, `optimize`, `summarize`, `inspect_media`; no
-  double prefix; old names accepted for one release.
-- **Image guards.** Panel mode refuses the full comparison cue set
-  (`same`/`match`/`contrast`/`similar` included); the shared vision server
-  parses `/props` JSON and re-checks vision after it starts a server.
-  Tests `image` 10, vision unit 1.
-- **Build latency.** Dev line tables, no redundant lld flag, a real
-  `gate-fast`, and the exhaustive parallel runner in the release gate. The
-  measurements and deferrals are in
-  [`docs/experiments/2026-12-14-build-performance.md`](./docs/experiments/2026-12-14-build-performance.md).
-- **WGSL safe cuts.** `optimize`/`simplify`/`condense` remove unreachable
-  functions and collapse adjacent duplicate pure `let` bindings; `--write`
-  keeps a `.rheo-backup`. No entry point refuses. `summarize`/`audit` remain
-  read-only. Performance rewrites still need a target-GPU benchmark; research
-  in
-  [`docs/experiments/2026-12-14-wgsl-optimize.md`](./docs/experiments/2026-12-14-wgsl-optimize.md).
-- **Optimize folds.** User testing in `tmpagent/optimize-probe/`: a distinct
-  doc no longer folds, previews report duplicate folds, code `--json` is JSON,
-  and prose `--lossy` is a labelled copy (never a source overwrite).
-  `optimize`/`simplify`/`condense` share one file operation; `summarize`/
-  `overview` are read-only condensed prose for a document or code file. The
-  repeated-block and discourse-fold gaps are recorded in
-  [`docs/experiments/2026-12-14-optimize-user-testing.md`](./docs/experiments/2026-12-14-optimize-user-testing.md).
+- [ ] Empty project: `Generate` rows create `Cargo.toml`, `src/lib.rs` or
+  `src/main.rs`, and tests; `before: None` refuses an existing file.
+- [ ] Existing project: generate a new module/function plus its `mod` wiring
+  and test; keep every unrelated function, doc and test.
+- [ ] Preview is the default; `--write` applies only after the oracle passes;
+  a red oracle restores the files.
+- **Falsifier.** A write bypasses `ChangeSet`, overwrites an existing file,
+  writes outside the root, or leaves a red tree.
 
-## Accepted boundaries
+## 5. Existing-project heal — `[ ]`
 
-- **Doc/body checker is a specialist.** 76 judged contracts here; 8 of 225
-  documented functions on real crates (3.6%). It engages conditional docs and
-  rustdoc sections, not general prose.
-- **Go has no adapter.** The census counts Go bodies; `explain`/`check` refuse.
-- **TypeScript is full; Python is Read/Check/Synthesize/Optimize** (no
-  Rebuild, no doc-contract law).
-- **Natural-prose derivation is 0%** on the natural book; the authored closed
-  corpora are the control.
-- **Write gate.** Compile-red on an existing function refuses; equivalent
-  refactors (no discriminating test) refuse as weak; a mixed diff is
-  check-only.
+Heal is corrective codegen, not optimization.
 
-## Claim we can defend
+- [ ] A broken feature becomes an `Update` of its body/contract; missing glue
+  is a `Generate`; no `Delete` row is admitted.
+- [ ] Require a red-before for an existing function and a covering test for the
+  new behavior; a compile-only change is labelled a new surface.
+- [ ] Repair a failing test, a missing guard, or a mismatch between the
+  document and the body; preserve the rest of the file.
+- **Falsifier.** Heal deletes code, removes a test, or calls a green unrelated
+  suite a witness for the broken feature.
 
-An exact Rust reader/writer; a witnessed write gate with a read-only check, a
-`rheo gate` verb, and a partial verdict for unchecked files; a first-class
-optimize with a certified join receipt and an invariance-witnessed prose
-condenser; 76 audited doc/body contracts; a cited discourse/library reader that
-abstains. 756/759 real functions exact; 0 false admissions on the ten-commit
-replay.
+## 6. Pacman document corpus — `[ ]`
 
-## Claim we cannot defend
+The first positive doc-to-code target.
 
-General open-world prose reasoning; a 25–50% feature-level code core; “superior
-to an LLM” on breadth; MCP adoption as a default agent behavior.
+- [ ] Write a high-level Pacman document with explicit, testable feature
+  requirements (maze, player move, pellets, ghosts, collision, score, win/loss).
+- [ ] Extract `FeatureSpec` rows; generate the maze family through the existing
+  `ProgramPlan`/`assemble_maze` backend; require its tests and demo.
+- [ ] Measure per-feature `implemented | missing | broken | ambiguous` and the
+  generated body/test count; a manual `tmpagent/pacman` is not the oracle.
+- **Falsifier.** The doc is treated as a single prompt and the feature rows are
+  lost, or generated tests do not exercise the stated rules.
+
+## 7. Breakout motion component — `[ ]`
+
+Breakout is the missing-component control, not a hidden Pacman branch.
+
+- [ ] Add a paddle/ball/brick motion law and templates, or name the exact
+  missing realization and refuse.
+- [ ] The plan must select the component by behavior (paddle movement, ball
+  reflection, brick collision, score, win/loss), never by the word "Breakout".
+- [ ] Gate the generated Breakout core by its own tests; no manual file edits.
+- **Falsifier.** Breakout is claimed generated without a motion law, or the
+  generator special-cases the game name.
+
+## 8. `generate_code` surfaces — `[ ]`
+
+Add the CLI/MCP surface only after tasks 1–7 are green.
+
+- [ ] `rheo generate <document|prompt> --root <project>` previews `Change`
+  rows; `--write` applies through the same gate; no document/prompt is a
+  refusal.
+- [ ] `generate_code` MCP tool exposes the same operation with `document`/`prompt`,
+  `root`, and `write`; preview is the default.
+- [ ] The tool reports status, feature rows, citations, oracle and receipt; it
+  never removes code and never calls a lossy prose summary codegen.
+- **Falsifier.** The tool writes without a cited requirement, bypasses the
+  gate, or generates from an ambiguous prompt without a clarify response.
+
+## 9. Docs and boundaries — `[ ]`
+
+- [ ] README and whitepaper define `generate_code` as **additive/corrective**,
+  with `heal` as the gate and `optimize` as the separate deletion/fold path.
+- [ ] Publish the game-codegen denominator and the Breakout refusal; no claim of
+  general high-level game synthesis.
+- **Falsifier.** Docs claim a general prose-to-game generator, or call codegen
+  an optimizer.
+
+## Guardrails
+
+- One `Spec`/`Effect`/`Span` representation; no second codegen ontology.
+- No LLM in the answer or generation decision; a model may propose outside the
+  authority, but the deterministic backend/gate decides.
+- Rust is the active target; games are a test family, not a law.
+- Existing code is preserved unless the feature explicitly updates that
+  contract; codegen never deletes.
+- Every generated write is a `ChangeSet` row with a citation, a before-hash,
+  an oracle, and a restore path.
