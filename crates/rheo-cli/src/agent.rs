@@ -188,8 +188,7 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
         && crate::library::has_books()
         && !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&request.prompt))
     {
-        for (label, path) in
-            crate::library::resolve_basis_candidates(&request.prompt, request.top)?
+        for (label, path) in crate::library::resolve_basis_candidates(&request.prompt, request.top)?
         {
             candidates.push((Some(label), path));
         }
@@ -1442,48 +1441,12 @@ fn declaration_for(path: &Path) -> String {
     }
 }
 
-/// Compile the crate that received a constructed file. A new module is only
-/// a feature if the crate still compiles with it; the check is the create
-/// path's gate, the counterpart of the edit path's `cargo check`.
-fn check_new_module(path: &Path) -> Result<(), String> {
-    let Some(src) = path.parent() else {
-        return Ok(());
-    };
-    let Some(crate_dir) = src.parent() else {
-        return Ok(());
-    };
-    if !crate_dir.join("Cargo.toml").is_file() {
-        return Ok(());
-    }
-    let output = std::process::Command::new("cargo")
-        .arg("check")
-        .arg("--tests")
-        .arg("--quiet")
-        .current_dir(crate_dir)
-        .output()
-        .map_err(|error| format!("cargo check: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let first = stderr
-        .lines()
-        .find(|line| line.trim_start().starts_with("error"))
-        .unwrap_or("the crate does not compile")
-        .trim()
-        .to_string();
-    Err(format!(
-        "the crate does not compile with {}: {first}",
-        path.display()
-    ))
-}
-
 /// Declare a freshly written module in its crate root. A new `src/foo.rs` is
 /// unreachable until `mod foo;` exists, so a construct that writes a file the
 /// crate never names would be a feature the program cannot call. Returns the
 /// root file it edited, or `None` when the file is already a crate root, lives
 /// outside a `src` directory, or is already declared.
-fn wire_new_module(path: &Path, source: &str) -> Option<(PathBuf, String)> {
+fn planned_module_wiring(path: &Path, source: &str) -> Option<(PathBuf, String, String)> {
     let stem = path.file_stem()?.to_str()?.to_string();
     if stem == "lib" || stem == "main" {
         return None;
@@ -1506,7 +1469,8 @@ fn wire_new_module(path: &Path, source: &str) -> Option<(PathBuf, String)> {
     let text = std::fs::read_to_string(&root).ok()?;
     let declared = |line: &str| {
         let line = line.trim();
-        line.strip_prefix("pub mod ").or_else(|| line.strip_prefix("mod "))
+        line.strip_prefix("pub mod ")
+            .or_else(|| line.strip_prefix("mod "))
             .and_then(|rest| rest.strip_suffix(';'))
             .is_some_and(|name| name.trim() == stem)
     };
@@ -1535,8 +1499,34 @@ fn wire_new_module(path: &Path, source: &str) -> Option<(PathBuf, String)> {
     next.push('\n');
     next.push_str(&declaration);
     next.push('\n');
-    std::fs::write(&root, next).ok()?;
-    Some((root, text))
+    Some((root, text, next))
+}
+
+fn construct_plan_location(root: &Path, path: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let root_canon = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root_canon.join(path)
+    };
+    let normalized = if absolute.exists() {
+        absolute.canonicalize().unwrap_or_else(|_| absolute.clone())
+    } else {
+        match (absolute.parent(), absolute.file_name()) {
+            (Some(parent), Some(name)) => parent
+                .canonicalize()
+                .map(|parent| parent.join(name))
+                .unwrap_or_else(|_| absolute.clone()),
+            _ => absolute.clone(),
+        }
+    };
+    if let Ok(relative) = normalized.strip_prefix(&root_canon) {
+        return Ok((root_canon, relative.to_path_buf()));
+    }
+    crate::plan::resolve_file(&path.display().to_string())
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 /// Whether a runner's output reports no test at all. Cargo prints one
@@ -1602,10 +1592,7 @@ fn write_construct(
         }
         None => root.join("src").join(format!("{name}.{extension}")),
     };
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("{}: {error}", parent.display()))?;
-    }
+    let (plan_root, relative) = construct_plan_location(root, &path)?;
     // A named, existing file is the project context: append the function
     // after a backup, so the file's own declarations stay in scope.
     if path.exists() {
@@ -1652,8 +1639,6 @@ fn write_construct(
                 .map(|ext| ext.to_string_lossy().to_string())
                 .unwrap_or_default()
         ));
-        std::fs::write(&backup, &existing)
-            .map_err(|error| format!("{}: {error}", backup.display()))?;
         // An import the file already declares is not repeated: the construct's
         // own import would shadow it and the compiler rejects the duplicate.
         let source = without_duplicate_imports(source, &existing);
@@ -1669,7 +1654,23 @@ fn write_construct(
             text.push('\n');
         }
         let diff = rheo_host::docdrift::unified_diff(&path, &before, &text);
-        std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+        let spec = rheo_host::witness::OracleSpec::postcondition(
+            relative.display().to_string(),
+            rheo_host::session::content_digest(text.as_bytes()),
+        );
+        std::fs::write(&backup, &before)
+            .map_err(|error| format!("{}: {error}", backup.display()))?;
+        crate::plan::apply_file_at_witness(
+            &plan_root,
+            &relative,
+            Some(&before),
+            &text,
+            "construct append",
+            &spec.id,
+            &spec,
+            Some(&[]),
+        )
+        .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
         let detail = format!(
             "appended to {} (backup {})",
             path.display(),
@@ -1685,19 +1686,115 @@ fn write_construct(
         return Ok(path);
     }
     let diff = rheo_host::docdrift::unified_diff(&path, "", source);
-    std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
-    let wired = wire_new_module(&path, source);
-    if let Err(reason) = check_new_module(&path) {
-        // A construct that does not compile is not a feature: remove it and
-        // restore the root it had before the declaration.
-        if let Some((root, before)) = &wired {
-            let _ = std::fs::write(root, before);
-        }
-        let _ = std::fs::remove_file(&path);
-        return Err(reason);
+    let wired = planned_module_wiring(&path, source);
+    let mut files = vec![rheo_code::proposal::FileChange {
+        path: relative.clone(),
+        before: None,
+        after: Some(source.to_string()),
+    }];
+    let mut rows = vec![
+        rheo_code::proposal::Change::new(
+            rheo_code::proposal::Kind::Generate,
+            rheo_code::proposal::Citation::new(relative.clone(), 1, "construct".to_string()),
+            rheo_code::proposal::Citation::new(relative.clone(), 1, name.to_string()),
+            format!("construct {name} at {}", path.display()),
+            rheo_code::proposal::ProposalBasis::Inferred,
+            Default::default(),
+            rheo_code::proposal::Oracle::Command("construct oracle".to_string()),
+        )
+        .with_files(vec![files[0].clone()]),
+    ];
+    let mut wired_root = None;
+    if let Some((root_path, before, after)) = &wired
+        && let Ok(trimmed) = root_path.strip_prefix(&plan_root)
+    {
+        let trimmed = trimmed.to_path_buf();
+        let change = rheo_code::proposal::FileChange {
+            path: trimmed.clone(),
+            before: Some(before.clone()),
+            after: Some(after.clone()),
+        };
+        files.push(change.clone());
+        rows.push(
+            rheo_code::proposal::Change::new(
+                rheo_code::proposal::Kind::Update,
+                rheo_code::proposal::Citation::new(trimmed.clone(), 1, "module wiring".to_string()),
+                rheo_code::proposal::Citation::new(trimmed, 1, name.to_string()),
+                format!("declare module `{name}` in {}", root_path.display()),
+                rheo_code::proposal::ProposalBasis::Inferred,
+                Default::default(),
+                rheo_code::proposal::Oracle::Command("construct oracle".to_string()),
+            )
+            .with_files(vec![change]),
+        );
+        wired_root = Some(root_path.clone());
     }
-    let detail = match wired {
-        Some((root, _)) => format!(
+    let plan = crate::plan::ChangePlan::new(rows);
+    let expected = plan.plan_hash.clone();
+    let paths: Vec<String> = files
+        .iter()
+        .map(|file| file.path.display().to_string())
+        .collect();
+    let command_crate = wired_root
+        .as_deref()
+        .and_then(|root_path| root_path.parent())
+        .and_then(|src| src.parent())
+        .or_else(|| path.parent().and_then(|src| src.parent()))
+        .filter(|crate_dir| crate_dir.join("Cargo.toml").is_file());
+    let spec = if let Some(crate_dir) = command_crate {
+        let mut spec = rheo_host::witness::OracleSpec::command(
+            "construct-check",
+            "crate",
+            vec![
+                "cargo".to_string(),
+                "check".to_string(),
+                "--tests".to_string(),
+                "--quiet".to_string(),
+            ],
+            paths,
+            rheo_host::witness::BaselinePolicy::Strict,
+            rheo_host::witness::RedRequirement::NotRequired,
+        );
+        if let Ok(relative) = crate_dir.strip_prefix(&plan_root)
+            && !relative.as_os_str().is_empty()
+        {
+            spec = spec.with_cwd(relative.display().to_string());
+        }
+        spec
+    } else {
+        let expected = files
+            .iter()
+            .filter_map(|file| {
+                file.after.as_ref().map(|after| {
+                    (
+                        file.path.display().to_string(),
+                        rheo_host::session::content_digest(after.as_bytes()),
+                    )
+                })
+            })
+            .collect();
+        rheo_host::witness::OracleSpec::postconditions(expected)
+    };
+    if let Err(refusal) = crate::plan::apply_with_witness(
+        &plan,
+        &plan_root,
+        None,
+        Some(&expected),
+        &BTreeSet::new(),
+        &spec,
+        Some(&[]),
+    ) {
+        if refusal.code == "oracle" && command_crate.is_some() {
+            return Err(format!(
+                "the crate does not compile with {}: {}",
+                path.display(),
+                refusal.detail
+            ));
+        }
+        return Err(format!("{}: {}", refusal.code, refusal.detail));
+    }
+    let detail = match wired_root {
+        Some(root) => format!(
             "wrote {} (declared `{}` in {})",
             path.display(),
             declaration_for(&path),
@@ -2332,7 +2429,10 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             rheo_rust::derived_group_by_test(&generated),
             rheo_rust::derived_dedup_test(&generated),
             rheo_rust::derived_composite_test(&generated),
-        ].into_iter().flatten() {
+        ]
+        .into_iter()
+        .flatten()
+        {
             source.push_str(&test);
         }
         verify_rust_in_crate(&source, path.as_deref())?;
@@ -2962,8 +3062,16 @@ mod verify_root_tests {
         assert!(root.contains("pub mod g;"), "{root}");
         assert!(root.contains("pub use g::g;"), "{root}");
         // A second construct for the same name never redeclares the module.
-        let again = super::write_construct(&dir, "rs", "h", "pub fn h() -> i64 {\n    2\n}\n", "returns `2`.", None, false)
-            .expect("a second construct");
+        let again = super::write_construct(
+            &dir,
+            "rs",
+            "h",
+            "pub fn h() -> i64 {\n    2\n}\n",
+            "returns `2`.",
+            None,
+            false,
+        )
+        .expect("a second construct");
         assert!(again.ends_with("src/h.rs"), "{}", again.display());
         let root = std::fs::read_to_string(dir.join("src/lib.rs")).expect("root");
         assert_eq!(root.matches("pub mod g;").count(), 1, "{root}");

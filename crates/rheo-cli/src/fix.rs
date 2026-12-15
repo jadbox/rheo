@@ -847,53 +847,112 @@ fn try_edits(
     attempts: usize,
 ) -> Result<Option<RepairSuccess>, String> {
     let edits = candidate.edits();
-    let paths: BTreeSet<PathBuf> = edits.iter().map(|edit| edit.path.clone()).collect();
-    let originals = read_originals(root, &paths);
-    let plan_id = crate::undo::plan_id();
-    let mut backup = crate::undo::Backup::capture(
-        root,
-        session,
-        &plan_id,
-        &paths.iter().cloned().collect::<Vec<_>>(),
-        false,
-    )?;
-    let edit_digest = crate::repair_ledger::digest_edits(candidate.source, &candidate.title, edits);
-    let step = plugin_api::EditStep {
-        title: candidate.title.clone(),
-        files: edits.to_vec(),
-        basis: None,
-    };
-    if plugin_api::apply(root, &step).is_err() {
-        restore_originals(root, &originals);
-        backup.discard();
+    let mut grouped: BTreeMap<PathBuf, Vec<plugin_api::TextEdit>> = BTreeMap::new();
+    for file in edits {
+        if file.edits.is_empty() {
+            continue;
+        }
+        let absolute = if file.path.is_absolute() {
+            file.path.clone()
+        } else {
+            root.join(&file.path)
+        };
+        let normalized = absolute.canonicalize().unwrap_or_else(|_| absolute.clone());
+        let relative = normalized
+            .strip_prefix(root)
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|_| file.path.clone());
+        grouped
+            .entry(relative)
+            .or_default()
+            .extend(file.edits.clone());
+    }
+    if grouped.is_empty() {
         return Ok(None);
     }
-    let output = match run(root, request) {
-        Ok(output) => output,
-        Err(error) => {
-            restore_originals(root, &originals);
-            backup.discard();
-            return Err(error);
+    let mut rows = Vec::new();
+    let mut paths = Vec::new();
+    for (relative, file_edits) in grouped {
+        let Ok(before) = fs::read_to_string(root.join(&relative)) else {
+            return Ok(None);
+        };
+        let Ok(after) = plugin_api::apply_edits(&before, &file_edits) else {
+            return Ok(None);
+        };
+        let diff = rheo_host::docdrift::unified_diff(&relative, &before, &after);
+        rows.push(
+            rheo_code::proposal::Change::new(
+                rheo_code::proposal::Kind::Update,
+                rheo_code::proposal::Citation::new(
+                    relative.clone(),
+                    1,
+                    candidate.source.to_string(),
+                ),
+                rheo_code::proposal::Citation::new(relative.clone(), 1, candidate.title.clone()),
+                diff,
+                rheo_code::proposal::ProposalBasis::Observed,
+                Default::default(),
+                rheo_code::proposal::Oracle::Command(request.repro.clone()),
+            )
+            .with_files(vec![rheo_code::proposal::FileChange {
+                path: relative.clone(),
+                before: Some(before),
+                after: Some(after),
+            }]),
+        );
+        paths.push(relative.display().to_string());
+    }
+    let plan = crate::plan::ChangePlan::new(rows);
+    let expected = plan.plan_hash.clone();
+    let command = match request.timeout {
+        Some(seconds) => timed_script(&request.repro, seconds),
+        None => request.repro.clone(),
+    };
+    let mut spec = rheo_host::witness::OracleSpec::shell(
+        "fix-repro",
+        "project",
+        command,
+        paths,
+        rheo_host::witness::BaselinePolicy::Strict,
+        rheo_host::witness::RedRequirement::MustFail,
+    );
+    if let Some(seconds) = request.timeout {
+        spec = spec.with_timeout_ms(seconds.saturating_mul(1000).saturating_add(5000));
+    }
+    let applied = match crate::plan::apply_with_witness(
+        &plan,
+        root,
+        Some(session),
+        Some(&expected),
+        &BTreeSet::new(),
+        &spec,
+        Some(&[]),
+    ) {
+        Ok(applied) => applied,
+        Err(refusal) => {
+            if refusal.detail.contains("spawn") || refusal.detail.contains("timeout") {
+                return Err(format!("{}: {}", refusal.code, refusal.detail));
+            }
+            return Ok(None);
         }
     };
-    if !output.status.success() {
-        restore_originals(root, &originals);
-        backup.discard();
-        return Ok(None);
-    }
-    let (mutant_killed, mutant_digest, green_digest) =
-        match live_test(root, request, &originals, &step) {
-            Ok(live) => live,
-            Err(error) => {
-                restore_originals(root, &originals);
-                backup.discard();
-                return Err(error);
-            }
-        };
-    backup.finish(root)?;
+    let witness = applied.witness.as_ref();
+    let green_digest = witness
+        .map(|witness| {
+            rheo_host::session::content_digest(
+                format!("{}{}", witness.stdout_digest, witness.stderr_digest).as_bytes(),
+            )
+        })
+        .unwrap_or_default();
+    let mutant_killed = witness
+        .is_some_and(|witness| witness.red_before == rheo_host::witness::RedBefore::Confirmed);
+    let mutant_digest = witness
+        .map(|witness| witness.spec_digest.clone())
+        .unwrap_or_default();
+    let edit_digest = crate::repair_ledger::digest_edits(candidate.source, &candidate.title, edits);
     let first = edits.first();
     Ok(Some(RepairSuccess {
-        plan_id,
+        plan_id: applied.plan_id,
         source: candidate.source.to_string(),
         action: candidate.title.clone(),
         attempts,
@@ -913,41 +972,6 @@ fn try_edits(
         mutant_killed: Some(mutant_killed),
         mutant_digest: Some(mutant_digest),
     }))
-}
-
-/// The live-test seed: undo the exact applied edit, require the frozen repro to
-/// fail again, then re-apply the repair and require it to pass. The verdict is
-/// `mutant_killed`; the re-run's digest is the green witness.
-fn live_test(
-    root: &Path,
-    request: &Request,
-    originals: &[(PathBuf, Option<Vec<u8>>)],
-    step: &plugin_api::EditStep,
-) -> Result<(bool, String, String), String> {
-    restore_originals(root, originals);
-    let mutant = run(root, request)?;
-    let mutant_killed = !mutant.status.success();
-    let mutant_digest = crate::repair_ledger::digest_output(&mutant);
-    if plugin_api::apply(root, step).is_err() {
-        restore_originals(root, originals);
-        return Err("live test: the repair could not be re-applied".to_string());
-    }
-    let again = match run(root, request) {
-        Ok(output) => output,
-        Err(error) => {
-            restore_originals(root, originals);
-            return Err(error);
-        }
-    };
-    if !again.status.success() {
-        restore_originals(root, originals);
-        return Err("live test: the re-applied repair is not green".to_string());
-    }
-    Ok((
-        mutant_killed,
-        mutant_digest,
-        crate::repair_ledger::digest_output(&again),
-    ))
 }
 
 fn try_command(
@@ -1436,30 +1460,6 @@ fn diagnostic_range(diagnostic: &plugin_lsp::json::Value) -> Range {
     Range {
         start,
         end: position(diagnostic.get("range").and_then(|range| range.get("end"))),
-    }
-}
-
-fn read_originals(root: &Path, paths: &BTreeSet<PathBuf>) -> Vec<(PathBuf, Option<Vec<u8>>)> {
-    paths
-        .iter()
-        .map(|path| (path.clone(), fs::read(root.join(path)).ok()))
-        .collect()
-}
-
-fn restore_originals(root: &Path, originals: &[(PathBuf, Option<Vec<u8>>)]) {
-    for (path, bytes) in originals {
-        let target = root.join(path);
-        match bytes {
-            Some(bytes) => {
-                if let Some(parent) = target.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
-                let _ = fs::write(target, bytes);
-            }
-            None => {
-                let _ = fs::remove_file(target);
-            }
-        }
     }
 }
 

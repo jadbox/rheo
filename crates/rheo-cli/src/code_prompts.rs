@@ -283,7 +283,7 @@ fn cut_certificate_path(path: &Path, json: bool) -> Result<ExitCode, String> {
                 "status": "refused", "reason": reason
             }),
         };
-        crate::json_out::print(value, root)?;
+        crate::json_out::print_compact(value, root)?;
     } else {
         print!("{}", replay.render());
     }
@@ -311,10 +311,7 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
     let code = check_exit(&report);
     if json {
         let label = file.display().to_string();
-        crate::json_out::print_envelope(
-            &check_envelope(path, &[(label, report)]),
-            Path::new(path),
-        );
+        crate::json_out::print_envelope(&check_envelope(path, &[(label, report)]), Path::new(path));
     } else {
         print_check(&file.display().to_string(), &report);
     }
@@ -626,10 +623,7 @@ fn check_dir(dir: &Path, diff: bool, json: bool) -> Result<ExitCode, String> {
         }
     }
     if json {
-        crate::json_out::print_envelope(
-            &check_envelope(&dir.display().to_string(), &reports),
-            dir,
-        );
+        crate::json_out::print_envelope(&check_envelope(&dir.display().to_string(), &reports), dir);
     }
     Ok(if failed {
         ExitCode::FAILURE
@@ -1468,8 +1462,24 @@ fn optimize_wgsl(file: &Path, preview: bool) -> Result<rheo_host::update::Optimi
     if !preview && !edits.is_empty() {
         let updated = rheo_wgsl::apply_edits(&source, &edits);
         let backup = PathBuf::from(format!("{}.rheo-backup", file.display()));
+        let (plan_root, relative) = crate::plan::resolve_file(&file.to_string_lossy())
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let spec = rheo_host::witness::OracleSpec::postcondition(
+            relative.display().to_string(),
+            rheo_host::session::content_digest(updated.as_bytes()),
+        );
         fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-        fs::write(file, updated).map_err(|error| format!("{}: {error}", file.display()))?;
+        crate::plan::apply_file_at_witness(
+            &plan_root,
+            &relative,
+            Some(&source),
+            &updated,
+            "wgsl optimize",
+            &spec.id,
+            &spec,
+            Some(&[]),
+        )
+        .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
         report.rewritten = edits.iter().map(|edit| edit.name.clone()).collect();
         report.backup = Some(backup);
     }
@@ -1559,7 +1569,10 @@ fn apply_file_updates(
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))
 }
 
-fn relative_to(root: &std::path::Path, file: &std::path::Path) -> Result<std::path::PathBuf, String> {
+fn relative_to(
+    root: &std::path::Path,
+    file: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let file = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
     file.strip_prefix(&root)
@@ -1672,12 +1685,7 @@ fn optimize_code_file(
         for (path, before, after) in &plan.changes {
             updates.push((relative_to(&root, path)?, before.clone(), after.clone()));
         }
-        let applied = apply_file_updates(
-            &root,
-            updates,
-            "duplicate fold",
-            "cargo test --quiet",
-        )?;
+        let applied = apply_file_updates(&root, updates, "duplicate fold", "cargo test --quiet")?;
         let _ = applied;
         folds.push(format!(
             "duplicate {} -> {}",
@@ -1694,11 +1702,18 @@ fn optimize_code_file(
     let context = contexts.get(&key).expect("just inserted");
     let mut report = rheo_host::update::plan_file_in(file, context)?;
     if let Some(after) = report.proposal.clone() {
-        let before = fs::read_to_string(file)
-            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let before =
+            fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
         let relative = relative_to(&root, file)?;
         let names = report.rewritten.clone();
         let oracle_label = context.oracle_label(&names);
+        let legacy = file.with_file_name(format!(
+            "{}.rheo-backup",
+            file.file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default()
+        ));
+        fs::write(&legacy, &before).map_err(|error| format!("{}: {error}", legacy.display()))?;
         let applied = apply_file_updates(
             &root,
             vec![(relative, before, after)],

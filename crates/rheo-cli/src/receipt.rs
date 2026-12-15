@@ -142,7 +142,8 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let text = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
-    if value.get("semantics").and_then(|value| value.as_str()) == Some(crate::plan::PLAN_SEMANTICS) {
+    if value.get("semantics").and_then(|value| value.as_str()) == Some(crate::plan::PLAN_SEMANTICS)
+    {
         crate::plan::verify_receipt_file_with(Path::new(&path), as_json, replay)?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -234,7 +235,8 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     }
 
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "ledger": path,
                 "verified": true,
                 "changed": changed,
@@ -250,7 +252,9 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                     "write": policy.write,
                     "strict": policy.strict,
                 })),
-            }), root.unwrap_or(Path::new(".")))?;
+            }),
+            root.unwrap_or(Path::new(".")),
+        )?;
     } else {
         println!("changed: {changed} ({changed_at})");
         if frozen.is_empty() {
@@ -802,13 +806,16 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             "refused"
         };
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": status,
                     "file": file,
                     "function": name,
                     "goal": goal,
                     "goal_check": check.to_json(),
-                }), Path::new(&file))?;
+                }),
+                Path::new(&file),
+            )?;
         } else {
             println!("heal: {status}");
             if check.status != "proved" {
@@ -844,13 +851,16 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 // A goal the emitter cannot turn into a compiling body is a
                 // refusal, not an input error: the exit contract is 1.
                 if as_json {
-                    crate::json_out::print(json!({
+                    crate::json_out::print(
+                        json!({
                             "status": "refused",
                             "file": file,
                             "function": name,
                             "goal": goal,
                             "reason": reason,
-                        }), Path::new(&file))?;
+                        }),
+                        Path::new(&file),
+                    )?;
                 } else {
                     println!("heal: refused: {reason}");
                 }
@@ -905,22 +915,25 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         .unwrap_or(&file_canon)
         .to_path_buf();
     let rel_path_string = rel_file.display().to_string();
-    let plan = crate::plan::ChangePlan::new(vec![Change::new(
-        Kind::Update,
-        Citation::new(rel_file.clone(), line, goal.clone()),
-        Citation::new(rel_file.clone(), line, name.clone()),
-        format!("heal {name}"),
-        ProposalBasis::Inferred,
-        Default::default(),
-        Oracle::Command("cargo test -q".to_string()),
-    )
-    .with_files(vec![FileChange {
-        path: rel_file,
-        before: Some(source.clone()),
-        after: Some(healed.clone()),
-    }])]);
+    let plan = crate::plan::ChangePlan::new(vec![
+        Change::new(
+            Kind::Update,
+            Citation::new(rel_file.clone(), line, goal.clone()),
+            Citation::new(rel_file.clone(), line, name.clone()),
+            format!("heal {name}"),
+            ProposalBasis::Inferred,
+            Default::default(),
+            Oracle::Command("cargo test -q".to_string()),
+        )
+        .with_files(vec![FileChange {
+            path: rel_file,
+            before: Some(source.clone()),
+            after: Some(healed.clone()),
+        }]),
+    ]);
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": if write { "preview-write" } else { "preview" },
                 "file": file,
                 "function": name,
@@ -936,7 +949,9 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
                 "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
                 "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
-            }), Path::new(&file))?;
+            }),
+            Path::new(&file),
+        )?;
     } else {
         println!(
             "heal: {} at {file}:{line}",
@@ -1011,7 +1026,8 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             });
             let receipt = write_heal_receipt(&plan_root, record).unwrap_or_default();
             if as_json {
-                crate::json_out::print(json!({
+                crate::json_out::print(
+                    json!({
                         "status": "restored",
                         "file": file,
                         "function": name,
@@ -1026,7 +1042,9 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                         "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
                         "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
                         "receipt": receipt,
-                    }), Path::new(&file))?;
+                    }),
+                    Path::new(&file),
+                )?;
             } else {
                 println!("heal: restored (cargo test failed)");
                 if !receipt.is_empty() {
@@ -1069,13 +1087,23 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let receipt = match write_heal_receipt(&plan_root, record) {
         Ok(path) => path,
         Err(error) => {
-            fs::write(&file, &source)
-                .map_err(|restore| format!("heal: receipt: {error}; restore: {restore}"))?;
+            let current = fs::read_to_string(&file).unwrap_or_default();
+            let _ = crate::plan::resolve_file(&file).and_then(|(restore_root, relative)| {
+                crate::plan::apply_file_at_postcondition(
+                    &restore_root,
+                    &relative,
+                    Some(&current),
+                    &source,
+                    "heal restore",
+                )
+                .map_err(|refusal| refusal.detail)
+            });
             return Err(format!("heal: receipt: {error}; source restored"));
         }
     };
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "admitted",
                 "file": file,
                 "function": name,
@@ -1092,7 +1120,9 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
                 "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
                 "receipt": receipt,
-            }), Path::new(&file))?;
+            }),
+            Path::new(&file),
+        )?;
     } else {
         println!("re-read: exact ({sentence})");
         println!("heal: admitted (cargo test passed)");
@@ -1186,7 +1216,8 @@ fn verify_heal_receipt(
     }
     let status = if restored { "restored" } else { "admitted" };
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "semantics": "heal/v1",
                 "file": file,
                 "function": function,
@@ -1196,7 +1227,9 @@ fn verify_heal_receipt(
                 "digest": actual,
                 "keys": "verified",
                 "status": status,
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("heal receipt: {}", path.display());
         println!("file: {file}");
@@ -1327,7 +1360,8 @@ fn prose_assess(
         None
     };
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "prose": file,
                 "goal": goal,
                 "status": status,
@@ -1343,7 +1377,9 @@ fn prose_assess(
                     }),
                     Err(reason) => json!({ "status": "refused", "reason": reason }),
                 }),
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("prose: {file}");
         println!("goal: {goal}");
@@ -1469,7 +1505,16 @@ fn prose_heal(
             as_json,
         );
     }
-    fs::write(file, &candidate).map_err(|error| format!("heal: write {file}: {error}"))?;
+    let (plan_root, relative) =
+        crate::plan::resolve_file(file).map_err(|error| format!("heal: {error}"))?;
+    crate::plan::apply_file_at_postcondition(
+        &plan_root,
+        &relative,
+        Some(&text),
+        &candidate,
+        "prose heal",
+    )
+    .map_err(|refusal| format!("heal: {}: {}", refusal.code, refusal.detail))?;
     // The write gate is the re-read ledger, not the intended text.
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     let regressions: Vec<(String, String)> = prose_contradictions(&written, &is_verb)
@@ -1477,7 +1522,14 @@ fn prose_heal(
         .filter(|pair| !baseline.contains(pair))
         .collect();
     if !regressions.is_empty() {
-        fs::write(file, &text).map_err(|error| format!("heal: restore {file}: {error}"))?;
+        crate::plan::apply_file_at_postcondition(
+            &plan_root,
+            &relative,
+            Some(&written),
+            &text,
+            "prose heal restore",
+        )
+        .map_err(|refusal| format!("heal: restore: {}", refusal.detail))?;
         let cites: Vec<String> = regressions
             .iter()
             .flat_map(|(left, right)| {
@@ -1586,8 +1638,8 @@ pub(crate) fn structured_heal(
             as_json,
         );
     }
-    let (plan_root, relative) = crate::plan::resolve_file(file)
-        .map_err(|error| format!("path: {error}"))?;
+    let (plan_root, relative) =
+        crate::plan::resolve_file(file).map_err(|error| format!("path: {error}"))?;
     let applied = crate::plan::apply_file_at_postcondition(
         &plan_root,
         &relative,
@@ -1712,14 +1764,17 @@ fn structured_receipt(
     as_json: bool,
 ) -> Result<ExitCode, String> {
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": status,
                 "file": file,
                 "format": format,
                 "reason": reason,
                 "shape": shape,
                 "restored": restored,
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("heal: {status}");
         println!("file: {file}");
@@ -1794,7 +1849,8 @@ fn prose_receipt(
     as_json: bool,
 ) -> Result<ExitCode, String> {
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": status,
                 "file": file,
                 "claim": claim,
@@ -1803,7 +1859,9 @@ fn prose_receipt(
                 "pre_existing": pre_existing,
                 "citations": citations,
                 "restored": restored,
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("heal: {status}");
         println!("file: {file}");
@@ -1828,12 +1886,15 @@ fn prose_receipt(
 
 fn prose_refused(file: &str, goal: &str, reason: &str, as_json: bool) -> Result<ExitCode, String> {
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "prose": file,
                 "goal": goal,
                 "status": "refused",
                 "reason": reason,
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("prose: {file}");
         println!("goal: {goal}");
@@ -1935,7 +1996,8 @@ fn assess_receipt(
     };
     let policy = crate::policy::Policy::load(workspace_root(Path::new(file)))?;
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "assess": file,
                 "function": name,
                 "report": selected,
@@ -1963,7 +2025,9 @@ fn assess_receipt(
                     "write": policy.write,
                     "strict": policy.strict,
                 })),
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         if core {
             println!("core: {file} (lossy, {source_chars} -> {core_chars} chars, {reduction:.1}%)");

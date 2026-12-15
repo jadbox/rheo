@@ -26,7 +26,7 @@
   snapshot id or structured witness; `gate --plan` trusts the receipt's
   applied status and current after-images without a replayable witness.
 
-## 1. One `ProjectSession` — shared snapshot, policy, root, and indexes — `[~]`
+## 1. One `ProjectSession` — shared snapshot, policy, root, and indexes — `[x]`
 
 **Requirement.** Every operation over a project gets one immutable session
 view: canonical root, `rheo.toml` policy, frozen paths, skip list, content
@@ -91,14 +91,15 @@ only through `ChangePlan` and refresh the session. Receipts and answers pin
     - Tests: cached page/LSP reuse and stale cache refusal; MCP snapshot
       changes after an external edit; CLI snapshot/policy pin across covered
       JSON answers.
-    - Remaining: `content/v1` and `diff/v1` receipts pin their snapshot in the
-      worktree-witness slice below.
+    - `content/v1` and `diff/v1` receipts now also pin `snapshot_before`,
+      `snapshot_after`, and `policy_digest` (landed with the worktree-witness
+      slice below).
 - **Falsifier.** Two operations on one root observe different policy/content
   or frozen sets; a cached/session read survives a file change without
   `stale_snapshot`; one request opens duplicate LSP/root views; a path escapes
   the session root; a receipt has no snapshot pin.
 
-## 2. One `Witness` oracle engine — one admission law for every gate — `[~]`
+## 2. One `Witness` oracle engine — one admission law for every gate — `[x]`
 
 **Requirement.** Every admission gate uses one declarative oracle runner and
 records one structured `Witness`. Red-before, strict vs new-failures baseline,
@@ -158,20 +159,21 @@ one place. Receipts store witnesses; `receipt --verify` validates them;
     unit tests; plan mixed witness + policy frozen; receipt replay and
     missing-witness refusal; existing dead-cut/generate/heal/optimize/diff
     suites green.
-  - [ ] Next slice — worktree witnesses and legacy writers.
-    - Add witness `Shell` env support and `red_compile` classification; wrap
-      `content_gate::rust_content`, `coverage_content`, and `heal_diff`
-      worktree green/red runs in `probe_before`/`finish_witness` (red-before
-      required for production edits, green-only for coverage), store the
-      worktree witness in `content/v1`/`diff/v1` receipts, then keep the final
-      write through `ChangePlan` + postcondition witness.
-    - Route `prose_heal`, `optimize_wgsl`, `agent::write_construct` (append and
-      new-file + module wiring as one plan), and `fix` accepted edits through
-      `ChangePlan` with declarative witnesses; keep legacy `.rheo-backup`
-      projections where tests expect them.
-    - Tests: worktree witness red/compile/coverage cases, prose/WGSL/construct
-      plan receipts verify+undo, fix acceptance witness, no direct source write
-      path remains in the migrated handlers.
+  - [x] Next slice — worktree witnesses and legacy writers (2026-12-14).
+    - Witness `Shell` env, output tails/digests, `red_compile` classification,
+      and red-required replay. `content_gate::rust_content`,
+      `coverage_content`, and `heal_diff` run worktree before/after states
+      through `probe_before`/`finish_witness` (production `MustFail`, coverage
+      green-only) and store `worktree_witness`, snapshots, and the final
+      `ChangePlan` postcondition witness in `content/v1`/`diff/v1` receipts.
+    - `prose_heal`, `optimize_wgsl`, `agent::write_construct` (append and
+      new-file + module wiring as one plan), and `fix` accepted edits go
+      through `ChangePlan` with declarative witnesses; legacy `.rheo-backup`
+      projections are written before the transaction where tests expect them.
+    - Tests: worktree assert/compile/new-surface/coverage witness receipts;
+      prose/WGSL/Python-construct/Rust-construct plan verify+undo; fix
+      acceptance witness; no direct source write remains in the migrated
+      handlers.
 - **Falsifier.** The same change is accepted by one surface and refused by
   another; a green test that survives reversion is admitted; a missing,
   stale, tampered, or unreplayable witness is accepted by `gate --plan` or

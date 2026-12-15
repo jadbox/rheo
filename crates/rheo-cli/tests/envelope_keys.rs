@@ -310,7 +310,11 @@ fn the_cli_and_the_profile_service_return_the_same_envelope() {
     let service: Value =
         serde_json::from_str(content).unwrap_or_else(|_| panic!("not one envelope: {content}"));
 
-    assert_eq!(keys(&cli), expected_keys(), "{cli}");
+    let mut expected = expected_keys();
+    expected.push("policy_digest".to_string());
+    expected.push("snapshot".to_string());
+    expected.sort();
+    assert_eq!(keys(&cli), expected, "{cli}");
     assert_eq!(keys(&service), keys(&cli), "service: {service}\ncli: {cli}");
     assert_eq!(
         service["rows"][0]["detail"], cli["rows"][0]["detail"],

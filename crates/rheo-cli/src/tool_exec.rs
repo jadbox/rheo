@@ -82,9 +82,10 @@ pub(crate) fn maybe_tool(args: &[String]) -> Result<Option<ExitCode>, String> {
         Capability::Download => download(&common, &root, &arguments),
         Capability::WebFetch | Capability::WebSearch => {
             if common.json {
-                let mut value = json!({"tool": name, "arguments": arguments});
-                crate::json_out::pin(&mut value, &root);
-                println!("{}", value);
+                crate::json_out::print_compact(
+                    json!({"tool": name, "arguments": arguments}),
+                    &root,
+                )?;
             } else {
                 println!(
                     "call: {name} {}\n  the agent executes this tool",
@@ -260,12 +261,10 @@ fn emit(common: &Common, target: String, rows: Vec<rheo_effect::Json>, text: Str
 
 fn refuse(common: &Common, code: &str, detail: &str) -> ExitCode {
     if common.json {
-        let mut value = json!({"status": "refused", "reason_code": code, "reason": detail});
-        crate::json_out::pin(
-            &mut value,
+        let _ = crate::json_out::print_compact(
+            json!({"status": "refused", "reason_code": code, "reason": detail}),
             common.root.as_deref().unwrap_or(Path::new(".")),
         );
-        println!("{}", value);
     } else {
         println!("refused: {code}: {detail}");
     }

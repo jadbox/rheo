@@ -1091,8 +1091,14 @@ fn how_to_code_example_falls_through_to_a_second_book() {
     assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("server.go"), "{stdout}{stderr}");
     assert!(stdout.contains("go run server.go"), "{stdout}{stderr}");
-    assert!(stderr.contains("basis document: go_guide.md"), "{stdout}{stderr}");
-    assert!(stdout.contains("aborted: no commands executed"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("basis document: go_guide.md"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains("aborted: no commands executed"),
+        "{stdout}{stderr}"
+    );
     assert!(!project.join("server.go").exists());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1129,7 +1135,10 @@ fn how_to_answer_cites_passages_from_multiple_books() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
-    assert!(stdout.contains("sources: 2 library document(s)"), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("sources: 2 library document(s)"),
+        "{stdout}{stderr}"
+    );
     assert!(stdout.contains("bread.md"), "{stdout}{stderr}");
     assert!(stdout.contains("oven.md"), "{stdout}{stderr}");
     assert!(stdout.contains("not a procedure"), "{stdout}{stderr}");
@@ -1771,6 +1780,23 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
             .expect("main.go")
             .contains("r.ParseForm()")
     );
+    let plans = dir.join(".rheo").join("plans").join(&session);
+    let mut accepted_witness = false;
+    for entry in fs::read_dir(&plans).expect("plan receipts").flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let value: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("receipt")).expect("json");
+        if value["status"] == "applied" {
+            assert_eq!(value["witness"]["outcome"], "passed", "{value}");
+            assert_eq!(value["witness"]["red_before"], "confirmed", "{value}");
+            assert_eq!(value["witness"]["spec"]["id"], "fix-repro", "{value}");
+            accepted_witness = true;
+        }
+    }
+    assert!(accepted_witness, "fix acceptance must store a witness");
 
     let certificate = stdout
         .lines()
@@ -2176,7 +2202,10 @@ fn receipt_goal_refuses_a_non_operation_goal() {
         .output()
         .expect("non-op goal");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("goal: refused: the doc does not state the goal"), "{stdout}");
+    assert!(
+        stdout.contains("goal: refused: the doc does not state the goal"),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2219,7 +2248,11 @@ fn heal_writes_a_group_by_key_mismatch() {
         .current_dir(&dir)
         .output()
         .expect("group test");
-    assert!(test.status.success(), "{}", String::from_utf8_lossy(&test.stderr));
+    assert!(
+        test.status.success(),
+        "{}",
+        String::from_utf8_lossy(&test.stderr)
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2265,7 +2298,11 @@ fn receipt_prose_goal_compares_a_claim_and_heals_it() {
     assert!(stdout.contains("status: refused"), "{stdout}");
     assert!(stdout.contains("does not project"), "{stdout}");
     // The prose receipt is read-only.
-    assert!(fs::read_to_string(&file).unwrap().contains("The cat is black."));
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains("The cat is black.")
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2341,7 +2378,11 @@ fn heal_previews_and_writes_a_goal_mismatch() {
         .current_dir(&dir)
         .output()
         .expect("cargo test");
-    assert!(test.status.success(), "{}", String::from_utf8_lossy(&test.stderr));
+    assert!(
+        test.status.success(),
+        "{}",
+        String::from_utf8_lossy(&test.stderr)
+    );
     let receipt_path = fs::read_dir(dir.join(".rheo/heal"))
         .expect("heal receipt dir")
         .next()

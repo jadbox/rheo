@@ -421,10 +421,12 @@ one is refused by name, never smoothed over.
   snapshot; plan receipts and MCP envelopes carry the snapshot id, and stale
   reads refuse. Every admission gate runs a declarative `OracleSpec`
   (`command`, `shell`, postcondition, or file-set postcondition) and records a
-  structured `Witness` with red-before, baseline failures, output digests, and
-  before/after file hashes. `receipt --verify --replay` re-executes the
-  witness; `gate --plan` refuses a missing, failed, stale, or tampered
-  witness.
+  structured `Witness` with red-before, red-compile classification, baseline
+  failures, output digests/tails, and before/after file hashes. Worktree
+  content/diff gates store their green/red pair witness in `content/v1` and
+  `diff/v1` receipts alongside the final plan witness.
+  `receipt --verify --replay` re-executes the witness; `gate --plan` refuses a
+  missing, failed, stale, or tampered witness.
 - **One change transaction for every mutation.** `optimize`, `heal`,
   `generate`, content/structured writes, and the typed `change` operation emit
   a `ChangePlan` with a deterministic `plan_hash`, cited rows, before/after

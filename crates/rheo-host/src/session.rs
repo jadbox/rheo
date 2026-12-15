@@ -530,7 +530,7 @@ impl ProjectSession {
         }
         let report = self
             .source_texts("rs")
-            .map(|sources| plugin_lsp::scan_sources(sources));
+            .map(plugin_lsp::scan_sources);
         if let Ok(mut cache) = self.tested.lock() {
             *cache = Some(report.clone());
         }

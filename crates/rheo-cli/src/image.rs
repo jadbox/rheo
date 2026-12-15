@@ -1286,7 +1286,7 @@ fn run_panels(
                         "assessment": assessment,
                     })
                 }).collect::<Vec<_>>(),
-            }), &file)
+            }), file)
             .map_err(|error| format!("image: {error}"))?;
     } else {
         println!("image: {shown} ({width}x{height})");

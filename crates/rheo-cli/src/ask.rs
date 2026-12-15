@@ -1246,13 +1246,12 @@ fn transform_refusal(
             .root
             .clone()
             .unwrap_or_else(|| std::path::PathBuf::from("."));
-        let mut value = serde_json::json!({
+        let value = serde_json::json!({
             "status": "refused",
             "reason_code": refusal.code,
             "reason": refusal.detail,
         });
-        crate::json_out::pin(&mut value, &target);
-        println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+        let _ = crate::json_out::print_compact(value, &target);
     } else {
         println!("refused: {refusal}");
     }

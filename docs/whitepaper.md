@@ -796,14 +796,16 @@ for the resident MCP session cache; plan receipts, heal projections, and MCP
 envelopes pin the snapshot. Admission uses one declarative `OracleSpec`:
 command, shell, postcondition, or file-set postcondition, with scope, timeout,
 baseline policy (`strict` or `new-failures-only`), and optional red-before.
-`witness::probe_before` captures baseline/red facts before bytes change;
-`finish_witness` executes on the after-session and emits
-`Witness { spec_digest, snapshot ids, before/after digests, red_before, outcome,
-exit_code, output digests, summary }`. `ChangePlan` stores the witness in
-`change-plan/v1`; `receipt --verify` rechecks its spec, hash, after-images, and
-snapshot (and `--replay` re-executes it); `gate --plan` requires a passed
-witness. The same law now covers optimize, dead-cut, heal, generate, structured
-and content writes, and the MCP `change` tool.
+`witness::probe_before` captures baseline/red facts and tails before bytes
+change; `finish_witness` executes on the after-session and emits
+`Witness { spec_digest, snapshot ids, before/after digests, red_before,
+red_compile, output digests/tails, outcome, summary }`. `ChangePlan` stores the
+witness in `change-plan/v1`; `receipt --verify` rechecks its spec, hash,
+after-images, and snapshot (and `--replay` re-executes it, including a
+red-required witness); `gate --plan` requires a passed witness. The same law
+covers optimize, dead-cut, heal, generate, structured/content writes, the
+worktree green/red pairs recorded in `content/v1`/`diff/v1` receipts, legacy
+prose/WGSL/construct/fix writes, and the MCP `change` tool.
 
 **One operation registry; CLI and MCP are thin skins.** Every capability is
 declared once as a typed request with a schema, alias table, read/write class,

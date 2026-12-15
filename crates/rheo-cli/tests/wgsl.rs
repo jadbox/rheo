@@ -29,7 +29,10 @@ fn audit_reads_a_wgsl_file() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
-    assert!(text.contains("2 functions, 2 explained, 0 refused"), "{text}");
+    assert!(
+        text.contains("2 functions, 2 explained, 0 refused"),
+        "{text}"
+    );
     assert!(text.contains("line 3"), "{text}");
     assert!(text.contains("distance_to"), "{text}");
     assert!(text.contains("update"), "{text}");
@@ -98,6 +101,38 @@ fn main() {
     assert!(edited.contains("let b = a;"), "{edited}");
     assert!(edited.contains("let c = a + b;"), "{edited}");
     assert!(dir.join("room.wgsl.rheo-backup").is_file());
+    let receipts = dir.join(".rheo").join("plans").join("default");
+    let receipt = fs::read_dir(&receipts)
+        .expect("plan receipts")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .expect("plan receipt");
+    let verify = Command::new(binary())
+        .args(["receipt", "--verify", receipt.to_str().expect("receipt")])
+        .output()
+        .expect("verify");
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stdout)
+    );
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("dir"),
+            "--session",
+            "default",
+        ])
+        .output()
+        .expect("undo");
+    assert!(
+        undo.status.success(),
+        "{}",
+        String::from_utf8_lossy(&undo.stdout)
+    );
+    assert_eq!(fs::read_to_string(&file).expect("restored"), source);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -171,7 +206,10 @@ fn audit_cross_checks_a_binding_against_the_host_const() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
-    assert!(text.contains("host MAX_SPHERES = 128 (room.rs:1); match"), "{text}");
+    assert!(
+        text.contains("host MAX_SPHERES = 128 (room.rs:1); match"),
+        "{text}"
+    );
     assert!(!text.contains("MISMATCH"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -251,7 +289,10 @@ fn a_source_plus_an_audit_question_reads_the_source() {
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{args:?}: {text}");
-        assert!(text.contains("2 functions, 2 explained"), "{args:?}: {text}");
+        assert!(
+            text.contains("2 functions, 2 explained"),
+            "{args:?}: {text}"
+        );
     }
     let _ = fs::remove_dir_all(&dir);
 }

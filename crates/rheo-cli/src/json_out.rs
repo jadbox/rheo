@@ -19,6 +19,17 @@ pub(crate) fn print(mut value: Value, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Print a compact JSON value pinned to `target` (for answers that keep the
+/// one-line `Json::render` / `Value::to_string` shape).
+pub(crate) fn print_compact(mut value: Value, target: &Path) -> Result<(), String> {
+    pin(&mut value, target);
+    println!(
+        "{}",
+        serde_json::to_string(&value).map_err(|error| error.to_string())?
+    );
+    Ok(())
+}
+
 /// Print one `rheo-effect` envelope with the same snapshot pin, keeping the
 /// envelope's compact shape when it is already the right one.
 pub(crate) fn print_envelope(envelope: &rheo_effect::Envelope, target: &Path) {

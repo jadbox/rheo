@@ -113,7 +113,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
             .map(Vec::len)
             .unwrap_or(0);
         if json {
-            crate::json_out::print(
+            crate::json_out::print_compact(
                 serde_json::json!({
                     "status": "witnessed",
                     "source": "plan",
@@ -149,7 +149,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
     };
     if patch.trim().is_empty() {
         if json {
-            crate::json_out::print(
+            crate::json_out::print_compact(
                 serde_json::json!({"status": "clean", "reason": "no changes"}),
                 &root,
             )?;

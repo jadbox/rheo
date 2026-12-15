@@ -876,7 +876,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
             },
         },
     });
-    crate::json_out::print(json, &root)?;
+    crate::json_out::print_compact(json, &root)?;
     Ok(())
 }
 

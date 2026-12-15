@@ -92,6 +92,33 @@ fn a_whole_file_change_is_written_after_green_and_red() {
         SUM
     );
     assert!(dir.join(".rheo").join("heal").is_dir(), "{output}");
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["semantics"], "content/v1", "{receipt}");
+    assert!(receipt["snapshot_before"].as_str().is_some(), "{receipt}");
+    assert!(receipt["snapshot_after"].as_str().is_some(), "{receipt}");
+    assert_eq!(receipt["witness"]["outcome"], "passed", "{receipt}");
+    assert_eq!(
+        receipt["worktree_witness"]["outcome"], "passed",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["red_before"], "confirmed",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["red_compile"], false,
+        "{receipt}"
+    );
+    let plan_receipt = receipt["plan_receipt"].as_str().expect("plan receipt");
+    let verify = Command::new(binary())
+        .args(["receipt", "--verify", plan_receipt])
+        .output()
+        .expect("verify plan receipt");
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stdout)
+    );
     let test = Command::new("cargo")
         .args(["test", "-q"])
         .current_dir(&dir)
@@ -182,7 +209,10 @@ fn a_prose_content_contradiction_is_refused() {
     }
     assert_eq!(output.status.code(), Some(2), "{text}{stderr}");
     assert!(text.contains("contradicts an attested claim"), "{text}");
-    assert_eq!(fs::read_to_string(&file).expect("read"), "The door is open.\n");
+    assert_eq!(
+        fs::read_to_string(&file).expect("read"),
+        "The door is open.\n"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -197,12 +227,62 @@ fn a_test_only_content_is_coverage_not_a_production_repair() {
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         after
     );
+    let receipt = newest_receipt(&dir);
+    assert_eq!(
+        receipt["worktree_witness"]["red_before"], "not-required",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["outcome"], "passed",
+        "{receipt}"
+    );
     let test = Command::new("cargo")
         .args(["test", "-q"])
         .current_dir(&dir)
         .output()
         .expect("cargo test");
     assert!(test.status.success(), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn newest_receipt(dir: &Path) -> serde_json::Value {
+    let receipts = dir.join(".rheo").join("heal");
+    let mut paths: Vec<PathBuf> = fs::read_dir(&receipts)
+        .expect("receipt dir")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    paths.sort();
+    let path = paths.pop().expect("receipt");
+    serde_json::from_str(&fs::read_to_string(&path).expect("receipt text")).expect("receipt json")
+}
+
+#[test]
+fn a_new_surface_compile_red_is_a_passed_worktree_witness() {
+    let before = "pub fn seed() -> i64 {\n    1\n}\n";
+    let after = "pub fn seed() -> i64 {\n    1\n}\n\npub fn fresh() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fresh_is_two() {\n        assert_eq!(super::fresh(), 2);\n    }\n}\n";
+    let dir = repo("compile-new", before);
+    let (code, output) = heal(&dir, after, "fresh returns 2", true);
+    assert_eq!(code, Some(0), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
+    let receipt = newest_receipt(&dir);
+    assert_eq!(
+        receipt["worktree_witness"]["red_before"], "confirmed",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["red_compile"], true,
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["outcome"], "passed",
+        "{receipt}"
+    );
+    assert_eq!(receipt["red"], "compile", "{receipt}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -265,11 +345,7 @@ fn a_python_script_is_written_after_a_syntax_check() {
     let dir = repo("python-write", "pub fn f() -> i64 { 1 }\n");
     let target = dir.join("scripts/frame_audit.py");
     let proposal = dir.join("frame_audit.py");
-    fs::write(
-        &proposal,
-        "def audit(path):\n    return path.strip()\n",
-    )
-    .expect("proposal");
+    fs::write(&proposal, "def audit(path):\n    return path.strip()\n").expect("proposal");
     let output = Command::new(binary())
         .args([
             "heal",

@@ -64,6 +64,7 @@ pub enum OracleKind {
     },
     Shell {
         command: String,
+        env: BTreeMap<String, String>,
         cwd: Option<String>,
     },
     Postcondition {
@@ -122,6 +123,7 @@ impl OracleSpec {
             id: id.into(),
             kind: OracleKind::Shell {
                 command: command.into(),
+                env: BTreeMap::new(),
                 cwd: None,
             },
             scope: scope.into(),
@@ -132,10 +134,7 @@ impl OracleSpec {
         }
     }
 
-    pub fn postcondition(
-        path: impl Into<String>,
-        expected_hash: impl Into<String>,
-    ) -> Self {
+    pub fn postcondition(path: impl Into<String>, expected_hash: impl Into<String>) -> Self {
         let path = path.into();
         Self {
             id: format!("postcondition:{path}"),
@@ -174,8 +173,11 @@ impl OracleSpec {
     }
 
     pub fn with_env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        if let OracleKind::Command { env, .. } = &mut self.kind {
-            env.insert(key.into(), value.into());
+        match &mut self.kind {
+            OracleKind::Command { env, .. } | OracleKind::Shell { env, .. } => {
+                env.insert(key.into(), value.into());
+            }
+            OracleKind::Postcondition { .. } | OracleKind::Postconditions { .. } => {}
         }
         self
     }
@@ -199,7 +201,14 @@ impl OracleSpec {
                     .join(";");
                 format!("command:{argv:?}:{env}:{cwd:?}")
             }
-            OracleKind::Shell { command, cwd } => format!("shell:{command}:{cwd:?}"),
+            OracleKind::Shell { command, env, cwd } => {
+                let env = env
+                    .iter()
+                    .map(|(key, value)| format!("{key}={value}"))
+                    .collect::<Vec<_>>()
+                    .join(";");
+                format!("shell:{command}:{env}:{cwd:?}")
+            }
             OracleKind::Postcondition {
                 path,
                 expected_hash,
@@ -242,11 +251,15 @@ impl OracleSpec {
                 None,
                 None,
             ),
-            OracleKind::Shell { command, cwd } => (
+            OracleKind::Shell { command, env, cwd } => (
                 "shell",
                 Some(command.clone()),
                 None,
-                None,
+                Some(
+                    env.iter()
+                        .map(|(key, value)| (key.clone(), json!(value)))
+                        .collect::<serde_json::Map<String, Value>>(),
+                ),
                 cwd.clone(),
                 None,
                 None,
@@ -333,10 +346,7 @@ impl OracleSpec {
                 .unwrap_or("not-required"),
         )?;
         let timeout_ms = value.get("timeout_ms").and_then(Value::as_u64);
-        let cwd = value
-            .get("cwd")
-            .and_then(Value::as_str)
-            .map(str::to_string);
+        let cwd = value.get("cwd").and_then(Value::as_str).map(str::to_string);
         let kind = match value.get("kind").and_then(Value::as_str).unwrap_or("") {
             "command" => {
                 let argv = value
@@ -360,14 +370,28 @@ impl OracleSpec {
                     .unwrap_or_default();
                 OracleKind::Command { argv, env, cwd }
             }
-            "shell" => OracleKind::Shell {
-                command: value
-                    .get("command")
-                    .and_then(Value::as_str)
-                    .ok_or("oracle spec: missing command")?
-                    .to_string(),
-                cwd,
-            },
+            "shell" => {
+                let env = value
+                    .get("env")
+                    .and_then(Value::as_object)
+                    .map(|map| {
+                        map.iter()
+                            .filter_map(|(key, value)| {
+                                value.as_str().map(|value| (key.clone(), value.to_string()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                OracleKind::Shell {
+                    command: value
+                        .get("command")
+                        .and_then(Value::as_str)
+                        .ok_or("oracle spec: missing command")?
+                        .to_string(),
+                    env,
+                    cwd,
+                }
+            }
             "postcondition" => OracleKind::Postcondition {
                 path: value
                     .get("path")
@@ -469,10 +493,16 @@ pub struct Witness {
     pub before_digests: BTreeMap<String, String>,
     pub after_digests: BTreeMap<String, String>,
     pub red_before: RedBefore,
+    /// A red-before failure caused by compilation (a new surface), not a
+    /// runtime assertion on the reverted production.
+    pub red_compile: bool,
+    pub red_stderr_tail: String,
     pub outcome: WitnessOutcome,
     pub exit_code: Option<i32>,
     pub stdout_digest: String,
     pub stderr_digest: String,
+    pub stdout_tail: String,
+    pub stderr_tail: String,
     pub summary: String,
 }
 
@@ -494,10 +524,14 @@ impl Witness {
             "before_digests": self.before_digests,
             "after_digests": self.after_digests,
             "red_before": self.red_before.label(),
+            "red_compile": self.red_compile,
+            "red_stderr_tail": self.red_stderr_tail,
             "outcome": self.outcome.label(),
             "exit_code": self.exit_code,
             "stdout_digest": self.stdout_digest,
             "stderr_digest": self.stderr_digest,
+            "stdout_tail": self.stdout_tail,
+            "stderr_tail": self.stderr_tail,
             "summary": self.summary,
         })
     }
@@ -573,6 +607,15 @@ impl Witness {
                     .and_then(Value::as_str)
                     .unwrap_or("not-required"),
             )?,
+            red_compile: value
+                .get("red_compile")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            red_stderr_tail: value
+                .get("red_stderr_tail")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             outcome: WitnessOutcome::from_label(
                 value
                     .get("outcome")
@@ -590,6 +633,16 @@ impl Witness {
                 .to_string(),
             stderr_digest: value
                 .get("stderr_digest")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            stdout_tail: value
+                .get("stdout_tail")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            stderr_tail: value
+                .get("stderr_tail")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
@@ -612,9 +665,20 @@ struct Executed {
 
 fn bounded(command: &mut Command, timeout_ms: Option<u64>) -> Result<Executed, String> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("oracle spawn: {error}"))?;
+    let mut attempts = 0usize;
+    let mut child = loop {
+        match command.spawn() {
+            Ok(child) => break child,
+            // A just-written executable script can briefly report ETXTBSY
+            // while the writer's handle closes; retry a bounded number of
+            // times instead of failing the witness on a scheduling race.
+            Err(error) if error.raw_os_error() == Some(26) && attempts < 50 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(format!("oracle spawn: {error}")),
+        }
+    };
     let mut stdout_pipe = child.stdout.take().ok_or("oracle stdout pipe")?;
     let mut stderr_pipe = child.stderr.take().ok_or("oracle stderr pipe")?;
     let out_thread = std::thread::spawn(move || {
@@ -688,18 +752,23 @@ fn execute(session: &ProjectSession, spec: &OracleSpec) -> Result<Executed, Stri
         OracleKind::Command { argv, env, cwd } => {
             let (program, args) = argv.split_first().ok_or("oracle command has no argv")?;
             let mut command = Command::new(program);
-            command.args(args).current_dir(root_relative(session.root(), cwd.as_deref()));
+            command
+                .args(args)
+                .current_dir(root_relative(session.root(), cwd.as_deref()));
             for (key, value) in env {
                 command.env(key, value);
             }
             bounded(&mut command, spec.timeout_ms)
         }
-        OracleKind::Shell { command, cwd } => {
+        OracleKind::Shell { command, env, cwd } => {
             let mut process = Command::new("sh");
             process
                 .arg("-c")
                 .arg(command)
                 .current_dir(root_relative(session.root(), cwd.as_deref()));
+            for (key, value) in env {
+                process.env(key, value);
+            }
             bounded(&mut process, spec.timeout_ms)
         }
         OracleKind::Postcondition {
@@ -711,7 +780,11 @@ fn execute(session: &ProjectSession, spec: &OracleSpec) -> Result<Executed, Stri
                 Ok(bytes) => {
                     let actual = content_digest(&bytes);
                     if &actual == expected_hash {
-                        (Some(0), format!("postcondition matched {path}"), String::new())
+                        (
+                            Some(0),
+                            format!("postcondition matched {path}"),
+                            String::new(),
+                        )
                     } else {
                         (
                             Some(1),
@@ -753,7 +826,9 @@ fn execute(session: &ProjectSession, spec: &OracleSpec) -> Result<Executed, Stri
                             }
                         }
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound && expected_hash == "-" => {
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::NotFound && expected_hash == "-" =>
+                    {
                         lines.push(format!("matched {path}: absent"));
                     }
                     Err(error) => {
@@ -772,7 +847,10 @@ fn execute(session: &ProjectSession, spec: &OracleSpec) -> Result<Executed, Stri
     }
 }
 
-fn digest_map(session: &ProjectSession, paths: &[String]) -> Result<BTreeMap<String, String>, String> {
+fn digest_map(
+    session: &ProjectSession,
+    paths: &[String],
+) -> Result<BTreeMap<String, String>, String> {
     let mut map = BTreeMap::new();
     for path in paths {
         let full = session.root().join(path);
@@ -786,7 +864,11 @@ fn digest_map(session: &ProjectSession, paths: &[String]) -> Result<BTreeMap<Str
     Ok(map)
 }
 
-fn command_failed(executed: &Executed, baseline: BaselinePolicy, baseline_failures: &[String]) -> (bool, Vec<String>) {
+fn command_failed(
+    executed: &Executed,
+    baseline: BaselinePolicy,
+    baseline_failures: &[String],
+) -> (bool, Vec<String>) {
     if executed.timed_out {
         return (true, Vec::new());
     }
@@ -807,8 +889,27 @@ fn command_failed(executed: &Executed, baseline: BaselinePolicy, baseline_failur
     }
 }
 
+fn tail(text: &str, lines: usize) -> String {
+    let all: Vec<&str> = text.lines().collect();
+    let start = all.len().saturating_sub(lines);
+    all[start..].join("\n")
+}
+
+/// A compile failure is a distinct red-before kind: the new tests could not
+/// build against the reverted production (a new surface), rather than failing
+/// at runtime on the old body.
+pub fn is_compile_failure(stdout: &str, stderr: &str) -> bool {
+    let combined = format!("{stdout}\n{stderr}");
+    combined.contains("could not compile")
+        || combined.contains("error[E")
+        || combined.contains("error: aborting due to")
+}
+
 /// Run the oracle against the current state and capture baseline failures.
-pub fn capture_baseline(session: &ProjectSession, spec: &OracleSpec) -> Result<Vec<String>, String> {
+pub fn capture_baseline(
+    session: &ProjectSession,
+    spec: &OracleSpec,
+) -> Result<Vec<String>, String> {
     if matches!(
         spec.kind,
         OracleKind::Postcondition { .. } | OracleKind::Postconditions { .. }
@@ -826,6 +927,8 @@ pub struct BeforeProbe {
     pub before_digests: BTreeMap<String, String>,
     pub baseline_failures: Vec<String>,
     pub red_before: RedBefore,
+    pub red_compile: bool,
+    pub red_stderr_tail: String,
 }
 
 /// Capture baseline/red-before facts before a mutation is written.
@@ -837,8 +940,12 @@ pub fn probe_before(
     let before_digests = digest_map(before, &spec.paths)?;
     let needs_before = spec.red == RedRequirement::MustFail
         || (spec.baseline == BaselinePolicy::NewFailuresOnly && baseline_failures.is_none());
-    let mut baseline_vec = baseline_failures.map(<[String]>::to_vec).unwrap_or_default();
+    let mut baseline_vec = baseline_failures
+        .map(<[String]>::to_vec)
+        .unwrap_or_default();
     let mut red_before = RedBefore::NotRequired;
+    let mut red_compile = false;
+    let mut red_stderr_tail = String::new();
     if needs_before {
         let before_run = execute(before, spec)?;
         let failures = failing_names(&before_run.stdout, &before_run.stderr);
@@ -846,14 +953,22 @@ pub fn probe_before(
             baseline_vec = failures.clone();
         }
         if spec.red == RedRequirement::MustFail {
-            let failed = before_run.timed_out
-                || before_run.exit_code != Some(0)
-                || !failures.is_empty();
+            let failed =
+                before_run.timed_out || before_run.exit_code != Some(0) || !failures.is_empty();
             red_before = if failed {
                 RedBefore::Confirmed
             } else {
                 RedBefore::NotFailed
             };
+            red_compile = failed && is_compile_failure(&before_run.stdout, &before_run.stderr);
+            red_stderr_tail = tail(
+                if before_run.stderr.trim().is_empty() {
+                    &before_run.stdout
+                } else {
+                    &before_run.stderr
+                },
+                20,
+            );
         }
     }
     Ok(BeforeProbe {
@@ -861,6 +976,8 @@ pub fn probe_before(
         before_digests,
         baseline_failures: baseline_vec,
         red_before,
+        red_compile,
+        red_stderr_tail,
     })
 }
 
@@ -908,10 +1025,14 @@ pub fn finish_witness(
         before_digests: probe.before_digests,
         after_digests,
         red_before: probe.red_before,
+        red_compile: probe.red_compile,
+        red_stderr_tail: probe.red_stderr_tail,
         outcome,
         exit_code: executed.exit_code,
         stdout_digest: content_digest(executed.stdout.as_bytes()),
         stderr_digest: content_digest(executed.stderr.as_bytes()),
+        stdout_tail: tail(&executed.stdout, 40),
+        stderr_tail: tail(&executed.stderr, 40),
         summary,
     })
 }
@@ -948,9 +1069,15 @@ pub fn replay_witness(session: &ProjectSession, witness: &Witness) -> Result<Wit
     if current != witness.after_digests {
         return Err("witness: after-images changed since the witness".to_string());
     }
-    let mut replay_spec = witness.spec.clone();
-    replay_spec.red = RedRequirement::NotRequired;
-    let replayed = run_witness(session, &replay_spec, &witness.baseline_failures)?;
+    let probe = BeforeProbe {
+        snapshot_before: session.snapshot_id().to_string(),
+        before_digests: current,
+        baseline_failures: witness.baseline_failures.clone(),
+        red_before: witness.red_before,
+        red_compile: witness.red_compile,
+        red_stderr_tail: witness.red_stderr_tail.clone(),
+    };
+    let replayed = finish_witness(session, session, &witness.spec, probe)?;
     if replayed.outcome != witness.outcome {
         return Err(format!(
             "witness: replay outcome {} != recorded {}",
@@ -1066,6 +1193,37 @@ mod tests {
         let witness = finish_witness(&green_before, &after, &spec, probe).unwrap();
         assert!(!witness.passed(), "{witness:?}");
         assert_eq!(witness.red_before, RedBefore::NotFailed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_shell_witness_passes_env_and_classifies_compile_red() {
+        let root = scratch("shell-env");
+        let file = root.join("value.txt");
+        std::fs::write(&file, "0\n").unwrap();
+        let before = ProjectSession::open(&root).unwrap();
+        let spec = OracleSpec::shell(
+            "env-compile-red",
+            "file",
+            "if [ \"$RHEO_PROBE\" = 42 ] && grep -q '^1$' value.txt; then exit 0; else echo 'error[E0425]: probe' >&2; exit 1; fi",
+            vec!["value.txt".to_string()],
+            BaselinePolicy::Strict,
+            RedRequirement::MustFail,
+        )
+        .with_env("RHEO_PROBE", "42");
+        let probe = probe_before(&before, &spec, Some(&[])).unwrap();
+        assert_eq!(probe.red_before, RedBefore::Confirmed);
+        assert!(probe.red_compile, "{probe:?}");
+        assert!(probe.red_stderr_tail.contains("E0425"));
+        std::fs::write(&file, "1\n").unwrap();
+        let after = ProjectSession::open(&root).unwrap();
+        let witness = finish_witness(&before, &after, &spec, probe).unwrap();
+        assert!(witness.passed(), "{witness:?}");
+        assert!(witness.red_compile);
+        let parsed = Witness::from_json(&witness.to_json()).unwrap();
+        assert_eq!(parsed, witness);
+        // Replay a red-required witness against the green after-state.
+        replay_witness(&after, &witness).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 

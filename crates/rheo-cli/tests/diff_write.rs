@@ -166,7 +166,10 @@ fn a_changed_integration_test_skips_an_unrelated_failing_lib_test() {
     let (code, output) = heal(&dir, &patch, None, true);
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("--test smoke"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -191,7 +194,10 @@ fn a_stale_hunk_count_is_recounted() {
         .join("\n");
     let (code, output) = heal(&dir, &stale, Some("returns 2"), true);
     assert_eq!(code, Some(0), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -245,6 +251,24 @@ fn an_integration_test_is_a_coverage_write() {
         fs::read_to_string(dir.join("tests/smoke.rs")).expect("read"),
         test_after
     );
+    let receipts = dir.join(".rheo").join("heal");
+    let receipt_path = fs::read_dir(&receipts)
+        .expect("receipt dir")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .expect("heal receipt");
+    let receipt: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt_path).expect("receipt"))
+            .expect("receipt json");
+    assert_eq!(
+        receipt["worktree_witness"]["red_before"], "not-required",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["outcome"], "passed",
+        "{receipt}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -277,10 +301,50 @@ fn a_one_file_patch_is_written() {
     let (code, output) = heal(&dir, &patch, Some("returns 2"), true);
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("red: assert"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
     assert!(dir.join(".rheo").join("proposal").is_dir(), "{output}");
+    let receipts = dir.join(".rheo").join("heal");
+    let receipt_path = fs::read_dir(&receipts)
+        .expect("receipt dir")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .expect("heal receipt");
+    let receipt: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt_path).expect("receipt"))
+            .expect("receipt json");
+    assert_eq!(receipt["semantics"], "diff/v1", "{receipt}");
+    assert_eq!(
+        receipt["worktree_witness"]["outcome"], "passed",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["red_before"], "confirmed",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["red_compile"], false,
+        "{receipt}"
+    );
+    assert!(receipt["snapshot_before"].as_str().is_some(), "{receipt}");
+    assert!(receipt["snapshot_after"].as_str().is_some(), "{receipt}");
+    assert_eq!(receipt["witness"]["outcome"], "passed", "{receipt}");
+    let plan_receipt = receipt["plan_receipt"].as_str().expect("plan receipt");
+    let verify = Command::new(binary())
+        .args(["receipt", "--verify", plan_receipt])
+        .output()
+        .expect("verify");
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stdout)
+    );
     assert!(dir.join(".rheo/.gitignore").is_file(), "{output}");
-    let status = String::from_utf8_lossy(&git(&dir, &["status", "--porcelain"]).stdout).into_owned();
+    let status =
+        String::from_utf8_lossy(&git(&dir, &["status", "--porcelain"]).stdout).into_owned();
     assert!(!status.contains(".rheo"), "{status}");
     let test = Command::new("cargo")
         .args(["test", "-q"])
@@ -295,7 +359,8 @@ fn a_one_file_patch_is_written() {
 fn a_multi_file_patch_adds_the_test() {
     let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
     let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n";
-    let test = "use diff_write_fixture::f;\n\n#[test]\nfn f_is_two() {\n    assert_eq!(f(), 2);\n}\n";
+    let test =
+        "use diff_write_fixture::f;\n\n#[test]\nfn f_is_two() {\n    assert_eq!(f(), 2);\n}\n";
     let dir = repo("multi", &[("src/lib.rs", before)]);
     let patch = patch_after(&dir, || {
         fs::write(dir.join("src/lib.rs"), after).expect("after");
@@ -305,8 +370,14 @@ fn a_multi_file_patch_adds_the_test() {
     let (code, output) = heal(&dir, &patch, Some("returns 2"), true);
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("red: assert"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
-    assert_eq!(fs::read_to_string(dir.join("tests/check.rs")).expect("test"), test);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("tests/check.rs")).expect("test"),
+        test
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -321,8 +392,14 @@ fn a_suite_override_is_the_command_that_runs() {
     // A command that always fails proves the override reached the gate.
     let (code, output) = heal_with_suite(&dir, &patch, None, true, Some("false"));
     assert_eq!(code, Some(1), "{output}");
-    assert!(output.contains("the suite failed on the patch (false)"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert!(
+        output.contains("the suite failed on the patch (false)"),
+        "{output}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -345,7 +422,10 @@ fn a_mixed_diff_is_a_partial_check() {
     assert!(output.contains("status: partial"), "{output}");
     assert!(output.contains("red-before: assert"), "{output}");
     assert!(output.contains("unchecked: Cargo.toml"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -366,7 +446,10 @@ fn a_mixed_diff_write_refuses() {
     let (code, output) = heal(&dir, &patch, None, true);
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("unchecked files"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -383,7 +466,10 @@ fn a_check_witnesses_without_writing() {
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("status: witnessed"), "{output}");
     assert!(output.contains("red-before: assert"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -398,7 +484,10 @@ fn a_check_refuses_a_weak_patch() {
     let (code, output) = heal_check(&dir, &patch);
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("UnknownWeakOracle"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -422,7 +511,10 @@ fn a_derive_change_with_a_test_refuses_as_structural() {
         "{output}"
     );
     assert!(!output.contains("written"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -441,7 +533,10 @@ fn a_weak_test_refuses() {
         output.contains("next: add or strengthen a test that fails against the old production"),
         "{output}"
     );
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -456,7 +551,10 @@ fn a_doc_goal_contradiction_refuses() {
     let (code, output) = heal(&dir, &patch, Some("returns 3"), true);
     assert_eq!(code, Some(2), "{output}");
     assert!(output.contains("contradicted"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -491,7 +589,10 @@ fn a_frozen_path_refuses_before_the_write() {
     let (code, output) = heal(&dir, &patch, None, true);
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("frozen"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -506,7 +607,10 @@ fn a_compile_red_on_an_existing_function_refuses() {
     let (code, output) = heal(&dir, &patch, None, true);
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("assert-red"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -523,6 +627,9 @@ fn a_diff_without_a_goal_checks_every_doc() {
     assert!(!output.contains("name one as the goal subject"), "{output}");
     assert!(output.contains("tick (self-attested)"), "{output}");
     assert!(output.contains("tock (self-attested)"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }

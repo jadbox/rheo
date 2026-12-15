@@ -7,10 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn fixture(label: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "rheo-prose-gate-{}-{label}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("rheo-prose-gate-{}-{label}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("dir");
     let file = dir.join("doc.md");
@@ -61,7 +58,11 @@ fn assert_refused(label: &str, text: &str, claim: &str) {
         stdout.matches("doc:").count() >= 2,
         "{label}: two citations: {stdout}"
     );
-    assert_eq!(fs::read_to_string(&file).unwrap(), text, "{label}: untouched");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        text,
+        "{label}: untouched"
+    );
 }
 
 fn assert_preview(label: &str, text: &str, claim: &str) {
@@ -72,7 +73,11 @@ fn assert_preview(label: &str, text: &str, claim: &str) {
     }
     assert!(ok, "{label}: {stdout}{stderr}");
     assert_eq!(status(&stdout), "preview", "{label}: {stdout}");
-    assert_eq!(fs::read_to_string(&file).unwrap(), text, "{label}: untouched");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        text,
+        "{label}: untouched"
+    );
 }
 
 #[test]
@@ -118,10 +123,7 @@ fn a_duplicate_is_consistent() {
 
 #[test]
 fn a_pre_existing_pair_does_not_block_a_clean_edit() {
-    let file = fixture(
-        "pre-existing",
-        "The door is open.\nThe door is not open.\n",
-    );
+    let file = fixture("pre-existing", "The door is open.\nThe door is not open.\n");
     let (ok, stdout, stderr) = run(&file, &["--claim", "The window is shut."]);
     if missing_wordnet(&stderr) {
         return;
@@ -179,4 +181,51 @@ fn a_consistent_write_persists_and_the_rest_is_untouched() {
     let written = fs::read_to_string(&file).unwrap();
     assert!(written.contains("The door is open."), "{written}");
     assert!(written.contains("The window is shut."), "{written}");
+}
+
+#[test]
+fn a_prose_write_plan_verifies_and_undo_restores() {
+    let file = fixture("plan-undo", "The door is open.\n");
+    let dir = file.parent().expect("dir").to_path_buf();
+    let (ok, stdout, stderr) = run(&file, &["--claim", "The window is shut.", "--write"]);
+    if missing_wordnet(&stderr) {
+        return;
+    }
+    assert!(ok, "{stdout}{stderr}");
+    let receipts = dir.join(".rheo").join("plans").join("default");
+    let receipt = std::fs::read_dir(&receipts)
+        .expect("plan receipts")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .expect("plan receipt");
+    let verify = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["receipt", "--verify", receipt.to_str().expect("receipt")])
+        .output()
+        .expect("verify");
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stdout)
+    );
+    let undo = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("dir"),
+            "--session",
+            "default",
+        ])
+        .output()
+        .expect("undo");
+    assert!(
+        undo.status.success(),
+        "{}",
+        String::from_utf8_lossy(&undo.stdout)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("restored"),
+        "The door is open.\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

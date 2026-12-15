@@ -18,7 +18,11 @@ use std::process::{Command, ExitCode};
 
 use serde_json::json;
 
-use crate::worktree::{dirty, git_rev, git_toplevel, Worktree};
+use crate::worktree::{Worktree, dirty, git_rev, git_toplevel};
+use rheo_host::session::ProjectSession;
+use rheo_host::witness::{
+    BaselinePolicy, OracleSpec, RedBefore, RedRequirement, Witness, finish_witness, probe_before,
+};
 
 pub(crate) fn content_heal(
     file: &str,
@@ -98,14 +102,17 @@ fn python_content(
     }
     if !write {
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "preview",
                     "file": file,
                     "goal": goal,
                     "kind": "python",
                     "syntax": "ok",
                     "red": "none (syntax-only; no suite)",
-                }), Path::new(file))?;
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("goal: {}", goal.unwrap_or("none"));
@@ -143,10 +150,18 @@ fn python_content(
             "backup": backup.display().to_string(),
             "plan_id": applied.plan_id,
             "plan_hash": applied.plan_hash,
+            "snapshot_before": applied.snapshot_before,
+            "snapshot_after": applied.snapshot_after,
+            "policy_digest": ProjectSession::open(&root)
+                .map(|session| session.policy_digest().to_string())
+                .unwrap_or_default(),
+            "plan_receipt": applied.receipt.display().to_string(),
+            "witness": applied.witness.as_ref().map(Witness::to_json),
         }),
     )?;
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "written",
                 "file": file,
                 "goal": goal,
@@ -155,7 +170,9 @@ fn python_content(
                 "red": "none (syntax)",
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("content: {file}");
         println!("status: written (syntax ok; no suite)");
@@ -188,13 +205,16 @@ fn prose_content(
             .map(|(left, right)| format!("  {left} vs {right}"))
             .collect();
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "refused",
                     "file": file,
                     "goal": goal,
                     "reason": "the content contradicts an attested claim",
                     "contradictions": introduced,
-                }), Path::new(file))?;
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("status: refused");
@@ -207,12 +227,15 @@ fn prose_content(
     }
     if !write {
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "preview",
                     "file": file,
                     "goal": goal,
                     "contradictions": 0,
-                }), Path::new(file))?;
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("contradictions: none introduced");
@@ -221,20 +244,24 @@ fn prose_content(
         return Ok(ExitCode::SUCCESS);
     }
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
-    let regressions: Vec<(String, String)> = crate::receipt::prose_contradictions(content, &is_verb)
-        .into_iter()
-        .filter(|pair| !baseline.contains(pair))
-        .collect();
+    let regressions: Vec<(String, String)> =
+        crate::receipt::prose_contradictions(content, &is_verb)
+            .into_iter()
+            .filter(|pair| !baseline.contains(pair))
+            .collect();
     if !regressions.is_empty() {
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "restored",
                     "file": file,
                     "goal": goal,
                     "reason": "the written document regressed; restored",
                     "contradictions": regressions,
                     "backup": "",
-                }), Path::new(file))?;
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("status: restored");
@@ -267,17 +294,27 @@ fn prose_content(
             "contradictions": 0,
             "plan_id": applied.plan_id,
             "plan_hash": applied.plan_hash,
+            "snapshot_before": applied.snapshot_before,
+            "snapshot_after": applied.snapshot_after,
+            "policy_digest": ProjectSession::open(&root)
+                .map(|session| session.policy_digest().to_string())
+                .unwrap_or_default(),
+            "plan_receipt": applied.receipt.display().to_string(),
+            "witness": applied.witness.as_ref().map(Witness::to_json),
         }),
     )?;
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "written",
                 "file": file,
                 "goal": goal,
                 "contradictions": 0,
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("content: {file}");
         println!("status: written (re-read: no contradiction)");
@@ -328,13 +365,16 @@ fn rust_content(
             changed.join(", ")
         );
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "clarify",
                     "file": file,
                     "goal": goal,
                     "functions": changed,
                     "reason": detail,
-                }), Path::new(file))?;
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("status: clarify");
@@ -357,14 +397,17 @@ fn rust_content(
         // is unread, and the suite/red is the witness.
         if check.status() == "contradicted" {
             if as_json {
-                crate::json_out::print(json!({
+                crate::json_out::print(
+                    json!({
                         "status": "refused",
                         "file": file,
                         "function": changed_name,
                         "goal": claim,
                         "goal_check": check.to_json(),
                         "reason": check.summary(),
-                    }), Path::new(file))?;
+                    }),
+                    Path::new(file),
+                )?;
             } else {
                 println!("content: {file}");
                 println!("function: {changed_name}");
@@ -389,7 +432,9 @@ fn rust_content(
     let role = |function: &str| -> &'static str {
         if named.as_deref() == Some(function) {
             "goal"
-        } else if let Some((_, check, predates)) = checks.iter().find(|(name, _, _)| name == function) {
+        } else if let Some((_, check, predates)) =
+            checks.iter().find(|(name, _, _)| name == function)
+        {
             check.tier(*predates)
         } else {
             "unchecked"
@@ -453,7 +498,8 @@ fn rust_content(
     });
     if !write {
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "preview",
                     "file": file,
                     "function": name,
@@ -466,7 +512,9 @@ fn rust_content(
                     "red": red_content(&before, content).is_some(),
                     "diff": diff,
                     "test_diff": test_diff,
-                }), Path::new(file))?;
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("function: {name}");
@@ -505,28 +553,6 @@ fn rust_content(
     if dirty(&root)? {
         return Err("heal: the tree has uncommitted changes; commit first".to_string());
     }
-    let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
-    link_local_inputs(&root, worktree.dir());
-    write_at(worktree.dir(), &relative, content)?;
-    let (green, output) = run_suite(worktree.dir(), &test, &root)?;
-    if !green {
-        if as_json {
-            crate::json_out::print(json!({
-                    "status": "refused",
-                    "file": file,
-                    "function": name,
-                    "goal": goal,
-                    "reason": "the suite failed on the content",
-                    "test": test,
-                    "stderr": output,
-                }), Path::new(file))?;
-        } else {
-            println!("content: {file}");
-            println!("status: refused (the suite failed on the content)");
-            println!("{output}");
-        }
-        return Ok(ExitCode::from(1));
-    }
     let Some(red) = red_content(&before, content) else {
         return refused(
             file,
@@ -535,9 +561,29 @@ fn rust_content(
             as_json,
         );
     };
+    let existed = changed
+        .iter()
+        .any(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
+    let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
+    link_local_inputs(&root, worktree.dir());
+    // Before state: the new tests with the production reverted. The probe
+    // requires a red failure; the after state is the proposed content.
     write_at(worktree.dir(), &relative, &red)?;
-    let (red_green, red_output) = run_suite(worktree.dir(), &test, &root)?;
-    if red_green {
+    let before_session = ProjectSession::open(worktree.dir())?;
+    let spec = worktree_spec(
+        "rust-content",
+        worktree.dir(),
+        &root,
+        &test,
+        vec![relative.display().to_string()],
+        RedRequirement::MustFail,
+    );
+    let probe = probe_before(&before_session, &spec, Some(&[]))?;
+    write_at(worktree.dir(), &relative, content)?;
+    let after_session = ProjectSession::open(worktree.dir())?;
+    let worktree_witness = finish_witness(&before_session, &after_session, &spec, probe)?;
+    let red_output = worktree_witness.red_stderr_tail.clone();
+    if worktree_witness.red_before == RedBefore::NotFailed {
         return refused(
             file,
             goal,
@@ -545,14 +591,33 @@ fn rust_content(
             as_json,
         );
     }
-    let red = if red_output.contains("could not compile") || red_output.contains("error[E") {
+    if !worktree_witness.passed() {
+        if as_json {
+            crate::json_out::print(
+                json!({
+                    "status": "refused",
+                    "file": file,
+                    "function": name,
+                    "goal": goal,
+                    "reason": "the suite failed on the content",
+                    "test": test,
+                    "stderr": witness_output(&worktree_witness),
+                    "witness": worktree_witness.to_json(),
+                }),
+                Path::new(file),
+            )?;
+        } else {
+            println!("content: {file}");
+            println!("status: refused (the suite failed on the content)");
+            println!("{}", witness_output(&worktree_witness));
+        }
+        return Ok(ExitCode::from(1));
+    }
+    let red = if worktree_witness.red_compile {
         "compile"
     } else {
         "assert"
     };
-    let existed = changed
-        .iter()
-        .any(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
     if existed && red == "compile" {
         return refused(
             file,
@@ -587,23 +652,35 @@ fn rust_content(
             "checks": checks_json,
             "red": red,
             "red_new_surface": !existed && red == "compile",
-            "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
+            "red_stderr": red_output,
             "backup": backup.display().to_string(),
             "plan_id": applied.plan_id,
             "plan_hash": applied.plan_hash,
+            "snapshot_before": applied.snapshot_before,
+            "snapshot_after": applied.snapshot_after,
+            "policy_digest": ProjectSession::open(&root)
+                .map(|session| session.policy_digest().to_string())
+                .unwrap_or_default(),
+            "plan_receipt": applied.receipt.display().to_string(),
+            "witness": applied.witness.as_ref().map(Witness::to_json),
+            "worktree_witness": worktree_witness.to_json(),
         }),
     )?;
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "written",
                 "file": file,
                 "function": name,
                 "goal": goal,
                 "test": test,
-                "red": "failed",
+                "red": red,
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }), Path::new(file))?;
+                "worktree_witness": worktree_witness.to_json(),
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("content: {file}");
         println!("function: {name}");
@@ -632,14 +709,17 @@ fn coverage_content(
     let test = test_command_for(&root, Path::new(file))?;
     if !write {
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "preview",
                     "file": file,
                     "goal": goal,
                     "test": test,
                     "coverage": true,
                     "red": "not applicable (test-only)",
-                }), Path::new(file))?;
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("goal: {}", goal.unwrap_or("none"));
@@ -655,22 +735,37 @@ fn coverage_content(
     let relative = relative_path(&root, file)?;
     let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
     link_local_inputs(&root, worktree.dir());
+    let before_session = ProjectSession::open(worktree.dir())?;
     write_at(worktree.dir(), &relative, content)?;
-    let (green, output) = run_suite(worktree.dir(), &test, &root)?;
-    if !green {
+    let after_session = ProjectSession::open(worktree.dir())?;
+    let spec = worktree_spec(
+        "coverage-content",
+        worktree.dir(),
+        &root,
+        &test,
+        vec![relative.display().to_string()],
+        RedRequirement::NotRequired,
+    );
+    let probe = probe_before(&before_session, &spec, Some(&[]))?;
+    let worktree_witness = finish_witness(&before_session, &after_session, &spec, probe)?;
+    if !worktree_witness.passed() {
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": "refused",
                     "file": file,
                     "goal": goal,
                     "reason": "the suite failed on the test-only content",
                     "test": test,
-                    "stderr": output,
-                }), Path::new(file))?;
+                    "stderr": witness_output(&worktree_witness),
+                    "witness": worktree_witness.to_json(),
+                }),
+                Path::new(file),
+            )?;
         } else {
             println!("content: {file}");
             println!("status: refused (the suite failed on the test-only content)");
-            println!("{output}");
+            println!("{}", witness_output(&worktree_witness));
         }
         return Ok(ExitCode::from(1));
     }
@@ -700,10 +795,19 @@ fn coverage_content(
             "backup": backup.display().to_string(),
             "plan_id": applied.plan_id,
             "plan_hash": applied.plan_hash,
+            "snapshot_before": applied.snapshot_before,
+            "snapshot_after": applied.snapshot_after,
+            "policy_digest": ProjectSession::open(&root)
+                .map(|session| session.policy_digest().to_string())
+                .unwrap_or_default(),
+            "plan_receipt": applied.receipt.display().to_string(),
+            "witness": applied.witness.as_ref().map(Witness::to_json),
+            "worktree_witness": worktree_witness.to_json(),
         }),
     )?;
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "written",
                 "file": file,
                 "goal": goal,
@@ -712,7 +816,10 @@ fn coverage_content(
                 "red": "not applicable (test-only)",
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }), Path::new(file))?;
+                "worktree_witness": worktree_witness.to_json(),
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("content: {file}");
         println!("status: written (test-only coverage; suite green)");
@@ -764,7 +871,9 @@ fn next_step(reason: &str) -> Option<&'static str> {
     } else if reason.contains("no function or test changed") {
         Some("change a production function or a test; a doc-only edit has no witness")
     } else if reason.contains("did not compile against the reverted production") {
-        Some("use an assert-red that fails at runtime on the old body; a compile-red only witnesses a new surface")
+        Some(
+            "use an assert-red that fails at runtime on the old body; a compile-red only witnesses a new surface",
+        )
     } else if reason.contains("suite failed") {
         Some("fix the failing test named above, or run the changed test target locally")
     } else if reason.contains("does not apply") || reason.contains("corrupt patch") {
@@ -788,13 +897,16 @@ fn refused(
 ) -> Result<ExitCode, String> {
     let next = next_step(reason);
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "refused",
                 "file": file,
                 "goal": goal,
                 "reason": reason,
                 "next": next,
-            }), Path::new(file))?;
+            }),
+            Path::new(file),
+        )?;
     } else {
         println!("content: {file}");
         println!("status: refused");
@@ -849,10 +961,9 @@ fn changed_functions(before: &str, after: &str) -> Vec<String> {
     // (uuid's timestamp.rs), so the patch was written as a coverage change
     // with no red-before.
     let mut changed = Vec::new();
-    for name in rheo_code::code_reader::function_names(
-        rheo_code::code_reader::Language::Rust,
-        after,
-    ) {
+    for name in
+        rheo_code::code_reader::function_names(rheo_code::code_reader::Language::Rust, after)
+    {
         let Some(after_slice) = rheo_reason::adapter::function_slice(after, &name) else {
             continue;
         };
@@ -962,9 +1073,7 @@ fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
             .and_then(|stem| stem.to_str())
             .map(|stem| format!("--test {stem}"))
     } else if file.components().any(|part| part.as_os_str() == "src") {
-        if file
-            .components()
-            .any(|part| part.as_os_str() == "bin")
+        if file.components().any(|part| part.as_os_str() == "bin")
             || file.file_name().is_some_and(|name| name == "main.rs")
         {
             Some("--bins".to_string())
@@ -1002,6 +1111,50 @@ fn package_name(manifest: &str) -> Option<String> {
     })
 }
 
+fn worktree_spec(
+    label: &str,
+    worktree: &Path,
+    real_root: &Path,
+    command: &str,
+    paths: Vec<String>,
+    red: RedRequirement,
+) -> OracleSpec {
+    let command = command.replace(
+        &real_root.display().to_string(),
+        &worktree.display().to_string(),
+    );
+    OracleSpec::shell(label, "crate", command, paths, BaselinePolicy::Strict, red).with_env(
+        "CARGO_TARGET_DIR",
+        real_root.join("target").display().to_string(),
+    )
+}
+
+fn combined_command(commands: &[String]) -> String {
+    if commands.len() == 1 {
+        return commands[0].clone();
+    }
+    commands
+        .iter()
+        .map(|command| format!("( {command} )"))
+        .collect::<Vec<_>>()
+        .join(" && ")
+}
+
+fn witness_output(witness: &Witness) -> String {
+    let mut out = witness.stdout_tail.clone();
+    if !witness.stderr_tail.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&witness.stderr_tail);
+    }
+    if out.is_empty() {
+        out = witness.summary.clone();
+    }
+    out
+}
+
+#[allow(dead_code)]
 fn run_suite(worktree: &Path, command: &str, real_root: &Path) -> Result<(bool, String), String> {
     // The command was built against the real root. Inside the worktree the
     // same relative layout exists, so an absolute `--manifest-path` must point
@@ -1051,7 +1204,8 @@ fn link_local_inputs(root: &Path, worktree: &Path) {
 fn write_at(root: &Path, relative: &Path, content: &str) -> Result<(), String> {
     let path = root.join(relative);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("heal: {}: {error}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("heal: {}: {error}", parent.display()))?;
     }
     fs::write(&path, content).map_err(|error| format!("heal: {}: {error}", path.display()))
 }
@@ -1122,9 +1276,8 @@ pub(crate) fn heal_diff(
         return Ok(ExitCode::from(code));
     }
     // The receipt is the gate; a finding or a refusal stops the write.
-    let gate = crate::diff_receipt::diff_receipt(
-        patch_arg, root_arg, scopes, base, strict, true, false,
-    )?;
+    let gate =
+        crate::diff_receipt::diff_receipt(patch_arg, root_arg, scopes, base, strict, true, false)?;
     if gate != 0 {
         let code = crate::diff_receipt::diff_receipt(
             patch_arg, root_arg, scopes, base, strict, false, as_json,
@@ -1171,6 +1324,7 @@ pub(crate) fn heal_diff(
     }
     let worktree = Worktree::new(&root, &rev, "diff-write", &patch_text)?;
     link_local_inputs(&root, worktree.dir());
+    let head_session = ProjectSession::open(worktree.dir())?;
     let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
     for path in &files {
         before.insert(
@@ -1321,8 +1475,10 @@ pub(crate) fn heal_diff(
             before.get(path).and_then(|value| value.as_ref()),
             after.get(path).and_then(|value| value.as_ref()),
         ) {
-            (Some(b), Some(a)) => rheo_reason::code_source::without_tests(b)
-                == rheo_reason::code_source::without_tests(a),
+            (Some(b), Some(a)) => {
+                rheo_reason::code_source::without_tests(b)
+                    == rheo_reason::code_source::without_tests(a)
+            }
             (None, None) => true,
             _ => false,
         }
@@ -1338,55 +1494,91 @@ pub(crate) fn heal_diff(
         "assert"
     };
     let mut red_output = String::new();
-    for command in &tests {
-        let (green, output) = run_suite(worktree.dir(), command, &root)?;
-        if !green {
-            return diff_refused(
-                patch_arg,
-                &format!("the suite failed on the patch ({command})"),
-                Some(&output),
-                1,
-                as_json,
+    let mut worktree_witness: Option<Witness> = None;
+    if !tests.is_empty() {
+        let command = combined_command(&tests);
+        let paths: Vec<String> = files.clone();
+        if coverage {
+            let spec = worktree_spec(
+                "diff-coverage",
+                worktree.dir(),
+                &root,
+                &command,
+                paths,
+                RedRequirement::NotRequired,
             );
-        }
-    }
-    if !coverage && !tests.is_empty() {
-        let red = match diff_red(&before, &after, &files) {
-            Ok(red) => red,
-            Err(reason) => return diff_refused(patch_arg, &reason, None, 1, as_json),
-        };
-        for (path, content) in &red {
-            match content {
-                Some(content) => write_at(worktree.dir(), Path::new(path), content)?,
-                None => {
-                    let _ = fs::remove_file(worktree.dir().join(path));
+            let probe = probe_before(&head_session, &spec, Some(&[]))?;
+            let after_session = ProjectSession::open(worktree.dir())?;
+            let witness = finish_witness(&head_session, &after_session, &spec, probe)?;
+            if !witness.passed() {
+                return diff_refused(
+                    patch_arg,
+                    &format!("the suite failed on the patch ({})", tests[0]),
+                    Some(&witness_output(&witness)),
+                    1,
+                    as_json,
+                );
+            }
+            worktree_witness = Some(witness);
+        } else {
+            let red = match diff_red(&before, &after, &files) {
+                Ok(red) => red,
+                Err(reason) => return diff_refused(patch_arg, &reason, None, 1, as_json),
+            };
+            for (path, content) in &red {
+                match content {
+                    Some(content) => write_at(worktree.dir(), Path::new(path), content)?,
+                    None => {
+                        let _ = fs::remove_file(worktree.dir().join(path));
+                    }
                 }
             }
+            let before_session = ProjectSession::open(worktree.dir())?;
+            let spec = worktree_spec(
+                "diff-write",
+                worktree.dir(),
+                &root,
+                &command,
+                paths,
+                RedRequirement::MustFail,
+            );
+            let probe = probe_before(&before_session, &spec, Some(&[]))?;
+            for path in &files {
+                match after.get(path).cloned().flatten() {
+                    Some(content) => write_at(worktree.dir(), Path::new(path), &content)?,
+                    None => {
+                        let _ = fs::remove_file(worktree.dir().join(path));
+                    }
+                }
+            }
+            let after_session = ProjectSession::open(worktree.dir())?;
+            let witness = finish_witness(&before_session, &after_session, &spec, probe)?;
+            if witness.red_before == RedBefore::NotFailed {
+                return diff_refused(
+                    patch_arg,
+                    "the test passes on the reverted production (UnknownWeakOracle)",
+                    Some(&witness_output(&witness)),
+                    1,
+                    as_json,
+                );
+            }
+            if !witness.passed() {
+                return diff_refused(
+                    patch_arg,
+                    &format!("the suite failed on the patch ({})", tests[0]),
+                    Some(&witness_output(&witness)),
+                    1,
+                    as_json,
+                );
+            }
+            red_output = witness.red_stderr_tail.clone();
+            red_kind = if witness.red_compile {
+                "compile"
+            } else {
+                "assert"
+            };
+            worktree_witness = Some(witness);
         }
-        let mut weak = false;
-        let mut compile = false;
-        for command in &tests {
-            let (red_green, output) = run_suite(worktree.dir(), command, &root)?;
-            weak |= red_green;
-            compile |= output.contains("could not compile") || output.contains("error[E");
-            red_output.push_str(&output);
-        }
-        red_kind = if weak {
-            "weak"
-        } else if compile {
-            "compile"
-        } else {
-            "assert"
-        };
-    }
-    if red_kind == "weak" {
-        return diff_refused(
-            patch_arg,
-            "the test passes on the reverted production (UnknownWeakOracle)",
-            None,
-            1,
-            as_json,
-        );
     }
     let existed = changed.iter().any(|(file, name)| {
         before
@@ -1424,7 +1616,8 @@ pub(crate) fn heal_diff(
             "coverage"
         };
         if as_json {
-            crate::json_out::print(json!({
+            crate::json_out::print(
+                json!({
                     "status": status,
                     "red": red_kind,
                     "test": test,
@@ -1436,7 +1629,10 @@ pub(crate) fn heal_diff(
                     "checks": checks_json,
                     "partial": !unchecked.is_empty(),
                     "unchecked": unchecked_json,
-                }), &root)?;
+                    "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
+                }),
+                &root,
+            )?;
         } else {
             println!("status: {status} (red-before: {red_kind})");
             if let Some(test) = &test {
@@ -1446,7 +1642,14 @@ pub(crate) fn heal_diff(
                 println!("function: {file}:{name}");
             }
             for path in &unchecked {
-                println!("unchecked: {path} (digest {})", after.get(path).and_then(|value| value.as_ref()).map(|text| format!("{:016x}", digest(text))).unwrap_or_default());
+                println!(
+                    "unchecked: {path} (digest {})",
+                    after
+                        .get(path)
+                        .and_then(|value| value.as_ref())
+                        .map(|text| format!("{:016x}", digest(text)))
+                        .unwrap_or_default()
+                );
             }
         }
         return Ok(ExitCode::SUCCESS);
@@ -1454,7 +1657,7 @@ pub(crate) fn heal_diff(
     let digest = format!("{:016x}", digest(&patch_text));
     crate::receipt::ensure_ignore(&root);
     let backup_root = root.join(".rheo").join("proposal").join(&digest);
-    copy_back(&root, &backup_root, &files, &before, &after)?;
+    let applied = copy_back(&root, &backup_root, &files, &before, &after)?;
     let functions: Vec<String> = changed
         .iter()
         .map(|(file, name)| format!("{file}:{name} ({})", tier_of(file, name)))
@@ -1477,12 +1680,21 @@ pub(crate) fn heal_diff(
             "partial": !unchecked.is_empty(),
             "unchecked": unchecked_json,
             "production_unchanged": production_unchanged,
-            "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
+            "red_stderr": red_output,
             "backup": backup_root.display().to_string(),
+            "snapshot_before": applied.snapshot_before,
+            "snapshot_after": applied.snapshot_after,
+            "policy_digest": ProjectSession::open(&root)
+                .map(|session| session.policy_digest().to_string())
+                .unwrap_or_default(),
+            "plan_receipt": applied.receipt.display().to_string(),
+            "witness": applied.witness.as_ref().map(Witness::to_json),
+            "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
         }),
     )?;
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "written",
                 "patch": patch_arg,
                 "base": rev,
@@ -1499,7 +1711,10 @@ pub(crate) fn heal_diff(
                 "production_unchanged": production_unchanged,
                 "backup": backup_root.display().to_string(),
                 "receipt": receipt,
-            }), &root)?;
+                "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
+            }),
+            &root,
+        )?;
     } else {
         println!("patch: {patch_arg}");
         println!("base: {rev}");
@@ -1562,13 +1777,16 @@ fn diff_refused(
 ) -> Result<ExitCode, String> {
     let next = next_step(reason);
     if as_json {
-        crate::json_out::print(json!({
+        crate::json_out::print(
+            json!({
                 "status": "refused",
                 "patch": patch,
                 "reason": reason,
                 "detail": detail,
                 "next": next,
-            }), Path::new(patch))?;
+            }),
+            Path::new(patch),
+        )?;
     } else {
         println!("patch: {patch}");
         println!("status: refused");
@@ -1641,7 +1859,7 @@ fn copy_back(
     files: &[String],
     before: &BTreeMap<String, Option<String>>,
     after: &BTreeMap<String, Option<String>>,
-) -> Result<(), String> {
+) -> Result<crate::plan::PlanApplied, String> {
     let mut rows = Vec::new();
     for path in files {
         let previous = before.get(path).cloned().flatten();
@@ -1712,8 +1930,7 @@ fn copy_back(
         &spec,
         Some(&[]),
     )
-    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    Ok(())
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))
 }
 
 #[cfg(test)]

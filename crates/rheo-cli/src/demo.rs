@@ -248,7 +248,7 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
                 "unsupported": unsupported,
                 "acts_ok": passed,
             }),
-            &root,
+            root,
         )
         .map_err(|error| format!("demo: {error}"))?;
     } else {
