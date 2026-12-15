@@ -179,8 +179,21 @@ impl ShapeModel {
     pub fn normalize(&mut self) {
         for shape in &mut self.shapes {
             shape.tier = SHAPE_TIER.to_string();
-            shape.provenance.sort();
-            shape.provenance.dedup();
+            shape.provenance.sort_by(|left, right| {
+                (&left.source, &left.source_hash, &left.kind, &left.locator).cmp(&(
+                    &right.source,
+                    &right.source_hash,
+                    &right.kind,
+                    &right.locator,
+                ))
+            });
+            shape
+                .provenance
+                .dedup_by(|left, right| {
+                    left.source == right.source
+                        && left.source_hash == right.source_hash
+                        && left.kind == right.kind
+                });
             shape.id = shape.compute_id();
         }
         self.shapes.sort_by(|left, right| left.id.cmp(&right.id));
@@ -618,13 +631,27 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
                 continue;
             }
         };
-        let mut shaped = Vec::new();
+        // One passage is one span, not one repeated admission: group equal
+        // shapes first, then sort provenance once per source. A book with
+        // thousands of definition sentences merges into one record without an
+        // O(n^2) provenance rebuild on every sentence.
+        let mut grouped: BTreeMap<String, (ShapeRecord, BTreeSet<(String, String)>)> =
+            BTreeMap::new();
         for shape in extracted {
-            let prepared = shape.into_provenance(&input.key, &hash, &input.kind);
-            shaped.push(prepared);
+            let (prepared, bindings) =
+                shape.into_provenance(&input.key, &hash, &input.kind);
+            let id = prepared.id.clone();
+            if let Some((_, known_bindings)) = grouped.get_mut(&id) {
+                // One source contributes one representative witness per shape;
+                // repeated sentences are evidence of frequency, not a reason
+                // to store thousands of duplicate provenance rows.
+                known_bindings.extend(bindings);
+            } else {
+                grouped.insert(id, (prepared, bindings.into_iter().collect()));
+            }
         }
-        let count = shaped.len();
-        for (shape, bindings) in shaped {
+        let count = grouped.len();
+        for (_, (shape, bindings)) in grouped {
             let id = shape.id.clone();
             if let Err(reason) = admit_shape(&model, &shape) {
                 report.refused += 1;
@@ -740,7 +767,11 @@ pub fn replay_model(old: &ShapeModel, new: &ShapeModel) -> Result<(), String> {
             return Err(format!("replay: shape `{}` changed payload", old_shape.id));
         }
         for provenance in &old_shape.provenance {
-            if !new_shape.provenance.contains(provenance) {
+            if !new_shape.provenance.iter().any(|current| {
+                current.source == provenance.source
+                    && current.source_hash == provenance.source_hash
+                    && current.kind == provenance.kind
+            }) {
                 return Err(format!(
                     "replay: shape `{}` lost provenance `{}`",
                     old_shape.id, provenance.source
@@ -1164,7 +1195,7 @@ pub fn library_inputs() -> Result<Vec<TrainInput>, String> {
                     };
                     inputs.push(TrainInput {
                         key,
-                        path: doc.path,
+                        path: doc.text_path,
                         kind: "library".to_string(),
                         content,
                     });

@@ -76,6 +76,11 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
     let Some((question, json)) = question_and_json(args) else {
         return Ok(None);
     };
+    // Model-only answers are for the source-absent case. When the library has
+    // documents, the normal cited library path owns the question.
+    if crate::library::has_books() {
+        return Ok(None);
+    }
     let dir = model_dir_for_cli()?;
     let Some(model) = load_domain_model(&dir)? else {
         return Ok(None);

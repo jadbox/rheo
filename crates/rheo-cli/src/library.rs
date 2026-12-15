@@ -943,6 +943,10 @@ fn reorder_candidates_by_shape(outcome: &mut lib::AskOutcome, question: &str) ->
         matched / all
     };
     let original_order = outcome.candidates.clone();
+    let top_ratio = original_order
+        .first()
+        .map(|(relpath, _)| score(relpath))
+        .unwrap_or(0.0);
     let mut candidates = original_order.clone();
     candidates.sort_by(|left, right| {
         score(&right.0)
@@ -954,7 +958,8 @@ fn reorder_candidates_by_shape(outcome: &mut lib::AskOutcome, question: &str) ->
         .candidates
         .first()
         .is_none_or(|(relpath, _)| relpath != &first.0);
-    if changed && score(&first.0) > 0.0 {
+    let candidate_ratio = score(&first.0);
+    if shape_reorder_is_worthwhile(changed, candidate_ratio, top_ratio) {
         outcome.candidates = candidates;
         let ledger = lib::ledger::load_default().ok();
         let path = ledger
@@ -972,6 +977,18 @@ fn reorder_candidates_by_shape(outcome: &mut lib::AskOutcome, question: &str) ->
         outcome.candidates = original_order;
     }
     Some(model.model_id)
+}
+
+/// Shape form is a weak prior, not a verdict. A reorder must clear both an
+/// absolute form ratio and a meaningful improvement over BM25's winner, so a
+/// thin shape-mix difference cannot turn an attested answer into an unknown on
+/// a near-tie.
+fn shape_reorder_is_worthwhile(changed: bool, candidate_ratio: f64, top_ratio: f64) -> bool {
+    const MIN_SHAPE_RATIO: f64 = 0.5;
+    const MIN_RATIO_IMPROVEMENT: f64 = 0.15;
+    changed
+        && candidate_ratio >= MIN_SHAPE_RATIO
+        && candidate_ratio >= top_ratio + MIN_RATIO_IMPROVEMENT
 }
 
 /// Rank the documents directly inside an explicit folder (`ask <folder> "q"`).
@@ -1233,6 +1250,14 @@ mod tests {
             .is_none(),
             "two incidental words without the requirement must not cite"
         );
+    }
+
+    #[test]
+    fn a_thin_shape_ratio_difference_does_not_override_bm25() {
+        assert!(!shape_reorder_is_worthwhile(true, 0.25, 0.142));
+        assert!(!shape_reorder_is_worthwhile(true, 0.40, 0.10));
+        assert!(shape_reorder_is_worthwhile(true, 1.0, 0.333));
+        assert!(!shape_reorder_is_worthwhile(false, 1.0, 0.0));
     }
 
     #[test]

@@ -654,3 +654,40 @@ A verbatim quote request without a licensed source refuses with
   `rheo-cli/tests/train.rs` construction codegen and
   `rheo-code/tests/construction_game_loop.rs` (headless tick tests, four phase
   mutants dead).
+
+
+### 12.8 Library training and robustness polish (2026-12-15)
+
+Training over the global book library (`books/` + `tour-of-wgsl.md`, 29 readable
+documents including converted PDF mirrors) exposed and fixed:
+
+- a UTF-8 boundary panic in `spec::transform_clause` when a transform cue was
+  followed by curly-quote text;
+- library PDF inputs being refused as `unsupported_source` because the source
+  `.pdf` path was used instead of the fresh `.txt` mirror path;
+- quadratic sentence-line and paragraph lookups in `discourse::read` on large
+  books;
+- shape provenance growing to 49 MB / 257k rows for 65 shapes (one row per
+  repeated sentence). Provenance is now one representative witness per
+  source/shape pair (`215 KB`, `807` witnesses, verify `0.02 s`; retraining
+  unchanged library skips by hash). Text-free audit: no pattern/slot string
+  exceeds 80 characters and no source sentence is stored.
+- domain extraction precision: IDs are sanitized to valid identifiers, prose
+  equations/code lines are rejected, subjects/expectations require plausible
+  short noun phrases, narrative cues are scoped to the document head, and a
+  candidate needs a coherent law/rule reference. `domain-extractor/v2` bumps the
+  cache so stale candidates re-analyze.
+
+Measured library result: shape training analyzed 29/29 documents, refused 0,
+learned 65 shapes (`claim` 21, `argument` 16, `contrast` 9, `definition` 8,
+`example` 6, `query` 5). Domain training analyzed 29/29 in ~2.7 s and promoted
+0: 20 `no_laws`, 6 `no_typed_vocabulary`, 3 `incoherent_theory`; 16 refused
+candidate records are retained for inspection, 0 active domains, 0 prose leaked.
+This is the honest precision boundary of the natural-prose extractor: canonical
+rules/equations promote when coherent and expected; unformalized books refuse.
+
+- Shape-assisted library reorder is gated as a weak prior: candidate form ratio
+  must be >= 0.5 and exceed BM25 top ratio by >= 0.15. A real-library probe
+  (`what is a vector space?`) had rejected a thin .25 vs .142 ratio flip that
+  turned an attested Clifford-algebra answer into `unknown`; after the guard
+  the model still pins `model_id` while the attested answer returns.

@@ -373,6 +373,54 @@ shared knowledge. `rheo model domains|verify` inspect both models. Bare
 `no_licensed_source`; replay keeps old answers. Tests: `rheo-host` domain 3,
 `rheo-cli/tests/domain_learning.rs` 2, construction model 3 + code test 1.
 
+## 8. Library training and robustness polish — `[x]`
+
+**Requirement.** Train both learning paths over the real global book library,
+audit text-free/IP invariants, fix panics/refusals/performance issues surfaced
+by large books, and publish denominators without over-claiming promotion.
+
+**Landed.**
+
+- Fixed `spec::transform_clause` UTF-8 slicing (curly quote in library text)
+  with a multibyte regression test.
+- Fixed `rheo_host::model::library_inputs` to use each folder PDF's fresh text
+  mirror path instead of the `.pdf` path; added CLI fixture with a fake PDF +
+  mirror for shape and domain `library` training, including second-run cache
+  skips.
+- Made `discourse::sentences` line counting linear and paragraph lookup binary;
+  added skipped-structure citation regression test.
+- Compacted shape provenance to one representative witness per source/shape
+  pair; `train_inputs` groups per-source shapes before admission. Library model:
+  **29 analyzed, 0 refused, 65 shapes, 807 witnesses, 215 KB, verify 0.02 s**
+  (was 49 MB / 257k witnesses / 3.1 s). Pattern/slot audit: no string > 80
+  chars, no source sentence stored.
+- Added `rheo train domains library`, `domain-extractor/v2`, bounded extraction
+  (caps, sanitized identifiers, sentence/plausible-subject checks, narrative
+  head scope, prose/code equation rejection, coherent-theory gate), and tamper
+  checks for candidate packs/status. Library run: **29 analyzed in ~2.7 s, 0
+  promoted, 20 `no_laws`, 6 `no_typed_vocabulary`, 3 `incoherent_theory`, 16
+  candidate records, 0 domains, 53 KB model**; no source prose retained.
+- Guarded shape-assisted library reorder: form ratio >= 0.5 and improvement
+  >= 0.15 over BM25 top. Real-library `what is a vector space?` probe exposed a
+  thin `.25` vs `.142` ratio flip that replaced an attested Clifford answer
+  with `unknown`; after the guard the model pins `model_id` and the attested
+  answer returns. Unit test `a_thin_shape_ratio_difference_does_not_override_bm25`.
+- Domain library run after precision tightening: 0 expectations, 16 refused
+  candidate records, 29/29 refused (`20 no_laws`, `6 no_typed_vocabulary`,
+  `3 incoherent_theory`), 0 active domains; second run skips 29/29 in ~0.1 s
+  (shape second run skips 29/29 in ~0.08 s).
+- Tests added: `train_library_uses_pdf_text_mirrors...`,
+  `domains_train_over_the_global_library...` (cache skip),
+  `extracted_identifiers_are_sanitized_and_prose_equations_are_ignored`,
+  `a_transform_phrase_before_multibyte_text...`,
+  `sentence_citations_stay_on_their_lines...`,
+  `a_thin_shape_ratio_difference_does_not_override_bm25`.
+- Falsifier: a library PDF mirror is refused as unsupported; a repeated
+  sentence inflates the model without bound; a Unicode book sentence panics;
+  prose/code lines enter `domain-model.rheom` as laws; unformalized books become
+  active shared domains; or a second library training run re-analyzes unchanged
+  sources.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,

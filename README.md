@@ -109,6 +109,7 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo train library
 ./target/release/rheo train crates/rheo-host
 ./target/release/rheo train usage --root .
+./target/release/rheo train domains library
 ./target/release/rheo train domains --root docs
 ./target/release/rheo model stats
 ./target/release/rheo model construction
@@ -220,8 +221,9 @@ boundary:
   by name, emits a deterministic Rust crate through the existing `ChangePlan`
   gate, and runs headless tick tests (init once, input changes state, resolve
   once per tick, render observes post-resolution state).
-- **A learned domain model, not copied prose.** `rheo train domains --root DIR`
-  writes ignored `./models/domain-model.rheom` plus its manifest. A domain is a
+- **A learned domain model, not copied prose.** `rheo train domains library`
+  or `rheo train domains --root DIR` writes ignored
+  `./models/domain-model.rheom` plus its manifest. A domain is a
   typed theory with canonical laws/rules compiled through the one `DomainPack`
   evaluator, source digests/locators, and an `Inferred` or scoped `Declared`
   tier; no source paragraphs or definitions are stored. Candidates are
@@ -232,6 +234,10 @@ boundary:
   witness, and source hash. Model-only `ask` answers synthesize a canonical
   structural definition labelled `Inferred` with `model_id` and support digests;
   verbatim quotes refuse `no_licensed_source` without a licensed source.
+  Domain extraction is deliberately precision-first: prose books without a
+  coherent canonical rule/equation theory refuse with named causes
+  (`no_laws`, `no_typed_vocabulary`, `incoherent_theory`), while library PDFs
+  train through their fresh text mirrors without storing source prose.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.

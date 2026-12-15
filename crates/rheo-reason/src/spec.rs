@@ -9578,8 +9578,10 @@ fn np_head(text: &str) -> Option<String> {
 
 /// `X turns A into B` -> (A, B). The agent `X` is not part of the mapping.
 fn transform_clause(text: &str) -> Option<(String, String)> {
-    let at = find_phrase(text, "turns").or_else(|| find_phrase(text, "turn"))?;
-    let after = &text[(at + 6).min(text.len())..];
+    let (at, len) = find_phrase(text, "turns")
+        .map(|at| (at, "turns".len()))
+        .or_else(|| find_phrase(text, "turn").map(|at| (at, "turn".len())))?;
+    let after = &text[(at + len).min(text.len())..];
     let (from, to) = after.split_once(" into ")?;
     // The head of the input NP (`all goroutines created after cancellation`
     // -> `goroutines`), not its last noun or the whole phrase.
@@ -11512,6 +11514,13 @@ mod key_tests {
             effects: Vec::new(),
         };
         assert_eq!(bare.key(), "claim:bare");
+    }
+
+    #[test]
+    fn a_transform_phrase_before_multibyte_text_stays_on_a_char_boundary() {
+        let mapping = super::transform_clause("it turns a’b into c").expect("transform");
+        assert_eq!(mapping.0, "a’b");
+        assert!(!mapping.1.is_empty());
     }
 
     #[test]

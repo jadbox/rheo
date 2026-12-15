@@ -879,7 +879,9 @@ source span.
   may reorder existing library candidates for that form and pin its `model_id`
   in the answer envelope, but it never supplies a citation, upgrades a tier,
   or enters codegen/repair without the ordinary proof, source, test, or
-  `ChangePlan` gate. `check --json` projects source shapes as `known`/`unknown`
+  `ChangePlan` gate. The reorder is guarded: form ratio must be at least 0.5
+  and improve over BM25's winner by at least 0.15, so a thin shape-mix lead
+  cannot turn an attested answer into an `unknown`. `check --json` projects source shapes as `known`/`unknown`
   with model witnesses and typed slots; `generate` projects generated-code
   shape/slot proposals with `model_id` without changing the generated rows or
   the oracle gate. `rheo train usage --root DIR` reads only applied
@@ -896,13 +898,19 @@ source span.
   `ChangePlan` gate, and verifies init-once/input/resolve/render tick tests;
   the measured fixture kills one mutant per phase.
 
-**The domain model is a scoped theory, not copied prose.** `rheo train domains`
-  writes `domain-model.rheom` plus a manifest. A domain candidate must have
+**The domain model is a scoped theory, not copied prose.** `rheo train domains
+  library` and `rheo train domains --root DIR` write `domain-model.rheom` plus a
+  manifest. A domain candidate must have
   typed concepts/signatures and a non-tautological law or rule compiled through
   `DomainPack`; the gate requires a replayable derivation (`lawful` and any
   extracted rule head) and refuses `no_typed_vocabulary`, `no_laws`,
   `description_only`, `tautology`, `no_derivation`, or a cross-source
-  `counterexample`. Candidates promote only when they fill a typed expectation
+  `counterexample`; prose-only or incoherent book candidates refuse
+  (`no_laws`, `no_typed_vocabulary`, `incoherent_theory`) rather than becoming
+  active domains. Library folder PDFs train through their converted text
+  mirrors, while model provenance stores one representative witness per
+  source/shape pair (not every repeated sentence). Candidates promote only when
+  they fill a typed expectation
   from existing domain or construction-shape knowledge and pass witness/rights
   gates; the `ModelPlan` receipt names the expectation, witness, and source
   digest. Unexplained candidates remain quarantined (`no_expectation`,

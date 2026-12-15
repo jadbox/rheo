@@ -261,31 +261,33 @@ pub fn sentences(label: &str, text: &str) -> Vec<(String, Cite)> {
     // The reader's sentence splitter already handles wrapped lines, fences,
     // headings, and navigation. The discourse layer reuses it: one splitter.
     let cleaned = clean_layout(text);
-    crate::reader::sentence_spans(&cleaned)
-        .into_iter()
-        .filter_map(|(start, end)| {
-            let raw = cleaned[start..end].trim();
-            if raw.is_empty()
-                || raw.starts_with('#')
-                || raw.starts_with('|')
-                || raw.starts_with("```")
-                || raw.starts_with("<img")
-                || raw.starts_with("- **")
-                || raw.starts_with("* **")
-            {
-                return None;
-            }
-            let raw = join_wrapped_hyphen(raw);
-            let line = cleaned[..start].matches('\n').count() + 1;
-            Some((
-                raw,
-                Cite {
-                    source: label.to_string(),
-                    line,
-                },
-            ))
-        })
-        .collect()
+    let mut out = Vec::new();
+    let mut line = 1usize;
+    let mut last = 0usize;
+    for (start, end) in crate::reader::sentence_spans(&cleaned) {
+        line += cleaned[last..start].matches('\n').count();
+        last = start;
+        let raw = cleaned[start..end].trim();
+        if raw.is_empty()
+            || raw.starts_with('#')
+            || raw.starts_with('|')
+            || raw.starts_with("```")
+            || raw.starts_with("<img")
+            || raw.starts_with("- **")
+            || raw.starts_with("* **")
+        {
+            continue;
+        }
+        let raw = join_wrapped_hyphen(raw);
+        out.push((
+            raw,
+            Cite {
+                source: label.to_string(),
+                line,
+            },
+        ));
+    }
+    out
 }
 
 fn relation_of(sentence: &str) -> Relation {
@@ -409,10 +411,12 @@ pub fn read(label: &str, text: &str) -> DiscourseGraph {
     // case the cue parser already handles.
     let blocks = crate::query::prose::read_document(label, text, &|_| true).blocks;
     let paragraph_of = |line: usize| {
-        blocks
-            .iter()
-            .position(|(start, end)| (*start..=*end).contains(&line))
-            .unwrap_or(0)
+        let at = blocks.partition_point(|(_, end)| *end < line);
+        if at < blocks.len() && (blocks[at].0..=blocks[at].1).contains(&line) {
+            at
+        } else {
+            0
+        }
     };
     let mut passages: Vec<Passage> = sentences(label, text)
         .into_iter()
@@ -1228,6 +1232,14 @@ Which order is primary?
         assert_eq!(answer.kind, AnswerKind::Refusal, "{answer:?}");
         assert!(answer.text.contains("does not"), "{answer:?}");
         assert!(answer.cites.is_empty());
+    }
+
+    #[test]
+    fn sentence_citations_stay_on_their_lines_after_skipped_structure() {
+        let text = "# Heading\n\n```\ncode();\n```\n\nA definition is a sentence.\n";
+        let found = super::sentences("book.md", text);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.line, 7, "{found:?}");
     }
 
     #[test]

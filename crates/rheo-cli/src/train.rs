@@ -13,6 +13,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let mut target: Option<String> = None;
     let mut model_dir: Option<PathBuf> = None;
     let mut root = PathBuf::from(".");
+    let mut domain_source: Option<String> = None;
     let mut json_out = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -53,10 +54,13 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 return Err(format!("train: unknown option `{other}`"));
             }
             other => {
-                if target.is_some() {
-                    return Err("train accepts one target: `library` or a directory".to_string());
+                if target.is_none() {
+                    target = Some(other.to_string());
+                } else if target.as_deref() == Some("domains") && domain_source.is_none() {
+                    domain_source = Some(other.to_string());
+                } else {
+                    return Err("train accepts one target: `library`, `dir`, or `domains [library|dir]`".to_string());
                 }
-                target = Some(other.to_string());
                 index += 1;
             }
         }
@@ -64,27 +68,44 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let target = target.ok_or("usage: rheo train library | rheo train <dir>")?;
     let dir = model::model_dir(model_dir.as_deref())?;
     if target == "domains" {
-        let canonical = root
-            .canonicalize()
-            .map_err(|error| format!("{}: {error}", root.display()))?;
-        let inputs = rheo_host::domain::scaffold_domain_inputs(&canonical)?;
-        if inputs.is_empty() {
-            return Err(format!(
-                "no supported domain sources under {}",
-                canonical.display()
-            ));
-        }
+        let (label, inputs) = if domain_source.as_deref() == Some("library") {
+            crate::library::convert_missing_folder_pdfs(None);
+            let inputs = rheo_host::domain::library_inputs()?;
+            if inputs.is_empty() {
+                return Err(
+                    "global library is empty; add documents with `rheo add <file|folder>`"
+                        .to_string(),
+                );
+            }
+            ("library".to_string(), inputs)
+        } else {
+            let source_dir = match domain_source.as_deref() {
+                Some(other) if other != "library" => PathBuf::from(other),
+                _ => root.clone(),
+            };
+            let canonical = source_dir
+                .canonicalize()
+                .map_err(|error| format!("{}: {error}", source_dir.display()))?;
+            let inputs = rheo_host::domain::scaffold_domain_inputs(&canonical)?;
+            if inputs.is_empty() {
+                return Err(format!(
+                    "no supported domain sources under {}",
+                    canonical.display()
+                ));
+            }
+            (canonical.display().to_string(), inputs)
+        };
         let report = rheo_host::domain::train_domains(&dir, inputs)?;
         if json_out {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&report.to_json(&canonical.display().to_string()))
+                serde_json::to_string_pretty(&report.to_json(&label))
                     .map_err(|error| error.to_string())?
             );
         } else {
             println!(
                 "trained domains {}: {} analyzed, {} skipped, {} refused; {} promoted, {} quarantined, {} expectations; {} domain(s) total",
-                canonical.display(),
+                label,
                 report.analyzed,
                 report.skipped,
                 report.refused,

@@ -703,3 +703,64 @@ fn game_loop_construction_shape_generates_a_gated_tested_crate() {
     let _ = fs::remove_dir_all(&missing_check);
     let _ = fs::remove_dir_all(&no_model_root);
 }
+
+#[cfg(unix)]
+#[test]
+fn train_library_uses_pdf_text_mirrors_instead_of_refusing_the_pdf_path() {
+    use std::os::unix::fs::symlink;
+
+    let root = scratch("library-pdf");
+    let library = root.join("library");
+    let docs = root.join("external-docs");
+    let ledger = root.join("ledger");
+    let text = root.join("text");
+    let model_dir = root.join("models");
+    fs::create_dir_all(&library).unwrap();
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("book.pdf"), b"%PDF-fake").unwrap();
+    let mirror = text.join("books/book.pdf.v3.txt");
+    fs::create_dir_all(mirror.parent().unwrap()).unwrap();
+    fs::write(
+        &mirror,
+        "A Clifford algebra is an associative algebra.\nBecause the product is bilinear, therefore it is a law.\n",
+    )
+    .unwrap();
+    symlink(&docs, library.join("books")).unwrap();
+    let envs = [
+        ("RHEO_LIBRARY_DIR", library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+    let first = run(
+        &[
+            "train",
+            "library",
+            "--model-dir",
+            model_dir.to_str().unwrap(),
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(
+        first.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let first_json = json(&first);
+    assert_eq!(first_json["analyzed"], 1, "{first_json}");
+    assert_eq!(first_json["refused"], 0, "{first_json}");
+    assert!(first_json["shapes_added"].as_u64().unwrap() >= 1);
+    let manifest: Value = serde_json::from_str(
+        &fs::read_to_string(model_dir.join("shape-model.manifest.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        manifest["sources"]
+            .as_object()
+            .unwrap()
+            .contains_key("library:books/book.pdf"),
+        "{manifest}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
