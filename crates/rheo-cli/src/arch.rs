@@ -115,10 +115,12 @@ pub fn hypotheses(dir: &Path) -> Vec<ArchHypothesis> {
 }
 
 /// Every public function the guide's "every public function must have a
-/// test" obligation names with no test that reaches it. The scanner is
-/// `plugin_lsp::scan_workspace`; the proof is the one ComplexProgram's closed
-/// `tested` refusal at the `file:line` key.
-pub fn test_findings(dir: &Path) -> Vec<TestFinding> {
+/// test" obligation names with no test that reaches it. The report is read
+/// from the workspace view snapshot when possible.
+pub fn test_findings_with_report(
+    dir: &Path,
+    report: Option<&plugin_lsp::TestedReport>,
+) -> Vec<TestFinding> {
     let root = workspace_root(dir);
     let Some((guide, text)) = guide(&root) else {
         return Vec::new();
@@ -126,7 +128,7 @@ pub fn test_findings(dir: &Path) -> Vec<TestFinding> {
     let Some(claim) = test_obligation(&guide, &text) else {
         return Vec::new();
     };
-    let Ok(report) = plugin_lsp::scan_workspace(&root) else {
+    let Some(report) = report else {
         return Vec::new();
     };
     let key = |function: &plugin_lsp::TestedFunction| {
@@ -156,6 +158,22 @@ pub fn test_findings(dir: &Path) -> Vec<TestFinding> {
             file: strip(&key),
         })
         .collect()
+}
+
+/// Standalone wrapper: one view over the root supplies the tested report; a
+/// missing view falls back to the shared scanner.
+pub fn test_findings(dir: &Path) -> Vec<TestFinding> {
+    let root = workspace_root(dir);
+    if let Ok(view) = rheo_host::view::WorkspaceView::open(&root) {
+        if let Ok(report) = view.tested_report() {
+            return test_findings_with_report(dir, Some(&report));
+        }
+        return Vec::new();
+    }
+    let Ok(report) = plugin_lsp::scan_workspace(&root) else {
+        return Vec::new();
+    };
+    test_findings_with_report(dir, Some(&report))
 }
 
 /// The global test obligation: the paragraph's unqualified "every public

@@ -3088,15 +3088,20 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     write_rust_checked(file, name, sentence, true)
 }
 
-/// `verify` is on for a user sentence and off for an `edit`: an edit replaces
-/// one clause of the reader's own sentence, and the structural re-statement of
-/// a quoted loop may differ in shape while carrying the same edited clause.
-fn write_rust_checked(
+/// A pure Rust write proposal: the current text and the re-emitted function,
+/// synthesized and restated before any byte changes.
+#[derive(Debug, Clone)]
+pub struct WriteProposal {
+    pub before: String,
+    pub after: String,
+}
+
+pub fn propose_rust_write(
     file: &Path,
     name: &str,
     sentence: Option<&str>,
     verify: bool,
-) -> Result<WriteReport, String> {
+) -> Result<WriteProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let slice = rheo_reason::code_source::function_slice(&source, name)
@@ -3177,6 +3182,24 @@ fn write_rust_checked(
         .join("\n");
     let mut spliced = source.clone();
     spliced.replace_range(line_start..at + slice.len(), &indented);
+    Ok(WriteProposal {
+        before: source,
+        after: spliced,
+    })
+}
+
+/// `verify` is on for a user sentence and off for an `edit`: an edit replaces
+/// one clause of the reader's own sentence, and the structural re-statement of
+/// a quoted loop may differ in shape while carrying the same edited clause.
+fn write_rust_checked(
+    file: &Path,
+    name: &str,
+    sentence: Option<&str>,
+    verify: bool,
+) -> Result<WriteReport, String> {
+    let proposal = propose_rust_write(file, name, sentence, verify)?;
+    let source = proposal.before;
+    let spliced = proposal.after;
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;

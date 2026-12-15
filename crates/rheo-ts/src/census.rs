@@ -58,16 +58,23 @@ pub fn function_bodies(root: &Path) -> Vec<FunctionBody> {
         let Ok(source) = std::fs::read_to_string(&path) else {
             continue;
         };
-        for name in crate::code_ts::function_names(&source) {
-            let Some(body) = body_for(&source, &name) else {
-                continue;
-            };
-            out.push(FunctionBody {
-                file: path.clone(),
-                name,
-                body,
-            });
-        }
+        out.extend(function_bodies_in_source(&path, &source));
+    }
+    out
+}
+
+/// Every accepted function in one already-read source string.
+pub fn function_bodies_in_source(path: &Path, source: &str) -> Vec<FunctionBody> {
+    let mut out = Vec::new();
+    for name in crate::code_ts::function_names(source) {
+        let Some(body) = body_for(source, &name) else {
+            continue;
+        };
+        out.push(FunctionBody {
+            file: path.to_path_buf(),
+            name,
+            body,
+        });
     }
     out
 }

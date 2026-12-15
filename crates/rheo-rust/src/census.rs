@@ -69,6 +69,12 @@ pub fn bodies_ast(root: &Path) -> Vec<BodyFact> {
     bodies_with(root, true)
 }
 
+/// Classify every body in one already-read source string. The file path is
+/// kept for citations; the reader never touches the filesystem.
+pub fn bodies_in_source(file: &Path, text: &str) -> Vec<BodyFact> {
+    bodies_in_text(file, text, false)
+}
+
 fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
     let mut files = Vec::new();
     collect(root, &mut files);
@@ -78,151 +84,157 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };
-        let mask = code_mask(&text);
-        let mut from = 0usize;
-        while let Some(at) = text[from..].find("fn ") {
-            let at = from + at;
-            from = at + 3;
-            if !mask.get(at).copied().unwrap_or(false) || !function_item(&text, at) {
-                continue;
-            }
-            let Some(brace) = text[at..].find('{') else {
-                continue;
-            };
-            let open = at + brace;
-            let ret = rheo_reason::adapter::declared_return(&text[at..open]);
-            let Some(close) = matching(&text, &mask, open) else {
-                continue;
-            };
-            if text[at..open].contains(';') {
-                continue;
-            }
-            let Some(name_end) = text[at + 3..].find('(').map(|offset| at + 3 + offset) else {
-                continue;
-            };
-            let name = text[at + 3..name_end].trim().to_string();
-            if !name
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
-            {
-                continue;
-            }
-            if has_test_attribute(&text, at) {
-                continue;
-            }
-            if in_test_module(&text, &mask, at) {
-                continue;
-            }
-            let slice = &text[at..=close];
-            if slice.contains("use super::*") {
-                continue;
-            }
-            let mut body_key = None;
-            let mut core = None;
-            let mut kinds: Vec<&'static str> = Vec::new();
-            let mut class = match explain_function(slice) {
-                Err(reason) => Class::Refused(first_reason(&reason)),
-                Ok(explanation) => {
-                    let spec = match guard_chain_effects(slice, "census") {
-                        Some(effects) => Ok(Spec {
-                            claim: explanation.clone(),
-                            effects,
-                        }),
-                        None => project_prose("census", &explanation),
-                    };
-                    if let Ok(spec) = &spec {
-                        kinds = spec.effects.iter().map(|effect| effect.kind).collect();
-                    }
-                    match spec.and_then(|spec| body_from_spec(&spec)) {
-                        Ok(body) => {
-                            core = Some(body.lower());
-                            match body.operation() {
-                                Ok(op) => {
-                                    body_key = Some(body.key());
-                                    Class::Operation(op)
-                                }
-                                Err(reason) => Class::NonOperation(reason),
-                            }
-                        }
-                        Err(reason) => Class::Unbuilt(first_reason(&reason)),
-                    }
-                }
-            };
-            if ast
-                && !matches!(class, Class::Operation(_))
-                && let Ok(body) = crate::core_ast::body_from_ast(&text, &name)
-                && let Ok(op) = body.operation()
-            {
-                body_key = Some(body.key());
-                core = Some(body.lower());
-                class = Class::Operation(op);
-            }
-            // Upgrade opaque `Atom::Lit` or unbuilt bodies to structured
-            // `CoreIR::{Let, Loop, Branch, Seq}` via tree-sitter when `--ast`
-            // is enabled, so LGG and the e-graph see real control flow.
-            if ast
-                && core
-                    .as_ref()
-                    .is_none_or(|ir| matches!(ir.node, CoreNode::Atom(_)))
-                && let Ok(structured) = crate::core_ast::lower_block_ast(slice, &name)
-            {
-                core = Some(structured);
-            }
-            let key = match &class {
-                Class::Operation(_) => body_key,
-                _ => None,
-            };
-            let chars = if key.is_some() {
-                slice.chars().count()
-            } else {
-                0
-            };
-            // The owner types every built body, not only an operation: two
-            // `new` constructors of different types must not merge.
-            let (owner, trait_impl) = if core.is_some() {
-                rheo_reason::adapter::enclosing_owner_and_trait_at(&text, at)
-            } else {
-                (None, false)
-            };
-            let touches_private = core.is_some() && touches_private_state(slice);
-            let cascade = if slice.contains("if ") && slice.contains("else") {
-                crate::core_ast::branch_cascade(slice, &name).ok()
-            } else {
-                None
-            };
-            let (site, guards) = match site_term(slice) {
-                Some((term, guards)) => (Some(term), guards),
-                None => (None, Default::default()),
-            };
-            let (fusion, fusion_guards) = match fusion_site(slice) {
-                Some((term, guards)) => (Some(term), guards),
-                None => (None, Default::default()),
-            };
-            out.push(BodyFact {
-                file: file.clone(),
-                name,
-                class,
-                key,
-                ret,
-                owner,
-                trait_impl,
-                touches_private,
-                cascade,
-                chars,
-                kinds,
-                core,
-                site,
-                guards,
-                fusion,
-                fusion_guards,
-                source_lines: slice.lines().count(),
-                effects: Effects::of(slice),
-                callees: called_names(slice),
-            });
-        }
+        out.extend(bodies_in_text(&file, &text, ast));
     }
     out
+}
+
+fn bodies_in_text(file: &Path, text: &str, ast: bool) -> Vec<BodyFact> {
+    let mut out = Vec::new();
+    let mask = code_mask(text);
+    let mut from = 0usize;
+    while let Some(at) = text[from..].find("fn ") {
+        let at = from + at;
+        from = at + 3;
+        if !mask.get(at).copied().unwrap_or(false) || !function_item(text, at) {
+            continue;
+        }
+        let Some(brace) = text[at..].find('{') else {
+            continue;
+        };
+        let open = at + brace;
+        let ret = rheo_reason::adapter::declared_return(&text[at..open]);
+        let Some(close) = matching(text, &mask, open) else {
+            continue;
+        };
+        if text[at..open].contains(';') {
+            continue;
+        }
+        let Some(name_end) = text[at + 3..].find('(').map(|offset| at + 3 + offset) else {
+            continue;
+        };
+        let name = text[at + 3..name_end].trim().to_string();
+        if !name
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        {
+            continue;
+        }
+        if has_test_attribute(text, at) {
+            continue;
+        }
+        if in_test_module(text, &mask, at) {
+            continue;
+        }
+        let slice = &text[at..=close];
+        if slice.contains("use super::*") {
+            continue;
+        }
+        let mut body_key = None;
+        let mut core = None;
+        let mut kinds: Vec<&'static str> = Vec::new();
+        let mut class = match explain_function(slice) {
+            Err(reason) => Class::Refused(first_reason(&reason)),
+            Ok(explanation) => {
+                let spec = match guard_chain_effects(slice, "census") {
+                    Some(effects) => Ok(Spec {
+                        claim: explanation.clone(),
+                        effects,
+                    }),
+                    None => project_prose("census", &explanation),
+                };
+                if let Ok(spec) = &spec {
+                    kinds = spec.effects.iter().map(|effect| effect.kind).collect();
+                }
+                match spec.and_then(|spec| body_from_spec(&spec)) {
+                    Ok(body) => {
+                        core = Some(body.lower());
+                        match body.operation() {
+                            Ok(op) => {
+                                body_key = Some(body.key());
+                                Class::Operation(op)
+                            }
+                            Err(reason) => Class::NonOperation(reason),
+                        }
+                    }
+                    Err(reason) => Class::Unbuilt(first_reason(&reason)),
+                }
+            }
+        };
+        if ast
+            && !matches!(class, Class::Operation(_))
+            && let Ok(body) = crate::core_ast::body_from_ast(text, &name)
+            && let Ok(op) = body.operation()
+        {
+            body_key = Some(body.key());
+            core = Some(body.lower());
+            class = Class::Operation(op);
+        }
+        // Upgrade opaque `Atom::Lit` or unbuilt bodies to structured
+        // `CoreIR::{Let, Loop, Branch, Seq}` via tree-sitter when `--ast`
+        // is enabled, so LGG and the e-graph see real control flow.
+        if ast
+            && core
+                .as_ref()
+                .is_none_or(|ir| matches!(ir.node, CoreNode::Atom(_)))
+            && let Ok(structured) = crate::core_ast::lower_block_ast(slice, &name)
+        {
+            core = Some(structured);
+        }
+        let key = match &class {
+            Class::Operation(_) => body_key,
+            _ => None,
+        };
+        let chars = if key.is_some() {
+            slice.chars().count()
+        } else {
+            0
+        };
+        // The owner types every built body, not only an operation: two
+        // `new` constructors of different types must not merge.
+        let (owner, trait_impl) = if core.is_some() {
+            rheo_reason::adapter::enclosing_owner_and_trait_at(text, at)
+        } else {
+            (None, false)
+        };
+        let touches_private = core.is_some() && touches_private_state(slice);
+        let cascade = if slice.contains("if ") && slice.contains("else") {
+            crate::core_ast::branch_cascade(slice, &name).ok()
+        } else {
+            None
+        };
+        let (site, guards) = match site_term(slice) {
+            Some((term, guards)) => (Some(term), guards),
+            None => (None, Default::default()),
+        };
+        let (fusion, fusion_guards) = match fusion_site(slice) {
+            Some((term, guards)) => (Some(term), guards),
+            None => (None, Default::default()),
+        };
+        out.push(BodyFact {
+            file: file.to_path_buf(),
+            name,
+            class,
+            key,
+            ret,
+            owner,
+            trait_impl,
+            touches_private,
+            cascade,
+            chars,
+            kinds,
+            core,
+            site,
+            guards,
+            fusion,
+            fusion_guards,
+            source_lines: slice.lines().count(),
+            effects: Effects::of(slice),
+            callees: called_names(slice),
+        });
+    }
+out
 }
 
 /// The reduction receipt the sketch scan owes: a cluster is a reusable-function

@@ -418,8 +418,10 @@ one is refused by name, never smoothed over.
   a cut only when nothing changed afterward. There is no dedicated deletion flag; the read-only `audit --dead-code` report remains a separate alias over the same ledger.
 - **One project session and one witness oracle.** A `ProjectSession` pins the
   canonical root, `rheo.toml` policy, frozen paths, skip list, and content
-  snapshot; plan receipts and MCP envelopes carry the snapshot id, and stale
-  reads refuse. Every admission gate runs a declarative `OracleSpec`
+  snapshot; `WorkspaceView` caches the shared read derivations (pages, census,
+  contracts, drift, dead-code/surface, LSP) behind that snapshot and refuses
+  stale cache hits. Plan receipts and MCP envelopes carry the snapshot id, and
+  stale reads refuse. Every admission gate runs a declarative `OracleSpec`
   (`command`, `shell`, postcondition, or file-set postcondition) and records a
   structured `Witness` with red-before, red-compile classification, baseline
   failures, output digests/tails, and before/after file hashes. Worktree

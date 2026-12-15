@@ -165,7 +165,7 @@ pub struct RoutePromise {
 /// promise), and `gap` (a promise with no realization). The mount graph
 /// resolves across files, so a router mounted by an imported parent carries
 /// the full prefix.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct RouteSurface {
     pub routes: Vec<TsRoute>,
     /// Routes a test request names.

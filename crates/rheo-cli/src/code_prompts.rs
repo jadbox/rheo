@@ -1888,7 +1888,9 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
     } else {
         path.parent().unwrap_or(path).to_path_buf()
     };
-    let ledger = plugin_lsp::dead_code::analyze_dead_code(&root, true, None);
+    let ledger = rheo_host::view::WorkspaceView::open(&root)
+        .and_then(|view| view.dead_code())
+        .unwrap_or_else(|_| plugin_lsp::dead_code::analyze_dead_code(&root, true, None));
     for item in &ledger.functions {
         let display = root.join(&item.file);
         println!(
@@ -2627,6 +2629,40 @@ fn print_drift_tip(file: &str, name: Option<&str>) {
 /// file's drifted descriptors are the target. The proposed diff always
 /// prints — preview and apply alike — and applying needs a direction word
 /// plus `--yes`, through the same gates as every other write.
+fn apply_drift_code_fix(
+    path: &Path,
+    fix: &rheo_host::docdrift::CodeFix,
+) -> Result<PathBuf, String> {
+    let root = crate::policy::root_for(path).unwrap_or_else(|| {
+        path.parent()
+            .unwrap_or(Path::new("."))
+            .to_path_buf()
+    });
+    let (plan_root, relative) = crate::plan::location(&root, path)?;
+    let backup = path.with_extension("rs.rheo-backup");
+    fs::write(&backup, &fix.before).map_err(|error| format!("{}: {error}", backup.display()))?;
+    let spec = rheo_host::witness::OracleSpec::shell(
+        "drift-code-fix",
+        "crate",
+        "cargo test --quiet",
+        vec![relative.display().to_string()],
+        rheo_host::witness::BaselinePolicy::NewFailuresOnly,
+        rheo_host::witness::RedRequirement::NotRequired,
+    );
+    crate::plan::apply_file_at_witness(
+        &plan_root,
+        &relative,
+        Some(&fix.before),
+        &fix.after,
+        "drift code fix",
+        &spec.id,
+        &spec,
+        None,
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    Ok(backup)
+}
+
 fn apply_drift_comment_fix(
     path: &Path,
     fix: &rheo_host::docdrift::CommentFix,
@@ -2695,19 +2731,15 @@ pub(crate) fn maybe_fix_drift(args: &[String], prompt: &str) -> Result<Option<Ex
         return Ok(Some(ExitCode::SUCCESS));
     }
     if let (Some(false), Some(name)) = (direction, &name) {
-        let diff = rheo_host::docdrift::code_fix_preview(&path, name)?;
+        let fix = rheo_host::docdrift::code_fix(&path, name)?;
         println!("plan: fix drift code {file}:{name}");
-        print!("{diff}");
+        print!("{}", fix.diff);
         if !yes {
             println!("preview only; re-run with --yes to apply (guarded by the crate's tests)");
             return Ok(Some(ExitCode::SUCCESS));
         }
-        let applied = rheo_host::docdrift::apply_code_fix(&path, name)?;
-        println!(
-            "updated `{}`; backup {}",
-            applied.name,
-            applied.backup.display()
-        );
+        let backup = apply_drift_code_fix(&path, &fix)?;
+        println!("updated `{name}`; backup {}", backup.display());
         return Ok(Some(ExitCode::SUCCESS));
     }
     // One function, undecided: both previews side by side, never an apply.
@@ -2767,24 +2799,21 @@ pub(crate) fn maybe_fix_drift(args: &[String], prompt: &str) -> Result<Option<Ex
         Some(false) => {
             let mut refused = 0usize;
             for name in &names {
-                match rheo_host::docdrift::code_fix_preview(&path, name) {
-                    Ok(diff) => {
-                        println!("plan: fix drift code {file}:{name}");
-                        print!("{diff}");
-                    }
+                let fix = match rheo_host::docdrift::code_fix(&path, name) {
+                    Ok(fix) => fix,
                     Err(reason) => {
                         println!("plan: fix drift code {file}:{name}\nrefused: {reason}");
                         refused += 1;
                         continue;
                     }
-                }
+                };
+                println!("plan: fix drift code {file}:{name}");
+                print!("{}", fix.diff);
                 if yes {
-                    match rheo_host::docdrift::apply_code_fix(&path, name) {
-                        Ok(applied) => println!(
-                            "updated `{}`; backup {}",
-                            applied.name,
-                            applied.backup.display()
-                        ),
+                    match apply_drift_code_fix(&path, &fix) {
+                        Ok(backup) => {
+                            println!("updated `{name}`; backup {}", backup.display())
+                        }
                         Err(reason) => {
                             println!("refused `{name}`: {reason}");
                             refused += 1;

@@ -32,11 +32,21 @@ impl ProposalReport {
 /// The real changelog over a project root. The report passes its own data;
 /// the `ask` spec route uses this convenience.
 pub(crate) fn changelog(root: &Path) -> ProposalReport {
+    if let Ok(view) = rheo_host::view::WorkspaceView::open(root)
+        && let (Ok(facts), Ok(contracts)) =
+            (view.census(), view.contract_report(None, None))
+    {
+        let tested = view.tested_report().ok();
+        let tests = crate::arch::test_findings_with_report(root, tested.as_ref());
+        let arch = crate::arch::findings(root);
+        return proposals(root, &facts, &contracts, &arch, &tests, tested.as_ref());
+    }
     let facts = crate::crawl::census(root);
     let contracts = rheo_read::contracts::report(root);
     let arch = crate::arch::findings(root);
-    let tests = crate::arch::test_findings(root);
-    proposals(root, &facts, &contracts, &arch, &tests)
+    let tested = plugin_lsp::scan_workspace(root).ok();
+    let tests = crate::arch::test_findings_with_report(root, tested.as_ref());
+    proposals(root, &facts, &contracts, &arch, &tests, tested.as_ref())
 }
 
 pub(crate) fn proposals(
@@ -45,6 +55,7 @@ pub(crate) fn proposals(
     contracts: &rheo_read::contracts::ContractReport,
     arch: &[crate::arch::ArchFinding],
     tests: &[crate::arch::TestFinding],
+    tested: Option<&plugin_lsp::TestedReport>,
 ) -> ProposalReport {
     let mut changes = Vec::new();
     let mut refused = Vec::new();
@@ -108,11 +119,10 @@ pub(crate) fn proposals(
     // named constructors, private-state scaffolding, and quoted aliases are
     // named refusals. Retain the tested owner when one exists; never propose
     // deleting the copy that a covering test reaches.
-    let tested = plugin_lsp::scan_workspace(root).ok();
     for group in rheo_rust::census::duplicate_groups(facts) {
         match duplicate_class(&group, facts) {
             DuplicateClass::Real => {
-                let retained = choose_retained(&group.members, facts, tested.as_ref());
+                let retained = choose_retained(&group.members, facts, tested);
                 let removed = group
                     .members
                     .iter()
@@ -224,14 +234,17 @@ pub(crate) struct CutRow {
 /// the tested owner when one exists, else the first sorted member. A named
 /// refusal (constructors, trait scaffolding, private state, quotes) is not a
 /// row.
-pub(crate) fn cut_rows(root: &Path, facts: &[BodyFact]) -> Vec<CutRow> {
+pub(crate) fn cut_rows(
+    root: &Path,
+    facts: &[BodyFact],
+    tested: Option<&plugin_lsp::TestedReport>,
+) -> Vec<CutRow> {
     let mut rows = Vec::new();
-    let tested = plugin_lsp::scan_workspace(root).ok();
     for group in rheo_rust::census::duplicate_groups(facts) {
         if !matches!(duplicate_class(&group, facts), DuplicateClass::Real) {
             continue;
         }
-        let retained = choose_retained(&group.members, facts, tested.as_ref());
+        let retained = choose_retained(&group.members, facts, tested);
         for member in &group.members {
             if member == &retained {
                 continue;

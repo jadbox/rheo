@@ -76,9 +76,16 @@ snapshot (`stale_snapshot`); callers refresh by opening a new view.
 
 - [x] Slice A — `WorkspaceView` + snapshot-native drift/contracts/tested and
   CLI wiring (`feature_review`, project report/report_json).
-- [ ] Slice B — move census/bodies, arch tested findings, proposal cuts, and
-  dead-code/surface projections onto the view; one scan per snapshot.
-- [ ] Slice C — MCP/CLI resident cache shares views; structured projections
+- [x] Slice B — snapshot-native census/bodies (`rheo-rust::census::
+  bodies_in_source`, `rheo-ts::census::function_bodies_in_source`), snapshot
+  members, arch tested findings, and proposal cuts now come from the view and
+  are cached; `feature_review`/`report` reuse the same facts and tested report.
+- [~] Slice C — dead-code and surface projections: `WorkspaceView::dead_code`,
+  `surface`, `routes`, `scoped_surface`, `capability_claims`, and lexical test
+  surface are cached once per view with snapshot validation; the underlying
+  surface/dead-code scanners still read disk, so source-map conversion is the
+  next refinement.
+- [ ] Slice D — MCP/CLI resident cache shares views; structured projections
   (`report --json`, `feature_review --json`) include view snapshot and cache
   statistics for the falsifier.
 
@@ -124,9 +131,12 @@ transaction authority.
 - [x] Slice A — shared `plan::location` + docdrift comment/batch-comment fixes
   through `ChangePlan` + postcondition witness with legacy backup projection;
   tests for verify/undo and unchanged output.
-- [ ] Slice B — docdrift code fixes and `update`/`refactor`/`write_*` helpers
-  return proposals; CLI applies with crate-test witness (strict or
-  new-failures-only) and red-before where the mutation repairs a failure.
+- [~] Slice B — `docdrift::code_fix` now returns a pure before/after proposal
+  (via `update::propose_rust_write`); CLI `fix drift code` applies through
+  `ChangePlan` with a `new-failures-only` crate-test witness and legacy backup
+  projection, verified/undoable by test. Remaining: convert
+  `update`/`refactor`/`write_ts`/`write_py`/`fill_ts`/`edit_ts` to the same
+  pure-proposal + plan path.
 - [ ] Slice C — multi-step repair planner and any remaining `plugin_api::apply`
   path commit one plan per accepted step or one atomic plan; no second undo
   ledger.

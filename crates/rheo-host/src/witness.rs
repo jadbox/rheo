@@ -884,7 +884,9 @@ fn command_failed(
                 .filter(|name| !baseline_failures.contains(name))
                 .cloned()
                 .collect();
-            (!new_failures.is_empty(), new_failures)
+            let failed = !new_failures.is_empty()
+                || (executed.exit_code != Some(0) && failures.is_empty());
+            (failed, new_failures)
         }
     }
 }

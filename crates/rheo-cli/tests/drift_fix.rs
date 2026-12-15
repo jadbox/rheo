@@ -24,7 +24,10 @@ fn fixture(tag: &str) -> PathBuf {
         &[
             (
                 "Cargo.toml",
-                &rheo_host::test_support::cargo_toml("probe-drift"),
+                &rheo_host::test_support::cargo_toml(&format!(
+                    "probe_drift_{}",
+                    tag.replace('-', "_")
+                )),
             ),
             ("src/lib.rs", SRC),
         ],
@@ -324,6 +327,64 @@ fn a_comment_fix_is_a_verified_plan_that_undo_restores() {
     assert_eq!(value["status"], "applied", "{value}");
     assert_eq!(value["witness"]["outcome"], "passed", "{value}");
     assert_eq!(value["witness"]["spec"]["kind"], "postcondition", "{value}");
+    let verify = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["receipt", "--verify", receipt.to_str().unwrap()])
+        .output()
+        .expect("verify");
+    assert!(
+        verify.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&verify.stdout),
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    let undo = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["undo", "--root", dir.to_str().unwrap(), "--session", "default"])
+        .output()
+        .expect("undo");
+    assert!(
+        undo.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&undo.stdout),
+        String::from_utf8_lossy(&undo.stderr)
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_code_fix_is_a_verified_plan_that_undo_restores() {
+    let dir = fixture("code-plan");
+    let file = dir.join("src/lib.rs");
+    let mut src = fs::read_to_string(&file).unwrap();
+    src = src.replace(
+        "assert_eq!(check(false), \"undeclared\")",
+        "assert_eq!(check(false), \"missing\")",
+    );
+    fs::write(&file, &src).unwrap();
+    let before = fs::read_to_string(&file).unwrap();
+    let prompt = format!("fix drift code {}:check", file.display());
+    let applied = run(&dir, &prompt, true);
+    let applied_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&applied.stdout),
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert!(applied.status.success(), "apply succeeds: {applied_text}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("\"missing\""), "{after}");
+    assert_ne!(after, before);
+    let plans = dir.join(".rheo").join("plans").join("default");
+    let receipt = fs::read_dir(&plans)
+        .expect("plan receipts")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .expect("plan receipt");
+    let value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
+    assert_eq!(value["status"], "applied", "{value}");
+    assert_eq!(value["witness"]["outcome"], "passed", "{value}");
+    assert_eq!(value["witness"]["baseline"], "new-failures-only", "{value}");
     let verify = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["receipt", "--verify", receipt.to_str().unwrap()])
         .output()

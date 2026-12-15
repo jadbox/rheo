@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::crawl::{census, crawl, guide, is_entry_point, members};
+use crate::crawl::{crawl, guide, is_entry_point, members};
 
 pub(crate) struct ProjectProfile {
     pub name: &'static str,
@@ -691,12 +691,14 @@ fn report_json(dir: &Path) -> Result<(), String> {
     let guide_joined = guide_text(dir);
     let view = rheo_host::view::WorkspaceView::open(dir)?;
     let contract_report = view.contract_report(pack.as_ref(), Some(&guide_joined))?;
+    let tested = view.tested_report().ok();
     let arch = crate::arch::findings(dir);
-    let tests = crate::arch::test_findings(dir);
+    let tests = crate::arch::test_findings_with_report(dir, tested.as_ref());
     let hypotheses = crate::arch::hypotheses(dir);
     let (cross, refusals) = cross_derivations(&contract_report, &arch, &tests, &hypotheses);
-    let facts = census(dir);
-    let proposal = crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests);
+    let facts = view.census()?;
+    let proposal =
+        crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests, tested.as_ref());
     let (delete, update, generate) = proposal.counts();
     let mut json = cross_json(&root, &cross, &refusals);
     json["proposals"] = serde_json::json!({
@@ -705,7 +707,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
         "generate": generate,
         "refused": proposal.refused,
     });
-    let cuts = crate::proposal::cut_rows(&root, &facts);
+    let cuts = crate::proposal::cut_rows(&root, &facts, tested.as_ref());
     json["cuts"] = serde_json::json!({
         "rows": cuts.iter().map(|cut| serde_json::json!({
             "removed": cut.removed,
@@ -766,10 +768,10 @@ fn report_json(dir: &Path) -> Result<(), String> {
     // The CLI-surface ledger (P8.00): documented commands/flags against
     // implemented literals. Existence only — a resolved surface is not a
     // proof of matching behaviour, and a miss names which side may be stale.
-    let cli_surface = rheo_host::surface::surface(dir);
-    let route_surface = rheo_host::surface::routes(dir);
-    let scoped_surface = rheo_host::surface::scoped_surface(dir);
-    let capability_claims = rheo_host::surface::capability_claims(dir);
+    let cli_surface = view.surface()?;
+    let route_surface = view.routes()?;
+    let scoped_surface = view.scoped_surface()?;
+    let capability_claims = view.capability_claims()?;
     json["denominators"] = serde_json::json!({
         "cli_surface": {
             "guides": cli_surface.guides,
@@ -927,77 +929,6 @@ fn attach_surface(
     }
 }
 
-/// The lexical plan line: public functions a test file or the file's own test
-/// module names. The LSP law (`arch`) is the exact check; this is the cheap
-/// inventory the report shows before a write.
-fn test_surface(dir: &Path) -> (usize, usize) {
-    let mut test_text = String::new();
-    let mut sources: Vec<PathBuf> = Vec::new();
-    let mut stack = vec![(dir.to_path_buf(), 0usize)];
-    while let Some((current, depth)) = stack.pop() {
-        if depth > 8 {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if path.is_dir() {
-                if name.starts_with('.')
-                    || (rheo_code::code_reader::skipped_dir(&name) && name != "tests")
-                {
-                    continue;
-                }
-                stack.push((path, depth + 1));
-            } else if name.ends_with(".rs") {
-                let in_tests = path
-                    .components()
-                    .any(|component| component.as_os_str() == "tests");
-                if in_tests {
-                    if let Ok(text) = fs::read_to_string(&path) {
-                        test_text.push_str(&text);
-                    }
-                } else {
-                    sources.push(path);
-                }
-            }
-        }
-    }
-    let mut public = 0usize;
-    let mut untested = 0usize;
-    for path in sources {
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let own_tests = &text[text.find("#[cfg(test)]").unwrap_or(text.len())..];
-        for name in rheo_code::code_reader::function_names(
-            rheo_code::code_reader::Language::Rust,
-            &text,
-        ) {
-            let is_public = rheo_reason::adapter::function_slice(&text, &name)
-                .and_then(|slice| text.find(slice))
-                .map(|at| {
-                    let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-                    let head = &text[line_start..at];
-                    head.contains("pub ")
-                })
-                .unwrap_or(false);
-            if !is_public {
-                continue;
-            }
-            public += 1;
-            let call = format!("{name}(");
-            if !test_text.contains(&call) && !own_tests.contains(&call) {
-                untested += 1;
-            }
-        }
-    }
-    (public, untested)
-}
-
 /// The smallest project report: the guide, the operation basis, and the
 /// duplicate groups. It is a projection, not a rewrite.
 fn report(dir: &Path) -> Result<(), String> {
@@ -1044,7 +975,9 @@ fn report(dir: &Path) -> Result<(), String> {
                 .join(" · ")
         );
     }
-    let facts = census(dir);
+    let view = rheo_host::view::WorkspaceView::open(dir)?;
+    let tested = view.tested_report().ok();
+    let facts = view.census()?;
     tick("census");
     let summary = rheo_rust::census::summarize(&facts);
     println!(
@@ -1071,7 +1004,6 @@ fn report(dir: &Path) -> Result<(), String> {
     // seen before detail. Computed once here; the sections below reuse.
     let pack = domain_pack()?;
     let guide_joined = guide_text(dir);
-    let view = rheo_host::view::WorkspaceView::open(dir)?;
     let contract_report = view.contract_report(pack.as_ref(), Some(&guide_joined))?;
     let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
     for finding in &contract_report.findings {
@@ -1097,7 +1029,7 @@ fn report(dir: &Path) -> Result<(), String> {
     }
     let pairs = contract_program.contract_pairs();
     tick("contracts");
-    let (public_functions, untested_functions) = test_surface(dir);
+    let (public_functions, untested_functions) = view.lexical_test_surface()?;
     tick("tests");
     let drift = view.drift_report()?;
     tick("drift");
@@ -1108,10 +1040,10 @@ fn report(dir: &Path) -> Result<(), String> {
         && drift.findings.is_empty()
         && drift.refusals.is_empty()
         && drift.skipped == 0);
-    let surface = rheo_host::surface::surface(dir);
-    let route_surface = rheo_host::surface::routes(dir);
-    let scoped_surface = rheo_host::surface::scoped_surface(dir);
-    let capability_claims = rheo_host::surface::capability_claims(dir);
+    let surface = view.surface()?;
+    let route_surface = view.routes()?;
+    let scoped_surface = view.scoped_surface()?;
+    let capability_claims = view.capability_claims()?;
     tick("surface");
     let any_denominators = any_denominators
         || surface.total_documented() > 0
@@ -1744,7 +1676,7 @@ fn report(dir: &Path) -> Result<(), String> {
     // removed span, the retained span, the oracle requirement, the suite, and
     // the measured reduction. A read-only ledger; the write still needs the
     // covering test.
-    let cuts = crate::proposal::cut_rows(&root, &facts);
+    let cuts = crate::proposal::cut_rows(&root, &facts, tested.as_ref());
     if cuts.is_empty() {
         println!("cuts: none");
     } else {
@@ -1905,7 +1837,7 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
-    let tests = crate::arch::test_findings(dir);
+    let tests = crate::arch::test_findings_with_report(dir, tested.as_ref());
     if tests.is_empty() {
         println!("tests: none missing");
     } else {
@@ -1930,7 +1862,8 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
-    let proposal = crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests);
+    let proposal =
+        crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests, tested.as_ref());
     let (delete, update, generate) = proposal.counts();
     println!("proposals: {delete} delete, {update} update, {generate} generate");
     for refusal in proposal.refused.iter().take(8) {

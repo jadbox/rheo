@@ -462,6 +462,32 @@ impl ProjectSession {
         self.files.len()
     }
 
+    /// Absolute paths of every file in the snapshot, in path order.
+    pub fn snapshot_files(&self) -> Vec<PathBuf> {
+        self.files.keys().map(|path| self.root.join(path)).collect()
+    }
+
+    /// Relative paths of every file in the snapshot, in path order.
+    pub fn snapshot_relative_files(&self) -> Vec<PathBuf> {
+        self.files.keys().cloned().collect()
+    }
+
+    /// Whether the snapshot contains this exact file.
+    pub fn has_snapshot_file(&self, relative: &Path) -> bool {
+        self.files.get(relative).is_some_and(|stamp| stamp.exists)
+    }
+
+    /// Whether the snapshot contains any file under this directory (the root
+    /// itself is always present).
+    pub fn has_snapshot_dir(&self, relative: &Path) -> bool {
+        if relative.as_os_str().is_empty() {
+            return true;
+        }
+        self.files
+            .keys()
+            .any(|path| path.starts_with(relative) && path != relative)
+    }
+
     /// Snapshot-validated source files carrying `extension` (without the dot).
     pub fn source_files(&self, extension: &str) -> Vec<PathBuf> {
         let suffix = format!(".{extension}");

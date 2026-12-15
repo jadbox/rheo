@@ -8,16 +8,31 @@
 
 use crate::docdrift::{self, DriftReport};
 use crate::session::{DocumentPage, ProjectSession};
-use plugin_lsp::{Hover, Symbol, TestedReport};
+use crate::surface::{self, CapabilityClaim, CliSurface, RouteSurface, ScopedSurface};
+use plugin_lsp::Hover;
+use plugin_lsp::Symbol;
+use plugin_lsp::TestedReport;
+use plugin_lsp::dead_code::DeadCodeLedger;
+use rheo_census::BodyFact;
 use rheo_read::contracts::ContractReport;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub struct WorkspaceView {
     session: ProjectSession,
+    members: Mutex<Option<Vec<PathBuf>>>,
+    census: Mutex<Option<Result<Vec<BodyFact>, String>>>,
+    census_builds: AtomicUsize,
     drift: Mutex<Option<Result<DriftReport, String>>>,
     drift_builds: AtomicUsize,
+    dead_code: Mutex<Option<DeadCodeLedger>>,
+    dead_code_builds: AtomicUsize,
+    surface: Mutex<Option<CliSurface>>,
+    routes: Mutex<Option<RouteSurface>>,
+    scoped: Mutex<Option<ScopedSurface>>,
+    claims: Mutex<Option<Vec<CapabilityClaim>>>,
 }
 
 impl std::fmt::Debug for WorkspaceView {
@@ -25,7 +40,9 @@ impl std::fmt::Debug for WorkspaceView {
         formatter
             .debug_struct("WorkspaceView")
             .field("session", &self.session)
+            .field("census_builds", &self.census_builds.load(Ordering::Relaxed))
             .field("drift_builds", &self.drift_builds.load(Ordering::Relaxed))
+            .field("dead_code_builds", &self.dead_code_builds.load(Ordering::Relaxed))
             .finish()
     }
 }
@@ -34,8 +51,17 @@ impl WorkspaceView {
     pub fn open(root: &Path) -> Result<Self, String> {
         Ok(Self {
             session: ProjectSession::open(root)?,
+            members: Mutex::new(None),
+            census: Mutex::new(None),
+            census_builds: AtomicUsize::new(0),
             drift: Mutex::new(None),
             drift_builds: AtomicUsize::new(0),
+            dead_code: Mutex::new(None),
+            dead_code_builds: AtomicUsize::new(0),
+            surface: Mutex::new(None),
+            routes: Mutex::new(None),
+            scoped: Mutex::new(None),
+            claims: Mutex::new(None),
         })
     }
 
@@ -107,6 +133,390 @@ impl WorkspaceView {
         self.source_texts("rs")
     }
 
+    /// Project member roots from the snapshot's manifests (Cargo workspace,
+    /// package workspaces, or flat monorepo directories).
+    pub fn members(&self) -> Vec<PathBuf> {
+        if let Ok(cache) = self.members.lock()
+            && let Some(members) = cache.as_ref()
+        {
+            return members.iter().map(|member| self.root().join(member)).collect();
+        }
+        let relative = self.members_relative();
+        let result = relative
+            .iter()
+            .map(|member| self.root().join(member))
+            .collect::<Vec<_>>();
+        if let Ok(mut cache) = self.members.lock() {
+            *cache = Some(relative);
+        }
+        result
+    }
+
+    fn members_relative(&self) -> Vec<PathBuf> {
+        if let Ok(Some(text)) = self.session.read(Path::new("Cargo.toml"))
+            && let Some(list) = members_list(&text)
+        {
+            let mut out = Vec::new();
+            for member in list {
+                if member.contains('*') {
+                    let prefix = member
+                        .trim_end_matches('*')
+                        .trim_end_matches('/');
+                    out.extend(self.manifest_dirs(Path::new(prefix)));
+                } else {
+                    let relative = PathBuf::from(&member);
+                    if self.session.has_snapshot_dir(&relative) {
+                        out.push(relative);
+                    }
+                }
+            }
+            if !out.is_empty() {
+                out.sort();
+                out.dedup();
+                return out;
+            }
+            return vec![PathBuf::new()];
+        }
+        if let Ok(Some(text)) = self.session.read(Path::new("package.json")) {
+            let mut out = Vec::new();
+            for member in json_array(&text, "workspaces") {
+                if member.contains('*') {
+                    let prefix = member
+                        .trim_end_matches('*')
+                        .trim_end_matches('/');
+                    out.extend(self.manifest_dirs(Path::new(prefix)));
+                } else {
+                    let relative = PathBuf::from(&member);
+                    if self.session.has_snapshot_dir(&relative) {
+                        out.push(relative);
+                    }
+                }
+            }
+            if !out.is_empty() {
+                out.sort();
+                out.dedup();
+                return out;
+            }
+            return vec![PathBuf::new()];
+        }
+        for name in ["crates", "packages", "apps", "modules"] {
+            let dirs = self.manifest_dirs(Path::new(name));
+            if !dirs.is_empty() {
+                return dirs;
+            }
+        }
+        vec![PathBuf::new()]
+    }
+
+    fn manifest_dirs(&self, prefix: &Path) -> Vec<PathBuf> {
+        let manifests = [
+            "Cargo.toml",
+            "package.json",
+            "pyproject.toml",
+            "go.mod",
+            "setup.py",
+            "Makefile",
+        ];
+        let mut dirs = BTreeSet::new();
+        for relative in self.session.snapshot_relative_files() {
+            let Ok(child) = relative.strip_prefix(prefix) else {
+                continue;
+            };
+            let mut parts = child.components();
+            let Some(first) = parts.next() else {
+                continue;
+            };
+            let Some(manifest) = parts.next() else {
+                continue;
+            };
+            if parts.next().is_some() {
+                continue;
+            }
+            let name = manifest.as_os_str().to_string_lossy();
+            if manifests.iter().any(|known| *known == name) {
+                dirs.insert(prefix.join(first.as_os_str()));
+            }
+        }
+        dirs.into_iter().collect()
+    }
+
+    fn source_texts_under(
+        &self,
+        extensions: &[&str],
+        prefix: &Path,
+    ) -> Result<Vec<(PathBuf, String)>, String> {
+        let mut out = Vec::new();
+        for path in self.session.snapshot_files() {
+            let relative = path.strip_prefix(self.root()).unwrap_or(&path);
+            if !prefix.as_os_str().is_empty() && !relative.starts_with(prefix) {
+                continue;
+            }
+            let extension = relative
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .unwrap_or("");
+            if !extensions.contains(&extension) {
+                continue;
+            }
+            if relative.to_string_lossy().ends_with(".d.ts") {
+                continue;
+            }
+            if extension == "go"
+                && (relative.to_string_lossy().ends_with("_test.go")
+                    || relative
+                        .components()
+                        .any(|part| part.as_os_str() == "testdata"))
+            {
+                continue;
+            }
+            if let Some(text) = self.session.read(&path)? {
+                out.push((path, text));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Cached operation census over the snapshot: Rust, TypeScript/JS, and Go
+    /// bodies in the same reader order as the project crawl.
+    pub fn census(&self) -> Result<Vec<BodyFact>, String> {
+        if let Ok(cache) = self.census.lock()
+            && let Some(facts) = cache.as_ref()
+        {
+            self.ensure_current()?;
+            return facts.clone();
+        }
+        self.ensure_current()?;
+        self.census_builds.fetch_add(1, Ordering::Relaxed);
+        let mut facts = Vec::new();
+        for member in self.members_relative() {
+            let src = member.join("src");
+            let root = if self.session.has_snapshot_dir(&src) {
+                src
+            } else {
+                member
+            };
+            facts.extend(self.census_under(&root)?);
+        }
+        if facts.is_empty() {
+            facts = self.census_under(Path::new(""))?;
+        }
+        if let Ok(mut cache) = self.census.lock() {
+            *cache = Some(Ok(facts.clone()));
+        }
+        Ok(facts)
+    }
+
+    pub fn census_builds(&self) -> usize {
+        self.census_builds.load(Ordering::Relaxed)
+    }
+
+    fn census_under(&self, prefix: &Path) -> Result<Vec<BodyFact>, String> {
+        let mut facts = Vec::new();
+        for (file, text) in self.source_texts_under(&["rs"], prefix)? {
+            facts.extend(rheo_rust::census::bodies_in_source(&file, &text));
+        }
+        for (file, text) in self.source_texts_under(&["ts", "js"], prefix)? {
+            for function in rheo_ts::census::function_bodies_in_source(&file, &text) {
+                let (class, key) = match function.body.operation() {
+                    Ok(name) => (
+                        rheo_census::Class::Operation(name),
+                        Some(function.body.key()),
+                    ),
+                    Err(reason) => (rheo_census::Class::NonOperation(reason), None),
+                };
+                facts.push(BodyFact {
+                    file: function.file,
+                    name: function.name,
+                    class,
+                    key,
+                    ret: None,
+                    owner: None,
+                    trait_impl: false,
+                    touches_private: false,
+                    cascade: None,
+                    chars: 0,
+                    kinds: Vec::new(),
+                    core: Some(function.body.lower()),
+                    site: None,
+                    guards: Default::default(),
+                    fusion: None,
+                    fusion_guards: Default::default(),
+                    source_lines: 0,
+                    callees: Vec::new(),
+                    effects: Default::default(),
+                });
+            }
+        }
+        for (file, text) in self.source_texts_under(&["go"], prefix)? {
+            let operations: BTreeMap<String, rheo_reason::adapter::Body> =
+                rheo_go::core_ast::bodies(&text)
+                    .into_iter()
+                    .collect();
+            for line in text.lines() {
+                let Some(name) = go_function_name(line) else {
+                    continue;
+                };
+                let (class, key, core) = if let Some(body) = operations.get(&name) {
+                    (
+                        rheo_census::Class::Operation(
+                            body.operation().unwrap_or("go operation"),
+                        ),
+                        Some(body.key()),
+                        Some(body.lower()),
+                    )
+                } else {
+                    (
+                        rheo_census::Class::NonOperation("go body"),
+                        None,
+                        None,
+                    )
+                };
+                facts.push(BodyFact {
+                    file: file.clone(),
+                    name,
+                    class,
+                    key,
+                    ret: None,
+                    owner: None,
+                    trait_impl: false,
+                    touches_private: false,
+                    cascade: None,
+                    chars: 0,
+                    kinds: Vec::new(),
+                    core,
+                    site: None,
+                    guards: Default::default(),
+                    fusion: None,
+                    fusion_guards: Default::default(),
+                    source_lines: 0,
+                    callees: Vec::new(),
+                    effects: Default::default(),
+                });
+            }
+        }
+        Ok(facts)
+    }
+
+    /// Cached dead-code ledger for the snapshot. The LSP workspace is guarded
+    /// by the session snapshot and one ledger is built per view.
+    pub fn dead_code(&self) -> Result<DeadCodeLedger, String> {
+        self.ensure_current()?;
+        if let Ok(cache) = self.dead_code.lock()
+            && let Some(ledger) = cache.as_ref()
+        {
+            return Ok(ledger.clone());
+        }
+        self.dead_code_builds.fetch_add(1, Ordering::Relaxed);
+        let ledger = plugin_lsp::dead_code::analyze_dead_code(self.root(), true, None);
+        if let Ok(mut cache) = self.dead_code.lock() {
+            *cache = Some(ledger.clone());
+        }
+        Ok(ledger)
+    }
+
+    pub fn dead_code_builds(&self) -> usize {
+        self.dead_code_builds.load(Ordering::Relaxed)
+    }
+
+    pub fn surface(&self) -> Result<CliSurface, String> {
+        self.ensure_current()?;
+        if let Ok(cache) = self.surface.lock()
+            && let Some(value) = cache.as_ref()
+        {
+            return Ok(value.clone());
+        }
+        let value = surface::surface(self.root());
+        if let Ok(mut cache) = self.surface.lock() {
+            *cache = Some(value.clone());
+        }
+        Ok(value)
+    }
+
+    pub fn routes(&self) -> Result<RouteSurface, String> {
+        self.ensure_current()?;
+        if let Ok(cache) = self.routes.lock()
+            && let Some(value) = cache.as_ref()
+        {
+            return Ok(value.clone());
+        }
+        let value = surface::routes(self.root());
+        if let Ok(mut cache) = self.routes.lock() {
+            *cache = Some(value.clone());
+        }
+        Ok(value)
+    }
+
+    pub fn scoped_surface(&self) -> Result<ScopedSurface, String> {
+        self.ensure_current()?;
+        if let Ok(cache) = self.scoped.lock()
+            && let Some(value) = cache.as_ref()
+        {
+            return Ok(value.clone());
+        }
+        let value = surface::scoped_surface(self.root());
+        if let Ok(mut cache) = self.scoped.lock() {
+            *cache = Some(value.clone());
+        }
+        Ok(value)
+    }
+
+    pub fn capability_claims(&self) -> Result<Vec<CapabilityClaim>, String> {
+        self.ensure_current()?;
+        if let Ok(cache) = self.claims.lock()
+            && let Some(value) = cache.as_ref()
+        {
+            return Ok(value.clone());
+        }
+        let value = surface::capability_claims(self.root());
+        if let Ok(mut cache) = self.claims.lock() {
+            *cache = Some(value.clone());
+        }
+        Ok(value)
+    }
+
+    /// The cheap lexical test inventory shown before a write (public and
+    /// untested Rust functions over the snapshot texts).
+    pub fn lexical_test_surface(&self) -> Result<(usize, usize), String> {
+        self.ensure_current()?;
+        let mut test_text = String::new();
+        let mut sources = Vec::new();
+        for (path, text) in self.rust_sources()? {
+            let relative = path.strip_prefix(self.root()).unwrap_or(&path);
+            if relative.components().any(|component| component.as_os_str() == "tests") {
+                test_text.push_str(&text);
+            } else {
+                sources.push(text);
+            }
+        }
+        let mut public = 0usize;
+        let mut untested = 0usize;
+        for text in sources {
+            let own_tests = &text[text.find("#[cfg(test)]").unwrap_or(text.len())..];
+            for name in rheo_code::code_reader::function_names(
+                rheo_code::code_reader::Language::Rust,
+                &text,
+            ) {
+                let is_public = rheo_reason::adapter::function_slice(&text, &name)
+                    .and_then(|slice| text.find(slice))
+                    .map(|at| {
+                        let line_start =
+                            text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+                        text[line_start..at].contains("pub ")
+                    })
+                    .unwrap_or(false);
+                if !is_public {
+                    continue;
+                }
+                public += 1;
+                let call = format!("{name}(");
+                if !test_text.contains(&call) && !own_tests.contains(&call) {
+                    untested += 1;
+                }
+            }
+        }
+        Ok((public, untested))
+    }
+
     pub fn tested_report(&self) -> Result<TestedReport, String> {
         self.ensure_current()?;
         self.session.tested_report()
@@ -148,19 +558,44 @@ impl WorkspaceView {
     /// Re-pin the view after a committed plan.
     pub fn refresh(&mut self) -> Result<(), String> {
         self.session.refresh()?;
-        if let Ok(mut cache) = self.drift.lock() {
-            *cache = None;
-        }
+        self.clear_caches();
         Ok(())
     }
 
     /// Re-pin only when the tree or policy changed.
     pub fn refresh_if_stale(&mut self) -> Result<bool, String> {
         let changed = self.session.refresh_if_stale()?;
-        if changed && let Ok(mut cache) = self.drift.lock() {
-            *cache = None;
+        if changed {
+            self.clear_caches();
         }
         Ok(changed)
+    }
+
+    fn clear_caches(&self) {
+        if let Ok(mut cache) = self.members.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.census.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.drift.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.dead_code.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.surface.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.routes.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.scoped.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.claims.lock() {
+            *cache = None;
+        }
     }
 
     pub fn lsp_session_opens(&self) -> usize {
@@ -202,6 +637,62 @@ impl WorkspaceView {
     ) -> Result<Vec<plugin_lsp::FileEdit>, String> {
         self.session.rename(file, line, character, new_name)
     }
+}
+
+fn members_list(text: &str) -> Option<Vec<String>> {
+    let workspace = text.find("[workspace]")?;
+    let key = workspace + text[workspace..].find("members")?;
+    let open = key + text[key..].find('[')?;
+    let close = open + text[open..].find(']')?;
+    Some(
+        text[open + 1..close]
+            .split(',')
+            .map(|part| part.trim().trim_matches('"').trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect(),
+    )
+}
+
+fn json_array(text: &str, key: &str) -> Vec<String> {
+    let Some(at) = text.find(&format!("\"{key}\"")) else {
+        return Vec::new();
+    };
+    let Some(open) = text[at..].find('[') else {
+        return Vec::new();
+    };
+    let open = at + open;
+    let Some(close) = text[open..].find(']') else {
+        return Vec::new();
+    };
+    text[open + 1..close]
+        .split(',')
+        .map(|part| part.trim().trim_matches('"').trim().to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+fn go_function_name(line: &str) -> Option<String> {
+    let rest = line.trim_start().strip_prefix("func ")?;
+    let rest = rest.trim_start();
+    let rest = if rest.starts_with('(') {
+        let close = rest.find(')')?;
+        rest[close + 1..].trim_start()
+    } else {
+        rest
+    };
+    let name = rest
+        .split(|ch: char| ch == '(' || ch == '[' || ch.is_whitespace())
+        .next()
+        .unwrap_or("");
+    if name.is_empty()
+        || !name
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+    {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 #[cfg(test)]
@@ -251,6 +742,70 @@ mod tests {
         let fresh = WorkspaceView::open(&root).expect("fresh view");
         assert_eq!(fresh.drift_report().expect("fresh drift").findings.len(), 0);
         assert_ne!(fresh.snapshot_id(), view.snapshot_id());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_view_caches_the_workspace_census_and_members() {
+        let root = scratch("census");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"view_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "pub fn one() -> i64 {\n    1\n}\n",
+        )
+        .unwrap();
+        let mut view = WorkspaceView::open(&root).expect("view");
+        let facts = view.census().expect("census");
+        assert!(facts.iter().any(|fact| fact.name == "one"), "{facts:?}");
+        assert_eq!(view.census_builds(), 1);
+        assert_eq!(view.census().expect("cached").len(), facts.len());
+        assert_eq!(view.census_builds(), 1);
+        assert_eq!(view.members().len(), 1);
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "pub fn one() -> i64 {\n    1\n}\npub fn two() -> i64 {\n    2\n}\n",
+        )
+        .unwrap();
+        assert!(view.census().unwrap_err().contains("stale_snapshot"));
+        assert!(view.refresh_if_stale().unwrap());
+        let refreshed = view.census().expect("refreshed");
+        assert!(refreshed.iter().any(|fact| fact.name == "two"), "{refreshed:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_workspace_view_reads_members_and_census_from_the_snapshot() {
+        let root = scratch("workspace");
+        std::fs::create_dir_all(root.join("crates/a/src")).unwrap();
+        std::fs::create_dir_all(root.join("crates/b/src")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n",
+        )
+        .unwrap();
+        for (name, file) in [("a", "alpha"), ("b", "beta")] {
+            std::fs::write(
+                root.join(format!("crates/{name}/Cargo.toml")),
+                format!(
+                    "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(
+                root.join(format!("crates/{name}/src/lib.rs")),
+                format!("pub fn {file}() -> i64 {{\n    1\n}}\n"),
+            )
+            .unwrap();
+        }
+        let view = WorkspaceView::open(&root).expect("view");
+        assert_eq!(view.members().len(), 2);
+        let facts = view.census().expect("census");
+        assert!(facts.iter().any(|fact| fact.name == "alpha"), "{facts:?}");
+        assert!(facts.iter().any(|fact| fact.name == "beta"), "{facts:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

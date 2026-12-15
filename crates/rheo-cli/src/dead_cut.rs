@@ -18,7 +18,9 @@ pub(crate) struct DeadCutOutcome {
 }
 
 pub(crate) fn analyze(root: &Path) -> DeadCodeLedger {
-    plugin_lsp::dead_code::analyze_dead_code(root, true, None)
+    rheo_host::view::WorkspaceView::open(root)
+        .and_then(|view| view.dead_code())
+        .unwrap_or_else(|_| plugin_lsp::dead_code::analyze_dead_code(root, true, None))
 }
 
 pub(crate) fn render_ledger(ledger: &DeadCodeLedger) -> String {

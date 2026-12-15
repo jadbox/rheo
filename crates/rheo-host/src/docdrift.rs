@@ -2503,29 +2503,34 @@ pub fn apply_comment_fix(file: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(backup)
 }
 
-/// Preview a code repair for one drift: synthesize the body from the
-/// drifting doc sentence on a scratch copy (the same gated write the apply
-/// uses) and diff it. Nothing in the real file changes.
-pub fn code_fix_preview(file: &Path, name: &str) -> Result<String, String> {
-    let (drifting, _, _, _, text) = drifting_sentences(file, name)?;
+/// One proposed code repair: the before/after texts and their unified diff.
+pub struct CodeFix {
+    pub diff: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// Propose the code repair for one drift from the drifting doc sentence. Pure:
+/// synthesis happens in memory, never on a scratch file.
+pub fn code_fix(file: &Path, name: &str) -> Result<CodeFix, String> {
+    let (drifting, _, _, _, _) = drifting_sentences(file, name)?;
     let Some(sentence) = drifting.first() else {
         return Err(format!(
             "no drift: the comment on `{name}` already states the body's laws"
         ));
     };
-    let dir = file.parent().unwrap_or(Path::new("."));
-    let scratch = dir.join(format!(".drift-preview-{name}.rs"));
-    std::fs::write(&scratch, &text).map_err(|error| format!("{}: {error}", scratch.display()))?;
-    let outcome = crate::update::write_rust(&scratch, name, Some(sentence));
-    let made = std::fs::read_to_string(&scratch).ok();
-    let _ = std::fs::remove_file(&scratch);
-    let backup = scratch.with_extension("rs.rheo-backup");
-    let _ = std::fs::remove_file(&backup);
-    match (outcome, made) {
-        (Ok(_), Some(after)) => Ok(unified_diff(file, &text, &after)),
-        (Ok(_), None) => Err("the preview synthesis produced no file".to_string()),
-        (Err(reason), _) => Err(reason),
-    }
+    let proposal = crate::update::propose_rust_write(file, name, Some(sentence), true)?;
+    Ok(CodeFix {
+        diff: unified_diff(file, &proposal.before, &proposal.after),
+        before: proposal.before,
+        after: proposal.after,
+    })
+}
+
+/// Preview a code repair for one drift: the pure proposal's unified diff.
+/// Nothing in the real file changes.
+pub fn code_fix_preview(file: &Path, name: &str) -> Result<String, String> {
+    code_fix(file, name).map(|fix| fix.diff)
 }
 
 /// Which side to repair, when the evidence names one.

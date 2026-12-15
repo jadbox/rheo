@@ -793,7 +793,11 @@ single root/policy/frozen/skip/content view: it snapshots file hashes into a
 `snapshot_id`, refuses a read after any source change (`stale_snapshot`),
 merges `rheo.toml` frozen paths into every `ChangePlan`, and supplies the root
 for the resident MCP session cache; plan receipts, heal projections, and MCP
-envelopes pin the snapshot. Admission uses one declarative `OracleSpec`:
+envelopes pin the snapshot. `WorkspaceView` wraps one session snapshot and
+caches the shared derivations (texts, pages, tested/contracts, doc drift,
+census/members, dead-code and surface ledgers, one LSP workspace); cache hits
+verify the snapshot is still current, so a report never mixes snapshot
+citations with changed bytes. Admission uses one declarative `OracleSpec`:
 command, shell, postcondition, or file-set postcondition, with scope, timeout,
 baseline policy (`strict` or `new-failures-only`), and optional red-before.
 `witness::probe_before` captures baseline/red facts and tails before bytes
