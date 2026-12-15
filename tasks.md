@@ -527,18 +527,22 @@ Tests: `natural_conditionals_extract_canonical_rules_and_promote_with_proof`
 (modus-ponens derivation `classified_as(ground, wet) :- classified_as(sky,
 dark)` + fact, promotion from `Entity requires a ground that is wet`, no prose
 leak, compound refusal); CLI `natural_prose_conditionals_can_promote_and_answer_model_only`;
-form/section conditional test. Library re-measure after tightening conditional
-sections to `then` + copula/has and excluding conditional-only sections from
-per-section domain guidance: shape model 29/29, 68 shapes (2 conditional, 1
-equation), 221 sections (154 equation, 77 conditional) across 18 sources,
-281 KB; domain model 9 guided sources / 154 equation sections, 173 candidate
-records, 22 lexicons quarantined, 0 promoted, 151 refusals (`109
-no_typed_vocabulary`, `38 incoherent_theory`, `3 no_derivation:classified_as`,
-`1 no_derivation:has_property`), 0 expectations, 0 domains, 775 KB; cache
-reruns skip 29/29 in ~0.07 s (shape) / ~0.18 s (domain). Falsifier: an unparsed
-compound conditional becomes a rule; source prose enters `domain-model.rheom`;
-or a natural rule promotes without a `DomainPack` derivation and expectation
-witness.
+form/section conditional test;
+`learned_conditional_form_promotes_a_coherent_prose_rule_without_a_seed`
+adds a typed `conditional_rule` expectation from the learned `conditional`
+shape, so library discovery needs no authored seed. Library re-measure after
+term filtering + conditional-form expectation (`domain-extractor/v7`): shape
+model 29/29, 68 shapes (2 conditional, 1 equation), 221 sections (154 equation,
+77 conditional) across 18 sources, 281 KB; domain model 9 guided sources / 154
+equation sections, **5 active domains** promoted (`Priya`, `String type`, `7.
+Each state`, `value`, `Functions`), 14 lexicons quarantined, 172 candidate
+records, 154 refusals (`122 no_typed_vocabulary`, `30 incoherent_theory`, `1
+no_derivation:classified_as`, `1 no_laws`), 1 expectation, 5 cross-links,
+759 KB. Model-only `what is Functions?` returns the derived conditional law
+with `tier: Inferred`; cache reruns skip 29/29 in ~0.07 s (shape) / ~0.18 s
+(domain). Falsifier: an unparsed compound conditional becomes a rule; source
+prose enters `domain-model.rheom`; or a natural rule promotes without a
+`DomainPack` derivation and expectation witness.
 
 ## Guardrails
 

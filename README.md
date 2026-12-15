@@ -248,8 +248,10 @@ boundary:
   lexicon (`no_laws`, `lexicon-*` pack) for later law/expectation assembly;
   bounded natural conditionals (`If/When <copula/has atom>, then <atom>`) and
   unconditional copula/has sentences become canonical `classified_as` /
-  `has_property` rules and facts, and promote only through the `DomainPack`
-  derivation + typed-expectation gates. Compound, negated, pronoun, or
+  `has_property` rules and facts. The learned `conditional` form creates a
+  typed `conditional_rule` expectation, and a coherent derived candidate
+  promotes through that expectation + the `DomainPack` derivation gate
+  (recording a domain→shape cross-link). Compound, negated, pronoun, or
   non-copula clauses refuse instead of guessing; books with no typed vocabulary
   or incoherent laws refuse by name. Library PDFs train through their fresh
   text mirrors without storing source prose.

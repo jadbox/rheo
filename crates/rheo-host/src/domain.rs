@@ -20,7 +20,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v6";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v7";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -1047,42 +1047,23 @@ struct ParsedProseAtom {
 }
 
 fn prose_term_ok(id: &str) -> bool {
-    if id.is_empty() || id.len() > 64 || id.split('_').count() > 4 {
+    if id.len() < 2 || id.len() > 64 || id.split('_').count() > 4 {
         return false;
     }
-    !matches!(
-        id,
-        "it" | "its"
-            | "they"
-            | "them"
-            | "their"
-            | "he"
-            | "him"
-            | "his"
-            | "she"
-            | "her"
-            | "we"
-            | "us"
-            | "you"
-            | "your"
-            | "i"
-            | "this"
-            | "that"
-            | "these"
-            | "those"
-            | "there"
-            | "here"
-            | "one"
-            | "which"
-            | "what"
-            | "who"
-            | "where"
-            | "when"
-            | "something"
-            | "everything"
-            | "anything"
-            | "nothing"
-    )
+    let first = id.split('_').next().unwrap_or("");
+    let rejected = [
+        "it", "its", "they", "them", "their", "he", "him", "his", "she", "her", "we",
+        "us", "you", "your", "i", "this", "that", "these", "those", "there", "here",
+        "one", "which", "what", "who", "where", "when", "something", "everything",
+        "anything", "nothing", "although", "because", "therefore", "thus", "however",
+        "usually", "everyone", "anyone", "someone", "thi", "a", "an", "the", "and",
+        "or", "but", "if", "then", "than", "also", "only", "very", "just", "been",
+        "being", "was", "were", "is", "are", "has", "have", "had",
+    ];
+    if rejected.contains(&first) || rejected.contains(&id) {
+        return false;
+    }
+    !id.chars().all(|ch| ch.is_ascii_digit())
 }
 
 fn parse_prose_atom(text: &str) -> Option<ParsedProseAtom> {
@@ -2068,6 +2049,36 @@ fn shape_expectations(dir: &Path) -> Result<Vec<TypedExpectation>, String> {
             );
         }
     }
+    // A learned conditional form predicts that a coherent conditional theory
+    // can be extracted from the library; the domain proof/derivation gate is
+    // still required before promotion.
+    if let Some(shape) = shape_model
+        .shapes
+        .iter()
+        .find(|shape| shape.scheme == "conditional")
+        && let Some(provenance) = shape.provenance.first()
+    {
+        out.push(
+            TypedExpectation {
+                id: String::new(),
+                origin: format!("shape:{}", shape.id),
+                origin_model_id: Some(shape_model_id),
+                kind: "conditional_rule".to_string(),
+                host_kind: "conditional".to_string(),
+                role: "classified_as".to_string(),
+                expected_kind: "rule".to_string(),
+                satisfied_by: None,
+                provenance: DomainProvenance {
+                    source: provenance.source.clone(),
+                    source_hash: provenance.source_hash.clone(),
+                    kind: provenance.kind.clone(),
+                    locator: provenance.locator.clone(),
+                    license: String::new(),
+                },
+            }
+            .seal(),
+        );
+    }
     Ok(out)
 }
 
@@ -2104,6 +2115,18 @@ fn match_expectation(
                     "construction_role:{}<={}:{}",
                     expectation.role, relation.kind, relation.to
                 ));
+            }
+        }
+        return None;
+    }
+    if expectation.kind == "conditional_rule" {
+        for law in candidate.laws.iter().filter(|law| law.kind == "rule") {
+            let head = law.formula.split(":-").next().unwrap_or("").trim();
+            if let Some((pred, _args)) = parse_rule_atom(head)
+                && matches!(pred.as_str(), "classified_as" | "has_property")
+                && !candidate.facts.is_empty()
+            {
+                return Some(format!("conditional_rule:{}", law.name));
             }
         }
         return None;
@@ -3080,6 +3103,41 @@ mod tests {
         assert!(candidate.name.starts_with("n_20_"), "{}", candidate.name);
         assert!(candidate.pack_hash.is_some());
         assert!(candidate.laws.iter().all(|law| !law.formula.contains("where")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn learned_conditional_form_promotes_a_coherent_prose_rule_without_a_seed() {
+        let dir = scratch("form-conditional");
+        let models = dir.join("models");
+        let prose = "If the sky is dark, then the ground is wet.\nThe sky is dark.\n";
+        let input = || TrainInput {
+            key: "library:prose.md".to_string(),
+            path: dir.join("prose.md"),
+            kind: "library".to_string(),
+            content: Ok(prose.to_string()),
+        };
+        crate::model::train_inputs(&models, vec![input()]).unwrap();
+        let shape_model = crate::model::load(&models).unwrap().unwrap();
+        assert!(
+            shape_model
+                .shapes
+                .iter()
+                .any(|shape| shape.scheme == "conditional"),
+            "{:?}",
+            shape_model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+        );
+        let report = train_domains(&models, vec![input()]).unwrap();
+        assert_eq!(report.promoted, 1, "{report:?}");
+        assert_eq!(report.quarantined, 0, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        model.verify_links(Some(&shape_model)).unwrap();
+        assert_eq!(model.domains.len(), 1);
+        assert_eq!(model.links.len(), 1);
+        assert!(model.expectations.iter().any(|expectation| {
+            expectation.kind == "conditional_rule" && expectation.satisfied_by.is_some()
+        }));
         let _ = fs::remove_dir_all(&dir);
     }
 
