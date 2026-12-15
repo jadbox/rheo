@@ -1495,58 +1495,84 @@ impl rheo_simplify::EditApplier for CliEditApplier {
         root: &std::path::Path,
         edits: &[plugin_lsp::CodeEdit],
     ) -> Result<Vec<std::path::PathBuf>, String> {
-        let mut paths: Vec<std::path::PathBuf> =
-            edits.iter().map(|edit| edit.file.clone()).collect();
-        paths.sort();
-        paths.dedup();
-        if paths.is_empty() {
+        if edits.is_empty() {
             return Err("no edits to apply".to_string());
         }
-        let session = crate::undo::session_id(None);
-        let plan = crate::undo::plan_id();
-        let mut backup = crate::undo::Backup::capture(root, &session, &plan, &paths, false)?;
-        match plugin_lsp::apply_edits_in_place(edits) {
-            Ok(written) => {
-                if let Err(error) = verify_crate(root) {
-                    let _ = backup.restore(root);
-                    return Err(format!("{error}; edits restored"));
-                }
-                backup.finish(root)?;
-                Ok(written)
-            }
-            Err(error) => {
-                let _ = backup.restore(root);
-                Err(error)
-            }
+        plugin_lsp::preview_edits(edits)?;
+        let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let mut by_file: std::collections::BTreeMap<
+            std::path::PathBuf,
+            Vec<plugin_lsp::TextEdit>,
+        > = std::collections::BTreeMap::new();
+        for edit in edits {
+            let path = edit
+                .file
+                .canonicalize()
+                .unwrap_or_else(|_| edit.file.clone());
+            let relative = path
+                .strip_prefix(&canonical_root)
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_else(|_| edit.file.strip_prefix(root).unwrap_or(&edit.file).to_path_buf());
+            by_file.entry(relative).or_default().push(plugin_lsp::TextEdit {
+                range: edit.range,
+                new_text: edit.replacement.clone(),
+            });
         }
+        let mut rows = Vec::new();
+        let mut written = Vec::new();
+        for (relative, file_edits) in by_file {
+            let full = canonical_root.join(&relative);
+            let before = std::fs::read_to_string(&full)
+                .map_err(|error| format!("{}: {error}", full.display()))?;
+            let after = plugin_lsp::apply_edits(&before, &file_edits)?;
+            let line = file_edits
+                .first()
+                .map(|edit| edit.range.start.line as usize + 1)
+                .unwrap_or(1);
+            rows.push(
+                rheo_code::proposal::Change::new(
+                    rheo_code::proposal::Kind::Update,
+                    rheo_code::proposal::Citation::new(
+                        relative.clone(),
+                        line,
+                        "machine-applicable code edit",
+                    ),
+                    rheo_code::proposal::Citation::new(relative.clone(), line, "edit"),
+                    format!("apply edits to {}", relative.display()),
+                    rheo_code::proposal::ProposalBasis::Observed,
+                    Default::default(),
+                    rheo_code::proposal::Oracle::Command("cargo test --quiet".to_string()),
+                )
+                .with_files(vec![rheo_code::proposal::FileChange {
+                    path: relative.clone(),
+                    before: Some(before),
+                    after: Some(after),
+                }]),
+            );
+            written.push(full);
+        }
+        let plan = crate::plan::ChangePlan::new(rows);
+        let expected = plan.plan_hash.clone();
+        let oracle_root = canonical_root.clone();
+        let mut oracle_checked = false;
+        let mut oracle_result: Result<(), String> = Ok(());
+        crate::plan::apply(
+            &plan,
+            &canonical_root,
+            None,
+            Some(&expected),
+            &std::collections::BTreeSet::new(),
+            |_| {
+                if !oracle_checked {
+                    oracle_checked = true;
+                    oracle_result = crate::plan::verify_crate(&oracle_root);
+                }
+                oracle_result.clone()
+            },
+        )
+        .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+        Ok(written)
     }
-}
-
-/// The compiler is the oracle: an in-place edit is accepted only when the
-/// crate's tests still pass. A failure restores the snapshot.
-fn verify_crate(root: &std::path::Path) -> Result<(), String> {
-    let output = std::process::Command::new("cargo")
-        .args(["test", "--quiet"])
-        .current_dir(root)
-        // The crate's own target: a shared dir let a concurrent fixture's
-        // build decide this oracle.
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .output()
-        .map_err(|error| format!("cargo test: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let tail = stderr
-        .lines()
-        .rev()
-        .take(8)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect::<Vec<_>>()
-        .join("\n");
-    Err(format!("cargo test failed after apply; restored\n{tail}"))
 }
 
 struct CliProseRunner;

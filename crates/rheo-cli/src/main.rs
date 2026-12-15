@@ -109,7 +109,10 @@ fn run() -> Result<ExitCode, String> {
     if let Some(code) = vision_server::maybe_command(&raw)? {
         return Ok(code);
     }
-    match raw.first().map(String::as_str) {
+    let verb = raw.first().map(|word| {
+        operations::canonical_cli_verb(word).unwrap_or(word.as_str())
+    });
+    match verb {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => {
             if let Some(code) = docs::questions(&raw[1..])? {
@@ -131,13 +134,9 @@ fn run() -> Result<ExitCode, String> {
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
         Some("gate") => return gate::gate_command(&raw[1..]),
-        Some("optimize") | Some("simplify") | Some("condense") => {
-            return optimize::optimize_command(&raw[1..])
-        }
+        Some("optimize") => return optimize::optimize_command(&raw[1..]),
         Some("generate") => return generate::command(&raw[1..]),
-        Some("summarize") | Some("summarise") | Some("overview") => {
-            return summary::summary_command(&raw[1..])
-        }
+        Some("summarize") => return summary::summary_command(&raw[1..]),
         Some("demo") => return demo::demo_command(&raw[1..]),
         Some("mcp") => return mcp::command(&raw[1..]),
         Some("suggest") => {

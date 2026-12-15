@@ -121,14 +121,20 @@ fn python_content(
     }
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
-    let backup = backup(&root, file, &before, content)?;
-    ensure_parent(file)?;
-    fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
+    let existed = Path::new(file).exists();
+    let relative = relative_path(&root, file)?;
+    let applied = crate::plan::apply_file_at(
+        &root,
+        &relative,
+        existed.then_some(before.as_str()),
+        content,
+        "python content heal",
+        "python syntax gate",
+        |_| Ok(()),
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    let backup = applied.receipt.clone();
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    if written != content {
-        fs::write(file, &before).map_err(|error| format!("heal: restore {file}: {error}"))?;
-        return Err("heal: the written content differs from the proposal; restored".to_string());
-    }
     let receipt = crate::receipt::write_heal_receipt(
         &root,
         json!({
@@ -141,6 +147,8 @@ fn python_content(
             "before": digest(&before),
             "after": digest(&written),
             "backup": backup.display().to_string(),
+            "plan_id": applied.plan_id,
+            "plan_hash": applied.plan_hash,
         }),
     )?;
     if as_json {
@@ -231,16 +239,11 @@ fn prose_content(
         return Ok(ExitCode::SUCCESS);
     }
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
-    let backup = backup(&root, file, &before, content)?;
-    ensure_parent(file)?;
-    fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
-    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let regressions: Vec<(String, String)> = crate::receipt::prose_contradictions(&written, &is_verb)
+    let regressions: Vec<(String, String)> = crate::receipt::prose_contradictions(content, &is_verb)
         .into_iter()
         .filter(|pair| !baseline.contains(pair))
         .collect();
     if !regressions.is_empty() {
-        fs::write(file, &before).map_err(|error| format!("heal: restore {file}: {error}"))?;
         if as_json {
             println!(
                 "{}",
@@ -250,7 +253,7 @@ fn prose_content(
                     "goal": goal,
                     "reason": "the written document regressed; restored",
                     "contradictions": regressions,
-                    "backup": backup.display().to_string(),
+                    "backup": "",
                 }))
                 .map_err(|error| format!("heal: {error}"))?
             );
@@ -261,6 +264,20 @@ fn prose_content(
         }
         return Ok(ExitCode::from(1));
     }
+    let existed = Path::new(file).exists();
+    let relative = relative_path(&root, file)?;
+    let applied = crate::plan::apply_file_at(
+        &root,
+        &relative,
+        existed.then_some(before.as_str()),
+        content,
+        "prose content heal",
+        "prose contradiction re-read",
+        |_| Ok(()),
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    let backup = applied.receipt.clone();
+    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     let receipt = crate::receipt::write_heal_receipt(
         &root,
         json!({
@@ -272,6 +289,8 @@ fn prose_content(
             "after": digest(&written),
             "backup": backup.display().to_string(),
             "contradictions": 0,
+            "plan_id": applied.plan_id,
+            "plan_hash": applied.plan_hash,
         }),
     )?;
     if as_json {
@@ -586,14 +605,19 @@ fn rust_content(
             as_json,
         );
     }
-    let backup = backup(&root, file, &before, content)?;
-    ensure_parent(file)?;
-    fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
+    let existed_file = Path::new(file).exists();
+    let applied = crate::plan::apply_file_at(
+        &root,
+        &relative,
+        existed_file.then_some(before.as_str()),
+        content,
+        "rust content heal",
+        "worktree suite + red-before",
+        |_| Ok(()),
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    let backup = applied.receipt.clone();
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    if written != content {
-        fs::write(file, &before).map_err(|error| format!("heal: restore {file}: {error}"))?;
-        return Err("heal: the written content differs from the proposal; restored".to_string());
-    }
     let receipt = crate::receipt::write_heal_receipt(
         &root,
         json!({
@@ -611,6 +635,8 @@ fn rust_content(
             "red_new_surface": !existed && red == "compile",
             "red_stderr": red_output.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"),
             "backup": backup.display().to_string(),
+            "plan_id": applied.plan_id,
+            "plan_hash": applied.plan_hash,
         }),
     )?;
     if as_json {
@@ -706,14 +732,19 @@ fn coverage_content(
         }
         return Ok(ExitCode::from(1));
     }
-    let backup = backup(&root, file, before, content)?;
-    ensure_parent(file)?;
-    fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
+    let existed_file = Path::new(file).exists();
+    let applied = crate::plan::apply_file_at(
+        &root,
+        &relative,
+        existed_file.then_some(before),
+        content,
+        "coverage content heal",
+        "worktree suite",
+        |_| Ok(()),
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    let backup = applied.receipt.clone();
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    if written != content {
-        fs::write(file, before).map_err(|error| format!("heal: restore {file}: {error}"))?;
-        return Err("heal: the written content differs from the proposal; restored".to_string());
-    }
     let receipt = crate::receipt::write_heal_receipt(
         &root,
         json!({
@@ -727,6 +758,8 @@ fn coverage_content(
             "test": test,
             "red": "not applicable (test-only)",
             "backup": backup.display().to_string(),
+            "plan_id": applied.plan_id,
+            "plan_hash": applied.plan_hash,
         }),
     )?;
     if as_json {
@@ -1083,16 +1116,6 @@ fn link_local_inputs(root: &Path, worktree: &Path) {
     }
 }
 
-fn ensure_parent(file: &str) -> Result<(), String> {
-    if let Some(parent) = Path::new(file).parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("heal: {}: {error}", parent.display()))?;
-    }
-    Ok(())
-}
-
 fn write_at(root: &Path, relative: &Path, content: &str) -> Result<(), String> {
     let path = root.join(relative);
     if let Some(parent) = path.parent() {
@@ -1129,20 +1152,6 @@ fn relative_path(root: &Path, file: &str) -> Result<PathBuf, String> {
         .strip_prefix(root)
         .map(Path::to_path_buf)
         .map_err(|_| format!("heal: {file} is not under {}", root.display()))
-}
-
-fn backup(root: &Path, file: &str, before: &str, after: &str) -> Result<PathBuf, String> {
-    let relative = relative_path(root, file).unwrap_or_else(|_| PathBuf::from(file));
-    let dir = root
-        .join(".rheo")
-        .join("proposal")
-        .join(format!("{:016x}", digest(after)));
-    let path = dir.join(&relative);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("heal backup: {error}"))?;
-    }
-    fs::write(&path, before).map_err(|error| format!("heal backup {}: {error}", path.display()))?;
-    Ok(path)
 }
 
 fn digest(text: &str) -> u64 {
@@ -1713,14 +1722,13 @@ fn copy_back(
     before: &BTreeMap<String, Option<String>>,
     after: &BTreeMap<String, Option<String>>,
 ) -> Result<(), String> {
-    let mut written: Vec<(PathBuf, Option<String>)> = Vec::new();
+    let mut rows = Vec::new();
     for path in files {
-        let real = root.join(path);
         let previous = before.get(path).cloned().flatten();
         let next = after.get(path).cloned().flatten();
+        let real = root.join(path);
         let current = fs::read_to_string(&real).ok();
         if current != previous {
-            restore(&written);
             return Err(format!("{path} changed after the plan; retry"));
         }
         if let Some(previous) = &previous {
@@ -1732,34 +1740,50 @@ fn copy_back(
             fs::write(&backup, previous)
                 .map_err(|error| format!("heal backup {}: {error}", backup.display()))?;
         }
-        let result = match &next {
-            Some(content) => write_at(root, Path::new(path), content),
-            None => match fs::remove_file(&real) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(format!("heal: remove {}: {error}", real.display())),
-            },
+        let kind = match (&previous, &next) {
+            (_, None) => rheo_code::proposal::Kind::Delete,
+            (None, Some(_)) => rheo_code::proposal::Kind::Generate,
+            _ => rheo_code::proposal::Kind::Update,
         };
-        if let Err(error) = result {
-            restore(&written);
-            return Err(error);
-        }
-        written.push((real, previous));
+        rows.push(
+            rheo_code::proposal::Change::new(
+                kind,
+                rheo_code::proposal::Citation::new(
+                    PathBuf::from(path),
+                    1,
+                    "heal --diff patch".to_string(),
+                ),
+                rheo_code::proposal::Citation::new(
+                    PathBuf::from(path),
+                    1,
+                    "applied patch file".to_string(),
+                ),
+                format!("heal --diff: {path}"),
+                rheo_code::proposal::ProposalBasis::Observed,
+                Default::default(),
+                rheo_code::proposal::Oracle::Command(
+                    "worktree covering suite + red-before".to_string(),
+                ),
+            )
+            .with_files(vec![rheo_code::proposal::FileChange {
+                path: PathBuf::from(path),
+                before: previous,
+                after: next,
+            }]),
+        );
     }
+    let plan = crate::plan::ChangePlan::new(rows);
+    let expected = plan.plan_hash.clone();
+    crate::plan::apply(
+        &plan,
+        root,
+        None,
+        Some(&expected),
+        &std::collections::BTreeSet::new(),
+        |_| Ok(()),
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     Ok(())
-}
-
-fn restore(written: &[(PathBuf, Option<String>)]) {
-    for (path, before) in written.iter().rev() {
-        match before {
-            Some(content) => {
-                let _ = fs::write(path, content);
-            }
-            None => {
-                let _ = fs::remove_file(path);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

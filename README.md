@@ -416,6 +416,14 @@ one is refused by name, never smoothed over.
   unversioned/dirty/staged/non-git content. Version control is durable
   recovery; `rheo undo` is only the session-local last-plan snapshot and restores
   a cut only when nothing changed afterward. There is no dedicated deletion flag; the read-only `audit --dead-code` report remains a separate alias over the same ledger.
+- **One change transaction for every mutation.** `optimize`, `heal`,
+  `generate`, content/structured writes, and the typed `change` operation emit
+  a `ChangePlan` with a deterministic `plan_hash`, cited rows, before/after
+  hashes, one `.rheo/undo` snapshot, one oracle pass, restore-on-red, and a
+  `change-plan/v1` receipt under `.rheo/plans`. `receipt --verify` checks the
+  plan hash and current after-images; `gate --plan` accepts a verified applied
+  plan as a witness; `undo` restores the mixed plan byte-for-byte. Deletion
+  still requires versioned-clean source; preview is the default.
 - **API reuse is compiler-verified, not prose-guessed.** A candidate with only
   documentation overlap is not admitted, an uninstalled crate cannot be
   selected, a compatible project utility is preferred, and ambiguous or absent
@@ -577,21 +585,23 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-Six tools: **`ask`**, **`edit`**, **`optimize`**, **`summarize`**,
-**`generate_code`**, **`inspect_media`**. The server is named `rheo`, so agents
-see `rheo.ask` — no double prefix. `ask` is read-only (report, audit, explain,
-check, simplify); `edit` is the raw-file mutation (whole file, or a unified
-patch with `path` omitted) and refuses without a discriminating test;
-`optimize` previews a code fold or prose condensation, with `write` for the
-gated code write or a labelled lossy prose copy; `summarize` is read-only
-condensed prose for one document or code file; `generate_code` exposes
-`document` or `prompt`, `root`, and `write` for cited additive codegen
-(preview default; `write` applies through the gate; ambiguous input returns a
-clarify response; it never deletes or overwrites); `inspect_media` assesses an
-image or a short video. The pre-rename names (`rheo_ask`, `rheo_write`,
-`rheo_inspect_img`, `rheo_inspect_video`) are accepted for one release but not
-advertised; `demo` is not advertised. A
-refusal returns `isError: true` and the receipt. After a rebuild,
+The registry advertises **`ask`**, **`edit`**, **`optimize`**, **`summarize`**,
+**`generate_code`**, **`inspect_media`**, plus the canonical **`change`**
+(edit/optimize/generate over one `ChangePlan`), **`undo`**, **`verify`**, and
+read-only **`gate`** tools. The server is named `rheo`, so agents see
+`rheo.ask` — no double prefix. `ask` is read-only (report, audit, explain,
+check, simplify); `edit`/`change` take a whole file or unified patch and
+refuse without a discriminating test; `optimize` previews a code fold, dead
+cut, or prose condensation, with `write` for the gated write; `summarize` is
+read-only; `generate_code` exposes `document` or `prompt`, `root`, and `write`
+for cited additive codegen; `inspect_media` assesses an image or short video;
+`undo` restores the latest session plan; `verify` verifies a receipt/plan
+hash and after-images; `gate --plan` accepts a verified applied plan as the
+read-only witness. Calls execute in-process through one typed dispatcher and
+return `structuredContent` beside text; the pre-rename names (`rheo_ask`,
+`rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases, and
+`RHEO_BIN` is the explicit diagnostic override. A refusal returns
+`isError: true` and the named reason. After a rebuild,
 `scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,
 `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
 `RHEO_MCP_DIRS`. Set `RHEO_BIN` if the config points elsewhere.

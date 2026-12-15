@@ -69,6 +69,23 @@ pub(crate) struct UndoArgs {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct VerifyArgs {
+    pub path: String,
+    pub root: Option<String>,
+    pub json: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct GateArgs {
+    pub root: Option<String>,
+    pub plan: Option<String>,
+    pub diff: Option<String>,
+    pub base: Option<String>,
+    pub test: Option<String>,
+    pub json: bool,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Ask(AskArgs),
     Edit(EditArgs),
@@ -77,6 +94,8 @@ pub(crate) enum Operation {
     GenerateCode(GenerateArgs),
     InspectMedia(InspectMediaArgs),
     Undo(UndoArgs),
+    Verify(VerifyArgs),
+    Gate(GateArgs),
     Demo { dir: String },
 }
 
@@ -90,6 +109,8 @@ impl Operation {
             Self::GenerateCode(_) => "generate_code",
             Self::InspectMedia(_) => "inspect_media",
             Self::Undo(_) => "undo",
+            Self::Verify(_) => "verify",
+            Self::Gate(_) => "gate",
             Self::Demo { .. } => "demo",
         }
     }
@@ -103,6 +124,8 @@ impl Operation {
             Self::GenerateCode(args) => args.root.as_deref(),
             Self::InspectMedia(args) => args.root.as_deref(),
             Self::Undo(args) => args.root.as_deref(),
+            Self::Verify(args) => args.root.as_deref(),
+            Self::Gate(args) => args.root.as_deref(),
             Self::Demo { .. } => None,
         }
     }
@@ -277,8 +300,72 @@ impl Operation {
                 }
                 out
             }
+            Self::Verify(args) => {
+                let mut out = vec![
+                    "receipt".to_string(),
+                    "--verify".to_string(),
+                    args.path.clone(),
+                ];
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out
+            }
+            Self::Gate(args) => {
+                let mut out = vec!["gate".to_string()];
+                if let Some(plan) = &args.plan {
+                    out.push("--plan".to_string());
+                    out.push(plan.clone());
+                }
+                if let Some(diff) = &args.diff {
+                    out.push("--diff".to_string());
+                    out.push(diff.clone());
+                }
+                if let Some(base) = &args.base {
+                    out.push("--base".to_string());
+                    out.push(base.clone());
+                }
+                if let Some(test) = &args.test {
+                    out.push("--test".to_string());
+                    out.push(test.clone());
+                }
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out
+            }
             Self::Demo { dir } => vec!["demo".to_string(), dir.clone()],
         }
+    }
+}
+
+/// CLI alias table: the one place a verb alias becomes its canonical command.
+pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
+    match word {
+        "optimize" | "simplify" | "condense" => Some("optimize"),
+        "summarize" | "summarise" | "overview" => Some("summarize"),
+        "ask" => Some("ask"),
+        "tool" => Some("tool"),
+        "audit" => Some("audit"),
+        "add" => Some("add"),
+        "rm" => Some("rm"),
+        "ls" => Some("ls"),
+        "ledger" => Some("ledger"),
+        "receipt" => Some("receipt"),
+        "heal" => Some("heal"),
+        "gate" => Some("gate"),
+        "generate" => Some("generate"),
+        "demo" => Some("demo"),
+        "mcp" => Some("mcp"),
+        "suggest" => Some("suggest"),
+        "clarify" => Some("clarify"),
+        "doctor" => Some("doctor"),
+        "update" => Some("update"),
+        "undo" => Some("undo"),
+        "serve" => Some("serve"),
+        "help" => Some("help"),
+        "version" => Some("version"),
+        _ => None,
     }
 }
 
@@ -294,6 +381,9 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
             Some("inspect_media")
         }
         "undo" | "rheo_undo" => Some("undo"),
+        "change" | "rheo_change" => Some("change"),
+        "verify" | "rheo_verify" => Some("verify"),
+        "gate" | "rheo_gate" => Some("gate"),
         "rheo_demo" => Some("demo"),
         _ => None,
     }
@@ -375,6 +465,25 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
 pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> {
     let canonical = canonical_name(name).ok_or_else(|| format!("unknown tool `{name}`"))?;
     let root = optional_text(arguments, "root");
+    if canonical == "change" {
+        let mut probe = arguments.clone();
+        if let Some(object) = probe.as_object_mut() {
+            object.remove("root");
+        }
+        let inferred = if probe.get("content").is_some() {
+            "edit"
+        } else if probe.get("document").is_some() || probe.get("prompt").is_some() {
+            "generate_code"
+        } else if probe.get("target").is_some() {
+            "optimize"
+        } else {
+            return Err(
+                "`change` needs `content` (edit), `target` (optimize), or `document`/`prompt` (generate)"
+                    .to_string(),
+            );
+        };
+        return parse(inferred, arguments);
+    }
     let operation = match canonical {
         "ask" => Operation::Ask(AskArgs {
             question: required_text(arguments, "question")?,
@@ -425,6 +534,22 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             session: optional_text(arguments, "session"),
             json: true,
         }),
+        "verify" => Operation::Verify(VerifyArgs {
+            path: required_text(arguments, "path")?,
+            root,
+            json: arguments
+                .get("json")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+        }),
+        "gate" => Operation::Gate(GateArgs {
+            root,
+            plan: optional_text(arguments, "plan").or_else(|| optional_text(arguments, "receipt")),
+            diff: optional_text(arguments, "diff"),
+            base: optional_text(arguments, "base"),
+            test: optional_text(arguments, "test"),
+            json: optional_bool(arguments, "json"),
+        }),
         "demo" => Operation::Demo {
             dir: required_text(arguments, "dir")?,
         },
@@ -454,6 +579,126 @@ pub(crate) fn is_vision_source(path: &str) -> bool {
             .as_deref(),
         Some("jpg" | "jpeg" | "png" | "mp4" | "webm")
     )
+}
+
+pub(crate) struct InProcessResult {
+    pub code: Result<std::process::ExitCode, String>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+struct CurrentDirGuard {
+    original: PathBuf,
+}
+
+impl Drop for CurrentDirGuard {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.original);
+    }
+}
+
+fn capture_io<F>(action: F) -> Result<(Result<std::process::ExitCode, String>, String, String), String>
+where
+    F: FnOnce() -> Result<std::process::ExitCode, String>,
+{
+    use std::io::Write;
+    use std::os::unix::io::AsRawFd;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir();
+    let out_path = dir.join(format!("rheo-mcp-out-{}-{stamp}", std::process::id()));
+    let err_path = dir.join(format!("rheo-mcp-err-{}-{stamp}", std::process::id()));
+    let out_file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&out_path)
+        .map_err(|error| format!("capture stdout: {error}"))?;
+    let err_file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&err_path)
+        .map_err(|error| format!("capture stderr: {error}"))?;
+    let out_fd = out_file.as_raw_fd();
+    let err_fd = err_file.as_raw_fd();
+    let saved_out = unsafe { libc::dup(libc::STDOUT_FILENO) };
+    let saved_err = unsafe { libc::dup(libc::STDERR_FILENO) };
+    if saved_out < 0 || saved_err < 0 {
+        let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&err_path);
+        return Err("capture: dup failed".to_string());
+    }
+    unsafe {
+        libc::dup2(out_fd, libc::STDOUT_FILENO);
+        libc::dup2(err_fd, libc::STDERR_FILENO);
+    }
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(action));
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    unsafe {
+        libc::dup2(saved_out, libc::STDOUT_FILENO);
+        libc::dup2(saved_err, libc::STDERR_FILENO);
+        libc::close(saved_out);
+        libc::close(saved_err);
+    }
+    drop(out_file);
+    drop(err_file);
+    let stdout = std::fs::read_to_string(&out_path).unwrap_or_default();
+    let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&out_path);
+    let _ = std::fs::remove_file(&err_path);
+    match outcome {
+        Ok(result) => Ok((result, stdout, stderr)),
+        Err(_) => Err("operation panicked".to_string()),
+    }
+}
+
+/// Execute one typed operation in-process for the resident MCP server.
+pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResult, String> {
+    let original = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
+    if let Some(root) = operation.root() {
+        std::env::set_current_dir(root)
+            .map_err(|error| format!("root `{root}`: {error}"))?;
+    }
+    let _guard = CurrentDirGuard { original };
+    let (cli, cleanup) = operation.prepare_cli()?;
+    if matches!(operation, Operation::InspectMedia(_))
+        || matches!(operation, Operation::Ask(args) if args.source.as_deref().is_some_and(is_vision_source))
+    {
+        // The long-lived MCP owns the vision session lease.
+        unsafe {
+            std::env::set_var("RHEO_VISION_SESSION", std::process::id().to_string());
+        }
+    }
+    let args = cli
+        .get(1..)
+        .ok_or_else(|| "operation has no CLI arguments".to_string())?
+        .to_vec();
+    let canonical = operation.canonical_name();
+    let (result, stdout, stderr) = capture_io(|| match canonical {
+        "ask" | "inspect_media" => crate::ask::ask_command(&args),
+        "edit" => crate::receipt::heal_command(&args),
+        "optimize" => crate::optimize::optimize_command(&args),
+        "summarize" => crate::summary::summary_command(&args),
+        "undo" => crate::undo::undo_command(&args),
+        "verify" => crate::receipt::receipt_command(&args),
+        "gate" => crate::gate::gate_command(&args),
+        "demo" => crate::demo::demo_command(&args),
+        other => Err(format!("operation `{other}` is not in-process yet")),
+    })?;
+    if let Some(path) = cleanup {
+        let _ = std::fs::remove_file(path);
+    }
+    Ok(InProcessResult {
+        code: result,
+        stdout,
+        stderr,
+    })
 }
 
 pub(crate) struct ToolSpec {
@@ -561,6 +806,56 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     &["path"],
                 )
             },
+        },
+        ToolSpec {
+            name: "change",
+            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. Preview is the default; set `write: true` to apply through the plan transaction. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
+            read_only: true,
+            schema: || (
+                json!({
+                    "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
+                    "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
+                    "goal": {"type": "string", "description": "Optional claim for an edit."},
+                    "base": {"type": "string", "description": "Patch base revision."},
+                    "suite": {"type": "string", "description": "Optional test command."},
+                    "target": {"type": "string", "description": "Optimize target: file, directory, or FILE:FN."},
+                    "lossy": {"type": "boolean", "description": "Labelled lossy prose summary for optimize.", "default": false},
+                    "document": {"type": "string", "description": "Feature document for generate."},
+                    "prompt": {"type": "string", "description": "Explicit Feature: prompt for generate."},
+                    "write": {"type": "boolean", "description": "Apply the plan; preview is the default.", "default": false},
+                    "root": root_property()
+                }),
+                &[],
+            ),
+        },
+        ToolSpec {
+            name: "verify",
+            description: "Verify a persisted receipt or `change-plan/v1` plan: recompute the plan hash, check current file after-images, and report verified or the named mismatch. Read-only.",
+            read_only: true,
+            schema: || (
+                json!({
+                    "path": {"type": "string", "description": "Receipt file path."},
+                    "json": {"type": "boolean", "description": "Return JSON. Default true.", "default": true},
+                    "root": root_property()
+                }),
+                &["path"],
+            ),
+        },
+        ToolSpec {
+            name: "gate",
+            description: "Read-only witnessed-change gate over a working diff or a verified applied `change-plan/v1` receipt (`plan`). Reports witnessed/weak/compile or the named refusal.",
+            read_only: true,
+            schema: || (
+                json!({
+                    "plan": {"type": "string", "description": "An applied change-plan/v1 receipt path."},
+                    "diff": {"type": "string", "description": "Patch file path or `-` for stdin."},
+                    "base": {"type": "string", "description": "Base revision for a working diff."},
+                    "test": {"type": "string", "description": "Optional suite command."},
+                    "json": {"type": "boolean", "description": "Return JSON.", "default": false},
+                    "root": root_property()
+                }),
+                &[],
+            ),
         },
         ToolSpec {
             name: "undo",

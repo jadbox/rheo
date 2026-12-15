@@ -731,10 +731,16 @@ existing `ProgramPlan`/`assemble` families and typed constructors, with no LLM
 in the generation decision — maps a defined row to `Kind::Generate` or
 `Kind::Update` `Change` rows carrying the feature citation, file citation,
 before-hashes, and an oracle command. Preview is the default. `--write` (CLI)
-or `write: true` (`generate_code` MCP) sends the rows through the existing
-`ChangeSet` gate: safe root, before-hash, oracle, restore on red. Codegen never
-emits `Kind::Delete` and never overwrites an existing file; deletion stays
-`optimize`'s certified path, and `heal` remains the corrective `Update` gate.
+or `write: true` (`generate_code` MCP) sends the rows through the shared
+`ChangePlan` writer: safe root, frozen/path checks, chained before-images,
+versioned-clean deletion, one `.rheo/undo` snapshot, one oracle pass,
+restore-on-red, and a `change-plan/v1` receipt under `.rheo/plans`; no surface
+owns a second write ledger. Codegen never emits `Kind::Delete` and never
+overwrites an existing file; deletion stays `optimize`'s certified path, and
+`heal` remains the corrective `Update` gate. `receipt --verify` recomputes the
+plan hash and after-images, `gate --plan` accepts a verified applied receipt as
+its witness, and `undo` restores a mixed plan byte-for-byte when post-plan
+hashes still match.
 An ambiguous prompt or document returns a clarify response; a defined feature
 with no deterministic backend returns a named gap, never a template guess. For
 such a gap the CLI/MCP report searches every indexed library book for the
@@ -781,6 +787,18 @@ and tests, and records `reused_apis`, `imports_added`, and custom lines in the
 receipt; the compile/test gate decides acceptance and restores on red, and the
 old template remains the labelled fallback. The global library remains advisory
 only, never code authority.
+
+**One operation registry; CLI and MCP are thin skins.** Every capability is
+declared once as a typed request with a schema, alias table, read/write class,
+CLI usage, and MCP description. CLI aliases resolve through the same table and
+help prints the registry; MCP `tools/list` is generated from it, calls parse
+into the same typed request, and the resident server executes operations
+in-process (with an explicit `RHEO_BIN` diagnostic override for timeout tests).
+MCP returns both text and `structuredContent`; `change` is the canonical
+mutation tool over `ChangePlan`, while `edit`, `optimize`, and `generate_code`
+remain aliases; `undo`, `verify`, and read-only `gate` share the same
+envelope and status vocabulary. CLI and MCP previews of the same operation
+carry the same `plan_hash`.
 
 **Game-codegen denominator and boundary.** The authored positive corpus has two
 deterministic families. A Pacman feature document with 8 explicit `FeatureSpec`

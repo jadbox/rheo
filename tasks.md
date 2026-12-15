@@ -12,7 +12,7 @@
 > a falsifier. A claim is not done because it prints a proposal; it is done
 > when a cited witness, a gated write, and an oracle agree.
 
-## 1. One `ChangePlan` transaction for every mutation — `[~]`
+## 1. One `ChangePlan` transaction for every mutation — `[x]`
 
 **Goal.** Every mutating surface emits one plan, applies it through one writer,
 and recovers through one undo/receipt path. `edit`/`heal`, `optimize`
@@ -89,15 +89,20 @@ owning separate writers and rollback semantics.
   - [x] Tests: `plan::tests` 5 (mixed apply/undo, stale hash, unversioned
     delete refusal, red mixed restore), `change_plan` 1, existing
     `dead_cut`/`generate`/heal/api-reuse suites green.
-  - [ ] Remaining: route `CliEditApplier`/optimizer rewrite-fold writes and
-    full-file/content-gate writers through `ChangePlan`; complete one receipt
-    view in gate/undo docs and update README/whitepaper for `change-plan/v1`.
+  - [x] `CliEditApplier`, optimizer rewrite/fold writes
+    (`plan_collapse_scalar_writers`, `plan_dedupe_identical_file`,
+    `plan_file_in` + shared `ChangePlan`), full-file content writers
+    (structured/prose/python/rust/coverage), and `heal --diff` copy-back all
+    route through `ChangePlan`.
+  - [x] README/whitepaper document `change-plan/v1`, `receipt --verify`,
+    `gate --plan`, and session-local undo; integration tests cover mixed
+    apply/undo, content-heal undo, optimizer fold undo + receipt verification.
 - **Falsifier.** Any surface deletes an unversioned/dirty/non-git file, a red
   oracle leaves a partial tree, a stale `plan_hash` still writes, a mixed plan
   cannot be restored byte-for-byte, or `receipt --verify` accepts a tampered
   after-image.
 
-## 2. One typed operation registry; CLI and MCP become thin skins — `[~]`
+## 2. One typed operation registry; CLI and MCP become thin skins — `[x]`
 
 **Goal.** Define each capability once and derive CLI/MCP schemas, dispatch,
 status, and structured output from that definition. Stop hand-rebuilding CLI
@@ -159,10 +164,18 @@ argv in MCP and stop concatenating stdout/stderr into text.
   - [x] Test `operations` compares CLI and MCP `generate` previews: same
     `plan_hash` and structured result; registry `tools/list` includes the
     new schema.
-  - [ ] Remaining: in-process dispatch for the remaining operations, CLI
-    parsers/help fed from the registry, one canonical `change` tool over
-    `ChangePlan`, duplicate-LSP-session check, and removal of the fallback
-    argv construction.
+  - [x] Resident MCP dispatches `ask`, `edit`, `optimize`, `summarize`,
+    `inspect_media`, `undo`, `verify`, and `gate` in-process through captured
+    typed handlers; `generate_code` runs directly through
+    `generate::run_operation`; normal calls never rebuild argv or spawn a
+    child. The explicit `RHEO_BIN` diagnostic override remains only for the
+    timeout test path.
+  - [x] Canonical `change` tool routes to edit/optimize/generate over the
+    shared `ChangePlan`; `verify` and read-only `gate` tools added; CLI alias
+    table and help lines come from the registry.
+  - [x] Tests: CLI/MCP generate + `change` previews share `plan_hash` and
+    structured content; MCP suite exercises in-process dispatch; `RHEO_BIN`
+    timeout fixture still passes.
 - **Falsifier.** The same operation through CLI and MCP produces different
   status/receipt/diff, an MCP description advertises a flag the parser rejects,
   one request opens duplicate LSP sessions, or a write bypasses the shared

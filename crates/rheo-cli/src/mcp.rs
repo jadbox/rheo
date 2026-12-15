@@ -208,6 +208,54 @@ fn call(params: &Value) -> Result<Value, String> {
             }
         };
     }
+    if std::env::var_os("RHEO_BIN").is_none() {
+        let root = operation.root();
+        let started = Instant::now();
+        let result = match crate::operations::execute_in_process(&operation) {
+            Ok(result) => result,
+            Err(reason) => {
+                log_usage(canonical, started.elapsed().as_millis(), true, root);
+                return Ok(json!({
+                    "content": [{"type": "text", "text": reason}],
+                    "structuredContent": {
+                        "status": "error",
+                        "operation": canonical,
+                        "error_class": "error",
+                        "message": reason
+                    },
+                    "isError": true
+                }));
+            }
+        };
+        let mut content = result.stdout.clone();
+        if let Err(error) = &result.code {
+            if !content.is_empty() && !content.ends_with('\n') {
+                content.push('\n');
+            }
+            content.push_str(&format!("rheo: {error}"));
+        }
+        content.push_str(&result.stderr);
+        let success = matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
+        let is_error = if canonical == "ask" {
+            content.trim().is_empty()
+        } else {
+            !success
+        };
+        let structured = serde_json::from_str::<Value>(result.stdout.trim()).unwrap_or_else(|_| {
+            json!({
+                "status": if is_error { "error" } else { "ok" },
+                "operation": canonical,
+                "body": content,
+                "is_error": is_error,
+            })
+        });
+        log_usage(canonical, started.elapsed().as_millis(), is_error, root);
+        return Ok(json!({
+            "content": [{"type": "text", "text": content}],
+            "structuredContent": structured,
+            "isError": is_error
+        }));
+    }
     let (cli, cleanup) = operation.prepare_cli()?;
     let root = operation.root();
     let bin = std::env::var_os("RHEO_BIN")

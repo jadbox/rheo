@@ -1317,6 +1317,52 @@ impl CrateContext {
             .find(|(_, text)| names_call(text, name))
             .map(|(scope, _)| scope.clone())
     }
+
+    /// The covering-suite oracle used by the shared `ChangePlan` writer.
+    pub fn covering_oracle(&self, names: &[String]) -> Result<(), String> {
+        let mut scopes: Vec<TestScope> = names
+            .iter()
+            .filter_map(|name| self.covering_scope(name))
+            .collect();
+        scopes.sort_by_key(|scope| format!("{scope:?}"));
+        scopes.dedup();
+        if scopes.is_empty() {
+            run_test(&self.crate_dir, None, self.test_command.as_deref())
+        } else {
+            scopes.iter().try_for_each(|scope| {
+                run_test_scope(&self.crate_dir, scope, self.test_command.as_deref())
+            })
+        }
+    }
+
+    pub fn oracle_label(&self, names: &[String]) -> String {
+        if let Some(command) = &self.test_command {
+            return command.clone();
+        }
+        let mut scopes: Vec<TestScope> = names
+            .iter()
+            .filter_map(|name| self.covering_scope(name))
+            .collect();
+        scopes.sort_by_key(|scope| format!("{scope:?}"));
+        scopes.dedup();
+        if scopes.is_empty() {
+            return "cargo test --quiet".to_string();
+        }
+        let parts: Vec<String> = scopes
+            .iter()
+            .map(|scope| match scope {
+                TestScope::Lib => {
+                    if self.crate_dir.join("src/lib.rs").is_file() {
+                        "--lib".to_string()
+                    } else {
+                        "--bins".to_string()
+                    }
+                }
+                TestScope::Integration(bin) => format!("--test {bin}"),
+            })
+            .collect();
+        format!("cargo test --quiet {}", parts.join(" "))
+    }
 }
 
 /// The crate root above a file, for the directory pass to key its contexts.
@@ -2531,12 +2577,40 @@ fn ts_source_laws(
         lookup + sum + filter + a + b + c + d + e + f + g + h + i + j,
     )
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptimizeRun {
+    Preview,
+    Plan,
+    Write,
+}
+
 fn optimize_file_with(
     file: &Path,
     only: Option<&str>,
     preview: bool,
     context: Option<&CrateContext>,
 ) -> Result<OptimizeReport, String> {
+    let mode = if preview {
+        OptimizeRun::Preview
+    } else {
+        OptimizeRun::Write
+    };
+    optimize_file_mode(file, only, mode, context)
+}
+
+/// Compute the write-mode rewrite without touching the file. The caller
+/// applies the returned proposal through the shared `ChangePlan` writer.
+pub fn plan_file_in(file: &Path, context: &CrateContext) -> Result<OptimizeReport, String> {
+    optimize_file_mode(file, None, OptimizeRun::Plan, Some(context))
+}
+
+fn optimize_file_mode(
+    file: &Path,
+    only: Option<&str>,
+    mode: OptimizeRun,
+    context: Option<&CrateContext>,
+) -> Result<OptimizeReport, String> {
+    let preview = matches!(mode, OptimizeRun::Preview);
     // The write pass is declared by the adapter, not by an extension list: a
     // reading-only adapter still explains the file, and the refusal names the
     // verb it does have.
@@ -2614,7 +2688,6 @@ fn optimize_file_with(
             &owned
         }
     };
-    let crate_dir = context.dir().to_path_buf();
     let mut report = empty_report();
     report.certificates.extend(join_receipts);
     // The S4.2 cascade pass runs before the line laws on the optimized source.
@@ -2862,8 +2935,6 @@ fn optimize_file_with(
         report.proposal = Some(spliced);
         return Ok(report);
     }
-    let backup = backup_path(file);
-    std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
     // A recorded loser is evidence, not advice: a file whose pass would
     // re-apply one at the same body is refused by name, never written.
     let mut rewritten_names: Vec<&str> = candidates
@@ -2884,11 +2955,6 @@ fn optimize_file_with(
             file.display()
         ));
     }
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    // The oracle is the covering test, not the whole crate: the rewritten
-    // function's scope (lib or one integration binary) is what the change can
-    // break. Running every test also reverts sound rewrites on unrelated flaky
-    // tests.
     let written: Vec<String> = arm
         .folded
         .iter()
@@ -2899,29 +2965,17 @@ fn optimize_file_with(
         .chain(math.rewritten.iter())
         .cloned()
         .collect();
-    let mut scopes: Vec<TestScope> = written
-        .iter()
-        .filter_map(|name| context.covering_scope(name))
-        .collect();
-    scopes.sort_by_key(|scope| format!("{scope:?}"));
-    scopes.dedup();
-    let outcome = if scopes.is_empty() {
-        run_test(&crate_dir, None, context.test_command.as_deref())
-    } else {
-        scopes.iter().try_for_each(|scope| {
-            run_test_scope(&crate_dir, scope, context.test_command.as_deref())
-        })
-    };
-    match outcome {
+    if matches!(mode, OptimizeRun::Plan) {
+        report.rewritten = written;
+        report.proposal = Some(spliced);
+        return Ok(report);
+    }
+    let backup = backup_path(file);
+    std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match context.covering_oracle(&written) {
         Ok(()) => {
-            report.rewritten = arm.folded;
-            report.rewritten.extend(joined.iter().cloned());
-            report
-                .rewritten
-                .extend(candidates.iter().map(|(_, _, name, _, _)| name.clone()));
-            report.rewritten.extend(removed_wrappers.iter().cloned());
-            report.rewritten.extend(cascade.rewritten.iter().cloned());
-            report.rewritten.extend(math.rewritten.iter().cloned());
+            report.rewritten = written;
             report.backup = Some(backup);
             Ok(report)
         }
@@ -3544,7 +3598,15 @@ pub struct ScalarWriterReport {
 /// with one macro and its invocations, and gate the write by the crate suite.
 /// This is the typed-delegate shape: the bodies differ only in the parameter
 /// type, so one macro emits every spelling.
-pub fn collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterReport>, String> {
+pub struct ScalarWriterPlan {
+    pub before: String,
+    pub after: String,
+    pub names: Vec<String>,
+}
+
+/// The scalar-writer fold without writing: before/after text for the shared
+/// `ChangePlan` writer.
+pub fn plan_collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterPlan>, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let Some(group) = rheo_reason::code_source::scalar_writers(&source) else {
@@ -3563,13 +3625,24 @@ pub fn collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterReport>
     if spliced == source {
         return Ok(None);
     }
+    Ok(Some(ScalarWriterPlan {
+        before: source,
+        after: spliced,
+        names: group.names,
+    }))
+}
+
+pub fn collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterReport>, String> {
+    let Some(plan) = plan_collapse_scalar_writers(file)? else {
+        return Ok(None);
+    };
+    let source = plan.before;
+    let spliced = plan.after;
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     match cargo_test_failures(file) {
-        Ok(failures) if failures.is_empty() => Ok(Some(ScalarWriterReport {
-            names: group.names,
-        })),
+        Ok(failures) if failures.is_empty() => Ok(Some(ScalarWriterReport { names: plan.names })),
         Ok(failures) => {
             std::fs::write(file, &source)
                 .map_err(|error| format!("{}: {error}", file.display()))?;
@@ -3584,9 +3657,7 @@ pub fn collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterReport>
                     let (path, text) = (file, &spliced);
                     let _ = std::fs::write(path, text);
                 }
-                return Ok(Some(ScalarWriterReport {
-                    names: group.names,
-                }));
+                return Ok(Some(ScalarWriterReport { names: plan.names }));
             }
             let _ = std::fs::copy(&backup, file);
             Err(format!(
@@ -3770,7 +3841,14 @@ fn dedupe_plan(file: &Path) -> Result<Option<DedupePlan>, String> {
     }))
 }
 
-pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String> {
+pub struct DedupeFilePlan {
+    pub report: DedupeReport,
+    pub changes: Vec<(PathBuf, String, String)>,
+}
+
+/// The duplicate fold without writing: every changed file has before/after
+/// text for the shared `ChangePlan` writer.
+pub fn plan_dedupe_identical_file(file: &Path) -> Result<Option<DedupeFilePlan>, String> {
     let Some(DedupePlan {
         texts,
         entries,
@@ -3896,8 +3974,43 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
     if next.iter().all(|(path, text)| texts.iter().any(|(p, t)| p == path && t == text)) {
         return Ok(None);
     }
-    for (path, text) in &next {
-        std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let changes: Vec<(PathBuf, String, String)> = next
+        .iter()
+        .filter_map(|(path, text)| {
+            let before = texts
+                .iter()
+                .find(|(p, _)| p == path)
+                .map(|(_, t)| t.clone())?;
+            (before != *text).then(|| (path.clone(), before, text.clone()))
+        })
+        .collect();
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(DedupeFilePlan {
+        report: DedupeReport {
+            removed: cuts
+                .iter()
+                .map(|(index, _)| entries[*index].name.clone())
+                .collect(),
+            kept: cuts[0].1.clone(),
+            backup: None,
+        },
+        changes,
+    }))
+}
+
+pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String> {
+    let Some(plan) = plan_dedupe_identical_file(file)? else {
+        return Ok(None);
+    };
+    let before: Vec<(PathBuf, String)> = plan
+        .changes
+        .iter()
+        .map(|(path, before, _)| (path.clone(), before.clone()))
+        .collect();
+    for (path, _, after) in &plan.changes {
+        std::fs::write(path, after).map_err(|error| format!("{}: {error}", path.display()))?;
     }
     let restore = |texts: &[(PathBuf, String)]| {
         for (path, text) in texts {
@@ -3905,9 +4018,9 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
         }
     };
     match cargo_test_failures(file) {
-        Ok(failures) if failures.is_empty() => {}
+        Ok(failures) if failures.is_empty() => Ok(Some(plan.report)),
         Ok(failures) => {
-            restore(&texts);
+            restore(&before);
             let baseline = cargo_test_failures(file).unwrap_or_default();
             let new_failures: Vec<String> = failures
                 .iter()
@@ -3920,25 +4033,17 @@ pub fn dedupe_identical_file(file: &Path) -> Result<Option<DedupeReport>, String
                     new_failures.join(", ")
                 ));
             }
-            for (path, text) in &next {
-                let _ = std::fs::write(path, text);
+            for (path, _, after) in &plan.changes {
+                let _ = std::fs::write(path, after);
             }
+            Ok(Some(plan.report))
         }
         Err(reason) => {
-            restore(&texts);
-            return Err(format!("dedupe reverted: {reason}"));
+            restore(&before);
+            Err(format!("dedupe reverted: {reason}"))
         }
     }
-    Ok(Some(DedupeReport {
-        removed: cuts
-            .iter()
-            .map(|(index, _)| entries[*index].name.clone())
-            .collect(),
-        kept: cuts[0].1.clone(),
-        backup: None,
-    }))
 }
-
 
 /// The `.rs` files under a crate directory, `target` excluded.
 fn rust_files_under(dir: &Path) -> Vec<PathBuf> {

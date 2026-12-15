@@ -1630,16 +1630,31 @@ pub(crate) fn structured_heal(
             as_json,
         );
     }
-    fs::write(file, content).map_err(|error| format!("heal: write {file}: {error}"))?;
-    let reread = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let reparsed = match format {
-        "json" => serde_json::from_str::<serde_json::Value>(&reread).is_ok(),
-        _ => serde_yml::from_str::<serde_yml::Value>(&reread).is_ok(),
-    };
-    if !reparsed {
-        if let Some(original) = &original {
-            fs::write(file, original).map_err(|error| format!("heal: restore {file}: {error}"))?;
-        }
+    let (plan_root, relative) = crate::plan::resolve_file(file)
+        .map_err(|error| format!("path: {error}"))?;
+    let applied = crate::plan::apply_file_at(
+        &plan_root,
+        &relative,
+        original.as_deref(),
+        content,
+        "structured content heal",
+        "structured re-parse",
+        |change| {
+            let target = plan_root.join(&change.files[0].path);
+            let reread =
+                fs::read_to_string(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+            let reparsed = match format {
+                "json" => serde_json::from_str::<serde_json::Value>(&reread).is_ok(),
+                _ => serde_yml::from_str::<serde_yml::Value>(&reread).is_ok(),
+            };
+            if reparsed {
+                Ok(())
+            } else {
+                Err("the written file did not re-parse".to_string())
+            }
+        },
+    );
+    if applied.is_err() {
         return structured_receipt(
             file,
             format,
@@ -1650,6 +1665,8 @@ pub(crate) fn structured_heal(
             as_json,
         );
     }
+    let reread = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let _ = (applied, reread);
     structured_receipt(
         file,
         format,

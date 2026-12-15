@@ -1471,6 +1471,64 @@ fn optimize_wgsl(file: &Path, preview: bool) -> Result<rheo_host::update::Optimi
     Ok(report)
 }
 
+fn apply_file_updates<F>(
+    root: &std::path::Path,
+    updates: Vec<(std::path::PathBuf, String, String)>,
+    label: &str,
+    oracle_label: &str,
+    mut oracle: F,
+) -> Result<crate::plan::PlanApplied, String>
+where
+    F: FnMut() -> Result<(), String>,
+{
+    let rows = updates
+        .into_iter()
+        .map(|(path, before, after)| {
+            rheo_code::proposal::Change::new(
+                rheo_code::proposal::Kind::Update,
+                rheo_code::proposal::Citation::new(path.clone(), 1, label.to_string()),
+                rheo_code::proposal::Citation::new(path.clone(), 1, label.to_string()),
+                format!("{label}: {}", path.display()),
+                rheo_code::proposal::ProposalBasis::Inferred,
+                Default::default(),
+                rheo_code::proposal::Oracle::Command(oracle_label.to_string()),
+            )
+            .with_files(vec![rheo_code::proposal::FileChange {
+                path,
+                before: Some(before),
+                after: Some(after),
+            }])
+        })
+        .collect();
+    let plan = crate::plan::ChangePlan::new(rows);
+    let expected = plan.plan_hash.clone();
+    let mut checked = false;
+    let mut result = Ok(());
+    crate::plan::apply(
+        &plan,
+        root,
+        None,
+        Some(&expected),
+        &std::collections::BTreeSet::new(),
+        |_| {
+            if !checked {
+                checked = true;
+                result = oracle();
+            }
+            result.clone()
+        },
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))
+}
+
+fn relative_to(root: &std::path::Path, file: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let file = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    file.strip_prefix(&root)
+        .map(std::path::Path::to_path_buf)
+        .map_err(|_| format!("{} is outside {}", file.display(), root.display()))
+}
+
 fn optimize_code_file(
     file: &Path,
     preview: bool,
@@ -1506,11 +1564,6 @@ fn optimize_code_file(
     if wgsl {
         return optimize_wgsl(file, preview);
     }
-    // A same-file identical-body pair is a duplicate the census reported and
-    // this pass can prove: delete the copy, rename its call sites, and gate
-    // the write by the crate suite. A red suite restores the file. The
-    // preview sees the same fold without writing, so a preview is not silent
-    // about an abstraction the write will apply.
     let mut folds = Vec::new();
     if preview {
         if rheo_host::update::crate_of(file).is_some() {
@@ -1524,37 +1577,80 @@ fn optimize_code_file(
                 Err(reason) => eprintln!("  {}: {reason}", file.display()),
             }
         }
-    } else {
+        let Some(key) = rheo_host::update::crate_of(file) else {
+            let mut report = rheo_host::update::preview_file(file)?;
+            report.folds = folds;
+            return Ok(report);
+        };
+        if !contexts.contains_key(&key) {
+            contexts.insert(
+                key.clone(),
+                rheo_host::update::CrateContext::build_with(
+                    file,
+                    test_command.map(str::to_string),
+                )?,
+            );
+        }
+        let context = contexts.get(&key).expect("just inserted");
+        let mut report = rheo_host::update::preview_file_in(file, context)?;
+        report.folds = folds;
+        return Ok(report);
+    }
+    let Some(key) = rheo_host::update::crate_of(file) else {
+        // A file outside a crate keeps the legacy single-file path; the
+        // shared plan writer still owns every crate write.
         match rheo_host::update::collapse_scalar_writers(file) {
-            Ok(Some(group)) => {
-                folds.push(format!("scalar writers {}", group.names.join(", ")));
-            }
+            Ok(Some(group)) => folds.push(format!("scalar writers {}", group.names.join(", "))),
             Ok(None) => {}
             Err(reason) => eprintln!("  {}: {reason}", file.display()),
         }
         match rheo_host::update::dedupe_identical_file(file) {
-            Ok(Some(dedupe)) => {
-                folds.push(format!(
-                    "duplicate {} -> {}",
-                    dedupe.removed.join(", "),
-                    dedupe.kept
-                ));
-            }
+            Ok(Some(dedupe)) => folds.push(format!(
+                "duplicate {} -> {}",
+                dedupe.removed.join(", "),
+                dedupe.kept
+            )),
             Ok(None) => {}
             Err(reason) => eprintln!("  {}: {reason}", file.display()),
         }
-    }
-    // Rust: one context per crate. The crate's classes and test text are
-    // scanned once, not once per file and once per function.
-    let Some(key) = rheo_host::update::crate_of(file) else {
-        let mut report = if preview {
-            rheo_host::update::preview_file(file)
-        } else {
-            rheo_host::update::optimize_file(file)
-        }?;
+        let mut report = rheo_host::update::optimize_file(file)?;
         report.folds = folds;
         return Ok(report);
     };
+    let root = key.canonicalize().unwrap_or_else(|_| key.clone());
+    if let Some(plan) = rheo_host::update::plan_collapse_scalar_writers(file)? {
+        let relative = relative_to(&root, file)?;
+        let oracle_root = root.clone();
+        let applied = apply_file_updates(
+            &root,
+            vec![(relative, plan.before.clone(), plan.after.clone())],
+            "scalar writers fold",
+            "covering crate suite",
+            || crate::plan::verify_crate(&oracle_root),
+        )?;
+        let _ = applied;
+        folds.push(format!("scalar writers {}", plan.names.join(", ")));
+    }
+    if let Some(plan) = rheo_host::update::plan_dedupe_identical_file(file)? {
+        let mut updates = Vec::new();
+        for (path, before, after) in &plan.changes {
+            updates.push((relative_to(&root, path)?, before.clone(), after.clone()));
+        }
+        let oracle_root = root.clone();
+        let applied = apply_file_updates(
+            &root,
+            updates,
+            "duplicate fold",
+            "covering crate suite",
+            || crate::plan::verify_crate(&oracle_root),
+        )?;
+        let _ = applied;
+        folds.push(format!(
+            "duplicate {} -> {}",
+            plan.report.removed.join(", "),
+            plan.report.kept
+        ));
+    }
     if !contexts.contains_key(&key) {
         contexts.insert(
             key.clone(),
@@ -1562,11 +1658,23 @@ fn optimize_code_file(
         );
     }
     let context = contexts.get(&key).expect("just inserted");
-    let mut report = if preview {
-        rheo_host::update::preview_file_in(file, context)
-    } else {
-        rheo_host::update::optimize_file_in(file, context)
-    }?;
+    let mut report = rheo_host::update::plan_file_in(file, context)?;
+    if let Some(after) = report.proposal.clone() {
+        let before = fs::read_to_string(file)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let relative = relative_to(&root, file)?;
+        let names = report.rewritten.clone();
+        let oracle_label = context.oracle_label(&names);
+        let applied = apply_file_updates(
+            &root,
+            vec![(relative, before, after)],
+            "optimize rewrites",
+            &oracle_label,
+            || context.covering_oracle(&names),
+        )?;
+        report.proposal = None;
+        report.backup = Some(applied.receipt);
+    }
     report.folds = folds;
     Ok(report)
 }

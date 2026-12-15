@@ -8,7 +8,6 @@ use rheo_reason::code_source::function_item;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DeadCutOutcome {
@@ -168,32 +167,6 @@ fn apply_ranges(text: &str, ranges: &[(usize, usize)]) -> Option<String> {
     }
     out.push_str(&text[cursor..]);
     Some(out)
-}
-
-fn verify_crate(root: &Path) -> Result<(), String> {
-    if !root.join("Cargo.toml").is_file() {
-        return Ok(());
-    }
-    let output = Command::new("cargo")
-        .args(["test", "--quiet"])
-        .current_dir(root)
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .output()
-        .map_err(|error| format!("cargo test: {error}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let tail = String::from_utf8_lossy(&output.stderr)
-            .lines()
-            .rev()
-            .take(8)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join("\n");
-        Err(format!("cargo test failed\n{tail}"))
-    }
 }
 
 pub(crate) fn apply(root: &Path, ledger: &DeadCodeLedger) -> Result<DeadCutOutcome, String> {
@@ -375,7 +348,7 @@ pub(crate) fn apply(root: &Path, ledger: &DeadCodeLedger) -> Result<DeadCutOutco
         move |_| {
             if !oracle_checked {
                 oracle_checked = true;
-                oracle_result = verify_crate(&oracle_root);
+                oracle_result = crate::plan::verify_crate(&oracle_root);
             }
             oracle_result.clone()
         },
@@ -444,6 +417,7 @@ pub(crate) fn render_outcome(root: &Path, outcome: &DeadCutOutcome) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
     use plugin_lsp::dead_code::{DeadCodeLedger, DeadCut, DeadFunctionCandidate};
     use rheo_reason::reference::ReferenceVerdict;
 

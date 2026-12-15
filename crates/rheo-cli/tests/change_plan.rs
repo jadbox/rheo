@@ -122,3 +122,38 @@ fn generate_preview_hash_receipt_verify_and_gate_witness() {
     fs::write(&generated, original).expect("restore");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn structured_content_heal_writes_a_plan_that_undo_restores() {
+    let root = scratch("structured");
+    let file = root.join("config.json");
+    fs::write(&file, "{\"a\":1}\n").expect("fixture");
+    let write = Command::new(binary())
+        .args([
+            "heal",
+            file.to_str().unwrap(),
+            "--content",
+            "{\"a\":2}",
+            "--write",
+            "--json",
+        ])
+        .output()
+        .expect("structured write");
+    let value = json(&write);
+    assert!(write.status.success(), "{value}");
+    assert_eq!(value["status"], "written", "{value}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\":2}");
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            root.to_str().unwrap(),
+            "--session",
+            "default",
+        ])
+        .output()
+        .expect("undo structured");
+    assert!(undo.status.success(), "{}", String::from_utf8_lossy(&undo.stdout));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\":1}\n");
+    let _ = fs::remove_dir_all(&root);
+}

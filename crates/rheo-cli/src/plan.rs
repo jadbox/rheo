@@ -286,6 +286,29 @@ pub(crate) fn versioned_clean(root: &Path, file: &Path) -> bool {
             .is_some_and(|output| output.status.success() && output.stdout.is_empty())
 }
 
+pub(crate) fn verify_crate(root: &Path) -> Result<(), String> {
+    let output = Command::new("cargo")
+        .args(["test", "--quiet"])
+        .current_dir(root)
+        .env("CARGO_TARGET_DIR", root.join("target"))
+        .output()
+        .map_err(|error| format!("cargo test: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let tail = stderr
+        .lines()
+        .rev()
+        .take(8)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(format!("cargo test failed\n{tail}"))
+}
+
 fn read_state(root: &Path, path: &Path) -> Result<DiskState, Refusal> {
     let full = root.join(path);
     match fs::read_to_string(&full) {
@@ -529,6 +552,89 @@ where
         files: touched,
         receipt,
     })
+}
+
+/// Apply one file update through the shared plan writer. The caller owns the
+/// root/relative mapping; `before == None` is a generation.
+pub(crate) fn apply_file_at<F>(
+    root: &Path,
+    relative: &Path,
+    before: Option<&str>,
+    after: &str,
+    label: &str,
+    oracle_label: &str,
+    oracle: F,
+) -> Result<PlanApplied, Refusal>
+where
+    F: FnMut(&Change) -> Result<(), String>,
+{
+    let kind = if before.is_some() {
+        Kind::Update
+    } else {
+        Kind::Generate
+    };
+    let row = Change::new(
+        kind,
+        rheo_code::proposal::Citation::new(relative.to_path_buf(), 1, label.to_string()),
+        rheo_code::proposal::Citation::new(relative.to_path_buf(), 1, label.to_string()),
+        format!("{label}: {}", relative.display()),
+        ProposalBasis::Inferred,
+        Default::default(),
+        Oracle::Command(oracle_label.to_string()),
+    )
+    .with_files(vec![rheo_code::proposal::FileChange {
+        path: relative.to_path_buf(),
+        before: before.map(str::to_string),
+        after: Some(after.to_string()),
+    }]);
+    let plan = ChangePlan::new(vec![row]);
+    let expected = plan.plan_hash.clone();
+    apply(
+        &plan,
+        root,
+        None,
+        Some(&expected),
+        &BTreeSet::new(),
+        oracle,
+    )
+}
+
+/// Resolve a CLI file target to `(root, relative)` using the nearest existing
+/// directory as the root. Used by whole-file content writers that do not
+/// require a git repository.
+pub(crate) fn resolve_file(file: &str) -> Result<(PathBuf, PathBuf), String> {
+    let path = if Path::new(file).is_absolute() {
+        PathBuf::from(file)
+    } else {
+        std::env::current_dir()
+            .map_err(|error| format!("cwd: {error}"))?
+            .join(file)
+    };
+    let mut dir = path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
+    if let Some(name) = path.file_name() {
+        suffix.push(name.to_os_string());
+    }
+    while !dir.exists() {
+        if let Some(name) = dir.file_name() {
+            suffix.push(name.to_os_string());
+        }
+        match dir.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => dir = parent.to_path_buf(),
+            _ => return Err(format!("{file}: no existing ancestor directory")),
+        }
+    }
+    let root = dir
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut relative = PathBuf::new();
+    for part in suffix.into_iter().rev() {
+        relative.push(part);
+    }
+    Ok((root, relative))
 }
 
 fn write_receipt(

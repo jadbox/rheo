@@ -78,6 +78,18 @@ fn cli_and_mcp_generate_preview_share_the_plan_hash_and_structured_content() {
                 }
             }
         }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":4,
+            "method":"tools/call",
+            "params":{
+                "name":"change",
+                "arguments":{
+                    "document":document.to_string_lossy(),
+                    "root":root.to_string_lossy()
+                }
+            }
+        }),
     ] {
         writeln!(stdin, "{request}").expect("write");
     }
