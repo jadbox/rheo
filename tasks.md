@@ -116,7 +116,7 @@ OpenLogic, Calculus, Spinoza, US Constitution, Business Law, and Blackstone.
 counted as a recipe; a prose book passes on heading count alone; or a duplicate
 overwrites a blessed domain.
 
-## 3. Code-region-aware language detection — `[ ]`
+## 3. Code-region-aware language detection — `[x]`
 
 **Requirement.** Detect JS/TS and similar declaration forms only inside
 recognized code regions (fenced blocks, indented code, page-form code blocks,
@@ -126,13 +126,25 @@ scripts do not misroute a book.
 
 **Slices.**
 
-- [ ] 3.1 Add shared code-region spans to `DocumentOutline` (fences and
-  page-form code blocks) and use them in scoring/extraction.
-- [ ] 3.2 Support `function`/`class`/`const`/`let`/`var` declarations with
-  typed signatures/components only inside code regions.
-- [ ] 3.3 Add Bun TypeScript and mixed HTML5/Calculus regression fixtures;
-  verify shelf routing and admission gates.
-- [ ] 3.4 Retrain library and record candidates/admitted/refused causes.
+- [x] 3.1 `DocumentOutline.code_regions` carries fenced and page-form code
+  blocks (`CodeRegion`); `line_in_code_region`/`line_in_recipe` are shared by
+  structural counts and page-language extraction.
+- [x] 3.2 Added strict JS/TS `function`/`const`/`let`/`var` detection only
+  inside code regions and outside recipe examples; functions become
+  signatures, variables become component terms, while Rust/Go declarations
+  use the same code-region guard.
+- [x] 3.3 Fixtures cover Bun TypeScript code, HTML5 Cookbook JavaScript inside
+  recipes (must stay markup), and Calculus `function f(x)` prose (must not be
+  a declaration); outline code-region tests added.
+- [x] 3.4 Library v22 (`domain-extractor/v22`): 36 analyzed, **13 active
+  domains** (7 blessed + auto `html5`, `bash`, `go`, `rust`, `ethics`, `bun`),
+  **9 auto candidates / 6 admitted / 3 quarantined** (calculus, constitution,
+  wgsl all `duplicate_domain`); held-out **561/573** (admitted auto: bun 42/42,
+  ethics 140/150 at 9333 bps, html5 95/95, go 68/68, rust 61/61, bash 33/33;
+  duplicates calculus 88/88, constitution 5/5, wgsl 29/31); 26 contributions,
+  2.3 MB domain model, `model verify` passes; HTML5 Cookbook stays markup and
+  HTML5 Pocket Reference's lone JS example no longer becomes a language
+  candidate.
 
 **Falsifier.** A prose line, math expression, or HTML example becomes a
 language declaration; an HTML/cookbook source flips to language; or Bun code is

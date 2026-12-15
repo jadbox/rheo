@@ -37,6 +37,13 @@ pub struct TheoryBlock {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeRegion {
+    pub start_line: usize,
+    pub end_line: usize,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecipeBlock {
     pub title: String,
     pub title_line: usize,
@@ -52,12 +59,25 @@ pub struct Outline {
     pub numbered_headings: Vec<NumberedHeading>,
     pub theory_blocks: Vec<TheoryBlock>,
     pub fenced_lines: Vec<bool>,
+    pub code_regions: Vec<CodeRegion>,
     pub recipes: Vec<RecipeBlock>,
 }
 
 impl Outline {
     pub fn has_fences(&self) -> bool {
         self.fenced_lines.iter().any(|fenced| *fenced)
+    }
+
+    pub fn line_in_code_region(&self, line: usize) -> bool {
+        self.code_regions
+            .iter()
+            .any(|region| region.start_line <= line && line <= region.end_line)
+    }
+
+    pub fn line_in_recipe(&self, line: usize) -> bool {
+        self.recipes.iter().any(|recipe| {
+            recipe.title_line <= line && line <= recipe.end_line.saturating_add(1)
+        })
     }
 }
 
@@ -90,12 +110,14 @@ pub fn outline(text: &str) -> Outline {
     let numbered_headings = numbered_headings(&lines);
     let theory_blocks = theory_blocks(&lines);
     let recipes = recipe_blocks(&lines);
+    let code_regions = code_regions(&lines, &fenced_lines);
     Outline {
         lines,
         markdown_headings,
         numbered_headings,
         theory_blocks,
         fenced_lines,
+        code_regions,
         recipes,
     }
 }
@@ -303,23 +325,23 @@ fn split_label_rest(rest: &str) -> Option<(String, String)> {
 }
 
 fn strip_title_punct(text: &str) -> String {
-    text.trim_start_matches(|ch: char| matches!(ch, ':' | '-' | '—' | '.' | ')' | ' '))
+    text.trim_start_matches([':', '-', '—', '.', ')', ' '])
         .trim()
         .to_string()
 }
 
 fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
-    if line.starts_with("PROP") {
-        if let Some(caps) = prop_block_re().captures(line) {
-            return Some(TheoryBlock {
-                kind: "proposition".to_string(),
-                label: caps.get(1).map(|m| m.as_str()).unwrap_or("").to_string(),
-                title: caps.get(2).map(|m| m.as_str()).unwrap_or("").trim().to_string(),
-                line: 0,
-                end_line: 0,
-                claim: true,
-            });
-        }
+    if line.starts_with("PROP")
+        && let Some(caps) = prop_block_re().captures(line)
+    {
+        return Some(TheoryBlock {
+            kind: "proposition".to_string(),
+            label: caps.get(1).map(|m| m.as_str()).unwrap_or("").to_string(),
+            title: caps.get(2).map(|m| m.as_str()).unwrap_or("").trim().to_string(),
+            line: 0,
+            end_line: 0,
+            claim: true,
+        });
     }
     if line == "Proof"
         || line.starts_with("Proof.")
@@ -613,6 +635,188 @@ fn theory_blocks(lines: &[String]) -> Vec<TheoryBlock> {
     out
 }
 
+fn strip_code_prefixes(mut line: &str) -> &str {
+    loop {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("pub(")
+            && let Some(close) = rest.find(')')
+        {
+            line = &rest[close + 1..];
+            continue;
+        }
+        let prefixes = [
+            "pub ",
+            "async ",
+            "unsafe ",
+            "export ",
+            "default ",
+            "public ",
+            "private ",
+            "protected ",
+            "static ",
+            "override ",
+        ];
+        if let Some(rest) = prefixes
+            .iter()
+            .find_map(|prefix| trimmed.strip_prefix(prefix))
+        {
+            line = rest;
+        } else {
+            return trimmed;
+        }
+    }
+}
+
+fn code_ident_after(rest: &str) -> (&str, &str) {
+    let rest = rest.trim_start();
+    let ident = rest
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .next()
+        .unwrap_or("");
+    let after = rest[ident.len()..].trim_start();
+    (ident, after)
+}
+
+fn code_declaration_line(raw: &str) -> bool {
+    let line = strip_code_prefixes(raw);
+    for prefix in ["fn ", "func ", "function "] {
+        let Some(rest) = line.strip_prefix(prefix) else {
+            continue;
+        };
+        let rest = if prefix == "func " && rest.trim_start().starts_with('(') {
+            let rest = rest.trim_start();
+            rest.find(')')
+                .map(|close| rest[close + 1..].trim_start())
+                .unwrap_or(rest)
+        } else {
+            rest.trim_start()
+        };
+        let (ident, after) = code_ident_after(rest);
+        if ident.is_empty()
+            || !ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            || !after.contains('(')
+        {
+            return false;
+        }
+        let after_params = after
+            .split_once(')')
+            .map(|(_, tail)| tail.trim_start())
+            .unwrap_or("");
+        if prefix == "function " {
+            return after_params.starts_with('{') || after_params.starts_with("=>");
+        }
+        return true;
+    }
+    for prefix in ["struct ", "enum ", "class ", "interface "] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let (ident, after) = code_ident_after(rest);
+            return !ident.is_empty()
+                && ident
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+                && (after.is_empty()
+                    || after.starts_with(['{', '(', ';', '<', ':'])
+                    || after.starts_with("extends ")
+                    || after.starts_with("implements ")
+                    || after.starts_with("where "));
+        }
+    }
+    for prefix in ["package ", "module ", "namespace "] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let (ident, after) = code_ident_after(rest);
+            return !ident.is_empty()
+                && ident
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+                && (after.is_empty()
+                    || after.starts_with([';', '{'])
+                    || after.starts_with("//"));
+        }
+    }
+    if let Some(rest) = line.strip_prefix("type ") {
+        let (ident, after) = code_ident_after(rest);
+        return !ident.is_empty()
+            && ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && (after.starts_with(['=', '{'])
+                || ["struct", "interface", "class", "enum", "alias"]
+                    .iter()
+                    .any(|keyword| {
+                        after
+                            .strip_prefix(keyword)
+                            .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
+                    }));
+    }
+    for prefix in ["const ", "let ", "var "] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let (ident, after) = code_ident_after(rest);
+            return !ident.is_empty()
+                && ident
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+                && (after.starts_with('=') || after.starts_with(':'));
+        }
+    }
+    false
+}
+
+fn brace_delta(line: &str) -> i32 {
+    let opens = line.chars().filter(|ch| *ch == '{').count() as i32;
+    let closes = line.chars().filter(|ch| *ch == '}').count() as i32;
+    opens - closes
+}
+
+fn code_regions(lines: &[String], fenced_lines: &[bool]) -> Vec<CodeRegion> {
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        if fenced_lines[index] {
+            let start = index;
+            while index < lines.len() && fenced_lines[index] {
+                index += 1;
+            }
+            out.push(CodeRegion {
+                start_line: start + 1,
+                end_line: index,
+                kind: "fence".to_string(),
+            });
+            continue;
+        }
+        if code_declaration_line(&lines[index]) {
+            let start = index;
+            let mut depth = brace_delta(&lines[index]);
+            let mut end = index;
+            index += 1;
+            while depth > 0 && index < lines.len() && !fenced_lines[index] {
+                let trimmed = lines[index].trim();
+                if trimmed.is_empty() || trimmed.starts_with("=== page") {
+                    break;
+                }
+                depth += brace_delta(&lines[index]);
+                end = index;
+                index += 1;
+            }
+            out.push(CodeRegion {
+                start_line: start + 1,
+                end_line: end + 1,
+                kind: "page".to_string(),
+            });
+            continue;
+        }
+        index += 1;
+    }
+    out.sort_by_key(|region| (region.start_line, region.end_line));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -683,6 +887,39 @@ mod tests {
         assert!(parsed.theory_blocks.iter().any(|block| {
             block.kind == "section" && block.label == "1" && block.claim
         }));
+    }
+
+    #[test]
+    fn outline_code_regions_include_fences_and_page_code_only() {
+        let text = [
+            "Prose line mentioning function f(x) = x + 1 in mathematics.",
+            "const server = Bun.serve({",
+            "port: 3000,",
+            "fetch(req) {",
+            "return new Response(\"ok\");",
+            "},",
+            "});",
+            "function playPause() {",
+            "var audio = document.getAudio();",
+            "play();",
+            "}",
+            "```ts",
+            "export function alpha() { return 1; }",
+            "```",
+            "",
+        ]
+        .join("\n");
+        let parsed = outline(&text);
+        assert!(parsed.line_in_code_region(2));
+        assert!(parsed.line_in_code_region(6));
+        assert!(parsed.line_in_code_region(8));
+        assert!(parsed.line_in_code_region(13));
+        assert!(!parsed.line_in_code_region(1));
+        assert!(parsed
+            .code_regions
+            .iter()
+            .any(|region| region.kind == "fence" && region.start_line == 12));
+        assert!(!parsed.line_in_recipe(2));
     }
 
     #[test]

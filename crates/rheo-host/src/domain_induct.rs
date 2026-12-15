@@ -27,7 +27,7 @@ const MAX_RECIPES: usize = 80;
 const MAX_TERMS: usize = 160;
 const MIN_MARKUP_RECIPES: usize = 2;
 const MIN_LANGUAGE_HEADINGS: usize = 2;
-const MIN_LANGUAGE_DECLARATIONS: usize = 4;
+const MIN_LANGUAGE_DECLARATIONS: usize = 5;
 const MIN_SHELL_PROMPTS: usize = 5;
 const MIN_THEORY_CLAIMS: usize = 3;
 const MIN_THEORY_HEADINGS: usize = 2;
@@ -934,6 +934,34 @@ fn is_page_language_declaration(raw: &str) -> bool {
                 .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
             && after.contains('(');
     }
+    if let Some(rest) = line.strip_prefix("function ") {
+        let (ident, after) = declaration_ident(rest);
+        if ident.is_empty()
+            || !ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            || !after.contains('(')
+        {
+            return false;
+        }
+        let after_params = after
+            .split_once(')')
+            .map(|(_, tail)| tail.trim_start())
+            .unwrap_or("");
+        return after_params.starts_with('{') || after_params.starts_with("=>");
+    }
+    for prefix in ["const ", "let ", "var "] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let (ident, after) = declaration_ident(rest);
+            return !ident.is_empty()
+                && ident
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+                && (after.starts_with('=') || after.starts_with(':'));
+        }
+    }
     if let Some(rest) = line
         .strip_prefix("struct ")
         .or_else(|| line.strip_prefix("enum "))
@@ -987,14 +1015,21 @@ fn is_page_language_declaration(raw: &str) -> bool {
     false
 }
 
-fn structural_counts(lines: &[&str]) -> StructuralCounts {
+fn structural_counts(
+    outline: &crate::doc_outline::Outline,
+    lines: &[&str],
+) -> StructuralCounts {
     let mut counts = StructuralCounts {
         declarations: 0,
         prompts: 0,
         lines: lines.len().min(u32::MAX as usize) as u32,
     };
-    for raw in lines {
-        if is_page_language_declaration(raw) {
+    for (index, raw) in lines.iter().enumerate() {
+        let line_no = index + 1;
+        if outline.line_in_code_region(line_no)
+            && !outline.line_in_recipe(line_no)
+            && is_page_language_declaration(raw)
+        {
             counts.declarations = counts.declarations.saturating_add(1);
         }
         if raw.trim_start().starts_with("$ ") {
@@ -1069,7 +1104,7 @@ fn schema_supported(
 
 fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Option<Detection> {
     let recipes = outline.recipes.len().min(u32::MAX as usize) as u32;
-    let counts = structural_counts(lines);
+    let counts = structural_counts(outline, lines);
     let markdown_book =
         outline.markdown_headings.len() >= MIN_LANGUAGE_HEADINGS && outline.has_fences();
     if !["markup", "language", "shell", "logic", "mathematics", "law", "system"]
@@ -1290,8 +1325,9 @@ fn extract_page_language_book(
     hash: &str,
     license: String,
     source_kind: &str,
-    lines: &[&str],
+    outline: &crate::doc_outline::Outline,
 ) -> BookExtraction {
+    let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     let mut builder = Builder::new(
         head,
         route,
@@ -1300,7 +1336,7 @@ fn extract_page_language_book(
         license,
         source_kind,
     );
-    let headings = page_headings(lines);
+    let headings = page_headings(&lines);
     let heading_sections: BTreeSet<String> = headings
         .iter()
         .filter_map(|(_, title)| {
@@ -1364,11 +1400,16 @@ fn extract_page_language_book(
     }
     let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_:<>]+))?").unwrap();
     let func_re = Regex::new(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
+    let function_re = Regex::new(r"^\s*(?:(?:export|default|async)\s+)*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
+    let variable_re = Regex::new(r"^\s*(?:(?:export|default)\s+)*(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=").unwrap();
     let type_re = Regex::new(r"^\s*(?:pub\s+)?(?:struct|enum|type|interface)\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
     let package_re = Regex::new(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
     let mut decls: BTreeSet<String> = BTreeSet::new();
     for (index, raw) in lines.iter().enumerate() {
         let line_no = index + 1;
+        if !outline.line_in_code_region(line_no) || outline.line_in_recipe(line_no) {
+            continue;
+        }
         let section = section_for(line_no);
         if let Some(caps) = func_re.captures(raw) {
             let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
@@ -1420,6 +1461,43 @@ fn extract_page_language_book(
             }
             continue;
         }
+        if let Some(caps) = function_re.captures(raw) {
+            let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if name.len() >= 2
+                && name.len() <= 48
+                && decls.insert(name.clone())
+                && builder.signatures.len() < 80
+            {
+                builder.add_concept(&name, "function");
+                let head = builder.head.clone();
+                builder.add_relation("has_component", &head, &name);
+                builder.add_unit("signature", &name, "function", &section, line_no);
+                builder.signatures.entry(name.clone()).or_insert(Signature {
+                    name,
+                    inputs: vec!["argument".to_string()],
+                    output: "value".to_string(),
+                });
+            }
+            continue;
+        }
+        if let Some(caps) = variable_re.captures(raw) {
+            let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if name.len() >= 2
+                && name.len() <= 48
+                && terms.insert(name.clone())
+                && terms.len() <= MAX_TERMS
+                && !builder
+                    .concepts
+                    .get(&name)
+                    .is_some_and(|existing| existing.kind != "component")
+            {
+                builder.add_concept(&name, "component");
+                let head = builder.head.clone();
+                builder.add_relation("has_component", &head, &name);
+                builder.add_unit("component", &name, "component", &section, line_no);
+            }
+            continue;
+        }
         if let Some(caps) = type_re.captures(raw) {
             let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
             if name.len() >= 2
@@ -1450,7 +1528,7 @@ fn extract_page_language_book(
             }
         }
     }
-    builder.finish(lines)
+    builder.finish(&lines)
 }
 
 fn identifier_from_text(text: &str) -> String {
@@ -1675,7 +1753,7 @@ pub fn ingest_book_with_proposals(
             extract_markdown_book(head, route, key, hash, license, &lines, source_kind)
         }
         "language" => {
-            extract_page_language_book(head, route, key, hash, license, source_kind, &lines)
+            extract_page_language_book(head, route, key, hash, license, source_kind, &outline)
         }
         "shell" => extract_shell_book(head, route, key, hash, license, &lines, source_kind),
         "logic" | "mathematics" | "law" | "system" => extract_outline_theory_book(
@@ -2721,10 +2799,9 @@ mod tests {
             "",
         ]
         .join("\n");
-        assert_eq!(
-            structural_counts(&text.lines().collect::<Vec<_>>()).declarations,
-            0
-        );
+        let lines: Vec<&str> = text.lines().collect();
+        let outline = crate::doc_outline::outline(&text);
+        assert_eq!(structural_counts(&outline, &lines).declarations, 0);
         assert!(ingest_book(&text, "library:dictionary.txt", "hash-dict", "library").is_none());
     }
 
@@ -2944,6 +3021,85 @@ mod tests {
         assert!(domain_names_similar("calculus", "calculus"));
         assert!(!domain_names_similar("business_law", "constitutional_law"));
         assert!(!domain_names_similar("ethics", "formal_logic"));
+    }
+
+    fn js_page_language_book() -> String {
+        [
+            "Bun",
+            "=== page 1 ===",
+            "Overview",
+            "Bun is a fast JavaScript and TypeScript runtime with functions and modules.",
+            "",
+            "=== page 2 ===",
+            "Handlers",
+            "Handlers declare functions and constants for servers.",
+            "export function alpha(x: number) { return x; }",
+            "export default function beta(x: number) { return x; }",
+            "const server = Bun.serve({",
+            "port: 3000,",
+            "fetch(req) { return new Response(\"ok\"); },",
+            "});",
+            "const output = await fetch(\"http://localhost\");",
+            "",
+            "=== page 3 ===",
+            "Modules",
+            "Modules package functions and values for reuse in applications.",
+            "function gamma() { return 1; }",
+            "const value: number = 1;",
+            "const client = new Client();",
+            "",
+            "=== page 4 ===",
+            "Runtime",
+            "The runtime executes modules and handles network requests.",
+            "function delta(port: number) { return port; }",
+            "const config: Config = load();",
+            "The runtime keeps variables and functions in module scope.",
+            "",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn code_region_language_detection_accepts_bun_and_rejects_examples_and_math_prose() {
+        assert!(is_page_language_declaration("export function alpha(x) {"));
+        assert!(is_page_language_declaration("const server = Bun.serve({});"));
+        assert!(!is_page_language_declaration("function f (x) = x + 1 in math prose"));
+        assert!(!is_page_language_declaration("const is a keyword in JavaScript prose"));
+
+        let text = js_page_language_book();
+        let book = ingest_book(&text, "library:bun.txt", "hash-bun", "library").unwrap();
+        assert_eq!(book.evidence.schema, "language", "{:?}", book.evidence);
+        assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
+        assert!(book.evidence.signatures >= 3, "{:?}", book.evidence);
+        assert!(book
+            .candidate
+            .concepts
+            .iter()
+            .any(|concept| concept.name == "server" && concept.kind == "component"));
+
+        let cookbook = recipe_book().replace(
+            "Problem\nYou want to create a widget for a page.\nSolution\n<widget kind=\"aurora\">",
+            "Problem\nYou want to animate a widget with JavaScript.\nSolution\nfunction play() { var audio = 1; }\n<widget kind=\"aurora\">",
+        );
+        let markup = ingest_book(&cookbook, "library:cookbook.txt", "hash-cookbook", "library").unwrap();
+        assert_eq!(markup.evidence.schema, "markup", "{:?}", markup.evidence);
+
+        let math = [
+            "Calculus Prose",
+            "",
+            "1.1 Functions",
+            "Consider the function f (x) = x + 1 for all real numbers x.",
+            "function f (x) = 3x is increasing on the interval.",
+            "The function of time is another phrase in prose.",
+            "",
+            "1.2 Limits",
+            "Consider the limit of a function as x approaches a value.",
+            "function g (x) = 2x is decreasing on the interval.",
+            "The function of cost is another phrase in prose.",
+            "",
+        ]
+        .join("\n");
+        assert!(ingest_book(&math, "library:mathprose.txt", "hash-mathprose", "library").is_none());
     }
 
     #[test]

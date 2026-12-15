@@ -283,8 +283,10 @@ boundary:
   provenance only. A pure admission-plan function decides auto quarantine,
   retraction, expectation, and supersession. Optional
   `<source>.proposals.json` sidecars accept LLM-proposed units only after
-  `line:N` replay and label failures `Hypothesized`. Library v21 yields auto
-  domains `html5`, `bash`, `go`, `rust`, and `ethics` alongside the blessed
+  `line:N` replay and label failures `Hypothesized`. Code regions (fences and
+  page-form code blocks) bound JS/TS declarations so recipe examples and math
+  notation do not route a book as a language. Library v22 yields auto domains
+  `html5`, `bash`, `go`, `rust`, `ethics`, and `bun` alongside the blessed
   branches; `calculus`, `constitution`, and `wgsl` record duplicate evidence
   without overwriting blessed domains, and scoped `invokes_command`
   contributions feed `bash`.

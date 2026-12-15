@@ -1073,3 +1073,23 @@ candidates, 14 expectations, 18 plans, 2.3 MB domain model; shape model 280 KB
 / 67 shapes / 221 sections; `model verify` passes; library training ~16 s.
 OpenLogic, Business Law, Blackstone, poetry, and dictionary sources remain
 refused/not structured; only explicit claim blocks admit.
+
+
+### 12.23 Code-region-aware language detection (v22)
+
+`DocumentOutline.code_regions` now records fenced regions and page-form code
+blocks with `line_in_code_region` and `line_in_recipe` helpers. Page-language
+structural counts and extraction use these guards: Rust/Go declarations and
+JS/TS `function`/`declare` forms count only inside code regions and outside
+recipe examples. Functions lower to signatures; `const`/`let`/`var`
+declarations lower to component terms without storing bodies. HTML5 Cookbook's
+JavaScript recipe snippets stay markup; Calculus's `function f(x)` notation
+does not become a declaration; HTML5 Pocket Reference's single JS example no
+longer reaches the declaration threshold.
+
+Library v22 (`domain-extractor/v22`): 36 analyzed, 13 active domains (7 blessed
++ auto html5/bash/go/rust/ethics/bun), 9 auto candidates / 6 admitted / 3
+quarantined (calculus, constitution, wgsl duplicate), held-out 561/573
+overall; bun 42/42, ethics 140/150, html5 95/95, go 68/68, rust 61/61, bash
+33/33, duplicate calculus 88/88, constitution 5/5, wgsl 29/31; 26
+contributions, 2.3 MB domain model, `model verify` passes; training ~16 s.
