@@ -22,6 +22,8 @@ mod query;
 pub mod reflect;
 pub mod repair;
 mod resources;
+pub mod session;
+pub mod witness;
 pub mod soft;
 pub mod update;
 

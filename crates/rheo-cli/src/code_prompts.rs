@@ -1471,16 +1471,55 @@ fn optimize_wgsl(file: &Path, preview: bool) -> Result<rheo_host::update::Optimi
     Ok(report)
 }
 
-fn apply_file_updates<F>(
+fn oracle_spec(
+    root: &std::path::Path,
+    label: &str,
+    command: &str,
+    paths: Vec<String>,
+) -> rheo_host::witness::OracleSpec {
+    let parts: Vec<String> = command.split_whitespace().map(str::to_string).collect();
+    if parts.first().map(String::as_str) == Some("cargo")
+        && parts.get(1).map(String::as_str) == Some("test")
+    {
+        let mut argv = parts;
+        if !argv.iter().any(|part| part == "--test-threads=1") {
+            argv.push("--".to_string());
+            argv.push("--test-threads=1".to_string());
+        }
+        rheo_host::witness::OracleSpec::command(
+            label.to_string(),
+            "crate",
+            argv,
+            paths,
+            rheo_host::witness::BaselinePolicy::Strict,
+            rheo_host::witness::RedRequirement::NotRequired,
+        )
+        .with_env(
+            "CARGO_TARGET_DIR",
+            root.join("target").display().to_string(),
+        )
+    } else {
+        rheo_host::witness::OracleSpec::shell(
+            label.to_string(),
+            "workspace",
+            command.to_string(),
+            paths,
+            rheo_host::witness::BaselinePolicy::Strict,
+            rheo_host::witness::RedRequirement::NotRequired,
+        )
+    }
+}
+
+fn apply_file_updates(
     root: &std::path::Path,
     updates: Vec<(std::path::PathBuf, String, String)>,
     label: &str,
     oracle_label: &str,
-    mut oracle: F,
-) -> Result<crate::plan::PlanApplied, String>
-where
-    F: FnMut() -> Result<(), String>,
-{
+) -> Result<crate::plan::PlanApplied, String> {
+    let paths = updates
+        .iter()
+        .map(|(path, _, _)| path.display().to_string())
+        .collect::<Vec<_>>();
     let rows = updates
         .into_iter()
         .map(|(path, before, after)| {
@@ -1502,21 +1541,15 @@ where
         .collect();
     let plan = crate::plan::ChangePlan::new(rows);
     let expected = plan.plan_hash.clone();
-    let mut checked = false;
-    let mut result = Ok(());
-    crate::plan::apply(
+    let spec = oracle_spec(root, label, oracle_label, paths);
+    crate::plan::apply_with_witness(
         &plan,
         root,
         None,
         Some(&expected),
         &std::collections::BTreeSet::new(),
-        |_| {
-            if !checked {
-                checked = true;
-                result = oracle();
-            }
-            result.clone()
-        },
+        &spec,
+        Some(&[]),
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))
 }
@@ -1620,13 +1653,11 @@ fn optimize_code_file(
     let root = key.canonicalize().unwrap_or_else(|_| key.clone());
     if let Some(plan) = rheo_host::update::plan_collapse_scalar_writers(file)? {
         let relative = relative_to(&root, file)?;
-        let oracle_root = root.clone();
         let applied = apply_file_updates(
             &root,
             vec![(relative, plan.before.clone(), plan.after.clone())],
             "scalar writers fold",
-            "covering crate suite",
-            || crate::plan::verify_crate(&oracle_root),
+            "cargo test --quiet",
         )?;
         let _ = applied;
         folds.push(format!("scalar writers {}", plan.names.join(", ")));
@@ -1636,13 +1667,11 @@ fn optimize_code_file(
         for (path, before, after) in &plan.changes {
             updates.push((relative_to(&root, path)?, before.clone(), after.clone()));
         }
-        let oracle_root = root.clone();
         let applied = apply_file_updates(
             &root,
             updates,
             "duplicate fold",
-            "covering crate suite",
-            || crate::plan::verify_crate(&oracle_root),
+            "cargo test --quiet",
         )?;
         let _ = applied;
         folds.push(format!(
@@ -1670,7 +1699,6 @@ fn optimize_code_file(
             vec![(relative, before, after)],
             "optimize rewrites",
             &oracle_label,
-            || context.covering_oracle(&names),
         )?;
         report.proposal = None;
         report.backup = Some(applied.receipt);

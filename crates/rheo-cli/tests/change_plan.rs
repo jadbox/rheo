@@ -97,6 +97,40 @@ fn generate_preview_hash_receipt_verify_and_gate_witness() {
     assert!(verify.status.success(), "{verified}");
     assert_eq!(verified["status"], "verified", "{verified}");
 
+    let replay = Command::new(binary())
+        .args(["receipt", "--verify", receipt, "--replay", "--json"])
+        .output()
+        .expect("replay");
+    let replayed = json(&replay);
+    assert!(replay.status.success(), "{replayed}");
+    assert_eq!(replayed["status"], "verified", "{replayed}");
+
+    let mut receipt_json: Value =
+        serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("receipt json");
+    let witness = receipt_json.get("witness").cloned().expect("witness");
+    receipt_json["witness"] = Value::Null;
+    fs::write(
+        receipt,
+        serde_json::to_string_pretty(&receipt_json).expect("receipt write"),
+    )
+    .expect("tamper witness");
+    let no_witness = Command::new(binary())
+        .args(["receipt", "--verify", receipt])
+        .output()
+        .expect("verify no witness");
+    assert!(!no_witness.status.success(), "missing witness must refuse");
+    assert!(
+        String::from_utf8_lossy(&no_witness.stderr).contains("witness"),
+        "{}",
+        String::from_utf8_lossy(&no_witness.stderr)
+    );
+    receipt_json["witness"] = witness;
+    fs::write(
+        receipt,
+        serde_json::to_string_pretty(&receipt_json).expect("receipt restore"),
+    )
+    .expect("restore witness");
+
     let gate = Command::new(binary())
         .args(["gate", "--plan", receipt, "--json"])
         .output()

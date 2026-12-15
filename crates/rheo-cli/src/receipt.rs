@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
@@ -35,12 +35,13 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut prose = false;
     let mut heal = false;
     let mut as_json = false;
+    let mut replay = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "--help" | "-h" => {
                 println!("usage: rheo receipt --ledger <path> [--json]");
-                println!("       rheo receipt --verify <path> [--json]");
+                println!("       rheo receipt --verify <path> [--replay] [--json]");
                 println!(
                     "       rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]"
                 );
@@ -99,6 +100,10 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 as_json = true;
                 index += 1;
             }
+            "--replay" => {
+                replay = true;
+                index += 1;
+            }
             other if other.starts_with("--ledger=") => {
                 ledger_path = Some(other["--ledger=".len()..].to_string());
                 index += 1;
@@ -138,7 +143,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
     if value.get("semantics").and_then(|value| value.as_str()) == Some(crate::plan::PLAN_SEMANTICS) {
-        crate::plan::verify_receipt_file(Path::new(&path), as_json)?;
+        crate::plan::verify_receipt_file_with(Path::new(&path), as_json, replay)?;
         return Ok(ExitCode::SUCCESS);
     }
     if value.get("semantics").and_then(|value| value.as_str()) == Some("heal/v1") {
@@ -911,6 +916,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         .strip_prefix(&plan_root)
         .unwrap_or(&file_canon)
         .to_path_buf();
+    let rel_path_string = rel_file.display().to_string();
     let plan = crate::plan::ChangePlan::new(vec![Change::new(
         Kind::Update,
         Citation::new(rel_file.clone(), line, goal.clone()),
@@ -974,50 +980,26 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let expected = plan.plan_hash.clone();
-    let stderr_cell = std::cell::RefCell::new(String::new());
-    let mut oracle_checked = false;
-    let mut oracle_result: Result<(), String> = Ok(());
-    let applied = match crate::plan::apply(
+    let spec = rheo_host::witness::OracleSpec::shell(
+        "heal",
+        "crate",
+        "sleep 1.1; cargo test -q",
+        vec![rel_path_string],
+        rheo_host::witness::BaselinePolicy::Strict,
+        rheo_host::witness::RedRequirement::NotRequired,
+    );
+    let applied = match crate::plan::apply_with_witness(
         &plan,
         &plan_root,
         None,
         Some(&expected),
         &std::collections::BTreeSet::new(),
-        |_| {
-            if !oracle_checked {
-                oracle_checked = true;
-                // Cargo's mtime check can miss a write in the same second;
-                // wait one tick so the oracle rebuilds the healed source.
-                std::thread::sleep(std::time::Duration::from_millis(1100));
-                oracle_result = match Command::new("cargo")
-                    .args(["test", "-q"])
-                    .current_dir(&plan_root)
-                    .output()
-                {
-                    Ok(output) if output.status.success() => Ok(()),
-                    Ok(output) => {
-                        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                        let tail = stderr
-                            .lines()
-                            .rev()
-                            .take(8)
-                            .collect::<Vec<_>>()
-                            .into_iter()
-                            .rev()
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        *stderr_cell.borrow_mut() = stderr;
-                        Err(format!("cargo test failed\n{tail}"))
-                    }
-                    Err(error) => Err(format!("heal: cargo test: {error}")),
-                };
-            }
-            oracle_result.clone()
-        },
+        &spec,
+        Some(&[]),
     ) {
         Ok(applied) => applied,
         Err(refusal) => {
-            let stderr = stderr_cell.borrow().clone();
+            let stderr = format!("{}: {}", refusal.code, refusal.detail);
             let original_digest = format!("{:016x}", rheo_read::index::document_hash(&source));
             let healed_digest = format!("{:016x}", rheo_read::index::document_hash(&healed));
             let record = json!({
@@ -1097,7 +1079,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         "custom_lines_saved": reuse.as_ref().map(|proposal| proposal.custom_lines_saved).unwrap_or(0),
         "plan_id": applied.plan_id,
         "plan_hash": applied.plan_hash,
+        "snapshot_before": applied.snapshot_before,
+        "snapshot_after": applied.snapshot_after,
         "plan_receipt": applied.receipt.display().to_string(),
+        "witness": applied.witness.as_ref().map(|witness| witness.to_json()),
         "test": "passed",
         "restored": false,
     });
@@ -1120,7 +1105,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "test": "passed",
                 "plan_id": applied.plan_id,
                 "plan_hash": applied.plan_hash,
+                "snapshot_before": applied.snapshot_before,
+                "snapshot_after": applied.snapshot_after,
                 "plan_receipt": applied.receipt.display().to_string(),
+                "witness": applied.witness.as_ref().map(|witness| witness.to_json()),
                 "reused_apis": reuse.as_ref().map(|proposal| proposal.reused_apis.clone()).unwrap_or_default(),
                 "imports_added": reuse.as_ref().map(|proposal| proposal.imports_added.clone()).unwrap_or_default(),
                 "custom_lines": reuse.as_ref().map(|proposal| proposal.custom_lines).unwrap_or(0),
@@ -1632,27 +1620,12 @@ pub(crate) fn structured_heal(
     }
     let (plan_root, relative) = crate::plan::resolve_file(file)
         .map_err(|error| format!("path: {error}"))?;
-    let applied = crate::plan::apply_file_at(
+    let applied = crate::plan::apply_file_at_postcondition(
         &plan_root,
         &relative,
         original.as_deref(),
         content,
         "structured content heal",
-        "structured re-parse",
-        |change| {
-            let target = plan_root.join(&change.files[0].path);
-            let reread =
-                fs::read_to_string(&target).map_err(|error| format!("{}: {error}", target.display()))?;
-            let reparsed = match format {
-                "json" => serde_json::from_str::<serde_json::Value>(&reread).is_ok(),
-                _ => serde_yml::from_str::<serde_yml::Value>(&reread).is_ok(),
-            };
-            if reparsed {
-                Ok(())
-            } else {
-                Err("the written file did not re-parse".to_string())
-            }
-        },
     );
     if applied.is_err() {
         return structured_receipt(

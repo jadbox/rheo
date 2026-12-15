@@ -788,6 +788,23 @@ receipt; the compile/test gate decides acceptance and restores on red, and the
 old template remains the labelled fallback. The global library remains advisory
 only, never code authority.
 
+**One project session and one witness oracle.** A `ProjectSession` is the
+single root/policy/frozen/skip/content view: it snapshots file hashes into a
+`snapshot_id`, refuses a read after any source change (`stale_snapshot`),
+merges `rheo.toml` frozen paths into every `ChangePlan`, and supplies the root
+for the resident MCP session cache; plan receipts, heal projections, and MCP
+envelopes pin the snapshot. Admission uses one declarative `OracleSpec`:
+command, shell, postcondition, or file-set postcondition, with scope, timeout,
+baseline policy (`strict` or `new-failures-only`), and optional red-before.
+`witness::probe_before` captures baseline/red facts before bytes change;
+`finish_witness` executes on the after-session and emits
+`Witness { spec_digest, snapshot ids, before/after digests, red_before, outcome,
+exit_code, output digests, summary }`. `ChangePlan` stores the witness in
+`change-plan/v1`; `receipt --verify` rechecks its spec, hash, after-images, and
+snapshot (and `--replay` re-executes it); `gate --plan` requires a passed
+witness. The same law now covers optimize, dead-cut, heal, generate, structured
+and content writes, and the MCP `change` tool.
+
 **One operation registry; CLI and MCP are thin skins.** Every capability is
 declared once as a typed request with a schema, alias table, read/write class,
 CLI usage, and MCP description. CLI aliases resolve through the same table and

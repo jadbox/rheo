@@ -1553,24 +1553,44 @@ impl rheo_simplify::EditApplier for CliEditApplier {
         }
         let plan = crate::plan::ChangePlan::new(rows);
         let expected = plan.plan_hash.clone();
-        let oracle_root = canonical_root.clone();
-        let mut oracle_checked = false;
-        let mut oracle_result: Result<(), String> = Ok(());
-        crate::plan::apply(
+        let paths = plan
+            .rows
+            .iter()
+            .flat_map(|row| row.files.iter())
+            .map(|file| file.path.display().to_string())
+            .collect::<Vec<_>>();
+        let spec = rheo_host::witness::OracleSpec::command(
+            "compact-edit",
+            "crate",
+            vec![
+                "cargo".to_string(),
+                "test".to_string(),
+                "--quiet".to_string(),
+            ],
+            paths,
+            rheo_host::witness::BaselinePolicy::Strict,
+            rheo_host::witness::RedRequirement::NotRequired,
+        )
+        .with_env(
+            "CARGO_TARGET_DIR",
+            canonical_root.join("target").display().to_string(),
+        );
+        crate::plan::apply_with_witness(
             &plan,
             &canonical_root,
             None,
             Some(&expected),
             &std::collections::BTreeSet::new(),
-            |_| {
-                if !oracle_checked {
-                    oracle_checked = true;
-                    oracle_result = crate::plan::verify_crate(&oracle_root);
-                }
-                oracle_result.clone()
-            },
+            &spec,
+            Some(&[]),
         )
-        .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+        .map_err(|refusal| {
+            if refusal.code == "oracle" {
+                format!("cargo test failed: {}", refusal.detail)
+            } else {
+                format!("{}: {}", refusal.code, refusal.detail)
+            }
+        })?;
         Ok(written)
     }
 }

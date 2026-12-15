@@ -336,22 +336,36 @@ pub(crate) fn apply(root: &Path, ledger: &DeadCodeLedger) -> Result<DeadCutOutco
     }
     let plan = crate::plan::ChangePlan::new(rows);
     let expected = plan.plan_hash.clone();
-    let oracle_root = root.clone();
-    let mut oracle_checked = false;
-    let mut oracle_result: Result<(), String> = Ok(());
-    let result = crate::plan::apply(
+    let paths = plan
+        .rows
+        .iter()
+        .flat_map(|row| row.files.iter())
+        .map(|file| file.path.display().to_string())
+        .collect::<Vec<_>>();
+    let spec = rheo_host::witness::OracleSpec::command(
+        "dead-cut",
+        "crate",
+        vec![
+            "cargo".to_string(),
+            "test".to_string(),
+            "--quiet".to_string(),
+        ],
+        paths,
+        rheo_host::witness::BaselinePolicy::Strict,
+        rheo_host::witness::RedRequirement::NotRequired,
+    )
+    .with_env(
+        "CARGO_TARGET_DIR",
+        root.join("target").display().to_string(),
+    );
+    let result = crate::plan::apply_with_witness(
         &plan,
         &root,
         None,
         Some(&expected),
         &BTreeSet::new(),
-        move |_| {
-            if !oracle_checked {
-                oracle_checked = true;
-                oracle_result = crate::plan::verify_crate(&oracle_root);
-            }
-            oracle_result.clone()
-        },
+        &spec,
+        Some(&[]),
     );
     let applied = match result {
         Ok(applied) => applied,

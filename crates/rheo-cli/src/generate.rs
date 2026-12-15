@@ -672,14 +672,56 @@ pub(crate) fn run_generate(
                 std::fs::create_dir_all(root)
                     .map_err(|error| format!("--root {}: {error}", root.display()))?;
                 let expected = plan.plan_hash.clone();
-                match crate::plan::apply(
-                    &plan,
-                    root,
-                    None,
-                    Some(&expected),
-                    &BTreeSet::new(),
-                    |change| run_oracle(root, change),
-                ) {
+                let paths: Vec<String> = changes
+                    .iter()
+                    .flat_map(|change| change.files.iter())
+                    .map(|file| file.path.display().to_string())
+                    .collect();
+                let command = changes
+                    .iter()
+                    .map(|change| match &change.oracle {
+                        Oracle::Command(command) => Some(command.clone()),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>();
+                let single = match command {
+                    Some(mut commands) if !commands.is_empty() => {
+                        commands.sort();
+                        commands.dedup();
+                        (commands.len() == 1).then(|| commands.remove(0))
+                    }
+                    _ => None,
+                };
+                let result = match single {
+                    Some(command) => {
+                        let spec = rheo_host::witness::OracleSpec::shell(
+                            "generate",
+                            "project",
+                            command,
+                            paths,
+                            rheo_host::witness::BaselinePolicy::Strict,
+                            rheo_host::witness::RedRequirement::NotRequired,
+                        );
+                        crate::plan::apply_with_witness(
+                            &plan,
+                            root,
+                            None,
+                            Some(&expected),
+                            &BTreeSet::new(),
+                            &spec,
+                            Some(&[]),
+                        )
+                    }
+                    _ => crate::plan::apply(
+                        &plan,
+                        root,
+                        None,
+                        Some(&expected),
+                        &BTreeSet::new(),
+                        |change| run_oracle(root, change),
+                    ),
+                };
+                match result {
                     Ok(applied) => {
                         status = "written";
                         receipt = Some(WriteReceipt {

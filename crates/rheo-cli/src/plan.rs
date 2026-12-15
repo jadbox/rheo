@@ -7,6 +7,8 @@
 
 use rheo_code::proposal::{Change, Kind, Oracle, ProposalBasis};
 use rheo_code::transform::Refusal;
+use rheo_host::session::ProjectSession;
+use rheo_host::witness::{self, OracleSpec, Witness};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -31,6 +33,9 @@ pub(crate) struct PlanApplied {
     pub rows: Vec<String>,
     pub files: Vec<PathBuf>,
     pub receipt: PathBuf,
+    pub snapshot_before: String,
+    pub snapshot_after: String,
+    pub witness: Option<Witness>,
 }
 
 #[derive(Clone, Debug)]
@@ -56,12 +61,15 @@ impl ChangePlan {
             .into_iter()
             .map(|path| path.display().to_string())
             .collect::<Vec<_>>();
+        let session = ProjectSession::open(root).ok();
         json!({
             "semantics": PLAN_SEMANTICS,
             "plan_id": self.plan_id,
             "plan_hash": self.plan_hash,
             "status": "preview",
             "root": root.display().to_string(),
+            "snapshot": session.as_ref().map(|session| session.snapshot_id()),
+            "policy_digest": session.as_ref().map(|session| session.policy_digest()),
             "rows": rows,
             "files": files,
         })
@@ -286,41 +294,20 @@ pub(crate) fn versioned_clean(root: &Path, file: &Path) -> bool {
             .is_some_and(|output| output.status.success() && output.stdout.is_empty())
 }
 
-pub(crate) fn verify_crate(root: &Path) -> Result<(), String> {
-    let output = Command::new("cargo")
-        .args(["test", "--quiet"])
-        .current_dir(root)
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .output()
-        .map_err(|error| format!("cargo test: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let tail = stderr
-        .lines()
-        .rev()
-        .take(8)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect::<Vec<_>>()
-        .join("\n");
-    Err(format!("cargo test failed\n{tail}"))
-}
-
-fn read_state(root: &Path, path: &Path) -> Result<DiskState, Refusal> {
-    let full = root.join(path);
-    match fs::read_to_string(&full) {
-        Ok(text) => Ok(DiskState {
+fn read_session_state(
+    session: &ProjectSession,
+    path: &Path,
+) -> Result<DiskState, Refusal> {
+    match session.read(path) {
+        Ok(Some(text)) => Ok(DiskState {
             existed: true,
             text,
         }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(DiskState {
+        Ok(None) => Ok(DiskState {
             existed: false,
             text: String::new(),
         }),
-        Err(error) => Err(Refusal::new("read", format!("{}: {error}", full.display()))),
+        Err(error) => Err(Refusal::new("stale_snapshot", error)),
     }
 }
 
@@ -330,11 +317,55 @@ pub(crate) fn apply<F>(
     session: Option<&str>,
     expected_hash: Option<&str>,
     frozen: &BTreeSet<PathBuf>,
-    mut oracle: F,
+    oracle: F,
 ) -> Result<PlanApplied, Refusal>
 where
     F: FnMut(&Change) -> Result<(), String>,
 {
+    let mut closure = oracle;
+    apply_inner(
+        plan,
+        root,
+        session,
+        expected_hash,
+        frozen,
+        Some(&mut closure),
+        None,
+    )
+}
+
+/// Apply with one declarative witness specification instead of a closure.
+pub(crate) fn apply_with_witness(
+    plan: &ChangePlan,
+    root: &Path,
+    session: Option<&str>,
+    expected_hash: Option<&str>,
+    frozen: &BTreeSet<PathBuf>,
+    spec: &OracleSpec,
+    baseline_failures: Option<&[String]>,
+) -> Result<PlanApplied, Refusal> {
+    apply_inner(
+        plan,
+        root,
+        session,
+        expected_hash,
+        frozen,
+        None,
+        Some((spec, baseline_failures)),
+    )
+}
+
+type OracleClosure<'a> = &'a mut dyn FnMut(&Change) -> Result<(), String>;
+
+fn apply_inner(
+    plan: &ChangePlan,
+    root: &Path,
+    session: Option<&str>,
+    expected_hash: Option<&str>,
+    frozen: &BTreeSet<PathBuf>,
+    mut oracle: Option<OracleClosure<'_>>,
+    witness_spec: Option<(&OracleSpec, Option<&[String]>)>,
+) -> Result<PlanApplied, Refusal> {
     if plan.rows.is_empty() {
         return Err(Refusal::new("no_edits", "the change plan has no rows"));
     }
@@ -356,15 +387,21 @@ where
             "the plan rows changed after preview",
         ));
     }
-    let root = root
+    let root_input = root
         .canonicalize()
         .map_err(|error| Refusal::new("root", format!("{}: {error}", root.display())))?;
+    let project_session = ProjectSession::open(&root_input)
+        .map_err(|error| Refusal::new("session", error))?;
+    let root = project_session.root().to_path_buf();
+    let mut all_frozen = frozen.clone();
+    all_frozen.extend(project_session.frozen().iter().cloned());
     let session = crate::undo::session_id(session);
+    let snapshot_before = project_session.snapshot_id().to_string();
 
     let mut initial: BTreeMap<PathBuf, DiskState> = BTreeMap::new();
     let mut working: BTreeMap<PathBuf, DiskState> = BTreeMap::new();
     for path in touched_paths(&plan.rows) {
-        let state = read_state(&root, &path)?;
+        let state = read_session_state(&project_session, &path)?;
         working.insert(path.clone(), state.clone());
         initial.insert(path, state);
     }
@@ -410,7 +447,7 @@ where
             }
         }
         for file in &change.files {
-            if frozen.contains(&file.path) {
+            if all_frozen.contains(&file.path) {
                 return Err(Refusal::new(
                     "frozen",
                     format!("{} is frozen", file.path.display()),
@@ -460,14 +497,20 @@ where
         }
     }
 
+    // Capture baseline/red-before facts before the first byte changes.
+    let witness_probe = match witness_spec {
+        Some((spec, baseline)) => Some(
+            witness::probe_before(&project_session, spec, baseline)
+                .map_err(|error| Refusal::new("oracle", error))?,
+        ),
+        None => None,
+    };
+
     let touched = touched_paths(&plan.rows);
     let backup_dir = root.join(".rheo/undo").join(&session).join(&plan.plan_id);
     let mut backup = crate::undo::Backup::capture(&root, &session, &plan.plan_id, &touched, false)
         .map_err(|error| Refusal::new("backup", error))?;
 
-    let restore_and_discard = |backup: &crate::undo::Backup| {
-        let _ = backup.restore(&root);
-    };
     let mut write_error = None;
     for path in &touched {
         let state = working.get(path).expect("working state");
@@ -500,13 +543,22 @@ where
         }
     }
     if let Some(error) = write_error {
-        restore_and_discard(&backup);
+        let _ = backup.restore(&root);
         backup.discard();
         return Err(error);
     }
 
-    for change in &plan.rows {
-        if let Err(reason) = oracle(change) {
+    let mut recorded_witness: Option<Witness> = None;
+    let snapshot_after;
+    if let Some((spec, _)) = witness_spec {
+        let after_session = ProjectSession::open(&root)
+            .map_err(|error| Refusal::new("session", error))?;
+        let probe = witness_probe.expect("probe captured");
+        let witness = witness::finish_witness(&project_session, &after_session, spec, probe)
+            .map_err(|error| Refusal::new("oracle", error))?;
+        let _ = &after_session;
+        if !witness.passed() {
+            let reason = witness.summary.clone();
             let _ = backup.restore(&root);
             backup.discard();
             let receipt = write_receipt(
@@ -517,6 +569,9 @@ where
                 &initial,
                 Some(&reason),
                 &backup_dir,
+                &snapshot_before,
+                &snapshot_before,
+                Some(&witness),
             )
             .ok();
             return Err(Refusal::new(
@@ -530,6 +585,50 @@ where
                 ),
             ));
         }
+        let final_session = ProjectSession::open(&root)
+            .map_err(|error| Refusal::new("session", error))?;
+        snapshot_after = final_session.snapshot_id().to_string();
+        recorded_witness = Some(witness);
+    } else {
+        let mut oracle_error = None;
+        for change in &plan.rows {
+            if let Some(callback) = oracle.as_deref_mut()
+                && let Err(reason) = callback(change)
+            {
+                oracle_error = Some(reason);
+                break;
+            }
+        }
+        if let Some(reason) = oracle_error {
+            let _ = backup.restore(&root);
+            backup.discard();
+            let receipt = write_receipt(
+                &root,
+                plan,
+                &session,
+                "restored",
+                &initial,
+                Some(&reason),
+                &backup_dir,
+                &snapshot_before,
+                &snapshot_before,
+                None,
+            )
+            .ok();
+            return Err(Refusal::new(
+                "oracle",
+                format!(
+                    "{reason}; reverted plan {}{}",
+                    plan.plan_id,
+                    receipt
+                        .map(|path| format!(" (receipt {})", path.display()))
+                        .unwrap_or_default()
+                ),
+            ));
+        }
+        let after_session = ProjectSession::open(&root)
+            .map_err(|error| Refusal::new("session", error))?;
+        snapshot_after = after_session.snapshot_id().to_string();
     }
 
     backup
@@ -543,6 +642,9 @@ where
         &initial,
         None,
         &backup_dir,
+        &snapshot_before,
+        &snapshot_after,
+        recorded_witness.as_ref(),
     )?;
     Ok(PlanApplied {
         plan_id: plan.plan_id.clone(),
@@ -551,29 +653,25 @@ where
         rows: plan.rows.iter().map(|row| row.id.clone()).collect(),
         files: touched,
         receipt,
+        snapshot_before,
+        snapshot_after,
+        witness: recorded_witness,
     })
 }
 
-/// Apply one file update through the shared plan writer. The caller owns the
-/// root/relative mapping; `before == None` is a generation.
-pub(crate) fn apply_file_at<F>(
-    root: &Path,
+fn file_change_row(
     relative: &Path,
     before: Option<&str>,
     after: &str,
     label: &str,
     oracle_label: &str,
-    oracle: F,
-) -> Result<PlanApplied, Refusal>
-where
-    F: FnMut(&Change) -> Result<(), String>,
-{
+) -> Change {
     let kind = if before.is_some() {
         Kind::Update
     } else {
         Kind::Generate
     };
-    let row = Change::new(
+    Change::new(
         kind,
         rheo_code::proposal::Citation::new(relative.to_path_buf(), 1, label.to_string()),
         rheo_code::proposal::Citation::new(relative.to_path_buf(), 1, label.to_string()),
@@ -586,16 +684,54 @@ where
         path: relative.to_path_buf(),
         before: before.map(str::to_string),
         after: Some(after.to_string()),
-    }]);
+    }])
+}
+
+/// Apply one file update with a spec witness.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_file_at_witness(
+    root: &Path,
+    relative: &Path,
+    before: Option<&str>,
+    after: &str,
+    label: &str,
+    oracle_label: &str,
+    spec: &OracleSpec,
+    baseline_failures: Option<&[String]>,
+) -> Result<PlanApplied, Refusal> {
+    let row = file_change_row(relative, before, after, label, oracle_label);
     let plan = ChangePlan::new(vec![row]);
     let expected = plan.plan_hash.clone();
-    apply(
+    apply_with_witness(
         &plan,
         root,
         None,
         Some(&expected),
         &BTreeSet::new(),
-        oracle,
+        spec,
+        baseline_failures,
+    )
+}
+
+/// Apply one file update with a postcondition witness pinning the after hash.
+pub(crate) fn apply_file_at_postcondition(
+    root: &Path,
+    relative: &Path,
+    before: Option<&str>,
+    after: &str,
+    label: &str,
+) -> Result<PlanApplied, Refusal> {
+    let expected_hash = rheo_host::session::content_digest(after.as_bytes());
+    let spec = OracleSpec::postcondition(relative.display().to_string(), expected_hash);
+    apply_file_at_witness(
+        root,
+        relative,
+        before,
+        after,
+        label,
+        &spec.id,
+        &spec,
+        Some(&[]),
     )
 }
 
@@ -637,6 +773,7 @@ pub(crate) fn resolve_file(file: &str) -> Result<(PathBuf, PathBuf), String> {
     Ok((root, relative))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_receipt(
     root: &Path,
     plan: &ChangePlan,
@@ -645,6 +782,9 @@ fn write_receipt(
     initial: &BTreeMap<PathBuf, DiskState>,
     oracle_error: Option<&str>,
     undo_dir: &Path,
+    snapshot_before: &str,
+    snapshot_after: &str,
+    witness: Option<&Witness>,
 ) -> Result<PathBuf, Refusal> {
     crate::receipt::ensure_ignore(root);
     let dir = root.join(".rheo/plans").join(session);
@@ -687,6 +827,10 @@ fn write_receipt(
         "rows": rows,
         "files": files,
         "oracle_error": oracle_error,
+        "snapshot_before": snapshot_before,
+        "snapshot_after": snapshot_after,
+        "policy_digest": ProjectSession::open(root).map(|session| session.policy_digest().to_string()).unwrap_or_default(),
+        "witness": witness.map(Witness::to_json),
         "undo_dir": undo_dir.strip_prefix(root).unwrap_or(undo_dir).display().to_string(),
         "recovery": "version control is durable recovery; undo is the session-local last-plan safety net",
     });
@@ -701,16 +845,30 @@ fn write_receipt(
 }
 
 /// Verify a `change-plan/v1` receipt against its rows and current files.
+#[cfg(test)]
 pub(crate) fn verify_receipt_file(path: &Path, as_json: bool) -> Result<usize, String> {
+    verify_receipt_file_with(path, as_json, false)
+}
+
+pub(crate) fn verify_receipt_file_with(
+    path: &Path,
+    as_json: bool,
+    replay: bool,
+) -> Result<usize, String> {
     let value: Value = serde_json::from_str(
         &fs::read_to_string(path)
             .map_err(|error| format!("receipt {}: {error}", path.display()))?,
     )
     .map_err(|error| format!("receipt {}: {error}", path.display()))?;
-    verify_receipt_value(path, &value, Some(as_json))
+    verify_receipt_value(path, &value, Some(as_json), replay)
 }
 
-fn verify_receipt_value(path: &Path, value: &Value, output: Option<bool>) -> Result<usize, String> {
+fn verify_receipt_value(
+    path: &Path,
+    value: &Value,
+    output: Option<bool>,
+    replay: bool,
+) -> Result<usize, String> {
     if value.get("semantics").and_then(Value::as_str) != Some(PLAN_SEMANTICS) {
         return Err(format!(
             "receipt {}: not a change-plan receipt",
@@ -843,6 +1001,60 @@ fn verify_receipt_value(path: &Path, value: &Value, output: Option<bool>) -> Res
             Err(error) => return Err(format!("change-plan receipt: `{relative}`: {error}")),
         }
     }
+    let status = value
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("applied");
+    let session = ProjectSession::open(&root)
+        .map_err(|error| format!("change-plan receipt: session: {error}"))?;
+    if let Some(snapshot_after) = value.get("snapshot_after").and_then(Value::as_str) {
+        if snapshot_after != session.snapshot_id() {
+            return Err(format!(
+                "change-plan receipt: snapshot {} does not match current {}",
+                snapshot_after,
+                session.snapshot_id()
+            ));
+        }
+    } else if status == "applied" {
+        return Err("change-plan receipt: missing snapshot_after".to_string());
+    }
+    let recorded_witness = match value.get("witness") {
+        Some(Value::Null) | None => None,
+        Some(witness) => Some(
+            Witness::from_json(witness)
+                .map_err(|error| format!("change-plan receipt: {error}"))?,
+        ),
+    };
+    if let Some(witness) = &recorded_witness {
+        if witness.spec.digest() != witness.spec_digest {
+            return Err("change-plan receipt: witness spec digest mismatch".to_string());
+        }
+        if status == "applied" && !witness.passed() {
+            return Err(format!(
+                "change-plan receipt: witness did not pass ({})",
+                witness.summary
+            ));
+        }
+        for (relative, expected) in &witness.after_digests {
+            let full = root.join(relative);
+            let actual = match fs::read(&full) {
+                Ok(bytes) => rheo_host::session::content_digest(&bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => "-".to_string(),
+                Err(error) => return Err(format!("change-plan receipt: {relative}: {error}")),
+            };
+            if &actual != expected {
+                return Err(format!(
+                    "change-plan receipt: witness after-image `{relative}` changed"
+                ));
+            }
+        }
+        if replay && status == "applied" {
+            witness::replay_witness(&session, witness)
+                .map_err(|error| format!("change-plan receipt: {error}"))?;
+        }
+    } else if status == "applied" {
+        return Err("change-plan receipt: missing witness".to_string());
+    }
     let count = files.len();
     if let Some(as_json) = output {
         if as_json {
@@ -853,6 +1065,13 @@ fn verify_receipt_value(path: &Path, value: &Value, output: Option<bool>) -> Res
                     "status": "verified",
                     "plan_id": plan_id,
                     "plan_hash": recorded_hash,
+                    "snapshot": session.snapshot_id(),
+                    "witness": recorded_witness.as_ref().map(|witness| json!({
+                        "outcome": witness.outcome.label(),
+                        "summary": witness.summary,
+                        "red_before": witness.red_before.label(),
+                        "spec_digest": witness.spec_digest,
+                    })),
                     "files": count,
                 }))
                 .map_err(|error| error.to_string())?
@@ -873,7 +1092,7 @@ pub(crate) fn verify_receipt_path(path: &Path, _as_json: bool) -> Result<Value, 
             .map_err(|error| format!("receipt {}: {error}", path.display()))?,
     )
     .map_err(|error| format!("receipt {}: {error}", path.display()))?;
-    verify_receipt_value(path, &value, None)?;
+    verify_receipt_value(path, &value, None, false)?;
     Ok(value)
 }
 
@@ -960,13 +1179,26 @@ mod tests {
             row(Kind::Delete, "del.txt", Some("bye"), None),
         ];
         let plan = ChangePlan::new(rows);
-        let applied = apply(
+        let spec = OracleSpec::shell(
+            "mixed",
+            "worktree",
+            "true",
+            vec![
+                "a.txt".to_string(),
+                "del.txt".to_string(),
+                "new.txt".to_string(),
+            ],
+            rheo_host::witness::BaselinePolicy::Strict,
+            rheo_host::witness::RedRequirement::NotRequired,
+        );
+        let applied = apply_with_witness(
             &plan,
             &root,
             None,
             Some(&plan.plan_hash),
             &BTreeSet::new(),
-            |_| Ok(()),
+            &spec,
+            Some(&[]),
         )
         .expect("mixed apply");
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "new");
@@ -1038,6 +1270,31 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
         assert_eq!(fs::read_to_string(root.join("del.txt")).unwrap(), "bye");
         assert!(!root.join("new.txt").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_policy_frozen_path_refuses_even_without_caller_frozen() {
+        let root = temp("frozen-policy");
+        fs::write(root.join("a.txt"), "old").unwrap();
+        fs::write(root.join("rheo.toml"), "frozen = [\"a.txt\"]\n").unwrap();
+        let plan = ChangePlan::new(vec![row(
+            Kind::Update,
+            "a.txt",
+            Some("old"),
+            Some("new"),
+        )]);
+        let error = apply(
+            &plan,
+            &root,
+            None,
+            Some(&plan.plan_hash),
+            &BTreeSet::new(),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "frozen", "{error:?}");
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
         let _ = fs::remove_dir_all(&root);
     }
 

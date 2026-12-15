@@ -123,14 +123,12 @@ fn python_content(
     let root = git_toplevel(&existing_dir(parent))?;
     let existed = Path::new(file).exists();
     let relative = relative_path(&root, file)?;
-    let applied = crate::plan::apply_file_at(
+    let applied = crate::plan::apply_file_at_postcondition(
         &root,
         &relative,
         existed.then_some(before.as_str()),
         content,
         "python content heal",
-        "python syntax gate",
-        |_| Ok(()),
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.receipt.clone();
@@ -266,14 +264,12 @@ fn prose_content(
     }
     let existed = Path::new(file).exists();
     let relative = relative_path(&root, file)?;
-    let applied = crate::plan::apply_file_at(
+    let applied = crate::plan::apply_file_at_postcondition(
         &root,
         &relative,
         existed.then_some(before.as_str()),
         content,
         "prose content heal",
-        "prose contradiction re-read",
-        |_| Ok(()),
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.receipt.clone();
@@ -606,14 +602,12 @@ fn rust_content(
         );
     }
     let existed_file = Path::new(file).exists();
-    let applied = crate::plan::apply_file_at(
+    let applied = crate::plan::apply_file_at_postcondition(
         &root,
         &relative,
         existed_file.then_some(before.as_str()),
         content,
         "rust content heal",
-        "worktree suite + red-before",
-        |_| Ok(()),
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.receipt.clone();
@@ -733,14 +727,12 @@ fn coverage_content(
         return Ok(ExitCode::from(1));
     }
     let existed_file = Path::new(file).exists();
-    let applied = crate::plan::apply_file_at(
+    let applied = crate::plan::apply_file_at_postcondition(
         &root,
         &relative,
         existed_file.then_some(before),
         content,
         "coverage content heal",
-        "worktree suite",
-        |_| Ok(()),
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.receipt.clone();
@@ -1773,14 +1765,24 @@ fn copy_back(
         );
     }
     let plan = crate::plan::ChangePlan::new(rows);
-    let expected = plan.plan_hash.clone();
-    crate::plan::apply(
+    let expected_hash = plan.plan_hash.clone();
+    let mut expected = std::collections::BTreeMap::new();
+    for path in files {
+        let digest = match after.get(path).cloned().flatten() {
+            Some(content) => rheo_host::session::content_digest(content.as_bytes()),
+            None => "-".to_string(),
+        };
+        expected.insert(path.clone(), digest);
+    }
+    let spec = rheo_host::witness::OracleSpec::postconditions(expected);
+    crate::plan::apply_with_witness(
         &plan,
         root,
         None,
-        Some(&expected),
+        Some(&expected_hash),
         &std::collections::BTreeSet::new(),
-        |_| Ok(()),
+        &spec,
+        Some(&[]),
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     Ok(())

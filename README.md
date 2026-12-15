@@ -416,6 +416,15 @@ one is refused by name, never smoothed over.
   unversioned/dirty/staged/non-git content. Version control is durable
   recovery; `rheo undo` is only the session-local last-plan snapshot and restores
   a cut only when nothing changed afterward. There is no dedicated deletion flag; the read-only `audit --dead-code` report remains a separate alias over the same ledger.
+- **One project session and one witness oracle.** A `ProjectSession` pins the
+  canonical root, `rheo.toml` policy, frozen paths, skip list, and content
+  snapshot; plan receipts and MCP envelopes carry the snapshot id, and stale
+  reads refuse. Every admission gate runs a declarative `OracleSpec`
+  (`command`, `shell`, postcondition, or file-set postcondition) and records a
+  structured `Witness` with red-before, baseline failures, output digests, and
+  before/after file hashes. `receipt --verify --replay` re-executes the
+  witness; `gate --plan` refuses a missing, failed, stale, or tampered
+  witness.
 - **One change transaction for every mutation.** `optimize`, `heal`,
   `generate`, content/structured writes, and the typed `change` operation emit
   a `ChangePlan` with a deterministic `plan_hash`, cited rows, before/after

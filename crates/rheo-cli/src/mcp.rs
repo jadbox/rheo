@@ -9,6 +9,8 @@
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
+use rheo_host::session::ProjectSession;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
@@ -37,10 +39,87 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
+#[derive(Default)]
+struct SessionCache {
+    sessions: BTreeMap<PathBuf, ProjectSession>,
+}
+
+impl SessionCache {
+    fn root_key(root: &Path) -> Result<PathBuf, String> {
+        root.canonicalize()
+            .map_err(|error| format!("{}: {error}", root.display()))
+    }
+
+    fn snapshot(&mut self, root: &Path) -> Result<String, String> {
+        let key = Self::root_key(root)?;
+        if !self.sessions.contains_key(&key) {
+            let session = ProjectSession::open(&key)?;
+            self.sessions.insert(key.clone(), session);
+        }
+        Ok(self.sessions.get(&key).expect("inserted").snapshot_id().to_string())
+    }
+
+    fn refresh(&mut self, root: &Path) -> Result<String, String> {
+        let key = Self::root_key(root)?;
+        match self.sessions.get_mut(&key) {
+            Some(session) => {
+                session.refresh()?;
+                Ok(session.snapshot_id().to_string())
+            }
+            None => {
+                let session = ProjectSession::open(&key)?;
+                let snapshot = session.snapshot_id().to_string();
+                self.sessions.insert(key, session);
+                Ok(snapshot)
+            }
+        }
+    }
+}
+
+fn operation_root(operation: &crate::operations::Operation) -> PathBuf {
+    match operation.root() {
+        Some(root) => {
+            let path = PathBuf::from(root);
+            if path.is_absolute() {
+                path
+            } else {
+                std::env::current_dir()
+                    .map(|cwd| cwd.join(&path))
+                    .unwrap_or(path)
+            }
+        }
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    }
+}
+
+fn operation_mutates(operation: &crate::operations::Operation) -> bool {
+    match operation {
+        crate::operations::Operation::Ask(_)
+        | crate::operations::Operation::Summarize(_)
+        | crate::operations::Operation::InspectMedia(_)
+        | crate::operations::Operation::Verify(_)
+        | crate::operations::Operation::Gate(_)
+        | crate::operations::Operation::Demo { .. } => false,
+        crate::operations::Operation::Edit(_) | crate::operations::Operation::Undo(_) => true,
+        crate::operations::Operation::Optimize(args) => args.write,
+        crate::operations::Operation::GenerateCode(args) => args.write,
+    }
+}
+
+fn attach_snapshot(mut structured: Value, snapshot: Option<String>) -> Value {
+    if let Some(snapshot) = snapshot
+        && let Some(object) = structured.as_object_mut()
+    {
+        object.entry("snapshot").or_insert(json!(snapshot));
+    }
+    structured
+}
+
 fn serve_stdio() -> Result<ExitCode, String> {
     let stdin = io::stdin();
     let mut reader = stdin.lock();
     let mut stdout = io::stdout();
+    let mut sessions = SessionCache::default();
     let mut line = String::new();
     loop {
         line.clear();
@@ -90,7 +169,7 @@ fn serve_stdio() -> Result<ExitCode, String> {
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": tools()})),
-            "tools/call" => call(&request["params"]).map_err(RpcError::Params),
+            "tools/call" => call(&request["params"], &mut sessions).map_err(RpcError::Params),
             other => Err(RpcError::Method(format!("unknown method `{other}`"))),
         };
         if let Some(id) = id {
@@ -139,7 +218,7 @@ fn tools() -> Value {
     json!(list)
 }
 
-fn call(params: &Value) -> Result<Value, String> {
+fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -166,6 +245,8 @@ fn call(params: &Value) -> Result<Value, String> {
             .as_deref()
             .map(Path::new)
             .unwrap_or_else(|| Path::new("."));
+        let root_path = operation_root(&operation);
+        let snapshot_before = sessions.snapshot(&root_path).ok();
         let started = Instant::now();
         return match crate::generate::run_operation(
             root,
@@ -177,6 +258,11 @@ fn call(params: &Value) -> Result<Value, String> {
                 let data = report.to_json();
                 let text = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
                 let is_error = !report.ok();
+                let snapshot = if args.write {
+                    sessions.refresh(&root_path).ok()
+                } else {
+                    snapshot_before
+                };
                 log_usage(
                     canonical,
                     started.elapsed().as_millis(),
@@ -185,7 +271,7 @@ fn call(params: &Value) -> Result<Value, String> {
                 );
                 Ok(json!({
                     "content": [{"type": "text", "text": text}],
-                    "structuredContent": data,
+                    "structuredContent": attach_snapshot(data, snapshot),
                     "isError": is_error
                 }))
             }
@@ -210,6 +296,8 @@ fn call(params: &Value) -> Result<Value, String> {
     }
     if std::env::var_os("RHEO_BIN").is_none() {
         let root = operation.root();
+        let root_path = operation_root(&operation);
+        let snapshot_before = sessions.snapshot(&root_path).ok();
         let started = Instant::now();
         let result = match crate::operations::execute_in_process(&operation) {
             Ok(result) => result,
@@ -249,6 +337,12 @@ fn call(params: &Value) -> Result<Value, String> {
                 "is_error": is_error,
             })
         });
+        let snapshot = if operation_mutates(&operation) {
+            sessions.refresh(&root_path).ok()
+        } else {
+            snapshot_before
+        };
+        let structured = attach_snapshot(structured, snapshot);
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
         return Ok(json!({
             "content": [{"type": "text", "text": content}],

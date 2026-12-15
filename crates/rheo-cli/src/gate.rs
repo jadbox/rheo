@@ -89,6 +89,16 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         {
             return Err("gate: plan receipt has a failed oracle".to_string());
         }
+        let witness = value
+            .get("witness")
+            .and_then(|witness| rheo_host::witness::Witness::from_json(witness).ok())
+            .ok_or("gate: plan receipt has no witness")?;
+        if !witness.passed() {
+            return Err(format!(
+                "gate: plan witness did not pass ({})",
+                witness.summary
+            ));
+        }
         let plan_id = value
             .get("plan_id")
             .and_then(|value| value.as_str())
