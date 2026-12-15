@@ -727,8 +727,18 @@ Implemented the tightening/integration slices:
 **Measured library result after integration:** shape model 29/29 documents
 analyzed, 66 shapes (one `equation` form) and 154 equation sections across 9
 sources, 254 KB, 0 refused; domain model 9 guided sources / 154 guided sections,
-159 candidate records, 0 promoted, 172 per-section refusals (`148
-no_typed_vocabulary`, `20 no_laws`, `4 incoherent_theory`), 0 domains, 186 KB.
+159 candidate records, 0 promoted, 165 per-section refusals (`148
+no_typed_vocabulary`, `13 no_laws`, `4 incoherent_theory`), 7 prose-only
+lexicons quarantined (`no_laws`, lexicon packs), 0 domains, 194 KB.
 Second runs skip 29/29 on both models (`~0.07 s` shape, `~0.14 s` domain).
-Tests: `learn` 2, `model` 11, `domain` 5, CLI `domain_learning` 4 + `train` 9 +
+Tests: `learn` 2, `model` 11, `domain` 6, CLI `domain_learning` 4 + `train` 9 +
 `generate` 6 + `check_json` 1; clippy clean.
+
+**Natural-prose boundary.** A prose-only book can teach a *lexicon* — short
+typed terms and component relations — but not an active theory without
+non-tautological laws. `domain-extractor/v4` therefore compiles and stores a
+quarantined lexicon pack when concepts exist and laws are absent (`cause:
+no_laws`); the candidate cannot promote, answer, or satisfy an expectation until
+another source supplies coherent rules/equations that pass the proof gate.
+Books with no typed vocabulary, incoherent equations, or narrative-only text
+refuse with named causes instead of inventing domains.

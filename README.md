@@ -242,10 +242,13 @@ boundary:
   and refuses dangling/stale cross-links. Both models share one learning
   substrate (`rheo_host::learn`) for source collection, PDF mirror resolution,
   canonical IDs, atomic pair saves, cache checks, and form/section parsing.
-  Domain extraction is deliberately precision-first: prose books without a
-  coherent canonical rule/equation theory refuse with named causes
-  (`no_laws`, `no_typed_vocabulary`, `incoherent_theory`), while library PDFs
-  train through their fresh text mirrors without storing source prose.
+  Domain extraction is deliberately precision-first: books without a
+  coherent canonical rule/equation theory never become active domains. A
+  prose-only book with typed concepts/relations is quarantined as a text-free
+  lexicon (`no_laws`, `lexicon-*` pack) for later law/expectation assembly;
+  books with no typed vocabulary or incoherent laws refuse by name
+  (`no_typed_vocabulary`, `incoherent_theory`, `description_only`). Library
+  PDFs train through their fresh text mirrors without storing source prose.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.

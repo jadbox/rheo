@@ -20,7 +20,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v3";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v4";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -1517,6 +1517,63 @@ fn rule_predicates(rule: &str) -> Vec<(String, usize)> {
     out
 }
 
+/// Compile a quarantined lexicon for prose-only sources: typed terms and
+/// relations, no laws or rules. It cannot promote or answer as a domain; it
+/// preserves the candidate for later expectation/law assembly and audit.
+fn build_lexicon_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
+    let provenance = first_provenance(candidate)?;
+    let span = format!("{}:{}", provenance.source, provenance.locator);
+    if candidate.concepts.is_empty() {
+        return Err("no_typed_vocabulary".to_string());
+    }
+    let terms: Vec<PackTerm> = candidate
+        .concepts
+        .iter()
+        .map(|concept| PackTerm {
+            name: concept.name.clone(),
+            kind: concept.kind.clone(),
+            span: span.clone(),
+        })
+        .collect();
+    let mut relation_decls: BTreeMap<String, usize> = BTreeMap::new();
+    let mut facts: Vec<Fact> = Vec::new();
+    for relation in &candidate.relations {
+        let pred = normalize_id(&relation.kind);
+        if pred.is_empty() {
+            continue;
+        }
+        relation_decls.entry(pred.clone()).or_insert(2);
+        facts.push(Fact {
+            pred,
+            args: vec![relation.from.clone(), relation.to.clone()],
+            span: span.clone(),
+        });
+    }
+    let relations: Vec<Relation> = relation_decls
+        .into_iter()
+        .map(|(name, arity)| Relation {
+            name,
+            arity,
+            span: span.clone(),
+        })
+        .collect();
+    let pack = DomainPack::compile_parts(
+        &format!("lexicon-{}", candidate.name),
+        &PackParts {
+            terms: &terms,
+            relations: &relations,
+            facts: &facts,
+            ..PackParts::default()
+        },
+    )
+    .map_err(|_| "malformed_pack".to_string())?;
+    let parsed = DomainPack::parse(&pack.to_text())?;
+    if !parsed.check() || parsed.hash != pack.hash {
+        return Err("pack_round_trip".to_string());
+    }
+    Ok(pack)
+}
+
 fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
     let provenance = first_provenance(candidate)?;
     let span = format!("{}:{}", provenance.source, provenance.locator);
@@ -2124,6 +2181,29 @@ pub fn train_domains(
                 report.refused += 1;
                 *report.refused_causes.entry(reason).or_default() += 1;
                 dirty = true;
+            } else if candidate.laws.is_empty() {
+                match build_lexicon_pack(&candidate) {
+                    Ok(pack) => {
+                        candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
+                        candidate.pack_hash = Some(pack.hash);
+                        candidate.pack_text = Some(pack.to_text());
+                        candidate.status = "quarantined".to_string();
+                        candidate.cause = Some("no_laws".to_string());
+                        report.quarantined += 1;
+                        quarantined_here += 1;
+                        report.quarantined_ids.push(candidate.id.clone());
+                        model.candidates.push(candidate);
+                        dirty = true;
+                    }
+                    Err(reason) => {
+                        candidate.status = "refused".to_string();
+                        candidate.cause = Some(reason.clone());
+                        model.candidates.push(candidate);
+                        report.refused += 1;
+                        *report.refused_causes.entry(reason).or_default() += 1;
+                        dirty = true;
+                    }
+                }
             } else {
                 match build_domain_pack(&candidate) {
                     Err(reason) => {
@@ -2694,6 +2774,37 @@ mod tests {
         assert!(candidate.name.starts_with("n_20_"), "{}", candidate.name);
         assert!(candidate.pack_hash.is_some());
         assert!(candidate.laws.iter().all(|law| !law.formula.contains("where")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prose_only_books_quarantine_as_lexicons_not_active_domains() {
+        let dir = scratch("lexicon");
+        let models = dir.join("models");
+        let report = train_text(
+            &dir,
+            &models,
+            &[(
+                "group.md",
+                "Group is an algebraic structure.\nGroup has a carrier that is a set.\n",
+            )],
+        );
+        assert_eq!(report.promoted, 0, "{report:?}");
+        assert_eq!(report.quarantined, 1, "{report:?}");
+        assert_eq!(report.refused, 0, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(model.domains.is_empty());
+        let candidate = &model.candidates[0];
+        assert_eq!(candidate.status, "quarantined");
+        assert_eq!(candidate.cause.as_deref(), Some("no_laws"));
+        assert!(candidate.pack_text.is_some());
+        assert!(candidate.laws.is_empty());
+        assert!(candidate.concepts.iter().any(|concept| concept.name == "carrier"));
+        assert!(matches!(
+            model.answer_question("what is Group?"),
+            DomainAnswer::Unmatched
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 

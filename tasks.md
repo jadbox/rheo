@@ -485,6 +485,25 @@ in ~0.07 s / ~0.14 s. Tests: `learn` 2, model + form/section 11, domain +
 form-guided/cross-link 5, CLI `domain_learning` 4 (including cross-link
 verify/refusal), `train` 9, `generate` 6, `check_json` 1; clippy clean.
 
+## 10. Prose-only domain lexicon quarantine — `[x]`
+
+**Requirement.** Address the natural-prose boundary without weakening active
+domain promotion: a prose book with typed concepts/relations but no laws is
+preserved as a quarantined text-free lexicon for later law/expectation
+assembly; it cannot promote or answer. Books with no typed vocabulary or
+incoherent/lawless noise still refuse by name.
+
+**Landed.** `build_lexicon_pack` compiles terms/relations without rules into a
+`lexicon-<name>` `DomainPack`; `train_domains` stores it as a quarantined
+candidate with cause `no_laws` (never a domain/plan/answer). `domain-extractor/v4`
+invalidates old cache entries; unit test
+`prose_only_books_quarantine_as_lexicons_not_active_domains` locks status,
+cause, no active answer, and pack shape. Library run: 159 candidate records,
+7 quarantined lexicons, 165 refusals (`148 no_typed_vocabulary`, `13 no_laws`,
+`4 incoherent_theory`), 0 promoted domains, 194 KB. Falsifier: a prose-only
+candidate promotes/answers; a lexicon pack carries prose; or no-law books lose
+their typed concepts entirely.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,

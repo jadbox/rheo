@@ -910,9 +910,11 @@ source span.
   `DomainPack`; the gate requires a replayable derivation (`lawful` and any
   extracted rule head) and refuses `no_typed_vocabulary`, `no_laws`,
   `description_only`, `tautology`, `no_derivation`, or a cross-source
-  `counterexample`; prose-only or incoherent book candidates refuse
-  (`no_laws`, `no_typed_vocabulary`, `incoherent_theory`) rather than becoming
-  active domains. Library folder PDFs train through their converted text
+  `counterexample`; prose-only typed books quarantine as text-free lexicon
+  candidates (`no_laws`, terms/relations only) and incoherent candidates refuse
+  (`no_typed_vocabulary`, `incoherent_theory`, `description_only`) rather than
+  becoming active domains. Quarantine preserves the lexicon for later
+  law/expectation assembly but never answers or promotes it. Library folder PDFs train through their converted text
   mirrors, while model provenance stores one representative witness per
   source/shape pair (not every repeated sentence). Candidates promote only when
   they fill a typed expectation
