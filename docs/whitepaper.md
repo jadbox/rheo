@@ -972,9 +972,11 @@ noise-line refusals run before text extraction so corrupted glyphs or page
 furniture do not become axioms.
 
 **Structured books are admitted by measured evidence, not manual review.**
-Format-aware ingestion lowers recipes, page-form outlines/prompts, and generic
-markdown headings/bullets/declarations into text-free typed units with source
-hashes and line locators. A shared document outline owns normalized lines,
+Format-aware ingestion lowers recipes, page-form outlines/prompts, page-form
+technical language headings/code declarations, and generic markdown
+headings/bullets/declarations into text-free typed units with source hashes
+and line locators. Training emits source-index/current-source/auto-accepted
+progress events for library runs; JSON stdout remains clean. A shared document outline owns normalized lines,
 headings, fences, and recipe spans; one declarative schema table owns routes,
 role expectations, cue aliases, allowed kinds, and the built-in relation
 vocabulary. A deterministic structural router supplies schema expectations

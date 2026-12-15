@@ -125,11 +125,13 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 .then(|| PathBuf::from("domains/catalog.json"))
                 .filter(|path| path.is_file())
         });
-        let report = rheo_host::domain::train_domains_with_seeds(
+        let mut accepted = Vec::new();
+        let report = rheo_host::domain::train_domains_with_seeds_progress(
             &dir,
             inputs,
             core.as_deref(),
             catalog.as_deref(),
+            &mut |event| print_domain_progress(&event, &mut accepted),
         )?;
         if json_out {
             println!(
@@ -193,11 +195,13 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                     .is_file()
                     .then(|| PathBuf::from("domains/catalog.json"))
             });
-            domain_report = Some(rheo_host::domain::train_domains_with_seeds(
+            let mut accepted = Vec::new();
+            domain_report = Some(rheo_host::domain::train_domains_with_seeds_progress(
                 &dir,
                 domain_inputs,
                 core.as_deref(),
                 catalog.as_deref(),
+                &mut |event| print_domain_progress(&event, &mut accepted),
             )?);
         }
         ("library".to_string(), report)
@@ -245,6 +249,53 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_domain_progress(
+    event: &rheo_host::domain::DomainTrainEvent,
+    accepted: &mut Vec<String>,
+) {
+    use rheo_host::domain::DomainTrainEvent;
+    match event {
+        DomainTrainEvent::SourceStarted { index, total, key } => {
+            eprintln!("[domains] {index}/{total} processing {key}");
+        }
+        DomainTrainEvent::AutoAccepted { name, kind, schema } => {
+            if !accepted.iter().any(|existing| existing == name) {
+                accepted.push(name.clone());
+            }
+            eprintln!("[domains] auto-accepted {name} [{kind}] schema={schema}");
+        }
+        DomainTrainEvent::SourceFinished {
+            index,
+            total,
+            key,
+            promoted,
+            quarantined,
+            refused,
+            skipped,
+            auto_accepted,
+        } => {
+            if *skipped {
+                eprintln!("[domains] {index}/{total} skipped (cached) {key}");
+            } else {
+                let accepted = accepted
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let accepted = if accepted.is_empty() {
+                    "none".to_string()
+                } else {
+                    accepted
+                };
+                let _ = auto_accepted;
+                eprintln!(
+                    "[domains] {index}/{total} done {key}: promoted={promoted} quarantined={quarantined} refused={refused}; accepted so far: {accepted}"
+                );
+            }
+        }
+    }
 }
 
 fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainReport) {

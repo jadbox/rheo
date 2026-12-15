@@ -772,19 +772,22 @@ and measured precision, with automatic retraction on regressions.
   proposal candidates are labelled `Hypothesized` and quarantined with
   `proposal_replay_failed`/`proposal_kind_refused`/`proposal_parse_failed`;
   admitted proposals enter the same automated gate and never store text.
-- [x] 15.5 Calibration and scale (`domain-extractor/v16`). Library run with
+- [x] 15.5 Calibration and scale (`domain-extractor/v17`). Library run with
   core + blessed catalog + shape index: **36 analyzed** (29 books + 7 blessed),
-  **9 active domains** (7 blessed + auto `html5` markup_language and `bash`
-  shell), **5 auto candidates / 2 admitted / 3 quarantined / 0 retracted**;
-  held-out **192/192** units matched (`html5` 93/93, `bash` 34/34, bps 10000);
-  quarantined auto causes: `rust_book` `insufficient_normative_blocks`,
-  Go book `concept_kind_conflict`, `tour-of-wgsl` `duplicate_domain` (blessed
-  `wgsl` remains gold seed). 16 quarantined candidates (13 prose lexicons + 3
-  auto), 182 candidates, 12 expectations (8 core + 2 mathematics branch + 2
-  router), 12 plans, 159 book refusals (`121 no_typed_vocabulary`,
-  `35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 1.3 MB domain
-  model (content-addressed evidence store), 280 KB / 67 shapes / 221 sections
-  shape model; `model verify` passes.
+  **11 active domains** (7 blessed + auto `html5` markup_language, `bash`
+  shell, `go` and `rust` programming_language), **5 auto candidates / 4
+  admitted / 1 quarantined / 0 retracted**; held-out **290/290** units matched
+  (html5 93/93, bash 33/33, go 66/66, rust 67/67, wgsl 31/31; bps 10000);
+  quarantined auto cause: `tour-of-wgsl` `duplicate_domain` (blessed `wgsl`
+  remains gold seed). 14 quarantined candidates (13 prose lexicons + 1 auto),
+  182 candidates, 13 expectations, 16 plans, 159 book refusals
+  (`121 no_typed_vocabulary`, `35 untyped_domain_head`, `1 unanchored_theory`,
+  `2 no_laws`), 1.7 MB domain model (content-addressed evidence store), 280 KB
+  / 67 shapes / 221 sections shape model; `model verify` passes. Page-form
+  technical books route by code-declaration score before shell, witness-pair
+  derivation cuts library training to ~14 s. Progress events show source
+  index/total, current source, auto-accepted domains so far, and per-source
+  promoted/quarantined/refused counts on stderr while stdout remains JSON.
   Tests: domain_induct 4, host domain 14, CLI domain_learning 9, CLI train 10;
   falsifier: admitted domain fails replay/held-out/precision/consistency,
   example becomes an axiom, proposal stores prose, or promotion needs

@@ -798,6 +798,10 @@ fn cli_structured_book_auto_admits_without_core_catalog_or_expectation_seed() {
         String::from_utf8_lossy(&trained.stdout),
         String::from_utf8_lossy(&trained.stderr)
     );
+    let progress = String::from_utf8_lossy(&trained.stderr);
+    assert!(progress.contains("[domains] 1/1 processing"), "{progress}");
+    assert!(progress.contains("auto-accepted zorch"), "{progress}");
+    assert!(progress.contains("accepted so far: zorch"), "{progress}");
     let trained_json = json(&trained);
     assert_eq!(trained_json["auto_admitted"], 1, "{trained_json}");
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");

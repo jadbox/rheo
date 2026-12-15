@@ -175,6 +175,20 @@ fn compile_candidate_pack(
         .iter()
         .map(|concept| concept.name.as_str())
         .collect();
+    let mut witness_pairs: Vec<(&str, &str)> = Vec::new();
+    for relation in &candidate.relations {
+        witness_pairs.push((relation.from.as_str(), relation.to.as_str()));
+    }
+    for fact in &candidate.facts {
+        if fact.args.len() >= 2 {
+            witness_pairs.push((fact.args[0].as_str(), fact.args[1].as_str()));
+        }
+    }
+    for concept in &candidate.concepts {
+        witness_pairs.push((concept.name.as_str(), concept.kind.as_str()));
+    }
+    witness_pairs.sort();
+    witness_pairs.dedup();
     for law in candidate.laws.iter().filter(|law| law.kind == "rule") {
         let head = law.formula.split(":-").next().unwrap_or("").trim();
         let Some(pred) = head.split('(').next().map(normalize_id) else {
@@ -205,11 +219,19 @@ fn compile_candidate_pack(
                 }
             }
         } else if arity == 2 {
-            'outer: for left in &names {
-                for right in &names {
-                    if pack.derives(&pred, &[left, right]) {
-                        derived = true;
-                        break 'outer;
+            for (left, right) in &witness_pairs {
+                if pack.derives(&pred, &[left, right]) {
+                    derived = true;
+                    break;
+                }
+            }
+            if !derived && names.len() <= 32 {
+                'outer: for left in &names {
+                    for right in &names {
+                        if pack.derives(&pred, &[left, right]) {
+                            derived = true;
+                            break 'outer;
+                        }
                     }
                 }
             }

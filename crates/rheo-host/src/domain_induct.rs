@@ -630,6 +630,231 @@ pub fn ingest_book(
     ingest_book_with_proposals(text, key, hash, source_kind, None)
 }
 
+fn page_language_score(lines: &[&str]) -> usize {
+    let mut score = 0usize;
+    for line in lines {
+        let t = line.trim_start();
+        let after = t
+            .strip_prefix("pub ")
+            .or_else(|| t.strip_prefix("async "))
+            .unwrap_or(t);
+        if let Some(rest) = after.strip_prefix("fn ").or_else(|| after.strip_prefix("func ")) {
+            let ident = rest.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').next().unwrap_or("");
+            if !ident.is_empty() && rest.contains('(') {
+                score += 1;
+            }
+        } else if let Some(rest) = after
+            .strip_prefix("struct ")
+            .or_else(|| after.strip_prefix("enum "))
+            .or_else(|| after.strip_prefix("package "))
+        {
+            let ident = rest.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').next().unwrap_or("");
+            if !ident.is_empty() && ident.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_') {
+                score += 1;
+            }
+        }
+    }
+    score
+}
+
+fn page_headings(lines: &[&str]) -> Vec<(usize, String)> {
+    let numbered = Regex::new(r"^(\d+(?:\.\d+)+)\.?\s+(.+)$").unwrap();
+    let title_like = Regex::new(r"^[A-Z][A-Za-z0-9 ,&'!?-]{2,60}$").unwrap();
+    let mut by_number: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for (index, raw) in lines.iter().enumerate() {
+        let line = raw.trim();
+        if let Some(caps) = numbered.captures(line) {
+            if line.contains("CHAPTER") || line.contains("SECTION") || line.len() > 80 {
+                continue;
+            }
+            let number = caps[1].to_string();
+            let mut title = caps[2].trim().to_string();
+            if let Some((head, tail)) = title.rsplit_once(' ')
+                && !tail.is_empty()
+                && tail.chars().all(|ch| ch.is_ascii_digit())
+            {
+                title = head.trim().to_string();
+            }
+            if title.len() >= 3 {
+                by_number.insert(number, (index + 1, title));
+            }
+        }
+    }
+    let mut out: Vec<(usize, String)> = by_number.into_values().collect();
+    for index in 0..lines.len() {
+        if index == 0 || !lines[index - 1].trim().starts_with("=== page") {
+            continue;
+        }
+        let title = lines[index].trim();
+        if !title_like.is_match(title)
+            || title.starts_with("This page")
+            || title.starts_with("Filename:")
+            || title.starts_with("Chapter")
+            || title.starts_with("Figure")
+            || title.starts_with("Table")
+            || title.starts_with("The Rust")
+        {
+            continue;
+        }
+        let mut next = index + 1;
+        while next < lines.len() && lines[next].trim().is_empty() {
+            next += 1;
+        }
+        if next >= lines.len() {
+            continue;
+        }
+        let following = lines[next].trim();
+        if following.len() < 25 || !following.contains(' ') {
+            continue;
+        }
+        out.push((index + 1, title.to_string()));
+    }
+    out.sort_by_key(|(line, _)| *line);
+    let mut seen = BTreeSet::new();
+    out.retain(|(_, title)| seen.insert(normalize_id(title)));
+    out
+}
+
+fn extract_page_language_book(
+    head: String,
+    route: SchemaRoute,
+    key: &str,
+    hash: &str,
+    license: String,
+    source_kind: &str,
+    lines: &[&str],
+) -> BookExtraction {
+    let mut builder = Builder::new(
+        head,
+        route,
+        key.to_string(),
+        hash.to_string(),
+        license,
+        source_kind,
+    );
+    let headings = page_headings(lines);
+    let mut terms: BTreeSet<String> = BTreeSet::new();
+    let mut heading_lines: Vec<(usize, String)> = Vec::new();
+    for (line, title) in &headings {
+        let term = normalize_id(title);
+        if term.is_empty()
+            || term.len() > 80
+            || term == builder.head
+            || reserved_term(&term)
+        {
+            continue;
+        }
+        let kind = tech_heading_kind(title, "language");
+        if terms.insert(term.clone()) && terms.len() <= MAX_TERMS {
+            builder.add_concept(&term, &kind);
+            builder.add_relation("has_component", &builder.head.clone(), &term);
+            builder.add_unit("term", &term, &kind, &term, *line);
+        }
+        add_cue_roles(&mut builder, title, &term, *line);
+        builder.normative_blocks += 1;
+        builder.normative_sections.insert(term.clone());
+        heading_lines.push((*line, term));
+    }
+    let head_for_section = builder.head.clone();
+    let section_for = |line: usize| -> String {
+        heading_lines
+            .iter()
+            .rev()
+            .find(|(heading_line, _)| *heading_line <= line)
+            .map(|(_, term)| term.clone())
+            .unwrap_or_else(|| head_for_section.clone())
+    };
+    let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_:<>]+))?").unwrap();
+    let func_re = Regex::new(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
+    let type_re = Regex::new(r"^\s*(?:pub\s+)?(?:struct|enum|type|interface)\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+    let package_re = Regex::new(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+    let mut decls: BTreeSet<String> = BTreeSet::new();
+    for (index, raw) in lines.iter().enumerate() {
+        let line_no = index + 1;
+        let section = section_for(line_no);
+        if let Some(caps) = func_re.captures(raw) {
+            let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if name.len() >= 2
+                && name.len() <= 48
+                && decls.insert(name.clone())
+                && builder.signatures.len() < 80
+            {
+                builder.add_concept(&name, "function");
+                let head = builder.head.clone();
+                builder.add_relation("has_component", &head, &name);
+                builder.add_unit("signature", &name, "function", &section, line_no);
+                builder.signatures.entry(name.clone()).or_insert(Signature {
+                    name,
+                    inputs: vec!["argument".to_string()],
+                    output: "value".to_string(),
+                });
+            }
+            continue;
+        }
+        if let Some(caps) = fn_re.captures(raw) {
+            let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if name.len() >= 2
+                && name.len() <= 48
+                && decls.insert(name.clone())
+                && builder.signatures.len() < 80
+            {
+                let output = caps.get(3).map(|m| m.as_str().to_string()).unwrap_or_else(|| "unit".to_string());
+                let inputs: Vec<String> = caps
+                    .get(2)
+                    .map(|m| {
+                        m.as_str()
+                            .split(',')
+                            .filter_map(|part| part.split(':').nth(1))
+                            .map(|kind| normalize_id(kind.trim()))
+                            .filter(|kind| !kind.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                builder.add_concept(&name, "function");
+                let head = builder.head.clone();
+                builder.add_relation("has_component", &head, &name);
+                builder.add_unit("signature", &name, "function", &section, line_no);
+                builder.signatures.entry(name.clone()).or_insert(Signature {
+                    name,
+                    inputs,
+                    output,
+                });
+            }
+            continue;
+        }
+        if let Some(caps) = type_re.captures(raw) {
+            let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if name.len() >= 2
+                && name.len() <= 48
+                && decls.insert(name.clone())
+                && terms.len() < MAX_TERMS
+            {
+                terms.insert(name.clone());
+                builder.add_concept(&name, "type");
+                let head = builder.head.clone();
+                builder.add_relation("has_component", &head, &name);
+                builder.add_unit("term", &name, "type", &section, line_no);
+            }
+            continue;
+        }
+        if let Some(caps) = package_re.captures(raw) {
+            let name = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if name.len() >= 2
+                && name.len() <= 48
+                && decls.insert(name.clone())
+                && terms.len() < MAX_TERMS
+            {
+                terms.insert(name.clone());
+                builder.add_concept(&name, "component");
+                let head = builder.head.clone();
+                builder.add_relation("has_component", &head, &name);
+                builder.add_unit("term", &name, "component", &section, line_no);
+            }
+        }
+    }
+    builder.finish(lines)
+}
+
 pub fn ingest_book_with_proposals(
     text: &str,
     key: &str,
@@ -651,6 +876,14 @@ pub fn ingest_book_with_proposals(
         let route = route_schema("language")?;
         let builder = extract_markdown_book(
             head, route, key, hash, license, &lines, source_kind,
+        );
+        return Some(apply_proposals(builder, &lines, hash, proposals));
+    }
+    // Page-form technical language book (chapter/section headings + code declarations).
+    if page_language_score(&lines) >= 4 {
+        let route = route_schema("language")?;
+        let builder = extract_page_language_book(
+            head, route, key, hash, license, source_kind, &lines,
         );
         return Some(apply_proposals(builder, &lines, hash, proposals));
     }
@@ -939,7 +1172,11 @@ fn extract_shell_book(
                 continue;
             }
             let cmd_term = normalize_id(&cmd);
-            if terms.insert(cmd_term.clone()) && terms.len() <= MAX_TERMS {
+            let collides = builder
+                .concepts
+                .get(&cmd_term)
+                .is_some_and(|concept| concept.kind != "command");
+            if !collides && terms.insert(cmd_term.clone()) && terms.len() <= MAX_TERMS {
                 builder.add_concept(&cmd_term, "command");
                 builder.add_relation("has_component", &builder.head.clone(), &cmd_term);
                 builder.add_unit("signature", &cmd_term, "command", "prompt", index + 1);
@@ -1026,7 +1263,8 @@ fn extract_markdown_book(
                 }
                 if terms.insert(name.clone()) && terms.len() <= MAX_TERMS {
                     builder.add_concept(&name, "function");
-                    builder.add_relation("has_component", &builder.head.clone(), &name);
+                    let head = builder.head.clone();
+                builder.add_relation("has_component", &head, &name);
                     builder.add_unit("signature", &name, "function", &code_section, index + 1);
                 }
             }
@@ -1392,6 +1630,54 @@ mod tests {
         assert!(blorp.concepts.iter().any(|c| c.name == "kind" && c.kind == "attribute"));
         assert!(zorp.concepts.iter().any(|c| c.name == "command" && c.kind == "operation"));
         assert!(zorp.concepts.iter().any(|c| c.name == "opt_fast" && c.kind == "option"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn page_language_book() -> String {
+        [
+            "Zap",
+            "=== page 1 ===",
+            "Overview",
+            "Zap is a small structured language with functions and types.",
+            "",
+            "=== page 2 ===",
+            "Types",
+            "The type system names structures and scalar values.",
+            "struct Widget",
+            "",
+            "=== page 3 ===",
+            "Functions",
+            "Functions declare inputs and outputs in this reference.",
+            "fn alpha(x: i32) -> i32",
+            "fn beta(x: i32) -> i32",
+            "",
+            "=== page 4 ===",
+            "Modules",
+            "Modules group declarations into packages for reuse.",
+            "fn gamma() -> i32",
+            "fn delta() -> i32",
+            "",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn page_form_technical_books_route_to_language_not_shell() {
+        let text = page_language_book();
+        let book = ingest_book(&text, "library:zap.txt", "hash-zap", "library").unwrap();
+        assert_eq!(book.candidate.name, "zap");
+        assert_eq!(book.candidate.kind, "programming_language", "{:?}", book.evidence.cause);
+        assert_eq!(book.evidence.schema, "language");
+        assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
+        assert!(book.evidence.signatures >= 4, "{:?}", book.evidence);
+        assert!(book.candidate.concepts.iter().any(|c| c.name == "type" && c.kind == "type"));
+        let dir = scratch("page-lang");
+        let models = dir.join("models");
+        let report = train_book(&dir, &models, "zap.txt", &text);
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(model.domains.iter().any(|d| d.name == "zap" && d.kind == "programming_language"));
         let _ = fs::remove_dir_all(&dir);
     }
 

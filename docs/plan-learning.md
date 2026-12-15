@@ -966,3 +966,23 @@ quarantined, 159 refusals, domain model 1.3 MB (from 1.5 MB), shape model
 - Follow-up cleanup: one `compile_candidate_pack` path for lexicon/domain
   packs; one `learn::TrainCache` + `CachedSource` trait for shape/domain
   manifest caching; builtin relation checks reuse `DomainPack`.
+
+
+### 12.18 Auto-discovery robustness and training progress (v17)
+
+Auto discovery now includes page-form technical language books: declaration
+lines (`fn`/`func`/`struct`/`enum`/`package`) are scored separately from shell
+prompt lines, page headings (numbered or after page markers) form sections and
+role cues, and code declarations become signatures/terms without storing code
+bodies. Shell command names that collide with the domain head are guarded
+instead of creating `concept_kind_conflict`. Rule derivation witnesses reuse
+candidate relation/fact/concept pairs, cutting library training from minutes
+to ~14 s. `train_domains_with_seeds_progress` emits `SourceStarted`,
+`AutoAccepted`, and `SourceFinished` events; the CLI prints them to stderr.
+
+Library v17 (`domain-extractor/v17`): 36 analyzed, 11 active domains (7
+blessed + auto html5/bash/go/rust), 5 auto candidates / 4 admitted / 1
+quarantined (`tour-of-wgsl` duplicate of blessed wgsl), held-out 290/290
+(precision bps 10000), 182 candidates, 13 expectations, 16 plans, 14
+quarantined, 159 refusals, 1.7 MB domain model; shape model unchanged 280 KB
+/ 67 shapes / 221 sections; `model verify` passes.

@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v16";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v17";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -2416,7 +2416,10 @@ fn core_expectations(path: &Path) -> Result<Vec<TypedExpectation>, String> {
 }
 
 mod train;
-pub use train::{train_domains, train_domains_with_core, train_domains_with_seeds};
+pub use train::{
+    train_domains, train_domains_with_core, train_domains_with_seeds,
+    train_domains_with_seeds_progress, DomainTrainEvent,
+};
 
 /// Collect the global library's readable text documents as domain sources.
 /// Folder PDFs with fresh text mirrors are included; a missing mirror or a

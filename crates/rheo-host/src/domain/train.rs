@@ -21,11 +21,37 @@ pub fn train_domains_with_core(
     train_domains_with_seeds(dir, inputs, core, None)
 }
 
+#[derive(Clone, Debug)]
+pub enum DomainTrainEvent {
+    SourceStarted { index: usize, total: usize, key: String },
+    AutoAccepted { name: String, kind: String, schema: String },
+    SourceFinished {
+        index: usize,
+        total: usize,
+        key: String,
+        promoted: usize,
+        quarantined: usize,
+        refused: usize,
+        skipped: bool,
+        auto_accepted: Vec<String>,
+    },
+}
+
 pub fn train_domains_with_seeds(
+    dir: &Path,
+    inputs: Vec<TrainInput>,
+    core: Option<&Path>,
+    blessed_catalog: Option<&Path>,
+) -> Result<DomainTrainReport, String> {
+    train_domains_with_seeds_progress(dir, inputs, core, blessed_catalog, &mut |_| {})
+}
+
+pub fn train_domains_with_seeds_progress(
     dir: &Path,
     mut inputs: Vec<TrainInput>,
     core: Option<&Path>,
     blessed_catalog: Option<&Path>,
+    on_event: &mut dyn FnMut(DomainTrainEvent),
 ) -> Result<DomainTrainReport, String> {
     let mut blessed_packs = 0usize;
     if let Some(catalog) = blessed_catalog {
@@ -126,18 +152,45 @@ pub fn train_domains_with_seeds(
             dirty = true;
         }
     }
-    for input in inputs {
+    let total_inputs = inputs.len();
+    for (position, input) in inputs.into_iter().enumerate() {
+        let index = position + 1;
+        on_event(DomainTrainEvent::SourceStarted {
+            index,
+            total: total_inputs,
+            key: input.key.clone(),
+        });
         let content = match input.content {
             Ok(text) => text,
             Err(reason) => {
                 report.refused += 1;
                 *report.refused_causes.entry(reason).or_default() += 1;
+                on_event(DomainTrainEvent::SourceFinished {
+                    index,
+                    total: total_inputs,
+                    key: input.key.clone(),
+                    promoted: 0,
+                    quarantined: 0,
+                    refused: 1,
+                    skipped: false,
+                    auto_accepted: Vec::new(),
+                });
                 continue;
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
         if cache.hit(&manifest.sources, &input.key, &hash, &input.kind) {
             report.skipped += 1;
+            on_event(DomainTrainEvent::SourceFinished {
+                index,
+                total: total_inputs,
+                key: input.key.clone(),
+                promoted: 0,
+                quarantined: 0,
+                refused: 0,
+                skipped: true,
+                auto_accepted: Vec::new(),
+            });
             continue;
         }
         let (mut extractions, guided_sections) =
@@ -185,6 +238,7 @@ pub fn train_domains_with_seeds(
             .map(|domain| (domain.id.clone(), domain.name.clone()))
             .collect();
         let mut active_auto_names: BTreeSet<String> = BTreeSet::new();
+        let mut auto_accepted_here: Vec<String> = Vec::new();
         let before_refused = report.refused;
         let before_auto_admitted = report.auto_admitted;
         let before_auto_quarantined = report.auto_quarantined;
@@ -422,9 +476,15 @@ pub fn train_domains_with_seeds(
                             if !model.domains.iter().any(|old| old.id == domain.id) {
                                 model.domains.push(domain.clone());
                             }
-                            if auto_evidence.is_some() {
+                            if let Some(evidence) = &auto_evidence {
                                 report.auto_admitted += 1;
                                 active_auto_names.insert(domain.name.clone());
+                                auto_accepted_here.push(domain.name.clone());
+                                on_event(DomainTrainEvent::AutoAccepted {
+                                    name: domain.name.clone(),
+                                    kind: domain.kind.clone(),
+                                    schema: evidence.schema.clone(),
+                                });
                                 if let Some(old_id) = auto_supersede.clone()
                                     && old_id != domain.id
                                     && model.retract(&old_id, "auto_superseded").is_ok()
@@ -557,6 +617,7 @@ pub fn train_domains_with_seeds(
             })
             .collect();
         witness_digests.push(hash.clone());
+        let finished_key = input.key.clone();
         manifest.sources.insert(
             input.key,
             DomainTrainedSource {
@@ -587,6 +648,16 @@ pub fn train_domains_with_seeds(
             },
         );
         report.analyzed += 1;
+        on_event(DomainTrainEvent::SourceFinished {
+            index,
+            total: total_inputs,
+            key: finished_key,
+            promoted: promoted_here,
+            quarantined: quarantined_here,
+            refused: report.refused.saturating_sub(before_refused),
+            skipped: false,
+            auto_accepted: auto_accepted_here,
+        });
     }
     if dirty || !dir.join(DOMAIN_FILE).exists() {
         model.normalize();
