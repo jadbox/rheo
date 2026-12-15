@@ -556,7 +556,10 @@ and negative tests for example/generic candidates.
   expectation sources.
 - Added `untyped_domain_head` (generic kinds `entity`, `thing`, `example`,
   `great_example`, `term`, `word`, `concept`) and `unanchored_theory` (no law
-  connecting to the domain head or a declared non-generic concept/kind).
+  connecting to the domain head or a declared non-generic concept/kind);
+  matching is identifier-bounded so single-letter concepts cannot match letters
+  inside words. `DomainModel::verify` enforces the same head/anchor invariants
+  on stored domains.
 - Added `Retraction` receipts (`DomainModel::retract`, `retract_domain`) and
   `rheo model retract <domain_id> [--reason TEXT]`; retracted domains stay in
   model history and replay but are skipped by `answer_question` and shown as
@@ -565,11 +568,12 @@ and negative tests for example/generic candidates.
   `unanchored_examples_and_generic_heads_do_not_promote`,
   `anchor` via anchored sky/atmospheric-phenomenon fixture,
   `retraction_demotes_an_active_domain_without_dropping_history`, CLI
-  `model_retract_demotes_an_active_domain_with_a_receipt`.
-- Library remeasure (`domain-extractor/v8`): **0 active domains**, 15 lexicons
-  quarantined, 172 candidates, 158 refusals (`122 no_typed_vocabulary`, `35
-  untyped_domain_head`, `1 no_laws`), 0 expectations, 0 links, 590 KB; shape
-  model 281 KB unchanged; second runs cache-skip.
+  `model_retract_demotes_an_active_domain_with_a_receipt`, and
+  `model_verify_rejects_generic_or_unanchored_stored_domains`.
+- Library remeasure (`domain-extractor/v9`): **0 active domains**, 14 lexicons
+  quarantined, 172 candidates, 159 refusals (`122 no_typed_vocabulary`, `35
+  untyped_domain_head`, `1 unanchored_theory`, `1 no_laws`), 0 expectations,
+  0 links, 546 KB; shape model 281 KB unchanged; second runs cache-skip.
 - Falsifier: a generic head or unanchored example promotes; a form shape alone
   supplies a domain expectation; a retracted domain answers; or retraction
   removes a domain from replay history.

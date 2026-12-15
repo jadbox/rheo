@@ -20,7 +20,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v8";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v9";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -439,6 +439,22 @@ impl DomainModel {
             if domain.provenance.is_empty() {
                 return Err(format!(
                     "domain model: domain `{}` has no provenance witness",
+                    domain.id
+                ));
+            }
+            if generic_domain_kind(&domain.kind) {
+                return Err(format!(
+                    "domain model: domain `{}` has an untyped head kind `{}`",
+                    domain.id, domain.kind
+                ));
+            }
+            if domain.laws.is_empty()
+                || !domain.laws.iter().any(|law| {
+                    law_is_anchored(&domain.name, &domain.kind, &domain.concepts, law)
+                })
+            {
+                return Err(format!(
+                    "domain model: domain `{}` has no anchored law",
                     domain.id
                 ));
             }
@@ -1874,18 +1890,40 @@ fn generic_domain_kind(kind: &str) -> bool {
     )
 }
 
+fn formula_has_ident(formula: &str, ident: &str) -> bool {
+    if ident.len() < 2 {
+        return false;
+    }
+    let lower = ident.to_ascii_lowercase();
+    formula.match_indices(&lower).any(|(at, _)| {
+        let before = formula[..at].chars().next_back();
+        let after = formula[at + lower.len()..].chars().next();
+        let boundary = |ch: Option<char>| {
+            ch.is_none_or(|ch| !ch.is_alphanumeric() && ch != '_')
+        };
+        boundary(before) && boundary(after)
+    })
+}
+
 /// A domain law must be about the candidate's named head or a declared
-/// non-generic concept/kind. Rule-local prose terms are not anchors.
-fn law_is_anchored(candidate: &DomainCandidate, law: &DomainLaw) -> bool {
+/// non-generic concept/kind. Rule-local prose terms are not anchors; matching
+/// is identifier-bounded so concept `a`/`x` cannot match a letter in a word.
+fn law_is_anchored(
+    name: &str,
+    kind: &str,
+    concepts: &[Concept],
+    law: &DomainLaw,
+) -> bool {
     let formula = law.formula.to_ascii_lowercase();
-    if formula.contains(&candidate.name)
-        || (!generic_domain_kind(&candidate.kind) && formula.contains(&candidate.kind))
+    if formula_has_ident(&formula, name)
+        || (!generic_domain_kind(kind) && formula_has_ident(&formula, kind))
     {
         return true;
     }
-    candidate.concepts.iter().any(|concept| {
+    concepts.iter().any(|concept| {
         !generic_domain_kind(&concept.kind)
-            && (formula.contains(&concept.name) || formula.contains(&concept.kind))
+            && (formula_has_ident(&formula, &concept.name)
+                || formula_has_ident(&formula, &concept.kind))
     })
 }
 
@@ -1918,7 +1956,11 @@ fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> 
     if generic_domain_kind(&candidate.kind) {
         return Err("untyped_domain_head".to_string());
     }
-    if !candidate.laws.iter().any(|law| law_is_anchored(candidate, law)) {
+    if !candidate
+        .laws
+        .iter()
+        .any(|law| law_is_anchored(&candidate.name, &candidate.kind, &candidate.concepts, law))
+    {
         return Err("unanchored_theory".to_string());
     }
     let terms: Vec<PackTerm> = candidate
@@ -3397,6 +3439,37 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn model_verify_rejects_generic_or_unanchored_stored_domains() {
+        let dir = scratch("verify-domain");
+        let models = dir.join("models");
+        let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
+        train_text(&dir, &models, &[("seed.md", seed), ("prose.md", prose)]);
+        let model = load_domain_model(&models).unwrap().unwrap();
+        let mut generic = model.clone();
+        generic.domains[0].kind = "entity".to_string();
+        generic.domains[0].id = generic.domains[0].compute_id();
+        generic.model_id = generic.compute_id();
+        for plan in &mut generic.plans {
+            plan.model_id = generic.model_id.clone();
+        }
+        assert!(generic.verify().unwrap_err().contains("untyped head"));
+        let mut unanchored = model.clone();
+        unanchored.domains[0].laws = vec![DomainLaw {
+            name: "classified_as_rule".to_string(),
+            formula: "classified_as(ground, wet) :- classified_as(jean, in_pari)".to_string(),
+            kind: "rule".to_string(),
+        }];
+        unanchored.domains[0].id = unanchored.domains[0].compute_id();
+        unanchored.model_id = unanchored.compute_id();
+        for plan in &mut unanchored.plans {
+            plan.model_id = unanchored.model_id.clone();
+        }
+        assert!(unanchored.verify().unwrap_err().contains("no anchored law"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn retraction_demotes_an_active_domain_without_dropping_history() {
         let dir = scratch("retract");

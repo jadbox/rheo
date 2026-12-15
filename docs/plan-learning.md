@@ -786,12 +786,14 @@ inspection found they were sentence-level buckets named after arbitrary terms:
 and the tautological coherence check let them through. All five were withdrawn.
 
 The correction removes form-derived conditional expectations, requires a
-non-generic domain head and an anchored law, and adds `rheo model retract`.
-With `domain-extractor/v8`, the library now produces **0 active domains**:
-15 prose lexicons quarantined (`no_laws`), 172 candidate records, 158 refusals
-(`122 no_typed_vocabulary`, `35 untyped_domain_head`, `1 no_laws`), 0
-expectations, 0 links, 590 KB; shape model unchanged at 281 KB. This is the
-honest precision boundary: no false active domains, and a coherent anchored
-conditional theory with an explicit typed expectation still promotes (fixtures
-prove it). Retraction tests verify answers skip retracted domains while the
-record and replay history remain.
+non-generic domain head and an identifier-bounded anchored law, enforces the
+same invariants in `DomainModel::verify` (so stored records cannot bypass the
+gate), and adds `rheo model retract`. With `domain-extractor/v9`, the library
+now produces **0 active domains**: 14 prose lexicons quarantined (`no_laws`),
+172 candidate records, 159 refusals (`122 no_typed_vocabulary`, `35
+untyped_domain_head`, `1 unanchored_theory`, `1 no_laws`), 0 expectations, 0
+links, 546 KB; shape model unchanged at 281 KB. This is the honest precision
+boundary: no false active domains, and a coherent anchored conditional theory
+with an explicit typed expectation still promotes (fixtures prove it).
+Retraction tests verify answers skip retracted domains while the record and
+replay history remain.
