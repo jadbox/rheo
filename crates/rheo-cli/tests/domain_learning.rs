@@ -888,6 +888,11 @@ fn cli_duplicate_source_reports_covered_by_progress_and_summary() {
         format!("{text}\nExtra note line for a different source hash.\n"),
     )
     .unwrap();
+    fs::write(
+        sources.join("prose.md"),
+        "In this movie the plot follows a student who mentions logic.\n",
+    )
+    .unwrap();
     let trained = run(
         &[
             "train",
@@ -929,6 +934,7 @@ fn cli_duplicate_source_reports_covered_by_progress_and_summary() {
     assert_eq!(listed_json["summary"]["domains"], 1, "{listed_json}");
     assert_eq!(listed_json["summary"]["covered_by"], 1, "{listed_json}");
     assert_eq!(listed_json["summary"]["conflicts"], 0, "{listed_json}");
+    assert_eq!(listed_json["summary"]["sources"], 3, "{listed_json}");
     assert_eq!(listed_json["covered_by"][0]["relation"], "covered_by", "{listed_json}");
     assert_eq!(listed_json["covered_by"][0]["term"], "wgsl", "{listed_json}");
     let statuses: Vec<&str> = listed_json["source_status"]
@@ -939,8 +945,10 @@ fn cli_duplicate_source_reports_covered_by_progress_and_summary() {
         .collect();
     assert!(statuses.contains(&"admitted"), "{statuses:?}");
     assert!(statuses.contains(&"covered_by"), "{statuses:?}");
+    assert!(statuses.contains(&"no_structured_surface"), "{statuses:?}");
     let manifest = fs::read_to_string(models.join("domain-model.manifest.json")).unwrap();
     assert!(manifest.contains("\"status\": \"admitted\""), "{manifest}");
     assert!(manifest.contains("\"status\": \"covered_by\""), "{manifest}");
+    assert!(manifest.contains("\"status\": \"no_structured_surface\""), "{manifest}");
     let _ = fs::remove_dir_all(&root);
 }

@@ -291,9 +291,11 @@ boundary:
   `html5`, `bash`, `go`, `rust`, `ethics`, and `bun` alongside the blessed
   branches; `calculus`, `constitution`, `wgsl`, and the HTML5 reference become
   `covered_by` links without overwriting blessed domains, and scoped
-  `invokes_command` contributions feed `bash`. Manifest/report partitions
-  explain each source as admitted, covered_by, quarantined, refused, or no
-  structured surface.
+  `invokes_command`/`uses_term`/`example_instance`/`implements_contract`
+  contributions feed active domains without polluting target packs. Explicit
+  theory claims emit `asserted_claim` rules alongside the anchored
+  `uses_component` fallback. Manifest/report partitions explain each source
+  as admitted, covered_by, quarantined, refused, or no structured surface.
 
 - **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
   blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,

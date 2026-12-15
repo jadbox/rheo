@@ -203,6 +203,7 @@ pub fn train_domains_with_seeds_progress(
             });
             continue;
         }
+        let mut structured_surface = input.kind == "blessed";
         let (mut extractions, guided_sections) =
             extract_guided(&input.key, &input.kind, &content, &hash, shape_model.as_ref())?;
         if input.kind != "blessed" {
@@ -225,6 +226,7 @@ pub fn train_domains_with_seeds_progress(
                 &input.kind,
                 proposals,
             ) {
+                structured_surface = true;
                 extractions.push(Ok(ExtractedSource {
                     candidate: Some(book.candidate),
                     expectations: Vec::new(),
@@ -706,6 +708,8 @@ pub fn train_domains_with_seeds_progress(
             "admitted"
         } else if covered_by_here > 0 {
             "covered_by"
+        } else if !structured_surface {
+            "no_structured_surface"
         } else if quarantined_here > 0 {
             "quarantined"
         } else if refused_here > 0 {
@@ -768,6 +772,10 @@ pub fn train_domains_with_seeds_progress(
         let mut targets = model.domains.iter().filter(|domain| {
             !model.is_retracted(&domain.id)
                 && domain.kind == spec.kind
+                && !domain
+                    .provenance
+                    .first()
+                    .is_some_and(|provenance| provenance.source == source)
                 && crate::schema::schema_kinds(&draft.target_schema)
                     .contains(&draft.kind.as_str())
         });

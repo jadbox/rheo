@@ -86,6 +86,14 @@ pub struct AutoAdmissionPlan {
 
 /// Pure decision over candidate + evidence + active model view. No filesystem
 /// or report mutation happens here; the same policy is unit-testable in memory.
+fn raw_name_tokens(name: &str) -> Vec<String> {
+    normalize_id(name)
+        .split('_')
+        .filter(|token| token.len() >= 3)
+        .map(str::to_string)
+        .collect()
+}
+
 fn name_tokens(name: &str) -> Vec<String> {
     const GENERIC: &[&str] = &[
         "law", "laws", "legal", "logic", "formal", "mathematics", "math", "theory",
@@ -93,32 +101,40 @@ fn name_tokens(name: &str) -> Vec<String> {
         "essentials", "principles", "practice", "studies", "common", "general",
         "basic", "basics", "advanced", "analysis",
     ];
-    normalize_id(name)
-        .split('_')
-        .filter(|token| token.len() >= 3 && !GENERIC.contains(token))
-        .map(str::to_string)
+    raw_name_tokens(name)
+        .into_iter()
+        .filter(|token| !GENERIC.contains(&token.as_str()))
         .collect()
+}
+
+fn token_family_match(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let common = left
+        .chars()
+        .zip(right.chars())
+        .take_while(|(a, b)| a == b)
+        .count();
+    common >= 6
 }
 
 pub(crate) fn domain_names_similar(left: &str, right: &str) -> bool {
     if left == right {
         return true;
     }
-    let left_tokens = name_tokens(left);
-    let right_tokens = name_tokens(right);
-    left_tokens.iter().any(|left| {
-        right_tokens.iter().any(|right| {
-            if left == right {
-                return true;
-            }
-            let common = left
-                .chars()
-                .zip(right.chars())
-                .take_while(|(a, b)| a == b)
-                .count();
-            common >= 6
-        })
-    })
+    let left_specific = name_tokens(left);
+    let right_specific = name_tokens(right);
+    if left_specific.is_empty() || right_specific.is_empty() {
+        let left_all = raw_name_tokens(left);
+        let right_all = raw_name_tokens(right);
+        return left_all
+            .iter()
+            .any(|left| right_all.iter().any(|right| token_family_match(left, right)));
+    }
+    left_specific
+        .iter()
+        .any(|left| right_specific.iter().any(|right| token_family_match(left, right)))
 }
 
 pub fn plan_auto_admission(
@@ -484,6 +500,25 @@ impl Builder {
         self.concepts.insert(name.clone(), Concept { name, kind });
     }
 
+    fn add_contract_contribution(&mut self, name: &str, line: usize) {
+        if self.contributions.len() >= 32
+            || self.contributions.iter().any(|contribution| {
+                contribution.relation == "implements_contract"
+                    && contribution.term == name
+            })
+        {
+            return;
+        }
+        self.contributions.push(PendingContribution {
+            target_schema: "language".to_string(),
+            relation: "implements_contract".to_string(),
+            term: name.to_string(),
+            kind: "function".to_string(),
+            scope: "signature".to_string(),
+            locator: format!("line:{line}"),
+        });
+    }
+
     fn add_role(&mut self, role: &str, role_kind: &str) {
         let head = self.head.clone();
         self.add_concept(role, role_kind);
@@ -589,17 +624,38 @@ impl Builder {
                 return Some(kind.clone());
             }
             if unit.kind != "term" {
-                let by_kind = bucket_kinds.get(&unit.kind)?;
-                let mut best: Option<(String, u32)> = None;
-                for (kind, count) in by_kind {
-                    if best.as_ref().is_none_or(|(best_kind, best_count)| {
-                        count > best_count || (count == best_count && kind < best_kind)
-                    }) {
-                        best = Some((kind.clone(), *count));
+                if let Some(by_kind) = bucket_kinds.get(&unit.kind) {
+                    let mut best: Option<(String, u32)> = None;
+                    for (kind, count) in by_kind {
+                        if best.as_ref().is_none_or(|(best_kind, best_count)| {
+                            count > best_count || (count == best_count && kind < best_kind)
+                        }) {
+                            best = Some((kind.clone(), *count));
+                        }
                     }
+                    let kind = best?.0;
+                    return training_kinds.contains(&kind).then_some(kind);
                 }
-                let kind = best?.0;
-                return training_kinds.contains(&kind).then_some(kind);
+                if matches!(self.route.name, "logic" | "mathematics" | "law" | "system")
+                    && matches!(
+                        unit.kind.as_str(),
+                        "definition"
+                            | "axiom"
+                            | "theorem"
+                            | "lemma"
+                            | "proposition"
+                            | "corollary"
+                            | "rule"
+                            | "section"
+                            | "article"
+                            | "chapter"
+                            | "part"
+                    )
+                {
+                    let kind = theory_concept_kind(self.route.name, &unit.kind);
+                    return training_kinds.contains(kind).then(|| kind.to_string());
+                }
+                return None;
             }
             let text = parse_locator(&unit.locator)
                 .and_then(|(start, end)| {
@@ -695,6 +751,10 @@ impl Builder {
             ));
         }
         let admitted = cause.is_none();
+        let claim_rule = usize::from(self.claims > 0);
+        if claim_rule > 0 {
+            self.add_required_concept("asserted_claim", "relation");
+        }
         let units_total = self.units.len();
         let mut evidence = AdmissionEvidence {
             schema: self.route.name.to_string(),
@@ -704,7 +764,7 @@ impl Builder {
             normative_blocks: self.normative_blocks,
             sections: self.normative_sections.len(),
             relations: self.relations.len(),
-            rules: 1 + self.explicit_rules,
+            rules: 1 + self.explicit_rules + claim_rule,
             signatures: self.signatures.len(),
             recipes: self.recipes,
             claims: self.claims,
@@ -723,13 +783,18 @@ impl Builder {
             units: self.units.clone(),
         };
         evidence.seal();
-        let laws = vec![
-            DomainLaw {
-                name: "uses_component".to_string(),
-                formula: "uses(?x, ?y) :- has_component(?x, ?y).".to_string(),
+        let mut laws = vec![DomainLaw {
+            name: "uses_component".to_string(),
+            formula: "uses(?x, ?y) :- has_component(?x, ?y).".to_string(),
+            kind: "rule".to_string(),
+        }];
+        if claim_rule > 0 {
+            laws.push(DomainLaw {
+                name: "asserted_claim".to_string(),
+                formula: "asserted_claim(?x, ?y) :- asserts(?x, ?y).".to_string(),
                 kind: "rule".to_string(),
-            },
-        ];
+            });
+        }
         let evidence_id = evidence.compute_id();
         let mut candidate = DomainCandidate {
             id: String::new(),
@@ -1103,7 +1168,10 @@ fn theory_block_cue_count(outline: &crate::doc_outline::Outline, schema: &str) -
         .theory_blocks
         .iter()
         .filter(|block| match schema {
-            "logic" => matches!(block.kind.as_str(), "proposition" | "corollary"),
+            "logic" => matches!(
+                block.kind.as_str(),
+                "proposition" | "corollary" | "theorem" | "lemma"
+            ),
             "mathematics" => matches!(
                 block.kind.as_str(),
                 "theorem" | "lemma" | "definition" | "rule"
@@ -1426,24 +1494,47 @@ fn extract_page_language_book(
             .unwrap_or_else(|| head_for_section.clone())
     };
     let shell_prompt = Regex::new(r"^\$\s+([A-Za-z_][A-Za-z0-9_.-]*)").unwrap();
+    let option_re = Regex::new(r"(?:^|\s)(--?[A-Za-z][A-Za-z0-9-]*)").unwrap();
     let mut contribution_terms: BTreeSet<String> = BTreeSet::new();
+    let mut option_terms: BTreeSet<String> = BTreeSet::new();
     for (index, raw) in lines.iter().enumerate() {
-        if let Some(caps) = shell_prompt.captures(raw.trim()) {
-            let cmd = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
-            if cmd.len() >= 2
-                && cmd.len() <= 40
-                && !reserved_term(&cmd)
-                && contribution_terms.insert(cmd.clone())
-                && builder.contributions.len() < 32
-            {
-                builder.contributions.push(PendingContribution {
-                    target_schema: "shell".to_string(),
-                    relation: "invokes_command".to_string(),
-                    term: cmd,
-                    kind: "operation".to_string(),
-                    scope: "instance".to_string(),
-                    locator: format!("line:{}", index + 1),
-                });
+        let trimmed = raw.trim();
+        if shell_prompt.captures(trimmed).is_some() {
+            if let Some(caps) = shell_prompt.captures(trimmed) {
+                let cmd = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+                if cmd.len() >= 2
+                    && cmd.len() <= 40
+                    && !reserved_term(&cmd)
+                    && contribution_terms.insert(cmd.clone())
+                    && builder.contributions.len() < 32
+                {
+                    builder.contributions.push(PendingContribution {
+                        target_schema: "shell".to_string(),
+                        relation: "invokes_command".to_string(),
+                        term: cmd,
+                        kind: "operation".to_string(),
+                        scope: "instance".to_string(),
+                        locator: format!("line:{}", index + 1),
+                    });
+                }
+            }
+            for caps in option_re.captures_iter(trimmed) {
+                let opt = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+                if opt.len() >= 2
+                    && opt.len() <= 32
+                    && !reserved_term(&opt)
+                    && option_terms.insert(opt.clone())
+                    && builder.contributions.len() < 32
+                {
+                    builder.contributions.push(PendingContribution {
+                        target_schema: "shell".to_string(),
+                        relation: "uses_term".to_string(),
+                        term: opt,
+                        kind: "option".to_string(),
+                        scope: "instance".to_string(),
+                        locator: format!("line:{}", index + 1),
+                    });
+                }
             }
         }
     }
@@ -1471,6 +1562,7 @@ fn extract_page_language_book(
                 let head = builder.head.clone();
                 builder.add_relation("has_component", &head, &name);
                 builder.add_unit("signature", &name, "function", &section, line_no);
+                builder.add_contract_contribution(&name, line_no);
                 builder.signatures.entry(name.clone()).or_insert(Signature {
                     name,
                     inputs: vec!["argument".to_string()],
@@ -1502,6 +1594,7 @@ fn extract_page_language_book(
                 let head = builder.head.clone();
                 builder.add_relation("has_component", &head, &name);
                 builder.add_unit("signature", &name, "function", &section, line_no);
+                builder.add_contract_contribution(&name, line_no);
                 builder.signatures.entry(name.clone()).or_insert(Signature {
                     name,
                     inputs,
@@ -1521,6 +1614,7 @@ fn extract_page_language_book(
                 let head = builder.head.clone();
                 builder.add_relation("has_component", &head, &name);
                 builder.add_unit("signature", &name, "function", &section, line_no);
+                builder.add_contract_contribution(&name, line_no);
                 builder.signatures.entry(name.clone()).or_insert(Signature {
                     name,
                     inputs: vec!["argument".to_string()],
@@ -1763,6 +1857,7 @@ fn extract_outline_theory_book(
         }
         builder.add_concept(&name, kind);
         builder.add_relation("has_component", &head_name, &name);
+        builder.add_relation("asserts", &head_name, &name);
         builder.add_unit_span(
             &block.kind,
             &name,
@@ -2089,6 +2184,7 @@ fn extract_recipe_book(
     let tag_re = Regex::new(r"<([A-Za-z][A-Za-z0-9-]*)(\s[^<>]*)?>").unwrap();
     let attr_re = Regex::new(r"\b([A-Za-z_:][A-Za-z0-9_:.-]*)\s*=").unwrap();
     let mut recipes_seen: BTreeSet<String> = BTreeSet::new();
+    let mut contribution_tags: BTreeSet<String> = BTreeSet::new();
     let mut tags: BTreeMap<String, usize> = BTreeMap::new();
     let mut attrs: BTreeMap<String, usize> = BTreeMap::new();
     let mut pairs: BTreeSet<(String, String, usize)> = BTreeSet::new();
@@ -2115,11 +2211,25 @@ fn extract_recipe_book(
                     continue;
                 }
                 let line = *line_no;
+                let new_tag = !tags.contains_key(&tag);
                 tags.entry(tag.clone()).or_insert(line);
                 if tags.len() <= 64 {
                     builder.add_concept(&tag, "element");
                     builder.add_relation("has_component", &builder.head.clone(), &tag);
                     builder.add_unit("element", &tag, "element", &term, line);
+                }
+                if new_tag
+                    && contribution_tags.insert(tag.clone())
+                    && builder.contributions.len() < 32
+                {
+                    builder.contributions.push(PendingContribution {
+                        target_schema: "markup".to_string(),
+                        relation: "example_instance".to_string(),
+                        term: tag.clone(),
+                        kind: "element".to_string(),
+                        scope: "recipe".to_string(),
+                        locator: format!("line:{line}"),
+                    });
                 }
                 if let Some(attr_caps) = &caps.get(2) {
                     for ac in attr_re.captures_iter(attr_caps.as_str()) {
@@ -2765,7 +2875,7 @@ mod tests {
             "=== page 3 ===",
             "Functions",
             "Functions declare inputs and outputs in this reference.",
-            "$ cargo run",
+            "$ cargo run --release",
             "fn alpha(x: i32) -> i32",
             "fn beta(x: i32) -> i32",
             "",
@@ -3047,14 +3157,25 @@ mod tests {
         ];
         let report = train_domains_with_seeds(&models, inputs, None, None).unwrap();
         assert_eq!(report.auto_admitted, 2, "{report:?}");
-        assert_eq!(report.contributions_added, 1, "{report:?}");
+        assert_eq!(report.contributions_added, 2, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
-        assert_eq!(model.contributions.len(), 1);
-        let contribution = &model.contributions[0];
-        assert_eq!(contribution.relation, "invokes_command");
+        assert_eq!(model.contributions.len(), 2);
+        let contribution = model
+            .contributions
+            .iter()
+            .find(|contribution| contribution.relation == "invokes_command")
+            .expect("invokes_command contribution");
         assert_eq!(contribution.term, "cargo");
         assert_eq!(contribution.scope, "instance");
+        let option = model
+            .contributions
+            .iter()
+            .find(|contribution| contribution.relation == "uses_term")
+            .expect("uses_term contribution");
+        assert_eq!(option.term, "release");
+        assert_eq!(option.kind, "option");
+        assert_eq!(option.scope, "instance");
         let target = model
             .domains
             .iter()
@@ -3062,7 +3183,7 @@ mod tests {
             .expect("target shell domain");
         assert_eq!(target.kind, "shell");
         assert!(
-            !target.pack_text.contains("cargo"),
+            !target.pack_text.contains("cargo") && !target.pack_text.contains("release"),
             "secondary contribution leaked into target pack: {}",
             target.pack_text
         );
@@ -3184,10 +3305,15 @@ mod tests {
         assert_eq!(report.auto_admitted, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
-        assert!(model
+        let domain = model
             .domains
             .iter()
-            .any(|domain| domain.name == "zcalc" && domain.kind == "mathematics"), "{:?}", model.domains.iter().map(|d| (d.name.clone(), d.kind.clone())).collect::<Vec<_>>());
+            .find(|domain| domain.name == "zcalc" && domain.kind == "mathematics")
+            .expect("theory domain");
+        assert!(domain.laws.iter().any(|law| law.name == "asserted_claim"));
+        let pack = DomainPack::parse(&domain.pack_text).unwrap();
+        assert!(pack.derives("uses", &["zcalc", "functions"]));
+        assert!(pack.derives("asserted_claim", &["zcalc", "function_maps_each_input"]));
         let model_text = fs::read_to_string(models.join("domain-model.rheom")).unwrap();
         assert!(!model_text.contains("vertical line intersects"), "{model_text}");
         let _ = fs::remove_dir_all(&dir);
@@ -3476,6 +3602,104 @@ mod tests {
             .iter()
             .any(|domain| domain.name == "html5" && domain.kind == "markup_language"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_recipe_and_language_sources_contribute_scoped_examples_and_signatures() {
+        let dir = scratch("contrib-ext");
+        let models = dir.join("models");
+        let first_recipe = recipe_book();
+        let second_recipe = format!("{first_recipe}\nExtra summary line for hash.\n");
+        let recipe_a = dir.join("blorp.md");
+        let recipe_b = dir.join("blorp2.md");
+        fs::write(&recipe_a, &first_recipe).unwrap();
+        fs::write(&recipe_b, &second_recipe).unwrap();
+        let recipe_inputs = vec![
+            TrainInput {
+                key: "library:blorp.md".to_string(),
+                path: recipe_a,
+                kind: "library".to_string(),
+                content: Ok(first_recipe),
+            },
+            TrainInput {
+                key: "library:blorp2.md".to_string(),
+                path: recipe_b,
+                kind: "library".to_string(),
+                content: Ok(second_recipe),
+            },
+        ];
+        let report = train_domains_with_seeds(&models, recipe_inputs, None, None).unwrap();
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        assert_eq!(report.covered_by_added, 1, "{report:?}");
+        assert!(report.contributions_added >= 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(model
+            .contributions
+            .iter()
+            .any(|contribution| contribution.relation == "example_instance"
+                && contribution.scope == "recipe"
+                && contribution.term == "widget"));
+        let target = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "blorp")
+            .expect("markup target");
+        assert!(!target.pack_text.contains("example_instance") || target.pack_text.contains("has_attribute"));
+        assert!(model
+            .contributions
+            .iter()
+            .filter(|c| c.relation == "example_instance")
+            .all(|c| c.target_domain == target.id));
+
+        let dir2 = scratch("contrib-contract");
+        let models2 = dir2.join("models");
+        let first_lang = page_language_book();
+        let second_lang = format!("{first_lang}\nExtra module line for hash.\n");
+        let lang_a = dir2.join("zap.md");
+        let lang_b = dir2.join("zap2.md");
+        fs::write(&lang_a, &first_lang).unwrap();
+        fs::write(&lang_b, &second_lang).unwrap();
+        let lang_inputs = vec![
+            TrainInput {
+                key: "library:zap.md".to_string(),
+                path: lang_a,
+                kind: "library".to_string(),
+                content: Ok(first_lang),
+            },
+            TrainInput {
+                key: "library:zap2.md".to_string(),
+                path: lang_b,
+                kind: "library".to_string(),
+                content: Ok(second_lang),
+            },
+        ];
+        let report = train_domains_with_seeds(&models2, lang_inputs, None, None).unwrap();
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        assert_eq!(report.covered_by_added, 1, "{report:?}");
+        let model = load_domain_model(&models2).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(model
+            .contributions
+            .iter()
+            .any(|contribution| contribution.relation == "implements_contract"
+                && contribution.scope == "signature"
+                && contribution.kind == "function"));
+        let target = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "zap")
+            .expect("language target");
+        assert!(model
+            .contributions
+            .iter()
+            .filter(|c| c.relation == "implements_contract")
+            .all(|c| c.target_domain == target.id));
+        let mut retracted = model.clone();
+        retracted.retract(&target.id, "fixture retraction").unwrap();
+        assert!(retracted.active_contributions().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir2);
     }
 
     #[test]

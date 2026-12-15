@@ -992,9 +992,12 @@ supplies schema expectations (`markup`, `language`, `shell`, `logic`,
 components, and cues are recorded in the admission evidence receipt; secondary
 projections inform scoped cross-domain contributions. Compatible duplicate
 candidates link to an existing domain as content-addressed `covered_by`
-contributions without overwriting gold theory, and per-source training rows
-record admitted/covered_by/quarantined/refused/no-surface partitions with named
-causes. Automated admission records `AdmissionEvidence`
+contributions without overwriting gold theory; scoped `uses_term`,
+`example_instance`, and `implements_contract` links carry cross-domain evidence
+without entering target packs, and explicit theory claims emit an
+`asserted_claim` rule alongside the anchored `uses_component` fallback.
+Per-source training rows record admitted/covered_by/quarantined/refused or
+no-structured-surface partitions with named causes. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes/claims,
 span replay, held-out section precision/recall from training-only roles/types,
 precision bps, consistency)

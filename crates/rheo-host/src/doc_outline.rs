@@ -307,6 +307,14 @@ fn prop_block_re() -> &'static Regex {
     })
 }
 
+fn named_theorem_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^((?:[A-Z][A-Za-z0-9'\-]*\s+){1,8}(?:Lemma|Theorem|Proposition|Corollary|Definition|Axiom))\.\s+(.+)$")
+            .unwrap()
+    })
+}
+
 fn split_label_rest(rest: &str) -> Option<(String, String)> {
     let mut parts = rest.splitn(2, char::is_whitespace);
     let raw_first = parts.next().unwrap_or("");
@@ -360,6 +368,28 @@ fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
             end_line: 0,
             claim: false,
         });
+    }
+    if let Some(caps) = named_theorem_re().captures(line) {
+        let prefix = caps.get(1).map(|m| m.as_str()).unwrap_or("").trim();
+        let keyword = prefix
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let claim = matches!(
+            keyword.as_str(),
+            "lemma" | "theorem" | "proposition" | "corollary" | "definition" | "axiom"
+        );
+        if claim {
+            return Some(TheoryBlock {
+                kind: keyword,
+                label: String::new(),
+                title: prefix.to_string(),
+                line: 0,
+                end_line: 0,
+                claim,
+            });
+        }
     }
     for word in ["ARTICLE", "SECTION", "CHAPTER", "PART"] {
         if line == word || line.starts_with(&format!("{word} ")) || line.starts_with(&format!("{word}.")) {
@@ -851,6 +881,8 @@ mod tests {
             "Theorem 2.1: Limit Laws",
             "The limit of a sum is the sum of limits.",
             "",
+            "Soundness Theorem. For any sentences, validity follows from provability.",
+            "",
             "PROP. I.  Substance is prior to its modifications.",
             "Proof.--This is clear from definitions.",
             "",
@@ -880,6 +912,11 @@ mod tests {
         }));
         assert!(parsed.theory_blocks.iter().any(|block| {
             block.kind == "proposition" && block.label == "I" && block.claim
+        }));
+        assert!(parsed.theory_blocks.iter().any(|block| {
+            block.kind == "theorem"
+                && block.title == "Soundness Theorem"
+                && block.claim
         }));
         assert!(parsed.theory_blocks.iter().any(|block| {
             block.kind == "proof" && !block.claim

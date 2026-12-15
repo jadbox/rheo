@@ -243,7 +243,7 @@ and gated); cookbook recipe routing must not regress.
 flips routing; a URL/bracket token becomes a domain head; or a reference
 overwrites the active `html5` domain.
 
-## 7. OpenLogic proof/definition claim reader — `[ ]`
+## 7. OpenLogic proof/definition claim reader — `[x]`
 
 **Requirement.** Extract explicit inline definition/lemma/theorem statements
 and proof supports from formal-logic prose when they have unambiguous cue
@@ -253,18 +253,21 @@ claims.
 
 **Slices.**
 
-- [ ] 7.1 Extend shared outline/theory parsing for explicit inline claim cues
-  (`Definition`, `Lemma`, `Theorem`, `Proof.`) while rejecting prose references
-  and TOC/page furniture.
-- [ ] 7.2 Emit typed claims and proof-support units with exact line spans;
-  reuse held-out validation and conflict checks.
-- [ ] 7.3 Add OpenLogic fixtures and measure library impact; keep
-  non-claim prose books refused.
+- [x] 7.1 Extended `doc_outline` with named theorem/lemma/proposition/
+  corollary/definition/axiom lines (`Soundness Theorem. ...`) while rejecting
+  prose references and TOC/page furniture; `Proof.` supports parse separately.
+- [x] 7.2 Typed claims/proofs emit replayable spans; theory-block fallback to
+  schema template kinds uses only kinds present in the training map. OpenLogic
+  now produces 5 claims + proof supports, replay 199/199, held-out 52/57
+  (9122 bps), and links as `covered_by formal_logic` rather than a new
+  near-duplicate.
+- [x] 7.3 Added inline-claim outline fixture; prose-only/non-claim books remain
+  refused or no-structured-surface. No invented claims.
 
 **Falsifier.** A metalinguistic mention becomes a claim; proof support counts as
 a claim; a prose sentence passes on cue words alone; or OpenLogic fails replay.
 
-## 8. Real theory laws from explicit blocks — `[ ]`
+## 8. Real theory laws from explicit blocks — `[x]`
 
 **Requirement.** Turn explicit theory blocks into canonical `DomainLaw` rows
 or typed relations when a deterministic template is provable. Do not invent
@@ -273,18 +276,22 @@ no explicit template applies.
 
 **Slices.**
 
-- [ ] 8.1 Define deterministic claim templates (e.g., property/definition,
-  implication/equivalence, axiom/rule) with source spans and conflicts.
-- [ ] 8.2 Gate pack derivation and counterexample checks; ensure theory domains
-  derive from real laws or stay on the anchored fallback.
-- [ ] 8.3 Add fixtures for template extraction and rejection of ambiguous
-  prose; retrain and record derivation coverage.
+- [x] 8.1 Added the deterministic explicit-claim template: claim blocks emit
+  `asserts(head, claim)` relations with source spans and an `asserted_claim`
+  law (`asserted_claim(?x, ?y) :- asserts(?x, ?y).`); ambiguous prose does not
+  synthesize laws.
+- [x] 8.2 Theory packs carry the anchored `uses_component` fallback plus
+  `asserted_claim`; pack derivation and verification tests pass
+  (`pack.derives("asserted_claim", ...)`).
+- [x] 8.3 Theory fixture verifies two rules and derivation; library v26
+  evidence rules count is 2 for admitted/covered theory books. Richer
+  implication/equivalence templates remain future work.
 
 **Falsifier.** A law is synthesized from prose without an exact template/span;
 an ambiguous sentence becomes a universal law; or a generic fallback is
 misreported as a learned law.
 
-## 9. Cross-domain contribution extensions — `[ ]`
+## 9. Cross-domain contribution extensions — `[x]`
 
 **Requirement.** Extend the contribution ledger beyond `invokes_command` and
 `covered_by` with source-attested `uses_term`, `example_instance`, and
@@ -293,29 +300,42 @@ against target role/kind, and never enter target packs as axioms.
 
 **Slices.**
 
-- [ ] 9.1 Emit `uses_term`/`example_instance` from typed code/recipe blocks
-  targeting unique active domains; reject ambiguous targets.
-- [ ] 9.2 Add `implements_contract` only from explicit contract/signature
-  evidence with target expectation/role checks.
-- [ ] 9.3 Verify retraction/conflict inheritance and add cross-domain
-  fixtures; measure contribution counts without polluting target packs.
+- [x] 9.1 Page-language code blocks emit `uses_term` for shell option flags
+  and recipe blocks emit `example_instance` for element tags; pending
+  contributions resolve only a unique active target domain, excluding the
+  same source, and reject ambiguous targets.
+- [x] 9.2 Function signatures emit `implements_contract` with signature scope
+  and function kind; target schema/kind checks apply.
+- [x] 9.3 Fixtures verify `uses_term`, `example_instance`, and
+  `implements_contract` links, target pack non-pollution, and retraction
+  inheritance. Library v26 has 58 contributions (26 `invokes_command`, 27
+  `uses_term`, 5 `covered_by`); cross-domain example/signature links are
+  emitted only when a unique target exists.
 
 **Falsifier.** An example becomes a universal fact/rule; a contribution has no
 span replay/target-kind check; or a contribution retracts nothing when its
 target/origin retracts.
 
-## 10. Report hygiene for prose-only sources — `[ ]`
+## 10. Report hygiene for prose-only sources — `[x]`
 
 **Requirement.** Distinguish legacy prose-candidate quarantine (`no_laws`) from
 a source with no structured surface so the per-book denominator is accurate.
 
 **Slices.**
 
-- [ ] 10.1 Track structured-surface presence per source; set manifest status
-  `no_structured_surface` when no structured candidate was emitted, preserving
-  legacy refused causes separately.
-- [ ] 10.2 Update train/report/model-domains JSON and CLI assertions; verify
-  library partition counts and keep JSON stdout clean.
+- [x] 10.1 Training tracks whether a structured extraction occurred; sources
+  without one report `no_structured_surface` while legacy quarantined/refused
+  counts and causes remain persisted.
+- [x] 10.2 CLI tests assert the three-way partition (admitted, covered_by,
+  no_structured_surface) and the manifest/JSON summary; JSON stdout stays
+  clean. Library v26 per-book: 6 admitted, 5 covered_by, 18
+  no_structured_surface; final library v26 (`domain-extractor/v26`): 36
+  analyzed, 13 active domains, 11 auto candidates / 6 admitted / 5 covered_by /
+  0 auto-quarantined, held-out 650/667, 58 contributions (53 added + 5
+  covered_by), 188 candidates, 14 expectations, 20 plans, 2.8 MB domain model,
+  `model verify` passes, training ~19 s; tests: doc_outline 4, domain_induct
+  20, host domain 14, schema 2, model 11, learn 6, CLI domain_learning 10,
+  CLI train 10; clippy clean.
 
 **Falsifier.** A novel/poetry source is reported as a failed structured domain;
 a refusal cause is lost; or a structured candidate is mislabelled prose-only.

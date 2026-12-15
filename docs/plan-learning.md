@@ -1140,3 +1140,28 @@ HTML5 Pocket Reference refs 174, recipes 0, replay 174/174, held-out 37/37 at
 10000 bps; HTML5 Cookbook stays markup recipes (95/95); 30 contributions
 (26 scoped + 4 covered_by), 187 candidates, 14 expectations, 20 plans, 2.6 MB
 domain model, `model verify` passes; training ~17 s.
+
+
+### 12.26 Inline claims, claim laws, contribution extensions, report hygiene (v26)
+
+Named inline theorem/lemma/proposition/corollary/definition/axiom lines now
+lease `TheoryBlock` claims with replayable spans; OpenLogic yields 5 claims and
+proof supports, held-out 52/57 (9122 bps), and links as `covered_by
+formal_logic` rather than spawning a near-duplicate domain. Explicit claim
+blocks emit `asserts(head, claim)` relations and an `asserted_claim` rule
+(`asserted_claim(?x, ?y) :- asserts(?x, ?y).`) alongside the anchored
+`uses_component` fallback. The contribution ledger adds `uses_term` (shell
+option flags in page-language code), `example_instance` (recipe element tags),
+and `implements_contract` (function signatures), with unique-target,
+schema-kind, same-source exclusion, replay, and retraction inheritance checks.
+Sources without structured extraction now report `no_structured_surface` while
+preserving legacy quarantine/refusal causes.
+
+Library v26 (`domain-extractor/v26`): 36 analyzed, 13 active domains (7 blessed
++ auto html5/bash/go/rust/ethics/bun), 11 auto candidates / 6 admitted / 5
+covered_by (html5-ref, wgsl, calculus, constitution, logic) / 0
+auto-quarantined, held-out 650/667, 58 contributions (26 invokes_command, 27
+uses_term, 5 covered_by; 53 added + 5 covered_by), 188 candidates, 14
+expectations, 20 plans, 2.8 MB domain model, 280 KB / 67 shapes / 221 sections
+shape model; per-book 6 admitted, 5 covered_by, 18 no_structured_surface;
+`model verify` passes; training ~19 s.
