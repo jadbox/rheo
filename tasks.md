@@ -819,6 +819,10 @@ one pure admission plan; remove duplicated schema/extraction/admission policy.
   expectation, and supersession from candidate + evidence + active model;
   `train_domains_with_seeds` only applies the plan and handles I/O/cache/
   report updates.
+- [x] Module split: `domain.rs` now keeps schema/model/verification/replay and
+  re-exports `domain/answer.rs`, `domain/compile.rs`, `domain/store.rs`, and
+  `domain/train.rs` so the public surface is unchanged while training, pack
+  compilation, storage, and answer rendering evolve independently.
 - [x] Unified candidate pack compiler: `compile_candidate_pack` serves both
   lexicon and domain modes; rule predicates use
   `domain_pack::is_builtin_relation` instead of a copied builtin list.
