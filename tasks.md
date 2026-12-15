@@ -34,7 +34,7 @@
 - Pre-existing unrelated failure: `proposal::tests::the_real_changelog_is_zero_delete_update_with_named_refusals`
   also fails at clean `HEAD`.
 
-## 1. True leave-one-section-out validation — `[~]`
+## 1. True leave-one-section-out validation — `[x]`
 
 **Requirement.** Validate every candidate by holding out whole sections before
 extraction, deriving schema roles/types only from training sections, then
@@ -44,9 +44,10 @@ recall separately from replay.
 
 **Slices.**
 
-- [~] 1.1 Pre-scan structural section sets (markdown headings, recipe titles,
+- [x] 1.1 Pre-scan structural section sets (markdown headings, recipe titles,
   page headings, shell chapters) before extraction and choose held-out sections
-  deterministically. Numbered outlines will reuse the same selector in §2.
+  deterministically. Numbered outlines now reuse the same selector through
+  `DocumentOutline.numbered_headings` in §2.
 - [x] 1.2 Training-only kind/role map from non-held-out units (concept names,
   unit-kind bucket, syntax lead token from the source line) predicts held-out
   unit kinds; missing evidence abstains rather than matching. Term fallback
@@ -68,7 +69,7 @@ recall separately from replay.
 predictor; held-out precision or recall below threshold still admits; an
 abstention counts as a match; or old evidence stops verifying.
 
-## 2. Page-outline theory adapter — `[ ]`
+## 2. Page-outline theory adapter — `[x]`
 
 **Requirement.** Extend the shared `DocumentOutline` and structured induction
 with numbered heading/chapter/article/section and
@@ -79,16 +80,37 @@ OpenLogic, Calculus, Spinoza, US Constitution, Business Law, and Blackstone.
 
 **Slices.**
 
-- [ ] 2.1 Extend `doc_outline` with numbered headings and theory-block spans
-  (filter TOC dot leaders and page numbers); reuse it for scoring and
-  extraction.
-- [ ] 2.2 Extract typed theory units into `DomainPack` concepts/relations and
-  an explicit `claims` evidence count (do not mislabel theorems as recipes).
-- [ ] 2.3 Gate theory admission on explicit normative blocks, typed theory,
-  replay, true held-out precision/recall, conflict checks, and unique name;
-  record duplicate/blessed collisions rather than creating near-duplicates.
-- [ ] 2.4 Measure library candidates and keep non-theory prose/poetry/dictionary
-  sources refused with named causes.
+- [x] 2.1 Extended `doc_outline` with `NumberedHeading` and `TheoryBlock`
+  spans (definition/axiom/theorem/lemma/proposition/corollary/rule/proof/
+  summary/article/section/chapter/part), filtering TOC dot leaders, page
+  numbers, prose markers, duplicate page headers, and trailing Project
+  Gutenberg license boilerplate. Detection scoring and theory extraction read
+  the same outline.
+- [x] 2.2 `extract_outline_theory_book` lowers headings and explicit theory
+  claims into typed concepts/relations/units with replayable `line:start-end`
+  spans, proof support units, explicit `AdmissionEvidence.claims`, and
+  structural concepts/relations reserved past extraction caps. Theorems are
+  never counted as recipes.
+- [x] 2.3 Theory admission requires explicit claims >=3, structural headings
+  >=2, theory density >=10 bps, typed relations, replay, true held-out
+  precision/recall, consistency, and router expectation. Duplicate domain
+  collisions (exact or salient-prefix names, e.g. `constitution` vs
+  `constitutional_law`) quarantine as `duplicate_domain` without overwriting
+  blessed or active domains.
+- [x] 2.4 Library v21 (`domain-extractor/v21`): 36 analyzed, **12 active
+  domains** (7 blessed + auto `html5`, `bash`, `go`, `rust`, `ethics`),
+  **8 auto candidates / 5 admitted / 3 quarantined** (`calculus`,
+  `constitution`, `wgsl` all `duplicate_domain`); held-out **523/535** overall
+  (admitted auto: html5 95/95, go 66/66, bash 33/33, rust 67/67, ethics
+  140/150 at 9333 bps precision/recall; duplicates: calculus 88/88,
+  constitution 5/5, wgsl 29/31); 26 contributions, 185 candidates, 14
+  expectations, 18 plans, 2.3 MB domain model; shape model 280 KB / 67 shapes
+  / 221 sections; `model verify` passes; library training ~16 s. OpenLogic
+  (headings/proofs but no explicit claim blocks), Business Law, Blackstone,
+  poetry, and dictionary sources stay refused/not structured; the legacy
+  OpenLogic prose candidate remains `unanchored_theory`. Tests: doc_outline 3,
+  domain_induct 16, host domain 14, schema 2, model 11, learn 6, CLI
+  domain_learning 9, CLI train 10; clippy clean.
 
 **Falsifier.** Heading/TOC text becomes a concept; a theorem/definition is
 counted as a recipe; a prose book passes on heading count alone; or a duplicate

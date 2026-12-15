@@ -266,7 +266,9 @@ boundary:
   routes, upper-ontology kinds, role expectations, cue aliases, and allowed
   kinds. Structured books (recipe `Problem`/`Solution` blocks, page-form shell
   outlines with `$ ` prompts, page-form technical language declarations,
-  generic markdown headings/bullets/declarations) emit text-free typed units
+  generic markdown headings/bullets/declarations, and numbered page outlines
+  with explicit definition/axiom/theorem/proposition/article/section claim
+  blocks) emit text-free typed units
   and an `AdmissionEvidence` receipt stored once in the model evidence ledger.
   Ranked schema projections record structural density, heading cues, and
   distinct vocabulary cues; the highest supported projection supplies the
@@ -281,9 +283,11 @@ boundary:
   provenance only. A pure admission-plan function decides auto quarantine,
   retraction, expectation, and supersession. Optional
   `<source>.proposals.json` sidecars accept LLM-proposed units only after
-  `line:N` replay and label failures `Hypothesized`. Library v19 yields auto
-  domains `html5`, `bash`, `go`, and `rust` alongside the blessed branches,
-  with scoped `invokes_command` contributions into `bash`.
+  `line:N` replay and label failures `Hypothesized`. Library v21 yields auto
+  domains `html5`, `bash`, `go`, `rust`, and `ethics` alongside the blessed
+  branches; `calculus`, `constitution`, and `wgsl` record duplicate evidence
+  without overwriting blessed domains, and scoped `invokes_command`
+  contributions feed `bash`.
 
 - **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
   blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,

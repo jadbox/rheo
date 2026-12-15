@@ -1041,3 +1041,35 @@ quarantined (`tour-of-wgsl` duplicate), held-out 290/292 overall: html5 95/95,
 go 66/66, bash 33/33, rust 67/67 (10000 bps precision/recall), wgsl duplicate
 29/31 (9354 bps); 26 contributions, 1.8 MB domain model, shape model 280 KB /
 67 shapes / 221 sections; `model verify` passes; library training ~15 s.
+
+
+### 12.22 Page-outline theory adapter (v21)
+
+`DocumentOutline` now owns numbered headings and explicit theory-block spans
+(definition, axiom, theorem, lemma, proposition, corollary, rule, proof,
+summary, article, section, chapter, part). The parser rejects TOC dot leaders,
+page-numbered headings, prose sentences that merely start with a theory word,
+duplicate chapter page headers, and trailing Project Gutenberg license
+boilerplate. The structural detector scores theory schemas from explicit
+claims, structural headings, and block-kind cues; prose books with headings
+alone are not candidates.
+
+`extract_outline_theory_book` lowers explicit claims to typed concepts,
+relations, units, and `AdmissionEvidence.claims` (theorems are never recipes);
+proofs become support units only. Structural concepts and the head-role
+relation are reserved past extraction caps so large books still anchor. Theory
+admission requires explicit claim support, structural headings, theory density
+>=10 bps, replay, true held-out precision/recall, consistency, and unique
+non-colliding domain names. Exact or salient-prefix duplicate names quarantine
+as `duplicate_domain`; blessed domains are never overwritten. `line:start-end`
+locators replay multi-line standalone definitions/proofs.
+
+Library v21 (`domain-extractor/v21`): 36 analyzed, 12 active domains (7 blessed
++ auto html5/bash/go/rust/ethics), 8 auto candidates / 5 admitted / 3
+quarantined (`calculus`, `constitution`, `wgsl` duplicate), held-out 523/535
+overall (auto-admitted html5/bash/go/rust 10000 bps, ethics 9333 bps; duplicate
+calculus 88/88, constitution 5/5, wgsl 29/31), 26 contributions, 185
+candidates, 14 expectations, 18 plans, 2.3 MB domain model; shape model 280 KB
+/ 67 shapes / 221 sections; `model verify` passes; library training ~16 s.
+OpenLogic, Business Law, Blackstone, poetry, and dictionary sources remain
+refused/not structured; only explicit claim blocks admit.

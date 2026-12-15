@@ -973,9 +973,11 @@ furniture do not become axioms.
 
 **Structured books are admitted by measured evidence, not manual review.**
 Format-aware ingestion lowers recipes, page-form outlines/prompts, page-form
-technical language headings/code declarations, and generic markdown
-headings/bullets/declarations into text-free typed units with source hashes
-and line locators. Training emits source-index/current-source/auto-accepted
+technical language headings/code declarations, generic markdown
+headings/bullets/declarations, and numbered theory outlines with explicit
+definition/axiom/theorem/proposition/proof/article/section blocks into
+text-free typed units with source hashes and line spans; explicit theory claims
+are counted separately from recipes/signatures. Training emits source-index/current-source/auto-accepted
 progress events for library runs; JSON stdout remains clean. A shared document outline owns normalized lines,
 headings, fences, and recipe spans; one declarative schema table owns routes,
 role expectations, cue aliases, allowed kinds, detection vocabulary, and the
@@ -986,8 +988,8 @@ supplies schema expectations (`markup`, `language`, `shell`, `logic`,
 `mathematics`, `law`) rather than authored per-domain seeds. Projection scores,
 components, and cues are recorded in the admission evidence receipt; secondary
 projections inform scoped cross-domain contributions. Automated admission records `AdmissionEvidence`
-(normative blocks/sections, typed relations/rules/signatures/recipes, span
-replay, held-out section precision/recall from training-only roles/types,
+(normative blocks/sections, typed relations/rules/signatures/recipes/claims,
+span replay, held-out section precision/recall from training-only roles/types,
 precision bps, consistency)
 once in a content-addressed model evidence ledger; candidates and domains
 reference the evidence id. A pure admission-plan function decides quarantine,

@@ -29,6 +29,9 @@ const MIN_MARKUP_RECIPES: usize = 2;
 const MIN_LANGUAGE_HEADINGS: usize = 2;
 const MIN_LANGUAGE_DECLARATIONS: usize = 4;
 const MIN_SHELL_PROMPTS: usize = 5;
+const MIN_THEORY_CLAIMS: usize = 3;
+const MIN_THEORY_HEADINGS: usize = 2;
+const MIN_THEORY_DENSITY_BPS: u32 = 10;
 const HEADING_CUE_SCORE: u32 = 10;
 const MAX_HEADING_CUES: u32 = 8;
 const MAX_VOCABULARY_CUES: u32 = 24;
@@ -81,6 +84,41 @@ pub struct AutoAdmissionPlan {
 
 /// Pure decision over candidate + evidence + active model view. No filesystem
 /// or report mutation happens here; the same policy is unit-testable in memory.
+fn name_tokens(name: &str) -> Vec<String> {
+    const GENERIC: &[&str] = &[
+        "law", "laws", "legal", "logic", "formal", "mathematics", "math", "theory",
+        "system", "systems", "book", "volume", "guide", "learning", "introduction",
+        "essentials", "principles", "practice", "studies", "common", "general",
+        "basic", "basics", "advanced", "analysis",
+    ];
+    normalize_id(name)
+        .split('_')
+        .filter(|token| token.len() >= 3 && !GENERIC.contains(token))
+        .map(str::to_string)
+        .collect()
+}
+
+fn domain_names_similar(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let left_tokens = name_tokens(left);
+    let right_tokens = name_tokens(right);
+    left_tokens.iter().any(|left| {
+        right_tokens.iter().any(|right| {
+            if left == right {
+                return true;
+            }
+            let common = left
+                .chars()
+                .zip(right.chars())
+                .take_while(|(a, b)| a == b)
+                .count();
+            common >= 6
+        })
+    })
+}
+
 pub fn plan_auto_admission(
     candidate: &DomainCandidate,
     evidence: &AdmissionEvidence,
@@ -121,9 +159,15 @@ pub fn plan_auto_admission(
             supersede: None,
         };
     }
+    let similar_active = model
+        .domains
+        .iter()
+        .filter(active)
+        .any(|domain| domain_names_similar(&domain.name, &candidate.name));
     if old_same_name
         .iter()
         .any(|domain| !same_source(domain))
+        || similar_active
     {
         return AutoAdmissionPlan {
             cause: Some("duplicate_domain".to_string()),
@@ -328,6 +372,7 @@ struct Builder {
     recipes: usize,
     conflict: bool,
     explicit_rules: usize,
+    claims: usize,
     notes: Vec<String>,
     contributions: Vec<PendingContribution>,
     holdout_sections: BTreeSet<String>,
@@ -384,18 +429,52 @@ impl Builder {
     }
 
     fn add_unit(&mut self, kind: &str, name: &str, role: &str, section: &str, line: usize) {
+        self.add_unit_span(kind, name, role, section, line, line);
+    }
+
+    fn add_unit_span(
+        &mut self,
+        kind: &str,
+        name: &str,
+        role: &str,
+        section: &str,
+        start_line: usize,
+        end_line: usize,
+    ) {
         let name = normalize_id(name);
         if name.is_empty() || name.len() > 96 || self.units.len() >= 512 {
             return;
         }
+        let end_line = end_line.max(start_line);
+        let locator = if end_line > start_line {
+            format!("line:{start_line}-{end_line}")
+        } else {
+            format!("line:{start_line}")
+        };
         self.units.push(StructuredUnit {
             kind: kind.to_string(),
             name,
             role: role.to_string(),
             section: normalize_id(section),
-            locator: format!("line:{line}"),
+            locator,
             source_hash: self.source_hash.clone(),
         });
+    }
+
+    fn add_required_concept(&mut self, name: &str, kind: &str) {
+        let name = normalize_id(name);
+        let kind = normalize_id(kind);
+        if name.is_empty() || kind.is_empty() {
+            return;
+        }
+        if let Some(existing) = self.concepts.get(&name) {
+            if existing.kind != kind {
+                self.conflict = true;
+                self.notes.push(format!("{name}: {} vs {kind}", existing.kind));
+            }
+            return;
+        }
+        self.concepts.insert(name.clone(), Concept { name, kind });
     }
 
     fn add_role(&mut self, role: &str, role_kind: &str) {
@@ -410,17 +489,28 @@ impl Builder {
     }
 
     fn add_structural_rule(&mut self) {
-        let head = self.head.clone();
-        let role = self.route.role;
-        self.add_concept("uses", "relation");
-        self.add_concept("has_component", "relation");
-        self.add_relation("has_component", &head, role);
+        let head = normalize_id(&self.head);
+        let role = normalize_id(self.route.role);
+        let role_kind = self.route.role_kind;
+        self.add_required_concept("uses", "relation");
+        self.add_required_concept("has_component", "relation");
+        self.add_required_concept(&role, role_kind);
+        if !head.is_empty() && !role.is_empty() {
+            self.relations.insert(
+                ("has_component".to_string(), head.clone(), role.clone()),
+                DomainRelation {
+                    kind: "has_component".to_string(),
+                    from: head,
+                    to: role,
+                },
+            );
+        }
     }
 
     fn finish(mut self, lines: &[&str]) -> BookExtraction {
         let head = self.head.clone();
         let kind = self.route.kind;
-        self.add_concept(&head, kind);
+        self.add_required_concept(&head, kind);
         self.add_structural_rule();
         self.units.sort();
         self.units.dedup();
@@ -575,7 +665,9 @@ impl Builder {
         } else if self.normative_sections.len() < MIN_SECTIONS {
             cause = Some("insufficient_sections".to_string());
         } else if self.relations.is_empty()
-            || (self.explicit_rules == 0 && self.signatures.len() + self.recipes < 2)
+            || (self.explicit_rules == 0
+                && self.signatures.len() + self.recipes < 2
+                && self.claims < MIN_THEORY_CLAIMS)
         {
             cause = Some("no_typed_theory".to_string());
         } else if self.units.is_empty() || replay_matched != self.units.len() {
@@ -607,6 +699,7 @@ impl Builder {
             rules: 1 + self.explicit_rules,
             signatures: self.signatures.len(),
             recipes: self.recipes,
+            claims: self.claims,
             units_total,
             replay_checked: units_total,
             replay_matched,
@@ -702,6 +795,11 @@ fn replay_unit(unit: &StructuredUnit, lines: &[&str]) -> bool {
 
 fn parse_locator(locator: &str) -> Option<(usize, usize)> {
     let rest = locator.strip_prefix("line:")?;
+    if let Some((start, end)) = rest.split_once('-') {
+        let start = start.parse::<usize>().ok()?;
+        let end = end.parse::<usize>().ok()?;
+        return (start > 0 && end >= start).then_some((start, end));
+    }
     let line = rest.parse::<usize>().ok()?;
     Some((line, line))
 }
@@ -906,16 +1004,65 @@ fn structural_counts(lines: &[&str]) -> StructuralCounts {
     counts
 }
 
+fn theory_outline_counts(outline: &crate::doc_outline::Outline) -> (u32, u32) {
+    let claims = outline
+        .theory_blocks
+        .iter()
+        .filter(|block| block.claim)
+        .count() as u32;
+    let headings = outline.numbered_headings.len() as u32
+        + outline
+            .theory_blocks
+            .iter()
+            .filter(|block| {
+                !block.claim && matches!(block.kind.as_str(), "article" | "chapter" | "part")
+            })
+            .count() as u32;
+    (claims, headings)
+}
+
+fn theory_block_cue_count(outline: &crate::doc_outline::Outline, schema: &str) -> u32 {
+    outline
+        .theory_blocks
+        .iter()
+        .filter(|block| match schema {
+            "logic" => matches!(block.kind.as_str(), "proposition" | "corollary"),
+            "mathematics" => matches!(
+                block.kind.as_str(),
+                "theorem" | "lemma" | "definition" | "rule"
+            ),
+            "law" => matches!(block.kind.as_str(), "article" | "section"),
+            _ => false,
+        })
+        .count() as u32
+}
+
+fn theory_density_bps(outline: &crate::doc_outline::Outline, lines: u32) -> u32 {
+    let (claims, headings) = theory_outline_counts(outline);
+    claims
+        .saturating_add(headings)
+        .saturating_mul(10_000)
+        .checked_div(lines)
+        .unwrap_or(0)
+}
+
 fn schema_supported(
     schema: &str,
     recipes: u32,
     markdown_book: bool,
     counts: &StructuralCounts,
+    outline: &crate::doc_outline::Outline,
 ) -> bool {
     match schema {
         "markup" => recipes >= MIN_MARKUP_RECIPES as u32,
         "language" => markdown_book || counts.declarations >= MIN_LANGUAGE_DECLARATIONS as u32,
         "shell" => counts.prompts >= MIN_SHELL_PROMPTS as u32,
+        "logic" | "mathematics" | "law" | "system" => {
+            let (claims, headings) = theory_outline_counts(outline);
+            claims >= MIN_THEORY_CLAIMS as u32
+                && headings >= MIN_THEORY_HEADINGS as u32
+                && theory_density_bps(outline, counts.lines) >= MIN_THEORY_DENSITY_BPS
+        }
         _ => false,
     }
 }
@@ -925,9 +1072,9 @@ fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Optio
     let counts = structural_counts(lines);
     let markdown_book =
         outline.markdown_headings.len() >= MIN_LANGUAGE_HEADINGS && outline.has_fences();
-    if !["markup", "language", "shell"]
+    if !["markup", "language", "shell", "logic", "mathematics", "law", "system"]
         .iter()
-        .any(|schema| schema_supported(schema, recipes, markdown_book, &counts))
+        .any(|schema| schema_supported(schema, recipes, markdown_book, &counts, outline))
     {
         return None;
     }
@@ -941,6 +1088,19 @@ fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Optio
         page_headings(lines)
             .into_iter()
             .map(|(_, title)| title.to_ascii_lowercase()),
+    );
+    titles.extend(
+        outline
+            .numbered_headings
+            .iter()
+            .map(|heading| heading.title.to_ascii_lowercase()),
+    );
+    titles.extend(
+        outline
+            .theory_blocks
+            .iter()
+            .filter(|block| !block.title.is_empty())
+            .map(|block| block.title.to_ascii_lowercase()),
     );
     let mut projections = Vec::new();
     for spec in &crate::schema::SCHEMAS {
@@ -980,26 +1140,41 @@ fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Optio
                     .checked_div(counts.lines)
                     .unwrap_or(0)
             }
+            "logic" | "mathematics" | "law" | "system" => {
+                let (claims, headings) = theory_outline_counts(outline);
+                if claims > 0 {
+                    components.insert("claims".to_string(), claims);
+                }
+                if headings > 0 {
+                    components.insert("structural_headings".to_string(), headings);
+                }
+                theory_density_bps(outline, counts.lines)
+            }
             _ => 0,
         };
         if density_bps > 0 {
             components.insert("structural_density_bps".to_string(), density_bps);
         }
-        let supported = schema_supported(schema, recipes, markdown_book, &counts);
+        let supported = schema_supported(schema, recipes, markdown_book, &counts, outline);
         let structural_score = if supported {
             STRUCTURAL_EVIDENCE_FLOOR.saturating_add(density_bps)
         } else {
             0
         };
         let headings = crate::schema::heading_cue_hits(&titles, schema);
+        let block_cues = theory_block_cue_count(outline, schema);
         if headings > 0 {
             components.insert("normative_headings".to_string(), headings);
+        }
+        if block_cues > 0 {
+            components.insert("theory_block_cues".to_string(), block_cues);
         }
         if !cues.is_empty() {
             components.insert("vocabulary_cues".to_string(), cues.len() as u32);
         }
         let heading_score = headings
             .min(MAX_HEADING_CUES)
+            .saturating_add(block_cues.min(MAX_HEADING_CUES))
             .saturating_mul(HEADING_CUE_SCORE);
         let vocabulary_score = (cues.len() as u32).min(MAX_VOCABULARY_CUES);
         let score = structural_score
@@ -1021,7 +1196,7 @@ fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Optio
             .then_with(|| left.schema.cmp(&right.schema))
     });
     let primary = projections.first()?;
-    if !schema_supported(&primary.schema, recipes, markdown_book, &counts) {
+    if !schema_supported(&primary.schema, recipes, markdown_book, &counts, outline) {
         return None;
     }
     Some(Detection {
@@ -1278,6 +1453,204 @@ fn extract_page_language_book(
     builder.finish(lines)
 }
 
+fn identifier_from_text(text: &str) -> String {
+    const STOP: &[&str] = &[
+        "a", "an", "the", "this", "that", "these", "those", "it", "is", "are", "was",
+        "were", "be", "been", "being", "of", "to", "in", "on", "for", "from", "by",
+        "with", "as", "at", "or", "and", "if", "when", "then", "than", "so", "we",
+        "let", "all", "every", "each", "some", "any", "no", "not", "but", "which",
+        "who", "whose", "where", "there", "here", "into", "over", "under", "between",
+        "through", "during", "before", "after", "above", "below",
+    ];
+    let mut picked: Vec<String> = Vec::new();
+    for token in text
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+    {
+        let lower = token.to_ascii_lowercase();
+        if picked.is_empty()
+            && (STOP.contains(&lower.as_str())
+                || lower.len() < 2
+                || lower.chars().all(|ch| ch.is_ascii_digit()))
+        {
+            continue;
+        }
+        picked.push(lower);
+        if picked.len() >= 4 {
+            break;
+        }
+    }
+    let mut name = picked.join("_");
+    if name.len() > 48 {
+        name.truncate(48);
+        name = name.trim_end_matches('_').to_string();
+    }
+    if name.len() < 2 || reserved_term(&name) {
+        String::new()
+    } else {
+        name
+    }
+}
+
+fn theory_concept_kind(schema: &str, block_kind: &str) -> &'static str {
+    let allowed = crate::schema::schema_kinds(schema);
+    let preferred: &[&str] = match block_kind {
+        "definition" => &["type", "structure", "law", "component"],
+        "axiom" | "rule" => &["law", "proposition", "structure", "component"],
+        "theorem" | "lemma" | "proposition" | "corollary" => {
+            &["proposition", "law", "structure", "component", "type"]
+        }
+        "section" => &["law", "structure", "proposition", "type"],
+        "article" | "chapter" | "part" => &["law", "structure", "type", "component"],
+        _ => &["structure", "type", "law", "component"],
+    };
+    preferred
+        .iter()
+        .find(|kind| allowed.contains(kind))
+        .copied()
+        .unwrap_or("structure")
+}
+
+fn theory_block_identifier(
+    block: &crate::doc_outline::TheoryBlock,
+    lines: &[&str],
+) -> String {
+    if !block.title.trim().is_empty() {
+        return identifier_from_text(&block.title);
+    }
+    if matches!(block.kind.as_str(), "article" | "chapter" | "part") && !block.label.is_empty() {
+        let name = normalize_id(&format!("{}_{}", block.kind, block.label));
+        return if reserved_term(&name) { String::new() } else { name };
+    }
+    let start = block.line.min(lines.len().saturating_add(1));
+    let end = block.end_line.min(lines.len().saturating_add(1));
+    let content_start = if end > start { end } else { start };
+    if content_start == 0 || content_start > lines.len() {
+        return String::new();
+    }
+    identifier_from_text(lines[content_start - 1])
+}
+
+fn extract_outline_theory_book(
+    head: String,
+    route: SchemaRoute,
+    key: &str,
+    hash: &str,
+    license: String,
+    source_kind: &str,
+    outline: &crate::doc_outline::Outline,
+) -> BookExtraction {
+    let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
+    let schema = route.name;
+    let mut builder = Builder::new(
+        head,
+        route,
+        key.to_string(),
+        hash.to_string(),
+        license,
+        source_kind,
+    );
+    let mut heading_positions: BTreeMap<usize, (String, String)> = BTreeMap::new();
+    let mut sections: BTreeSet<String> = BTreeSet::new();
+    for heading in &outline.numbered_headings {
+        let term = normalize_id(&heading.title);
+        if term.is_empty() || term.len() > 80 || term == builder.head || reserved_term(&term) {
+            continue;
+        }
+        let kind = tech_heading_kind(&heading.title, schema);
+        let head_name = builder.head.clone();
+        builder.add_concept(&term, &kind);
+        builder.add_relation("has_component", &head_name, &term);
+        builder.add_unit(&kind, &term, &kind, &term, heading.line);
+        add_cue_roles(&mut builder, &heading.title, &term, heading.line);
+        builder.normative_blocks += 1;
+        builder.normative_sections.insert(term.clone());
+        heading_positions.insert(heading.line, (term.clone(), kind));
+        sections.insert(term);
+    }
+    for block in &outline.theory_blocks {
+        if block.claim || !matches!(block.kind.as_str(), "article" | "chapter" | "part") {
+            continue;
+        }
+        let term = theory_block_identifier(block, &lines);
+        if term.is_empty()
+            || term.len() > 80
+            || term == builder.head
+            || reserved_term(&term)
+        {
+            continue;
+        }
+        let kind = theory_concept_kind(schema, &block.kind);
+        if builder
+            .concepts
+            .get(&term)
+            .is_some_and(|existing| existing.kind != kind)
+        {
+            continue;
+        }
+        let head_name = builder.head.clone();
+        builder.add_concept(&term, kind);
+        builder.add_relation("has_component", &head_name, &term);
+        builder.add_unit(&block.kind, &term, kind, &term, block.line);
+        builder.normative_blocks += 1;
+        builder.normative_sections.insert(term.clone());
+        heading_positions.insert(block.line, (term.clone(), kind.to_string()));
+        sections.insert(term);
+    }
+    builder.holdout_sections = select_holdout_sections(&sections);
+    let head_name = builder.head.clone();
+    let section_for = |line: usize| -> String {
+        heading_positions
+            .range(..=line)
+            .next_back()
+            .map(|(_, (section, _))| section.clone())
+            .unwrap_or_else(|| head_name.clone())
+    };
+    for block in &outline.theory_blocks {
+        if block.claim == false && block.kind != "proof" {
+            continue;
+        }
+        let name = theory_block_identifier(block, &lines);
+        if name.is_empty() || name.len() > 96 || reserved_term(&name) {
+            continue;
+        }
+        let section = section_for(block.line);
+        if block.kind == "proof" {
+            builder.add_unit_span(
+                "proof",
+                &name,
+                "support",
+                &section,
+                block.line,
+                block.end_line,
+            );
+            continue;
+        }
+        let kind = theory_concept_kind(schema, &block.kind);
+        if builder
+            .concepts
+            .get(&name)
+            .is_some_and(|existing| existing.kind != kind)
+        {
+            continue;
+        }
+        builder.add_concept(&name, kind);
+        builder.add_relation("has_component", &head_name, &name);
+        builder.add_unit_span(
+            &block.kind,
+            &name,
+            kind,
+            &section,
+            block.line,
+            block.end_line.max(block.line),
+        );
+        builder.claims += 1;
+        builder.normative_blocks += 1;
+        builder.normative_sections.insert(section);
+    }
+    builder.finish(&lines)
+}
+
 pub fn ingest_book_with_proposals(
     text: &str,
     key: &str,
@@ -1305,6 +1678,9 @@ pub fn ingest_book_with_proposals(
             extract_page_language_book(head, route, key, hash, license, source_kind, &lines)
         }
         "shell" => extract_shell_book(head, route, key, hash, license, &lines, source_kind),
+        "logic" | "mathematics" | "law" | "system" => extract_outline_theory_book(
+            head, route, key, hash, license, source_kind, &outline,
+        ),
         _ => return None,
     };
     let extraction = apply_proposals(builder, &lines, hash, proposals);
@@ -2464,6 +2840,110 @@ mod tests {
         assert_eq!(book.evidence.held_out_matched, 0);
         assert_eq!(book.evidence.held_out_precision_bps, 0);
         assert_eq!(book.evidence.held_out_recall_bps, 0);
+    }
+
+    #[test]
+    fn outline_theory_book_extracts_claims_without_mislabeling_recipes() {
+        let text = [
+            "Zcalc",
+            "",
+            "1.1 Functions",
+            "",
+            "A function maps each input to an output value in this primer.",
+            "Definition",
+            "A function maps each input to exactly one output.",
+            "",
+            "Theorem 1.1: Function Codomain",
+            "Every function has a codomain containing its output values.",
+            "",
+            "Rule: Vertical Line Test",
+            "A vertical line intersects a function graph at most once.",
+            "",
+            "1.2 Limits",
+            "",
+            "A limit describes the value a function approaches near a point.",
+            "Definition",
+            "A limit describes the value a function approaches near a point.",
+            "",
+            "Theorem 1.2: Limit Sum",
+            "The limit of a sum is the sum of the limits.",
+            "",
+            "Rule: Limit Quotient",
+            "The limit of a quotient is the quotient of limits.",
+            "",
+        ]
+        .join("\n");
+        let book = ingest_book(&text, "library:zcalc.txt", "hash-zcalc", "library").unwrap();
+        assert_eq!(book.evidence.schema, "mathematics", "{:?}", book.evidence);
+        assert_eq!(book.candidate.kind, "mathematics");
+        assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
+        assert!(book.evidence.claims >= 5, "{:?}", book.evidence);
+        assert_eq!(book.evidence.recipes, 0);
+        assert_eq!(book.evidence.signatures, 0);
+        assert!(book
+            .evidence
+            .units
+            .iter()
+            .any(|unit| unit.locator.contains('-') && unit.kind == "definition"));
+        assert_eq!(
+            book.evidence.held_out_precision_bps,
+            10_000,
+            "{:?}",
+            book.evidence
+        );
+        assert_eq!(
+            book.evidence.held_out_recall_bps,
+            10_000,
+            "{:?}",
+            book.evidence
+        );
+        let dir = scratch("theory");
+        let models = dir.join("models");
+        let report = train_book(&dir, &models, "zcalc.txt", &text);
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(model
+            .domains
+            .iter()
+            .any(|domain| domain.name == "zcalc" && domain.kind == "mathematics"), "{:?}", model.domains.iter().map(|d| (d.name.clone(), d.kind.clone())).collect::<Vec<_>>());
+        let model_text = fs::read_to_string(models.join("domain-model.rheom")).unwrap();
+        assert!(!model_text.contains("vertical line intersects"), "{model_text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn numbered_headings_alone_do_not_make_a_theory_candidate() {
+        let text = [
+            "Essays",
+            "",
+            "1.1 First Topic",
+            "This is a prose paragraph about an argument and a function.",
+            "It has no explicit definition, axiom, theorem, or rule block.",
+            "",
+            "1.2 Second Topic",
+            "Another prose paragraph discusses a conclusion and a graph.",
+            "Still there is no structured theory block in the source.",
+            "",
+            "1.3 Third Topic",
+            "A third prose paragraph mentions a proposition and a variable.",
+            "The headings alone are not a theory.",
+            "",
+            "1.4 Fourth Topic",
+            "A fourth prose paragraph mentions a court and a contract.",
+            "The headings alone are not a theory.",
+            "",
+        ]
+        .join("\n");
+        assert!(ingest_book(&text, "library:essays.txt", "hash-essays", "library").is_none());
+    }
+
+    #[test]
+    fn similar_active_domain_names_are_duplicate_family() {
+        assert!(domain_names_similar("constitution", "constitutional_law"));
+        assert!(domain_names_similar("calculus", "calculus"));
+        assert!(!domain_names_similar("business_law", "constitutional_law"));
+        assert!(!domain_names_similar("ethics", "formal_logic"));
     }
 
     #[test]
