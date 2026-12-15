@@ -778,16 +778,20 @@ conditional reader**:
   prose-free model serialization, compound refusal, and model-only answer;
   CLI test proves end-to-end promotion and answer.
 
-**Measured library result after expectation-driven promotion (`v7`):** shape
-model 29/29 analyzed, 68 shapes (2 `conditional`, 1 `equation`), 221 sections
-(`154 equation`, `77 conditional`) across 18 sources, 281 KB. Domain model:
-9 guided sources / 154 guided equation sections, **5 active domains**
-promoted from coherent conditional theories (`Priya`/OpenLogic, `String
-type`/Rust book, `7. Each state`/Business Law, `value`/HTML5, `Functions`/WGSL
-tour), 14 quarantined lexicons, 172 candidate records, 154 refusals (`122
-no_typed_vocabulary`, `30 incoherent_theory`, `1 no_derivation:classified_as`,
-`1 no_laws`), 1 typed `conditional_rule` expectation, 5 cross-links, 759 KB.
-Model-only answer probe (`what is Functions?`) returns the derived conditional
-law with `tier: Inferred` and `model_id`; second runs skip 29/29 in ~0.07 s
-(shape) / ~0.18 s (domain). This is active discovery from the library without a
-hand-authored seed, bounded to coherent derived prose conditionals.
+**Correction (`v8`): the `v7` "5 active domains" were false positives.** Manual
+inspection found they were sentence-level buckets named after arbitrary terms:
+`Priya` (an OpenLogic example character), `String type` (`kind: great_example`),
+`7. Each state` (numbered fragment), `value` (generic HTML term), and
+`Functions` (generic WGSL term). The generic `conditional_rule` expectation
+and the tautological coherence check let them through. All five were withdrawn.
+
+The correction removes form-derived conditional expectations, requires a
+non-generic domain head and an anchored law, and adds `rheo model retract`.
+With `domain-extractor/v8`, the library now produces **0 active domains**:
+15 prose lexicons quarantined (`no_laws`), 172 candidate records, 158 refusals
+(`122 no_typed_vocabulary`, `35 untyped_domain_head`, `1 no_laws`), 0
+expectations, 0 links, 590 KB; shape model unchanged at 281 KB. This is the
+honest precision boundary: no false active domains, and a coherent anchored
+conditional theory with an explicit typed expectation still promotes (fixtures
+prove it). Retraction tests verify answers skip retracted domains while the
+record and replay history remain.

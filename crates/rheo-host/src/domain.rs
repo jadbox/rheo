@@ -20,7 +20,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v7";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v8";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -246,6 +246,15 @@ impl ModelPlan {
     }
 }
 
+/// A durable retraction of a promoted domain; the record stays for replay,
+/// but answers and discovery ignore it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Retraction {
+    pub domain_id: String,
+    pub reason: String,
+    pub receipt_id: String,
+}
+
 /// A cross-artifact link from a promoted domain to the shape it fills.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CrossLink {
@@ -276,6 +285,8 @@ pub struct DomainModel {
     pub licensed_quotes: Vec<LicensedQuote>,
     #[serde(default)]
     pub links: Vec<CrossLink>,
+    #[serde(default)]
+    pub retracted: Vec<Retraction>,
 }
 
 impl DomainModel {
@@ -290,6 +301,7 @@ impl DomainModel {
             plans: Vec::new(),
             licensed_quotes: Vec::new(),
             links: Vec::new(),
+            retracted: Vec::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -321,6 +333,7 @@ impl DomainModel {
             "plans": plans,
             "licensed_quotes": self.licensed_quotes,
             "links": self.links,
+            "retracted": self.retracted,
         });
         format!("domain_model_{}", short_digest(&canonical_json(&payload)))
     }
@@ -379,6 +392,8 @@ impl DomainModel {
         self.licensed_quotes.dedup();
         self.links.sort();
         self.links.dedup();
+        self.retracted.sort();
+        self.retracted.dedup();
     }
 
     pub fn verify(&self) -> Result<(), String> {
@@ -583,6 +598,24 @@ impl DomainModel {
                 ));
             }
         }
+        let mut retracted_ids = BTreeSet::new();
+        for retraction in &self.retracted {
+            if !domain_ids.contains(retraction.domain_id.as_str())
+                || retraction.reason.trim().is_empty()
+                || retraction.receipt_id.trim().is_empty()
+            {
+                return Err(format!(
+                    "domain model: retraction for `{}` has an invalid endpoint",
+                    retraction.domain_id
+                ));
+            }
+            if !retracted_ids.insert(retraction.domain_id.as_str()) {
+                return Err(format!(
+                    "domain model: duplicate retraction for `{}`",
+                    retraction.domain_id
+                ));
+            }
+        }
         for quote in &self.licensed_quotes {
             if quote.license.trim().is_empty() {
                 return Err("domain model: a licensed quote has no license".to_string());
@@ -654,6 +687,40 @@ impl DomainModel {
             }
         }
         Ok(())
+    }
+
+    pub fn is_retracted(&self, domain_id: &str) -> bool {
+        self.retracted
+            .iter()
+            .any(|retraction| retraction.domain_id == domain_id)
+    }
+
+    pub fn retract(&mut self, domain_id: &str, reason: &str) -> Result<String, String> {
+        if !self.domains.iter().any(|domain| domain.id == domain_id) {
+            return Err(format!("domain model: domain `{domain_id}` not found"));
+        }
+        if self.is_retracted(domain_id) {
+            return Err(format!("domain model: domain `{domain_id}` is already retracted"));
+        }
+        let reason = reason.trim();
+        let reason = if reason.is_empty() {
+            "manual_retraction"
+        } else {
+            reason
+        };
+        let receipt_id = format!(
+            "retract_{}",
+            short_digest(&canonical_json(&json!({
+                "domain_id": domain_id,
+                "reason": reason,
+            })))
+        );
+        self.retracted.push(Retraction {
+            domain_id: domain_id.to_string(),
+            reason: reason.to_string(),
+            receipt_id: receipt_id.clone(),
+        });
+        Ok(receipt_id)
     }
 
     pub fn answer_question(&self, question: &str) -> DomainAnswer {
@@ -1800,6 +1867,28 @@ fn build_lexicon_pack(candidate: &DomainCandidate) -> Result<DomainPack, String>
     Ok(pack)
 }
 
+fn generic_domain_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "entity" | "thing" | "example" | "great_example" | "term" | "word" | "concept"
+    )
+}
+
+/// A domain law must be about the candidate's named head or a declared
+/// non-generic concept/kind. Rule-local prose terms are not anchors.
+fn law_is_anchored(candidate: &DomainCandidate, law: &DomainLaw) -> bool {
+    let formula = law.formula.to_ascii_lowercase();
+    if formula.contains(&candidate.name)
+        || (!generic_domain_kind(&candidate.kind) && formula.contains(&candidate.kind))
+    {
+        return true;
+    }
+    candidate.concepts.iter().any(|concept| {
+        !generic_domain_kind(&concept.kind)
+            && (formula.contains(&concept.name) || formula.contains(&concept.kind))
+    })
+}
+
 fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
     let provenance = first_provenance(candidate)?;
     let span = format!("{}:{}", provenance.source, provenance.locator);
@@ -1826,26 +1915,11 @@ fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> 
             return Err("malformed_rule".to_string());
         }
     }
-    let coherent = candidate.laws.iter().any(|law| {
-        let formula = law.formula.to_ascii_lowercase();
-        if formula.contains(&candidate.name) || formula.contains(&candidate.kind) {
-            return true;
-        }
-        if law.kind == "rule" {
-            return candidate.concepts.iter().any(|concept| {
-                formula.contains(&concept.name) || formula.contains(&concept.kind)
-            });
-        }
-        calls(&law.formula).iter().any(|(op, _)| {
-            let op = op.to_ascii_lowercase();
-            candidate
-                .concepts
-                .iter()
-                .any(|concept| concept.name == op || concept.kind == op || op.contains(&concept.name))
-        })
-    });
-    if !coherent {
-        return Err("incoherent_theory".to_string());
+    if generic_domain_kind(&candidate.kind) {
+        return Err("untyped_domain_head".to_string());
+    }
+    if !candidate.laws.iter().any(|law| law_is_anchored(candidate, law)) {
+        return Err("unanchored_theory".to_string());
     }
     let terms: Vec<PackTerm> = candidate
         .concepts
@@ -2049,36 +2123,6 @@ fn shape_expectations(dir: &Path) -> Result<Vec<TypedExpectation>, String> {
             );
         }
     }
-    // A learned conditional form predicts that a coherent conditional theory
-    // can be extracted from the library; the domain proof/derivation gate is
-    // still required before promotion.
-    if let Some(shape) = shape_model
-        .shapes
-        .iter()
-        .find(|shape| shape.scheme == "conditional")
-        && let Some(provenance) = shape.provenance.first()
-    {
-        out.push(
-            TypedExpectation {
-                id: String::new(),
-                origin: format!("shape:{}", shape.id),
-                origin_model_id: Some(shape_model_id),
-                kind: "conditional_rule".to_string(),
-                host_kind: "conditional".to_string(),
-                role: "classified_as".to_string(),
-                expected_kind: "rule".to_string(),
-                satisfied_by: None,
-                provenance: DomainProvenance {
-                    source: provenance.source.clone(),
-                    source_hash: provenance.source_hash.clone(),
-                    kind: provenance.kind.clone(),
-                    locator: provenance.locator.clone(),
-                    license: String::new(),
-                },
-            }
-            .seal(),
-        );
-    }
     Ok(out)
 }
 
@@ -2115,18 +2159,6 @@ fn match_expectation(
                     "construction_role:{}<={}:{}",
                     expectation.role, relation.kind, relation.to
                 ));
-            }
-        }
-        return None;
-    }
-    if expectation.kind == "conditional_rule" {
-        for law in candidate.laws.iter().filter(|law| law.kind == "rule") {
-            let head = law.formula.split(":-").next().unwrap_or("").trim();
-            if let Some((pred, _args)) = parse_rule_atom(head)
-                && matches!(pred.as_str(), "classified_as" | "has_property")
-                && !candidate.facts.is_empty()
-            {
-                return Some(format!("conditional_rule:{}", law.name));
             }
         }
         return None;
@@ -2777,12 +2809,35 @@ fn expected_term(question: &str) -> Option<(String, bool)> {
     }
 }
 
+/// Append a retraction receipt to the local domain model and re-pin its
+/// version. The domain record remains for replay/audit; answers skip it.
+pub fn retract_domain(dir: &Path, domain_id: &str, reason: &str) -> Result<DomainModel, String> {
+    let mut model = load_domain_model(dir)?
+        .ok_or_else(|| format!("no domain model at {}", domain_paths(dir).0.display()))?;
+    let old_id = model.model_id.clone();
+    model.retract(domain_id, reason)?;
+    model.normalize();
+    let new_id = model.compute_id();
+    model.model_id = new_id.clone();
+    model.parent_id = Some(old_id);
+    for plan in &mut model.plans {
+        plan.model_id = new_id.clone();
+    }
+    model.verify()?;
+    let mut manifest = load_domain_manifest(dir)?.unwrap_or_default();
+    manifest.model_id = new_id.clone();
+    save_domain_model(dir, &model, &manifest)?;
+    Ok(model)
+}
+
 fn find_domain<'a>(model: &'a DomainModel, term: &str) -> Option<&'a DomainRecord> {
     let wanted = normalize_id(term);
     model
         .domains
         .iter()
-        .filter(|domain| matches!(domain.scope, DomainScope::Shared))
+        .filter(|domain| {
+            matches!(domain.scope, DomainScope::Shared) && !model.is_retracted(&domain.id)
+        })
         .find(|domain| normalize_id(&domain.display) == wanted || domain.name == wanted)
 }
 
@@ -3107,10 +3162,10 @@ mod tests {
     }
 
     #[test]
-    fn learned_conditional_form_promotes_a_coherent_prose_rule_without_a_seed() {
+    fn conditional_form_alone_does_not_promote_a_domain() {
         let dir = scratch("form-conditional");
         let models = dir.join("models");
-        let prose = "If the sky is dark, then the ground is wet.\nThe sky is dark.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
         let input = || TrainInput {
             key: "library:prose.md".to_string(),
             path: dir.join("prose.md"),
@@ -3128,15 +3183,13 @@ mod tests {
             shape_model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
         );
         let report = train_domains(&models, vec![input()]).unwrap();
-        assert_eq!(report.promoted, 1, "{report:?}");
-        assert_eq!(report.quarantined, 0, "{report:?}");
+        assert_eq!(report.promoted, 0, "{report:?}");
+        assert_eq!(report.quarantined, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
-        model.verify_links(Some(&shape_model)).unwrap();
-        assert_eq!(model.domains.len(), 1);
-        assert_eq!(model.links.len(), 1);
-        assert!(model.expectations.iter().any(|expectation| {
-            expectation.kind == "conditional_rule" && expectation.satisfied_by.is_some()
+        assert!(model.domains.is_empty());
+        assert!(model.expectations.iter().all(|expectation| {
+            expectation.kind != "conditional_rule"
         }));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -3145,8 +3198,8 @@ mod tests {
     fn natural_conditionals_extract_canonical_rules_and_promote_with_proof() {
         let dir = scratch("prose-rule");
         let models = dir.join("models");
-        let seed = "Entity requires a ground that is wet.\n";
-        let prose = "If the sky is dark, then the ground is wet.\nThe sky is dark.\n";
+        let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
         let report = train_text(
             &dir,
             &models,
@@ -3160,15 +3213,14 @@ mod tests {
         assert_eq!(domain.name, "sky");
         assert!(domain.laws.iter().any(|law| {
             law.kind == "rule"
-                && law.formula
-                    == "classified_as(ground, wet) :- classified_as(sky, dark)"
+                && law.formula == "classified_as(sky, wet) :- classified_as(sky, dark)"
         }));
         assert!(domain
             .facts
             .iter()
             .any(|fact| fact.pred == "classified_as" && fact.args == ["sky", "dark"]));
         let pack = DomainPack::parse(&domain.pack_text).unwrap();
-        assert!(pack.derives("classified_as", &["ground", "wet"]));
+        assert!(pack.derives("classified_as", &["sky", "wet"]));
         let model_text = fs::read_to_string(domain_paths(&models).0).unwrap();
         assert!(!model_text.contains("If the sky is dark"), "{model_text}");
         assert!(!model_text.contains("The sky is dark"), "{model_text}");
@@ -3189,6 +3241,33 @@ mod tests {
         if let Some(compound_model) = compound_model {
             assert!(compound_model.domains.is_empty());
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unanchored_examples_and_generic_heads_do_not_promote() {
+        let dir = scratch("unanchored");
+        let models = dir.join("models");
+        let seed = "EyeDoctor requires a jean that is in france.\n";
+        let example = "Priya is an eye doctor.\nIf Jean is in Paris, then Jean is in France.\nJean is in Paris.\n";
+        let report = train_text(
+            &dir,
+            &models,
+            &[("seed.md", seed), ("example.md", example)],
+        );
+        assert_eq!(report.promoted, 0, "{report:?}");
+        assert!(report.refused >= 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        assert!(model.domains.is_empty());
+        assert!(model.expectations.iter().all(|expectation| expectation.satisfied_by.is_none()));
+
+        let generic = "String type is a great example.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
+        let generic_report = train_text(
+            &dir,
+            &models,
+            &[("generic.md", generic)],
+        );
+        assert_eq!(generic_report.promoted, 0, "{generic_report:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3318,4 +3397,32 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn retraction_demotes_an_active_domain_without_dropping_history() {
+        let dir = scratch("retract");
+        let models = dir.join("models");
+        let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
+        let report = train_text(&dir, &models, &[("seed.md", seed), ("prose.md", prose)]);
+        assert_eq!(report.promoted, 1, "{report:?}");
+        let before = load_domain_model(&models).unwrap().unwrap();
+        let domain_id = before.domains[0].id.clone();
+        assert!(matches!(
+            before.answer_question("what is sky?"),
+            DomainAnswer::Answered { .. }
+        ));
+        let after = retract_domain(&models, &domain_id, "false positive").unwrap();
+        assert_eq!(after.domains.len(), 1);
+        assert_eq!(after.retracted.len(), 1);
+        assert_eq!(after.parent_id.as_deref(), Some(before.model_id.as_str()));
+        assert!(after.is_retracted(&domain_id));
+        after.verify().unwrap();
+        assert!(matches!(
+            after.answer_question("what is sky?"),
+            DomainAnswer::Unmatched
+        ));
+        assert!(retract_domain(&models, &domain_id, "again").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

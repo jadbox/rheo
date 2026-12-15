@@ -506,12 +506,12 @@ fn natural_prose_conditionals_can_promote_and_answer_model_only() {
     fs::create_dir_all(&library).unwrap();
     fs::write(
         sources.join("seed.md"),
-        "Entity requires a ground that is wet.\n",
+        "AtmosphericPhenomenon requires a sky that is wet.\n",
     )
     .unwrap();
     fs::write(
         sources.join("prose.md"),
-        "If the sky is dark, then the ground is wet.\nThe sky is dark.\n",
+        "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n",
     )
     .unwrap();
     let trained = run(
@@ -537,7 +537,7 @@ fn natural_prose_conditionals_can_promote_and_answer_model_only() {
     let model_text = fs::read_to_string(models.join("domain-model.rheom")).unwrap();
     assert!(!model_text.contains("If the sky is dark"), "{model_text}");
     assert!(!model_text.contains("The sky is dark"), "{model_text}");
-    assert!(model_text.contains("classified_as(ground, wet) :- classified_as(sky, dark)"));
+    assert!(model_text.contains("classified_as(sky, wet) :- classified_as(sky, dark)"));
     let envs = [
         ("RHEO_MODEL_DIR", models.as_path()),
         ("RHEO_LIBRARY_DIR", library.as_path()),
@@ -552,11 +552,86 @@ fn natural_prose_conditionals_can_promote_and_answer_model_only() {
         String::from_utf8_lossy(&answered.stderr)
     );
     let answer = json(&answered);
-    assert_eq!(answer["answer"]["term"], "sky", "{answer}");
+    assert_eq!(answer["answer"]["term"], "Sky", "{answer}");
     assert!(answer["answer"]["laws"]
         .as_array()
         .unwrap()
         .iter()
         .any(|law| law.as_str().is_some_and(|text| text.contains("classified_as"))));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn model_retract_demotes_an_active_domain_with_a_receipt() {
+    let root = scratch("retract-cli");
+    let sources = root.join("sources");
+    let models = root.join("models");
+    let library = root.join("library");
+    let ledger = root.join("ledger");
+    let text = root.join("text");
+    fs::create_dir_all(&sources).unwrap();
+    fs::create_dir_all(&library).unwrap();
+    fs::write(
+        sources.join("seed.md"),
+        "AtmosphericPhenomenon requires a sky that is wet.\n",
+    )
+    .unwrap();
+    fs::write(
+        sources.join("prose.md"),
+        "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n",
+    )
+    .unwrap();
+    let trained = run(
+        &[
+            "train",
+            "domains",
+            "--root",
+            sources.to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(trained.status.success());
+    let trained_json = json(&trained);
+    let domain_id = trained_json["promoted_ids"][0].as_str().unwrap().to_string();
+    let envs = [
+        ("RHEO_MODEL_DIR", models.as_path()),
+        ("RHEO_LIBRARY_DIR", library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+    assert!(run(&["ask", "--json", "what is Sky?"], &envs).status.success());
+    let retracted = run(
+        &[
+            "model",
+            "retract",
+            &domain_id,
+            "--reason",
+            "false positive",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        retracted.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&retracted.stdout),
+        String::from_utf8_lossy(&retracted.stderr)
+    );
+    let retracted_json = json(&retracted);
+    assert_eq!(retracted_json["status"], "ok", "{retracted_json}");
+    assert_eq!(retracted_json["retracted"][0]["domain_id"], domain_id);
+    assert!(!run(&["ask", "--json", "what is Sky?"], &envs).status.success());
+    let listed = run(
+        &["model", "domains", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[],
+    );
+    let listed_json = json(&listed);
+    assert_eq!(listed_json["retracted"][0]["domain_id"], domain_id);
+    assert_eq!(listed_json["domains"].as_array().unwrap().len(), 1);
     let _ = fs::remove_dir_all(&root);
 }

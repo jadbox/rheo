@@ -918,11 +918,16 @@ source span.
   prose reader lowers single `If/When <copula/has atom>, then <atom>`
   conditionals into canonical ground `classified_as`/`has_property` rules and
   unconditional copula/has sentences into ground facts; promotion still
-  requires a `DomainPack` derivation witness and a typed expectation. A learned
-  `conditional` form supplies a typed `conditional_rule` expectation for
-  coherent conditional theories; promotion records a verifiable domain→shape
-  cross-link. Compound, negated, pronominal, and non-copula clauses refuse
-  rather than reconstructing an elided subject or inventing a relation. Library folder PDFs train through their converted text
+  requires a `DomainPack` derivation witness and a typed expectation. A
+  candidate must carry a non-generic domain head and at least one law anchored
+  to that head or a declared concept/kind; generic heads and rule-local
+  examples refuse (`untyped_domain_head`, `unanchored_theory`). Learned
+  conditional forms guide extraction only and never create domain expectations
+  by themselves; construction roles and declared `requires` relations supply
+  typed expectations. `rheo model retract` appends a durable retraction receipt
+  that removes a domain from answers while preserving it for replay. Compound,
+  negated, pronominal, and non-copula clauses refuse rather than reconstructing
+  an elided subject or inventing a relation. Library folder PDFs train through their converted text
   mirrors, while model provenance stores one representative witness per
   source/shape pair (not every repeated sentence). Candidates promote only when
   they fill a typed expectation

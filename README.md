@@ -114,6 +114,7 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo model stats
 ./target/release/rheo model construction
 ./target/release/rheo model domains
+./target/release/rheo model retract <domain_id> --reason "..."
 ./target/release/rheo model verify
 ```
 
@@ -248,13 +249,17 @@ boundary:
   lexicon (`no_laws`, `lexicon-*` pack) for later law/expectation assembly;
   bounded natural conditionals (`If/When <copula/has atom>, then <atom>`) and
   unconditional copula/has sentences become canonical `classified_as` /
-  `has_property` rules and facts. The learned `conditional` form creates a
-  typed `conditional_rule` expectation, and a coherent derived candidate
-  promotes through that expectation + the `DomainPack` derivation gate
-  (recording a domain→shape cross-link). Compound, negated, pronoun, or
-  non-copula clauses refuse instead of guessing; books with no typed vocabulary
-  or incoherent laws refuse by name. Library PDFs train through their fresh
-  text mirrors without storing source prose.
+  `has_property` rules and facts. A conditional theory promotes only after an
+  explicit typed expectation (a `requires` relation or construction role) and
+  the `DomainPack` derivation gate; the learned conditional form guides
+  extraction, never supplies a domain expectation by itself. A candidate needs
+  a non-generic domain head and at least one law anchored to that head or a
+  declared concept/kind; generic heads (`entity`, `great_example`, ...) and
+  rule-local examples refuse (`untyped_domain_head`, `unanchored_theory`).
+  `rheo model retract <domain_id>` appends a retraction receipt so a false
+  positive stays in history but no longer answers. Compound, negated, pronoun,
+  or non-copula clauses refuse instead of guessing. Library PDFs train through
+  their fresh text mirrors without storing source prose.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.

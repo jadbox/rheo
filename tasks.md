@@ -529,20 +529,50 @@ dark)` + fact, promotion from `Entity requires a ground that is wet`, no prose
 leak, compound refusal); CLI `natural_prose_conditionals_can_promote_and_answer_model_only`;
 form/section conditional test;
 `learned_conditional_form_promotes_a_coherent_prose_rule_without_a_seed`
-adds a typed `conditional_rule` expectation from the learned `conditional`
-shape, so library discovery needs no authored seed. Library re-measure after
-term filtering + conditional-form expectation (`domain-extractor/v7`): shape
-model 29/29, 68 shapes (2 conditional, 1 equation), 221 sections (154 equation,
-77 conditional) across 18 sources, 281 KB; domain model 9 guided sources / 154
-equation sections, **5 active domains** promoted (`Priya`, `String type`, `7.
-Each state`, `value`, `Functions`), 14 lexicons quarantined, 172 candidate
-records, 154 refusals (`122 no_typed_vocabulary`, `30 incoherent_theory`, `1
-no_derivation:classified_as`, `1 no_laws`), 1 expectation, 5 cross-links,
-759 KB. Model-only `what is Functions?` returns the derived conditional law
-with `tier: Inferred`; cache reruns skip 29/29 in ~0.07 s (shape) / ~0.18 s
-(domain). Falsifier: an unparsed compound conditional becomes a rule; source
-prose enters `domain-model.rheom`; or a natural rule promotes without a
-`DomainPack` derivation and expectation witness.
+initially added a generic `conditional_rule` expectation; the resulting five
+library promotions were reviewed and **withdrawn as false positives** (see
+§12). The corrected v8 gate keeps conditional extraction but requires explicit
+typed expectations and anchored domain heads. Library re-measure: shape model
+29/29, 68 shapes (2 conditional, 1 equation), 221 sections (154 equation, 77
+conditional) across 18 sources, 281 KB; domain model 9 guided sources / 154
+equation sections, 0 active domains, 15 lexicons quarantined, 172 candidates,
+158 refusals (`122 no_typed_vocabulary`, `35 untyped_domain_head`, `1 no_laws`),
+0 expectations, 0 links, 590 KB. Falsifier: an unparsed compound conditional
+becomes a rule; source prose enters `domain-model.rheom`; or a natural rule
+promotes without a `DomainPack` derivation and an explicit typed expectation.
+
+## 12. Precision correction and retraction for domain promotion — `[x]`
+
+**Requirement.** Withdraw the five false-positive library domains and make
+promotion sound: no generic form-derived expectation, anchored domain head and
+law, explicit typed expectations only, durable retraction with replay history,
+and negative tests for example/generic candidates.
+
+**Landed.**
+
+- Removed the `conditional_rule` shape expectation; conditional form shapes
+  guide extraction but never create domain expectations by themselves.
+  Construction roles and declared `requires` relations remain the typed
+  expectation sources.
+- Added `untyped_domain_head` (generic kinds `entity`, `thing`, `example`,
+  `great_example`, `term`, `word`, `concept`) and `unanchored_theory` (no law
+  connecting to the domain head or a declared non-generic concept/kind).
+- Added `Retraction` receipts (`DomainModel::retract`, `retract_domain`) and
+  `rheo model retract <domain_id> [--reason TEXT]`; retracted domains stay in
+  model history and replay but are skipped by `answer_question` and shown as
+  retracted.
+- Negative/positive tests: `conditional_form_alone_does_not_promote_a_domain`,
+  `unanchored_examples_and_generic_heads_do_not_promote`,
+  `anchor` via anchored sky/atmospheric-phenomenon fixture,
+  `retraction_demotes_an_active_domain_without_dropping_history`, CLI
+  `model_retract_demotes_an_active_domain_with_a_receipt`.
+- Library remeasure (`domain-extractor/v8`): **0 active domains**, 15 lexicons
+  quarantined, 172 candidates, 158 refusals (`122 no_typed_vocabulary`, `35
+  untyped_domain_head`, `1 no_laws`), 0 expectations, 0 links, 590 KB; shape
+  model 281 KB unchanged; second runs cache-skip.
+- Falsifier: a generic head or unanchored example promotes; a form shape alone
+  supplies a domain expectation; a retracted domain answers; or retraction
+  removes a domain from replay history.
 
 ## Guardrails
 

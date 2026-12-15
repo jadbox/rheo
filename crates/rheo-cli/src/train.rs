@@ -198,6 +198,8 @@ fn print_report(label: &str, report: &TrainReport) {
 
 pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
     let mut action: Option<String> = None;
+    let mut retract_id: Option<String> = None;
+    let mut reason: Option<String> = None;
     let mut model_dir: Option<PathBuf> = None;
     let mut json_out = false;
     let mut index = 0usize;
@@ -205,12 +207,14 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model verify|stats|show|construction|domains [--model-dir DIR] [--json]\n\
+                    "usage: rheo model verify|stats|show|construction|domains|retract <domain_id> [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
                      Inspect the local learned shape model (`shape-model.rheom`) and domain\n\
                      model (`domain-model.rheom`). Default model dir: ./models (or\n\
                      $RHEO_MODEL_DIR). `construction` lists loop skeletons; `domains` lists\n\
-                     promoted theories, quarantined candidates, expectations, and plans."
+                     promoted theories, quarantined candidates, expectations, and plans.\n\
+                     `retract` appends a retraction receipt so a false-positive domain stays\n\
+                     in history but no longer answers."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -221,6 +225,13 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 model_dir = Some(PathBuf::from(value));
                 index += 2;
             }
+            "--reason" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--reason` requires text".to_string())?;
+                reason = Some(value.clone());
+                index += 2;
+            }
             "--json" => {
                 json_out = true;
                 index += 1;
@@ -229,16 +240,22 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 return Err(format!("model: unknown option `{other}`"));
             }
             other => {
-                if action.is_some() {
-                    return Err("model accepts one action: verify, stats, or show".to_string());
+                if action.is_none() {
+                    action = Some(other.to_string());
+                } else if action.as_deref() == Some("retract") && retract_id.is_none() {
+                    retract_id = Some(other.to_string());
+                } else {
+                    return Err(
+                        "model accepts one action: verify, stats, show, construction, domains, or retract <domain_id>"
+                            .to_string(),
+                    );
                 }
-                action = Some(other.to_string());
                 index += 1;
             }
         }
     }
     let action = action.ok_or(
-        "usage: rheo model verify|stats|show|construction|domains [--model-dir DIR] [--json]",
+        "usage: rheo model verify|stats|show|construction|domains|retract <domain_id> [--model-dir DIR] [--json]",
     )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
@@ -292,6 +309,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "expectations": domain_model.as_ref().map(|model| model.expectations.len()),
                         "plans": domain_model.as_ref().map(|model| model.plans.len()),
                         "links": domain_model.as_ref().map(|model| model.links.len()),
+                        "retracted": domain_model.as_ref().map(|model| model.retracted.len()),
                         "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
                         "model": model_path.display().to_string(),
                     }))
@@ -496,6 +514,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "expectations": domain_model.expectations,
                         "plans": domain_model.plans,
                         "links": domain_model.links,
+                        "retracted": domain_model.retracted,
                         "last_receipt": manifest.as_ref().and_then(|manifest| manifest.last_receipt.clone()),
                         "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
                         "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),
@@ -510,12 +529,17 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 );
                 for domain in &domain_model.domains {
                     println!(
-                        "  {} [{}] {} law(s) · {:?} · expectation {}",
+                        "  {} [{}] {} law(s) · {:?} · expectation {}{}",
                         domain.display,
                         domain.tier,
                         domain.laws.len(),
                         domain.scope,
-                        domain.expectation_id
+                        domain.expectation_id,
+                        if domain_model.is_retracted(&domain.id) {
+                            " · retracted"
+                        } else {
+                            ""
+                        }
                     );
                     for relation in &domain.relations {
                         println!("    {} {} -> {}", relation.kind, relation.from, relation.to);
@@ -560,8 +584,37 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        "retract" => {
+            let domain_id = retract_id
+                .as_deref()
+                .ok_or("usage: rheo model retract <domain_id> [--reason TEXT]")?;
+            let model = rheo_host::domain::retract_domain(
+                &dir,
+                domain_id,
+                reason.as_deref().unwrap_or("manual_retraction"),
+            )?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "domain_id": domain_id,
+                        "model_id": model.model_id,
+                        "parent_id": model.parent_id,
+                        "retracted": model.retracted,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "retracted {domain_id} in domain model {} (parent {:?})",
+                    model.model_id, model.parent_id
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         other => Err(format!(
-            "model: unknown action `{other}`; use verify, stats, show, construction, or domains"
+            "model: unknown action `{other}`; use verify, stats, show, construction, domains, or retract"
         )),
     }
 }
