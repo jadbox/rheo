@@ -720,6 +720,60 @@ unknown parent; a pack self-approves through its own expectation; a
 non-permissive or mislabeled source is blessed; or a promoted domain fails
 hand review.
 
+## 15. Structured library domain induction and automated admission — `[ ]`
+
+**Requirement.** Replace manual “blessed pack” curation with source-structured
+domain induction and automated admission. One maintainer cannot hand-review
+every domain; the gate must decide from replayable evidence, held-out checks,
+and measured precision, with automatic retraction on regressions.
+
+**Migration path.**
+
+- [ ] 15.1 Structured book ingestion. Parse headings, sections, tables,
+  definition lists, callouts, and code blocks from library books; classify
+  blocks as normative (`Definition`, `Rule`, `Signature`, `Recipe`,
+  `Constraint`, API/grammar) vs examples/tutorials/narrative. Emit typed
+  units with source hash + block/line spans and no source prose. Start with
+  HTML5 Cookbook, Learning the bash Shell, WGSL, OpenLogic, and Calculus.
+- [ ] 15.2 Automatic domain discovery. Build candidate domains from heading
+  subtrees and shared typed vocabularies: non-generic head from heading/title,
+  coherent term set, anchored relation/signature/recipe/rule, and refusal of
+  example-only or generic-head clusters. Root domains no longer require a
+  pre-authored `expects/3` fact; a core structural router maps schema shape
+  (language, shell, logic, mathematics, law, system) to upper-ontology roles.
+- [ ] 15.3 Automated admission criteria (no per-domain human gate). A
+  candidate becomes active only when all checks pass:
+  1. **Normative support:** at least 3 normative blocks from at least 2
+     non-example sections, with a non-generic head grounded in the heading.
+  2. **Typed theory:** at least 1 anchored relation/signature/recipe and at
+     least 1 anchored rule/constraint (or 2 signatures/recipes for a
+     grammar/API domain).
+  3. **Replay:** every extracted unit replays from its source hash + span;
+     the model stores no prose or code bodies; extraction is deterministic.
+  4. **Held-out validation:** leave-one-section-out extraction predicts the
+     held-out normative blocks at the required threshold; logic/math domains
+     must replay held-out `DomainPack` derivations; tech domains must pass
+     grammar/parse/compile/example checks; law/relational domains must pass
+     typed relation/rule consistency.
+  5. **Consistency:** no kind or rule contradiction with active domains;
+     conflicts quarantine with named cause rather than overwriting.
+  6. **Precision calibration:** maintained gold fixtures and held-out
+     precision/recall targets; any active domain below target is automatically
+     quarantined and retracted with a receipt.
+  7. **Rights/provenance:** source metadata recorded; license is provenance,
+     not an admission blocker, because the model is text-free and the source
+     stays local.
+- [ ] 15.4 LLM-assisted extraction. Proposals run outside the answer path:
+  span-grounded candidate units, deterministic span replay and consistency
+  checks, labelled `Hypothesized` until admitted; never text in the model.
+- [ ] 15.5 Calibration and scale. Run across the library including HTML5,
+  Bash, WGSL, OpenLogic, Calculus, Blackstone, US Constitution, and mislabeled
+  or non-theory sources; publish per-source promoted/quarantined/refused
+  partitions and automated precision receipts. Curated packs remain gold
+  seeds, not a prerequisite for domains. Falsifier: an active domain fails
+  replay or held-out check; an example becomes an axiom; or promotion needs
+  per-domain human review.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,

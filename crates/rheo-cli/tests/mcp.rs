@@ -58,6 +58,15 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
                 "arguments":{"target":"src/lib.rs","root":root.to_string_lossy()}
             }
         }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":6,
+            "method":"tools/call",
+            "params":{
+                "name":"read_image",
+                "arguments":{"path":"missing-image.png"}
+            }
+        }),
     ] {
         writeln!(stdin, "{request}").expect("write request");
     }
@@ -117,6 +126,15 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_str()
         .expect("optimize text");
     assert!(optimized.contains("rewrite proposed"), "{optimized}");
+    let alias = responses
+        .iter()
+        .find(|response| response["id"] == 6)
+        .expect("read_image alias");
+    let alias_error = alias["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        alias_error.contains("vision source not found"),
+        "read_image did not dispatch to inspect_media: {alias:?}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
