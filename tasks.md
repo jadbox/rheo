@@ -843,6 +843,84 @@ one pure admission plan; remove duplicated schema/extraction/admission policy.
 structure detection; an admission receipt differs from its evidence id; or
 training bypasses the pure admission plan for auto decisions.
 
+## 17. Auto-discovery expansion and many-to-many book contributions — `[ ]`
+
+**Requirement.** Make automatic domain discovery cover more library book
+structures and let one book contribute to multiple domains without diluting
+either domain. A book has one primary schema projection plus explicit,
+scoped, source-attested contributions to other domains. Contributions are
+typed relations in the one model/graph, never a second inference engine, and
+never move prose or example values into universal facts/rules.
+
+**Design constraints.**
+
+- One book -> one primary candidate (schema-owned theory) + zero or more
+  secondary `Contribution` records. A secondary contribution names its target
+  domain, target role/expectation, relation kind, and exact source spans.
+- Secondary evidence is scoped (`instance`/`recipe`/`usage`) unless the source
+  explicitly states a normative rule for that target. Examples stay witnesses;
+  they never become axioms. The Rust book may demonstrate CLI work (`$ cargo
+  run`, argument handling), which can contribute a typed shell/CLI usage link
+  to `bash`, but its Rust functions/types remain `rust` concepts and only an
+  explicitly normative shell statement may add a `bash` rule.
+- Canonical term identity lives in one shared term ledger (name/kind/aliases)
+  across domains. A contribution whose term kind conflicts with the target
+  domain must quarantine/retract with a named receipt; it cannot silently
+  coerce the kind.
+- Blessed/active domains remain gold seeds. An auto candidate covered by a
+  blessed domain records a `covered_by` link/contribution instead of merely
+  counting as a duplicate quarantine; merging evidence never overwrites the
+  gold theory.
+
+**Slices.**
+
+- [ ] 17.1 Page-outline theory adapter. Extend the shared `DocumentOutline`
+  with numbered/chapter/article/section and definition/axiom/theorem/summary
+  blocks; extract typed terms/rules/signatures for logic, mathematics, law,
+  and system schemas. Calibrate on OpenLogic, Calculus, Spinoza, US
+  Constitution, and Blackstone; no source prose in candidates.
+- [ ] 17.2 Scored multi-schema classification. Replace first-match format
+  order with per-schema score components from the one `SchemaSpec` table
+  (normative headings, code declarations, recipe/tag structure, shell prompt
+  density, logic/math/law vocabulary). Emit a primary schema and secondary
+  schema projections with scores/evidence; add ambiguity/regression fixtures
+  (Rust, Go, Bash, mixed tech books, non-theory PDFs).
+- [ ] 17.3 Multi-domain contribution ledger. Add content-addressed
+  `Contribution`/bridge records (source hash, spans, primary domain,
+  target domain/role, relation kind, scope, tier) and persist them once like
+  `AdmissionEvidence`. Cover `applies_recipe`, `invokes_command`,
+  `implements_contract`, `uses_term`, and `example_instance`; expose and
+  verify them in `DomainModel`.
+- [ ] 17.4 Contribution admission and consistency gate. Require target
+  domain/role/expectation, canonical term identity + kind compatibility,
+  exact span replay, non-circular witness, and no target contradiction.
+  Contributions inherit retraction: retracting a domain or contribution
+  receipt removes dependent links from answers while preserving audit history.
+  Add tests for the Rust-book-CLI-to-bash case and cross-domain kind conflict.
+- [ ] 17.5 Cross-source consistency and conflict receipts. Add a shared term
+  ledger with aliases/kinds across active domains; detect kind conflicts,
+  contradictory ground laws, and alias collisions; quarantine/refuse/retract
+  with explicit receipts instead of choosing last-writer wins.
+- [ ] 17.6 Blessed/duplicate resolution. Convert duplicate auto candidates
+  (e.g. `tour-of-wgsl` vs blessed `wgsl`) into `covered_by` links/evidence
+  contributions when compatible; preserve blessed gold text, allow evidence
+  merging, and only promote a successor through the normal stronger gate.
+- [ ] 17.7 True leave-one-section-out validation. Hold out sections before
+  extraction, derive schema roles/types from training sections, then predict
+  and replay held-out normative blocks; measure precision/recall on gold
+  fixtures and local library sources. Existing schema-kind check remains a
+  cheap pre-gate, not the final evidence.
+- [ ] 17.8 Reporting and progress for contributions. Extend per-source manifest
+  partitions, `rheo model domains --json`, and `rheo train library` progress
+  events to show primary domains, secondary contributions, covered-by links,
+  and conflicts without mixing them into stdout JSON.
+
+**Falsifier.** A secondary book example becomes a universal fact/rule in a
+target domain; a contribution lacks target-role/span replay/kind checks; a
+duplicate silently overwrites a blessed gold domain; a conflict picks a
+last writer; or a contribution cannot be verified/retracted through the model
+ledger.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,
