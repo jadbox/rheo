@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v22";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v24";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -413,11 +413,13 @@ pub struct Contribution {
     pub scope: String,
     pub tier: String,
     pub locator: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
 }
 
 impl Contribution {
     pub fn compute_id(&self) -> String {
-        let payload = json!({
+        let mut payload = json!({
             "source": self.source,
             "source_hash": self.source_hash,
             "target_domain": self.target_domain,
@@ -428,6 +430,9 @@ impl Contribution {
             "tier": self.tier,
             "locator": self.locator,
         });
+        if let Some(evidence) = &self.evidence {
+            payload["evidence"] = json!(evidence);
+        }
         format!("contribution_{}", short_digest(&canonical_json(&payload)))
     }
 
@@ -710,7 +715,7 @@ impl DomainModel {
             }
             if !matches!(
                 candidate.status.as_str(),
-                "quarantined" | "promoted" | "refused"
+                "quarantined" | "promoted" | "refused" | "covered_by"
             ) {
                 return Err(format!(
                     "domain model: candidate `{}` has unknown status `{}`",
@@ -746,7 +751,7 @@ impl DomainModel {
                         candidate.id
                     )
                 })?;
-                if candidate.status == "promoted" {
+                if candidate.status == "promoted" || candidate.status == "covered_by" {
                     crate::domain_induct::verify_admission(admission).map_err(|reason| {
                         format!("domain model: candidate `{}` admission: {reason}", candidate.id)
                     })?;
@@ -866,6 +871,51 @@ impl DomainModel {
                     contribution.id
                 ));
             }
+            if contribution.relation == "covered_by" {
+                let evidence_id = contribution.evidence.as_deref().ok_or_else(|| {
+                    format!(
+                        "domain model: covered_by contribution `{}` lacks candidate evidence",
+                        contribution.id
+                    )
+                })?;
+                let evidence = self.evidence.get(evidence_id).ok_or_else(|| {
+                    format!(
+                        "domain model: covered_by contribution `{}` names missing evidence `{evidence_id}`",
+                        contribution.id
+                    )
+                })?;
+                let target = self
+                    .domains
+                    .iter()
+                    .find(|domain| domain.id == contribution.target_domain)
+                    .ok_or_else(|| {
+                        format!(
+                            "domain model: covered_by contribution `{}` names missing target",
+                            contribution.id
+                        )
+                    })?;
+                let candidate = self
+                    .candidates
+                    .iter()
+                    .find(|candidate| candidate.admission.as_deref() == Some(evidence_id))
+                    .ok_or_else(|| {
+                        format!(
+                            "domain model: covered_by contribution `{}` has no matching candidate",
+                            contribution.id
+                        )
+                    })?;
+                if !evidence.admitted
+                    || evidence.source != contribution.source
+                    || evidence.source_hash != contribution.source_hash
+                    || !evidence.units.iter().any(|unit| unit.locator == contribution.locator)
+                    || !crate::domain_induct::domain_names_similar(&candidate.name, &target.name)
+                {
+                    return Err(format!(
+                        "domain model: covered_by contribution `{}` is incompatible with its evidence",
+                        contribution.id
+                    ));
+                }
+            }
         }
         let mut retracted_ids = BTreeSet::new();
         for retraction in &self.retracted {
@@ -962,6 +1012,13 @@ impl DomainModel {
         self.retracted
             .iter()
             .any(|retraction| retraction.domain_id == domain_id)
+    }
+
+    pub fn active_contributions(&self) -> Vec<&Contribution> {
+        self.contributions
+            .iter()
+            .filter(|contribution| !self.is_retracted(&contribution.target_domain))
+            .collect()
     }
 
     pub fn retract(&mut self, domain_id: &str, reason: &str) -> Result<String, String> {

@@ -310,14 +310,14 @@ fn prop_block_re() -> &'static Regex {
 fn split_label_rest(rest: &str) -> Option<(String, String)> {
     let mut parts = rest.splitn(2, char::is_whitespace);
     let raw_first = parts.next().unwrap_or("");
-    let first = raw_first.trim_end_matches(|ch: char| matches!(ch, ':' | '.' | ')' | '-'));
+    let first = raw_first.trim_end_matches([':', '.', ')', '-']);
     let after = parts.next().unwrap_or("").trim_start();
     if first.is_empty() {
         return None;
     }
     let numeric = first.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
         && first.chars().any(|ch| ch.is_ascii_digit());
-    let roman = first.len() >= 1 && first.chars().all(|ch| "IVXLCDM".contains(ch));
+    let roman = !first.is_empty() && first.chars().all(|ch| "IVXLCDM".contains(ch));
     if !numeric && !roman {
         return None;
     }

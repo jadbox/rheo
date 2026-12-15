@@ -260,17 +260,28 @@ fn print_domain_progress(
         DomainTrainEvent::SourceStarted { index, total, key } => {
             eprintln!("[domains] {index}/{total} processing {key}");
         }
+        DomainTrainEvent::CandidateSeen { name, kind, schema } => {
+            eprintln!("[domains] candidate {name} [{kind}] schema={schema}");
+        }
         DomainTrainEvent::AutoAccepted { name, kind, schema } => {
             if !accepted.iter().any(|existing| existing == name) {
                 accepted.push(name.clone());
             }
             eprintln!("[domains] auto-accepted {name} [{kind}] schema={schema}");
         }
+        DomainTrainEvent::CoveredBy { name, target, schema } => {
+            eprintln!("[domains] covered_by {name} -> {target} schema={schema}");
+        }
+        DomainTrainEvent::AutoQuarantined { name, cause } => {
+            eprintln!("[domains] auto-quarantined {name}: {cause}");
+        }
         DomainTrainEvent::SourceFinished {
             index,
             total,
             key,
+            candidates,
             promoted,
+            covered_by,
             quarantined,
             refused,
             skipped,
@@ -291,7 +302,7 @@ fn print_domain_progress(
                 };
                 let _ = auto_accepted;
                 eprintln!(
-                    "[domains] {index}/{total} done {key}: promoted={promoted} quarantined={quarantined} refused={refused}; accepted so far: {accepted}"
+                    "[domains] {index}/{total} done {key}: candidates={candidates} promoted={promoted} covered_by={covered_by} quarantined={quarantined} refused={refused}; accepted so far: {accepted}"
                 );
             }
         }
@@ -311,13 +322,17 @@ fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainRepor
     );
     if report.auto_candidates > 0 {
         println!(
-            "  auto: {} admitted, {} quarantined, {} retracted; held-out {}/{}",
+            "  auto: {} admitted, {} covered_by, {} quarantined, {} retracted; held-out {}/{}",
             report.auto_admitted,
+            report.covered_by_added,
             report.auto_quarantined,
             report.auto_retracted,
             report.held_out_matched,
             report.held_out_checked
         );
+    }
+    for (cause, count) in &report.quarantined_causes {
+        println!("  quarantined {count}: {cause}");
     }
     for (cause, count) in &report.refused_causes {
         println!("  refused {count}: {cause}");
@@ -658,6 +673,73 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             })?;
             let manifest = rheo_host::domain::load_domain_manifest(&dir)?;
             if json_out {
+                let sources = manifest
+                    .as_ref()
+                    .map(|manifest| manifest.sources.clone())
+                    .unwrap_or_default();
+                let covered_by: Vec<_> = domain_model
+                    .contributions
+                    .iter()
+                    .filter(|contribution| contribution.relation == "covered_by")
+                    .cloned()
+                    .collect();
+                let conflicts: Vec<_> = domain_model
+                    .candidates
+                    .iter()
+                    .filter(|candidate| {
+                        candidate.cause.as_deref().is_some_and(|cause| {
+                            cause.starts_with("counterexample") || cause.contains("conflict")
+                        })
+                    })
+                    .map(|candidate| {
+                        serde_json::json!({
+                            "candidate_id": candidate.id,
+                            "name": candidate.name,
+                            "kind": candidate.kind,
+                            "status": candidate.status,
+                            "cause": candidate.cause,
+                        })
+                    })
+                    .collect();
+                let source_status: Vec<_> = sources
+                    .iter()
+                    .map(|(source, row)| {
+                        serde_json::json!({
+                            "source": source,
+                            "status": row.status,
+                            "candidates": row.candidates,
+                            "promoted": row.promoted,
+                            "covered_by": row.covered_by,
+                            "quarantined": row.quarantined,
+                            "refused": row.refused,
+                            "quarantine_causes": row.quarantine_causes,
+                            "refused_causes": row.refused_causes,
+                            "held_out_checked": row.held_out_checked,
+                            "held_out_matched": row.held_out_matched,
+                        })
+                    })
+                    .collect();
+                let domain_sources: Vec<_> = domain_model
+                    .domains
+                    .iter()
+                    .map(|domain| {
+                        let source = domain
+                            .provenance
+                            .first()
+                            .map(|provenance| provenance.source.clone())
+                            .unwrap_or_default();
+                        let status = sources
+                            .get(&source)
+                            .map(|row| row.status.clone())
+                            .unwrap_or_default();
+                        serde_json::json!({
+                            "domain": domain.name,
+                            "kind": domain.kind,
+                            "source": source,
+                            "source_status": status,
+                        })
+                    })
+                    .collect();
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
@@ -665,6 +747,9 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "model_id": domain_model.model_id,
                         "parent_id": domain_model.parent_id,
                         "domains": domain_model.domains,
+                        "domain_sources": domain_sources,
+                        "sources": sources,
+                        "source_status": source_status,
                         "candidates": domain_model.candidates,
                         "expectations": domain_model.expectations,
                         "plans": domain_model.plans,
@@ -672,6 +757,16 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "retracted": domain_model.retracted,
                         "evidence": domain_model.evidence,
                         "contributions": domain_model.contributions,
+                        "covered_by": covered_by,
+                        "conflicts": conflicts,
+                        "summary": {
+                            "domains": domain_model.domains.len(),
+                            "active_domains": domain_model.domains.iter().filter(|domain| !domain_model.is_retracted(&domain.id)).count(),
+                            "sources": sources.len(),
+                            "contributions": domain_model.contributions.len(),
+                            "covered_by": covered_by.len(),
+                            "conflicts": conflicts.len(),
+                        },
                         "last_receipt": manifest.as_ref().and_then(|manifest| manifest.last_receipt.clone()),
                         "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
                         "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),

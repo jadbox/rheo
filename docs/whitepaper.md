@@ -989,7 +989,11 @@ distinct vocabulary cues; the highest structurally supported projection
 supplies schema expectations (`markup`, `language`, `shell`, `logic`,
 `mathematics`, `law`) rather than authored per-domain seeds. Projection scores,
 components, and cues are recorded in the admission evidence receipt; secondary
-projections inform scoped cross-domain contributions. Automated admission records `AdmissionEvidence`
+projections inform scoped cross-domain contributions. Compatible duplicate
+candidates link to an existing domain as content-addressed `covered_by`
+contributions without overwriting gold theory, and per-source training rows
+record admitted/covered_by/quarantined/refused/no-surface partitions with named
+causes. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes/claims,
 span replay, held-out section precision/recall from training-only roles/types,
 precision bps, consistency)

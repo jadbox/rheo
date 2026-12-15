@@ -55,6 +55,12 @@ pub struct DomainTrainedSource {
     #[serde(default)]
     pub auto_retracted: usize,
     #[serde(default)]
+    pub covered_by: usize,
+    #[serde(default)]
+    pub quarantine_causes: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
     pub held_out_checked: usize,
     #[serde(default)]
     pub held_out_matched: usize,
@@ -148,8 +154,10 @@ pub struct DomainTrainReport {
     pub held_out_checked: usize,
     pub held_out_matched: usize,
     pub contributions_added: usize,
+    pub covered_by_added: usize,
     pub domains_total: usize,
     pub refused_causes: BTreeMap<String, usize>,
+    pub quarantined_causes: BTreeMap<String, usize>,
     pub promoted_ids: Vec<String>,
     pub quarantined_ids: Vec<String>,
     pub model_path: PathBuf,
@@ -180,6 +188,8 @@ impl DomainTrainReport {
             "held_out_checked": self.held_out_checked,
             "held_out_matched": self.held_out_matched,
             "contributions_added": self.contributions_added,
+            "covered_by_added": self.covered_by_added,
+            "quarantined_causes": self.quarantined_causes,
             "domains_total": self.domains_total,
             "promoted_ids": self.promoted_ids,
             "quarantined_ids": self.quarantined_ids,

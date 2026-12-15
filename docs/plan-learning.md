@@ -1093,3 +1093,29 @@ quarantined (calculus, constitution, wgsl duplicate), held-out 561/573
 overall; bun 42/42, ethics 140/150, html5 95/95, go 68/68, rust 61/61, bash
 33/33, duplicate calculus 88/88, constitution 5/5, wgsl 29/31; 26
 contributions, 2.3 MB domain model, `model verify` passes; training ~16 s.
+
+
+### 12.24 Covered-by links and per-book partitions (v24)
+
+Duplicate auto candidates now become `covered_by` `Contribution` rows rather
+than plain quarantine: the row is content-addressed, carries the candidate's
+evidence id and an evidence-unit locator, and is verified against the evidence
+source/hash/unit, candidate, target domain, and name-family compatibility.
+The blessed/active target pack is untouched; retracting the target makes the
+link inactive through `active_contributions()` while preserving audit history.
+Tampered locators or dangling targets fail model verification.
+
+`DomainTrainedSource` now stores a per-source partition status
+(`admitted`/`covered_by`/`quarantined`/`refused`/`no_structured_surface`),
+counts, named quarantine/refusal causes, and held-out counters. Training
+progress emits candidate, auto-accepted, covered_by, and auto-quarantined
+events; `rheo model domains --json` includes sources, source status, per-domain
+source status, covered_by links, conflicts, and a summary denominator.
+
+Library v24 (`domain-extractor/v24`): 36 analyzed, 13 active domains (7 blessed
++ auto html5/bash/go/rust/ethics/bun), 9 auto candidates / 6 admitted / 3
+covered_by (calculus, constitution, wgsl) / 0 auto-quarantined, held-out
+561/573, 26 scoped plus 3 covered_by contributions (29 total), 186 candidates,
+14 expectations, 20 plans, 2.5 MB domain model, 280 KB / 67 shapes / 221
+sections shape model; `model verify` passes; library training ~17 s. Per-book
+library statuses: 6 admitted, 3 covered_by, 11 quarantined, 9 refused.

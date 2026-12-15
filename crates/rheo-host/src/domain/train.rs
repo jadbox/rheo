@@ -24,12 +24,17 @@ pub fn train_domains_with_core(
 #[derive(Clone, Debug)]
 pub enum DomainTrainEvent {
     SourceStarted { index: usize, total: usize, key: String },
+    CandidateSeen { name: String, kind: String, schema: String },
     AutoAccepted { name: String, kind: String, schema: String },
+    CoveredBy { name: String, target: String, schema: String },
+    AutoQuarantined { name: String, cause: String },
     SourceFinished {
         index: usize,
         total: usize,
         key: String,
+        candidates: usize,
         promoted: usize,
+        covered_by: usize,
         quarantined: usize,
         refused: usize,
         skipped: bool,
@@ -170,7 +175,9 @@ pub fn train_domains_with_seeds_progress(
                     index,
                     total: total_inputs,
                     key: input.key.clone(),
+                    candidates: 0,
                     promoted: 0,
+                    covered_by: 0,
                     quarantined: 0,
                     refused: 1,
                     skipped: false,
@@ -186,7 +193,9 @@ pub fn train_domains_with_seeds_progress(
                 index,
                 total: total_inputs,
                 key: input.key.clone(),
+                candidates: 0,
                 promoted: 0,
+                covered_by: 0,
                 quarantined: 0,
                 refused: 0,
                 skipped: true,
@@ -245,6 +254,8 @@ pub fn train_domains_with_seeds_progress(
         let before_auto_admitted = report.auto_admitted;
         let before_auto_quarantined = report.auto_quarantined;
         let before_auto_retracted = report.auto_retracted;
+        let before_covered_by = report.covered_by_added;
+        let before_quarantine_causes = report.quarantined_causes.clone();
         let before_held_out_checked = report.held_out_checked;
         let before_held_out_matched = report.held_out_matched;
         let before_causes = report.refused_causes.clone();
@@ -314,6 +325,11 @@ pub fn train_domains_with_seeds_progress(
             let mut auto_expectation = None;
             if let Some(admission) = &auto_evidence {
                 report.auto_candidates += 1;
+                on_event(DomainTrainEvent::CandidateSeen {
+                    name: candidate.name.clone(),
+                    kind: candidate.kind.clone(),
+                    schema: admission.schema.clone(),
+                });
                 report.held_out_checked += admission.held_out_blocks;
                 report.held_out_matched += admission.held_out_matched;
                 let plan = crate::domain_induct::plan_auto_admission(
@@ -328,17 +344,65 @@ pub fn train_domains_with_seeds_progress(
                     }
                 }
                 auto_supersede = plan.supersede.clone();
+                if plan.cause.as_deref() == Some("duplicate_domain")
+                    && let Some(target_id) = plan.covered_by.as_ref()
+                    && let Some(admission) = auto_evidence.as_ref()
+                    && let Some(evidence_id) = candidate.admission.clone()
+                    && let Some(locator) = admission.units.first().map(|unit| unit.locator.clone())
+                    && let Some(target) = model.domains.iter().find(|domain| domain.id == *target_id).cloned()
+                {
+                    let contribution = crate::domain::Contribution {
+                        id: String::new(),
+                        source: input.key.clone(),
+                        source_hash: admission.source_hash.clone(),
+                        target_domain: target.id.clone(),
+                        relation: "covered_by".to_string(),
+                        term: candidate.name.clone(),
+                        kind: candidate.kind.clone(),
+                        scope: "source".to_string(),
+                        tier: DOMAIN_TIER_INFERRED.to_string(),
+                        locator,
+                        evidence: Some(evidence_id),
+                    }
+                    .seal();
+                    if !model.contributions.contains(&contribution) {
+                        model.contributions.push(contribution);
+                        report.covered_by_added += 1;
+                    }
+                    if let Ok(pack) = build_lexicon_pack(&candidate) {
+                        candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
+                        candidate.pack_hash = Some(pack.hash);
+                        candidate.pack_text = Some(pack.to_text());
+                    }
+                    on_event(DomainTrainEvent::CoveredBy {
+                        name: candidate.name.clone(),
+                        target: target.name.clone(),
+                        schema: admission.schema.clone(),
+                    });
+                    candidate.status = "covered_by".to_string();
+                    candidate.cause = Some(format!("covered_by:{}", target.name));
+                    model.candidates.push(candidate);
+                    dirty = true;
+                    continue;
+                }
                 if let Some(cause) = plan.cause.clone() {
                     if let Ok(pack) = build_lexicon_pack(&candidate) {
                         candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
                         candidate.pack_hash = Some(pack.hash);
                         candidate.pack_text = Some(pack.to_text());
                     }
+                    *report.quarantined_causes.entry(cause.clone()).or_default() += 1;
+                    if auto_evidence.is_some() {
+                        on_event(DomainTrainEvent::AutoQuarantined {
+                            name: candidate.name.clone(),
+                            cause: cause.clone(),
+                        });
+                        report.auto_quarantined += 1;
+                    }
                     candidate.status = "quarantined".to_string();
                     candidate.cause = Some(cause);
                     report.quarantined += 1;
                     quarantined_here += 1;
-                    report.auto_quarantined += 1;
                     report.quarantined_ids.push(candidate.id.clone());
                     model.candidates.push(candidate);
                     dirty = true;
@@ -380,6 +444,7 @@ pub fn train_domains_with_seeds_progress(
                         candidate.pack_text = Some(pack.to_text());
                         candidate.status = "quarantined".to_string();
                         candidate.cause = Some("no_laws".to_string());
+                        *report.quarantined_causes.entry("no_laws".to_string()).or_default() += 1;
                         report.quarantined += 1;
                         quarantined_here += 1;
                         report.quarantined_ids.push(candidate.id.clone());
@@ -587,9 +652,14 @@ pub fn train_domains_with_seeds_progress(
                             };
                             candidate.status = "quarantined".to_string();
                             candidate.cause = Some(cause.to_string());
+                            *report.quarantined_causes.entry(cause.to_string()).or_default() += 1;
                             report.quarantined += 1;
                             quarantined_here += 1;
                             if auto_evidence.is_some() {
+                                on_event(DomainTrainEvent::AutoQuarantined {
+                                    name: candidate.name.clone(),
+                                    cause: cause.to_string(),
+                                });
                                 report.auto_quarantined += 1;
                             }
                             report.quarantined_ids.push(candidate.id.clone());
@@ -621,6 +691,28 @@ pub fn train_domains_with_seeds_progress(
                 (delta > 0).then(|| (cause.clone(), delta))
             })
             .collect();
+        let quarantine_causes_here: BTreeMap<String, usize> = report
+            .quarantined_causes
+            .iter()
+            .filter_map(|(cause, count)| {
+                let before = before_quarantine_causes.get(cause).copied().unwrap_or(0);
+                let delta = count.saturating_sub(before);
+                (delta > 0).then(|| (cause.clone(), delta))
+            })
+            .collect();
+        let refused_here = report.refused.saturating_sub(before_refused);
+        let covered_by_here = report.covered_by_added.saturating_sub(before_covered_by);
+        let status = if promoted_here > 0 {
+            "admitted"
+        } else if covered_by_here > 0 {
+            "covered_by"
+        } else if quarantined_here > 0 {
+            "quarantined"
+        } else if refused_here > 0 {
+            "refused"
+        } else {
+            "no_structured_surface"
+        };
         witness_digests.push(hash.clone());
         let finished_key = input.key.clone();
         manifest.sources.insert(
@@ -633,8 +725,11 @@ pub fn train_domains_with_seeds_progress(
                 candidates: candidates_seen,
                 promoted: promoted_here,
                 quarantined: quarantined_here,
-                refused: report.refused.saturating_sub(before_refused),
+                refused: refused_here,
                 refused_causes: refused_causes_here,
+                quarantine_causes: quarantine_causes_here,
+                covered_by: covered_by_here,
+                status: status.to_string(),
                 auto_admitted: report
                     .auto_admitted
                     .saturating_sub(before_auto_admitted),
@@ -657,9 +752,11 @@ pub fn train_domains_with_seeds_progress(
             index,
             total: total_inputs,
             key: finished_key,
+            candidates: candidates_seen,
             promoted: promoted_here,
+            covered_by: covered_by_here,
             quarantined: quarantined_here,
-            refused: report.refused.saturating_sub(before_refused),
+            refused: refused_here,
             skipped: false,
             auto_accepted: auto_accepted_here,
         });
@@ -691,6 +788,7 @@ pub fn train_domains_with_seeds_progress(
             scope: draft.scope,
             tier: DOMAIN_TIER_INFERRED.to_string(),
             locator: draft.locator,
+            evidence: None,
         }
         .seal();
         if !model.contributions.contains(&contribution) {

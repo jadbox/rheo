@@ -150,7 +150,7 @@ scripts do not misroute a book.
 language declaration; an HTML/cookbook source flips to language; or Bun code is
 accepted without code-region evidence.
 
-## 4. Blessed duplicate `covered_by` resolution — `[ ]`
+## 4. Blessed duplicate `covered_by` resolution — `[x]`
 
 **Requirement.** Convert compatible duplicate auto candidates (for example
 `tour-of-wgsl` vs blessed `wgsl`) into scoped `covered_by` links/evidence
@@ -159,20 +159,24 @@ a successor only through the normal stronger gate.
 
 **Slices.**
 
-- [ ] 4.1 Add a content-addressed `covered_by` relation/evidence row with
-  source hash, target domain id, candidate evidence id, and locator.
-- [ ] 4.2 Verify compatibility and retraction inheritance; model verification
-  rejects dangling/conflicting links.
-- [ ] 4.3 Replace duplicate-only quarantine accounting with
-  duplicate/covered_by reporting while keeping the duplicate candidate
-  audit-visible.
-- [ ] 4.4 Fixture: duplicate WGSL candidate covers blessed `wgsl`; no blessed
-  pack text changes.
+- [x] 4.1 Reused the content-addressed `Contribution` ledger with an optional
+  `evidence` candidate id; `covered_by` rows carry source, source hash,
+  target domain id, candidate evidence id, and an evidence-unit locator.
+- [x] 4.2 Verification checks evidence admission/source/hash, locator replay
+  in evidence units, matching candidate, target existence, and name-family
+  compatibility; tampered/dangling links fail. `active_contributions()` filters
+  links whose target is retracted, preserving audit history.
+- [x] 4.3 Duplicate auto candidates now become `covered_by` candidates and
+  links (`covered_by_added`, no auto_quarantine increment); candidates remain
+  in the model with `status: covered_by` and `cause: covered_by:<target>`.
+- [x] 4.4 Fixture: a second WGSL candidate covers the existing WGSL domain
+  without changing the target pack text; retraction/retraction-inheritance and
+  tampered/dangling link checks pass.
 
 **Falsifier.** A duplicate silently overwrites gold theory; a covered_by row
 has no evidence/span; or retracting the target leaves a live dangling link.
 
-## 5. Per-book reporting and progress — `[ ]`
+## 5. Per-book reporting and progress — `[x]`
 
 **Requirement.** Make every library run explain the denominator per book:
 admitted, duplicate/covered_by, quarantined with cause, refused with cause, or
@@ -180,13 +184,28 @@ no structured surface. Stream progress without polluting `--json` stdout.
 
 **Slices.**
 
-- [ ] 5.1 Persist per-source training partition rows in the manifest/domain
-  report with named causes.
-- [ ] 5.2 Add `rheo model domains --json` summary for per-domain source status,
-  contributions, covered_by, and conflicts.
-- [ ] 5.3 Emit train progress lines for candidates, auto-admissions,
-  covered_by, and quarantines; keep stdout JSON clean.
-- [ ] 5.4 Add CLI assertions for the per-book partition and denominator.
+- [x] 5.1 Manifest `DomainTrainedSource` rows now carry `status`
+  (`admitted`/`covered_by`/`quarantined`/`refused`/`no_structured_surface`),
+  candidate/promoted/quarantined/refused/covered_by counts,
+  `quarantine_causes`, `refused_causes`, and held-out counters; the train
+  report adds `covered_by_added` and `quarantined_causes`.
+- [x] 5.2 `rheo model domains --json` now includes `sources`, `source_status`,
+  `domain_sources`, `covered_by`, `conflicts`, and a `summary` denominator
+  while keeping the existing domains/candidates/contributions/evidence fields.
+- [x] 5.3 Progress events emit candidates, auto-accepted, covered_by, and
+  auto-quarantined lines plus per-source `candidates/covered_by` counts;
+  `--json` stdout remains clean.
+- [x] 5.4 CLI tests assert candidate/source progress and the per-book
+  admitted/covered_by partition and summary. Library v24
+  (`domain-extractor/v24`): 36 analyzed, **13 active domains** (7 blessed +
+  auto `html5`, `bash`, `go`, `rust`, `ethics`, `bun`), **9 auto candidates /
+  6 admitted / 3 covered_by / 0 auto-quarantined**, held-out **561/573**,
+  26 scoped plus 3 covered_by contributions (29 total), 186 candidates, 14
+  expectations, 20 plans, 2.5 MB domain model, 280 KB / 67 shapes / 221
+  sections shape model; `model verify` passes; library training ~17 s.
+  Per-book library statuses: 6 admitted, 3 covered_by, 11 quarantined, 9
+  refused; tests: doc_outline 4, domain_induct 18, host domain 14, schema 2,
+  model 11, learn 6, CLI domain_learning 10, CLI train 10; clippy clean.
 
 **Falsifier.** A source is invisible in the report; a quarantine cause is
 dropped; or progress text corrupts JSON output.

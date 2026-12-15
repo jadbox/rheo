@@ -80,6 +80,7 @@ pub struct AutoAdmissionPlan {
     pub retractions: Vec<(String, String)>,
     pub expectation: Option<crate::domain::TypedExpectation>,
     pub supersede: Option<String>,
+    pub covered_by: Option<String>,
 }
 
 /// Pure decision over candidate + evidence + active model view. No filesystem
@@ -98,7 +99,7 @@ fn name_tokens(name: &str) -> Vec<String> {
         .collect()
 }
 
-fn domain_names_similar(left: &str, right: &str) -> bool {
+pub(crate) fn domain_names_similar(left: &str, right: &str) -> bool {
     if left == right {
         return true;
     }
@@ -157,23 +158,26 @@ pub fn plan_auto_admission(
             retractions,
             expectation: None,
             supersede: None,
+            covered_by: None,
         };
     }
-    let similar_active = model
-        .domains
+    let duplicate_target = old_same_name
         .iter()
-        .filter(active)
-        .any(|domain| domain_names_similar(&domain.name, &candidate.name));
-    if old_same_name
-        .iter()
-        .any(|domain| !same_source(domain))
-        || similar_active
-    {
+        .copied()
+        .find(|domain| !same_source(domain))
+        .or_else(|| {
+            model.domains.iter().filter(active).find(|domain| {
+                !same_source(domain) && domain_names_similar(&domain.name, &candidate.name)
+            })
+        })
+        .map(|domain| domain.id.clone());
+    if let Some(target_id) = duplicate_target {
         return AutoAdmissionPlan {
             cause: Some("duplicate_domain".to_string()),
             retractions: Vec::new(),
             expectation: None,
             supersede: None,
+            covered_by: Some(target_id),
         };
     }
     let expectation = router_expectation(candidate, evidence);
@@ -186,6 +190,7 @@ pub fn plan_auto_admission(
         retractions: Vec::new(),
         expectation,
         supersede: old_source,
+        covered_by: None,
     }
 }
 
@@ -1685,7 +1690,7 @@ fn extract_outline_theory_book(
             .unwrap_or_else(|| head_name.clone())
     };
     for block in &outline.theory_blocks {
-        if block.claim == false && block.kind != "proof" {
+        if !block.claim && block.kind != "proof" {
             continue;
         }
         let name = theory_block_identifier(block, &lines);
@@ -3100,6 +3105,92 @@ mod tests {
         ]
         .join("\n");
         assert!(ingest_book(&math, "library:mathprose.txt", "hash-mathprose", "library").is_none());
+    }
+
+    #[test]
+    fn duplicate_auto_candidate_links_covered_by_without_overwriting_gold() {
+        let dir = scratch("covered-by");
+        let models = dir.join("models");
+        let first_text = markdown_book().replace("# Zorch", "# Wgsl").replace("Zorch", "Wgsl");
+        let second_text = format!("{first_text}\nExtra note line for a different source hash.\n");
+        let first_path = dir.join("wgsl.md");
+        let second_path = dir.join("wgsl2.md");
+        fs::write(&first_path, &first_text).unwrap();
+        fs::write(&second_path, &second_text).unwrap();
+        let first_input = TrainInput {
+            key: "library:wgsl.md".to_string(),
+            path: first_path,
+            kind: "library".to_string(),
+            content: Ok(first_text),
+        };
+        let report = train_domains_with_seeds(&models, vec![first_input], None, None).unwrap();
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let before = load_domain_model(&models).unwrap().unwrap();
+        let target = before
+            .domains
+            .iter()
+            .find(|domain| domain.name == "wgsl")
+            .expect("wgsl domain")
+            .clone();
+        let second_input = TrainInput {
+            key: "library:wgsl2.md".to_string(),
+            path: second_path,
+            kind: "library".to_string(),
+            content: Ok(second_text),
+        };
+        let report = train_domains_with_seeds(&models, vec![second_input], None, None).unwrap();
+        assert_eq!(report.auto_admitted, 0, "{report:?}");
+        assert_eq!(report.auto_quarantined, 0, "{report:?}");
+        assert_eq!(report.covered_by_added, 1, "{report:?}");
+        let after = load_domain_model(&models).unwrap().unwrap();
+        after.verify().unwrap();
+        let unchanged = after
+            .domains
+            .iter()
+            .find(|domain| domain.id == target.id)
+            .expect("target preserved");
+        assert_eq!(unchanged.pack_text, target.pack_text);
+        let candidate = after
+            .candidates
+            .iter()
+            .find(|candidate| candidate.name == "wgsl" && candidate.status == "covered_by")
+            .expect("covered_by candidate");
+        let covered = after
+            .contributions
+            .iter()
+            .find(|contribution| contribution.relation == "covered_by")
+            .expect("covered_by contribution");
+        assert_eq!(covered.target_domain, target.id);
+        assert_eq!(
+            covered.evidence.as_deref(),
+            candidate.admission.as_deref()
+        );
+        assert_eq!(
+            covered.source_hash,
+            after.evidence[covered.evidence.as_ref().unwrap()].source_hash
+        );
+        assert_eq!(after.active_contributions().len(), 1);
+        let mut retracted = after.clone();
+        retracted.retract(&target.id, "fixture retraction").unwrap();
+        retracted.model_id = retracted.compute_id();
+        for plan in &mut retracted.plans {
+            plan.model_id = retracted.model_id.clone();
+        }
+        assert!(retracted.active_contributions().is_empty());
+        assert!(retracted.verify().is_ok(), "{:?}", retracted.verify());
+        let mut bad = after.clone();
+        let mut bad_contribution = bad.contributions[0].clone();
+        bad_contribution.locator = "line:1".to_string();
+        bad.contributions[0] = bad_contribution.seal();
+        bad.model_id = bad.compute_id();
+        assert!(bad.verify().is_err());
+        let mut dangling = after.clone();
+        let mut dangling_contribution = dangling.contributions[0].clone();
+        dangling_contribution.target_domain = "missing_domain".to_string();
+        dangling.contributions[0] = dangling_contribution.seal();
+        dangling.model_id = dangling.compute_id();
+        assert!(dangling.verify().is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

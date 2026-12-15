@@ -804,11 +804,14 @@ fn cli_structured_book_auto_admits_without_core_catalog_or_expectation_seed() {
     );
     let progress = String::from_utf8_lossy(&trained.stderr);
     assert!(progress.contains("[domains] 1/1 processing"), "{progress}");
+    assert!(progress.contains("[domains] candidate zorch"), "{progress}");
     assert!(progress.contains("auto-accepted zorch"), "{progress}");
+    assert!(progress.contains("candidates=1 promoted=1 covered_by=0"), "{progress}");
     assert!(progress.contains("accepted so far: zorch"), "{progress}");
     let trained_json = json(&trained);
     assert_eq!(trained_json["auto_admitted"], 1, "{trained_json}");
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");
+    assert_eq!(trained_json["covered_by_added"], 0, "{trained_json}");
     assert!(trained_json["held_out_checked"].as_u64().unwrap() > 0, "{trained_json}");
     let listed = run(
         &[
@@ -827,5 +830,117 @@ fn cli_structured_book_auto_admits_without_core_catalog_or_expectation_seed() {
     let evidence_id = domain["admission"].as_str().expect("admission evidence id");
     assert_eq!(listed_json["evidence"][evidence_id]["schema"], "language", "{listed_json}");
     assert_eq!(listed_json["evidence"][evidence_id]["admitted"], true, "{listed_json}");
+    assert_eq!(listed_json["summary"]["domains"], 1, "{listed_json}");
+    assert_eq!(listed_json["summary"]["covered_by"], 0, "{listed_json}");
+    assert_eq!(listed_json["summary"]["sources"], 1, "{listed_json}");
+    let source_status = &listed_json["source_status"][0];
+    assert_eq!(source_status["status"], "admitted", "{listed_json}");
+    assert_eq!(source_status["candidates"], 1, "{listed_json}");
+    assert_eq!(
+        listed_json["domain_sources"][0]["source_status"], "admitted",
+        "{listed_json}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cli_duplicate_source_reports_covered_by_progress_and_summary() {
+    let root = scratch("covered-by-cli");
+    let sources = root.join("sources");
+    let models = root.join("models");
+    fs::create_dir_all(&sources).unwrap();
+    let text = [
+        "# Wgsl",
+        "",
+        "Wgsl is a small structured language with types, functions, and expressions.",
+        "",
+        "## Types",
+        "",
+        "* `bolt` - a numeric scalar type.",
+        "* `spark` - a boolean scalar type.",
+        "",
+        "## Scalar Types",
+        "",
+        "* `flag` - a boolean scalar type.",
+        "",
+        "## Functions",
+        "",
+        "```wgsl",
+        "fn charge(x: bolt) -> spark { true }",
+        "fn ignite(x: bolt) -> bolt { x }",
+        "```",
+        "",
+        "## Expressions",
+        "",
+        "* `add` - an arithmetic operator.",
+        "* `join` - a combination operator.",
+        "",
+        "## Entry Points",
+        "",
+        "* `launch` - the start function.",
+        "* `halt` - the stop function.",
+        "",
+    ]
+    .join("\n");
+    fs::write(sources.join("wgsl.md"), &text).unwrap();
+    fs::write(
+        sources.join("wgsl_copy.md"),
+        format!("{text}\nExtra note line for a different source hash.\n"),
+    )
+    .unwrap();
+    let trained = run(
+        &[
+            "train",
+            "domains",
+            "--root",
+            sources.to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        trained.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&trained.stdout),
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let progress = String::from_utf8_lossy(&trained.stderr);
+    assert!(progress.contains("[domains] candidate wgsl"), "{progress}");
+    assert!(progress.contains("auto-accepted wgsl"), "{progress}");
+    assert!(progress.contains("[domains] covered_by wgsl -> wgsl"), "{progress}");
+    assert!(!progress.contains("auto-quarantined"), "{progress}");
+    let trained_json = json(&trained);
+    assert_eq!(trained_json["auto_admitted"], 1, "{trained_json}");
+    assert_eq!(trained_json["covered_by_added"], 1, "{trained_json}");
+    assert_eq!(trained_json["auto_quarantined"], 0, "{trained_json}");
+    let listed = run(
+        &[
+            "model",
+            "domains",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    let listed_json = json(&listed);
+    assert_eq!(listed_json["summary"]["domains"], 1, "{listed_json}");
+    assert_eq!(listed_json["summary"]["covered_by"], 1, "{listed_json}");
+    assert_eq!(listed_json["summary"]["conflicts"], 0, "{listed_json}");
+    assert_eq!(listed_json["covered_by"][0]["relation"], "covered_by", "{listed_json}");
+    assert_eq!(listed_json["covered_by"][0]["term"], "wgsl", "{listed_json}");
+    let statuses: Vec<&str> = listed_json["source_status"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["status"].as_str())
+        .collect();
+    assert!(statuses.contains(&"admitted"), "{statuses:?}");
+    assert!(statuses.contains(&"covered_by"), "{statuses:?}");
+    let manifest = fs::read_to_string(models.join("domain-model.manifest.json")).unwrap();
+    assert!(manifest.contains("\"status\": \"admitted\""), "{manifest}");
+    assert!(manifest.contains("\"status\": \"covered_by\""), "{manifest}");
     let _ = fs::remove_dir_all(&root);
 }

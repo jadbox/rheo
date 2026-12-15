@@ -285,11 +285,12 @@ boundary:
   `<source>.proposals.json` sidecars accept LLM-proposed units only after
   `line:N` replay and label failures `Hypothesized`. Code regions (fences and
   page-form code blocks) bound JS/TS declarations so recipe examples and math
-  notation do not route a book as a language. Library v22 yields auto domains
+  notation do not route a book as a language. Library v24 yields auto domains
   `html5`, `bash`, `go`, `rust`, `ethics`, and `bun` alongside the blessed
-  branches; `calculus`, `constitution`, and `wgsl` record duplicate evidence
+  branches; `calculus`, `constitution`, and `wgsl` become `covered_by` links
   without overwriting blessed domains, and scoped `invokes_command`
-  contributions feed `bash`.
+  contributions feed `bash`. Manifest/report partitions explain each source
+  as admitted, covered_by, quarantined, refused, or no structured surface.
 
 - **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
   blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,
