@@ -840,3 +840,29 @@ model; shape model 67 shapes / 221 sections / 280 KB. Fixture test proves
 `Core -> CliffordAlgebra` promotion without a prose seed. Remaining slices:
 layout/bbox confidence + golden OCR corpus, normative-section classifier,
 blessed forall x/Stacks/Clean sources, and hand-labelled library precision.
+
+
+### 12.13 Blessed branch packs and critical review (v12)
+
+Authored core/branch packs now live in the repository:
+
+- `domains/core.rhl` — upper ontology, relation vocabulary, core rules, 5
+  typed `expects/3` expectations.
+- `domains/formal-logic.rhl` — formal logic branch with `valid`/`sound` rules;
+  catalog metadata records CC BY 4.0 for forall x: Calgary, curator, and source
+  URL.
+- `domains/mathematics.rhl` — mathematics branch with `uses` derived from
+  `has_component`.
+- `domains/clifford-algebra.rhl` — Clifford algebra branch with carrier,
+  quadratic form, product, scalar roles and `square_law(v)` derivation.
+- `domains/catalog.json` — blessed entries required to carry license, curator,
+  source, and parent; branch packs load via `train_domains_with_seeds` and CLI
+  `--blessed-catalog` (library default).
+
+Library v12 with core+catalog: 32 analyzed (29 books + 3 blessed packs), 3
+active domains (`formal_logic`, `mathematics`, `clifford_algebra`), 5
+expectations all satisfied, 13 lexicons quarantined, 173 candidates, 159 book
+refusals, 562 KB domain model; shape model 67 shapes/221 sections/280 KB.
+Critical review: active domains are anchored authored branch theories with
+held-out derivations and metadata, not extracted prose clusters; raw books
+stay at zero active domains.

@@ -234,6 +234,30 @@ pub fn normalize_document(text: &str) -> String {
     out
 }
 
+/// A conservative OCR-noise screen for one non-empty line. Returns a named
+/// cause when the line cannot be trusted as prose; extraction skips it rather
+/// than turning corrupted text into a fact or law.
+pub fn ocr_noise_reason(line: &str) -> Option<&'static str> {
+    if line.contains('\u{fffd}') {
+        return Some("replacement_character");
+    }
+    if line
+        .chars()
+        .any(|ch| ch.is_control() && ch != '\t')
+    {
+        return Some("control_character");
+    }
+    let trimmed = line.trim();
+    if trimmed.len() >= 24
+        && trimmed
+            .split_whitespace()
+            .any(|token| token.len() >= 24 && !token.chars().any(char::is_alphanumeric))
+    {
+        return Some("garbled_token");
+    }
+    None
+}
+
 pub fn is_doc_path(path: &Path) -> bool {
     matches!(
         path.extension()
@@ -546,6 +570,16 @@ mod tests {
         let normalized = normalize_text(input);
         assert_eq!(normalized, "first line\nsecond line\n");
         assert_eq!(normalized.lines().count(), 2);
+    }
+
+    #[test]
+    fn ocr_noise_lines_have_named_causes() {
+        assert_eq!(ocr_noise_reason("valid text"), None);
+        assert_eq!(ocr_noise_reason("broken \u{fffd} text"), Some("replacement_character"));
+        assert_eq!(
+            ocr_noise_reason("!!!!!!!!!!!!!!!!!!!!!!!!"),
+            Some("garbled_token")
+        );
     }
 
     #[test]

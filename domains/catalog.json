@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "blessed": [
+    {
+      "id": "core",
+      "kind": "core",
+      "pack": "core.rhl",
+      "license": "MIT OR Apache-2.0",
+      "curator": "Rheo authors",
+      "source": "authored:domains/core.rhl",
+      "source_url": "",
+      "parent": null
+    },
+    {
+      "id": "formal-logic",
+      "kind": "branch",
+      "pack": "formal-logic.rhl",
+      "license": "CC BY 4.0",
+      "curator": "forall x: Calgary authors (Magnus, Button, Loftis, Trueman, Thomas-Bolduc, Zach)",
+      "source": "library:books/stem/OpenLogic-forallx-Calgary.txt",
+      "source_url": "https://forallx.openlogicproject.org/",
+      "parent": "core"
+    },
+    {
+      "id": "mathematics",
+      "kind": "branch",
+      "pack": "mathematics.rhl",
+      "license": "MIT OR Apache-2.0",
+      "curator": "Rheo authors",
+      "source": "authored:domains/mathematics.rhl",
+      "source_url": "",
+      "parent": "core"
+    },
+    {
+      "id": "clifford-algebra",
+      "kind": "branch",
+      "pack": "clifford-algebra.rhl",
+      "license": "MIT OR Apache-2.0",
+      "curator": "Rheo authors",
+      "source": "authored:domains/clifford-algebra.rhl; standard definitions/facts only",
+      "source_url": "",
+      "parent": "mathematics"
+    }
+  ]
+}

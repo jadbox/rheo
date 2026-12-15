@@ -670,7 +670,64 @@ fn cli_core_pack_bootstraps_a_domain_without_a_seed_source() {
         String::from_utf8_lossy(&trained.stderr)
     );
     let trained_json = json(&trained);
-    assert_eq!(trained_json["core_expectations"], 4, "{trained_json}");
+    assert_eq!(trained_json["core_expectations"], 5, "{trained_json}");
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cli_blessed_catalog_promotes_core_math_and_clifford_branches() {
+    let root = scratch("blessed-cli");
+    let sources = root.join("sources");
+    let models = root.join("models");
+    fs::create_dir_all(&sources).unwrap();
+    fs::write(sources.join("placeholder.md"), "Placeholder is an unrelated thing.\n").unwrap();
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains");
+    let trained = run(
+        &[
+            "train",
+            "domains",
+            "--root",
+            sources.to_str().unwrap(),
+            "--core",
+            base.join("core.rhl").to_str().unwrap(),
+            "--blessed-catalog",
+            base.join("catalog.json").to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        trained.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&trained.stdout),
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let trained_json = json(&trained);
+    assert_eq!(trained_json["core_expectations"], 5, "{trained_json}");
+    assert_eq!(trained_json["blessed_packs"], 3, "{trained_json}");
+    assert_eq!(trained_json["promoted"], 3, "{trained_json}");
+    let listed = run(
+        &[
+            "model",
+            "domains",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    let listed_json = json(&listed);
+    let names: Vec<&str> = listed_json["domains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|domain| domain["name"].as_str())
+        .collect();
+    assert!(names.contains(&"formal_logic"), "{names:?}");
+    assert!(names.contains(&"mathematics"), "{names:?}");
+    assert!(names.contains(&"clifford_algebra"), "{names:?}");
     let _ = fs::remove_dir_all(&root);
 }

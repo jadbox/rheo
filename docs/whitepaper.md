@@ -950,6 +950,18 @@ source span.
   line-form/section parsing; schemas, verifiers, admission gates, and replay
   remain separate.
 
+**Blessed core and branch packs are authored data, not untrusted prose.**
+`domains/core.rhl` supplies upper-ontology types, relation vocabulary, core
+rules, and typed `expects/3` expectations. `domains/catalog.json` requires each
+blessed branch pack to name its license, curator, source, and parent; the first
+branches are formal logic (source metadata for forall x: Calgary, CC BY 4.0),
+mathematics, and Clifford algebra. Blessed packs pass the same anchored-theory,
+`DomainPack` derivation, expectation, verification, and retraction rules as
+learned domains; skill-level external text ingestion remains separate from the
+canonical facts stored in the model. OCR normalization and named noise-line
+refusals run before text extraction so corrupted glyphs or page furniture do
+not become axioms.
+
 **Local derived data.** The public tree ships authored data only. Derived
 lexicons live under the user's config (`RHEO_LEXICON_DIR`), and book-derived
 gold lives under `tests/golds/untracked/`; both are git-ignored. The

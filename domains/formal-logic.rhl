@@ -1,0 +1,44 @@
+# domain-pack formal-logic
+# hash bd1a36a1805b9b46
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred entails(entity, entity).
+pred expects(entity, entity, entity).
+pred has_valid_form(entity).
+pred has_true_premises(entity).
+pred valid(entity).
+pred sound(entity).
+pred kind(entity, entity).
+fact @src("forallx-calgary:ch1") kind(formal_logic, structure).
+fact @src("forallx-calgary:ch1") kind(proposition, type).
+fact @src("forallx-calgary:ch1") kind(sentence, proposition).
+fact @src("forallx-calgary:ch1") kind(argument, structure).
+fact @src("forallx-calgary:ch1") kind(premise, proposition).
+fact @src("forallx-calgary:ch1") kind(conclusion, proposition).
+fact @src("forallx-calgary:ch15") kind(inference_rule, law).
+fact @src("forallx-calgary:ch1") kind(validity, property).
+fact @src("forallx-calgary:ch15") kind(soundness, property).
+fact @src("forallx-calgary:ch1") kind(truth, property).
+fact @src("forallx-calgary:ch1") kind(falsity, property).
+fact @src("forallx-calgary:ch1") kind(valid, property).
+fact @src("forallx-calgary:ch15") kind(sound, property).
+fact @src("forallx-calgary:ch15") kind(has_valid_form, property).
+fact @src("forallx-calgary:ch15") kind(has_true_premises, property).
+fact @src("forallx-calgary:ch1") kind(entails, relation).
+fact @src("forallx-calgary:ch1") kind(derives, relation).
+fact @src("forallx-calgary:ch1") specializes(formal_logic, structure).
+fact @src("forallx-calgary:ch1") has_component(formal_logic, proposition).
+fact @src("forallx-calgary:ch1") has_component(formal_logic, argument).
+fact @src("forallx-calgary:ch15") has_component(formal_logic, inference_rule).
+fact @src("forallx-calgary:ch15") has_valid_form(argument_sample).
+fact @src("forallx-calgary:ch15") has_true_premises(argument_sample).
+rule @src("forallx-calgary:ch15") valid(?a) :- has_valid_form(?a).
+rule @src("forallx-calgary:ch15") sound(?a) :- valid(?a), has_true_premises(?a).

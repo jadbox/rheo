@@ -1,0 +1,25 @@
+# domain-pack mathematics
+# hash bae21b5b24c369fc
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred expects(entity, entity, entity).
+pred kind(entity, entity).
+fact @src("authored:mathematics:v1") kind(mathematics, structure).
+fact @src("authored:mathematics:v1") kind(algebraic_structure, algebraic_structure).
+fact @src("authored:mathematics:v1") kind(algebra, branch).
+fact @src("authored:mathematics:v1") kind(vector_space, algebraic_structure).
+fact @src("authored:mathematics:v1") kind(uses, relation).
+fact @src("authored:mathematics:v1") kind(has_component, relation).
+fact @src("authored:mathematics:v1") specializes(mathematics, structure).
+fact @src("authored:mathematics:v1") has_component(mathematics, algebraic_structure).
+fact @src("authored:mathematics:v1") has_component(mathematics, algebra).
+fact @src("authored:mathematics:v1") has_component(mathematics, vector_space).
+rule @src("authored:mathematics:v1") uses(?x, ?y) :- has_component(?x, ?y).

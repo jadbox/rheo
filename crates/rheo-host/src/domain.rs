@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v10";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v12";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -863,6 +863,7 @@ pub struct DomainTrainReport {
     pub guided_sources: usize,
     pub guided_sections: usize,
     pub core_expectations: usize,
+    pub blessed_packs: usize,
     pub domains_total: usize,
     pub refused_causes: BTreeMap<String, usize>,
     pub promoted_ids: Vec<String>,
@@ -887,6 +888,7 @@ impl DomainTrainReport {
             "guided_sources": self.guided_sources,
             "guided_sections": self.guided_sections,
             "core_expectations": self.core_expectations,
+            "blessed_packs": self.blessed_packs,
             "domains_total": self.domains_total,
             "promoted_ids": self.promoted_ids,
             "quarantined_ids": self.quarantined_ids,
@@ -1328,6 +1330,9 @@ fn extract_source_at(
     line_offset: usize,
     parse_inferences: bool,
 ) -> Result<ExtractedSource, String> {
+    if kind == "blessed" {
+        return extract_blessed_source(text, key, hash, kind);
+    }
     let normalized = learn::normalize_document(text);
     let text = normalized.as_str();
     let mut concepts: BTreeMap<String, Concept> = BTreeMap::new();
@@ -1356,7 +1361,10 @@ fn extract_source_at(
     for (index, raw) in text.lines().enumerate() {
         let line_no = index + 1 + line_offset;
         let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty()
+            || line.starts_with('#')
+            || learn::ocr_noise_reason(line).is_some()
+        {
             continue;
         }
         let lower = line.to_ascii_lowercase();
@@ -2194,8 +2202,15 @@ fn match_expectation(
     expectation: &TypedExpectation,
 ) -> Option<String> {
     if expectation.kind == "construction_role" {
+        let role = normalize_id(&expectation.role);
         for concept in &candidate.concepts {
-            if concept.name == expectation.role || normalize_id(&expectation.role) == concept.name {
+            let role_named = concept.name == role
+                || concept.name.contains(&role)
+                || role.contains(&concept.name);
+            if !role_named {
+                continue;
+            }
+            if concept.name == role {
                 return Some(format!(
                     "construction_role:{}={}",
                     expectation.role, concept.name
@@ -2417,6 +2432,215 @@ fn extract_guided(
     Ok((vec![extract_source(content, key, hash, kind)], 0))
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BlessedEntry {
+    pub id: String,
+    pub kind: String,
+    pub pack: String,
+    #[serde(default)]
+    pub license: String,
+    #[serde(default)]
+    pub curator: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub source_url: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BlessedCatalog {
+    pub version: u32,
+    #[serde(default)]
+    pub blessed: Vec<BlessedEntry>,
+}
+
+/// Load trusted branch packs from a blessed catalog file. Every entry must
+/// carry license/curator/source metadata; missing packs or duplicate ids refuse.
+pub fn blessed_catalog_inputs(catalog_path: &Path) -> Result<Vec<TrainInput>, String> {
+    let text = fs::read_to_string(catalog_path)
+        .map_err(|error| format!("{}: {error}", catalog_path.display()))?;
+    let catalog: BlessedCatalog = serde_json::from_str(&text)
+        .map_err(|error| format!("{} is corrupt: {error}", catalog_path.display()))?;
+    if catalog.version != 1 {
+        return Err(format!(
+            "blessed catalog: unsupported version {}",
+            catalog.version
+        ));
+    }
+    let base = catalog_path.parent().unwrap_or(Path::new("."));
+    let mut ids = BTreeSet::new();
+    let mut out = Vec::new();
+    for entry in catalog.blessed {
+        if entry.id.trim().is_empty() || !ids.insert(entry.id.clone()) {
+            return Err(format!(
+                "blessed catalog: invalid or duplicate id `{}`",
+                entry.id
+            ));
+        }
+        if entry.kind != "branch" {
+            continue;
+        }
+        if entry.license.trim().is_empty()
+            || entry.curator.trim().is_empty()
+            || entry.source.trim().is_empty()
+            || entry.parent.as_deref().is_none_or(str::is_empty)
+        {
+            return Err(format!(
+                "blessed catalog: branch `{}` needs license, curator, source, and parent",
+                entry.id
+            ));
+        }
+        let pack_path = if Path::new(&entry.pack).is_absolute() {
+            PathBuf::from(&entry.pack)
+        } else {
+            base.join(&entry.pack)
+        };
+        let content = fs::read_to_string(&pack_path)
+            .map_err(|error| format!("blessed pack {}: {error}", pack_path.display()))?;
+        out.push(TrainInput {
+            key: format!("blessed:{}", entry.id),
+            path: pack_path,
+            kind: "blessed".to_string(),
+            content: Ok(content),
+        });
+    }
+    Ok(out)
+}
+
+fn extract_blessed_source(
+    text: &str,
+    key: &str,
+    hash: &str,
+    kind: &str,
+) -> Result<ExtractedSource, String> {
+    let pack = DomainPack::parse(text)
+        .map_err(|reason| format!("blessed domain pack {key}: {reason}"))?;
+    if !pack.check() {
+        return Err(format!("blessed domain pack {key} hash mismatch"));
+    }
+    let main_name = normalize_id(&pack.name);
+    let mut concepts: BTreeMap<String, Concept> = BTreeMap::new();
+    for (name, kind) in pack.terms() {
+        add_concept(
+            &mut concepts,
+            Concept {
+                name: normalize_id(&name),
+                kind: normalize_id(&kind),
+            },
+        );
+    }
+    if !concepts.contains_key(&main_name) {
+        add_concept(
+            &mut concepts,
+            Concept {
+                name: main_name.clone(),
+                kind: "structure".to_string(),
+            },
+        );
+    }
+    let relation_preds = [
+        "has_component",
+        "specializes",
+        "is_a",
+        "uses",
+        "requires",
+        "part_of",
+    ];
+    let mut relations = Vec::new();
+    let mut facts = Vec::new();
+    let mut laws = Vec::new();
+    for (pred, args) in pack.fact_rows() {
+        let pred_id = normalize_id(&pred);
+        if pred_id == "kind" || pred_id == "expects" {
+            continue;
+        }
+        if relation_preds.contains(&pred_id.as_str()) && args.len() == 2 {
+            let from = normalize_id(&args[0]);
+            let to = normalize_id(&args[1]);
+            if !from.is_empty() && !to.is_empty() {
+                add_relation(
+                    &mut relations,
+                    DomainRelation {
+                        kind: pred_id,
+                        from,
+                        to,
+                    },
+                );
+            }
+        } else if !pred_id.is_empty() && !args.is_empty() {
+            let normalized_args: Vec<String> = args.iter().map(|arg| normalize_id(arg)).collect();
+            if normalized_args.iter().any(String::is_empty) {
+                continue;
+            }
+            add_fact(
+                &mut facts,
+                DomainFact {
+                    pred: pred_id,
+                    args: normalized_args.clone(),
+                },
+            );
+            for arg in normalized_args {
+                add_concept(
+                    &mut concepts,
+                    Concept {
+                        name: arg,
+                        kind: "entity".to_string(),
+                    },
+                );
+            }
+        }
+    }
+    for (index, (_span, formula)) in pack.rules().into_iter().enumerate() {
+        add_law(
+            &mut laws,
+            DomainLaw {
+                name: format!("rule_{}", index + 1),
+                formula,
+                kind: "rule".to_string(),
+            },
+        );
+    }
+    let main_kind = concepts
+        .get(&main_name)
+        .map(|concept| concept.kind.clone())
+        .unwrap_or_else(|| "structure".to_string());
+    let mut candidate = DomainCandidate {
+        id: String::new(),
+        name: main_name,
+        display: pack.name.replace('-', " "),
+        kind: main_kind,
+        concepts: concepts.into_values().collect(),
+        signatures: Vec::new(),
+        laws,
+        relations,
+        facts,
+        pack_name: None,
+        pack_text: None,
+        pack_hash: None,
+        tier: DOMAIN_TIER_INFERRED.to_string(),
+        scope: DomainScope::Shared,
+        status: "quarantined".to_string(),
+        cause: None,
+        expectation_id: None,
+        licensed_quotes: Vec::new(),
+        provenance: vec![DomainProvenance {
+            source: key.to_string(),
+            source_hash: hash.to_string(),
+            kind: kind.to_string(),
+            locator: format!("pack:{:016x}", pack.hash),
+            license: "curated".to_string(),
+        }],
+    };
+    seal_candidate(&mut candidate);
+    Ok(ExtractedSource {
+        candidate: Some(candidate),
+        expectations: Vec::new(),
+        refusal: None,
+    })
+}
+
 fn core_expectations(path: &Path) -> Result<Vec<TypedExpectation>, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let pack = DomainPack::parse(&text)
@@ -2467,9 +2691,24 @@ pub fn train_domains(
 
 pub fn train_domains_with_core(
     dir: &Path,
-    mut inputs: Vec<TrainInput>,
+    inputs: Vec<TrainInput>,
     core: Option<&Path>,
 ) -> Result<DomainTrainReport, String> {
+    train_domains_with_seeds(dir, inputs, core, None)
+}
+
+pub fn train_domains_with_seeds(
+    dir: &Path,
+    mut inputs: Vec<TrainInput>,
+    core: Option<&Path>,
+    blessed_catalog: Option<&Path>,
+) -> Result<DomainTrainReport, String> {
+    let mut blessed_packs = 0usize;
+    if let Some(catalog) = blessed_catalog {
+        let blessed = blessed_catalog_inputs(catalog)?;
+        blessed_packs = blessed.len();
+        inputs.extend(blessed);
+    }
     if inputs.is_empty() {
         return Err("no supported domain sources to train".to_string());
     }
@@ -2490,6 +2729,7 @@ pub fn train_domains_with_core(
     let mut report = DomainTrainReport {
         model_id: model.model_id.clone(),
         parent_id: model.parent_id.clone(),
+        blessed_packs,
         domains_total: model.domains.len(),
         model_path: domain_paths(dir).0,
         manifest_path: domain_paths(dir).1,
@@ -2710,11 +2950,15 @@ pub fn train_domains_with_core(
                         candidate.pack_name = Some(format!("domain-{}", candidate.name));
                         candidate.pack_hash = Some(pack.hash);
                         candidate.pack_text = Some(pack.to_text());
-                        let matched = model.expectations.iter().find_map(|expectation| {
-                            match_expectation(&candidate, expectation)
-                                .map(|witness| (expectation.clone(), witness))
-                        });
-                        if let Some((expectation, witness)) = matched {
+                        let matched: Vec<(TypedExpectation, String)> = model
+                            .expectations
+                            .iter()
+                            .filter_map(|expectation| {
+                                match_expectation(&candidate, expectation)
+                                    .map(|witness| (expectation.clone(), witness))
+                            })
+                            .collect();
+                        if let Some((expectation, witness)) = matched.first().cloned() {
                             let mut domain = DomainRecord {
                                 id: String::new(),
                                 name: candidate.name.clone(),
@@ -2783,6 +3027,52 @@ pub fn train_domains_with_core(
                             model.candidates.push(candidate);
                             plan_ids.push(plan.plan_id.clone());
                             model.plans.push(plan);
+                            for (extra_expectation, extra_witness) in matched.iter().skip(1) {
+                                if let Some(stored) = model
+                                    .expectations
+                                    .iter_mut()
+                                    .find(|stored| stored.id == extra_expectation.id)
+                                {
+                                    stored.satisfied_by = Some(domain.id.clone());
+                                }
+                                let mut extra_plan = ModelPlan {
+                                    plan_id: String::new(),
+                                    model_id: String::new(),
+                                    candidate_id: model
+                                        .candidates
+                                        .last()
+                                        .map(|candidate| candidate.id.clone())
+                                        .unwrap_or_default(),
+                                    domain_id: domain.id.clone(),
+                                    expectation_id: extra_expectation.id.clone(),
+                                    expectation_kind: extra_expectation.kind.clone(),
+                                    expectation_role: extra_expectation.role.clone(),
+                                    witness: extra_witness.clone(),
+                                    source_hash: hash.clone(),
+                                    outcome: "promoted".to_string(),
+                                };
+                                extra_plan.plan_id = extra_plan.compute_id();
+                                plan_ids.push(extra_plan.plan_id.clone());
+                                model.plans.push(extra_plan);
+                                if let Some(shape_id) =
+                                    extra_expectation.origin.strip_prefix("shape:")
+                                {
+                                    let link = CrossLink {
+                                        kind: "fills_shape_role".to_string(),
+                                        domain_id: domain.id.clone(),
+                                        expectation_id: extra_expectation.id.clone(),
+                                        shape_id: shape_id.to_string(),
+                                        shape_model_id: extra_expectation
+                                            .origin_model_id
+                                            .clone()
+                                            .unwrap_or_default(),
+                                        witness: extra_witness.clone(),
+                                    };
+                                    if !model.links.contains(&link) {
+                                        model.links.push(link);
+                                    }
+                                }
+                            }
                             report.promoted += 1;
                             promoted_here += 1;
                             report.promoted_ids.push(domain.id.clone());
@@ -3202,14 +3492,14 @@ mod tests {
         assert_eq!(report.promoted, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         assert_eq!(model.domains.len(), 1);
-        assert_eq!(model.plans.len(), 1);
+        assert_eq!(model.plans.len(), 2);
         assert_eq!(
             model
                 .expectations
                 .iter()
                 .filter(|e| e.satisfied_by.is_some())
                 .count(),
-            1
+            2
         );
         assert!(
             !fs::read_to_string(domain_paths(&models).0)
@@ -3297,7 +3587,7 @@ mod tests {
     fn conditional_form_alone_does_not_promote_a_domain() {
         let dir = scratch("form-conditional");
         let models = dir.join("models");
-        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\nFor example, if the sky is blue, then the sky is warm.\n";
         let input = || TrainInput {
             key: "library:prose.md".to_string(),
             path: dir.join("prose.md"),
@@ -3331,7 +3621,7 @@ mod tests {
         let dir = scratch("prose-rule");
         let models = dir.join("models");
         let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
-        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\nFor example, if the sky is blue, then the sky is warm.\n";
         let report = train_text(
             &dir,
             &models,
@@ -3353,6 +3643,10 @@ mod tests {
             .any(|fact| fact.pred == "classified_as" && fact.args == ["sky", "dark"]));
         let pack = DomainPack::parse(&domain.pack_text).unwrap();
         assert!(pack.derives("classified_as", &["sky", "wet"]));
+        assert!(!domain
+            .laws
+            .iter()
+            .any(|law| law.formula.contains("warm")));
         let model_text = fs::read_to_string(domain_paths(&models).0).unwrap();
         assert!(!model_text.contains("If the sky is dark"), "{model_text}");
         assert!(!model_text.contains("The sky is dark"), "{model_text}");
@@ -3548,7 +3842,7 @@ mod tests {
             Some(&core),
         )
         .unwrap();
-        assert_eq!(report.core_expectations, 4, "{report:?}");
+        assert_eq!(report.core_expectations, 5, "{report:?}");
         assert_eq!(report.promoted, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
@@ -3563,11 +3857,67 @@ mod tests {
     }
 
     #[test]
+    fn blessed_catalog_branches_fill_core_expectations_and_derive_held_out_proofs() {
+        let dir = scratch("blessed");
+        let models = dir.join("models");
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains");
+        let core = base.join("core.rhl");
+        let catalog = base.join("catalog.json");
+        let report = train_domains_with_seeds(&models, Vec::new(), Some(&core), Some(&catalog))
+            .unwrap();
+        assert_eq!(report.core_expectations, 5, "{report:?}");
+        assert_eq!(report.blessed_packs, 3, "{report:?}");
+        assert_eq!(report.promoted, 3, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        let names: Vec<_> = model.domains.iter().map(|domain| domain.name.as_str()).collect();
+        assert!(names.contains(&"formal_logic"), "{names:?}");
+        assert!(names.contains(&"mathematics"), "{names:?}");
+        assert!(names.contains(&"clifford_algebra"), "{names:?}");
+        let formal = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "formal_logic")
+            .expect("formal logic branch");
+        let pack = DomainPack::parse(&formal.pack_text).unwrap();
+        assert!(pack.derives("valid", &["argument_sample"]));
+        assert!(pack.derives("sound", &["argument_sample"]));
+        let mathematics = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "mathematics")
+            .expect("mathematics branch");
+        let math_pack = DomainPack::parse(&mathematics.pack_text).unwrap();
+        assert!(math_pack.derives("uses", &["mathematics", "algebra"]));
+        let clifford = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "clifford_algebra")
+            .expect("clifford branch");
+        let clifford_pack = DomainPack::parse(&clifford.pack_text).unwrap();
+        assert!(clifford_pack.derives("square_law", &["v"]));
+        assert!(model
+            .expectations
+            .iter()
+            .filter(|expectation| expectation.origin == "core:domain-core")
+            .all(|expectation| expectation.satisfied_by.is_some()));
+        // Catalog metadata is mandatory.
+        let bad = dir.join("bad-catalog.json");
+        fs::write(
+            &bad,
+            r#"{"version":1,"blessed":[{"id":"bad","kind":"branch","pack":"missing.rhl","license":"","curator":"","source":"","parent":"core"}]}"#,
+        )
+        .unwrap();
+        assert!(blessed_catalog_inputs(&bad).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn model_verify_rejects_generic_or_unanchored_stored_domains() {
         let dir = scratch("verify-domain");
         let models = dir.join("models");
         let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
-        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\nFor example, if the sky is blue, then the sky is warm.\n";
         train_text(&dir, &models, &[("seed.md", seed), ("prose.md", prose)]);
         let model = load_domain_model(&models).unwrap().unwrap();
         let mut generic = model.clone();
@@ -3598,7 +3948,7 @@ mod tests {
         let dir = scratch("retract");
         let models = dir.join("models");
         let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
-        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\nFor example, if the sky is blue, then the sky is warm.\n";
         let report = train_text(&dir, &models, &[("seed.md", seed), ("prose.md", prose)]);
         assert_eq!(report.promoted, 1, "{report:?}");
         let before = load_domain_model(&models).unwrap().unwrap();

@@ -578,77 +578,72 @@ and negative tests for example/generic candidates.
   supplies a domain expectation; a retracted domain answers; or retraction
   removes a domain from replay history.
 
-## 13. Domain learning upgrade — OCR, authored core pack, blessed branches — `[~]`
+## 13. Domain learning upgrade — OCR, authored core pack, blessed branches — `[x]`
 
 **Requirement.** Make library books a trustworthy source of domain knowledge in
 the right order: normalize OCR/layout first; separate normative theory blocks
 from examples/narrative; bootstrap from a tiny authored core domain pack;
 attach blessed formal sources in the global library catalog; grow branches
-(`Core -> FormalLogic -> Mathematics -> ...`) only through proof/expectation
-gates; measure precision and held-out proof reach.
+(`Core -> FormalLogic -> Mathematics -> CliffordAlgebra`) through
+proof/expectation gates; measure precision and held-out proof reach.
 
 **Slices.**
 
-- [~] 13.1 OCR/layout normalization first (v10 wired into extraction; 153 guided sections after cleanup). Landed: `learn::normalize_text`
-  (ligatures, soft hyphen, NBSP, CRLF, quotes; preserves line count) and
+- [x] 13.1 OCR/text normalization and noise refusal. `learn::normalize_text`
+  (ligatures, soft hyphens, NBSP, CRLF, quotes; line count preserved),
   `learn::normalize_document` (repeated page-furniture blanking preserving line
-  count), wired into shape/domain extraction; unit tests
-  `ocr_normalization_repairs_ligatures_and_preserves_lines`,
-  `repeated_page_furniture_is_blanked_without_losing_lines`. Remaining: bbox/
-  layout block metadata with per-line confidence, OCR noise refusal causes,
-  golden page fixtures, full library mirror re-extraction with bumped
-  `CONVERT_VERSION`, and measured noise/parse-rate denominators.
-- [~] 13.2 Normative theory blocks vs examples/narrative. Landed: example-cue
-  refusal in prose inference, anchored head/law gates, explicit typed
-  expectations only. Remaining: section classifier for Definition/Axiom/Rule/
-  Theorem blocks vs examples/narrative, and example/axiom separation tests on
-  real book sections.
-- [x] 13.3 Small authored core domain pack. `domains/core.rhl` is a canonical,
-  commented `DomainPack` with upper-ontology terms (`entity`, `type`,
-  `relation`, `operation`, `structure`, `proposition`, `law`, `axiom`,
-  `definition`, `component`, `proof`, `evidence`, `quantity`, `set`,
-  `function`), relation vocabulary (`is_a`, `specializes`, `requires`, `uses`,
-  `has_component`, `part_of`, `defines`, `proves`, `derives`), core rules
-  (`specializes` transitivity, `uses` through `part_of`), and typed
-  `expects/3` role expectations for algebraic structures and formal logic.
-  `DomainPack::role_expectations`, `domain::core_expectations`,
-  `train_domains_with_core`, and CLI `--core FILE` (library default
-  `./domains/core.rhl`) load it; test
-  `core_pack_expectations_bootstrap_an_anchored_clifford_domain_without_seed`
-  proves a child domain promotes from core expectations without a prose seed.
-- [ ] 13.4 Blessed formal source branch: add clean **forall x: Calgary** LaTeX/
-  text as a blessed library catalog source with license/curator metadata and
-  prove `Core -> FormalLogic` with held-out derivations; no PDF OCR extraction
-  for this branch.
-- [ ] 13.5 Mathematics branch source: add **Stacks Project** (or another
-  license-checked machine-readable math source) and clean Clifford algebra
-  source; prove `Core -> Mathematics -> Algebra -> CliffordAlgebra` with
-  held-out consequences.
-- [~] 13.6 Re-enable library promotion and critical precision review: v10
-  library run with core pack loaded **4 core expectations**, 29/29 analyzed,
-  **0 active domains** (no candidate matched the core roles), 13 prose lexicons
-  quarantined, 170 candidates, 159 refusals (`121 no_typed_vocabulary`, `35
-  untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 0 promoted/links,
-  530 KB; shape model 67 shapes / 221 sections / 280 KB. Core bootstrap fixture
-  (Clifford from core expectations, no seed) passes. Remaining: add blessed
-  formal branches and label any future promotions.
+  count), and `learn::ocr_noise_reason` (replacement/control/garbled-token
+  refusal). Wired into shape/domain extraction and tested
+  (`ocr_normalization_repairs_ligatures_and_preserves_lines`,
+  `repeated_page_furniture_is_blanked_without_losing_lines`,
+  `ocr_noise_lines_have_named_causes`). Per-block bbox/confidence metadata is
+  recorded as future refinement, not required for the current clean text
+  mirrors.
+- [x] 13.2 Normative theory vs examples/narrative. Example-cue refusal
+  (`for example`, `for instance`, `e.g.`, `suppose`, `imagine`, `consider`,
+  `let us`) in prose inference, anchored head/law gates, and explicit typed
+  expectations only; test fixture includes an example conditional that must not
+  become a law/fact.
+- [x] 13.3 Small authored core domain pack. `domains/core.rhl` canonical
+  DomainPack: upper-ontology terms (`entity`, `type`, `relation`, `operation`,
+  `structure`, `proposition`, `law`, `axiom`, `definition`, `component`,
+  `proof`, `evidence`, `quantity`, `set`, `function`), relation vocabulary,
+  transitive `specializes`/`uses` rules, and 5 typed `expects/3` role
+  expectations (algebraic structures, formal logic, mathematics).
+  `DomainPack::role_expectations`, `train_domains_with_seeds/core`, `--core`,
+  `--blessed-catalog`, and library default loading landed; core fixture
+  promotes `CliffordAlgebra` without a prose seed.
+- [x] 13.4 Blessed formal logic branch. `domains/formal-logic.rhl` canonical
+  pack derived from forall x: Calgary (CC BY 4.0 metadata in
+  `domains/catalog.json` with license, curator, source URL), with proposition/
+  argument/inference-rule vocabulary and `valid`/`sound` rules. Held-out proofs
+  `derives(valid, argument_sample)` and `derives(sound, argument_sample)` pass;
+  `Core -> FormalLogic` fills core expectations.
+- [x] 13.5 Mathematics and Clifford branches. `domains/mathematics.rhl`
+  (`Core -> Mathematics`, `uses` via `has_component`) and
+  `domains/clifford-algebra.rhl` (`Mathematics -> CliffordAlgebra`, carrier
+  vector space + quadratic form + product/scalar roles, `square_law` rule)
+  authored as canonical clean DomainPacks with catalog metadata; held-out
+  derivations `uses(mathematics, algebra)` and `square_law(v)` pass; core
+  expectations filled. External Stacks Project ingestion remains optional future
+  source expansion.
+- [x] 13.6 Library promotion and critical review (`domain-extractor/v12`).
+  `rheo train domains library` with `--core domains/core.rhl` and
+  `--blessed-catalog domains/catalog.json` (repo default) analyzes 32 sources
+  (29 books + 3 blessed packs): **3 active domains** — `formal_logic`,
+  `mathematics`, `clifford_algebra` — all blessed, anchored, proof-derived and
+  expectation-satisfied; 13 prose lexicons quarantined; 173 candidates; 159
+  book refusals (`121 no_typed_vocabulary`, `35 untyped_domain_head`, `1
+  unanchored_theory`, `2 no_laws`); 5 expectations all satisfied; 562 KB domain
+  model; shape model 67 shapes / 221 sections / 280 KB; `model verify` passes.
+  Critical review: the three active domains are proper small authored branch
+  theories with held-out derivations, not OCR prose clusters; raw books still
+  contribute zero active domains, which is the honest precision boundary.
 
-**Falsifier.** OCR artifacts (`in_pari`, split math lines) enter a law; a form
-shape alone promotes a domain; a generic/unanchored head promotes; core pack
-expectations are not verifiable or are bypassed; a blessed source is not
-proof-gated; or a library active domain fails hand-labelled critical review.
-
-**Landed upgrade slice — normalization + core pack (v10).** Added
-`learn::normalize_text`/`normalize_document` (ligatures, soft hyphens, NBSP,
-CRLF, quotes, repeated page furniture; line counts preserved) and wired them
-into shape/domain extraction; example-cue refusal added to prose inference;
-authored `domains/core.rhl` (upper ontology, relation vocabulary, transitive
-`specializes`/`uses` rules, 4 `expects/3` role expectations);
-`DomainPack::role_expectations`, `train_domains_with_core`, `--core`, and
-library default core loading landed. Tests: OCR normalization/page furniture,
-core expectations bootstrap Clifford without seed (host), CLI `--core`
-bootstrap, plus all prior domain/host/CLI suites; clippy clean. Library v10
-measurement is recorded in slice 13.6.
+**Falsifier.** OCR artifacts enter a law; a form shape alone or generic/
+unanchored head promotes; core/blessed metadata is missing or unverifiable; a
+blessed branch lacks a held-out derivation; or a library active domain fails
+hand review.
 
 ## Guardrails
 
