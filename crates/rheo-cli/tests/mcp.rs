@@ -1451,3 +1451,155 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn media_aliases_refuse_a_missing_absolute_path_instead_of_asking_the_library() {
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-media-missing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let missing = dir.join("wolf_final1_big.png");
+    let question =
+        "Review this render: are the blue brick corridors legible, and is lighting reasonable?";
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for (id, name) in [
+        (1, "inspect_media"),
+        (2, "read_image"),
+        (3, "read_screenshot"),
+    ] {
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0",
+                "id":id,
+                "method":"tools/call",
+                "params":{
+                    "name":name,
+                    "arguments":{
+                        "path":missing.to_string_lossy(),
+                        "question":question
+                    }
+                }
+            })
+        )
+        .expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), 3, "{stdout}");
+    for (response, name) in responses
+        .iter()
+        .zip(["inspect_media", "read_image", "read_screenshot"])
+    {
+        assert_eq!(response["result"]["isError"], true, "{name}: {response}");
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            text.contains("image not found"),
+            "{name} did not route to the vision assessment path: {response}"
+        );
+        for wrong in ["library:", "premise", "no attested", "unknown:"] {
+            assert!(
+                !text.contains(wrong),
+                "{name} fell through to the reader path ({wrong}): {text}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn read_screenshot_routes_an_existing_absolute_image_to_vision() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-media-alias-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let image = dir.join("shot.png");
+    std::fs::write(&image, PANELS_PNG).expect("image");
+    let model = dir.join("model.gguf");
+    std::fs::write(&model, b"model").expect("model");
+    let mmproj = dir.join("mmproj.gguf");
+    std::fs::write(&mmproj, b"mmproj").expect("mmproj");
+    let script = dir.join("vision.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\necho 'A test scene with a lit corridor.'\n",
+    )
+    .expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", &script)
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for (id, name) in [
+        (1, "inspect_media"),
+        (2, "read_image"),
+        (3, "read_screenshot"),
+    ] {
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0",
+                "id":id,
+                "method":"tools/call",
+                "params":{
+                    "name":name,
+                    "arguments":{
+                        "path":image.to_string_lossy(),
+                        "question":"Check the corridor lighting."
+                    }
+                }
+            })
+        )
+        .expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), 3, "{stdout}");
+    for (response, name) in responses
+        .iter()
+        .zip(["inspect_media", "read_image", "read_screenshot"])
+    {
+        assert_eq!(response["result"]["isError"], false, "{name}: {response}");
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            text.contains("A test scene with a lit corridor."),
+            "{name} did not invoke vision: {text}"
+        );
+        assert!(text.contains("advisory, not attested"), "{name}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

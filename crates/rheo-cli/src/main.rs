@@ -258,7 +258,11 @@ fn run() -> Result<ExitCode, String> {
     // missing-path check must not refuse the target it is about to create.
     let creates = args.first().is_some_and(|arg| arg == "heal")
         && args.iter().any(|arg| arg == "--from" || arg == "--content");
+    let inspects = args
+        .first()
+        .is_some_and(|arg| matches!(arg.as_str(), "inspect-media" | "inspect_media"));
     if !creates
+        && !inspects
         && let Some(missing) =
             route::missing_at_path(&args).or_else(|| route::missing_bare_path(&args))
     {
@@ -279,6 +283,7 @@ fn run() -> Result<ExitCode, String> {
             }
             return ask::ask_command(&raw[1..]);
         }
+        Some("inspect-media") => return image::inspect_media_command(&raw[1..]),
         Some("tool") => return tool::command(&raw[1..]),
         Some("audit") => {
             return Err(

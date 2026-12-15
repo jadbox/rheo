@@ -261,7 +261,7 @@ impl Operation {
                 out
             }
             Self::InspectMedia(args) => {
-                let mut out = vec!["ask".to_string(), args.path.clone()];
+                let mut out = vec!["inspect-media".to_string(), args.path.clone()];
                 if let Some(question) = &args.question {
                     out.push(question.clone());
                 }
@@ -345,6 +345,7 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "optimize" | "simplify" | "condense" => Some("optimize"),
         "summarize" | "summarise" | "overview" => Some("summarize"),
         "ask" => Some("ask"),
+        "inspect-media" | "inspect_media" => Some("inspect-media"),
         "tool" => Some("tool"),
         "audit" => Some("audit"),
         "add" => Some("add"),
@@ -681,7 +682,8 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         .to_vec();
     let canonical = operation.canonical_name();
     let (result, stdout, stderr) = capture_io(|| match canonical {
-        "ask" | "inspect_media" => crate::ask::ask_command(&args),
+        "ask" => crate::ask::ask_command(&args),
+        "inspect_media" => crate::image::inspect_media_command(&args),
         "edit" => crate::receipt::heal_command(&args),
         "optimize" => crate::optimize::optimize_command(&args),
         "summarize" => crate::summary::summary_command(&args),
