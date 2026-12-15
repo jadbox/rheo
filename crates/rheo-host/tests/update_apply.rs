@@ -1,7 +1,7 @@
 //! The guarded update: splice, run the test, revert on failure.
 
 use rheo_host::update::{
-    Mode, apply_update, check_file, check_file_lines, optimize_file, optimize_ts, undo_file,
+    Mode, check_file, check_file_lines, optimize_file, optimize_ts, propose_update, undo_file,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -35,17 +35,27 @@ const OLD_TEST: &str = "\n#[cfg(test)]\nmod old_tests {\n    use super::*;\n    
 #[test]
 fn a_refactor_splices_and_the_old_test_passes() {
     let (root, file) = case("refactor", &total_sum_tested());
-    let applied = apply_update(
-        &root,
-        "src/lib.rs",
+    let original = fs::read_to_string(&file).unwrap();
+    let update = propose_update(
+        &file,
         "update function total in src/lib.rs to return the sum of xs",
-        Mode::Refactor,
+        &Mode::Refactor,
     )
-    .expect("apply");
-    assert_eq!(applied.name, "total");
-    let after = fs::read_to_string(&file).unwrap();
-    assert!(after.contains("values.iter().copied().sum()"), "{after}");
-    assert!(applied.backup.exists());
+    .expect("proposal");
+    assert_eq!(update.name, "total");
+    assert!(
+        update
+            .proposal
+            .after
+            .contains("values.iter().copied().sum()"),
+        "{}",
+        update.proposal.after
+    );
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        original,
+        "proposal is pure"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -53,11 +63,10 @@ fn a_refactor_splices_and_the_old_test_passes() {
 fn an_untested_refactor_refuses() {
     let (root, file) = case("untested", total_sum());
     let original = fs::read_to_string(&file).unwrap();
-    let error = apply_update(
-        &root,
-        "src/lib.rs",
+    let error = propose_update(
+        &file,
         "update function total in src/lib.rs to return the sum of xs",
-        Mode::Refactor,
+        &Mode::Refactor,
     )
     .expect_err("no test names total");
     assert!(error.contains("no test names"), "{error}");
@@ -66,31 +75,42 @@ fn an_untested_refactor_refuses() {
 }
 
 #[test]
-fn a_second_update_keeps_the_first_backup() {
+fn a_second_update_proposal_adds_no_blank_line() {
     let (root, file) = case("twice", &total_sum_tested());
-    let first = apply_update(
-        &root,
-        "src/lib.rs",
+    let first = propose_update(
+        &file,
         "update function total in src/lib.rs to return the sum of xs",
-        Mode::Refactor,
+        &Mode::Refactor,
     )
-    .expect("first");
+    .expect("first proposal");
+    fs::write(&file, &first.proposal.after).unwrap();
     let after_first = fs::read_to_string(&file).unwrap();
-    // The same mechanism twice: the body is stable, so the sum test still
-    // passes; the point is the second backup, not a behavior change.
-    let second = apply_update(
-        &root,
-        "src/lib.rs",
+    assert!(
+        after_first.contains("values.iter().copied().sum()"),
+        "{after_first}"
+    );
+    let second = propose_update(
+        &file,
         "update function total in src/lib.rs to return the sum of xs",
-        Mode::Refactor,
+        &Mode::Refactor,
     )
-    .expect("second");
-    assert_ne!(first.backup, second.backup);
-    assert!(first.backup.exists(), "the first backup survives");
-    assert_eq!(fs::read_to_string(&second.backup).unwrap(), after_first);
-    let after = fs::read_to_string(&file).unwrap();
-    assert!(after.contains("values.iter().copied().sum()"), "{after}");
-    assert!(!after.contains("\n\n\n"), "the splice adds no blank line");
+    .expect("second proposal");
+    assert_eq!(second.proposal.before, after_first);
+    assert!(
+        second
+            .proposal
+            .after
+            .contains("values.iter().copied().sum()")
+    );
+    assert!(
+        !second.proposal.after.contains("\n\n\n"),
+        "the splice adds no blank line"
+    );
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        after_first,
+        "proposal is pure"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -162,39 +182,28 @@ fn optimize_rewrites_an_untested_loop_by_law_witness() {
 #[test]
 fn a_change_moves_the_test_and_reports_the_old_one() {
     let (root, file) = case("change", &format!("{}{OLD_TEST}", total_sum()));
-    let applied = apply_update(
-        &root,
-        "src/lib.rs",
+    let original = fs::read_to_string(&file).unwrap();
+    let update = propose_update(
+        &file,
         "update function total in src/lib.rs to return the product of xs",
-        Mode::Change {
+        &Mode::Change {
             superseded: "old_tests".to_string(),
         },
     )
-    .expect("apply");
-    assert_eq!(applied.superseded, vec!["old_tests".to_string()]);
-    let after = fs::read_to_string(&file).unwrap();
+    .expect("proposal");
+    assert_eq!(update.superseded, vec!["old_tests".to_string()]);
+    let after = &update.proposal.after;
     assert!(
         after.contains("values.iter().copied().product()"),
         "{after}"
     );
     assert!(after.contains("total_tests"), "{after}");
     assert!(after.contains("old_tests"), "the old test is preserved");
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_failed_refactor_restores_the_backup() {
-    let (root, file) = case("revert", &format!("{}{OLD_TEST}", total_sum()));
-    let original = fs::read_to_string(&file).unwrap();
-    let error = apply_update(
-        &root,
-        "src/lib.rs",
-        "update function total in src/lib.rs to return the product of xs",
-        Mode::Refactor,
-    )
-    .expect_err("the old test fails");
-    assert!(error.contains("cargo test failed"), "{error}");
-    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        original,
+        "proposal is pure"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 

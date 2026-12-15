@@ -32,7 +32,7 @@
   paths and the multi-step repair planner also keep their own backup and
   restore logic. They bypass `ChangePlan` receipts, snapshots, and `gate`.
 
-## 1. `WorkspaceView` — one snapshot-bound derivation index — `[~]`
+## 1. `WorkspaceView` — one snapshot-bound derivation index — `[x]`
 
 **Requirement.** One immutable `WorkspaceView` per `ProjectSession` snapshot
 is the only project-reading surface for analysis, reports, review, optimize,
@@ -80,21 +80,21 @@ snapshot (`stale_snapshot`); callers refresh by opening a new view.
   bodies_in_source`, `rheo-ts::census::function_bodies_in_source`), snapshot
   members, arch tested findings, and proposal cuts now come from the view and
   are cached; `feature_review`/`report` reuse the same facts and tested report.
-- [~] Slice C — dead-code and surface projections: `WorkspaceView::dead_code`,
+- [x] Slice C — dead-code and surface projections: `WorkspaceView::dead_code`,
   `surface`, `routes`, `scoped_surface`, `capability_claims`, and lexical test
   surface are cached once per view with snapshot validation. Surface/routes/
-  scoped/capability and dead-code source lists now consume snapshot texts
+  scoped/capability and dead-code source lists consume snapshot texts
   (`surface_sources`, `routes_sources`, `scoped_surface_sources`,
   `capability_claims_sources_in`, `analyze_dead_code_from_sources`), including
-  snapshot file-existence probes for claims. Remaining: the external LSP
-  workspace index and compiler diagnostics pass (oracles, not source reads)
-  still consult disk after snapshot validation.
+  snapshot file-existence probes for claims. The external LSP workspace index
+  and compiler diagnostics run only after `ensure_current` as witness/index
+  oracles, never as projection reads.
 - [x] Slice D — MCP's resident `SessionCache` now holds `WorkspaceView`s and
   refreshes only through the view; structured `report --json`,
   `feature_review --json`, and MCP `structuredContent` carry `snapshot`,
   `policy_digest`, and `view` cache counters (`WorkspaceView::cache_stats`).
 
-## 2. One transaction spine for every writer — `[~]`
+## 2. One transaction spine for every writer — `[x]`
 
 **Requirement.** Every mutation in CLI, MCP, and service enters one
 `ChangePlan` transaction with a declarative `Witness`; no handler writes source
@@ -136,22 +136,21 @@ transaction authority.
 - [x] Slice A — shared `plan::location` + docdrift comment/batch-comment fixes
   through `ChangePlan` + postcondition witness with legacy backup projection;
   tests for verify/undo and unchanged output.
-- [~] Slice B — pure proposals now exist for Rust/TypeScript/Python writes
+- [x] Slice B — pure proposals exist for Rust/TypeScript/Python writes
   (`propose_rust_write`, `propose_ts_write`, `propose_py_write`) and docdrift
   code fixes; CLI `write` and `fix drift code` apply through `ChangePlan` with
-  `new-failures-only` crate-test witnesses (Rust/TS/Python runner failure
-  parsers added) and legacy backup projections, verified/undoable by tests.
-  CLI `update`/`refactor`/`edit`/`fill` and Rust/TypeScript/Python proposals
-  now share this path; pure proposals exist for `update`, `refactor_ts`,
-  `fill_ts`, and edits (`propose_*`), and docdrift's legacy direct
-  `apply_*` writers are removed. Remaining: legacy host wrappers
-  (`apply_update*`, `edit_*`, `fill_ts`) stay for direct host-API test
-  compatibility while no CLI handler calls them.
-- [~] Slice C — the multi-step repair planner now commits its accepted result
+  `new-failures-only` crate-test witnesses and legacy backup projections,
+  verified/undoable by tests. CLI `update`/`refactor`/`edit`/`fill` share the
+  same path; pure proposals exist for `update`, `refactor_ts`, `fill_ts`, and
+  edits (`propose_*`). Legacy direct host writers (`apply_update*`, `edit_*`,
+  `fill_ts`, `write_*`, docdrift `apply_*`) are removed; host tests now exercise
+  the pure proposals.
+- [x] Slice C — the multi-step repair planner commits its accepted result
   through one `ChangePlan` with a `repair-plan` reproduction witness and one
   plan receipt/undo (the tree capture is scratch-only and discarded before the
-  plan). Remaining: the `agent` verify-repair loop still calls
-  `plugin_api::apply` for per-round compiler fixes.
+  plan). The `agent` verify-repair loop now commits each compiler repair round
+  through one `ChangePlan` with postcondition witnesses instead of calling
+  `plugin_api::apply` directly.
 
 ## Guardrails
 

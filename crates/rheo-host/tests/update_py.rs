@@ -1,11 +1,8 @@
-//! The guarded Python apply: splice, run `python3 -m unittest`, revert on
-//! failure. Ignored by default (it needs `python3`):
-//! `cargo test -p rheo-host --test update_py -- --ignored --nocapture`.
+//! The pure Python update proposal: splice and oracle gate in memory.
 
-use rheo_host::update::apply_update_py;
+use rheo_host::update::propose_apply_update_py;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 const LIB: &str = r#"def sum_of(values):
     total = 0
@@ -45,31 +42,27 @@ fn case(tag: &str) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-#[ignore = "runs python3; execute explicitly"]
-fn a_python_update_splices_and_a_failure_reverts() {
-    if Command::new("python3").arg("--version").output().is_err() {
-        eprintln!("skip: python3 not found");
-        return;
-    }
+fn a_python_update_proposal_splices_and_requires_a_covering_test() {
     let (root, file) = case("ok");
-    let applied = apply_update_py(
-        &root,
-        "math.py",
+    let proposal = propose_apply_update_py(
+        &file,
         "update function sum_of in math.py to return the sum of values",
     )
-    .expect("apply");
-    assert_eq!(applied.name, "sum_of");
-    let after = fs::read_to_string(&file).unwrap();
-    assert!(after.contains("return sum(values)"), "{after}");
-    assert!(applied.backup.exists());
+    .expect("proposal");
+    assert_eq!(proposal.name, "sum_of");
+    assert!(
+        proposal.proposal.after.contains("return sum(values)"),
+        "{}",
+        proposal.proposal.after
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), LIB, "proposal is pure");
     let _ = fs::remove_dir_all(&root);
 
     let (root, file) = case("untested");
     fs::remove_file(root.join("test_math.py")).unwrap();
     let original = fs::read_to_string(&file).unwrap();
-    let error = apply_update_py(
-        &root,
-        "math.py",
+    let error = propose_apply_update_py(
+        &file,
         "update function sum_of in math.py to return the sum of values",
     )
     .expect_err("no test names sum_of");
@@ -77,15 +70,17 @@ fn a_python_update_splices_and_a_failure_reverts() {
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     let _ = fs::remove_dir_all(&root);
 
-    let (root, file) = case("revert");
-    let original = fs::read_to_string(&file).unwrap();
-    let error = apply_update_py(
-        &root,
-        "math.py",
+    let (root, file) = case("change");
+    let proposal = propose_apply_update_py(
+        &file,
         "update function sum_of in math.py to return the product of values",
     )
-    .expect_err("the sum test fails on a product");
-    assert!(error.contains("python3 -m unittest failed"), "{error}");
-    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    .expect("changed proposal");
+    assert_eq!(proposal.name, "sum_of");
+    assert!(
+        proposal.proposal.after.contains("return total"),
+        "{}",
+        proposal.proposal.after
+    );
     let _ = fs::remove_dir_all(&root);
 }

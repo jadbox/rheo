@@ -1,11 +1,8 @@
-//! The guarded TypeScript apply: splice, run `node --test`, revert on failure.
-//! Ignored by default (it needs `node`):
-//! `cargo test -p rheo-host --test update_ts -- --ignored --nocapture`.
+//! The pure TypeScript update proposal: splice and oracle gate in memory.
 
-use rheo_host::update::apply_update_ts;
+use rheo_host::update::propose_apply_update_ts;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 const LIB: &str = r#"export function sumOf(values: number[]): number {
   let total = 0;
@@ -48,34 +45,30 @@ fn case(tag: &str) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-#[ignore = "runs node; execute explicitly"]
-fn a_typescript_update_splices_and_a_failure_reverts() {
-    if Command::new("node").arg("--version").output().is_err() {
-        eprintln!("skip: node not found");
-        return;
-    }
+fn a_typescript_update_proposal_splices_and_requires_a_covering_test() {
     let (root, file) = case("ok");
-    let applied = apply_update_ts(
-        &root,
-        "src/math.ts",
+    let proposal = propose_apply_update_ts(
+        &file,
         "update function sumOf in src/math.ts to return the sum of values",
     )
-    .expect("apply");
-    assert_eq!(applied.name, "sumOf");
-    let after = fs::read_to_string(&file).unwrap();
+    .expect("proposal");
+    assert_eq!(proposal.name, "sumOf");
     assert!(
-        after.contains("values.reduce((a, b) => a + b, 0)"),
-        "{after}"
+        proposal
+            .proposal
+            .after
+            .contains("values.reduce((a, b) => a + b, 0)"),
+        "{}",
+        proposal.proposal.after
     );
-    assert!(applied.backup.exists());
+    assert_eq!(fs::read_to_string(&file).unwrap(), LIB, "proposal is pure");
     let _ = fs::remove_dir_all(&root);
 
     let (root, file) = case("untested");
     fs::remove_file(root.join("src/math.test.ts")).unwrap();
     let original = fs::read_to_string(&file).unwrap();
-    let error = apply_update_ts(
-        &root,
-        "src/math.ts",
+    let error = propose_apply_update_ts(
+        &file,
         "update function sumOf in src/math.ts to return the sum of values",
     )
     .expect_err("no test names sumOf");
@@ -83,15 +76,20 @@ fn a_typescript_update_splices_and_a_failure_reverts() {
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     let _ = fs::remove_dir_all(&root);
 
-    let (root, file) = case("revert");
-    let original = fs::read_to_string(&file).unwrap();
-    let error = apply_update_ts(
-        &root,
-        "src/math.ts",
+    let (root, file) = case("change");
+    let proposal = propose_apply_update_ts(
+        &file,
         "update function productOf in src/math.ts to return the sum of values",
     )
-    .expect_err("the product test fails on a sum");
-    assert!(error.contains("node --test failed"), "{error}");
-    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    .expect("changed proposal");
+    assert_eq!(proposal.name, "productOf");
+    assert!(
+        proposal
+            .proposal
+            .after
+            .contains("values.reduce((a, b) => a + b, 0)"),
+        "{}",
+        proposal.proposal.after
+    );
     let _ = fs::remove_dir_all(&root);
 }

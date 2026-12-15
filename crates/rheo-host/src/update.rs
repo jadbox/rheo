@@ -201,13 +201,6 @@ pub enum Mode {
     Change { superseded: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Applied {
-    pub name: String,
-    pub backup: PathBuf,
-    pub superseded: Vec<String>,
-}
-
 #[derive(Debug, Clone)]
 pub struct UpdateProposal {
     pub name: String,
@@ -258,77 +251,6 @@ pub fn propose_update(file: &Path, prompt: &str, mode: &Mode) -> Result<UpdatePr
         },
         superseded,
     })
-}
-
-pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result<Applied, String> {
-    let path = root.join(file);
-    if !path.starts_with(root) {
-        return Err("the file is outside the workspace".to_string());
-    }
-    let source =
-        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let update = update_request(prompt, &source)?;
-    let (start, end) = update.range;
-    if start > end || end > source.len() {
-        return Err("the update range is outside the file".to_string());
-    }
-    // A refactor is a rewrite with an oracle only if a test names the
-    // function. Without one, `cargo test` passes vacuously.
-    let crate_dir = crate_root(&path)?;
-    if matches!(&mode, Mode::Refactor) && !covering_test(&crate_dir, &update.name) {
-        return Err(format!(
-            "no test names `{}`; the refactor has no oracle",
-            update.name
-        ));
-    }
-    // A replacement that ends with a newline before a remainder that starts
-    // with one would add a blank line; the splice keeps the original spacing.
-    let mut insert = update.source.clone();
-    if insert.ends_with('\n') && source[end..].starts_with('\n') {
-        insert.pop();
-    }
-    let spliced = match &mode {
-        Mode::Refactor => format!("{}{}{}", &source[..start], insert, &source[end..]),
-        Mode::Change { .. } => format!(
-            "{}{}{}{}",
-            &source[..start],
-            insert,
-            update.test,
-            &source[end..]
-        ),
-    };
-    // A second update must not destroy the first backup: keep a numbered
-    // family so every step can be undone.
-    let backup = backup_path(&path);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    let outcome = match &mode {
-        Mode::Refactor => run_test(&crate_dir, None, None).map(|()| Applied {
-            name: update.name.clone(),
-            backup: backup.clone(),
-            superseded: Vec::new(),
-        }),
-        Mode::Change { superseded } => {
-            let new_test = format!("{}_tests", update.name);
-            match run_test(&crate_dir, Some(&new_test), None) {
-                Err(reason) => Err(reason),
-                Ok(()) => match run_test(&crate_dir, Some(superseded), None) {
-                    Ok(()) => Err(format!(
-                        "the test `{superseded}` still passes; the behavior did not change"
-                    )),
-                    Err(_) => Ok(Applied {
-                        name: update.name.clone(),
-                        backup: backup.clone(),
-                        superseded: vec![superseded.clone()],
-                    }),
-                },
-            }
-        }
-    };
-    if outcome.is_err() {
-        let _ = std::fs::copy(&backup, &path);
-    }
-    outcome
 }
 
 /// The result of a read-only check: the body re-emits exactly, it does not,
@@ -891,59 +813,6 @@ pub fn propose_edit_rust(
     propose_rust_write(file, name, Some(&edited), false)
 }
 
-/// `edit <path>:<fn> with "<old>" -> "<new>"`: apply the Rust proposal and
-/// gate it by the crate's tests.
-pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
-    let proposal = propose_edit_rust(file, name, old, new)?;
-    if proposal.unchanged {
-        return Ok(WriteReport {
-            name: name.to_string(),
-            backup: file.to_path_buf(),
-            unchanged: true,
-            preexisting: Vec::new(),
-        });
-    }
-    let source = proposal.before;
-    let spliced = proposal.after;
-    let backup = backup_path(file);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    let report = |preexisting: Vec<String>| WriteReport {
-        name: name.to_string(),
-        backup: backup.clone(),
-        unchanged: false,
-        preexisting,
-    };
-    match cargo_test_failures(file) {
-        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
-        Ok(failures) => {
-            std::fs::write(file, &source)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let baseline = cargo_test_failures(file).unwrap_or_default();
-            std::fs::write(file, &spliced)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let new_failures: Vec<String> = failures
-                .iter()
-                .filter(|name| !baseline.contains(*name))
-                .cloned()
-                .collect();
-            if new_failures.is_empty() {
-                Ok(report(failures.into_iter().collect()))
-            } else {
-                let _ = std::fs::copy(&backup, file);
-                Err(format!(
-                    "edit reverted: new failing tests: {}",
-                    new_failures.join(", ")
-                ))
-            }
-        }
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, file);
-            Err(format!("edit reverted: {reason}"))
-        }
-    }
-}
-
 /// The `old`/`new` a sentence actually carries. A prompt may still be written
 /// in the pre-compound wording (`sets t to t + v`), which now reads as a plain
 /// assignment: on a miss, retry it as `adds v to t` and read the replacement
@@ -1036,51 +905,6 @@ pub fn propose_edit_ts(
     })
 }
 
-/// `edit` for TypeScript: apply the proposal through the package's tests.
-pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
-    let proposal = propose_edit_ts(file, name, old, new)?;
-    let source = proposal.before;
-    let spliced = proposal.after;
-    let package = package_root(file)?;
-    let backup = backup_path(file);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    let report = |preexisting: Vec<String>| WriteReport {
-        name: name.to_string(),
-        backup: backup.clone(),
-        unchanged: false,
-        preexisting,
-    };
-    match node_test_failures(&package) {
-        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
-        Ok(failures) => {
-            std::fs::write(file, &source)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let baseline = node_test_failures(&package).unwrap_or_default();
-            std::fs::write(file, &spliced)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let new_failures: Vec<String> = failures
-                .iter()
-                .filter(|name| !baseline.contains(*name))
-                .cloned()
-                .collect();
-            if new_failures.is_empty() {
-                Ok(report(failures.into_iter().collect()))
-            } else {
-                let _ = std::fs::copy(&backup, file);
-                Err(format!(
-                    "edit reverted: new failing tests: {}",
-                    new_failures.join(", ")
-                ))
-            }
-        }
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, file);
-            Err(format!("edit reverted: {reason}"))
-        }
-    }
-}
-
 /// `lib.rs.rheo-backup`, then `lib.rs.rheo-backup.1`, `.2`, … so an earlier
 /// undo point is never overwritten, and two files that share a stem
 /// (`utils.mjs`, `utils.cjs`) keep separate backups.
@@ -1105,11 +929,34 @@ pub fn backup_path(path: &Path) -> PathBuf {
 /// The TypeScript guarded apply: synthesize, replace the named function,
 /// back it up, run `node --test` in the nearest package, and revert on a
 /// failure. The oracle is the user's own tests.
+/// Translate the shared `update function <name> in <file> to <mechanism>`
+/// grammar into the TypeScript synthesizer's `add a function named … that …`
+/// request, keeping the clause's own case.
+fn ts_update_request(prompt: &str) -> String {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("update function ") {
+        let request = &trimmed[trimmed.len() - rest.len()..];
+        if let Some((name, tail)) = request.split_once(" in ")
+            && let Some((_, mechanism)) = tail.split_once(" to ")
+        {
+            let mechanism = mechanism.trim();
+            let mechanism = match mechanism.strip_prefix("return ") {
+                Some(rest) => format!("returns {rest}"),
+                None => mechanism.to_string(),
+            };
+            return format!("add a function named {} that {mechanism}", name.trim());
+        }
+    }
+    trimmed.to_string()
+}
+
 /// A pure TypeScript update proposal: synthesize and splice before testing.
 pub fn propose_apply_update_ts(file: &Path, prompt: &str) -> Result<UpdateProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let generated = rheo_ts::synthesize(prompt)?;
+    let request = ts_update_request(prompt);
+    let generated = rheo_ts::synthesize(&request)?;
     let (start, end) = rheo_ts::function_range(&source, &generated.name)
         .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
     let package = package_root(file)?;
@@ -1135,49 +982,6 @@ pub fn propose_apply_update_ts(file: &Path, prompt: &str) -> Result<UpdatePropos
     })
 }
 
-pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied, String> {
-    let path = root.join(file);
-    // A relative path may not escape the workspace; an absolute one is the
-    // user's explicit target.
-    if !Path::new(file).is_absolute() && !path.starts_with(root) {
-        return Err("the file is outside the workspace".to_string());
-    }
-    let source =
-        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let generated = rheo_ts::synthesize(prompt)?;
-    let (start, end) = rheo_ts::function_range(&source, &generated.name)
-        .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
-    let package = package_root(&path)?;
-    if !ts_covering_test(&package, &generated.name) {
-        return Err(format!(
-            "no test names `{}`; the update has no oracle",
-            generated.name
-        ));
-    }
-    let mut insert = generated.source.clone();
-    if insert.ends_with('\n') && source[end..].starts_with('\n') {
-        insert.pop();
-    }
-    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
-    let backup = backup_path(&path);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    match run_ts_tests(&package) {
-        Ok(()) => Ok(Applied {
-            name: generated.name,
-            backup,
-            superseded: Vec::new(),
-        }),
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, &path);
-            Err(reason)
-        }
-    }
-}
-
-/// Refactor a TypeScript function from its own explanation: the file's
-/// sentence is projected to a spec and re-emitted with the file's header. The
-/// package's tests are the oracle; a failure restores the numbered backup.
 /// A pure TypeScript refactor proposal from the function's own explanation.
 pub fn propose_refactor_ts(file: &Path, name: &str) -> Result<WriteProposal, String> {
     let source =
@@ -1210,56 +1014,6 @@ pub fn propose_refactor_ts(file: &Path, name: &str) -> Result<WriteProposal, Str
         after: spliced,
         unchanged: false,
     })
-}
-
-pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, String> {
-    let path = root.join(file);
-    if !Path::new(file).is_absolute() && !path.starts_with(root) {
-        return Err("the file is outside the workspace".to_string());
-    }
-    let source =
-        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let (start, end) = rheo_ts::function_range(&source, name)
-        .ok_or_else(|| format!("no function `{name}` in the file"))?;
-    let slice = &source[start..end];
-    if rheo_ts::is_callable(&source, name) {
-        return Err(format!(
-            "{name}: a callable is refactored through its call, not a declaration"
-        ));
-    }
-    let header = rheo_ts::function_header(slice).ok_or("the function has no body")?;
-    // The slice is already bounded, so explain it directly: a class member's
-    // slice carries no class, and its qualified name is only resolvable here.
-    let prose = rheo_ts::explain_slice(slice, name)?;
-    let spec = rheo_reason::spec::project_prose("update", &prose)?;
-    let generated = ts_synth(&spec, &header, &source, slice)?;
-    let package = package_root(&path)?;
-    // A refactor is a rewrite with an oracle only if a test names the
-    // function; without one, the test run is vacuous.
-    if !ts_covering_test(&package, name) {
-        return Err(format!(
-            "no test names `{name}`; the refactor has no oracle"
-        ));
-    }
-    let mut insert = generated.source.clone();
-    if insert.ends_with('\n') && source[end..].starts_with('\n') {
-        insert.pop();
-    }
-    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
-    let backup = backup_path(&path);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    match run_ts_tests(&package) {
-        Ok(()) => Ok(Applied {
-            name: name.to_string(),
-            backup,
-            superseded: Vec::new(),
-        }),
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, &path);
-            Err(reason)
-        }
-    }
 }
 
 /// The text with every non-code byte blanked: comments, strings, char
@@ -1945,47 +1699,6 @@ pub fn propose_apply_update_py(file: &Path, prompt: &str) -> Result<UpdatePropos
     })
 }
 
-pub fn apply_update_py(root: &Path, file: &str, prompt: &str) -> Result<Applied, String> {
-    let path = root.join(file);
-    if !path.starts_with(root) {
-        return Err("the file is outside the workspace".to_string());
-    }
-    let source =
-        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let generated = rheo_py::synthesize(prompt)?;
-    let (start, end) = rheo_py::function_range(&source, &generated.name)
-        .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
-    let dir = path
-        .parent()
-        .ok_or("the file has no directory")?
-        .to_path_buf();
-    if !py_covering_test(&dir, &generated.name) {
-        return Err(format!(
-            "no test names `{}`; the update has no oracle",
-            generated.name
-        ));
-    }
-    let mut insert = generated.source.clone();
-    if insert.ends_with('\n') && source[end..].starts_with('\n') {
-        insert.pop();
-    }
-    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
-    let backup = backup_path(&path);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    match run_python_test(&dir) {
-        Ok(()) => Ok(Applied {
-            name: generated.name,
-            backup,
-            superseded: Vec::new(),
-        }),
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, &path);
-            Err(reason)
-        }
-    }
-}
-
 /// A `test_*.py`/`*_test.py` under the directory must name the function.
 fn py_covering_test(dir: &Path, name: &str) -> bool {
     let needle = format!("{name}(");
@@ -2014,22 +1727,6 @@ fn collect_py(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
-}
-
-fn run_python_test(dir: &Path) -> Result<(), String> {
-    let output = Command::new("python3")
-        .args(["-m", "unittest", "discover", "-p", "test_*.py"])
-        .current_dir(dir)
-        .output()
-        .map_err(|error| format!("python3 -m unittest: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    Err(format!(
-        "python3 -m unittest failed\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    ))
 }
 
 /// One body the optimizer would rewrite: the source text it replaces and the
@@ -3208,16 +2905,6 @@ fn optimize_file_mode(
     }
 }
 
-/// The result of filling a file from named mechanism sentences.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FillReport {
-    /// Existing functions rewritten in place.
-    pub rewritten: Vec<String>,
-    /// New functions appended to the file.
-    pub added: Vec<String>,
-    pub backup: Option<PathBuf>,
-}
-
 #[derive(Debug, Clone)]
 pub struct FillProposal {
     pub proposal: WriteProposal,
@@ -3289,48 +2976,6 @@ pub fn propose_fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<Fill
         rewritten,
         added,
     })
-}
-
-/// Fill a TypeScript file from `(function, mechanism)` pairs: apply through
-/// the package's tests.
-pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, String> {
-    let fill = propose_fill_ts(file, clauses)?;
-    let source = fill.proposal.before;
-    let spliced = fill.proposal.after;
-    let package = package_root(file)?;
-    let backup = backup_path(file);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    match run_ts_tests(&package) {
-        Ok(()) => Ok(FillReport {
-            rewritten: fill.rewritten,
-            added: fill.added,
-            backup: Some(backup),
-        }),
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, file);
-            Err(format!("fill reverted: {reason}"))
-        }
-    }
-}
-
-/// A Rust write: the report names the function and the backup.
-pub struct WriteReport {
-    pub name: String,
-    pub backup: PathBuf,
-    /// The re-emitted body is the body already in the file.
-    pub unchanged: bool,
-    /// Tests that were already failing before this write. A user fills a
-    /// crate one function at a time; a stub elsewhere is not this write's
-    /// fault, so only *new* failures revert it.
-    pub preexisting: Vec<String>,
-}
-
-/// `write <path>:<fn> from "<sentence>"`: synthesize the function from the
-/// sentence with its own declared signature, splice it into the file, and run
-/// the crate's tests. A failure restores the file from the backup.
-pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
-    write_rust_checked(file, name, sentence, true)
 }
 
 /// A pure Rust write proposal: the current text and the re-emitted function,
@@ -3435,61 +3080,6 @@ pub fn propose_rust_write(
     })
 }
 
-/// `verify` is on for a user sentence and off for an `edit`: an edit replaces
-/// one clause of the reader's own sentence, and the structural re-statement of
-/// a quoted loop may differ in shape while carrying the same edited clause.
-fn write_rust_checked(
-    file: &Path,
-    name: &str,
-    sentence: Option<&str>,
-    verify: bool,
-) -> Result<WriteReport, String> {
-    let proposal = propose_rust_write(file, name, sentence, verify)?;
-    let source = proposal.before;
-    let spliced = proposal.after;
-    let backup = backup_path(file);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    let report = |preexisting: Vec<String>| WriteReport {
-        name: name.to_string(),
-        backup: backup.clone(),
-        unchanged: false,
-        preexisting,
-    };
-    match cargo_test_failures(file) {
-        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
-        Ok(failures) => {
-            // Compare with the file as it was: a stub elsewhere in the crate
-            // may already be failing, and that is not this write's defect.
-            std::fs::write(file, &source)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let baseline = cargo_test_failures(file).unwrap_or_default();
-            std::fs::write(file, &spliced)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let new_failures: Vec<String> = failures
-                .iter()
-                .filter(|name| !baseline.contains(*name))
-                .cloned()
-                .collect();
-            if new_failures.is_empty() {
-                // Report what is *still* failing, not the baseline: this write
-                // may have fixed some of it.
-                Ok(report(failures.into_iter().collect()))
-            } else {
-                let _ = std::fs::copy(&backup, file);
-                Err(format!(
-                    "write reverted: new failing tests: {}",
-                    new_failures.join(", ")
-                ))
-            }
-        }
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, file);
-            Err(format!("write reverted: {reason}"))
-        }
-    }
-}
-
 /// A writer's top-level `def` re-spelled at the owner's indentation. A method
 /// spliced back into a class must keep the class indent on every body line.
 fn indented_at(source: &str, start: usize, text: &str) -> String {
@@ -3515,12 +3105,8 @@ fn indented_at(source: &str, start: usize, text: &str) -> String {
     out
 }
 
-/// `write <path>:<fn> from "<sentence>"` for TypeScript: the same sentence
-/// law and the same splice as `edit_ts`, with the package's `node --test` as
-/// the oracle. A new failure restores the file from the backup.
-/// `write <file>:<fn>` for Python: the same sentence law, the shared body IR,
-/// and the Python emitter. The restate gate is the same; the contract check is
-/// `python3 -m py_compile` (there is no Python test runner in this pass).
+/// A pure Python write proposal: the sentence law, the shared body IR, and the
+/// Python emitter; the restate and compile checks run before any write.
 pub fn propose_py_write(
     file: &Path,
     name: &str,
@@ -3575,57 +3161,17 @@ pub fn propose_py_write(
             "no Python test covers `{name}`; refused before writing"
         ));
     }
-    py_compile(&spliced)?;
-    Ok(WriteProposal {
-        unchanged: emitted.trim_end() == slice.trim_end(),
-        before: source,
-        after: spliced,
-    })
-}
-
-/// `write <path>:<fn> from "<sentence>"` for TypeScript: the same sentence
-/// law and the same splice as `edit_ts`, with the package's `node --test` as
-/// the oracle. A new failure restores the file from the backup.
-/// `write <file>:<fn>` for Python: the same sentence law, the shared body IR,
-/// and the Python emitter. The restate gate is the same; the contract check is
-/// `python3 -m py_compile` (there is no Python test runner in this pass).
-pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
-    let proposal = propose_py_write(file, name, sentence)?;
-    let source = proposal.before;
-    let spliced = proposal.after;
-    let unchanged = proposal.unchanged;
-    // The behavioural gate: a covering test must exist, and only a *new*
-    // failure reverts the write. A project's pre-existing failure is not this
-    // write's defect.
-    let root = file
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
-    let (preexisting, ran) = py_test_report(root)?;
+    let (_, ran) = py_test_report(root)?;
     if ran == 0 {
         return Err(format!(
             "no Python test ran under `unittest discover` for `{name}`; refused before writing"
         ));
     }
-    let backup = backup_path(file);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    let (after, _) = py_test_report(root)?;
-    let new: Vec<String> = after
-        .into_iter()
-        .filter(|failure| !preexisting.contains(failure))
-        .collect();
-    if !new.is_empty() {
-        std::fs::copy(&backup, file).map_err(|error| format!("{}: {error}", file.display()))?;
-        return Err(format!(
-            "write reverted: new failing tests: {}",
-            new.join(", ")
-        ));
-    }
-    Ok(WriteReport {
-        name: name.to_string(),
-        backup,
-        unchanged,
-        preexisting,
+    py_compile(&spliced)?;
+    Ok(WriteProposal {
+        unchanged: emitted.trim_end() == slice.trim_end(),
+        before: source,
+        after: spliced,
     })
 }
 
@@ -3851,52 +3397,6 @@ pub fn propose_ts_write(
         after: spliced,
         unchanged: false,
     })
-}
-
-pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
-    let proposal = propose_ts_write(file, name, sentence)?;
-    let source = proposal.before;
-    let spliced = proposal.after;
-    let package = package_root(file)?;
-    let backup = backup_path(file);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    // The same gate as the Rust write: a test that was already failing is not
-    // this write's defect, so only a *new* failure reverts it.
-    let report = |preexisting: Vec<String>| WriteReport {
-        name: name.to_string(),
-        backup: backup.clone(),
-        unchanged: false,
-        preexisting,
-    };
-    match node_test_failures(&package) {
-        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
-        Ok(failures) => {
-            std::fs::write(file, &source)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let baseline = node_test_failures(&package).unwrap_or_default();
-            std::fs::write(file, &spliced)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            let new_failures: Vec<String> = failures
-                .iter()
-                .filter(|name| !baseline.contains(*name))
-                .cloned()
-                .collect();
-            if new_failures.is_empty() {
-                Ok(report(failures.into_iter().collect()))
-            } else {
-                let _ = std::fs::copy(&backup, file);
-                Err(format!(
-                    "write reverted: new failing tests: {}",
-                    new_failures.join(", ")
-                ))
-            }
-        }
-        Err(reason) => {
-            let _ = std::fs::copy(&backup, file);
-            Err(format!("write reverted: {reason}"))
-        }
-    }
 }
 
 /// The scalar-writer collapse: the functions the macro replaced.
@@ -5042,10 +4542,6 @@ fn run_ts_tests_against(
     Err(format!("the package suite has new failures\n{output}"))
 }
 
-fn run_ts_tests(dir: &Path) -> Result<(), String> {
-    let empty = std::collections::BTreeSet::new();
-    run_ts_tests_against(dir, &empty)
-}
 /// The package's declared `scripts.test`, if any. A missing or unreadable
 /// manifest is no script; the caller falls back to `node --test`.
 fn test_script(package: &Path) -> Option<String> {
@@ -5120,60 +4616,6 @@ fn package_manager(package: &Path) -> &'static str {
         "npm"
     }
 }
-/// The names of the failing tests under TAP, or the runner's message when no
-/// test could run at all.
-fn node_test_failures(dir: &Path) -> Result<std::collections::BTreeSet<String>, String> {
-    let output = Command::new("node")
-        .args(["--test", "--test-reporter=tap"])
-        .current_dir(dir)
-        .output()
-        .map_err(|error| format!("node --test: {error}"))?;
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    if output.status.success() {
-        return Ok(std::collections::BTreeSet::new());
-    }
-    let mut names = std::collections::BTreeSet::new();
-    // `not ok 3 - adds` names the test; the TAP diagnostic's `code:` names the
-    // failure kind. Both are part of the signature: a test that failed one way
-    // before a write and another way after is a new failure.
-    let mut pending: Option<String> = None;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("# Subtest") || trimmed.starts_with("ok ") {
-            if let Some(name) = pending.take() {
-                names.insert(name);
-            }
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("not ok ") {
-            if let Some(name) = pending.take() {
-                names.insert(name);
-            }
-            let name = rest.split_once(" - ").map(|(_, name)| name).unwrap_or(rest);
-            pending = Some(name.trim().to_string());
-            continue;
-        }
-        if pending.is_some()
-            && let Some(rest) = line.trim_start().strip_prefix("code: ")
-        {
-            let code = rest.trim().trim_matches('\'').to_string();
-            let name = pending.take().unwrap_or_default();
-            names.insert(format!("{name} ({code})"));
-        }
-    }
-    if let Some(name) = pending {
-        names.insert(name);
-    }
-    if names.is_empty() {
-        return Err(text);
-    }
-    Ok(names)
-}
-
 /// The crate directory containing `file`.
 pub fn crate_root_for(file: &Path) -> Result<PathBuf, String> {
     crate_root(file)
@@ -5625,7 +5067,7 @@ mod tests {
     }
 
     #[test]
-    fn a_python_write_needs_a_covering_test_and_reverts_a_new_failure() {
+    fn a_python_write_needs_a_covering_test_and_restates_its_sentence() {
         let dir = crate::test_support::temp_crate(
             "host-pywrite",
             &[(
@@ -5635,7 +5077,7 @@ mod tests {
         );
         let file = dir.join("sample.py");
         // No test covers the function: refused before writing.
-        let error = match crate::update::write_py(&file, "squares", None) {
+        let error = match crate::update::propose_py_write(&file, "squares", None) {
             Ok(_) => panic!("a write without a covering test must refuse"),
             Err(error) => error,
         };
@@ -5647,35 +5089,30 @@ mod tests {
             "from sample import squares\n\ndef helper():\n    squares([1])\n",
         )
         .unwrap();
-        let error = match crate::update::write_py(&file, "squares", None) {
+        let error = match crate::update::propose_py_write(&file, "squares", None) {
             Ok(_) => panic!("no test must refuse"),
             Err(error) => error,
         };
         assert!(error.contains("no Python test ran"), "{error}");
-        // A pytest-style bare function is discovered by the harness: a body
-        // that changes the value is reverted.
+        // A pytest-style bare function satisfies the covering gate; the pure
+        // proposal still leaves the file untouched.
         std::fs::write(
             dir.join("test_sample.py"),
             "from sample import squares\n\ndef test_squares():\n    assert squares([2, 3]) == [4, 9]\n",
         )
         .unwrap();
         let before = std::fs::read_to_string(&file).unwrap();
-        let error = match crate::update::write_py(
+        let proposal = crate::update::propose_py_write(
             &file,
             "squares",
             Some("maps each `value` in `values` to `value + 1`."),
-        ) {
-            Ok(_) => panic!("a body that fails the test must revert"),
-            Err(error) => error,
-        };
-        assert!(error.contains("write reverted"), "{error}");
+        )
+        .expect("proposal");
+        assert_ne!(proposal.after, before);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
         // A sentence whose emitted body does not restate refuses before
-        // writing: this one's synthesis does not read back at all. (The
-        // earlier `largest` case went stale when max synthesis landed —
-        // it now restates faithfully and reverts at the test gate like
-        // the value+1 case above, so it no longer selects this stage.)
-        let error = match crate::update::write_py(
+        // writing: this one's synthesis does not read back at all.
+        let error = match crate::update::propose_py_write(
             &file,
             "squares",
             Some("sets `total` to the sum of `values`, then returns `total`."),
@@ -5685,8 +5122,8 @@ mod tests {
         };
         assert!(error.contains("does not restate"), "{error}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
-        // The function's own sentence re-emits the same body; the tests pass.
-        let report = crate::update::write_py(&file, "squares", None).expect("own sentence");
+        // The function's own sentence re-emits the same body.
+        let report = crate::update::propose_py_write(&file, "squares", None).expect("own sentence");
         assert!(report.unchanged);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5720,36 +5157,6 @@ mod tests {
         let source = "pub fn summarise<T>(rows: &[T]) -> String\nwhere\n    T: Restock + fmt::Debug,\n{\n    rows.iter().map(|r| r.label()).collect::<Vec<_>>().join(\"; \")\n}\n";
         let report = crate::update::check_rust(source, None).expect("check");
         assert!(report.refused.is_empty(), "{report:?}");
-    }
-
-    #[test]
-    fn a_ts_failure_signature_carries_its_code() {
-        // Two failing tests are not one failure: TAP's `code:` separates an
-        // assertion from a runtime error, so a rewrite cannot trade one for
-        // the other.
-        let dir = crate::test_support::temp_crate(
-            "host-tap",
-            &[
-                ("package.json", "{\"type\":\"module\"}"),
-                (
-                    "t.test.mjs",
-                    "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\n\ntest(\"adds\", () => {\n  assert.equal(1, 2);\n});\n\ntest(\"errors\", () => {\n  throw new ReferenceError(\"boom\");\n});\n",
-                ),
-            ],
-        );
-        let failures = crate::update::node_test_failures(&dir).expect("tap");
-        assert_eq!(failures.len(), 2, "{failures:?}");
-        assert!(
-            failures.iter().any(|name| name.contains("ERR_ASSERTION")),
-            "{failures:?}"
-        );
-        assert!(
-            failures
-                .iter()
-                .any(|name| name.contains("ERR_TEST_FAILURE")),
-            "{failures:?}"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -5903,9 +5310,9 @@ mod tests {
             ],
         );
         let file = dir.join("sample.py");
-        let report = crate::update::write_py(&file, "A.plain", Some("returns `1`."))
+        let proposal = crate::update::propose_py_write(&file, "A.plain", Some("returns `1`."))
             .expect("a printed class method name is accepted");
-        assert!(report.unchanged, "{}", report.name);
+        assert!(proposal.unchanged);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -6303,7 +5710,8 @@ mod test_runner_tests {
             "{\"scripts\": {\"test\": \"exit 1\"}}",
         )
         .expect("package.json");
-        assert!(run_ts_tests(&dir).is_err());
+        let empty = std::collections::BTreeSet::new();
+        assert!(run_ts_tests_against(&dir, &empty).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

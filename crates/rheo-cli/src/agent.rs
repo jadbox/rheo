@@ -13,7 +13,7 @@ use plugin_api::{
 };
 use rheo_effect::Intent;
 use rheo_reason::json::Json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -1331,6 +1331,98 @@ fn verify_root(request: &Request, root: &Path) -> std::path::PathBuf {
         .unwrap_or_else(|| root.to_path_buf())
 }
 
+/// Apply one compiler repair round through the shared transaction spine:
+/// one ChangePlan row per changed file, postcondition witness, receipt/undo.
+fn apply_repair_plan(
+    root: &Path,
+    fix: &plugin_api::EditStep,
+    session: &str,
+) -> Result<plugin_api::Applied, String> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    let mut by_file: BTreeMap<PathBuf, Vec<plugin_api::TextEdit>> = BTreeMap::new();
+    for file in &fix.files {
+        if file.edits.is_empty() {
+            continue;
+        }
+        let candidate = if file.path.is_absolute() {
+            file.path.clone()
+        } else {
+            root.join(&file.path)
+        };
+        let path = candidate
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", candidate.display()))?;
+        if !path.starts_with(&root) {
+            return Err(format!(
+                "edit path `{}` escapes the workspace root",
+                path.display()
+            ));
+        }
+        by_file
+            .entry(path)
+            .or_default()
+            .extend(file.edits.iter().cloned());
+    }
+    if by_file.is_empty() {
+        return Err("no edits to apply".to_string());
+    }
+    let mut rows = Vec::new();
+    let mut expected = BTreeMap::new();
+    let mut applied_files = Vec::new();
+    let mut edits = 0usize;
+    for (path, file_edits) in &by_file {
+        let relative = path
+            .strip_prefix(&root)
+            .map_err(|_| format!("{} is outside {}", path.display(), root.display()))?
+            .to_path_buf();
+        let before = std::fs::read_to_string(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let after = plugin_api::apply_edits(&before, file_edits)?;
+        let diff = rheo_host::docdrift::unified_diff(&relative, &before, &after);
+        rows.push(
+            rheo_code::proposal::Change::new(
+                rheo_code::proposal::Kind::Update,
+                rheo_code::proposal::Citation::new(relative.clone(), 1, fix.title.clone()),
+                rheo_code::proposal::Citation::new(relative.clone(), 1, fix.title.clone()),
+                diff,
+                rheo_code::proposal::ProposalBasis::Observed,
+                Default::default(),
+                rheo_code::proposal::Oracle::Command("postconditions".to_string()),
+            )
+            .with_files(vec![rheo_code::proposal::FileChange {
+                path: relative.clone(),
+                before: Some(before),
+                after: Some(after.clone()),
+            }]),
+        );
+        expected.insert(
+            relative.display().to_string(),
+            rheo_host::session::content_digest(after.as_bytes()),
+        );
+        applied_files.push((path.clone(), file_edits.len()));
+        edits += file_edits.len();
+    }
+    let plan = crate::plan::ChangePlan::new(rows);
+    let expected_hash = plan.plan_hash.clone();
+    let spec = rheo_host::witness::OracleSpec::postconditions(expected);
+    crate::plan::apply_with_witness(
+        &plan,
+        &root,
+        Some(session),
+        Some(&expected_hash),
+        &BTreeSet::new(),
+        &spec,
+        Some(&[]),
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    Ok(plugin_api::Applied {
+        files: applied_files,
+        edits,
+    })
+}
+
 fn verify_and_repair(
     request: &Request,
     root: &Path,
@@ -1338,6 +1430,7 @@ fn verify_and_repair(
 ) -> Result<VerifyOutcome, String> {
     let mut outcome = VerifyOutcome::skipped();
     outcome.skipped = false;
+    let session = crate::undo::session_id(request.session.as_deref());
     loop {
         let check = verifier.check(root, request.sandbox)?;
         if check.ok {
@@ -1396,7 +1489,7 @@ fn verify_and_repair(
                 return Ok(outcome);
             }
         }
-        let applied = plugin_api::apply(root, &fix)?;
+        let applied = apply_repair_plan(root, &fix, &session)?;
         outcome.applied.push(applied);
         outcome.repairs.push(fix);
         outcome.rounds += 1;

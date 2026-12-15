@@ -42,3 +42,34 @@ fn the_cli_applies_a_sum_update() {
     assert!(root.join("src/lib.rs.rheo-backup").is_file());
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_failed_update_is_reverted_by_the_witness() {
+    let root = std::env::temp_dir().join(format!("rheo-cli-update-revert-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"update_revert\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    let source = "pub fn total(values: &[i64]) -> i64 {\n    values.iter().copied().sum()\n}\n\n#[cfg(test)]\nmod old_tests {\n    use super::*;\n    #[test]\n    fn sums() {\n        assert_eq!(total(&[2, 3, 4]), 9);\n    }\n}\n";
+    fs::write(root.join("src/lib.rs"), source).unwrap();
+    let output = Command::new(binary())
+        .arg("update")
+        .arg("src/lib.rs")
+        .arg("update function total in src/lib.rs to return the product of xs")
+        .arg("--root")
+        .arg(&root)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "the product breaks sums(): {stderr}"
+    );
+    assert!(stderr.contains("update reverted"), "{stderr}");
+    assert!(stderr.contains("new failing tests"), "{stderr}");
+    assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), source);
+    let _ = fs::remove_dir_all(&root);
+}
