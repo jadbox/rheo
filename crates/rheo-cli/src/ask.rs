@@ -1321,6 +1321,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = pre_resolve(args)? {
         return Ok(code);
     }
+    if let Some(code) = crate::domain_answer::maybe_answer(args)? {
+        return Ok(code);
+    }
     if let Some(code) = maybe_construct(args)? {
         return Ok(code);
     }

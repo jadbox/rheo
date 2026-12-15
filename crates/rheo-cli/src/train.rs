@@ -63,6 +63,48 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let target = target.ok_or("usage: rheo train library | rheo train <dir>")?;
     let dir = model::model_dir(model_dir.as_deref())?;
+    if target == "domains" {
+        let canonical = root
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", root.display()))?;
+        let inputs = rheo_host::domain::scaffold_domain_inputs(&canonical)?;
+        if inputs.is_empty() {
+            return Err(format!(
+                "no supported domain sources under {}",
+                canonical.display()
+            ));
+        }
+        let report = rheo_host::domain::train_domains(&dir, inputs)?;
+        if json_out {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report.to_json(&canonical.display().to_string()))
+                    .map_err(|error| error.to_string())?
+            );
+        } else {
+            println!(
+                "trained domains {}: {} analyzed, {} skipped, {} refused; {} promoted, {} quarantined, {} expectations; {} domain(s) total",
+                canonical.display(),
+                report.analyzed,
+                report.skipped,
+                report.refused,
+                report.promoted,
+                report.quarantined,
+                report.expectations_added,
+                report.domains_total
+            );
+            for (cause, count) in &report.refused_causes {
+                println!("  refused {count}: {cause}");
+            }
+            println!(
+                "domain model: {} ({})",
+                report.model_path.display(),
+                report.model_id
+            );
+            println!("manifest: {}", report.manifest_path.display());
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let (label, report) = if target == "library" {
         crate::library::convert_missing_folder_pdfs(None);
         let inputs = model::library_inputs()?;
@@ -142,10 +184,12 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model verify|stats|show [--model-dir DIR] [--json]\n\
+                    "usage: rheo model verify|stats|show|construction|domains [--model-dir DIR] [--json]\n\
                      \n\
-                     Inspect the local learned shape model (`shape-model.rheom`). Default\n\
-                     model dir: ./models (or $RHEO_MODEL_DIR)."
+                     Inspect the local learned shape model (`shape-model.rheom`) and domain\n\
+                     model (`domain-model.rheom`). Default model dir: ./models (or\n\
+                     $RHEO_MODEL_DIR). `construction` lists loop skeletons; `domains` lists\n\
+                     promoted theories, quarantined candidates, expectations, and plans."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -172,22 +216,40 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     }
-    let action = action.ok_or("usage: rheo model verify|stats|show [--model-dir DIR] [--json]")?;
+    let action = action.ok_or(
+        "usage: rheo model verify|stats|show|construction|domains [--model-dir DIR] [--json]",
+    )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
     match action.as_str() {
         "verify" => {
-            let model = model::load(&dir)?
-                .ok_or_else(|| format!("no shape model at {}", model_path.display()))?;
-            model.verify()?;
-            let manifest = model::load_manifest(&dir)?;
-            if let Some(manifest) = &manifest {
-                manifest.verify()?;
-                if !manifest.model_id.is_empty() && manifest.model_id != model.model_id {
-                    return Err(format!(
-                        "shape manifest model_id `{}` does not match model `{}`",
-                        manifest.model_id, model.model_id
-                    ));
+            let shape = model::load(&dir)?;
+            let domain_model = rheo_host::domain::load_domain_model(&dir)?;
+            if shape.is_none() && domain_model.is_none() {
+                return Err(format!("no shape or domain model at {}", dir.display()));
+            }
+            if let Some(model) = &shape {
+                model.verify()?;
+                if let Some(manifest) = model::load_manifest(&dir)? {
+                    manifest.verify()?;
+                    if !manifest.model_id.is_empty() && manifest.model_id != model.model_id {
+                        return Err(format!(
+                            "shape manifest model_id `{}` does not match model `{}`",
+                            manifest.model_id, model.model_id
+                        ));
+                    }
+                }
+            }
+            if let Some(domain_model) = &domain_model {
+                domain_model.verify()?;
+                if let Some(manifest) = rheo_host::domain::load_domain_manifest(&dir)? {
+                    manifest.verify()?;
+                    if !manifest.model_id.is_empty() && manifest.model_id != domain_model.model_id {
+                        return Err(format!(
+                            "domain manifest model_id `{}` does not match model `{}`",
+                            manifest.model_id, domain_model.model_id
+                        ));
+                    }
                 }
             }
             if json_out {
@@ -195,23 +257,42 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "status": "ok",
-                        "model_id": model.model_id,
-                        "parent_id": model.parent_id,
-                        "shapes": model.shapes.len(),
-                        "relations": model.relations.len(),
-                        "manifest": manifest.is_some(),
+                        "model_id": shape.as_ref().map(|model| model.model_id.clone()),
+                        "parent_id": shape.as_ref().and_then(|model| model.parent_id.clone()),
+                        "shapes": shape.as_ref().map(|model| model.shapes.len()),
+                        "relations": shape.as_ref().map(|model| model.relations.len()),
+                        "manifest": shape.is_some() && model::load_manifest(&dir)?.is_some(),
+                        "domain_model_id": domain_model.as_ref().map(|model| model.model_id.clone()),
+                        "domain_parent_id": domain_model.as_ref().and_then(|model| model.parent_id.clone()),
+                        "domains": domain_model.as_ref().map(|model| model.domains.len()),
+                        "candidates": domain_model.as_ref().map(|model| model.candidates.len()),
+                        "expectations": domain_model.as_ref().map(|model| model.expectations.len()),
+                        "plans": domain_model.as_ref().map(|model| model.plans.len()),
+                        "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
                         "model": model_path.display().to_string(),
                     }))
                     .map_err(|error| error.to_string())?
                 );
             } else {
-                println!(
-                    "verified {} ({} shapes, {} relations, {})",
-                    model_path.display(),
-                    model.shapes.len(),
-                    model.relations.len(),
-                    model.model_id
-                );
+                if let Some(model) = &shape {
+                    println!(
+                        "verified {} ({} shapes, {} relations, {})",
+                        model_path.display(),
+                        model.shapes.len(),
+                        model.relations.len(),
+                        model.model_id
+                    );
+                }
+                if let Some(domain_model) = &domain_model {
+                    println!(
+                        "verified {} ({} domains, {} candidates, {} expectations, {})",
+                        rheo_host::domain::domain_paths(&dir).0.display(),
+                        domain_model.domains.len(),
+                        domain_model.candidates.len(),
+                        domain_model.expectations.len(),
+                        domain_model.model_id
+                    );
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -276,12 +357,178 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         shape.scheme,
                         shape.provenance.len()
                     );
+                    if shape.scheme == "construction" {
+                        println!(
+                            "    name: {} · constraints: {}",
+                            shape.pattern["name"].as_str().unwrap_or("?"),
+                            shape.constraints.join(", ")
+                        );
+                        for (role, ty) in &shape.slots {
+                            println!("    slot {role}: {ty}");
+                        }
+                    }
+                }
+                if !model.surface_bindings.is_empty() {
+                    println!("surface bindings:");
+                    for binding in &model.surface_bindings {
+                        println!(
+                            "  {} {} -> {}",
+                            binding["shape"].as_str().unwrap_or("?"),
+                            binding["role"].as_str().unwrap_or("?"),
+                            binding["surface"].as_str().unwrap_or("?")
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "construction" => {
+            let model = model::load(&dir)?
+                .ok_or_else(|| format!("no shape model at {}", model_path.display()))?;
+            let shapes: Vec<&rheo_host::model::ShapeRecord> = model
+                .shapes
+                .iter()
+                .filter(|shape| shape.scheme == "construction")
+                .collect();
+            if json_out {
+                let rows: Vec<_> = shapes
+                    .iter()
+                    .map(|shape| {
+                        let bindings: Vec<_> = model
+                            .surface_bindings
+                            .iter()
+                            .filter(|binding| binding["shape"].as_str() == Some(shape.id.as_str()))
+                            .cloned()
+                            .collect();
+                        serde_json::json!({
+                            "id": shape.id,
+                            "name": shape.pattern["name"],
+                            "generalized": shape.pattern["generalized"].as_bool().unwrap_or(false),
+                            "slots": shape.slots,
+                            "constraints": shape.constraints,
+                            "pattern": shape.pattern,
+                            "surface_bindings": bindings,
+                            "witnesses": shape.provenance.len(),
+                        })
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "model_id": model.model_id,
+                        "constructions": rows,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else if shapes.is_empty() {
+                println!("no construction shapes in {}", model.model_id);
+            } else {
+                for shape in shapes {
+                    println!(
+                        "{} {} ({})",
+                        shape.id,
+                        shape.pattern["name"].as_str().unwrap_or("?"),
+                        shape.provenance.len()
+                    );
+                    println!("  constraints: {}", shape.constraints.join(", "));
+                    for (role, ty) in &shape.slots {
+                        println!("  slot {role}: {ty}");
+                    }
+                    for binding in model
+                        .surface_bindings
+                        .iter()
+                        .filter(|binding| binding["shape"].as_str() == Some(shape.id.as_str()))
+                    {
+                        println!(
+                            "  surface {} -> {}",
+                            binding["role"].as_str().unwrap_or("?"),
+                            binding["surface"].as_str().unwrap_or("?")
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "domains" => {
+            let domain_model = rheo_host::domain::load_domain_model(&dir)?.ok_or_else(|| {
+                format!(
+                    "no domain model at {}",
+                    rheo_host::domain::domain_paths(&dir).0.display()
+                )
+            })?;
+            let manifest = rheo_host::domain::load_domain_manifest(&dir)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "model_id": domain_model.model_id,
+                        "parent_id": domain_model.parent_id,
+                        "domains": domain_model.domains,
+                        "candidates": domain_model.candidates,
+                        "expectations": domain_model.expectations,
+                        "plans": domain_model.plans,
+                        "last_receipt": manifest.as_ref().and_then(|manifest| manifest.last_receipt.clone()),
+                        "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
+                        "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "domain model: {} ({})",
+                    domain_model.model_id,
+                    domain_model.domains.len()
+                );
+                for domain in &domain_model.domains {
+                    println!(
+                        "  {} [{}] {} law(s) · {:?} · expectation {}",
+                        domain.display,
+                        domain.tier,
+                        domain.laws.len(),
+                        domain.scope,
+                        domain.expectation_id
+                    );
+                    for relation in &domain.relations {
+                        println!("    {} {} -> {}", relation.kind, relation.from, relation.to);
+                    }
+                    for law in &domain.laws {
+                        println!("    law {}: {}", law.name, law.formula);
+                    }
+                }
+                for candidate in &domain_model.candidates {
+                    println!(
+                        "  candidate {} [{}] {}{}",
+                        candidate.name,
+                        candidate.status,
+                        candidate.cause.as_deref().unwrap_or(""),
+                        if candidate.status == "quarantined" {
+                            " (quarantined)"
+                        } else {
+                            ""
+                        }
+                    );
+                }
+                for expectation in &domain_model.expectations {
+                    println!(
+                        "  expectation {} {} {} -> {} ({})",
+                        expectation.id,
+                        expectation.kind,
+                        expectation.host_kind,
+                        expectation.role,
+                        if expectation.satisfied_by.is_some() {
+                            "satisfied"
+                        } else {
+                            "open"
+                        }
+                    );
                 }
             }
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!(
-            "model: unknown action `{other}`; use verify, stats, or show"
+            "model: unknown action `{other}`; use verify, stats, show, construction, or domains"
         )),
     }
 }

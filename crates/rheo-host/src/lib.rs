@@ -10,6 +10,7 @@ pub mod clarify;
 pub mod cmd_help;
 pub mod docdrift;
 mod documents;
+pub mod domain;
 pub mod form;
 mod help;
 pub mod improve;

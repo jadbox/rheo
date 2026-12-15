@@ -1,0 +1,2468 @@
+//! Learned domain model: scoped, proof-gated theories with typed concepts,
+//! canonical laws, and source-digest provenance.
+//!
+//! The domain artifact is separate from the shape model (`shape-model.rheom`)
+//! and shares the model store, cache, receipts, and replay discipline. It never
+//! stores source paragraphs or definitions: concepts are short identifiers,
+//! laws are canonical formulas/rules over the one `.rhl` evaluator, and a
+//! definition answer is synthesized from those records. Candidates fill typed
+//! expectations from existing shape/domain knowledge to promote; otherwise they
+//! stay quarantined with a named cause.
+
+use crate::model::{MODEL_DIR_DEFAULT, canonical_json, short_digest};
+use rheo_reason::domain_pack::{DomainPack, Fact, PackParts, Relation, RuleDecl, Term as PackTerm};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub const DOMAIN_FILE: &str = "domain-model.rheom";
+pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
+pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
+pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v1";
+pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
+pub const DOMAIN_TIER_DECLARED: &str = "Declared";
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DomainProvenance {
+    pub source: String,
+    pub source_hash: String,
+    pub kind: String,
+    pub locator: String,
+    #[serde(default)]
+    pub license: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Concept {
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Signature {
+    pub name: String,
+    pub inputs: Vec<String>,
+    pub output: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DomainLaw {
+    pub name: String,
+    pub formula: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DomainRelation {
+    pub kind: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DomainScope {
+    Shared,
+    Scoped { label: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LicensedQuote {
+    pub term: String,
+    pub text: String,
+    pub license: String,
+    pub source_hash: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DomainRecord {
+    pub id: String,
+    pub name: String,
+    pub display: String,
+    pub kind: String,
+    #[serde(default)]
+    pub concepts: Vec<Concept>,
+    #[serde(default)]
+    pub signatures: Vec<Signature>,
+    #[serde(default)]
+    pub laws: Vec<DomainLaw>,
+    #[serde(default)]
+    pub relations: Vec<DomainRelation>,
+    pub pack_name: String,
+    pub pack_text: String,
+    pub pack_hash: u64,
+    pub tier: String,
+    pub scope: DomainScope,
+    #[serde(default)]
+    pub provenance: Vec<DomainProvenance>,
+    #[serde(default)]
+    pub licensed_quotes: Vec<LicensedQuote>,
+    pub expectation_id: String,
+    pub receipt_id: String,
+}
+
+impl DomainRecord {
+    pub fn compute_id(&self) -> String {
+        let payload = json!({
+            "name": self.name,
+            "kind": self.kind,
+            "concepts": self.concepts,
+            "signatures": self.signatures,
+            "laws": self.laws,
+            "relations": self.relations,
+            "pack_name": self.pack_name,
+            "pack_hash": self.pack_hash,
+            "tier": self.tier,
+            "scope": self.scope,
+            "licensed_quotes": self.licensed_quotes,
+        });
+        format!("domain_{}", short_digest(&canonical_json(&payload)))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DomainCandidate {
+    pub id: String,
+    pub name: String,
+    pub display: String,
+    pub kind: String,
+    #[serde(default)]
+    pub concepts: Vec<Concept>,
+    #[serde(default)]
+    pub signatures: Vec<Signature>,
+    #[serde(default)]
+    pub laws: Vec<DomainLaw>,
+    #[serde(default)]
+    pub relations: Vec<DomainRelation>,
+    #[serde(default)]
+    pub pack_name: Option<String>,
+    #[serde(default)]
+    pub pack_text: Option<String>,
+    #[serde(default)]
+    pub pack_hash: Option<u64>,
+    pub tier: String,
+    pub scope: DomainScope,
+    pub status: String,
+    #[serde(default)]
+    pub cause: Option<String>,
+    #[serde(default)]
+    pub expectation_id: Option<String>,
+    #[serde(default)]
+    pub licensed_quotes: Vec<LicensedQuote>,
+    #[serde(default)]
+    pub provenance: Vec<DomainProvenance>,
+}
+
+impl DomainCandidate {
+    pub fn compute_id(&self) -> String {
+        let payload = json!({
+            "name": self.name,
+            "kind": self.kind,
+            "concepts": self.concepts,
+            "signatures": self.signatures,
+            "laws": self.laws,
+            "relations": self.relations,
+            "scope": self.scope,
+            "licensed_quotes": self.licensed_quotes,
+        });
+        format!("candidate_{}", short_digest(&canonical_json(&payload)))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedExpectation {
+    pub id: String,
+    pub origin: String,
+    pub kind: String,
+    pub host_kind: String,
+    pub role: String,
+    pub expected_kind: String,
+    #[serde(default)]
+    pub satisfied_by: Option<String>,
+    pub provenance: DomainProvenance,
+}
+
+impl TypedExpectation {
+    pub fn compute_id(&self) -> String {
+        let payload = json!({
+            "kind": self.kind,
+            "host_kind": self.host_kind,
+            "role": self.role,
+            "expected_kind": self.expected_kind,
+        });
+        format!("expectation_{}", short_digest(&canonical_json(&payload)))
+    }
+
+    pub fn seal(mut self) -> Self {
+        self.id = self.compute_id();
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelPlan {
+    pub plan_id: String,
+    pub model_id: String,
+    pub candidate_id: String,
+    pub domain_id: String,
+    pub expectation_id: String,
+    pub expectation_kind: String,
+    pub expectation_role: String,
+    pub witness: String,
+    pub source_hash: String,
+    pub outcome: String,
+}
+
+impl ModelPlan {
+    pub fn compute_id(&self) -> String {
+        let payload = json!({
+            "candidate_id": self.candidate_id,
+            "domain_id": self.domain_id,
+            "expectation_id": self.expectation_id,
+            "expectation_kind": self.expectation_kind,
+            "expectation_role": self.expectation_role,
+            "witness": self.witness,
+            "source_hash": self.source_hash,
+            "outcome": self.outcome,
+        });
+        format!("plan_{}", short_digest(&canonical_json(&payload)))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DomainModel {
+    pub semantics: String,
+    pub model_id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub domains: Vec<DomainRecord>,
+    #[serde(default)]
+    pub candidates: Vec<DomainCandidate>,
+    #[serde(default)]
+    pub expectations: Vec<TypedExpectation>,
+    #[serde(default)]
+    pub plans: Vec<ModelPlan>,
+    #[serde(default)]
+    pub licensed_quotes: Vec<LicensedQuote>,
+}
+
+impl DomainModel {
+    pub fn empty() -> Self {
+        let mut model = Self {
+            semantics: DOMAIN_SEMANTICS.to_string(),
+            model_id: String::new(),
+            parent_id: None,
+            domains: Vec::new(),
+            candidates: Vec::new(),
+            expectations: Vec::new(),
+            plans: Vec::new(),
+            licensed_quotes: Vec::new(),
+        };
+        model.model_id = model.compute_id();
+        model
+    }
+
+    pub fn compute_id(&self) -> String {
+        let plans: Vec<Value> = self
+            .plans
+            .iter()
+            .map(|plan| {
+                json!({
+                    "plan_id": plan.plan_id,
+                    "candidate_id": plan.candidate_id,
+                    "domain_id": plan.domain_id,
+                    "expectation_id": plan.expectation_id,
+                    "expectation_kind": plan.expectation_kind,
+                    "expectation_role": plan.expectation_role,
+                    "witness": plan.witness,
+                    "source_hash": plan.source_hash,
+                    "outcome": plan.outcome,
+                })
+            })
+            .collect();
+        let payload = json!({
+            "semantics": self.semantics,
+            "domains": self.domains,
+            "candidates": self.candidates,
+            "expectations": self.expectations,
+            "plans": plans,
+            "licensed_quotes": self.licensed_quotes,
+        });
+        format!("domain_model_{}", short_digest(&canonical_json(&payload)))
+    }
+
+    pub fn normalize(&mut self) {
+        for domain in &mut self.domains {
+            domain.concepts.sort();
+            domain.concepts.dedup();
+            domain.signatures.sort();
+            domain.signatures.dedup();
+            domain.laws.sort();
+            domain.laws.dedup();
+            domain.relations.sort();
+            domain.relations.dedup();
+            domain.provenance.sort();
+            domain.provenance.dedup();
+            domain.id = domain.compute_id();
+        }
+        for candidate in &mut self.candidates {
+            candidate.concepts.sort();
+            candidate.concepts.dedup();
+            candidate.signatures.sort();
+            candidate.signatures.dedup();
+            candidate.laws.sort();
+            candidate.laws.dedup();
+            candidate.relations.sort();
+            candidate.relations.dedup();
+            candidate.provenance.sort();
+            candidate.provenance.dedup();
+            candidate.id = candidate.compute_id();
+        }
+        for expectation in &mut self.expectations {
+            expectation.id = expectation.compute_id();
+        }
+        for plan in &mut self.plans {
+            plan.plan_id = plan.compute_id();
+        }
+        self.domains.sort_by(|left, right| left.id.cmp(&right.id));
+        self.candidates
+            .sort_by(|left, right| left.id.cmp(&right.id));
+        self.expectations
+            .sort_by(|left, right| left.id.cmp(&right.id));
+        self.plans
+            .sort_by(|left, right| left.plan_id.cmp(&right.plan_id));
+        self.licensed_quotes.sort_by(|left, right| {
+            (&left.source_hash, &left.term, &left.text).cmp(&(
+                &right.source_hash,
+                &right.term,
+                &right.text,
+            ))
+        });
+        self.licensed_quotes.dedup();
+    }
+
+    pub fn verify(&self) -> Result<(), String> {
+        if self.semantics != DOMAIN_SEMANTICS {
+            return Err(format!(
+                "domain model: unsupported semantics `{}` (expected `{DOMAIN_SEMANTICS}`)",
+                self.semantics
+            ));
+        }
+        let expected = self.compute_id();
+        if self.model_id != expected {
+            return Err(format!(
+                "domain model: model_id `{}` does not match payload `{expected}`",
+                self.model_id
+            ));
+        }
+        if self.parent_id.as_deref() == Some(self.model_id.as_str()) {
+            return Err("domain model: parent_id equals model_id".to_string());
+        }
+        let mut domain_ids = BTreeSet::new();
+        for domain in &self.domains {
+            if !domain_ids.insert(domain.id.as_str()) {
+                return Err(format!("domain model: duplicate domain `{}`", domain.id));
+            }
+            if domain.id != domain.compute_id() {
+                return Err(format!(
+                    "domain model: domain `{}` hash mismatch",
+                    domain.id
+                ));
+            }
+            if domain.tier != DOMAIN_TIER_INFERRED && domain.tier != DOMAIN_TIER_DECLARED {
+                return Err(format!(
+                    "domain model: domain `{}` has unknown tier `{}`",
+                    domain.id, domain.tier
+                ));
+            }
+            if domain.tier == DOMAIN_TIER_DECLARED && matches!(domain.scope, DomainScope::Shared) {
+                return Err(format!(
+                    "domain model: Declared domain `{}` must be scoped",
+                    domain.id
+                ));
+            }
+            if domain.provenance.is_empty() {
+                return Err(format!(
+                    "domain model: domain `{}` has no provenance witness",
+                    domain.id
+                ));
+            }
+            let pack = DomainPack::parse(&domain.pack_text)
+                .map_err(|reason| format!("domain model: domain `{}` pack: {reason}", domain.id))?;
+            if !pack.check() || pack.hash != domain.pack_hash {
+                return Err(format!(
+                    "domain model: domain `{}` pack hash mismatch",
+                    domain.id
+                ));
+            }
+            if domain.laws.is_empty() || domain.concepts.is_empty() {
+                return Err(format!(
+                    "domain model: domain `{}` lacks a known theory",
+                    domain.id
+                ));
+            }
+            if !domain.licensed_quotes.is_empty()
+                && domain
+                    .licensed_quotes
+                    .iter()
+                    .any(|quote| quote.license.trim().is_empty())
+            {
+                return Err(format!(
+                    "domain model: domain `{}` has an unlicensed quote",
+                    domain.id
+                ));
+            }
+        }
+        let mut candidate_ids = BTreeSet::new();
+        for candidate in &self.candidates {
+            if !candidate_ids.insert(candidate.id.as_str()) {
+                return Err(format!(
+                    "domain model: duplicate candidate `{}`",
+                    candidate.id
+                ));
+            }
+            if candidate.id != candidate.compute_id() {
+                return Err(format!(
+                    "domain model: candidate `{}` hash mismatch",
+                    candidate.id
+                ));
+            }
+            if !matches!(
+                candidate.status.as_str(),
+                "quarantined" | "promoted" | "refused"
+            ) {
+                return Err(format!(
+                    "domain model: candidate `{}` has unknown status `{}`",
+                    candidate.id, candidate.status
+                ));
+            }
+            if !candidate.licensed_quotes.is_empty()
+                && candidate
+                    .licensed_quotes
+                    .iter()
+                    .any(|quote| quote.license.trim().is_empty())
+            {
+                return Err(format!(
+                    "domain model: candidate `{}` has an unlicensed quote",
+                    candidate.id
+                ));
+            }
+        }
+        let mut expectation_ids = BTreeSet::new();
+        for expectation in &self.expectations {
+            if !expectation_ids.insert(expectation.id.as_str()) {
+                return Err(format!(
+                    "domain model: duplicate expectation `{}`",
+                    expectation.id
+                ));
+            }
+            if expectation.id != expectation.compute_id() {
+                return Err(format!(
+                    "domain model: expectation `{}` hash mismatch",
+                    expectation.id
+                ));
+            }
+        }
+        let mut plan_ids = BTreeSet::new();
+        for plan in &self.plans {
+            if !plan_ids.insert(plan.plan_id.as_str()) {
+                return Err(format!("domain model: duplicate plan `{}`", plan.plan_id));
+            }
+            if plan.plan_id != plan.compute_id() {
+                return Err(format!(
+                    "domain model: plan `{}` hash mismatch",
+                    plan.plan_id
+                ));
+            }
+            if plan.model_id != self.model_id {
+                return Err(format!(
+                    "domain model: plan `{}` model_id does not match model",
+                    plan.plan_id
+                ));
+            }
+            if !domain_ids.contains(plan.domain_id.as_str()) {
+                return Err(format!(
+                    "domain model: plan `{}` names missing domain",
+                    plan.plan_id
+                ));
+            }
+            if !expectation_ids.contains(plan.expectation_id.as_str()) {
+                return Err(format!(
+                    "domain model: plan `{}` names missing expectation",
+                    plan.plan_id
+                ));
+            }
+        }
+        for quote in &self.licensed_quotes {
+            if quote.license.trim().is_empty() {
+                return Err("domain model: a licensed quote has no license".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn answer_question(&self, question: &str) -> DomainAnswer {
+        answer_question(self, question)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DomainAnswer {
+    Answered {
+        json: Value,
+        text: String,
+    },
+    Refused {
+        code: String,
+        reason: String,
+        term: Option<String>,
+        model_id: String,
+    },
+    Unmatched,
+}
+
+fn domain_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::var_os("RHEO_MODEL_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    std::env::current_dir()
+        .map(|cwd| cwd.join(MODEL_DIR_DEFAULT))
+        .map_err(|error| format!("cwd: {error}"))
+}
+
+pub fn domain_paths(dir: &Path) -> (PathBuf, PathBuf) {
+    (dir.join(DOMAIN_FILE), dir.join(DOMAIN_MANIFEST_FILE))
+}
+
+pub fn load_domain_model(dir: &Path) -> Result<Option<DomainModel>, String> {
+    let (path, _) = domain_paths(dir);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let model: DomainModel = serde_json::from_str(&text)
+        .map_err(|error| format!("{} is corrupt: {error}", path.display()))?;
+    model.verify()?;
+    Ok(Some(model))
+}
+
+pub fn load_domain_manifest(dir: &Path) -> Result<Option<DomainManifest>, String> {
+    let (_, path) = domain_paths(dir);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let manifest: DomainManifest = serde_json::from_str(&text)
+        .map_err(|error| format!("{} is corrupt: {error}", path.display()))?;
+    manifest.verify()?;
+    Ok(Some(manifest))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DomainTrainedSource {
+    pub path: String,
+    pub hash: String,
+    pub kind: String,
+    pub extractor: String,
+    pub candidates: usize,
+    pub promoted: usize,
+    pub quarantined: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct DomainReceipt {
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub promoted: Vec<String>,
+    #[serde(default)]
+    pub quarantined: Vec<String>,
+    #[serde(default)]
+    pub refused_causes: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub witness_digests: Vec<String>,
+    #[serde(default)]
+    pub plans: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DomainManifest {
+    pub version: u32,
+    pub extractor: String,
+    pub model_id: String,
+    #[serde(default)]
+    pub sources: BTreeMap<String, DomainTrainedSource>,
+    #[serde(default)]
+    pub last_receipt: Option<DomainReceipt>,
+}
+
+impl Default for DomainManifest {
+    fn default() -> Self {
+        Self {
+            version: DOMAIN_MANIFEST_VERSION,
+            extractor: DOMAIN_EXTRACTOR.to_string(),
+            model_id: String::new(),
+            sources: BTreeMap::new(),
+            last_receipt: None,
+        }
+    }
+}
+
+impl DomainManifest {
+    pub fn verify(&self) -> Result<(), String> {
+        if self.version != DOMAIN_MANIFEST_VERSION {
+            return Err(format!(
+                "domain manifest: unsupported version {} (expected {DOMAIN_MANIFEST_VERSION})",
+                self.version
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DomainTrainReport {
+    pub model_id: String,
+    pub parent_id: Option<String>,
+    pub analyzed: usize,
+    pub skipped: usize,
+    pub refused: usize,
+    pub promoted: usize,
+    pub quarantined: usize,
+    pub expectations_added: usize,
+    pub domains_total: usize,
+    pub refused_causes: BTreeMap<String, usize>,
+    pub promoted_ids: Vec<String>,
+    pub quarantined_ids: Vec<String>,
+    pub model_path: PathBuf,
+    pub manifest_path: PathBuf,
+}
+
+impl DomainTrainReport {
+    pub fn to_json(&self, target: &str) -> Value {
+        json!({
+            "status": "ok",
+            "target": target,
+            "model_id": self.model_id,
+            "parent_id": self.parent_id,
+            "analyzed": self.analyzed,
+            "skipped": self.skipped,
+            "refused": self.refused,
+            "promoted": self.promoted,
+            "quarantined": self.quarantined,
+            "expectations_added": self.expectations_added,
+            "domains_total": self.domains_total,
+            "promoted_ids": self.promoted_ids,
+            "quarantined_ids": self.quarantined_ids,
+            "refused_causes": self.refused_causes,
+            "model": self.model_path.display().to_string(),
+            "manifest": self.manifest_path.display().to_string(),
+        })
+    }
+}
+
+pub fn save_domain_model(
+    dir: &Path,
+    model: &DomainModel,
+    manifest: &DomainManifest,
+) -> Result<(), String> {
+    model.verify()?;
+    manifest.verify()?;
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let (model_path, manifest_path) = domain_paths(dir);
+    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let suffix = format!(".tmp-{}-{sequence}", std::process::id());
+    let model_tmp = model_path.with_file_name(format!("{DOMAIN_FILE}{suffix}"));
+    let manifest_tmp = manifest_path.with_file_name(format!("{DOMAIN_MANIFEST_FILE}{suffix}"));
+    let model_body = format!(
+        "{}\n",
+        serde_json::to_string_pretty(model).map_err(|error| error.to_string())?
+    );
+    let manifest_body = format!(
+        "{}\n",
+        serde_json::to_string_pretty(manifest).map_err(|error| error.to_string())?
+    );
+    let write = || -> Result<(), String> {
+        fs::write(&model_tmp, model_body)
+            .map_err(|error| format!("{}: {error}", model_tmp.display()))?;
+        fs::write(&manifest_tmp, manifest_body)
+            .map_err(|error| format!("{}: {error}", manifest_tmp.display()))?;
+        fs::rename(&model_tmp, &model_path)
+            .map_err(|error| format!("{}: {error}", model_path.display()))?;
+        fs::rename(&manifest_tmp, &manifest_path)
+            .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+        Ok(())
+    };
+    let outcome = write();
+    if outcome.is_err() {
+        let _ = fs::remove_file(&model_tmp);
+        let _ = fs::remove_file(&manifest_tmp);
+    }
+    outcome
+}
+
+fn normalize_id(text: &str) -> String {
+    let mut out = String::new();
+    let mut last_sep = false;
+    let mut previous_lower = false;
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if ch.is_ascii_uppercase() && previous_lower && !last_sep && !out.is_empty() {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+            last_sep = false;
+            previous_lower = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+        } else if !last_sep && !out.is_empty() {
+            out.push('_');
+            last_sep = true;
+            previous_lower = false;
+        }
+    }
+    out.trim_matches('_').to_string()
+}
+
+fn compact(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect()
+}
+
+fn kind_compatible(expected: &str, actual: &str) -> bool {
+    let expected = compact(expected);
+    let actual = compact(actual);
+    !expected.is_empty()
+        && !actual.is_empty()
+        && (expected == actual || expected.contains(&actual) || actual.contains(&expected))
+}
+
+fn clean_phrase(text: &str) -> String {
+    text.trim()
+        .trim_matches(|ch: char| ch == '`' || ch == '"' || ch == '\'' || ch == '[' || ch == ']')
+        .trim_end_matches(['.', ',', ';', ':'])
+        .trim()
+        .to_string()
+}
+
+fn strip_article(text: &str) -> String {
+    let text = clean_phrase(text);
+    let lower = text.to_ascii_lowercase();
+    for prefix in ["a ", "an ", "the "] {
+        if lower.starts_with(prefix) {
+            return text[prefix.len()..].trim().to_string();
+        }
+    }
+    text
+}
+
+fn short_kind(text: &str) -> Option<String> {
+    let kind = strip_article(text);
+    if kind.is_empty() || kind.split_whitespace().count() > 4 {
+        return None;
+    }
+    if kind.to_ascii_lowercase().contains("generated by")
+        || kind.to_ascii_lowercase().contains("defined as")
+    {
+        return None;
+    }
+    Some(kind)
+}
+
+fn seal_candidate(candidate: &mut DomainCandidate) {
+    candidate.concepts.sort();
+    candidate.concepts.dedup();
+    candidate.signatures.sort();
+    candidate.signatures.dedup();
+    candidate.laws.sort();
+    candidate.laws.dedup();
+    candidate.relations.sort();
+    candidate.relations.dedup();
+    candidate.provenance.sort();
+    candidate.provenance.dedup();
+    candidate.id = candidate.compute_id();
+}
+
+fn seal_domain(domain: &mut DomainRecord) {
+    domain.concepts.sort();
+    domain.concepts.dedup();
+    domain.signatures.sort();
+    domain.signatures.dedup();
+    domain.laws.sort();
+    domain.laws.dedup();
+    domain.relations.sort();
+    domain.relations.dedup();
+    domain.provenance.sort();
+    domain.provenance.dedup();
+    domain.id = domain.compute_id();
+}
+
+struct ExtractedSource {
+    candidate: Option<DomainCandidate>,
+    expectations: Vec<TypedExpectation>,
+    refusal: Option<String>,
+}
+
+fn extract_source(
+    text: &str,
+    key: &str,
+    hash: &str,
+    kind: &str,
+) -> Result<ExtractedSource, String> {
+    let mut concepts: BTreeMap<String, Concept> = BTreeMap::new();
+    let mut signatures: BTreeMap<String, Signature> = BTreeMap::new();
+    let mut laws: Vec<DomainLaw> = Vec::new();
+    let mut relations: Vec<DomainRelation> = Vec::new();
+    let mut expectations: Vec<TypedExpectation> = Vec::new();
+    let mut display: Option<String> = None;
+    let mut main_name: Option<String> = None;
+    let mut license: Option<String> = None;
+    let mut quote: Option<String> = None;
+    let lower_all = text.to_ascii_lowercase();
+    let narrative = [
+        "movie",
+        "film",
+        "novel",
+        "fiction",
+        "fictional",
+        "story",
+        "plot",
+        "character",
+        "once upon",
+    ]
+    .iter()
+    .any(|cue| lower_all.contains(cue));
+    for (index, raw) in text.lines().enumerate() {
+        let line_no = index + 1;
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("license:").map(|_| line[8..].trim()) {
+            if !rest.is_empty() {
+                license = Some(rest.to_string());
+            }
+            continue;
+        }
+        if lower.starts_with("quote:")
+            || lower.starts_with("definition quote:")
+            || lower.starts_with("verbatim:")
+        {
+            if let Some((_, rest)) = line.split_once(':') {
+                quote = Some(rest.trim().to_string());
+            }
+            continue;
+        }
+        let locator = format!("line:{line_no}");
+        let provenance = DomainProvenance {
+            source: key.to_string(),
+            source_hash: hash.to_string(),
+            kind: kind.to_string(),
+            locator: locator.clone(),
+            license: license.clone().unwrap_or_default(),
+        };
+        // Explicit canonical rule line.
+        if let Some(rest) = line
+            .strip_prefix("Rule:")
+            .or_else(|| line.strip_prefix("rule:"))
+            .or_else(|| line.strip_prefix("Law rule:"))
+        {
+            let formula = clean_phrase(rest);
+            if formula.contains(":-") {
+                let head = formula.split(":-").next().unwrap_or("").trim();
+                let name = head
+                    .split('(')
+                    .next()
+                    .map(normalize_id)
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| "rule".to_string());
+                laws.push(DomainLaw {
+                    name,
+                    formula,
+                    kind: "rule".to_string(),
+                });
+                continue;
+            }
+        }
+        // Explicit named equation.
+        if let Some(rest) = line
+            .strip_prefix("Law:")
+            .or_else(|| line.strip_prefix("law:"))
+        {
+            let formula = clean_phrase(rest);
+            if formula.contains('=') {
+                record_equation(&formula, &mut laws, &mut signatures);
+                continue;
+            }
+        }
+        // Expectation line: `<X> requires a <role> [that is a <kind>].`
+        if let Some((subject, rest)) = line
+            .split_once(" requires a ")
+            .or_else(|| line.split_once(" requires an "))
+            .or_else(|| line.split_once(" requires "))
+        {
+            let (role_text, kind_text) = rest
+                .split_once(" that is a ")
+                .or_else(|| rest.split_once(" that is an "))
+                .map(|(role, kind)| (role, Some(kind)))
+                .unwrap_or((rest, None));
+            let host_kind = normalize_id(subject);
+            let role = normalize_id(role_text);
+            let expected_kind = kind_text
+                .and_then(short_kind)
+                .map(|value| normalize_id(&value))
+                .unwrap_or_else(|| role.clone());
+            if !host_kind.is_empty() && !role.is_empty() && !expected_kind.is_empty() {
+                expectations.push(
+                    TypedExpectation {
+                        id: String::new(),
+                        origin: format!("source:{key}:{locator}"),
+                        kind: "component".to_string(),
+                        host_kind,
+                        role,
+                        expected_kind,
+                        satisfied_by: None,
+                        provenance: provenance.clone(),
+                    }
+                    .seal(),
+                );
+            }
+            continue;
+        }
+        // Relations: `<X> specializes <Y>.` / `<X> uses <Y>.`
+        if let Some((subject, rest)) = line.split_once(" specializes ") {
+            let from = normalize_id(subject);
+            let to = normalize_id(&clean_phrase(rest));
+            if !from.is_empty() && !to.is_empty() {
+                relations.push(DomainRelation {
+                    kind: "specializes".to_string(),
+                    from,
+                    to,
+                });
+            }
+            continue;
+        }
+        if let Some((subject, rest)) = line
+            .split_once(" uses ")
+            .filter(|(_, rest)| !rest.contains(" that is "))
+        {
+            let from = normalize_id(subject);
+            let to = normalize_id(&clean_phrase(rest));
+            if !from.is_empty() && !to.is_empty() {
+                relations.push(DomainRelation {
+                    kind: "uses".to_string(),
+                    from,
+                    to,
+                });
+            }
+            continue;
+        }
+        // Definition lines, kept short and canonical. A component or
+        // expectation line may contain `that is a`; those are handled above.
+        if !line.contains(" has a ")
+            && !line.contains(" has an ")
+            && !line.contains(" has ")
+            && !line.contains(" requires ")
+            && let Some((subject, rest)) = line
+                .split_once(" is a type of ")
+                .or_else(|| line.split_once(" is an "))
+                .or_else(|| line.split_once(" is a "))
+        {
+            let name = normalize_id(subject);
+            if let Some(kind_text) = short_kind(rest)
+                && !name.is_empty()
+                && !name.contains("require")
+                && !matches!(
+                    name.as_str(),
+                    "this"
+                        | "that"
+                        | "it"
+                        | "these"
+                        | "those"
+                        | "there"
+                        | "here"
+                        | "he"
+                        | "she"
+                        | "they"
+                        | "we"
+                        | "i"
+                )
+            {
+                let concept_kind = normalize_id(&kind_text);
+                if !concept_kind.is_empty() {
+                    concepts.entry(name.clone()).or_insert(Concept {
+                        name: name.clone(),
+                        kind: concept_kind.clone(),
+                    });
+                    if main_name.is_none() {
+                        main_name = Some(name.clone());
+                        display = Some(clean_phrase(subject));
+                    }
+                }
+            }
+            continue;
+        }
+        if let Some((subject, rest)) = line.split_once(" is defined as ") {
+            if let Some(kind_text) = short_kind(rest) {
+                let name = normalize_id(subject);
+                let concept_kind = normalize_id(&kind_text);
+                if !name.is_empty()
+                    && !concept_kind.is_empty()
+                    && !matches!(
+                        name.as_str(),
+                        "this"
+                            | "that"
+                            | "it"
+                            | "these"
+                            | "those"
+                            | "there"
+                            | "here"
+                            | "he"
+                            | "she"
+                            | "they"
+                            | "we"
+                            | "i"
+                    )
+                {
+                    concepts.entry(name.clone()).or_insert(Concept {
+                        name: name.clone(),
+                        kind: concept_kind,
+                    });
+                    if main_name.is_none() {
+                        main_name = Some(name);
+                        display = Some(clean_phrase(subject));
+                    }
+                }
+            }
+            continue;
+        }
+        // Component lines: `<X> has a <role> [that is a <kind>].`
+        if let Some((subject, rest)) = line
+            .split_once(" has a ")
+            .or_else(|| line.split_once(" has an "))
+            .or_else(|| line.split_once(" has "))
+        {
+            let host = normalize_id(subject);
+            if host.is_empty() {
+                continue;
+            }
+            let (role_text, kind_text) = rest
+                .split_once(" that is a ")
+                .or_else(|| rest.split_once(" that is an "))
+                .map(|(role, kind)| (role, Some(kind)))
+                .unwrap_or((rest, None));
+            let role = normalize_id(role_text);
+            if role.is_empty() {
+                continue;
+            }
+            let component_kind = kind_text
+                .and_then(short_kind)
+                .map(|value| normalize_id(&value))
+                .unwrap_or_else(|| role.clone());
+            concepts.entry(host.clone()).or_insert(Concept {
+                name: host.clone(),
+                kind: "entity".to_string(),
+            });
+            if main_name.is_none() {
+                main_name = Some(host.clone());
+                display = Some(clean_phrase(subject));
+            }
+            concepts.entry(role.clone()).or_insert(Concept {
+                name: role.clone(),
+                kind: component_kind,
+            });
+            relations.push(DomainRelation {
+                kind: "has_component".to_string(),
+                from: host,
+                to: role,
+            });
+            continue;
+        }
+        // Symbolic equation law: `product(v, v) = q(v)`.
+        if line.contains('=') && looks_like_equation(line) {
+            let formula = clean_phrase(line);
+            record_equation(&formula, &mut laws, &mut signatures);
+            continue;
+        }
+    }
+    if quote.is_some() && license.as_deref().is_none_or(str::is_empty) {
+        return Err("unlicensed_source".to_string());
+    }
+    if concepts.is_empty() && laws.is_empty() {
+        if !expectations.is_empty() {
+            return Ok(ExtractedSource {
+                candidate: None,
+                expectations,
+                refusal: None,
+            });
+        }
+        let cause = if narrative {
+            "description_only"
+        } else if text.trim().is_empty() {
+            "empty_source"
+        } else {
+            "no_laws"
+        };
+        return Ok(ExtractedSource {
+            candidate: None,
+            expectations: Vec::new(),
+            refusal: Some(cause.to_string()),
+        });
+    }
+    let name = main_name.unwrap_or_else(|| "domain".to_string());
+    let display = display.unwrap_or_else(|| name.replace('_', " "));
+    let kind = concepts
+        .get(&name)
+        .map(|concept| concept.kind.clone())
+        .unwrap_or_else(|| "domain".to_string());
+    let scope = if narrative {
+        DomainScope::Scoped {
+            label: "fictional".to_string(),
+        }
+    } else {
+        DomainScope::Shared
+    };
+    let tier = if narrative {
+        DOMAIN_TIER_DECLARED.to_string()
+    } else {
+        DOMAIN_TIER_INFERRED.to_string()
+    };
+    let licensed_quotes = quote
+        .zip(license)
+        .map(|(text, license)| {
+            vec![LicensedQuote {
+                term: display.clone(),
+                text,
+                license,
+                source_hash: hash.to_string(),
+            }]
+        })
+        .unwrap_or_default();
+    let provenance = vec![DomainProvenance {
+        source: key.to_string(),
+        source_hash: hash.to_string(),
+        kind: kind.to_string(),
+        locator: "line:1".to_string(),
+        license: String::new(),
+    }];
+    let mut candidate = DomainCandidate {
+        id: String::new(),
+        name,
+        display,
+        kind,
+        concepts: concepts.into_values().collect(),
+        signatures: signatures.into_values().collect(),
+        laws,
+        relations,
+        pack_name: None,
+        pack_text: None,
+        pack_hash: None,
+        tier,
+        scope,
+        status: "quarantined".to_string(),
+        cause: None,
+        expectation_id: None,
+        licensed_quotes,
+        provenance,
+    };
+    seal_candidate(&mut candidate);
+    Ok(ExtractedSource {
+        candidate: Some(candidate),
+        expectations,
+        refusal: None,
+    })
+}
+
+fn looks_like_equation(line: &str) -> bool {
+    let Some((left, right)) = line.split_once('=') else {
+        return false;
+    };
+    let allowed = |side: &str| {
+        let side = side.trim();
+        !side.is_empty()
+            && side.chars().all(|ch| {
+                ch.is_ascii_alphanumeric()
+                    || matches!(
+                        ch,
+                        '_' | '(' | ')' | ',' | ' ' | '*' | '+' | '^' | '/' | '-'
+                    )
+            })
+    };
+    allowed(left) && allowed(right) && (line.contains('(') || line.contains('*'))
+}
+
+fn record_equation(
+    formula: &str,
+    laws: &mut Vec<DomainLaw>,
+    signatures: &mut BTreeMap<String, Signature>,
+) {
+    let (left, right) = formula.split_once('=').unwrap_or((formula, ""));
+    let op = first_call(left)
+        .or_else(|| first_call(right))
+        .unwrap_or_else(|| "law".to_string());
+    let name = format!("{op}_law");
+    if !laws
+        .iter()
+        .any(|law| law.kind == "equation" && law.formula == formula)
+    {
+        laws.push(DomainLaw {
+            name,
+            formula: formula.to_string(),
+            kind: "equation".to_string(),
+        });
+    }
+    for side in [left, right] {
+        for (op, arity) in calls(side) {
+            signatures.entry(op.clone()).or_insert(Signature {
+                name: op,
+                inputs: vec!["Carrier".to_string(); arity],
+                output: "Carrier".to_string(),
+            });
+        }
+    }
+}
+
+fn first_call(text: &str) -> Option<String> {
+    calls(text).into_iter().next().map(|(name, _)| name)
+}
+
+fn calls(text: &str) -> Vec<(String, usize)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if !(bytes[index].is_ascii_alphabetic() || bytes[index] == b'_') {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+        {
+            index += 1;
+        }
+        let name = &text[start..index];
+        let mut next = index;
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        if next < bytes.len() && bytes[next] == b'(' {
+            let mut depth = 0usize;
+            let mut commas = 0usize;
+            let mut has_arg = false;
+            let mut at = next;
+            while at < bytes.len() {
+                match bytes[at] {
+                    b'(' => depth += 1,
+                    b')' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            at += 1;
+                            break;
+                        }
+                    }
+                    b',' if depth == 1 => commas += 1,
+                    ch if !ch.is_ascii_whitespace() && depth == 1 => has_arg = true,
+                    _ => {}
+                }
+                at += 1;
+            }
+            let arity = if has_arg { commas + 1 } else { 0 };
+            out.push((name.to_string(), arity));
+            index = at;
+        } else {
+            index = next.max(index + 1);
+        }
+    }
+    out
+}
+
+fn first_provenance(candidate: &DomainCandidate) -> Result<&DomainProvenance, String> {
+    candidate
+        .provenance
+        .first()
+        .ok_or_else(|| "candidate has no provenance".to_string())
+}
+
+fn rule_predicates(rule: &str) -> Vec<(String, usize)> {
+    let builtin: BTreeSet<&str> = [
+        "is_a",
+        "associative",
+        "commutative",
+        "idempotent",
+        "kind",
+        "key",
+        "partition",
+        "inherits",
+        "binds",
+    ]
+    .into_iter()
+    .collect();
+    let mut out: Vec<(String, usize)> = calls(rule)
+        .into_iter()
+        .filter(|(name, _)| !builtin.contains(name.as_str()))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
+    let provenance = first_provenance(candidate)?;
+    let span = format!("{}:{}", provenance.source, provenance.locator);
+    if candidate.concepts.is_empty() {
+        return Err("no_typed_vocabulary".to_string());
+    }
+    if candidate.laws.is_empty() {
+        return Err(if matches!(candidate.scope, DomainScope::Scoped { .. }) {
+            "description_only".to_string()
+        } else {
+            "no_laws".to_string()
+        });
+    }
+    for law in &candidate.laws {
+        if law.formula.trim().is_empty() {
+            return Err("empty_law".to_string());
+        }
+        if let Some((left, right)) = law.formula.split_once('=')
+            && left.trim() == right.trim()
+        {
+            return Err("tautology".to_string());
+        }
+        if law.kind == "rule" && !law.formula.contains(":-") {
+            return Err("malformed_rule".to_string());
+        }
+    }
+    let terms: Vec<PackTerm> = candidate
+        .concepts
+        .iter()
+        .map(|concept| PackTerm {
+            name: concept.name.clone(),
+            kind: concept.kind.clone(),
+            span: span.clone(),
+        })
+        .collect();
+    let mut relation_decls: BTreeMap<String, usize> = BTreeMap::new();
+    let mut facts: Vec<Fact> = Vec::new();
+    for relation in &candidate.relations {
+        let pred = normalize_id(&relation.kind);
+        if pred.is_empty() {
+            continue;
+        }
+        let arity = 2usize;
+        relation_decls.entry(pred.clone()).or_insert(arity);
+        facts.push(Fact {
+            pred,
+            args: vec![relation.from.clone(), relation.to.clone()],
+            span: span.clone(),
+        });
+    }
+    let mut rules: Vec<RuleDecl> = Vec::new();
+    for law in &candidate.laws {
+        if law.kind == "rule" {
+            let text = law.formula.trim().trim_end_matches('.').to_string();
+            for (pred, arity) in rule_predicates(&text) {
+                relation_decls.entry(pred).or_insert(arity);
+            }
+            rules.push(RuleDecl {
+                text,
+                span: span.clone(),
+                premise: String::new(),
+                conclusion: String::new(),
+            });
+        }
+        facts.push(Fact {
+            pred: "holds_law".to_string(),
+            args: vec![candidate.name.clone(), law.name.clone()],
+            span: span.clone(),
+        });
+    }
+    relation_decls.insert("holds_law".to_string(), 2);
+    relation_decls.insert("lawful".to_string(), 1);
+    rules.push(RuleDecl {
+        text: "lawful(?x) :- holds_law(?x, ?law)".to_string(),
+        span: span.clone(),
+        premise: String::new(),
+        conclusion: String::new(),
+    });
+    let relations: Vec<Relation> = relation_decls
+        .into_iter()
+        .map(|(name, arity)| Relation {
+            name,
+            arity,
+            span: span.clone(),
+        })
+        .collect();
+    let pack = DomainPack::compile_parts(
+        &format!("domain-{}", candidate.name),
+        &PackParts {
+            terms: &terms,
+            relations: &relations,
+            facts: &facts,
+            rules: &rules,
+            ..PackParts::default()
+        },
+    )?;
+    let parsed = DomainPack::parse(&pack.to_text())?;
+    if !parsed.check() || parsed.hash != pack.hash {
+        return Err("pack_round_trip".to_string());
+    }
+    if !pack.derives("lawful", &[candidate.name.as_str()]) {
+        return Err("no_derivation".to_string());
+    }
+    let names: Vec<&str> = candidate
+        .concepts
+        .iter()
+        .map(|concept| concept.name.as_str())
+        .collect();
+    for law in candidate.laws.iter().filter(|law| law.kind == "rule") {
+        let head = law.formula.split(":-").next().unwrap_or("").trim();
+        let Some(pred) = head.split('(').next().map(normalize_id) else {
+            return Err("malformed_rule".to_string());
+        };
+        let arity = head
+            .find('(')
+            .and_then(|at| {
+                let tail = &head[at..];
+                tail.rfind(')').map(|end| &tail[1..end])
+            })
+            .map(|args| {
+                if args.trim().is_empty() {
+                    0
+                } else {
+                    args.matches(',').count() + 1
+                }
+            })
+            .unwrap_or(0);
+        let mut derived = false;
+        if arity == 0 {
+            derived = pack.derives(&pred, &[]);
+        } else if arity == 1 {
+            for name in &names {
+                if pack.derives(&pred, &[name]) {
+                    derived = true;
+                    break;
+                }
+            }
+        } else if arity == 2 {
+            'outer: for left in &names {
+                for right in &names {
+                    if pack.derives(&pred, &[left, right]) {
+                        derived = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+        if !derived {
+            return Err(format!("no_derivation:{pred}"));
+        }
+    }
+    if !matches!(candidate.scope, DomainScope::Scoped { .. })
+        && !candidate.licensed_quotes.is_empty()
+        && candidate
+            .licensed_quotes
+            .iter()
+            .any(|quote| quote.license.trim().is_empty())
+    {
+        return Err("unlicensed_source".to_string());
+    }
+    Ok(pack)
+}
+
+fn shape_expectations(dir: &Path) -> Result<Vec<TypedExpectation>, String> {
+    let Some(shape_model) = crate::model::load(dir)? else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for shape in shape_model
+        .shapes
+        .iter()
+        .filter(|shape| shape.scheme == "construction")
+    {
+        let shape_name = shape
+            .pattern
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("construction");
+        if shape_name == "generalized_loop" {
+            continue;
+        }
+        let Some(provenance) = shape.provenance.first() else {
+            continue;
+        };
+        let provenance = DomainProvenance {
+            source: provenance.source.clone(),
+            source_hash: provenance.source_hash.clone(),
+            kind: provenance.kind.clone(),
+            locator: provenance.locator.clone(),
+            license: String::new(),
+        };
+        for (role, expected_kind) in &shape.slots {
+            if !matches!(
+                role.as_str(),
+                "state" | "input" | "rules" | "render" | "running"
+            ) {
+                continue;
+            }
+            out.push(
+                TypedExpectation {
+                    id: String::new(),
+                    origin: format!("shape:{}", shape.id),
+                    kind: "construction_role".to_string(),
+                    host_kind: shape_name.to_string(),
+                    role: role.clone(),
+                    expected_kind: expected_kind.clone(),
+                    satisfied_by: None,
+                    provenance: provenance.clone(),
+                }
+                .seal(),
+            );
+        }
+    }
+    Ok(out)
+}
+
+fn match_expectation(
+    candidate: &DomainCandidate,
+    expectation: &TypedExpectation,
+) -> Option<String> {
+    if expectation.kind == "construction_role" {
+        for concept in &candidate.concepts {
+            if concept.name == expectation.role || normalize_id(&expectation.role) == concept.name {
+                return Some(format!(
+                    "construction_role:{}={}",
+                    expectation.role, concept.name
+                ));
+            }
+            if kind_compatible(&expectation.expected_kind, &concept.kind) {
+                return Some(format!(
+                    "construction_role:{}~{}({})",
+                    expectation.role, concept.name, concept.kind
+                ));
+            }
+        }
+        for signature in &candidate.signatures {
+            if signature.name == expectation.role {
+                return Some(format!(
+                    "construction_role:{}={}",
+                    expectation.role, signature.name
+                ));
+            }
+        }
+        for relation in &candidate.relations {
+            if relation.to == expectation.role || relation.kind == expectation.role {
+                return Some(format!(
+                    "construction_role:{}<={}:{}",
+                    expectation.role, relation.kind, relation.to
+                ));
+            }
+        }
+        return None;
+    }
+    let host_ok = candidate.kind == expectation.host_kind
+        || candidate
+            .concepts
+            .iter()
+            .any(|concept| concept.name == expectation.host_kind)
+        || candidate.relations.iter().any(|relation| {
+            (relation.kind == "specializes" || relation.kind == "is_a")
+                && relation.from == candidate.name
+                && relation.to == expectation.host_kind
+        });
+    if !host_ok {
+        return None;
+    }
+    for relation in &candidate.relations {
+        if relation.from != candidate.name {
+            continue;
+        }
+        let role_matches = relation.to == expectation.role
+            || (relation.kind == expectation.role && relation.to == expectation.role);
+        if !role_matches
+            || !matches!(
+                relation.kind.as_str(),
+                "has_component" | "uses" | "requires"
+            )
+        {
+            continue;
+        }
+        let actual_kind = candidate
+            .concepts
+            .iter()
+            .find(|concept| concept.name == relation.to)
+            .map(|concept| concept.kind.as_str())
+            .unwrap_or(relation.to.as_str());
+        if kind_compatible(&expectation.expected_kind, actual_kind) {
+            return Some(format!("component:{}={}", expectation.role, actual_kind));
+        }
+    }
+    None
+}
+
+fn replay_domain_model(old: &DomainModel, new: &DomainModel) -> Result<(), String> {
+    old.verify()?;
+    for old_domain in &old.domains {
+        let Some(new_domain) = new.domains.iter().find(|domain| domain.id == old_domain.id) else {
+            return Err(format!("replay: domain `{}` disappeared", old_domain.id));
+        };
+        if new_domain.pack_text != old_domain.pack_text
+            || new_domain.concepts != old_domain.concepts
+            || new_domain.laws != old_domain.laws
+        {
+            return Err(format!("replay: domain `{}` changed theory", old_domain.id));
+        }
+        for provenance in &old_domain.provenance {
+            if !new_domain.provenance.contains(provenance) {
+                return Err(format!(
+                    "replay: domain `{}` lost provenance",
+                    old_domain.id
+                ));
+            }
+        }
+    }
+    for old_expectation in &old.expectations {
+        let Some(new_expectation) = new
+            .expectations
+            .iter()
+            .find(|expectation| expectation.id == old_expectation.id)
+        else {
+            return Err(format!(
+                "replay: expectation `{}` disappeared",
+                old_expectation.id
+            ));
+        };
+        if old_expectation.satisfied_by.is_some()
+            && new_expectation.satisfied_by != old_expectation.satisfied_by
+        {
+            return Err(format!(
+                "replay: expectation `{}` lost its promotion",
+                old_expectation.id
+            ));
+        }
+    }
+    for old_plan in &old.plans {
+        if !new
+            .plans
+            .iter()
+            .any(|plan| plan.plan_id == old_plan.plan_id)
+        {
+            return Err(format!("replay: plan `{}` disappeared", old_plan.plan_id));
+        }
+    }
+    Ok(())
+}
+
+pub fn train_domains(
+    dir: &Path,
+    mut inputs: Vec<crate::model::TrainInput>,
+) -> Result<DomainTrainReport, String> {
+    if inputs.is_empty() {
+        return Err("no supported domain sources to train".to_string());
+    }
+    let existing = load_domain_model(dir)?;
+    let mut manifest = load_domain_manifest(dir)?.unwrap_or_default();
+    let cache_valid = existing.as_ref().is_some_and(|model| {
+        manifest.extractor == DOMAIN_EXTRACTOR && manifest.model_id == model.model_id
+    });
+    if !cache_valid {
+        manifest.sources.clear();
+        manifest.extractor = DOMAIN_EXTRACTOR.to_string();
+    }
+    let old_model = existing.clone();
+    let old_id = existing.as_ref().map(|model| model.model_id.clone());
+    let mut model = existing.unwrap_or_else(DomainModel::empty);
+    inputs.sort_by(|left, right| left.key.cmp(&right.key));
+    let mut report = DomainTrainReport {
+        model_id: model.model_id.clone(),
+        parent_id: model.parent_id.clone(),
+        domains_total: model.domains.len(),
+        model_path: domain_paths(dir).0,
+        manifest_path: domain_paths(dir).1,
+        ..DomainTrainReport::default()
+    };
+    let mut dirty = !cache_valid;
+    let mut witness_digests = Vec::new();
+    let mut plan_ids = Vec::new();
+    // Expectations are knowledge, not a per-source side effect: collect all
+    // new expectations and construction-shape role expectations before any
+    // candidate is tested for promotion.
+    for input in &inputs {
+        let Ok(content) = &input.content else {
+            continue;
+        };
+        let hash = crate::session::content_digest(content.as_bytes());
+        let already = cache_valid
+            && manifest.sources.get(&input.key).is_some_and(|trained| {
+                trained.hash == hash
+                    && trained.kind == input.kind
+                    && trained.extractor == DOMAIN_EXTRACTOR
+            });
+        if already {
+            continue;
+        }
+        if let Ok(extracted) = extract_source(content, &input.key, &hash, &input.kind) {
+            for expectation in extracted.expectations {
+                if !model
+                    .expectations
+                    .iter()
+                    .any(|existing| existing.id == expectation.id)
+                {
+                    model.expectations.push(expectation);
+                    report.expectations_added += 1;
+                    dirty = true;
+                }
+            }
+        }
+    }
+    for expectation in shape_expectations(dir)? {
+        if !model
+            .expectations
+            .iter()
+            .any(|existing| existing.id == expectation.id)
+        {
+            model.expectations.push(expectation);
+            report.expectations_added += 1;
+            dirty = true;
+        }
+    }
+    for input in inputs {
+        let content = match input.content {
+            Ok(text) => text,
+            Err(reason) => {
+                report.refused += 1;
+                *report.refused_causes.entry(reason).or_default() += 1;
+                continue;
+            }
+        };
+        let hash = crate::session::content_digest(content.as_bytes());
+        if cache_valid
+            && manifest.sources.get(&input.key).is_some_and(|trained| {
+                trained.hash == hash
+                    && trained.kind == input.kind
+                    && trained.extractor == DOMAIN_EXTRACTOR
+            })
+        {
+            report.skipped += 1;
+            continue;
+        }
+        let extracted = match extract_source(&content, &input.key, &hash, &input.kind) {
+            Ok(extracted) => extracted,
+            Err(reason) => {
+                report.refused += 1;
+                *report.refused_causes.entry(reason).or_default() += 1;
+                witness_digests.push(hash.clone());
+                manifest.sources.insert(
+                    input.key.clone(),
+                    DomainTrainedSource {
+                        path: input.path.display().to_string(),
+                        hash: hash.clone(),
+                        kind: input.kind.clone(),
+                        extractor: DOMAIN_EXTRACTOR.to_string(),
+                        candidates: 0,
+                        promoted: 0,
+                        quarantined: 0,
+                    },
+                );
+                report.analyzed += 1;
+                dirty = true;
+                continue;
+            }
+        };
+        if let Some(cause) = extracted.refusal {
+            report.refused += 1;
+            *report.refused_causes.entry(cause).or_default() += 1;
+            witness_digests.push(hash.clone());
+            manifest.sources.insert(
+                input.key.clone(),
+                DomainTrainedSource {
+                    path: input.path.display().to_string(),
+                    hash: hash.clone(),
+                    kind: input.kind.clone(),
+                    extractor: DOMAIN_EXTRACTOR.to_string(),
+                    candidates: 0,
+                    promoted: 0,
+                    quarantined: 0,
+                },
+            );
+            report.analyzed += 1;
+            dirty = true;
+            continue;
+        }
+        let mut added_expectations = 0usize;
+        for expectation in extracted.expectations {
+            if !model
+                .expectations
+                .iter()
+                .any(|existing| existing.id == expectation.id)
+            {
+                model.expectations.push(expectation);
+                added_expectations += 1;
+            }
+        }
+        report.expectations_added += added_expectations;
+        if added_expectations > 0 {
+            dirty = true;
+        }
+        let mut candidates_seen = 0usize;
+        let mut promoted_here = 0usize;
+        let mut quarantined_here = 0usize;
+        if let Some(mut candidate) = extracted.candidate {
+            candidates_seen = 1;
+            // Cross-source counterexample scan: same concept name with a
+            // different kind, or same law/subject with a different formula.
+            let conflict = model.domains.iter().find_map(|domain| {
+                if domain.name == candidate.name && domain.kind != candidate.kind {
+                    return Some(format!("counterexample:{}:{}", candidate.name, domain.name));
+                }
+                for law in &candidate.laws {
+                    for old in &domain.laws {
+                        if old.name == law.name
+                            && old.kind == law.kind
+                            && old.formula != law.formula
+                            && domain.name == candidate.name
+                        {
+                            return Some(format!("counterexample:{}:{}", candidate.name, law.name));
+                        }
+                    }
+                }
+                None
+            });
+            if let Some(reason) = conflict {
+                candidate.status = "refused".to_string();
+                candidate.cause = Some(reason.clone());
+                model.candidates.push(candidate);
+                report.refused += 1;
+                *report.refused_causes.entry(reason).or_default() += 1;
+                dirty = true;
+            } else {
+                match build_domain_pack(&candidate) {
+                    Err(reason) => {
+                        candidate.status = "refused".to_string();
+                        candidate.cause = Some(reason.clone());
+                        model.candidates.push(candidate);
+                        report.refused += 1;
+                        *report.refused_causes.entry(reason).or_default() += 1;
+                        dirty = true;
+                    }
+                    Ok(pack) => {
+                        candidate.pack_name = Some(format!("domain-{}", candidate.name));
+                        candidate.pack_hash = Some(pack.hash);
+                        candidate.pack_text = Some(pack.to_text());
+                        let matched = model.expectations.iter().find_map(|expectation| {
+                            match_expectation(&candidate, expectation)
+                                .map(|witness| (expectation.clone(), witness))
+                        });
+                        if let Some((expectation, witness)) = matched {
+                            let mut domain = DomainRecord {
+                                id: String::new(),
+                                name: candidate.name.clone(),
+                                display: candidate.display.clone(),
+                                kind: candidate.kind.clone(),
+                                concepts: candidate.concepts.clone(),
+                                signatures: candidate.signatures.clone(),
+                                laws: candidate.laws.clone(),
+                                relations: candidate.relations.clone(),
+                                pack_name: candidate.pack_name.clone().unwrap_or_default(),
+                                pack_text: candidate.pack_text.clone().unwrap_or_default(),
+                                pack_hash: pack.hash,
+                                tier: candidate.tier.clone(),
+                                scope: candidate.scope.clone(),
+                                provenance: candidate.provenance.clone(),
+                                licensed_quotes: candidate.licensed_quotes.clone(),
+                                expectation_id: expectation.id.clone(),
+                                receipt_id: String::new(),
+                            };
+                            seal_domain(&mut domain);
+                            seal_candidate(&mut candidate);
+                            let mut plan = ModelPlan {
+                                plan_id: String::new(),
+                                model_id: String::new(),
+                                candidate_id: candidate.id.clone(),
+                                domain_id: domain.id.clone(),
+                                expectation_id: expectation.id.clone(),
+                                expectation_kind: expectation.kind.clone(),
+                                expectation_role: expectation.role.clone(),
+                                witness: witness.clone(),
+                                source_hash: hash.clone(),
+                                outcome: "promoted".to_string(),
+                            };
+                            plan.plan_id = plan.compute_id();
+                            domain.receipt_id = plan.plan_id.clone();
+                            candidate.status = "promoted".to_string();
+                            candidate.cause = None;
+                            candidate.expectation_id = Some(expectation.id.clone());
+                            if !model.domains.iter().any(|old| old.id == domain.id) {
+                                model.domains.push(domain.clone());
+                            }
+                            if let Some(stored) = model
+                                .expectations
+                                .iter_mut()
+                                .find(|stored| stored.id == expectation.id)
+                            {
+                                stored.satisfied_by = Some(domain.id.clone());
+                            }
+                            model.candidates.push(candidate);
+                            plan_ids.push(plan.plan_id.clone());
+                            model.plans.push(plan);
+                            report.promoted += 1;
+                            promoted_here += 1;
+                            report.promoted_ids.push(domain.id.clone());
+                            for quote in &domain.licensed_quotes {
+                                if !model.licensed_quotes.contains(quote) {
+                                    model.licensed_quotes.push(quote.clone());
+                                }
+                            }
+                        } else {
+                            let cause = if model.expectations.is_empty() {
+                                "no_expectation"
+                            } else {
+                                "type_mismatch"
+                            };
+                            candidate.status = "quarantined".to_string();
+                            candidate.cause = Some(cause.to_string());
+                            report.quarantined += 1;
+                            quarantined_here += 1;
+                            report.quarantined_ids.push(candidate.id.clone());
+                            model.candidates.push(candidate);
+                        }
+                        dirty = true;
+                    }
+                }
+            }
+        }
+        witness_digests.push(hash.clone());
+        manifest.sources.insert(
+            input.key,
+            DomainTrainedSource {
+                path: input.path.display().to_string(),
+                hash,
+                kind: input.kind,
+                extractor: DOMAIN_EXTRACTOR.to_string(),
+                candidates: candidates_seen,
+                promoted: promoted_here,
+                quarantined: quarantined_here,
+            },
+        );
+        report.analyzed += 1;
+    }
+    if dirty || !dir.join(DOMAIN_FILE).exists() {
+        model.normalize();
+        let new_id = model.compute_id();
+        model.model_id = new_id.clone();
+        for plan in &mut model.plans {
+            plan.model_id = new_id.clone();
+        }
+        if let Some(old) = &old_model {
+            replay_domain_model(old, &model)?;
+        }
+        if old_id.as_deref() != Some(new_id.as_str()) {
+            model.parent_id = old_id.clone();
+        }
+        model.verify()?;
+        manifest.model_id = new_id.clone();
+        report.promoted_ids.sort();
+        report.promoted_ids.dedup();
+        report.quarantined_ids.sort();
+        report.quarantined_ids.dedup();
+        witness_digests.sort();
+        witness_digests.dedup();
+        plan_ids.sort();
+        plan_ids.dedup();
+        manifest.last_receipt = Some(DomainReceipt {
+            parent_id: model.parent_id.clone(),
+            model_id: new_id,
+            promoted: report.promoted_ids.clone(),
+            quarantined: report.quarantined_ids.clone(),
+            refused_causes: report.refused_causes.clone(),
+            witness_digests,
+            plans: plan_ids,
+        });
+        save_domain_model(dir, &model, &manifest)?;
+    }
+    report.model_id = model.model_id;
+    report.parent_id = model.parent_id;
+    report.domains_total = model.domains.len();
+    Ok(report)
+}
+
+pub fn scaffold_domain_inputs(root: &Path) -> Result<Vec<crate::model::TrainInput>, String> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    if !root.is_dir() {
+        return Err(format!("{} is not a directory", root.display()));
+    }
+    let mut inputs = Vec::new();
+    let mut stack = vec![root];
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        let mut items: Vec<_> = entries.flatten().collect();
+        items.sort_by_key(|entry| entry.file_name());
+        for item in items {
+            let path = item.path();
+            let name = item.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(file_type) = item.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                if rheo_reason::adapter::skipped_dir(&name)
+                    || matches!(
+                        name.as_str(),
+                        "node_modules" | "dist" | "build" | "testdata" | "vendor"
+                    )
+                {
+                    continue;
+                }
+                stack.push(path);
+                continue;
+            }
+            if !file_type.is_file() {
+                continue;
+            }
+            let extension = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if !matches!(extension.as_str(), "md" | "markdown" | "txt" | "rhl") {
+                continue;
+            }
+            let key = format!("domain:{}", path.display());
+            let content = fs::read_to_string(&path).map_err(|error| error.to_string());
+            inputs.push(crate::model::TrainInput {
+                key,
+                path,
+                kind: "domain".to_string(),
+                content,
+            });
+        }
+    }
+    Ok(inputs)
+}
+
+fn expected_term(question: &str) -> Option<(String, bool)> {
+    let lower = question.trim().to_ascii_lowercase();
+    let quote = [
+        "quote",
+        "verbatim",
+        "word-for-word",
+        "word for word",
+        "exact wording",
+        "copy the definition",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+    let term = question
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .trim()
+        .to_string();
+    let term = if quote {
+        let lower = term.to_ascii_lowercase();
+        if let Some(at) = lower.find("definition of ") {
+            term[at + "definition of ".len()..].to_string()
+        } else if let Some(at) = lower.find("what is ") {
+            term[at + "what is ".len()..].to_string()
+        } else {
+            term
+        }
+    } else {
+        let lower = term.to_ascii_lowercase();
+        let prefixes = [
+            "what is ",
+            "what are ",
+            "define ",
+            "explain ",
+            "tell me about ",
+            "describe ",
+        ];
+        let mut stripped = term.clone();
+        for prefix in prefixes {
+            if lower.starts_with(prefix) {
+                stripped = term[prefix.len()..].to_string();
+                break;
+            }
+        }
+        stripped
+    };
+    let mut cleaned = strip_article(&term);
+    for suffix in [
+        " word-for-word",
+        " word for word",
+        " verbatim",
+        " exactly",
+        " please",
+    ] {
+        if cleaned.to_ascii_lowercase().ends_with(suffix) {
+            let cut = cleaned.len() - suffix.len();
+            cleaned = cleaned[..cut].trim().to_string();
+        }
+    }
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some((cleaned, quote))
+    }
+}
+
+fn find_domain<'a>(model: &'a DomainModel, term: &str) -> Option<&'a DomainRecord> {
+    let wanted = normalize_id(term);
+    model
+        .domains
+        .iter()
+        .filter(|domain| matches!(domain.scope, DomainScope::Shared))
+        .find(|domain| normalize_id(&domain.display) == wanted || domain.name == wanted)
+}
+
+fn render_definition(record: &DomainRecord, model_id: &str) -> String {
+    let mut out = format!("{}\n", record.display);
+    out.push_str(&format!("kind: {}\n", record.kind));
+    let components: Vec<String> = record
+        .relations
+        .iter()
+        .filter(|relation| relation.kind == "has_component")
+        .map(|relation| {
+            let kind = record
+                .concepts
+                .iter()
+                .find(|concept| concept.name == relation.to)
+                .map(|concept| concept.kind.as_str())
+                .unwrap_or(relation.to.as_str());
+            format!("{}: {}", relation.to, kind)
+        })
+        .collect();
+    if !components.is_empty() {
+        out.push_str("components:\n");
+        for component in components {
+            out.push_str(&format!("  {component}\n"));
+        }
+    }
+    if !record.laws.is_empty() {
+        out.push_str("laws:\n");
+        for law in &record.laws {
+            out.push_str(&format!("  {}\n", law.formula));
+        }
+    }
+    out.push_str(&format!(
+        "basis: model-derived (Inferred, model_id={model_id})\n"
+    ));
+    out.push_str("provenance: source digests only; no source text retained\n");
+    out
+}
+
+pub fn answer_question(model: &DomainModel, question: &str) -> DomainAnswer {
+    let Some((term, quote)) = expected_term(question) else {
+        return DomainAnswer::Unmatched;
+    };
+    let Some(record) = find_domain(model, &term) else {
+        return DomainAnswer::Unmatched;
+    };
+    if quote && record.licensed_quotes.is_empty() && model.licensed_quotes.is_empty() {
+        return DomainAnswer::Refused {
+            code: "no_licensed_source".to_string(),
+            reason: format!(
+                "no licensed source text is available for `{}`; the model stores canonical symbols, laws, and source digests only",
+                record.display
+            ),
+            term: Some(record.display.clone()),
+            model_id: model.model_id.clone(),
+        };
+    }
+    let mut rows = vec![
+        json!({"label": "definition", "detail": render_definition(record, &model.model_id).lines().collect::<Vec<_>>().join("; ")}),
+    ];
+    rows.push(json!({"label": "kind", "detail": record.kind}));
+    for relation in record
+        .relations
+        .iter()
+        .filter(|relation| relation.kind == "has_component")
+    {
+        let kind = record
+            .concepts
+            .iter()
+            .find(|concept| concept.name == relation.to)
+            .map(|concept| concept.kind.as_str())
+            .unwrap_or(relation.to.as_str());
+        rows.push(json!({"label": format!("component:{}", relation.to), "detail": kind}));
+    }
+    for law in &record.laws {
+        rows.push(json!({"label": format!("law:{}", law.name), "detail": law.formula}));
+    }
+    let components: Vec<Value> = record
+        .relations
+        .iter()
+        .filter(|relation| relation.kind == "has_component")
+        .map(|relation| {
+            let kind = record
+                .concepts
+                .iter()
+                .find(|concept| concept.name == relation.to)
+                .map(|concept| concept.kind.clone())
+                .unwrap_or_else(|| relation.to.clone());
+            json!({"role": relation.to, "kind": kind})
+        })
+        .collect();
+    let laws: Vec<String> = record.laws.iter().map(|law| law.formula.clone()).collect();
+    let relations: Vec<Value> = record
+        .relations
+        .iter()
+        .map(|relation| json!({"kind": relation.kind, "from": relation.from, "to": relation.to}))
+        .collect();
+    let mut support = Vec::new();
+    let mut seen = BTreeSet::new();
+    for provenance in &record.provenance {
+        let key = (
+            provenance.source.clone(),
+            provenance.source_hash.clone(),
+            provenance.locator.clone(),
+        );
+        if seen.insert(key) {
+            support.push(json!({
+                "kind": "source_digest",
+                "source": provenance.source,
+                "digest": provenance.source_hash,
+                "locator": provenance.locator,
+            }));
+        }
+    }
+    support.insert(
+        0,
+        json!({
+            "kind": "model_record",
+            "id": record.id,
+            "expectation_id": record.expectation_id,
+            "receipt_id": record.receipt_id,
+        }),
+    );
+    let text = render_definition(record, &model.model_id);
+    let json = json!({
+        "status": "ok",
+        "target": record.display,
+        "source": {"kind": "model", "model_id": model.model_id, "domain_id": record.id},
+        "reason_code": "model_derived",
+        "reason": "",
+        "next": [],
+        "rows": rows,
+        "model_id": model.model_id,
+        "tier": DOMAIN_TIER_INFERRED,
+        "basis": "model",
+        "answer": {
+            "term": record.display,
+            "kind": record.kind,
+            "components": components,
+            "laws": laws,
+            "relations": relations,
+            "basis": "model-derived",
+            "tier": DOMAIN_TIER_INFERRED,
+            "model_id": model.model_id,
+            "support": support,
+        },
+        "support": support,
+    });
+    DomainAnswer::Answered { json, text }
+}
+
+pub fn model_dir_for_cli() -> Result<PathBuf, String> {
+    domain_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-domain-{tag}-{}-{}",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn train_text(dir: &Path, models: &Path, files: &[(&str, &str)]) -> DomainTrainReport {
+        let mut inputs = Vec::new();
+        for (name, text) in files {
+            let path = dir.join(name);
+            fs::write(&path, text).unwrap();
+            inputs.push(crate::model::TrainInput {
+                key: format!("domain:{}", path.display()),
+                path,
+                kind: "domain".to_string(),
+                content: Ok(text.to_string()),
+            });
+        }
+        train_domains(models, inputs).unwrap()
+    }
+
+    #[test]
+    fn domain_model_quarantines_without_expectation_and_verifies_tamper() {
+        let dir = scratch("quarantine");
+        let models = dir.join("models");
+        let report = train_text(
+            &dir,
+            &models,
+            &[(
+                "group.md",
+                "Group is an algebraic structure.\nGroup has a carrier that is a set.\nRule: closed(?x) :- kind(?x, algebraic_structure).\n",
+            )],
+        );
+        assert_eq!(report.promoted, 0, "{report:?}");
+        assert_eq!(report.quarantined, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        assert!(model.domains.is_empty());
+        let candidate = &model.candidates[0];
+        assert_eq!(candidate.status, "quarantined");
+        assert_eq!(candidate.cause.as_deref(), Some("no_expectation"));
+        let (path, _) = domain_paths(&models);
+        let mut tampered: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        tampered["domains"] = json!([]);
+        tampered["candidates"][0]["name"] = json!("tampered");
+        fs::write(&path, serde_json::to_string_pretty(&tampered).unwrap()).unwrap();
+        assert!(load_domain_model(&models).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expectations_promote_clifford_candidate_and_replay_keeps_old_knowledge() {
+        let dir = scratch("promote");
+        let models = dir.join("models");
+        let seed = "AlgebraicStructure requires a carrier that is a vector space.\nAlgebraicStructure requires a quadratic form.\n";
+        let clifford = "Clifford algebra is an algebraic structure.\nClifford algebra has a carrier that is a vector space.\nClifford algebra has a quadratic form.\nRule: structured(?x) :- kind(?x, algebraic_structure), has_component(?x, ?c).\nproduct(v, v) = q(v)\nClifford algebra is defined as the algebra generated by a vector space with a quadratic form.\n";
+        let report = train_text(
+            &dir,
+            &models,
+            &[("seed.md", seed), ("clifford.md", clifford)],
+        );
+        assert_eq!(report.promoted, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        assert_eq!(model.domains.len(), 1);
+        assert_eq!(model.plans.len(), 1);
+        assert_eq!(
+            model
+                .expectations
+                .iter()
+                .filter(|e| e.satisfied_by.is_some())
+                .count(),
+            1
+        );
+        assert!(
+            !fs::read_to_string(domain_paths(&models).0)
+                .unwrap()
+                .contains("generated by a vector space")
+        );
+        let answer = model.answer_question("what is Clifford algebra?");
+        let DomainAnswer::Answered { json, text } = answer else {
+            panic!("expected answer: {answer:?}");
+        };
+        assert_eq!(json["tier"], "Inferred");
+        assert_eq!(json["basis"], "model");
+        assert_eq!(json["answer"]["term"], "Clifford algebra");
+        assert!(
+            json["answer"]["laws"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|law| law
+                    .as_str()
+                    .is_some_and(|f| f.contains("product(v, v) = q(v)")))
+        );
+        assert!(text.contains("model-derived"));
+        let quote = model.answer_question("quote the definition of Clifford algebra word-for-word");
+        assert!(
+            matches!(quote, DomainAnswer::Refused { code, .. } if code == "no_licensed_source")
+        );
+        let old_id = model.model_id.clone();
+        let second = train_text(
+            &dir,
+            &models,
+            &[(
+                "later.md",
+                "Other thing is a mathematical structure.\nOther thing has a carrier that is a vector space.\n",
+            )],
+        );
+        assert_eq!(second.promoted, 0, "{second:?}");
+        let after = load_domain_model(&models).unwrap().unwrap();
+        assert_eq!(after.domains.len(), 1);
+        assert!(
+            after
+                .domains
+                .iter()
+                .any(|domain| domain.id == model.domains[0].id)
+        );
+        assert_ne!(after.model_id, old_id);
+        let DomainAnswer::Answered { json, .. } =
+            after.answer_question("what is Clifford algebra?")
+        else {
+            panic!("old answer lost");
+        };
+        assert_eq!(json["model_id"], after.model_id);
+        let mut dropped = after.clone();
+        dropped.domains.clear();
+        dropped.model_id = dropped.compute_id();
+        assert!(replay_domain_model(&after, &dropped).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn movie_text_is_refused_and_unlicensed_quotes_are_refused() {
+        let dir = scratch("refusals");
+        let models = dir.join("models");
+        let report = train_text(
+            &dir,
+            &models,
+            &[
+                (
+                    "movie.md",
+                    "In this movie the characters discuss a clifford algebra and its plot.\n",
+                ),
+                (
+                    "quoted.md",
+                    "Quote: A domain is a set of elements.\nGroup is an algebraic structure.\nGroup has a carrier that is a set.\nRule: closed(?x) :- kind(?x, algebraic_structure).\n",
+                ),
+            ],
+        );
+        assert!(
+            report
+                .refused_causes
+                .get("description_only")
+                .copied()
+                .unwrap_or(0)
+                >= 1
+                || report.refused_causes.get("no_laws").copied().unwrap_or(0) >= 1,
+            "{report:?}"
+        );
+        assert_eq!(
+            report.refused_causes.get("unlicensed_source"),
+            Some(&1),
+            "{report:?}"
+        );
+        let model = load_domain_model(&models).unwrap().unwrap();
+        assert!(model.domains.is_empty());
+        assert!(
+            model
+                .candidates
+                .iter()
+                .all(|candidate| candidate.status != "promoted")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

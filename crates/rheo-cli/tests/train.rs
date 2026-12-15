@@ -556,3 +556,150 @@ fn generate_projects_generated_code_shapes_with_model_id_as_a_proposal() {
     assert_eq!(without_json["shape_proposals"], serde_json::json!([]));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn game_loop_construction_shape_generates_a_gated_tested_crate() {
+    let root = scratch("game-loop");
+    let training = root.join("training");
+    let out = root.join("out");
+    let model_dir = root.join("models");
+    fs::create_dir_all(&training).unwrap();
+    fs::create_dir_all(&out).unwrap();
+    fs::write(
+        training.join("game.rs"),
+        "pub fn run_game_step(state: &mut GameState, input: &mut ControllerInput, renderer: &mut FrameRenderer) {\n    init(state);\n    loop {\n        let frame = input.poll();\n        resolve_game_logic(state, &frame);\n        renderer.render_frame(state);\n    }\n}\n",
+    )
+    .unwrap();
+    let trained = run(
+        &[
+            "train",
+            training.to_str().unwrap(),
+            "--model-dir",
+            model_dir.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        trained.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&trained.stdout),
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let model_id = json(&trained)["model_id"].as_str().unwrap().to_string();
+    let prompt = "render loop with controller input plus game logic resolution";
+
+    let preview = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "generate",
+            "--prompt",
+            prompt,
+            "--root",
+            out.to_str().unwrap(),
+            "--json",
+        ])
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .output()
+        .expect("generate preview");
+    assert!(
+        preview.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&preview.stdout),
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let preview_json = json(&preview);
+    assert_eq!(preview_json["status"], "preview", "{preview_json}");
+    assert_eq!(preview_json["model_id"], model_id, "{preview_json}");
+    assert_eq!(
+        preview_json["construction"]["name"], "game_loop",
+        "{preview_json}"
+    );
+    assert_eq!(preview_json["construction"]["surface"], "rust:manual_loop");
+    assert!(
+        preview_json["construction"]["roles"]
+            .as_array()
+            .is_some_and(|roles| roles.len() == 5),
+        "{preview_json}"
+    );
+    assert!(!out.join("src/lib.rs").exists(), "preview must not write");
+
+    let written = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "generate",
+            "--prompt",
+            prompt,
+            "--root",
+            out.to_str().unwrap(),
+            "--write",
+            "--json",
+        ])
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .output()
+        .expect("generate write");
+    assert!(
+        written.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&written.stdout),
+        String::from_utf8_lossy(&written.stderr)
+    );
+    let written_json = json(&written);
+    assert_eq!(written_json["status"], "written", "{written_json}");
+    assert!(
+        written_json["receipt"]["oracle"]
+            .as_array()
+            .is_some_and(|rows| rows
+                .iter()
+                .any(|row| row.as_str().is_some_and(|text| text.contains("passed")))),
+        "{written_json}"
+    );
+    assert!(out.join("src/lib.rs").is_file());
+    assert!(out.join("src/main.rs").is_file());
+    let lib = fs::read_to_string(out.join("src/lib.rs")).unwrap();
+    assert!(lib.contains("render_observes_post_resolution_state"));
+
+    let missing_check = scratch("game-loop-missing");
+    fs::create_dir_all(&missing_check).unwrap();
+    let missing = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "generate",
+            "--prompt",
+            "render loop with controller input",
+            "--root",
+            missing_check.to_str().unwrap(),
+            "--json",
+        ])
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .output()
+        .expect("missing role");
+    let missing_json = json(&missing);
+    assert_eq!(missing_json["status"], "refused", "{missing_json}");
+    assert!(
+        missing_json["refusals"].as_array().is_some_and(|rows| rows
+            .iter()
+            .any(|row| row.as_str() == Some("missing role: rules"))),
+        "{missing_json}"
+    );
+    assert!(!missing_check.join("src/lib.rs").exists());
+
+    let no_model_root = scratch("game-loop-no-model");
+    fs::create_dir_all(&no_model_root).unwrap();
+    let without_model = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "generate",
+            "--prompt",
+            prompt,
+            "--root",
+            no_model_root.to_str().unwrap(),
+            "--json",
+        ])
+        .env("RHEO_MODEL_DIR", root.join("no-models"))
+        .output()
+        .expect("without model");
+    let without_json = json(&without_model);
+    assert_ne!(without_json["status"], "written", "{without_json}");
+    assert!(without_json["construction"].is_null(), "{without_json}");
+    assert!(!no_model_root.join("src/lib.rs").exists());
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&missing_check);
+    let _ = fs::remove_dir_all(&no_model_root);
+}

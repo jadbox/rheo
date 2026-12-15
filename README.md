@@ -109,7 +109,10 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo train library
 ./target/release/rheo train crates/rheo-host
 ./target/release/rheo train usage --root .
+./target/release/rheo train domains --root docs
 ./target/release/rheo model stats
+./target/release/rheo model construction
+./target/release/rheo model domains
 ./target/release/rheo model verify
 ```
 
@@ -209,6 +212,26 @@ boundary:
   Learned shapes are `Inferred` proposals: they can reorder library
   candidates for the question form (and report the `model_id` on the answer),
   but proofs, source spans, suites, and `ChangePlan` gates remain the authority.
+  **Construction shapes** (`scheme: construction`) carry a nested role skeleton
+  such as `Seq[Init, Loop(condition, Seq[Input, Logic, Render])]`, typed slots,
+  phase constraints, surface bindings, and witnessed `composes_with`/`generalizes`
+  edges; LGG requires specialization back to both witnesses. The bounded
+  codegen consumer matches `game_loop` against a prompt, refuses a missing role
+  by name, emits a deterministic Rust crate through the existing `ChangePlan`
+  gate, and runs headless tick tests (init once, input changes state, resolve
+  once per tick, render observes post-resolution state).
+- **A learned domain model, not copied prose.** `rheo train domains --root DIR`
+  writes ignored `./models/domain-model.rheom` plus its manifest. A domain is a
+  typed theory with canonical laws/rules compiled through the one `DomainPack`
+  evaluator, source digests/locators, and an `Inferred` or scoped `Declared`
+  tier; no source paragraphs or definitions are stored. Candidates are
+  quarantined with named causes (`no_expectation`, `type_mismatch`,
+  `counterexample`, `no_laws`, `description_only`, `unlicensed_source`, ...)
+  unless they fill a typed expectation from existing domain or construction
+  knowledge; promotion records a `ModelPlan` receipt naming the expectation,
+  witness, and source hash. Model-only `ask` answers synthesize a canonical
+  structural definition labelled `Inferred` with `model_id` and support digests;
+  verbatim quotes refuse `no_licensed_source` without a licensed source.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.

@@ -247,7 +247,7 @@ provenance, and relation is still present before saving a new version.
 Host tests cover LGG generalized shape/edges, counterexample refusal, and
 dropped-shape replay refusal.
 
-## 6. Construction shapes for codegen — the game-loop target — `[ ]`
+## 6. Construction shapes for codegen — the game-loop target — `[x]`
 
 **Requirement.** Extend the shape model with a `construction` scheme carrying a
 nested `CoreIR` control skeleton, typed slots/roles, phase constraints, and
@@ -286,7 +286,7 @@ as a construction shape; a shape missing render/input/resolve is admitted as
 or the shape changes no measured codegen test/mutant result over the existing
 generator.
 
-## 7. Automatic domain learning with predictive promotion — `[ ]`
+## 7. Automatic domain learning with predictive promotion — `[x]`
 
 **Requirement.** Learn scoped domain candidates (typed concepts, signatures,
 axioms, relations) from definitions/laws in library and directory sources,
@@ -331,11 +331,47 @@ structural answer.
 
 **Slices.**
 
-- [ ] D0 — domain artifact schema/store/candidate records + verify/tamper.
-- [ ] D1 — domain extraction/classification and held-out proof gate.
-- [ ] D2 — predictive promotion from existing typed expectations + receipt.
-- [ ] D3 — model-only canonical definition answer/render + quote refusal and
+- [x] D0 — domain artifact schema/store/candidate records + verify/tamper.
+- [x] D1 — domain extraction/classification and held-out proof gate.
+- [x] D2 — predictive promotion from existing typed expectations + receipt.
+- [x] D3 — model-only canonical definition answer/render + quote refusal and
   replay tests.
+
+**Landed slice — construction shapes + bounded codegen.** `rheo_host::model`
+adds `constraints`, verified `construction` patterns (`kind`, `name`, `phases`,
+nested `Seq/Init/Loop/App` core), typed slots `state/input/rules/render/running`,
+witnessed `composes_with` phase edges and surface-binding rows, plus extraction
+from loop bodies in Rust/TypeScript/Python (`<lang>:manual_loop` vs
+`<lang>:event_callback`) and admitted prose role sequences. Loops missing
+input/logic/render, fictional/story loops, or an unordered `game_loop` never
+admit; LGG generalizes construction cores only when both witnesses specialize
+back and adds `generalizes` edges. `rheo model construction` and `model show`
+inspect shapes/slots/constraints/bindings. `generate` matches a learned
+`game_loop` request to a typed shape plan, refuses a missing role by name, and
+emits one deterministic Rust crate through the existing `ChangePlan` +
+`cargo test` gate with demo tick; `rheo-code/tests/construction_game_loop.rs`
+runs the pristine tests and four phase mutants (input/resolve/render/init), all
+killed. CLI fixture `game_loop_construction_shape_generates_a_gated_tested_crate`
+covers preview/write/missing-role/no-model; model fixture asserts no source
+identifiers/literals leak.
+
+**Landed slice — automatic domain learning.** `rheo_host::domain` stores
+`domain-model.rheom` + `domain-model.manifest.json` with canonical domains,
+quarantined/refused/promoted candidates, typed expectations, `ModelPlan`
+receipts, licensed quotes, and append-only replay/tamper checks. `rheo train
+domains --root DIR` extracts typed concepts, signatures, canonical equations and
+rules, compiles a `DomainPack` through the one evaluator, requires a derivation
+(and refuses `description_only`/`no_laws`/`tautology`/`no_derivation`/
+`unlicensed_source`), and checks cross-source counterexamples. Candidates
+promote only by filling a typed expectation (from `requires` knowledge or
+construction-shape roles) and record the expectation/witness/source hash;
+others quarantine as `no_expectation`/`type_mismatch`. Movie/narrative text is
+refused; explicit fictional rules are `Declared` + `Scoped` and never answer as
+shared knowledge. `rheo model domains|verify` inspect both models. Bare
+`rheo ask "what is <term>?"` renders a canonical structural definition labelled
+`Inferred` with `model_id` and digests; quotes without a license refuse
+`no_licensed_source`; replay keeps old answers. Tests: `rheo-host` domain 3,
+`rheo-cli/tests/domain_learning.rs` 2, construction model 3 + code test 1.
 
 ## Guardrails
 

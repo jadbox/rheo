@@ -886,6 +886,33 @@ source span.
   `change-plan/v1` receipts whose witness passed and learns a `change_plan`
   shape from row kinds/oracle scope/baseline; diffs and command text never
   enter the model, and restored or unwitnessed receipts are named refusals.
+  **Construction shapes** add a `construction` scheme over the nested
+  `CoreIR`/role skeleton with typed slots, phase constraints, surface-binding
+  tables (manual loop vs event callback), and witnessed relation edges. LGG
+  generalizes loops only when both witnesses specialize back; an incomplete
+  loop or narrative "loop" never admits as `game_loop`. The bounded codegen
+  consumer matches a learned `game_loop` to a request, refuses a missing role
+  by name, emits one deterministic Rust crate through the existing
+  `ChangePlan` gate, and verifies init-once/input/resolve/render tick tests;
+  the measured fixture kills one mutant per phase.
+
+**The domain model is a scoped theory, not copied prose.** `rheo train domains`
+  writes `domain-model.rheom` plus a manifest. A domain candidate must have
+  typed concepts/signatures and a non-tautological law or rule compiled through
+  `DomainPack`; the gate requires a replayable derivation (`lawful` and any
+  extracted rule head) and refuses `no_typed_vocabulary`, `no_laws`,
+  `description_only`, `tautology`, `no_derivation`, or a cross-source
+  `counterexample`. Candidates promote only when they fill a typed expectation
+  from existing domain or construction-shape knowledge and pass witness/rights
+  gates; the `ModelPlan` receipt names the expectation, witness, and source
+  digest. Unexplained candidates remain quarantined (`no_expectation`,
+  `type_mismatch`). Movie/narrative text stays out of shared domains; explicit
+  fictional rules are scoped `Declared` packs and never answer as shared
+  knowledge. Model-only answers render the canonical structural definition
+  labelled `Inferred` with `model_id` and source digests; a verbatim quote
+  without a licensed source refuses `no_licensed_source`. Domain updates are
+  append-only and replay refuses a version that drops an old domain, theory, or
+  promotion, so an old supported answer survives.
 
 **Local derived data.** The public tree ships authored data only. Derived
 lexicons live under the user's config (`RHEO_LEXICON_DIR`), and book-derived

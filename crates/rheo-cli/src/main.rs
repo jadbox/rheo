@@ -26,6 +26,7 @@ mod diff;
 mod diff_receipt;
 mod docs;
 mod doctor;
+mod domain_answer;
 mod feature_review;
 mod fix;
 mod gate;
@@ -1060,7 +1061,7 @@ Library:
   rheo train library [--model-dir DIR] [--json]
   rheo train <dir> [--model-dir DIR] [--json]
   rheo train usage [--root DIR] [--model-dir DIR] [--json]
-  rheo model verify|stats|show [--model-dir DIR] [--json]
+  rheo model verify|stats|show|construction|domains [--model-dir DIR] [--json]
   rheo receipt --ledger <path> [--json]
   rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
   rheo receipt --diff <PATCH|-> [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]

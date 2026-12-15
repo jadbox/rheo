@@ -1,8 +1,10 @@
 # Plan learning — a universal shape model for Rheo
 
-**Status:** Partially implemented (2026-12-15): form model, manifests, training,
-shape admission, and bounded consumers landed; construction and domain layers
-are scoped below.
+**Status:** Implemented (2026-12-15) for the bounded slices: form model,
+manifests, training, shape admission, usage LGG, construction shapes/game-loop
+codegen, and automatic domain learning with predictive promotion and
+model-only canonical answers. Claims stay bounded to the measured fixtures; no
+broad corpus or general synthesis claim is made.
 **Scope:** a persistent, versioned logic/proof model that learns solution
 *shapes* from attested materials and gated usage, improves prose/code/codegen
 reasoning, and can power a hosted server without storing source prose.
@@ -622,3 +624,33 @@ A verbatim quote request without a licensed source refuses with
   law promotes; any verbatim definition/prose enters `domain-model.rheom`
   without an explicit licensed quote record; disabling the domain model loses a
   proved model-only structural answer; or an update invalidates an old answer.
+
+
+### 12.7 Landed slices and measured evidence
+
+- **D0 — domain artifact.** `rheo_host::domain` stores canonical
+  `domain-model.rheom` + `domain-model.manifest.json` with domains, candidates,
+  expectations, `ModelPlan` receipts, licensed-quote records, parent/model
+  hashes, and tamper-refusing verification. Atomic save and append-only replay
+  match the shape store.
+- **D1 — structural extraction/gate.** `rheo train domains --root DIR` extracts
+  typed concepts, signatures, equations, rules, and expectations; compiles the
+  canonical `DomainPack`; refuses `description_only`/`no_laws`/`tautology`/
+  `no_derivation`; and keeps movie/narrative text out of shared domains.
+  Explicit fictional rule systems are scoped `Declared` packs only.
+- **D2 — predictive promotion.** Expectations come from `requires` knowledge
+  and construction-shape role slots. A candidate with a matching host kind,
+  component/role relation, and compatible kind promotes and records a
+  `ModelPlan` (expectation id/kind/role, witness, source hash); candidates with
+  no expectation or wrong type quarantine as `no_expectation` or
+  `type_mismatch`. Conflicting domains refuse with a `counterexample`.
+- **D3 — model-only answers.** `ask` without a source answers a shared domain
+  term with a canonical structural definition (`tier: Inferred`, `basis:
+  model`, `model_id`, support digests); verbatim quote requests refuse
+  `no_licensed_source`; replay tests keep an old answer across model updates.
+- **Measured fixtures.** `rheo-host` domain tests (quarantine/tamper, promotion,
+  replay, refusals) and `rheo-cli/tests/domain_learning.rs` (CLI training,
+  movie refusal, Clifford promotion/answer/quote/conflict, scoped fiction) plus
+  `rheo-cli/tests/train.rs` construction codegen and
+  `rheo-code/tests/construction_game_loop.rs` (headless tick tests, four phase
+  mutants dead).

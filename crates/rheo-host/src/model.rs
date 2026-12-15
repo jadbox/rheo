@@ -51,6 +51,8 @@ pub struct ShapeRecord {
     #[serde(default)]
     pub conclusion: Option<String>,
     #[serde(default)]
+    pub constraints: Vec<String>,
+    #[serde(default)]
     pub provenance: Vec<ShapeProvenance>,
     pub tier: String,
 }
@@ -131,7 +133,47 @@ impl ShapeModel {
             "to": format!("vocab:{scheme}"),
             "witness": format!("vocabulary:{scheme}"),
         }));
+        if scheme == "construction"
+            && let Some(phases) = self
+                .shapes
+                .last()
+                .and_then(|shape| shape.pattern.get("phases"))
+                .and_then(Value::as_array)
+        {
+            for phase in phases.iter().filter_map(Value::as_str) {
+                let edge = json!({
+                    "from": id,
+                    "kind": "composes_with",
+                    "to": format!("vocab:phase:{phase}"),
+                    "witness": format!("construction_phase:{phase}"),
+                });
+                if !self.relations.contains(&edge) {
+                    self.relations.push(edge);
+                }
+            }
+        }
         (true, false)
+    }
+
+    pub fn add_surface_binding(
+        &mut self,
+        shape_id: &str,
+        role: &str,
+        surface: &str,
+        source_hash: &str,
+    ) {
+        if role.trim().is_empty() || surface.trim().is_empty() || source_hash.trim().is_empty() {
+            return;
+        }
+        let row = json!({
+            "shape": shape_id,
+            "role": role,
+            "surface": surface,
+            "source_hash": source_hash,
+        });
+        if !self.surface_bindings.contains(&row) {
+            self.surface_bindings.push(row);
+        }
     }
 
     pub fn normalize(&mut self) {
@@ -198,6 +240,31 @@ impl ShapeModel {
                     "shape model: shape `{}` has no provenance witness",
                     shape.id
                 ));
+            }
+            if shape.scheme == "construction" {
+                verify_construction_shape(shape)?;
+            }
+        }
+        for binding in &self.surface_bindings {
+            let shape = binding
+                .get("shape")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "shape model: surface binding has no shape".to_string())?;
+            if !seen.contains(shape) {
+                return Err(format!(
+                    "shape model: surface binding names missing shape `{shape}`"
+                ));
+            }
+            for key in ["role", "surface", "source_hash"] {
+                if binding
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .is_none_or(|value| value.trim().is_empty())
+                {
+                    return Err(format!(
+                        "shape model: surface binding for `{shape}` has no `{key}`"
+                    ));
+                }
             }
         }
         let mut outgoing: BTreeSet<&str> = BTreeSet::new();
@@ -277,6 +344,7 @@ impl ShapeRecord {
             pattern,
             premises: Vec::new(),
             conclusion: None,
+            constraints: Vec::new(),
             provenance,
             tier: SHAPE_TIER.to_string(),
         };
@@ -293,6 +361,7 @@ impl ShapeRecord {
             "pattern": self.pattern,
             "premises": self.premises,
             "conclusion": self.conclusion,
+            "constraints": self.constraints,
         });
         format!("shape_{}", short_digest(&canonical_json(&payload)))
     }
@@ -551,11 +620,11 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         };
         let mut shaped = Vec::new();
         for shape in extracted {
-            let provenance = shape.into_provenance(&input.key, &hash, &input.kind);
-            shaped.push(provenance);
+            let prepared = shape.into_provenance(&input.key, &hash, &input.kind);
+            shaped.push(prepared);
         }
         let count = shaped.len();
-        for shape in shaped {
+        for (shape, bindings) in shaped {
             let id = shape.id.clone();
             if let Err(reason) = admit_shape(&model, &shape) {
                 report.refused += 1;
@@ -574,6 +643,9 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
                 report.shapes_merged += 1;
                 merged_ids.push(id.clone());
             }
+            for (role, surface) in bindings {
+                model.add_surface_binding(&id, &role, &surface, &hash);
+            }
         }
         witness_digests.push(hash.clone());
         manifest.sources.insert(
@@ -591,7 +663,8 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
     }
     if dirty || !model_dir.join(MODEL_FILE).exists() {
         let generalized = generalize_usage_shapes(&mut model)?;
-        report.shapes_generalized = generalized;
+        let construction_generalized = generalize_construction_shapes(&mut model)?;
+        report.shapes_generalized = generalized + construction_generalized;
         model.normalize();
         let new_id = model.compute_id();
         model.model_id = new_id.clone();
@@ -662,6 +735,7 @@ pub fn replay_model(old: &ShapeModel, new: &ShapeModel) -> Result<(), String> {
         };
         if new_shape.scheme != old_shape.scheme
             || canonical_json(&new_shape.pattern) != canonical_json(&old_shape.pattern)
+            || new_shape.constraints != old_shape.constraints
         {
             return Err(format!("replay: shape `{}` changed payload", old_shape.id));
         }
@@ -679,6 +753,14 @@ pub fn replay_model(old: &ShapeModel, new: &ShapeModel) -> Result<(), String> {
             return Err(format!(
                 "replay: relation `{}` disappeared",
                 relation.get("from").and_then(Value::as_str).unwrap_or("?")
+            ));
+        }
+    }
+    for binding in &old.surface_bindings {
+        if !new.surface_bindings.contains(binding) {
+            return Err(format!(
+                "replay: surface binding for `{}` disappeared",
+                binding.get("shape").and_then(Value::as_str).unwrap_or("?")
             ));
         }
     }
@@ -826,6 +908,109 @@ fn generalize_usage_shapes(model: &mut ShapeModel) -> Result<usize, String> {
             provenance.sort();
             provenance.dedup();
             let candidate = ShapeRecord::new("change_plan", slots, pattern, provenance);
+            if model.shapes.iter().any(|shape| shape.id == candidate.id) {
+                continue;
+            }
+            if admit_shape(model, &candidate).is_err() {
+                continue;
+            }
+            let id = candidate.id.clone();
+            model.upsert(candidate);
+            for parent in [left, right] {
+                let edge = json!({
+                    "from": id,
+                    "kind": "generalizes",
+                    "to": parent.id,
+                    "witness": format!("lgg:{}", parent.id),
+                });
+                if !model.relations.contains(&edge) {
+                    model.relations.push(edge);
+                }
+            }
+            added += 1;
+        }
+    }
+    Ok(added)
+}
+
+/// Generalize pairs of construction loops through the shared LGG law. Every
+/// candidate must specialize back to both witnesses before admission; the
+/// generalized shape gets witnessed `generalizes` edges and keeps no source
+/// identifiers or literals (the pattern is the role skeleton alone).
+fn generalize_construction_shapes(model: &mut ShapeModel) -> Result<usize, String> {
+    let parents: Vec<ShapeRecord> = model
+        .shapes
+        .iter()
+        .filter(|shape| shape.scheme == "construction")
+        .cloned()
+        .collect();
+    if parents.len() < 2 {
+        return Ok(0);
+    }
+    let mut added = 0usize;
+    for left_at in 0..parents.len() {
+        for right_at in (left_at + 1)..parents.len() {
+            let left = &parents[left_at];
+            let right = &parents[right_at];
+            let Some(left_core_value) = left.pattern.get("core") else {
+                continue;
+            };
+            let Some(right_core_value) = right.pattern.get("core") else {
+                continue;
+            };
+            if canonical_json(left_core_value) == canonical_json(right_core_value) {
+                continue;
+            }
+            let left_core = value_to_core(left_core_value);
+            let right_core = value_to_core(right_core_value);
+            let Some(generalization) = rheo_reason::anti_unify::generalize(&left_core, &right_core)
+            else {
+                continue;
+            };
+            if rheo_reason::anti_unify::apply(&generalization.term, &generalization.left).key()
+                != left_core.key()
+                || rheo_reason::anti_unify::apply(&generalization.term, &generalization.right).key()
+                    != right_core.key()
+            {
+                continue;
+            }
+            let Some(core) = core_to_value(&generalization.term) else {
+                continue;
+            };
+            let mut slots = construction_slots();
+            collect_slot_vars(&core, &mut slots);
+            let common_constraints: Vec<String> = left
+                .constraints
+                .iter()
+                .filter(|constraint| right.constraints.contains(constraint))
+                .cloned()
+                .collect();
+            let mut constraints = if common_constraints.is_empty() {
+                vec![
+                    "loop_body_repeats".to_string(),
+                    "phases_sequential".to_string(),
+                    "state_shared".to_string(),
+                ]
+            } else {
+                common_constraints
+            };
+            if !constraints.iter().any(|item| item == "phases_sequential") {
+                constraints.push("phases_sequential".to_string());
+            }
+            let pattern = json!({
+                "kind": "construction",
+                "name": "generalized_loop",
+                "generalized": true,
+                "phases": [],
+                "core": core,
+            });
+            let mut provenance = left.provenance.clone();
+            provenance.extend(right.provenance.clone());
+            provenance.sort();
+            provenance.dedup();
+            let mut candidate = ShapeRecord::new("construction", slots, pattern, provenance);
+            candidate.constraints = constraints;
+            candidate.id = candidate.compute_id();
             if model.shapes.iter().any(|shape| shape.id == candidate.id) {
                 continue;
             }
@@ -1087,12 +1272,12 @@ fn extract_usage(text: &str) -> Result<Vec<ShapeDraft>, String> {
         .get("plan_id")
         .and_then(Value::as_str)
         .unwrap_or("unknown");
-    Ok(vec![ShapeDraft {
-        scheme: "change_plan".to_string(),
+    Ok(vec![ShapeDraft::simple(
+        "change_plan",
         slots,
         pattern,
-        locator: format!("plan:{plan_id}"),
-    }])
+        format!("plan:{plan_id}"),
+    )])
 }
 
 fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
@@ -1108,12 +1293,15 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
             rheo_read::discourse::Relation::Claim { .. } => "claim",
         };
         let (pattern, slots) = prose_pattern(&passage.text, &passage.relation);
-        drafts.push(ShapeDraft {
-            scheme: scheme.to_string(),
+        drafts.push(ShapeDraft::simple(
+            scheme,
             slots,
             pattern,
-            locator: format!("line:{}", passage.cite.line),
-        });
+            format!("line:{}", passage.cite.line),
+        ));
+    }
+    if let Some(construction) = construction_from_prose(text) {
+        drafts.push(construction);
     }
     Ok(drafts)
 }
@@ -1189,6 +1377,498 @@ fn effect_pattern(spec: &rheo_reason::spec::Spec) -> (Value, BTreeMap<String, St
     (json!({"scheme": "effects", "effects": effects}), slots)
 }
 
+fn function_slice<'a>(
+    language: rheo_code::code_reader::Language,
+    text: &'a str,
+    name: &str,
+) -> Option<&'a str> {
+    match language {
+        rheo_code::code_reader::Language::Rust => {
+            rheo_reason::code_source::function_slice(text, name)
+        }
+        rheo_code::code_reader::Language::TypeScript => {
+            let (start, end) = rheo_ts::function_range(text, name)?;
+            Some(&text[start..end])
+        }
+        rheo_code::code_reader::Language::Python => {
+            let (start, end) = rheo_py::function_range(text, name)?;
+            Some(&text[start..end])
+        }
+        rheo_code::code_reader::Language::Wgsl => None,
+    }
+}
+
+fn role_of_call(name: &str) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("requestanimationframe")
+        || lower.contains("addeventlistener")
+        || lower.contains("setinterval")
+    {
+        return None;
+    }
+    let input = ["poll", "input", "controller", "read", "event"];
+    let logic = ["resolve", "update", "logic", "tick", "step", "physics"];
+    let render = ["render", "draw", "present", "frame", "flush"];
+    if input.iter().any(|cue| lower.contains(cue)) {
+        Some("input")
+    } else if logic.iter().any(|cue| lower.contains(cue)) {
+        Some("logic")
+    } else if render.iter().any(|cue| lower.contains(cue)) {
+        Some("render")
+    } else {
+        None
+    }
+}
+
+fn call_names(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if !(bytes[index].is_ascii_alphabetic() || bytes[index] == b'_') {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+        {
+            index += 1;
+        }
+        let name = &body[start..index];
+        let mut next = index;
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        if next < bytes.len() && bytes[next] == b'(' {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+fn loop_body(slice: &str) -> Option<String> {
+    let lines: Vec<&str> = slice.lines().collect();
+    for (line_at, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let python_loop = (trimmed.starts_with("while ") || trimmed.starts_with("for "))
+            && trimmed.ends_with(':');
+        if python_loop {
+            let indent = line.len() - trimmed.len();
+            let mut body = String::new();
+            for next in lines.iter().skip(line_at + 1) {
+                let next_trimmed = next.trim_start();
+                if !next_trimmed.is_empty() {
+                    let next_indent = next.len() - next_trimmed.len();
+                    if next_indent <= indent {
+                        break;
+                    }
+                }
+                body.push_str(next);
+                body.push('\n');
+            }
+            return Some(body);
+        }
+        if trimmed.starts_with("loop")
+            || trimmed.starts_with("while ")
+            || trimmed.starts_with("while(")
+            || trimmed.starts_with("for ")
+            || trimmed.starts_with("for(")
+        {
+            let open = line.find('{')?;
+            let offset = slice
+                .lines()
+                .take(line_at)
+                .map(|line| line.len() + 1)
+                .sum::<usize>()
+                + open;
+            let close = rheo_reason::adapter::matching_brace(slice, offset)?;
+            return Some(slice[offset + 1..close].to_string());
+        }
+    }
+    None
+}
+
+fn construction_pattern(phases: &[String]) -> Value {
+    let name = if phases == ["input", "logic", "render"] {
+        "game_loop".to_string()
+    } else {
+        format!("loop_{}", phases.join("_"))
+    };
+    let items: Vec<Value> = phases
+        .iter()
+        .map(|phase| {
+            let arg = match phase.as_str() {
+                "input" => "input",
+                "logic" => "rules",
+                "render" => "render",
+                other => other,
+            };
+            json!({"node": "app", "role": phase, "arg": arg})
+        })
+        .collect();
+    json!({
+        "kind": "construction",
+        "name": name,
+        "phases": phases,
+        "core": {
+            "node": "seq",
+            "items": [
+                {"node": "init", "slot": "state"},
+                {
+                    "node": "loop",
+                    "condition": {"node": "slot", "name": "running"},
+                    "body": {"node": "seq", "items": items}
+                }
+            ]
+        }
+    })
+}
+
+fn construction_slots() -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("state".to_string(), "GameState".to_string()),
+        ("input".to_string(), "InputSource".to_string()),
+        (
+            "rules".to_string(),
+            "(GameState, Input) -> GameState".to_string(),
+        ),
+        ("render".to_string(), "(GameState, Frame) -> ()".to_string()),
+        ("running".to_string(), "() -> bool".to_string()),
+    ])
+}
+
+fn construction_constraints(phases: &[String]) -> Vec<String> {
+    let mut constraints = vec![
+        "loop_body_repeats".to_string(),
+        "phases_sequential".to_string(),
+        "state_shared".to_string(),
+    ];
+    let position = |role: &str| phases.iter().position(|phase| phase == role);
+    if position("input") < position("logic") && position("input").is_some() {
+        constraints.push("input_before_logic".to_string());
+    }
+    if position("logic") < position("render") && position("logic").is_some() {
+        constraints.push("logic_before_render".to_string());
+    }
+    constraints
+}
+
+fn construction_from_slice(
+    slice: &str,
+    function_line: usize,
+    language: rheo_code::code_reader::Language,
+) -> Option<ShapeDraft> {
+    let event_callback = ["requestAnimationFrame", "addEventListener", "setInterval"]
+        .iter()
+        .any(|cue| slice.contains(cue));
+    let body = match loop_body(slice) {
+        Some(body) => body,
+        None if event_callback => {
+            let open = slice.find('{')?;
+            slice[open + 1..].to_string()
+        }
+        None => return None,
+    };
+    let mut phases = Vec::new();
+    for call in call_names(&body) {
+        let Some(role) = role_of_call(&call) else {
+            continue;
+        };
+        if phases.iter().any(|known| known == role) {
+            continue;
+        }
+        phases.push(role.to_string());
+    }
+    if !phases.iter().any(|role| role == "input")
+        || !phases.iter().any(|role| role == "logic")
+        || !phases.iter().any(|role| role == "render")
+    {
+        return None;
+    }
+    let language = language.name().to_ascii_lowercase();
+    let surface = if event_callback {
+        format!("{language}:event_callback")
+    } else {
+        format!("{language}:manual_loop")
+    };
+    let bindings = phases
+        .iter()
+        .map(|role| (role.clone(), surface.clone()))
+        .collect();
+    Some(ShapeDraft {
+        scheme: "construction".to_string(),
+        slots: construction_slots(),
+        pattern: construction_pattern(&phases),
+        locator: format!("line:{function_line}"),
+        constraints: construction_constraints(&phases),
+        bindings,
+    })
+}
+
+fn construction_from_prose(text: &str) -> Option<ShapeDraft> {
+    let lower = text.to_ascii_lowercase();
+    if [
+        "movie",
+        "film",
+        "novel",
+        "fiction",
+        "fictional",
+        "story",
+        "plot",
+        "character",
+        "once upon",
+        "no input",
+        "no render",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+    {
+        return None;
+    }
+    let loop_cue = [
+        "game loop",
+        "render loop",
+        "each tick",
+        "every tick",
+        "each frame",
+        "every frame",
+        "per tick",
+        "while running",
+        "repeatedly",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+    if !loop_cue {
+        return None;
+    }
+    let input_at = text.find("input").or_else(|| text.find("poll"));
+    let logic_at = text
+        .find("logic")
+        .or_else(|| text.find("update state"))
+        .or_else(|| text.find("resolve"));
+    let render_at = text.find("render").or_else(|| text.find("draw"));
+    let (Some(input_at), Some(logic_at), Some(render_at)) = (input_at, logic_at, render_at) else {
+        return None;
+    };
+    let mut ordered = [
+        (input_at, "input".to_string()),
+        (logic_at, "logic".to_string()),
+        (render_at, "render".to_string()),
+    ];
+    ordered.sort_by_key(|(at, _)| *at);
+    let phases: Vec<String> = ordered.into_iter().map(|(_, phase)| phase).collect();
+    let line = text
+        .lines()
+        .position(|line| {
+            let lower = line.to_ascii_lowercase();
+            ["input", "logic", "render", "poll", "draw"]
+                .iter()
+                .filter(|cue| lower.contains(**cue))
+                .count()
+                >= 2
+        })
+        .map(|index| index + 1)
+        .unwrap_or(1);
+    Some(ShapeDraft {
+        scheme: "construction".to_string(),
+        slots: construction_slots(),
+        pattern: construction_pattern(&phases),
+        locator: format!("line:{line}"),
+        constraints: construction_constraints(&phases),
+        bindings: phases
+            .iter()
+            .map(|role| (role.clone(), "prose:role_sequence".to_string()))
+            .collect(),
+    })
+}
+
+fn verify_construction_node(node: &Value, slots: &BTreeMap<String, String>) -> Result<(), String> {
+    let object = node
+        .as_object()
+        .ok_or_else(|| "shape model: construction core node is not an object".to_string())?;
+    let kind = object
+        .get("node")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "shape model: construction core node has no kind".to_string())?;
+    match kind {
+        "seq" => {
+            let items = object
+                .get("items")
+                .and_then(Value::as_array)
+                .ok_or_else(|| "shape model: construction seq has no items".to_string())?;
+            if items.is_empty() {
+                return Err("shape model: construction seq is empty".to_string());
+            }
+            for item in items {
+                verify_construction_node(item, slots)?;
+            }
+        }
+        "init" => {
+            let slot = object
+                .get("slot")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "shape model: construction init has no slot".to_string())?;
+            if !slots.contains_key(slot) {
+                return Err(format!(
+                    "shape model: construction init names undeclared slot `{slot}`"
+                ));
+            }
+        }
+        "loop" => {
+            let condition = object
+                .get("condition")
+                .ok_or_else(|| "shape model: construction loop has no condition".to_string())?;
+            verify_construction_node(condition, slots)?;
+            let body = object
+                .get("body")
+                .ok_or_else(|| "shape model: construction loop has no body".to_string())?;
+            verify_construction_node(body, slots)?;
+        }
+        "slot" => {
+            let name = object
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "shape model: construction slot has no name".to_string())?;
+            if !slots.contains_key(name) {
+                return Err(format!(
+                    "shape model: construction core names undeclared slot `{name}`"
+                ));
+            }
+        }
+        "app" => {
+            for key in ["role", "arg"] {
+                let field = object
+                    .get(key)
+                    .ok_or_else(|| format!("shape model: construction app has no {key}"))?;
+                if let Some(text) = field.as_str() {
+                    if text.trim().is_empty() {
+                        return Err(format!("shape model: construction app has empty {key}"));
+                    }
+                } else if let Some(slot) = field.get("$slot").and_then(Value::as_str) {
+                    if !slots.contains_key(slot) {
+                        return Err(format!(
+                            "shape model: construction app names undeclared slot `{slot}`"
+                        ));
+                    }
+                } else {
+                    return Err(format!(
+                        "shape model: construction app {key} is not a role or slot"
+                    ));
+                }
+                if key == "arg"
+                    && let Some(text) = field.as_str()
+                    && !slots.contains_key(text)
+                {
+                    return Err(format!(
+                        "shape model: construction app names undeclared slot `{text}`"
+                    ));
+                }
+            }
+        }
+        "branch" => {
+            for key in ["guard", "then", "other"] {
+                let child = object
+                    .get(key)
+                    .ok_or_else(|| format!("shape model: construction branch has no `{key}`"))?;
+                verify_construction_node(child, slots)?;
+            }
+        }
+        other => {
+            return Err(format!(
+                "shape model: unknown construction core node `{other}`"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn verify_construction_shape(shape: &ShapeRecord) -> Result<(), String> {
+    if shape.slots.is_empty() {
+        return Err(format!(
+            "shape model: construction shape `{}` has no typed slots",
+            shape.id
+        ));
+    }
+    if shape.constraints.is_empty() {
+        return Err(format!(
+            "shape model: construction shape `{}` has no constraints",
+            shape.id
+        ));
+    }
+    let object = shape.pattern.as_object().ok_or_else(|| {
+        format!(
+            "shape model: construction shape `{}` is not an object",
+            shape.id
+        )
+    })?;
+    if object.get("kind").and_then(Value::as_str) != Some("construction") {
+        return Err(format!(
+            "shape model: construction shape `{}` has wrong kind",
+            shape.id
+        ));
+    }
+    if object
+        .get("name")
+        .and_then(Value::as_str)
+        .is_none_or(|name| name.trim().is_empty())
+    {
+        return Err(format!(
+            "shape model: construction shape `{}` has no name",
+            shape.id
+        ));
+    }
+    let generalized = object
+        .get("generalized")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let phases = object
+        .get("phases")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            format!(
+                "shape model: construction shape `{}` has no phases",
+                shape.id
+            )
+        })?;
+    if !generalized
+        && (phases.is_empty()
+            || phases
+                .iter()
+                .any(|phase| phase.as_str().is_none_or(str::is_empty)))
+    {
+        return Err(format!(
+            "shape model: construction shape `{}` has invalid phases",
+            shape.id
+        ));
+    }
+    let name = object.get("name").and_then(Value::as_str).unwrap_or("");
+    if name == "game_loop" {
+        let ordered: Vec<&str> = phases.iter().filter_map(Value::as_str).collect();
+        if ordered != ["input", "logic", "render"] {
+            return Err(format!(
+                "shape model: game_loop shape `{}` must order input, logic, render",
+                shape.id
+            ));
+        }
+        for required in ["input_before_logic", "logic_before_render"] {
+            if !shape
+                .constraints
+                .iter()
+                .any(|constraint| constraint == required)
+            {
+                return Err(format!(
+                    "shape model: game_loop shape `{}` lacks constraint `{required}`",
+                    shape.id
+                ));
+            }
+        }
+    }
+    let core = object
+        .get("core")
+        .ok_or_else(|| format!("shape model: construction shape `{}` has no core", shape.id))?;
+    verify_construction_node(core, &shape.slots)
+}
+
 fn extract_code(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
     let extension = path
         .extension()
@@ -1208,12 +1888,12 @@ fn extract_code(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
                 .position(|line| line.contains("func ") && line.contains(&name))
                 .map(|index| index + 1)
                 .unwrap_or(1);
-            drafts.push(ShapeDraft {
-                scheme: "operation".to_string(),
-                slots: BTreeMap::new(),
-                pattern: json!({"language": "go", "operation": operation}),
-                locator: format!("line:{line}"),
-            });
+            drafts.push(ShapeDraft::simple(
+                "operation",
+                BTreeMap::new(),
+                json!({"language": "go", "operation": operation}),
+                format!("line:{line}"),
+            ));
         }
         return Ok(drafts);
     }
@@ -1231,16 +1911,21 @@ fn extract_code(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
     let mut refusals = 0usize;
     for name in names {
         let line = rheo_code::code_reader::function_line(language, text, &name).unwrap_or(1);
+        if let Some(slice) = function_slice(language, text, &name)
+            && let Some(construction) = construction_from_slice(slice, line, language)
+        {
+            drafts.push(construction);
+        }
         match rheo_code::code_reader::explain(language, text, &name) {
             Ok(sentence) => match rheo_reason::spec::project_prose("shape", &sentence) {
                 Ok(spec) if !spec.effects.is_empty() => {
                     let (pattern, slots) = effect_pattern(&spec);
-                    drafts.push(ShapeDraft {
-                        scheme: "operation".to_string(),
+                    drafts.push(ShapeDraft::simple(
+                        "operation",
                         slots,
                         pattern,
-                        locator: format!("line:{line}"),
-                    });
+                        format!("line:{line}"),
+                    ));
                 }
                 _ => refusals += 1,
             },
@@ -1320,11 +2005,34 @@ struct ShapeDraft {
     slots: BTreeMap<String, String>,
     pattern: Value,
     locator: String,
+    constraints: Vec<String>,
+    bindings: Vec<(String, String)>,
 }
 
 impl ShapeDraft {
-    fn into_provenance(self, source: &str, source_hash: &str, kind: &str) -> ShapeRecord {
-        ShapeRecord::new(
+    fn simple(
+        scheme: impl Into<String>,
+        slots: BTreeMap<String, String>,
+        pattern: Value,
+        locator: String,
+    ) -> Self {
+        Self {
+            scheme: scheme.into(),
+            slots,
+            pattern,
+            locator,
+            constraints: Vec::new(),
+            bindings: Vec::new(),
+        }
+    }
+
+    fn into_provenance(
+        self,
+        source: &str,
+        source_hash: &str,
+        kind: &str,
+    ) -> (ShapeRecord, Vec<(String, String)>) {
+        let mut record = ShapeRecord::new(
             self.scheme,
             self.slots,
             self.pattern,
@@ -1334,16 +2042,19 @@ impl ShapeDraft {
                 kind: kind.to_string(),
                 locator: self.locator,
             }],
-        )
+        );
+        record.constraints = self.constraints;
+        record.id = record.compute_id();
+        (record, self.bindings)
     }
 }
 
-fn short_digest(text: &str) -> String {
+pub(crate) fn short_digest(text: &str) -> String {
     crate::session::content_digest(text.as_bytes())
 }
 
 /// Deterministic JSON text with sorted object keys.
-fn canonical_json(value: &Value) -> String {
+pub(crate) fn canonical_json(value: &Value) -> String {
     match value {
         Value::Null => "null".to_string(),
         Value::Bool(value) => value.to_string(),
@@ -1649,6 +2360,176 @@ mod tests {
         let other_text = "pub fn pick(text: &str, fallback: &str) -> String {\n    if text.is_empty() { fallback.to_string() } else { text.to_string() }\n}\n";
         let unknown = match_source_shapes(&other, other_text, &model).unwrap();
         assert!(unknown.iter().any(|item| !item.known), "{unknown:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn construction_shapes_learn_game_loop_and_surface_bindings_without_leaking_code() {
+        let dir = scratch("construction");
+        let model_dir = dir.join("models");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("web")).unwrap();
+        fs::write(
+            dir.join("src/game.rs"),
+            "pub fn run_game_step(state: &mut GameState, input: &mut ControllerInput, renderer: &mut FrameRenderer) {\n    init(state);\n    loop {\n        let frame = input.poll();\n        resolve_game_logic(state, &frame);\n        renderer.render_frame(state);\n    }\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("web/game.ts"),
+            "export function runGameStep(state: GameState, input: ControllerInput, renderer: FrameRenderer) {\n  requestAnimationFrame(runGameStep);\n  const frame = input.poll();\n  resolveGameLogic(state, frame);\n  renderer.renderFrame(state);\n}\n",
+        )
+        .unwrap();
+        let report = train_dir(&model_dir, &dir).expect("train");
+        assert_eq!(report.analyzed, 2, "{report:?}");
+        let model = load(&model_dir).unwrap().expect("model");
+        model.verify().unwrap();
+        let construction = model
+            .shapes
+            .iter()
+            .find(|shape| shape.scheme == "construction" && shape.pattern["name"] == "game_loop")
+            .expect("game loop construction shape");
+        assert_eq!(construction.slots.len(), 5);
+        assert!(
+            construction
+                .constraints
+                .contains(&"input_before_logic".to_string())
+        );
+        assert!(
+            construction
+                .constraints
+                .contains(&"logic_before_render".to_string())
+        );
+        assert!(
+            construction.provenance.len() >= 2,
+            "{:?}",
+            model
+                .shapes
+                .iter()
+                .map(|shape| (&shape.scheme, &shape.pattern, &shape.provenance))
+                .collect::<Vec<_>>()
+        );
+        assert!(model.relations.iter().any(|relation| {
+            relation["from"] == construction.id
+                && relation["kind"] == "composes_with"
+                && relation["to"] == "vocab:phase:render"
+        }));
+        let surfaces: BTreeSet<&str> = model
+            .surface_bindings
+            .iter()
+            .filter_map(|binding| binding.get("surface").and_then(Value::as_str))
+            .collect();
+        assert!(surfaces.contains("rust:manual_loop"), "{surfaces:?}");
+        assert!(
+            surfaces.contains("typescript:event_callback"),
+            "{surfaces:?}"
+        );
+        let text = fs::read_to_string(model_paths(&model_dir).0).unwrap();
+        assert!(!text.contains("run_game_step"), "{text}");
+        assert!(!text.contains("resolve_game_logic"), "{text}");
+        assert!(!text.contains("render_frame"), "{text}");
+        assert!(!text.contains("input.poll"), "{text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn construction_lgg_generalizes_loops_with_specialization_and_relations() {
+        let dir = scratch("construction-lgg");
+        let model_dir = dir.join("models");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("one.rs"),
+            "pub fn first(state: &mut GameState, input: &mut Input, renderer: &mut Renderer) {\n    loop {\n        input.poll();\n        resolve_logic(state);\n        renderer.render(state);\n    }\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("two.rs"),
+            "pub fn second(state: &mut GameState, input: &mut Input, renderer: &mut Renderer) {\n    loop {\n        resolve_logic(state);\n        renderer.render(state);\n        input.poll();\n    }\n}\n",
+        )
+        .unwrap();
+        let report = train_dir(&model_dir, &dir).expect("train");
+        assert!(report.shapes_generalized >= 1, "{report:?}");
+        let model = load(&model_dir).unwrap().expect("model");
+        model.verify().unwrap();
+        let generalized = model
+            .shapes
+            .iter()
+            .find(|shape| {
+                shape.scheme == "construction"
+                    && shape.pattern["generalized"].as_bool() == Some(true)
+            })
+            .expect("generalized construction shape");
+        let edges: Vec<_> = model
+            .relations
+            .iter()
+            .filter(|relation| {
+                relation["from"] == generalized.id && relation["kind"] == "generalizes"
+            })
+            .collect();
+        assert_eq!(edges.len(), 2, "{edges:?}");
+        assert!(edges.iter().all(|edge| {
+            edge["witness"]
+                .as_str()
+                .is_some_and(|w| w.starts_with("lgg:"))
+        }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn incomplete_and_fictional_loops_are_not_admitted_as_game_loops() {
+        let dir = scratch("construction-negative");
+        let model_dir = dir.join("models");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("incomplete.rs"),
+            "pub fn bad(state: &mut GameState, input: &mut Input) {\n    loop {\n        input.poll();\n        resolve_logic(state);\n    }\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("movie.md"),
+            "In this movie the story's plot loops back, and the characters debate input, logic, and a render loop.\n",
+        )
+        .unwrap();
+        let report = train_dir(&model_dir, &dir).expect("train");
+        assert_eq!(report.analyzed, 2, "{report:?}");
+        let model = load(&model_dir).unwrap();
+        if let Some(model) = model {
+            model.verify().unwrap();
+            assert!(
+                !model
+                    .shapes
+                    .iter()
+                    .any(|shape| shape.scheme == "construction"),
+                "{:?}",
+                model
+                    .shapes
+                    .iter()
+                    .filter(|s| s.scheme == "construction")
+                    .collect::<Vec<_>>()
+            );
+        }
+        let mut draft = ShapeDraft::simple(
+            "construction",
+            construction_slots(),
+            construction_pattern(&["input".to_string(), "logic".to_string()]),
+            "line:1".to_string(),
+        );
+        draft.constraints = vec![
+            "loop_body_repeats".to_string(),
+            "phases_sequential".to_string(),
+            "state_shared".to_string(),
+        ];
+        let candidate = ShapeRecord::new(
+            "construction",
+            draft.slots,
+            draft.pattern,
+            vec![ShapeProvenance {
+                source: "test".to_string(),
+                source_hash: "abc".to_string(),
+                kind: "code".to_string(),
+                locator: "line:1".to_string(),
+            }],
+        );
+        assert!(verify_construction_shape(&candidate).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
