@@ -31,7 +31,10 @@ fn fixture(tag: &str) -> PathBuf {
         &[
             (
                 "Cargo.toml",
-                &rheo_host::test_support::cargo_toml("probe-gate"),
+                &rheo_host::test_support::cargo_toml(&format!(
+                    "probe_gate_{}",
+                    tag.replace('-', "_")
+                )),
             ),
             ("src/lib.rs", SOURCE),
         ],

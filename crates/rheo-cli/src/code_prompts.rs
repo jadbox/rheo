@@ -2495,6 +2495,77 @@ fn mechanism_clause(mechanism: &str) -> String {
     }
 }
 
+fn apply_write_plan(
+    path: &Path,
+    name: &str,
+    proposal: &rheo_host::update::WriteProposal,
+    language: Option<rheo_code::code_reader::Language>,
+) -> Result<PathBuf, String> {
+    let root = match language {
+        Some(rheo_code::code_reader::Language::TypeScript) => {
+            rheo_host::update::package_root(path)?
+        }
+        Some(rheo_code::code_reader::Language::Python) => path
+            .parent()
+            .unwrap_or(Path::new("."))
+            .to_path_buf(),
+        _ => crate::policy::root_for(path).unwrap_or_else(|| {
+            path.parent()
+                .unwrap_or(Path::new("."))
+                .to_path_buf()
+        }),
+    };
+    let (plan_root, relative) = crate::plan::location(&root, path)?;
+    let backup = rheo_host::update::backup_path(path);
+    fs::write(&backup, &proposal.before)
+        .map_err(|error| format!("{}: {error}", backup.display()))?;
+    let (label, command) = match language {
+        Some(rheo_code::code_reader::Language::TypeScript) => (
+            "write-typescript",
+            "node --test --test-reporter=tap",
+        ),
+        Some(rheo_code::code_reader::Language::Python) => (
+            "write-python",
+            "python3 -m unittest discover -p 'test_*.py'",
+        ),
+        _ => ("write-rust", "cargo test --quiet"),
+    };
+    let spec = rheo_host::witness::OracleSpec::shell(
+        label,
+        "crate",
+        command,
+        vec![relative.display().to_string()],
+        rheo_host::witness::BaselinePolicy::NewFailuresOnly,
+        rheo_host::witness::RedRequirement::NotRequired,
+    );
+    let applied = match crate::plan::apply_file_at_witness(
+        &plan_root,
+        &relative,
+        Some(&proposal.before),
+        &proposal.after,
+        &format!("write {name}"),
+        &spec.id,
+        &spec,
+        None,
+    ) {
+        Ok(applied) => applied,
+        Err(refusal) if refusal.code == "oracle" => {
+            return Err(format!("write reverted: {}", refusal.detail));
+        }
+        Err(refusal) => return Err(format!("{}: {}", refusal.code, refusal.detail)),
+    };
+    if let Some(witness) = &applied.witness
+        && !witness.after_failures.is_empty()
+    {
+        println!(
+            "  {} pre-existing failing test(s): {}",
+            witness.after_failures.len(),
+            witness.after_failures.join(", ")
+        );
+    }
+    Ok(backup)
+}
+
 /// `update function <name> in <file> to <mechanism>` as an ask prompt:
 /// preview by default; `--yes` applies through the same guarded
 /// write/test/revert boundary as the `update` subcommand.
@@ -3385,23 +3456,17 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             }
             // `explain` prints `find<'a>`; the writer resolves the same name.
             let name = bare_function_name(name.trim());
-            let report = match adapter.language {
+            let proposal = match adapter.language {
                 Some(rheo_code::code_reader::Language::TypeScript) => {
-                    rheo_host::update::write_ts(path, &name, sentence)?
+                    rheo_host::update::propose_ts_write(path, &name, sentence)?
                 }
                 Some(rheo_code::code_reader::Language::Python) => {
-                    rheo_host::update::write_py(path, &name, sentence)?
+                    rheo_host::update::propose_py_write(path, &name, sentence)?
                 }
-                _ => rheo_host::update::write_rust(path, &name, sentence)?,
+                _ => rheo_host::update::propose_rust_write(path, &name, sentence, true)?,
             };
-            println!("wrote {}; backup {}", report.name, report.backup.display());
-            if !report.preexisting.is_empty() {
-                println!(
-                    "  {} pre-existing failing test(s): {}",
-                    report.preexisting.len(),
-                    report.preexisting.join(", ")
-                );
-            }
+            let backup = apply_write_plan(path, &name, &proposal, adapter.language)?;
+            println!("wrote {name}; backup {}", backup.display());
             return Ok(Some(ExitCode::SUCCESS));
         }
         if lower.starts_with("rebuild ") {

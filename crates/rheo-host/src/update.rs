@@ -959,7 +959,7 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
 /// `lib.rs.rheo-backup`, then `lib.rs.rheo-backup.1`, `.2`, … so an earlier
 /// undo point is never overwritten, and two files that share a stem
 /// (`utils.mjs`, `utils.cjs`) keep separate backups.
-fn backup_path(path: &Path) -> PathBuf {
+pub fn backup_path(path: &Path) -> PathBuf {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -3094,6 +3094,7 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
 pub struct WriteProposal {
     pub before: String,
     pub after: String,
+    pub unchanged: bool,
 }
 
 pub fn propose_rust_write(
@@ -3185,6 +3186,7 @@ pub fn propose_rust_write(
     Ok(WriteProposal {
         before: source,
         after: spliced,
+        unchanged: false,
     })
 }
 
@@ -3274,7 +3276,11 @@ fn indented_at(source: &str, start: usize, text: &str) -> String {
 /// `write <file>:<fn>` for Python: the same sentence law, the shared body IR,
 /// and the Python emitter. The restate gate is the same; the contract check is
 /// `python3 -m py_compile` (there is no Python test runner in this pass).
-pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
+pub fn propose_py_write(
+    file: &Path,
+    name: &str,
+    sentence: Option<&str>,
+) -> Result<WriteProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let Some((start, end)) = rheo_py::function_range(&source, name) else {
@@ -3316,9 +3322,6 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let mut spliced = source.clone();
     let emitted = indented_at(&source, start, &made.source);
     spliced.replace_range(start..end, &emitted);
-    // The behavioural gate: a covering test must exist, and only a *new*
-    // failure reverts the write. A project's pre-existing failure is not this
-    // write's defect.
     let root = file
         .parent()
         .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
@@ -3327,13 +3330,37 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
             "no Python test covers `{name}`; refused before writing"
         ));
     }
+    py_compile(&spliced)?;
+    Ok(WriteProposal {
+        unchanged: emitted.trim_end() == slice.trim_end(),
+        before: source,
+        after: spliced,
+    })
+}
+
+/// `write <path>:<fn> from "<sentence>"` for TypeScript: the same sentence
+/// law and the same splice as `edit_ts`, with the package's `node --test` as
+/// the oracle. A new failure restores the file from the backup.
+/// `write <file>:<fn>` for Python: the same sentence law, the shared body IR,
+/// and the Python emitter. The restate gate is the same; the contract check is
+/// `python3 -m py_compile` (there is no Python test runner in this pass).
+pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
+    let proposal = propose_py_write(file, name, sentence)?;
+    let source = proposal.before;
+    let spliced = proposal.after;
+    let unchanged = proposal.unchanged;
+    // The behavioural gate: a covering test must exist, and only a *new*
+    // failure reverts the write. A project's pre-existing failure is not this
+    // write's defect.
+    let root = file
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
     let (preexisting, ran) = py_test_report(root)?;
     if ran == 0 {
         return Err(format!(
             "no Python test ran under `unittest discover` for `{name}`; refused before writing"
         ));
     }
-    py_compile(&spliced)?;
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -3352,7 +3379,7 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     Ok(WriteReport {
         name: name.to_string(),
         backup,
-        unchanged: emitted.trim_end() == slice.trim_end(),
+        unchanged,
         preexisting,
     })
 }
@@ -3519,10 +3546,14 @@ fn py_compile(source: &str) -> Result<(), String> {
     }
 }
 
-pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
+pub fn propose_ts_write(
+    file: &Path,
+    name: &str,
+    sentence: Option<&str>,
+) -> Result<WriteProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let package = package_root(file)?;
+    let _package = package_root(file)?;
     let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| not_a_function(file, &source, name))?;
     let slice = &source[start..end];
@@ -3570,6 +3601,18 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     }
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
+    Ok(WriteProposal {
+        before: source,
+        after: spliced,
+        unchanged: false,
+    })
+}
+
+pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
+    let proposal = propose_ts_write(file, name, sentence)?;
+    let source = proposal.before;
+    let spliced = proposal.after;
+    let package = package_root(file)?;
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -4622,7 +4665,7 @@ fn normalize_body(body: &str) -> String {
     out
 }
 
-fn package_root(file: &Path) -> Result<PathBuf, String> {
+pub fn package_root(file: &Path) -> Result<PathBuf, String> {
     let mut dir = file.parent();
     while let Some(current) = dir {
         if current.join("package.json").is_file() {

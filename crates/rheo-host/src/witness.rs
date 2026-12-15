@@ -489,6 +489,9 @@ pub struct Witness {
     pub scope: String,
     pub baseline: BaselinePolicy,
     pub baseline_failures: Vec<String>,
+    /// Failing test names observed in the after run (all of them, before the
+    /// baseline policy filters new failures).
+    pub after_failures: Vec<String>,
     pub paths: Vec<String>,
     pub before_digests: BTreeMap<String, String>,
     pub after_digests: BTreeMap<String, String>,
@@ -520,6 +523,7 @@ impl Witness {
             "scope": self.scope,
             "baseline": self.baseline.label(),
             "baseline_failures": self.baseline_failures,
+            "after_failures": self.after_failures,
             "paths": self.paths,
             "before_digests": self.before_digests,
             "after_digests": self.after_digests,
@@ -552,6 +556,16 @@ impl Witness {
         };
         let baseline_failures = value
             .get("baseline_failures")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let after_failures = value
+            .get("after_failures")
             .and_then(Value::as_array)
             .map(|rows| {
                 rows.iter()
@@ -598,6 +612,7 @@ impl Witness {
                     .unwrap_or("strict"),
             )?,
             baseline_failures,
+            after_failures,
             paths,
             before_digests: digest_map("before_digests")?,
             after_digests: digest_map("after_digests")?,
@@ -733,6 +748,29 @@ fn failing_names(stdout: &str, stderr: &str) -> Vec<String> {
                 && let Some(name) = rest.strip_suffix(" stdout ----")
             {
                 names.insert(name.trim().to_string());
+                continue;
+            }
+            // Node TAP (`node --test --test-reporter=tap`) and the bare
+            // function harness share `not ok N - name`.
+            if let Some(rest) = line.strip_prefix("not ok ")
+                && let Some((_, name)) = rest.split_once(" - ")
+            {
+                names.insert(name.trim().to_string());
+                continue;
+            }
+            // Python unittest: `FAIL: test_name (...)` / `ERROR: ...`.
+            if let Some(rest) = line
+                .strip_prefix("FAIL: ")
+                .or_else(|| line.strip_prefix("ERROR: "))
+            {
+                let name = rest
+                    .split(|ch: char| ch.is_whitespace() || ch == '(')
+                    .next()
+                    .unwrap_or("")
+                    .trim();
+                if !name.is_empty() {
+                    names.insert(name.to_string());
+                }
             }
         }
     }
@@ -992,6 +1030,7 @@ pub fn finish_witness(
 ) -> Result<Witness, String> {
     let after_digests = digest_map(after, &spec.paths)?;
     let executed = execute(after, spec)?;
+    let observed_failures = failing_names(&executed.stdout, &executed.stderr);
     let (failed, failures) = command_failed(&executed, spec.baseline, &probe.baseline_failures);
     let mut outcome = if failed {
         WitnessOutcome::Failed
@@ -1002,7 +1041,11 @@ pub fn finish_witness(
         "timeout".to_string()
     } else if failed {
         if !failures.is_empty() {
-            format!("failing tests: {}", failures.join(", "))
+            if spec.baseline == BaselinePolicy::NewFailuresOnly {
+                format!("new failing tests: {}", failures.join(", "))
+            } else {
+                format!("failing tests: {}", failures.join(", "))
+            }
         } else if let Some(code) = executed.exit_code {
             format!("failed (exit {code})")
         } else {
@@ -1023,6 +1066,11 @@ pub fn finish_witness(
         scope: spec.scope.clone(),
         baseline: spec.baseline,
         baseline_failures: probe.baseline_failures,
+        after_failures: if executed.timed_out {
+            Vec::new()
+        } else {
+            observed_failures
+        },
         paths: spec.paths.clone(),
         before_digests: probe.before_digests,
         after_digests,

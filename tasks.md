@@ -131,12 +131,13 @@ transaction authority.
 - [x] Slice A — shared `plan::location` + docdrift comment/batch-comment fixes
   through `ChangePlan` + postcondition witness with legacy backup projection;
   tests for verify/undo and unchanged output.
-- [~] Slice B — `docdrift::code_fix` now returns a pure before/after proposal
-  (via `update::propose_rust_write`); CLI `fix drift code` applies through
-  `ChangePlan` with a `new-failures-only` crate-test witness and legacy backup
-  projection, verified/undoable by test. Remaining: convert
-  `update`/`refactor`/`write_ts`/`write_py`/`fill_ts`/`edit_ts` to the same
-  pure-proposal + plan path.
+- [~] Slice B — pure proposals now exist for Rust/TypeScript/Python writes
+  (`propose_rust_write`, `propose_ts_write`, `propose_py_write`) and docdrift
+  code fixes; CLI `write` and `fix drift code` apply through `ChangePlan` with
+  `new-failures-only` crate-test witnesses (Rust/TS/Python runner failure
+  parsers added) and legacy backup projections, verified/undoable by tests.
+  Remaining: convert `update`/`refactor`/`fill_ts`/`edit_ts` and Python
+  host wrappers to the same pure-proposal + plan path.
 - [ ] Slice C — multi-step repair planner and any remaining `plugin_api::apply`
   path commit one plan per accepted step or one atomic plan; no second undo
   ledger.
