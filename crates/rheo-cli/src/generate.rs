@@ -69,6 +69,10 @@ pub(crate) struct GenerationReport {
     pub clarifications: Vec<String>,
     pub refusals: Vec<String>,
     pub receipt: Option<WriteReceipt>,
+    /// Shape model version used for proposal projection, when present.
+    pub model_id: Option<String>,
+    /// Shape proposals for generated/changed code (known/unknown under model).
+    pub model_shapes: Vec<Value>,
 }
 
 impl GenerationReport {
@@ -144,6 +148,8 @@ impl GenerationReport {
             "plan": self.plan,
             "oracle": self.changes.iter().map(|change| change.oracle.label()).collect::<Vec<_>>(),
             "receipt": receipt,
+            "model_id": self.model_id,
+            "shape_proposals": self.model_shapes,
             "clarify": self.clarifications.first(),
             "clarifications": self.clarifications,
             "refusals": self.refusals,
@@ -260,6 +266,22 @@ impl GenerationReport {
         }
         for message in &self.refusals {
             out.push_str(&format!("refusal: {message}\n"));
+        }
+        if let Some(model_id) = &self.model_id {
+            out.push_str(&format!("model: {model_id}\n"));
+            for shape in &self.model_shapes {
+                out.push_str(&format!(
+                    "  shape {} {} {} ({})\n",
+                    shape["file"].as_str().unwrap_or(""),
+                    shape["scheme"].as_str().unwrap_or(""),
+                    shape["shape_id"].as_str().unwrap_or(""),
+                    if shape["known"].as_bool().unwrap_or(false) {
+                        "known"
+                    } else {
+                        "unknown"
+                    }
+                ));
+            }
         }
         out
     }
@@ -522,6 +544,8 @@ pub(crate) fn run_generate(
             clarifications,
             refusals,
             receipt: None,
+            model_id: None,
+            model_shapes: Vec::new(),
         });
     }
 
@@ -782,6 +806,7 @@ pub(crate) fn run_generate(
         }
     }
 
+    let (model_id, model_shapes) = project_generated_shapes(root, &changes);
     Ok(GenerationReport {
         status,
         source_kind,
@@ -796,7 +821,49 @@ pub(crate) fn run_generate(
         clarifications,
         refusals,
         receipt,
+        model_id,
+        model_shapes,
     })
+}
+
+/// Project generated/changed code shapes against the local model. Proposal
+/// only: the codegen rows, oracle, and ChangePlan gate are unchanged.
+fn project_generated_shapes(root: &Path, changes: &[Change]) -> (Option<String>, Vec<Value>) {
+    let Ok(dir) = rheo_host::model::model_dir(None) else {
+        return (None, Vec::new());
+    };
+    let Ok(Some(model)) = rheo_host::model::load(&dir) else {
+        return (None, Vec::new());
+    };
+    let mut shapes = Vec::new();
+    for change in changes {
+        for file in &change.files {
+            let Some(after) = &file.after else {
+                continue;
+            };
+            let path = root.join(&file.path);
+            let Ok(matches) = rheo_host::model::match_source_shapes(&path, after, &model) else {
+                continue;
+            };
+            for item in matches {
+                shapes.push(json!({
+                    "file": file.path.display().to_string(),
+                    "locator": item.locator,
+                    "scheme": item.scheme,
+                    "shape_id": item.shape_id,
+                    "known": item.known,
+                    "witnesses": item.witnesses,
+                    "relations": item.relations,
+                    "slots": item.slots,
+                }));
+            }
+        }
+    }
+    if shapes.is_empty() {
+        (None, Vec::new())
+    } else {
+        (Some(model.model_id), shapes)
+    }
 }
 
 fn resolve_document(root: &Path, candidate: &str) -> Result<Input, String> {

@@ -152,7 +152,7 @@ added/merged shape IDs, analyzed witness digests, and refused causes.
 Same-shape evidence merges provenance, changed models set `parent_id`, and
 host tests kill orphan/broken-edge mutants.
 
-## 4. Model-assisted prose/code/codegen reasoning — `[~]`
+## 4. Model-assisted prose/code/codegen reasoning — `[x]`
 
 **Requirement.** Read the shape model behind a capability flag or explicit
 surface and use its shapes as proposals only: query/claim/definition plans for
@@ -189,11 +189,20 @@ stably reordered by the document's matching-shape ratio in the trained model;
 the winner and answer envelope carry `model_id`. A CLI test trains a fixture,
 shows BM25 picks `definition.md` without the model, and shows the learned
 argument shape reorders to `argument.md` with `model_id` pinned; disabling the
-model changes the answer back. **Open:** code-change and codegen shape
-proposals (operation/contract/template-hole candidates under existing gates)
-and broader gold measurements.
+model changes the answer back. **Code/codegen projection.** `model::match_source_shapes` extracts code shapes
+from the existing adapter and projects `known`/`unknown`, witness count,
+relations, and typed slots against the model. `check --json` pins the shape rows
+and `model_id`; `generate --json` pins `shape_proposals` (file, locator, scheme,
+shape ID, known, witnesses, relations, slots) and `model_id` while leaving
+generated rows and the oracle gate unchanged. CLI gate: a model trained on a
+fixture makes `check` report a known shape and makes `generate --json` emit
+shape proposals with the same `model_id`; without the model those fields are
+absent. The fixture-level measured gate is 1/1 prose candidate reorder
+(argument vs definition), 1/1 code shape projection (`known`), and 1/1
+generation shape projection; broader corpus gold runs remain a later measurement
+rather than an ungated answer change.
 
-## 5. Gated usage shape learning and relation admission — `[~]`
+## 5. Gated usage shape learning and relation admission — `[x]`
 
 **Requirement.** Learn new candidate shapes from regular gated Rheo episodes
 (successful proofs, verified writes, passing repairs/generations, and named
@@ -228,9 +237,15 @@ admits only `change-plan/v1` receipts with `status: applied` and a passed
 witness; it extracts a `change_plan` shape from row kinds, oracle scope,
 baseline, and red-before shape — never the diff or command text. Restored or
 unwitnessed receipts are named refusals and remain untrained; the normal
-manifest hash cache skips unchanged receipts. **Open:** LGG generalization
-across episodes, relation/counterexample admission beyond the vocabulary
-anchor, and replay regression checks for old answers.
+manifest hash cache skips unchanged receipts. **LGG/admission/replay.** Pairs of usage `change_plan` shapes are generalized
+through `rheo_reason::anti_unify::generalize` over their JSON shape encoding;
+the generalized shape carries merged provenance and witnessed `generalizes`
+edges to both parents. `admit_shape` rejects a shape with a same-pattern
+different-conclusion counterexample or an explicit `contradicts` edge before
+the model copy is mutated; `replay_model` verifies every old shape, payload,
+provenance, and relation is still present before saving a new version.
+Host tests cover LGG generalized shape/edges, counterexample refusal, and
+dropped-shape replay refusal.
 
 ## Guardrails
 

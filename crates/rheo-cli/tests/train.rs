@@ -411,3 +411,148 @@ fn train_usage_learns_applied_gated_plans_and_refuses_unwitnessed_ones() {
     assert_eq!(second_json["refused"], 1, "{second_json}");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn check_projects_code_shapes_against_the_model() {
+    let root = scratch("check-model");
+    let project = root.join("project");
+    let model_dir = root.join("models");
+    fs::create_dir_all(project.join("src")).unwrap();
+    let file = project.join("src/lib.rs");
+    fs::write(
+        &file,
+        "pub fn total(xs: &[i64]) -> i64 {\n    let mut sum = 0;\n    for x in xs {\n        sum += x;\n    }\n    sum\n}\n",
+    )
+    .unwrap();
+    let trained = run(
+        &[
+            "train",
+            project.to_str().unwrap(),
+            "--model-dir",
+            model_dir.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        trained.status.success(),
+        "{}",
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let trained_json = json(&trained);
+    let model_id = trained_json["model_id"].as_str().unwrap().to_string();
+    let checked = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", "--json", &format!("check {}", file.display())])
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .output()
+        .expect("check with model");
+    assert!(
+        checked.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&checked.stdout),
+        String::from_utf8_lossy(&checked.stderr)
+    );
+    let checked_json = json(&checked);
+    assert_eq!(checked_json["model_id"], model_id, "{checked_json}");
+    let rows = checked_json["rows"].as_array().unwrap();
+    assert!(
+        rows.iter().any(|row| row["label"]
+            .as_str()
+            .is_some_and(|label| label.starts_with("shape "))),
+        "{checked_json}"
+    );
+    let without = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["ask", "--json", &format!("check {}", file.display())])
+        .env("RHEO_MODEL_DIR", root.join("no-models"))
+        .output()
+        .expect("check without model");
+    let without_json = json(&without);
+    assert!(without_json.get("model_id").is_none(), "{without_json}");
+    assert!(!without_json["rows"].as_array().unwrap().iter().any(|row| {
+        row["label"]
+            .as_str()
+            .is_some_and(|label| label.starts_with("shape "))
+    }));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn generate_projects_generated_code_shapes_with_model_id_as_a_proposal() {
+    let root = scratch("generate-shapes");
+    let training = root.join("training");
+    let output_root = root.join("out");
+    let model_dir = root.join("models");
+    fs::create_dir_all(&training).unwrap();
+    fs::create_dir_all(&output_root).unwrap();
+    fs::write(
+        training.join("lib.rs"),
+        "pub fn total(xs: &[i64]) -> i64 {\n    let mut sum = 0;\n    for x in xs {\n        sum += x;\n    }\n    sum\n}\n",
+    )
+    .unwrap();
+    let trained = run(
+        &[
+            "train",
+            training.to_str().unwrap(),
+            "--model-dir",
+            model_dir.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(trained.status.success());
+    let model_id = json(&trained)["model_id"].as_str().unwrap().to_string();
+    let prompt = "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `maze` runs and the suite passes";
+    let with_model = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "generate",
+            "--prompt",
+            prompt,
+            "--root",
+            output_root.to_str().unwrap(),
+            "--json",
+        ])
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .output()
+        .expect("generate with model");
+    assert!(
+        with_model.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&with_model.stdout),
+        String::from_utf8_lossy(&with_model.stderr)
+    );
+    let value = json(&with_model);
+    assert_eq!(value["status"], "preview", "{value}");
+    assert_eq!(value["model_id"], model_id, "{value}");
+    let shapes = value["shape_proposals"]
+        .as_array()
+        .expect("shape proposals");
+    assert!(!shapes.is_empty(), "{value}");
+    assert!(
+        shapes.iter().all(|shape| shape["known"].is_boolean()),
+        "{value}"
+    );
+    assert!(
+        shapes.iter().all(|shape| shape["slots"].is_object()),
+        "{value}"
+    );
+    assert!(
+        !output_root.join("src/main.rs").exists(),
+        "preview must not write generated code"
+    );
+    let without_model = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "generate",
+            "--prompt",
+            prompt,
+            "--root",
+            output_root.to_str().unwrap(),
+            "--json",
+        ])
+        .env("RHEO_MODEL_DIR", root.join("no-models"))
+        .output()
+        .expect("generate without model");
+    let without_json = json(&without_model);
+    assert!(without_json["model_id"].is_null(), "{without_json}");
+    assert_eq!(without_json["shape_proposals"], serde_json::json!([]));
+    let _ = fs::remove_dir_all(&root);
+}

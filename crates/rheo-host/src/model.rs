@@ -7,6 +7,7 @@
 //! `shape-model.manifest.json` caches which source files were trained at which
 //! content hash so `rheo train` can skip already analyzed documents.
 
+use rheo_reason::core_ir::{Atom as CoreAtom, CoreIR, Node as CoreNode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -128,6 +129,7 @@ impl ShapeModel {
             "from": id,
             "kind": "binds_surface",
             "to": format!("vocab:{scheme}"),
+            "witness": format!("vocabulary:{scheme}"),
         }));
         (true, false)
     }
@@ -215,6 +217,15 @@ impl ShapeModel {
                 .get("to")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "shape model: relation has no `to`".to_string())?;
+            let witness = object
+                .get("witness")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("shape model: relation `{from}` has no witness"))?;
+            if witness.trim().is_empty() {
+                return Err(format!(
+                    "shape model: relation `{from}` has an empty witness"
+                ));
+            }
             if !RELATION_KINDS.contains(&kind) {
                 return Err(format!("shape model: unknown relation kind `{kind}`"));
             }
@@ -364,6 +375,7 @@ pub struct TrainReport {
     pub refused: usize,
     pub shapes_added: usize,
     pub shapes_merged: usize,
+    pub shapes_generalized: usize,
     pub shapes_total: usize,
     pub refused_causes: BTreeMap<String, usize>,
     pub model_path: PathBuf,
@@ -382,6 +394,7 @@ impl TrainReport {
             "refused": self.refused,
             "shapes_added": self.shapes_added,
             "shapes_merged": self.shapes_merged,
+            "shapes_generalized": self.shapes_generalized,
             "shapes_total": self.shapes_total,
             "refused_causes": self.refused_causes,
             "model": self.model_path.display().to_string(),
@@ -483,6 +496,7 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         manifest.sources.clear();
         manifest.extractor = MODEL_EXTRACTOR.to_string();
     }
+    let old_model = existing.clone();
     let old_id = existing.as_ref().map(|model| model.model_id.clone());
     let mut model = existing.unwrap_or_else(ShapeModel::empty);
     inputs.sort_by(|left, right| left.key.cmp(&right.key));
@@ -543,6 +557,14 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         let count = shaped.len();
         for shape in shaped {
             let id = shape.id.clone();
+            if let Err(reason) = admit_shape(&model, &shape) {
+                report.refused += 1;
+                *report
+                    .refused_causes
+                    .entry(format!("rejected:{reason}"))
+                    .or_default() += 1;
+                continue;
+            }
             let (added, merged) = model.upsert(shape);
             if added {
                 report.shapes_added += 1;
@@ -568,12 +590,17 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         dirty = true;
     }
     if dirty || !model_dir.join(MODEL_FILE).exists() {
+        let generalized = generalize_usage_shapes(&mut model)?;
+        report.shapes_generalized = generalized;
         model.normalize();
         let new_id = model.compute_id();
+        model.model_id = new_id.clone();
+        if let Some(old) = &old_model {
+            replay_model(old, &model)?;
+        }
         if old_id.as_deref() != Some(new_id.as_str()) {
             model.parent_id = old_id.clone();
         }
-        model.model_id = new_id;
         manifest.model_id = model.model_id.clone();
         added_ids.sort();
         added_ids.dedup();
@@ -595,6 +622,233 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
     report.parent_id = model.parent_id;
     report.shapes_total = model.shapes.len();
     Ok(report)
+}
+
+/// Reject a candidate shape that contradicts an already admitted shape with the
+/// same scheme/pattern and a different conclusion, or has an explicit
+/// contradiction edge pointing at it. The caller leaves the model untouched on
+/// refusal.
+fn admit_shape(model: &ShapeModel, candidate: &ShapeRecord) -> Result<(), String> {
+    let candidate_pattern = canonical_json(&candidate.pattern);
+    for existing in &model.shapes {
+        if existing.scheme == candidate.scheme
+            && canonical_json(&existing.pattern) == candidate_pattern
+            && existing.conclusion.is_some()
+            && candidate.conclusion.is_some()
+            && existing.conclusion != candidate.conclusion
+        {
+            return Err(format!("counterexample:{}", existing.id));
+        }
+    }
+    for relation in &model.relations {
+        if relation.get("kind").and_then(Value::as_str) == Some("contradicts")
+            && relation.get("to").and_then(Value::as_str) == Some(candidate.id.as_str())
+        {
+            return Err("counterexample:contradicts-edge".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Replay the previous model against the new one: every old shape and relation
+/// must still be present with at least its old provenance. A new version may
+/// add shapes/relations, never silently drop or rewrite admitted knowledge.
+pub fn replay_model(old: &ShapeModel, new: &ShapeModel) -> Result<(), String> {
+    old.verify()?;
+    new.verify()?;
+    for old_shape in &old.shapes {
+        let Some(new_shape) = new.shapes.iter().find(|shape| shape.id == old_shape.id) else {
+            return Err(format!("replay: shape `{}` disappeared", old_shape.id));
+        };
+        if new_shape.scheme != old_shape.scheme
+            || canonical_json(&new_shape.pattern) != canonical_json(&old_shape.pattern)
+        {
+            return Err(format!("replay: shape `{}` changed payload", old_shape.id));
+        }
+        for provenance in &old_shape.provenance {
+            if !new_shape.provenance.contains(provenance) {
+                return Err(format!(
+                    "replay: shape `{}` lost provenance `{}`",
+                    old_shape.id, provenance.source
+                ));
+            }
+        }
+    }
+    for relation in &old.relations {
+        if !new.relations.contains(relation) {
+            return Err(format!(
+                "replay: relation `{}` disappeared",
+                relation.get("from").and_then(Value::as_str).unwrap_or("?")
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn value_to_core(value: &Value) -> CoreIR {
+    match value {
+        Value::Null => CoreIR::app("null", Vec::new()),
+        Value::Bool(value) => CoreIR::app("bool", vec![CoreIR::lit(value.to_string())]),
+        Value::Number(value) => CoreIR::app("number", vec![CoreIR::lit(value.to_string())]),
+        Value::String(value) => CoreIR::app("string", vec![CoreIR::lit(value.clone())]),
+        Value::Array(values) => CoreIR::app("array", values.iter().map(value_to_core).collect()),
+        Value::Object(map) => {
+            let fields = map
+                .iter()
+                .map(|(key, value)| {
+                    CoreIR::app(
+                        "field",
+                        vec![
+                            CoreIR::app("key", vec![CoreIR::lit(key.clone())]),
+                            value_to_core(value),
+                        ],
+                    )
+                })
+                .collect();
+            CoreIR::app("object", fields)
+        }
+    }
+}
+
+fn core_lit(core: &CoreIR) -> Option<&str> {
+    match &core.node {
+        CoreNode::Atom(CoreAtom::Lit(text)) => Some(text),
+        _ => None,
+    }
+}
+
+fn core_to_value(core: &CoreIR) -> Option<Value> {
+    match &core.node {
+        CoreNode::Atom(CoreAtom::Var(name)) => Some(json!({"$slot": name})),
+        CoreNode::Atom(CoreAtom::Lit(text)) => Some(Value::String(text.clone())),
+        CoreNode::Atom(CoreAtom::Place(name)) => Some(json!({"$slot": name})),
+        CoreNode::App { op, args } if op == "null" && args.is_empty() => Some(Value::Null),
+        CoreNode::App { op, args } if op == "bool" && args.len() == 1 => match core_lit(&args[0]) {
+            Some(text) => text.parse::<bool>().ok().map(Value::Bool),
+            None => core_to_value(&args[0]),
+        },
+        CoreNode::App { op, args } if op == "number" && args.len() == 1 => {
+            match core_lit(&args[0]) {
+                Some(text) => serde_json::from_str::<Value>(text).ok(),
+                None => core_to_value(&args[0]),
+            }
+        }
+        CoreNode::App { op, args } if op == "string" && args.len() == 1 => core_to_value(&args[0]),
+        CoreNode::App { op, args } if op == "array" => Some(Value::Array(
+            args.iter().filter_map(core_to_value).collect(),
+        )),
+        CoreNode::App { op, args } if op == "object" => {
+            let mut map = serde_json::Map::new();
+            for field in args {
+                let CoreNode::App { op, args } = &field.node else {
+                    return None;
+                };
+                if op != "field" || args.len() != 2 {
+                    return None;
+                }
+                let CoreNode::App { op, args: key_args } = &args[0].node else {
+                    return None;
+                };
+                if op != "key" || key_args.len() != 1 {
+                    return None;
+                }
+                let key = core_lit(&key_args[0])?.to_string();
+                map.insert(key, core_to_value(&args[1])?);
+            }
+            Some(Value::Object(map))
+        }
+        _ => None,
+    }
+}
+
+fn collect_slot_vars(value: &Value, out: &mut BTreeMap<String, String>) {
+    match value {
+        Value::Object(map) => {
+            if map.len() == 1
+                && let Some(Value::String(name)) = map.get("$slot")
+            {
+                out.entry(name.clone())
+                    .or_insert_with(|| "term".to_string());
+                return;
+            }
+            for value in map.values() {
+                collect_slot_vars(value, out);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                collect_slot_vars(value, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Generalize pairs of usage `change_plan` shapes through the shared LGG law.
+/// The generalized shape gets provenance from both parents and explicit
+/// `generalizes` edges; it is admitted only if no counterexample exists.
+fn generalize_usage_shapes(model: &mut ShapeModel) -> Result<usize, String> {
+    let parents: Vec<ShapeRecord> = model
+        .shapes
+        .iter()
+        .filter(|shape| shape.scheme == "change_plan")
+        .cloned()
+        .collect();
+    if parents.len() < 2 {
+        return Ok(0);
+    }
+    let mut added = 0usize;
+    for left_at in 0..parents.len() {
+        for right_at in (left_at + 1)..parents.len() {
+            let left = &parents[left_at];
+            let right = &parents[right_at];
+            if canonical_json(&left.pattern) == canonical_json(&right.pattern) {
+                continue;
+            }
+            let Some(generalization) = rheo_reason::anti_unify::generalize(
+                &value_to_core(&left.pattern),
+                &value_to_core(&right.pattern),
+            ) else {
+                continue;
+            };
+            let Some(pattern) = core_to_value(&generalization.term) else {
+                continue;
+            };
+            if canonical_json(&pattern) == canonical_json(&left.pattern)
+                || canonical_json(&pattern) == canonical_json(&right.pattern)
+            {
+                continue;
+            }
+            let mut slots = BTreeMap::new();
+            collect_slot_vars(&pattern, &mut slots);
+            let mut provenance = left.provenance.clone();
+            provenance.extend(right.provenance.clone());
+            provenance.sort();
+            provenance.dedup();
+            let candidate = ShapeRecord::new("change_plan", slots, pattern, provenance);
+            if model.shapes.iter().any(|shape| shape.id == candidate.id) {
+                continue;
+            }
+            if admit_shape(model, &candidate).is_err() {
+                continue;
+            }
+            let id = candidate.id.clone();
+            model.upsert(candidate);
+            for parent in [left, right] {
+                let edge = json!({
+                    "from": id,
+                    "kind": "generalizes",
+                    "to": parent.id,
+                    "witness": format!("lgg:{}", parent.id),
+                });
+                if !model.relations.contains(&edge) {
+                    model.relations.push(edge);
+                }
+            }
+            added += 1;
+        }
+    }
+    Ok(added)
 }
 
 /// Train recursively over a directory of code and docs.
@@ -1003,6 +1257,64 @@ fn extract_code(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
     Ok(drafts)
 }
 
+/// One code/doc shape extracted from a source and checked against the model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SourceShapeMatch {
+    pub scheme: String,
+    pub shape_id: String,
+    pub locator: String,
+    pub known: bool,
+    pub witnesses: usize,
+    pub relations: Vec<String>,
+    /// Typed slots of the matched known shape: proposal holes, never filled
+    /// from the model alone.
+    pub slots: BTreeMap<String, String>,
+}
+
+/// Extract source shapes and project whether the active model already knows
+/// each one. This is a proposal/inspection surface: it does not change the
+/// check verdict or admit new shapes.
+pub fn match_source_shapes(
+    path: &Path,
+    text: &str,
+    model: &ShapeModel,
+) -> Result<Vec<SourceShapeMatch>, String> {
+    let drafts = extract_text(path, "source", text)?;
+    let mut out = Vec::new();
+    for draft in drafts {
+        let shape = ShapeRecord::new(
+            draft.scheme.clone(),
+            draft.slots.clone(),
+            draft.pattern.clone(),
+            Vec::new(),
+        );
+        let existing = model.shapes.iter().find(|item| item.id == shape.id);
+        let relations = model
+            .relations
+            .iter()
+            .filter(|relation| {
+                relation.get("from").and_then(Value::as_str) == Some(shape.id.as_str())
+            })
+            .filter_map(|relation| {
+                relation
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        out.push(SourceShapeMatch {
+            scheme: draft.scheme,
+            shape_id: shape.id,
+            locator: draft.locator,
+            known: existing.is_some(),
+            witnesses: existing.map_or(0, |item| item.provenance.len()),
+            relations,
+            slots: existing.map(|item| item.slots.clone()).unwrap_or_default(),
+        });
+    }
+    Ok(out)
+}
+
 struct ShapeDraft {
     scheme: String,
     slots: BTreeMap<String, String>,
@@ -1192,9 +1504,152 @@ mod tests {
             "from": broken.shapes[0].id,
             "kind": "generalizes",
             "to": "shape_missing",
+            "witness": "test",
         }));
         broken.model_id = broken.compute_id();
         assert!(broken.verify().unwrap_err().contains("missing target"));
+    }
+
+    #[test]
+    fn usage_lgg_adds_a_general_shape_with_witnessed_relation_edges() {
+        let dir = scratch("usage-lgg");
+        let plans = dir.join(".rheo/plans/default");
+        fs::create_dir_all(&plans).unwrap();
+        for (name, kind) in [("one", "update"), ("two", "generate")] {
+            fs::write(
+                plans.join(format!("{name}.json")),
+                serde_json::to_string(&json!({
+                    "semantics": "change-plan/v1",
+                    "plan_id": name,
+                    "status": "applied",
+                    "rows": [{"kind": kind}],
+                    "witness": {
+                        "scope": "crate",
+                        "baseline": "new-failures-only",
+                        "red_before": "not-failed",
+                        "outcome": "passed"
+                    }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        }
+        let inputs = usage_inputs(&dir).unwrap();
+        let model_dir = dir.join("models");
+        let report = train_inputs(&model_dir, inputs).unwrap();
+        assert_eq!(report.analyzed, 2, "{report:?}");
+        assert!(report.shapes_generalized >= 1, "{report:?}");
+        let model = load(&model_dir).unwrap().unwrap();
+        let change_shapes: Vec<_> = model
+            .shapes
+            .iter()
+            .filter(|shape| shape.scheme == "change_plan")
+            .collect();
+        assert_eq!(change_shapes.len(), 3, "{change_shapes:?}");
+        let generalized = change_shapes
+            .iter()
+            .find(|shape| canonical_json(&shape.pattern).contains("$slot"))
+            .unwrap_or_else(|| {
+                panic!(
+                    "generalized change_plan shape: {:?}",
+                    change_shapes.iter().map(|s| &s.pattern).collect::<Vec<_>>()
+                )
+            });
+        let edges: Vec<_> = model
+            .relations
+            .iter()
+            .filter(|relation| {
+                relation.get("from").and_then(Value::as_str) == Some(generalized.id.as_str())
+                    && relation.get("kind").and_then(Value::as_str) == Some("generalizes")
+            })
+            .collect();
+        assert_eq!(edges.len(), 2, "{edges:?}");
+        assert!(edges.iter().all(|edge| {
+            edge.get("witness")
+                .and_then(Value::as_str)
+                .is_some_and(|witness| witness.starts_with("lgg:"))
+        }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn counterexample_and_replay_gates_reject_conflicting_or_lost_knowledge() {
+        let provenance = vec![ShapeProvenance {
+            source: "usage:plan_one".to_string(),
+            source_hash: "abc".to_string(),
+            kind: "usage".to_string(),
+            locator: "plan:one".to_string(),
+        }];
+        let mut left = ShapeRecord::new(
+            "change_plan",
+            BTreeMap::new(),
+            json!({"kind": "plan", "status": "applied"}),
+            provenance.clone(),
+        );
+        left.conclusion = Some("allowed".to_string());
+        left.id = left.compute_id();
+        let mut conflict = left.clone();
+        conflict.conclusion = Some("forbidden".to_string());
+        conflict.id = conflict.compute_id();
+        let mut model = ShapeModel::empty();
+        model.upsert(left.clone());
+        assert!(
+            admit_shape(&model, &conflict)
+                .unwrap_err()
+                .contains("counterexample")
+        );
+        assert!(!replay_model(&model, &ShapeModel::empty()).is_ok());
+
+        model.normalize();
+        model.model_id = model.compute_id();
+        let mut next = model.clone();
+        let only = model.shapes[0].clone();
+        let mut missing = ShapeModel::empty();
+        missing.upsert(ShapeRecord::new(
+            other_scheme(),
+            BTreeMap::new(),
+            json!({"other": true}),
+            provenance,
+        ));
+        missing.normalize();
+        missing.model_id = missing.compute_id();
+        assert!(
+            replay_model(&model, &missing)
+                .unwrap_err()
+                .contains("disappeared")
+        );
+        next.normalize();
+        next.model_id = next.compute_id();
+        replay_model(&model, &next).unwrap();
+        let _ = only;
+    }
+
+    fn other_scheme() -> &'static str {
+        "definition"
+    }
+
+    #[test]
+    fn source_shapes_project_known_and_unknown_against_the_model() {
+        let dir = scratch("source-match");
+        let model_dir = dir.join("models");
+        let file = dir.join("lib.rs");
+        fs::write(
+            &file,
+            "pub fn total(xs: &[i64]) -> i64 {\n    let mut sum = 0;\n    for x in xs {\n        sum += x;\n    }\n    sum\n}\n",
+        )
+        .unwrap();
+        train_dir(&model_dir, &dir).unwrap();
+        let model = load(&model_dir).unwrap().unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        let known = match_source_shapes(&file, &text, &model).unwrap();
+        assert!(!known.is_empty(), "{known:?}");
+        assert!(known.iter().all(|item| item.known), "{known:?}");
+        assert!(known[0].witnesses >= 1);
+        let other = dir.join("other.rs");
+        let other_text = "pub fn pick(text: &str, fallback: &str) -> String {\n    if text.is_empty() { fallback.to_string() } else { text.to_string() }\n}\n";
+        let unknown = match_source_shapes(&other, other_text, &model).unwrap();
+        assert!(unknown.iter().any(|item| !item.known), "{unknown:?}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -879,7 +879,10 @@ source span.
   may reorder existing library candidates for that form and pin its `model_id`
   in the answer envelope, but it never supplies a citation, upgrades a tier,
   or enters codegen/repair without the ordinary proof, source, test, or
-  `ChangePlan` gate. `rheo train usage --root DIR` reads only applied
+  `ChangePlan` gate. `check --json` projects source shapes as `known`/`unknown`
+  with model witnesses and typed slots; `generate` projects generated-code
+  shape/slot proposals with `model_id` without changing the generated rows or
+  the oracle gate. `rheo train usage --root DIR` reads only applied
   `change-plan/v1` receipts whose witness passed and learns a `change_plan`
   shape from row kinds/oracle scope/baseline; diffs and command text never
   enter the model, and restored or unwitnessed receipts are named refusals.

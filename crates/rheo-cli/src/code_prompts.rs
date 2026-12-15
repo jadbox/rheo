@@ -294,6 +294,56 @@ fn cut_certificate_path(path: &Path, json: bool) -> Result<ExitCode, String> {
     })
 }
 
+fn model_source_projection(
+    file: &Path,
+) -> Option<(String, Vec<rheo_host::model::SourceShapeMatch>)> {
+    let dir = rheo_host::model::model_dir(None).ok()?;
+    let model = rheo_host::model::load(&dir).ok()??;
+    let source = fs::read_to_string(file).ok()?;
+    let matches = rheo_host::model::match_source_shapes(file, &source, &model).ok()?;
+    if matches.is_empty() {
+        return None;
+    }
+    Some((model.model_id, matches))
+}
+
+fn append_model_matches(
+    envelope: &mut rheo_effect::Envelope,
+    matches: &[rheo_host::model::SourceShapeMatch],
+) {
+    if let rheo_effect::Body::Rows(rows) = &mut envelope.body {
+        for item in matches {
+            let status = if item.known { "known" } else { "unknown" };
+            rows.push(rheo_effect::row(
+                format!("shape {}", item.locator),
+                format!(
+                    "{} {} {} ({} witness{})",
+                    item.scheme,
+                    item.shape_id,
+                    status,
+                    item.witnesses,
+                    if item.witnesses == 1 { "" } else { "es" }
+                ),
+            ));
+        }
+    }
+}
+
+fn print_model_matches(model_id: &str, matches: &[rheo_host::model::SourceShapeMatch]) {
+    println!("model: {model_id}");
+    for item in matches {
+        let status = if item.known { "known" } else { "unknown" };
+        println!(
+            "  shape {} {} {} ({} witness{})",
+            item.locator,
+            item.scheme,
+            status,
+            item.witnesses,
+            if item.witnesses == 1 { "" } else { "es" }
+        );
+    }
+}
+
 /// `check <path>`: the read-only report, printed or as one envelope.
 pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode, String> {
     let file = Path::new(path);
@@ -309,11 +359,21 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
         return Ok(ExitCode::SUCCESS);
     };
     let code = check_exit(&report);
+    let projection = model_source_projection(file);
     if json {
         let label = file.display().to_string();
-        crate::json_out::print_envelope(&check_envelope(path, &[(label, report)]), Path::new(path));
+        let mut envelope = check_envelope(path, &[(label, report)]);
+        if let Some((model_id, matches)) = &projection {
+            append_model_matches(&mut envelope, matches);
+            crate::json_out::print_envelope_with_model(&envelope, Path::new(path), Some(model_id));
+        } else {
+            crate::json_out::print_envelope(&envelope, Path::new(path));
+        }
     } else {
         print_check(&file.display().to_string(), &report);
+        if let Some((model_id, matches)) = &projection {
+            print_model_matches(model_id, matches);
+        }
     }
     Ok(code)
 }
@@ -527,13 +587,24 @@ pub(crate) fn check_named(
     } else {
         check_exit(&narrowed)
     };
+    let projection = model_source_projection(file);
     if json {
-        crate::json_out::print_envelope(
-            &check_named_envelope(&target, &narrowed, contract.as_deref()),
-            Path::new(&target),
-        );
+        let mut envelope = check_named_envelope(&target, &narrowed, contract.as_deref());
+        if let Some((model_id, matches)) = &projection {
+            append_model_matches(&mut envelope, matches);
+            crate::json_out::print_envelope_with_model(
+                &envelope,
+                Path::new(&target),
+                Some(model_id),
+            );
+        } else {
+            crate::json_out::print_envelope(&envelope, Path::new(&target));
+        }
     } else {
         print_check_named(&label, &narrowed, contract.as_deref());
+        if let Some((model_id, matches)) = &projection {
+            print_model_matches(model_id, matches);
+        }
     }
     Ok(code)
 }
