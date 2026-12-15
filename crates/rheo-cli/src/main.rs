@@ -35,6 +35,7 @@ mod image;
 mod json_out;
 mod ledger_io;
 mod library;
+mod logs;
 mod mcp;
 mod operations;
 mod optimize;
@@ -80,12 +81,169 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    match run() {
-        Ok(code) => code,
-        Err(message) => {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let params = serde_json::json!(args);
+    let method = args.first().map(String::as_str).unwrap_or("rheo");
+    let skip_trace_capture = args.first().is_some_and(|arg| {
+        matches!(arg.as_str(), "mcp" | "logs" | "vision-reaper")
+            || (arg == "serve" && args.get(1).is_some_and(|next| next == "run"))
+    }) || std::env::var("RHEO_TRACE_LOG").ok().as_deref() == Some("0");
+    let started = std::time::Instant::now();
+    if skip_trace_capture {
+        let result = run();
+        let (code, error, message) = match result {
+            Ok(code) => (code, false, String::new()),
+            Err(message) => (ExitCode::from(3), true, message),
+        };
+        if !message.is_empty() {
             eprintln!("rheo: {message}");
-            ExitCode::from(3)
         }
+        rheo_host::trace::log(
+            "cli",
+            method,
+            &params,
+            if error { &message } else { "" },
+            error,
+            started.elapsed().as_millis(),
+        );
+        return code;
+    }
+    let (result, out_path, err_path) = capture_cli_fds(run);
+    let (code, error, message) = match result {
+        Ok(code) => (code, false, String::new()),
+        Err(message) => (ExitCode::from(3), true, message),
+    };
+    replay_file(&out_path, false);
+    replay_file(&err_path, true);
+    if !message.is_empty() {
+        eprintln!("rheo: {message}");
+    }
+    let sample_text = trace_sample(&out_path, &err_path, &message);
+    let _ = std::fs::remove_file(&out_path);
+    let _ = std::fs::remove_file(&err_path);
+    rheo_host::trace::log(
+        "cli",
+        method,
+        &params,
+        &sample_text,
+        error,
+        started.elapsed().as_millis(),
+    );
+    code
+}
+
+fn capture_cli_fds<F>(action: F) -> (Result<ExitCode, String>, PathBuf, PathBuf)
+where
+    F: FnOnce() -> Result<ExitCode, String>,
+{
+    use std::io::Write;
+    use std::os::unix::io::AsRawFd;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir();
+    let out_path = dir.join(format!("rheo-cli-out-{}-{stamp}", std::process::id()));
+    let err_path = dir.join(format!("rheo-cli-err-{}-{stamp}", std::process::id()));
+    let out_file = match std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&out_path)
+    {
+        Ok(file) => file,
+        Err(_) => return (action(), PathBuf::new(), PathBuf::new()),
+    };
+    let err_file = match std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&err_path)
+    {
+        Ok(file) => file,
+        Err(_) => {
+            let _ = std::fs::remove_file(&out_path);
+            return (action(), PathBuf::new(), PathBuf::new());
+        }
+    };
+    let out_fd = out_file.as_raw_fd();
+    let err_fd = err_file.as_raw_fd();
+    let saved_out = unsafe { libc::dup(libc::STDOUT_FILENO) };
+    let saved_err = unsafe { libc::dup(libc::STDERR_FILENO) };
+    if saved_out < 0 || saved_err < 0 {
+        if saved_out >= 0 {
+            unsafe { libc::close(saved_out) };
+        }
+        if saved_err >= 0 {
+            unsafe { libc::close(saved_err) };
+        }
+        drop(out_file);
+        drop(err_file);
+        let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&err_path);
+        return (action(), PathBuf::new(), PathBuf::new());
+    }
+    unsafe {
+        libc::dup2(out_fd, libc::STDOUT_FILENO);
+        libc::dup2(err_fd, libc::STDERR_FILENO);
+    }
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(action));
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    unsafe {
+        libc::dup2(saved_out, libc::STDOUT_FILENO);
+        libc::dup2(saved_err, libc::STDERR_FILENO);
+        libc::close(saved_out);
+        libc::close(saved_err);
+    }
+    drop(out_file);
+    drop(err_file);
+    let result = match outcome {
+        Ok(result) => result,
+        Err(_) => Err("operation panicked".to_string()),
+    };
+    (result, out_path, err_path)
+}
+
+fn replay_file(path: &Path, to_stderr: bool) {
+    if path.as_os_str().is_empty() {
+        return;
+    }
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return;
+    };
+    if to_stderr {
+        let mut target = std::io::stderr().lock();
+        let _ = std::io::copy(&mut file, &mut target);
+        let _ = std::io::Write::flush(&mut target);
+    } else {
+        let mut target = std::io::stdout().lock();
+        let _ = std::io::copy(&mut file, &mut target);
+        let _ = std::io::Write::flush(&mut target);
+    }
+}
+
+fn read_sample(path: &Path) -> String {
+    if path.as_os_str().is_empty() {
+        return String::new();
+    }
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let mut buffer = [0u8; 1024];
+    let read = std::io::Read::read(&mut file, &mut buffer).unwrap_or(0);
+    String::from_utf8_lossy(&buffer[..read]).into_owned()
+}
+
+fn trace_sample(out_path: &Path, err_path: &Path, message: &str) -> String {
+    let mut combined = read_sample(out_path);
+    combined.push_str(&read_sample(err_path));
+    if combined.trim().is_empty() {
+        message.to_string()
+    } else {
+        combined
     }
 }
 
@@ -140,6 +298,7 @@ fn run() -> Result<ExitCode, String> {
         Some("summarize") => return summary::summary_command(&raw[1..]),
         Some("demo") => return demo::demo_command(&raw[1..]),
         Some("mcp") => return mcp::command(&raw[1..]),
+        Some("logs") => return logs::logs_command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -1076,6 +1235,7 @@ Library:
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]
   rheo mcp serve                       the stdio MCP server (tools are rheo_*)
+  rheo logs tail [PATTERN] [-f]        read/follow today's trace log
 
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]

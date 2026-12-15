@@ -704,6 +704,18 @@ and `RHEO_BIN` is the explicit diagnostic override. A refusal returns
 `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
 `RHEO_MCP_DIRS`. Set `RHEO_BIN` if the config points elsewhere.
 
+### Trace logs
+
+MCP, CLI, and the OpenAI-compatible service write one JSONL event per request
+to `~/.cache/rheo/trace/trace-YYYY-MM-DD.jsonl` (UTC day). Each row records
+`surface` (`mcp`, `cli`, `openai`, `serve-mcp`), `method`, full `params`, a
+144-character `output_sample`, `output_chars`, `error`, and `ms`. Logging is
+enabled by default; `RHEO_TRACE_LOG=0` disables it, or set `RHEO_TRACE_LOG` to
+a directory to override the location. When the first event of a new UTC day
+is written, earlier `trace-*.jsonl` files are deleted. `rheo logs tail
+[PATTERN] [-f]` reads or follows today's log; `PATTERN` is a substring match
+over the JSONL line.
+
 ### Image and video assessment (advisory)
 
 `rheo ask "assess shot.png"` runs a local vision model once per image and

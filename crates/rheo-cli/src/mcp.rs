@@ -181,6 +181,7 @@ fn serve_stdio() -> Result<ExitCode, String> {
             continue;
         }
         let id = request.get("id").cloned();
+        let trace_started = Instant::now();
         let response = match method {
             "initialize" => Ok(json!({
                 "protocolVersion": "2024-11-05",
@@ -193,6 +194,29 @@ fn serve_stdio() -> Result<ExitCode, String> {
             "tools/call" => call(&request["params"], &mut sessions).map_err(RpcError::Params),
             other => Err(RpcError::Method(format!("unknown method `{other}`"))),
         };
+        let trace_sample = match &response {
+            Ok(value) if method == "tools/call" => value
+                .pointer("/content/0/text")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| value.to_string()),
+            Ok(value) => value.to_string(),
+            Err(error) => error.message().to_string(),
+        };
+        let trace_error = response.is_err()
+            || response
+                .as_ref()
+                .ok()
+                .and_then(|value| value.get("isError").and_then(Value::as_bool))
+                .unwrap_or(false);
+        rheo_host::trace::log(
+            "mcp",
+            method,
+            request.get("params").unwrap_or(&Value::Null),
+            &trace_sample,
+            trace_error,
+            trace_started.elapsed().as_millis(),
+        );
         if let Some(id) = id {
             let message = match response {
                 Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),

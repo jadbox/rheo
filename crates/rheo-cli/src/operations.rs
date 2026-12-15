@@ -357,6 +357,7 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "generate" => Some("generate"),
         "demo" => Some("demo"),
         "mcp" => Some("mcp"),
+        "logs" => Some("logs"),
         "suggest" => Some("suggest"),
         "clarify" => Some("clarify"),
         "doctor" => Some("doctor"),

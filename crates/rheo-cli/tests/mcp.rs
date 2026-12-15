@@ -1386,3 +1386,68 @@ fn mcp_session_snapshot_refreshes_after_an_external_edit() {
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-trace-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("trace dir");
+    std::fs::write(dir.join("trace-2000-01-01.jsonl"), "{}\n").expect("old trace");
+    let root = rheo_host::test_support::temp_crate("rheo-mcp-trace", &[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_TRACE_LOG", &dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let question = "report this workspace with a deliberately long question to force a long output";
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"ask",
+                "arguments":{"question":question,"root":root.to_string_lossy()}
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let _ = child.wait_with_output().expect("rheo-mcp output");
+    assert!(!dir.join("trace-2000-01-01.jsonl").exists(), "old day removed");
+    let daily: Vec<_> = std::fs::read_dir(&dir)
+        .expect("trace dir")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("trace-") && name.ends_with(".jsonl"))
+        })
+        .collect();
+    assert_eq!(daily.len(), 1, "{daily:?}");
+    let rows: Vec<Value> = std::fs::read_to_string(&daily[0])
+        .expect("trace log")
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("trace json"))
+        .collect();
+    let call = rows
+        .iter()
+        .find(|row| row["surface"] == "mcp" && row["method"] == "tools/call")
+        .unwrap_or_else(|| panic!("missing mcp tools/call trace: {rows:?}"));
+    assert_eq!(call["params"]["name"], "ask", "{call:?}");
+    assert_eq!(call["params"]["arguments"]["question"], question, "{call:?}");
+    let sample = call["output_sample"].as_str().expect("sample");
+    assert!(sample.chars().count() <= 144, "{sample:?}");
+    assert!(!sample.is_empty(), "{call:?}");
+    assert_eq!(call["error"], false, "{call:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&root);
+}

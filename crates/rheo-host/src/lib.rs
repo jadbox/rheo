@@ -25,6 +25,7 @@ pub mod session;
 pub mod soft;
 pub mod surface;
 pub mod telos;
+pub mod trace;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod update;
