@@ -772,18 +772,19 @@ and measured precision, with automatic retraction on regressions.
   proposal candidates are labelled `Hypothesized` and quarantined with
   `proposal_replay_failed`/`proposal_kind_refused`/`proposal_parse_failed`;
   admitted proposals enter the same automated gate and never store text.
-- [x] 15.5 Calibration and scale (`domain-extractor/v14`). Library run with
+- [x] 15.5 Calibration and scale (`domain-extractor/v16`). Library run with
   core + blessed catalog + shape index: **36 analyzed** (29 books + 7 blessed),
   **9 active domains** (7 blessed + auto `html5` markup_language and `bash`
   shell), **5 auto candidates / 2 admitted / 3 quarantined / 0 retracted**;
-  held-out **192/196** units matched (`html5` 93/93, bps 10000; `bash` 33/34,
-  bps 9705); quarantined auto causes: `rust_book` `insufficient_normative_blocks`,
+  held-out **192/192** units matched (`html5` 93/93, `bash` 34/34, bps 10000);
+  quarantined auto causes: `rust_book` `insufficient_normative_blocks`,
   Go book `concept_kind_conflict`, `tour-of-wgsl` `duplicate_domain` (blessed
   `wgsl` remains gold seed). 16 quarantined candidates (13 prose lexicons + 3
   auto), 182 candidates, 12 expectations (8 core + 2 mathematics branch + 2
   router), 12 plans, 159 book refusals (`121 no_typed_vocabulary`,
-  `35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 1.5 MB domain
-  model, 280 KB / 67 shapes / 221 sections shape model; `model verify` passes.
+  `35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 1.3 MB domain
+  model (content-addressed evidence store), 280 KB / 67 shapes / 221 sections
+  shape model; `model verify` passes.
   Tests: domain_induct 4, host domain 14, CLI domain_learning 9, CLI train 10;
   falsifier: admitted domain fails replay/held-out/precision/consistency,
   example becomes an axiom, proposal stores prose, or promotion needs
@@ -793,6 +794,41 @@ and measured precision, with automatic retraction on regressions.
 an example becomes an axiom; a failed revalidation stays active; a proposal
 without span replay enters the model; or promotion needs per-domain human
 review.
+
+## 16. Learning-base consolidation — shared outline, schema table, evidence ledger, pure admission — `[x]`
+
+**Requirement.** Keep the learning base elegant and robust for long-lived
+extension: one structural outline, one schema table, one evidence ledger, and
+one pure admission plan; remove duplicated schema/extraction/admission policy.
+
+**Landed.**
+
+- [x] `doc_outline.rs`: shared normalized lines, markdown headings, fenced
+  code lines, and recipe block spans, consumed by `learn::section_index` and
+  `domain_induct` instead of each re-detecting document structure.
+- [x] `schema.rs`: one declarative `SchemaSpec` table for markup/language/
+  shell/logic/mathematics/law/system routes, role expectations, heading kind
+  cues, role cue aliases, allowed concept kinds, and reserved structural
+  terms. Built-in relation names are imported from
+  `rheo_reason::domain_pack::is_builtin_relation` rather than copied.
+- [x] Content-addressed evidence ledger: `AdmissionEvidence::compute_id` and
+  `DomainModel.evidence` store each receipt once; candidates/domains carry an
+  `admission: "evidence_…"` reference, and model verification checks hashes and
+  admission gates by lookup.
+- [x] Pure `plan_auto_admission`: decides quarantine, retraction, router
+  expectation, and supersession from candidate + evidence + active model;
+  `train_domains_with_seeds` only applies the plan and handles I/O/cache/
+  report updates.
+- [x] `domain-extractor/v16`; model verify, host domain/induct tests, CLI
+  domain/train tests, and clippy pass. Library v16 measurement: 36 analyzed,
+  9 active domains, 5 auto candidates / 2 admitted / 3 quarantined / 0
+  retracted, held-out 192/192, 182 candidates, 12 expectations, 12 plans, 16
+  quarantined, 159 refusals, 1.3 MB domain model (1.5 MB before evidence-ledger
+  dedup), 280 KB / 67 shapes / 221 sections shape model; `model verify` passes.
+
+**Falsifier.** Two schema tables disagree; shape/domain parsers re-implement
+structure detection; an admission receipt differs from its evidence id; or
+training bypasses the pure admission plan for auto decisions.
 
 ## Guardrails
 

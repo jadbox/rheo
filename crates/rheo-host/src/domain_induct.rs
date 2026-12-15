@@ -41,63 +41,92 @@ struct SchemaRoute {
 }
 
 fn route_schema(schema: &str) -> Option<SchemaRoute> {
-    match schema {
-        "markup" => Some(SchemaRoute {
-            name: "markup",
-            kind: "markup_language",
-            role: "element",
-            role_kind: "type",
-        }),
-        "language" => Some(SchemaRoute {
-            name: "language",
-            kind: "programming_language",
-            role: "type",
-            role_kind: "type",
-        }),
-        "shell" => Some(SchemaRoute {
-            name: "shell",
-            kind: "shell",
-            role: "command",
-            role_kind: "operation",
-        }),
-        "logic" => Some(SchemaRoute {
-            name: "logic",
-            kind: "formal_logic",
-            role: "proposition",
-            role_kind: "type",
-        }),
-        "mathematics" => Some(SchemaRoute {
-            name: "mathematics",
-            kind: "mathematics",
-            role: "function",
-            role_kind: "function",
-        }),
-        "law" => Some(SchemaRoute {
-            name: "law",
-            kind: "legal_system",
-            role: "norm",
-            role_kind: "law",
-        }),
-        "system" => Some(SchemaRoute {
-            name: "system",
-            kind: "system",
-            role: "component",
-            role_kind: "component",
-        }),
-        _ => None,
-    }
+    let spec = crate::schema::spec(schema)?;
+    Some(SchemaRoute {
+        name: spec.schema,
+        kind: spec.kind,
+        role: spec.role,
+        role_kind: spec.role_kind,
+    })
 }
 
 fn schema_kinds(schema: &str) -> &'static [&'static str] {
-    match schema {
-        "markup" => &["type", "element", "attribute", "recipe", "relation"],
-        "language" => &["type", "function", "operation", "component", "structure", "relation"],
-        "shell" => &["operation", "component", "function", "topic", "command", "option", "relation"],
-        "logic" => &["type", "proposition", "structure", "relation", "law"],
-        "mathematics" => &["function", "type", "structure", "relation", "operation", "law"],
-        "law" => &["law", "structure", "relation", "type"],
-        "system" => &["component", "structure", "relation", "type"],
-        _ => &[],
+    crate::schema::schema_kinds(schema)
+}
+
+/// Result of the pure auto-admission decision. Training only applies these
+/// actions (retract, quarantine, insert expectation, promote, supersede).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutoAdmissionPlan {
+    pub cause: Option<String>,
+    pub retractions: Vec<(String, String)>,
+    pub expectation: Option<crate::domain::TypedExpectation>,
+    pub supersede: Option<String>,
+}
+
+/// Pure decision over candidate + evidence + active model view. No filesystem
+/// or report mutation happens here; the same policy is unit-testable in memory.
+pub fn plan_auto_admission(
+    candidate: &DomainCandidate,
+    evidence: &AdmissionEvidence,
+    source_key: &str,
+    model: &crate::domain::DomainModel,
+) -> AutoAdmissionPlan {
+    let active = |domain: &&crate::domain::DomainRecord| !model.is_retracted(&domain.id);
+    let same_source = |domain: &&crate::domain::DomainRecord| {
+        domain
+            .admission
+            .as_ref()
+            .and_then(|id| model.evidence.get(id))
+            .is_some_and(|old| old.source == source_key)
+    };
+    let old_same_name: Vec<&crate::domain::DomainRecord> = model
+        .domains
+        .iter()
+        .filter(active)
+        .filter(|domain| domain.name == candidate.name)
+        .collect();
+    let old_source = old_same_name
+        .iter()
+        .find(|domain| same_source(domain))
+        .map(|domain| domain.id.clone());
+    if !evidence.admitted {
+        let cause = evidence
+            .cause
+            .clone()
+            .unwrap_or_else(|| "auto_not_admitted".to_string());
+        let mut retractions = Vec::new();
+        if let Some(old_id) = old_source {
+            retractions.push((old_id, format!("auto_retract:{cause}")));
+        }
+        return AutoAdmissionPlan {
+            cause: Some(cause),
+            retractions,
+            expectation: None,
+            supersede: None,
+        };
+    }
+    if old_same_name
+        .iter()
+        .any(|domain| !same_source(domain))
+    {
+        return AutoAdmissionPlan {
+            cause: Some("duplicate_domain".to_string()),
+            retractions: Vec::new(),
+            expectation: None,
+            supersede: None,
+        };
+    }
+    let expectation = router_expectation(candidate, evidence);
+    AutoAdmissionPlan {
+        cause: if expectation.is_some() {
+            None
+        } else {
+            Some("router_expectation_mismatch".to_string())
+        },
+        retractions: Vec::new(),
+        expectation,
+        supersede: old_source,
     }
 }
 
@@ -176,8 +205,10 @@ pub fn verify_admission(evidence: &AdmissionEvidence) -> Result<(), String> {
     Ok(())
 }
 
-pub fn router_expectation(candidate: &DomainCandidate) -> Option<crate::domain::TypedExpectation> {
-    let admission = candidate.admission.as_ref()?;
+pub fn router_expectation(
+    candidate: &DomainCandidate,
+    admission: &AdmissionEvidence,
+) -> Option<crate::domain::TypedExpectation> {
     let route = route_schema(&admission.schema)?;
     if candidate.kind != route.kind {
         return None;
@@ -216,7 +247,7 @@ struct Builder {
     relations: BTreeMap<(String, String, String), DomainRelation>,
     signatures: BTreeMap<String, Signature>,
     units: Vec<StructuredUnit>,
-    sections: BTreeSet<String>,
+    source_kind: String,
     normative_sections: BTreeSet<String>,
     normative_blocks: usize,
     recipes: usize,
@@ -226,7 +257,14 @@ struct Builder {
 }
 
 impl Builder {
-    fn new(head: String, route: SchemaRoute, source: String, source_hash: String, license: String) -> Self {
+    fn new(
+        head: String,
+        route: SchemaRoute,
+        source: String,
+        source_hash: String,
+        license: String,
+        source_kind: &str,
+    ) -> Self {
         Self {
             display: head.replace('_', " "),
             head,
@@ -234,6 +272,7 @@ impl Builder {
             source,
             source_hash,
             license,
+            source_kind: source_kind.to_string(),
             ..Self::default()
         }
     }
@@ -301,7 +340,7 @@ impl Builder {
         self.add_relation("has_component", &head, role);
     }
 
-    fn finish(mut self, lines: &[&str], evidence_parts: EvidenceParts) -> BookExtraction {
+    fn finish(mut self, lines: &[&str]) -> BookExtraction {
         let head = self.head.clone();
         let kind = self.route.kind;
         self.add_concept(&head, kind);
@@ -398,10 +437,14 @@ impl Builder {
             cause = Some("held_out_unchecked".to_string());
         } else if precision_bps < MIN_PRECISION_BPS {
             cause = Some("below_precision_target".to_string());
-        } else if self.conflict || !evidence_parts.consistency_ok {
+        } else if self.conflict {
             cause = Some(format!(
                 "concept_kind_conflict{}",
-                if self.notes.is_empty() { String::new() } else { format!(":{}", self.notes.join("|")) }
+                if self.notes.is_empty() {
+                    String::new()
+                } else {
+                    format!(":{}", self.notes.join("|"))
+                }
             ));
         }
         let admitted = cause.is_none();
@@ -422,7 +465,7 @@ impl Builder {
             held_out_blocks,
             held_out_matched,
             precision_bps,
-            consistency_ok: !self.conflict && evidence_parts.consistency_ok,
+            consistency_ok: !self.conflict,
             admitted,
             cause: cause.clone(),
             units: self.units.clone(),
@@ -435,6 +478,7 @@ impl Builder {
                 kind: "rule".to_string(),
             },
         ];
+        let evidence_id = evidence.compute_id();
         let mut candidate = DomainCandidate {
             id: String::new(),
             name: self.head.clone(),
@@ -454,11 +498,11 @@ impl Builder {
             cause: cause.clone(),
             expectation_id: None,
             licensed_quotes: Vec::new(),
-            admission: Some(evidence.clone()),
+            admission: Some(evidence_id),
             provenance: vec![DomainProvenance {
                 source: self.source.clone(),
                 source_hash: self.source_hash.clone(),
-                kind: evidence_parts.source_kind,
+                kind: self.source_kind.clone(),
                 locator: format!("lines:1-{}", lines.len()),
                 license: self.license.clone(),
             }],
@@ -466,11 +510,6 @@ impl Builder {
         crate::domain::seal_candidate(&mut candidate);
         BookExtraction { candidate, evidence }
     }
-}
-
-struct EvidenceParts {
-    consistency_ok: bool,
-    source_kind: String,
 }
 
 fn replay_unit(unit: &StructuredUnit, lines: &[&str]) -> bool {
@@ -600,19 +639,15 @@ pub fn ingest_book_with_proposals(
 ) -> Option<BookExtraction> {
     let raw = crate::learn::normalize_text(text);
     let raw_lines: Vec<&str> = raw.lines().collect();
-    let normalized = crate::learn::normalize_document(text);
-    let lines: Vec<&str> = normalized.lines().collect();
+    let outline = crate::doc_outline::outline(text);
+    let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     if lines.len() < 20 {
         return None;
     }
-    let license = license_hint(&normalized);
+    let license = license_hint(&outline.lines.join("\n"));
     let head = derive_head(key, &raw, &raw_lines);
-    let display = head.replace('_', " ");
     // Markdown structured language book.
-    let markdown_headings = lines.iter().filter(|line| line.trim_start().starts_with('#')).count();
-    if markdown_headings >= 2
-        && lines.iter().any(|line| line.trim_start().starts_with("```"))
-    {
+    if outline.markdown_headings.len() >= 2 && outline.has_fences() {
         let route = route_schema("language")?;
         let builder = extract_markdown_book(
             head, route, key, hash, license, &lines, source_kind,
@@ -620,9 +655,17 @@ pub fn ingest_book_with_proposals(
         return Some(apply_proposals(builder, &lines, hash, proposals));
     }
     // Recipe book (Problem/Solution normative blocks).
-    if count_recipe_blocks(&lines) >= 2 {
+    if outline.recipes.len() >= 2 {
         let route = route_schema("markup")?;
-        let builder = extract_recipe_book(head, route, key, hash, license, &lines, source_kind);
+        let builder = extract_recipe_book(
+            head,
+            route,
+            key,
+            hash,
+            license,
+            source_kind,
+            &outline,
+        );
         return Some(apply_proposals(builder, &lines, hash, proposals));
     }
     // Page-form shell book: prompt lines and numbered outline.
@@ -636,7 +679,6 @@ pub fn ingest_book_with_proposals(
         let builder = extract_shell_book(head, route, key, hash, license, &lines, source_kind);
         return Some(apply_proposals(builder, &lines, hash, proposals));
     }
-    let _ = display;
     None
 }
 
@@ -713,7 +755,7 @@ fn apply_proposals(
                 evidence.units_total = evidence.units.len();
                 evidence.replay_checked = evidence.units.len();
                 evidence.replay_matched = evidence.units.len();
-                extraction.candidate.admission = Some(evidence.clone());
+                extraction.candidate.admission = Some(evidence.compute_id());
                 extraction.candidate.status = "quarantined".to_string();
                 extraction.evidence = evidence;
                 crate::domain::seal_candidate(&mut extraction.candidate);
@@ -736,120 +778,10 @@ fn mark_proposal_failure(extraction: &mut BookExtraction, reason: &str) {
     };
     extraction.evidence.admitted = false;
     extraction.evidence.cause = Some(cause.clone());
-    if let Some(admission) = extraction.candidate.admission.as_mut() {
-        admission.admitted = false;
-        admission.cause = Some(cause.clone());
-    }
+    extraction.candidate.admission = Some(extraction.evidence.compute_id());
     extraction.candidate.cause = Some(cause);
     extraction.candidate.tier = "Hypothesized".to_string();
     crate::domain::seal_candidate(&mut extraction.candidate);
-}
-
-fn count_recipe_blocks(lines: &[&str]) -> usize {
-    let mut count = 0usize;
-    for index in 0..lines.len() {
-        if recipe_at(lines, index).is_some() {
-            count += 1;
-        }
-    }
-    count
-}
-
-fn next_nonempty(lines: &[&str], mut index: usize) -> Option<usize> {
-    while index < lines.len() {
-        if !lines[index].trim().is_empty() {
-            return Some(index);
-        }
-        index += 1;
-    }
-    None
-}
-
-struct RecipeBlock<'a> {
-    title: String,
-    title_line: usize,
-    solution_start: usize,
-    end_line: usize,
-    solution_lines: Vec<(usize, &'a str)>,
-}
-
-fn recipe_at<'a>(lines: &'a [&'a str], index: usize) -> Option<RecipeBlock<'a>> {
-    let raw_title = lines.get(index)?.trim();
-    if raw_title.len() < 3 || raw_title.len() > 90 {
-        return None;
-    }
-    if matches!(
-        raw_title,
-        "Problem" | "Solution" | "Discussion" | "See Also" | "Introduction" | "Contents"
-    ) || raw_title.starts_with("=== page")
-        || raw_title.contains('|')
-        || raw_title.starts_with("Figure")
-        || raw_title.starts_with("Table")
-        || raw_title.starts_with("Chapter ")
-    {
-        return None;
-    }
-    let problem = next_nonempty(lines, index + 1)?;
-    if lines[problem].trim() != "Problem" {
-        return None;
-    }
-    let mut solution = None;
-    let mut cursor = problem + 1;
-    let mut problem_text = String::new();
-    while cursor < lines.len() {
-        let line = lines[cursor].trim();
-        if line == "Solution" {
-            solution = Some(cursor);
-            break;
-        }
-        if line.starts_with("=== page") {
-            cursor += 1;
-            continue;
-        }
-        if line == "Discussion" || line == "Problem" {
-            return None;
-        }
-        problem_text.push_str(line);
-        problem_text.push(' ');
-        cursor += 1;
-    }
-    let solution = solution?;
-    let words: Vec<&str> = problem_text
-        .split_whitespace()
-        .filter(|word| word.chars().any(|ch| ch.is_ascii_alphabetic()))
-        .collect();
-    if words.len() < 4 {
-        return None;
-    }
-    let mut end_line = solution + 1;
-    let mut solution_lines = Vec::new();
-    while end_line < lines.len() {
-        let line = lines[end_line].trim();
-        if line == "Discussion" || line == "See Also" || line == "Problem" {
-            break;
-        }
-        if line.starts_with("=== page") {
-            end_line += 1;
-            continue;
-        }
-        if recipe_at(lines, end_line).is_some() {
-            break;
-        }
-        if !line.is_empty() {
-            solution_lines.push((end_line + 1, lines[end_line]));
-        }
-        end_line += 1;
-    }
-    if solution_lines.iter().all(|(_, line)| line.trim().len() < 3) {
-        return None;
-    }
-    Some(RecipeBlock {
-        title: raw_title.to_string(),
-        title_line: index + 1,
-        solution_start: solution + 1,
-        end_line,
-        solution_lines,
-    })
 }
 
 fn extract_recipe_book(
@@ -858,10 +790,12 @@ fn extract_recipe_book(
     key: &str,
     hash: &str,
     license: String,
-    lines: &[&str],
     source_kind: &str,
+    outline: &crate::doc_outline::Outline,
 ) -> BookExtraction {
-    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license);
+    let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
+    let recipes = &outline.recipes;
+    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license, source_kind);
     builder.add_role("element", "type");
     builder.add_role("attribute", "type");
     let tag_re = Regex::new(r"<([A-Za-z][A-Za-z0-9-]*)(\s[^<>]*)?>").unwrap();
@@ -870,10 +804,7 @@ fn extract_recipe_book(
     let mut tags: BTreeMap<String, usize> = BTreeMap::new();
     let mut attrs: BTreeMap<String, usize> = BTreeMap::new();
     let mut pairs: BTreeSet<(String, String, usize)> = BTreeSet::new();
-    for index in 0..lines.len() {
-        let Some(recipe) = recipe_at(lines, index) else {
-            continue;
-        };
+    for recipe in recipes {
         let term = normalize_id(&recipe.title);
         if term.is_empty() || term.len() > 80 || reserved_term(&term) {
             continue;
@@ -885,11 +816,8 @@ fn extract_recipe_book(
             builder.recipes += 1;
             builder.normative_blocks += 1;
             builder.normative_sections.insert(term.clone());
-            builder.sections.insert(term.clone());
         }
-        let solution_start = recipe.solution_start;
-        let end_line = recipe.end_line;
-        if solution_start == 0 || end_line <= solution_start {
+        if recipe.solution_start == 0 || recipe.end_line <= recipe.solution_start {
             continue;
         }
         for (line_no, raw) in &recipe.solution_lines {
@@ -944,12 +872,7 @@ fn extract_recipe_book(
         // relations are counted separately; keep a typed unit only for syntax pairs
         let _ = line;
     }
-    builder.normative_sections = builder.sections.clone();
-    let evidence_parts = EvidenceParts {
-        consistency_ok: true,
-        source_kind: source_kind.to_string(),
-    };
-    builder.finish(lines, evidence_parts)
+    builder.finish(&lines)
 }
 
 fn extract_shell_book(
@@ -961,7 +884,7 @@ fn extract_shell_book(
     lines: &[&str],
     source_kind: &str,
 ) -> BookExtraction {
-    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license);
+    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license, source_kind);
     builder.add_role("command", "operation");
     let heading_re = Regex::new(r"^(\d+(?:\.\d+)+|[A-Z]\.\d+)\.?\s+(.+)$").unwrap();
     let prompt_re = Regex::new(r"^\$\s+([A-Za-z_][A-Za-z0-9_.-]*)").unwrap();
@@ -1000,7 +923,6 @@ fn extract_shell_book(
             if !excluded {
                 builder.normative_blocks += 1;
                 builder.normative_sections.insert(chapter.clone());
-                builder.sections.insert(chapter.clone());
             }
             let kind = tech_heading_kind(title, "shell");
             if terms.insert(term.clone()) && terms.len() <= MAX_TERMS {
@@ -1043,11 +965,7 @@ fn extract_shell_book(
             }
         }
     }
-    let evidence_parts = EvidenceParts {
-        consistency_ok: true,
-        source_kind: source_kind.to_string(),
-    };
-    builder.finish(lines, evidence_parts)
+    builder.finish(lines)
 }
 
 fn extract_markdown_book(
@@ -1059,7 +977,7 @@ fn extract_markdown_book(
     lines: &[&str],
     source_kind: &str,
 ) -> BookExtraction {
-    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license);
+    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license, source_kind);
     let heading_re = Regex::new(r"^(#{1,6})\s+(.+?)\s*#*\s*$").unwrap();
     let bullet_re = Regex::new(r"^[-*]\s+(?:\*\*)?`([^`]+)`(?:\*\*)?(?:\s*[-:—]\s*|\s+)(.+)$").unwrap();
     let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_<>]+))?").unwrap();
@@ -1140,7 +1058,6 @@ fn extract_markdown_book(
             heading_count += 1;
             builder.normative_blocks += 1;
             builder.normative_sections.insert(current_section.clone());
-            builder.sections.insert(current_section.clone());
             let kind = tech_heading_kind(title, "language");
             if terms.insert(term.clone()) && terms.len() <= MAX_TERMS {
                 builder.add_concept(&term, &kind);
@@ -1179,67 +1096,23 @@ fn extract_markdown_book(
     if heading_count == 0 {
         builder.normative_blocks = 0;
     }
-    let evidence_parts = EvidenceParts {
-        consistency_ok: true,
-        source_kind: source_kind.to_string(),
-    };
-    builder.finish(lines, evidence_parts)
+    builder.finish(lines)
 }
 
 fn tech_heading_kind(title: &str, schema: &str) -> String {
-    let lower = title.to_ascii_lowercase();
-    if schema == "shell" {
-        if lower.contains("command") || lower.contains("option") || lower.contains("argument") {
-            return "operation".to_string();
-        }
-        if lower.contains("variable") || lower.contains("parameter") || lower.contains("array") {
-            return "component".to_string();
-        }
-        if lower.contains("function") || lower.contains("script") {
-            return "function".to_string();
-        }
-        if lower.contains("pipeline") || lower.contains("redirect") || lower.contains("operator") || lower.contains("quoting") || lower.contains("expansion") || lower.contains("substitution") {
-            return "operation".to_string();
-        }
-        return "topic".to_string();
-    }
-    if schema == "language" {
-        if lower.contains("type") || lower.contains("scalar") || lower.contains("vector") || lower.contains("matrix") || lower.contains("array") || lower.contains("struct") || lower.contains("pointer") || lower.contains("atomic") {
-            return "type".to_string();
-        }
-        if lower.contains("function") || lower.contains("call") || lower.contains("entry") {
-            return "function".to_string();
-        }
-        if lower.contains("attribute") || lower.contains("binding") || lower.contains("buffer") || lower.contains("texture") || lower.contains("uniform") || lower.contains("storage") {
-            return "component".to_string();
-        }
-        if lower.contains("expression") || lower.contains("operator") || lower.contains("variable") || lower.contains("control") || lower.contains("statement") || lower.contains("loop") || lower.contains("switch") || lower.contains("for") || lower.contains("if") || lower.contains("while") || lower.contains("let") || lower.contains("const") || lower.contains("override") {
-            return "operation".to_string();
-        }
-        return "structure".to_string();
-    }
-    "structure".to_string()
+    crate::schema::heading_kind(title, schema)
 }
 
 fn add_cue_roles(builder: &mut Builder, title: &str, section: &str, line: usize) {
+    let schema = builder.route.name;
     let lower = title.to_ascii_lowercase();
     let words: BTreeSet<&str> = lower
         .split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect();
-    // Explicit cue table, not entity-name branching.
-    for (role, kind, aliases) in [
-        ("command", "operation", &["command", "commands"][..]),
-        ("option", "operation", &["option", "options"][..]),
-        ("type", "type", &["type", "types"][..]),
-        ("element", "type", &["element", "elements"][..]),
-        ("attribute", "type", &["attribute", "attributes"][..]),
-        ("function", "function", &["function", "functions"][..]),
-        ("proposition", "type", &["proposition", "propositions"][..]),
-        ("norm", "law", &["law", "laws", "constitution", "constitutional"][..]),
-    ] {
-        if aliases.iter().any(|alias| words.contains(*alias)) {
-            builder.add_role_unit(role, kind, section, line);
+    for cue in crate::schema::role_cues(schema) {
+        if cue.aliases.iter().any(|alias| words.contains(*alias)) {
+            builder.add_role_unit(cue.role, cue.kind, section, line);
         }
     }
 }
@@ -1299,26 +1172,7 @@ fn derive_head(key: &str, _text: &str, lines: &[&str]) -> String {
 }
 
 fn reserved_term(name: &str) -> bool {
-    matches!(
-        name,
-        "uses"
-            | "has_component"
-            | "has_attribute"
-            | "has_option"
-            | "is_a"
-            | "specializes"
-            | "requires"
-            | "part_of"
-            | "defines"
-            | "proves"
-            | "derives"
-            | "expects"
-            | "kind"
-            | "key"
-            | "partition"
-            | "inherits"
-            | "binds"
-    )
+    crate::schema::is_reserved_term(name)
 }
 
 fn title_token(text: &str) -> Option<String> {
@@ -1488,7 +1342,7 @@ mod tests {
         assert!(book.evidence.signatures >= 2);
         assert!(book.evidence.held_out_blocks > 0);
         assert!(book.evidence.replay_matched == book.evidence.replay_checked);
-        assert!(router_expectation(&book.candidate).is_some());
+        assert!(router_expectation(&book.candidate, &book.evidence).is_some());
         assert!(book
             .candidate
             .concepts

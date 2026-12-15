@@ -816,7 +816,8 @@ fn cli_structured_book_auto_admits_without_core_catalog_or_expectation_seed() {
     let domain = &listed_json["domains"][0];
     assert_eq!(domain["name"], "zorch", "{listed_json}");
     assert_eq!(domain["kind"], "programming_language", "{listed_json}");
-    assert_eq!(domain["admission"]["schema"], "language", "{listed_json}");
-    assert_eq!(domain["admission"]["admitted"], true, "{listed_json}");
+    let evidence_id = domain["admission"].as_str().expect("admission evidence id");
+    assert_eq!(listed_json["evidence"][evidence_id]["schema"], "language", "{listed_json}");
+    assert_eq!(listed_json["evidence"][evidence_id]["admitted"], true, "{listed_json}");
     let _ = fs::remove_dir_all(&root);
 }

@@ -12,6 +12,8 @@ pub mod docdrift;
 mod documents;
 pub mod domain;
 pub mod domain_induct;
+pub mod doc_outline;
+pub mod schema;
 pub mod form;
 pub mod learn;
 mod help;

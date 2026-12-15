@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v14";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v16";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -128,6 +128,33 @@ impl AdmissionEvidence {
         self.units.sort();
         self.units.dedup();
     }
+
+    pub fn compute_id(&self) -> String {
+        format!(
+            "evidence_{}",
+            short_digest(&canonical_json(&json!({
+                "schema": self.schema,
+                "source": self.source,
+                "source_hash": self.source_hash,
+                "normative_blocks": self.normative_blocks,
+                "sections": self.sections,
+                "relations": self.relations,
+                "rules": self.rules,
+                "signatures": self.signatures,
+                "recipes": self.recipes,
+                "units_total": self.units_total,
+                "replay_checked": self.replay_checked,
+                "replay_matched": self.replay_matched,
+                "held_out_blocks": self.held_out_blocks,
+                "held_out_matched": self.held_out_matched,
+                "precision_bps": self.precision_bps,
+                "consistency_ok": self.consistency_ok,
+                "admitted": self.admitted,
+                "cause": self.cause,
+                "units": self.units,
+            })))
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,7 +183,7 @@ pub struct DomainRecord {
     #[serde(default)]
     pub licensed_quotes: Vec<LicensedQuote>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub admission: Option<AdmissionEvidence>,
+    pub admission: Option<String>,
     pub expectation_id: String,
     pub receipt_id: String,
 }
@@ -214,7 +241,7 @@ pub struct DomainCandidate {
     #[serde(default)]
     pub licensed_quotes: Vec<LicensedQuote>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub admission: Option<AdmissionEvidence>,
+    pub admission: Option<String>,
     #[serde(default)]
     pub provenance: Vec<DomainProvenance>,
 }
@@ -340,6 +367,8 @@ pub struct DomainModel {
     pub links: Vec<CrossLink>,
     #[serde(default)]
     pub retracted: Vec<Retraction>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub evidence: BTreeMap<String, AdmissionEvidence>,
 }
 
 impl DomainModel {
@@ -355,6 +384,7 @@ impl DomainModel {
             licensed_quotes: Vec::new(),
             links: Vec::new(),
             retracted: Vec::new(),
+            evidence: BTreeMap::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -387,6 +417,7 @@ impl DomainModel {
             "licensed_quotes": self.licensed_quotes,
             "links": self.links,
             "retracted": self.retracted,
+            "evidence": self.evidence,
         });
         format!("domain_model_{}", short_digest(&canonical_json(&payload)))
     }
@@ -525,8 +556,14 @@ impl DomainModel {
                     domain.id
                 ));
             }
-            if let Some(admission) = &domain.admission {
-                crate::domain_induct::verify_admission(admission).map_err(|reason| {
+            if let Some(evidence_id) = &domain.admission {
+                let evidence = self.evidence.get(evidence_id).ok_or_else(|| {
+                    format!(
+                        "domain model: domain `{}` names missing evidence `{evidence_id}`",
+                        domain.id
+                    )
+                })?;
+                crate::domain_induct::verify_admission(evidence).map_err(|reason| {
                     format!("domain model: domain `{}` admission: {reason}", domain.id)
                 })?;
             }
@@ -539,6 +576,25 @@ impl DomainModel {
                 return Err(format!(
                     "domain model: domain `{}` has an unlicensed quote",
                     domain.id
+                ));
+            }
+        }
+        for (evidence_id, evidence) in &self.evidence {
+            if evidence_id != &evidence.compute_id() {
+                return Err(format!(
+                    "domain model: evidence `{evidence_id}` hash mismatch"
+                ));
+            }
+            if evidence.admitted {
+                crate::domain_induct::verify_admission(evidence).map_err(|reason| {
+                    format!("domain model: evidence `{evidence_id}`: {reason}")
+                })?;
+            } else if evidence.schema.trim().is_empty()
+                || evidence.source_hash.trim().is_empty()
+                || evidence.source.trim().is_empty()
+            {
+                return Err(format!(
+                    "domain model: evidence `{evidence_id}` is malformed"
                 ));
             }
         }
@@ -587,7 +643,13 @@ impl DomainModel {
                     ));
                 }
             }
-            if let Some(admission) = &candidate.admission {
+            if let Some(evidence_id) = &candidate.admission {
+                let admission = self.evidence.get(evidence_id).ok_or_else(|| {
+                    format!(
+                        "domain model: candidate `{}` names missing evidence `{evidence_id}`",
+                        candidate.id
+                    )
+                })?;
                 if candidate.status == "promoted" {
                     crate::domain_induct::verify_admission(admission).map_err(|reason| {
                         format!("domain model: candidate `{}` admission: {reason}", candidate.id)
@@ -1223,6 +1285,7 @@ struct ExtractedSource {
     candidate: Option<DomainCandidate>,
     expectations: Vec<TypedExpectation>,
     refusal: Option<String>,
+    evidence: Option<AdmissionEvidence>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1740,6 +1803,7 @@ fn extract_source_at(
                 candidate: None,
                 expectations,
                 refusal: None,
+                evidence: None,
             });
         }
         let cause = if narrative {
@@ -1753,6 +1817,7 @@ fn extract_source_at(
             candidate: None,
             expectations: Vec::new(),
             refusal: Some(cause.to_string()),
+            evidence: None,
         });
     }
     let name = main_name.unwrap_or_else(|| "domain".to_string());
@@ -1818,6 +1883,7 @@ fn extract_source_at(
         candidate: Some(candidate),
         expectations,
         refusal: None,
+        evidence: None,
     })
 }
 
@@ -2818,6 +2884,7 @@ fn extract_blessed_source(
         candidate: Some(candidate),
         expectations,
         refusal: None,
+        evidence: None,
     })
 }
 
@@ -3038,6 +3105,7 @@ pub fn train_domains_with_seeds(
                     candidate: Some(book.candidate),
                     expectations: Vec::new(),
                     refusal: None,
+                    evidence: Some(book.evidence),
                 }));
             }
         }
@@ -3051,10 +3119,7 @@ pub fn train_domains_with_seeds(
             .iter()
             .filter(|domain| {
                 !model.is_retracted(&domain.id)
-                    && domain
-                        .admission
-                        .as_ref()
-                        .is_some_and(|admission| admission.source == input.key)
+                    && auto_domain_from_source(&model, domain, &input.key)
             })
             .map(|domain| (domain.id.clone(), domain.name.clone()))
             .collect();
@@ -3082,6 +3147,12 @@ pub fn train_domains_with_seeds(
                 report.refused += 1;
                 *report.refused_causes.entry(cause).or_default() += 1;
                 continue;
+            }
+            if let Some(evidence) = extracted.evidence.clone() {
+                let id = evidence.compute_id();
+                if model.evidence.insert(id, evidence).is_none() {
+                    dirty = true;
+                }
             }
         let mut added_expectations = 0usize;
         for expectation in extracted.expectations {
@@ -3114,41 +3185,37 @@ pub fn train_domains_with_seeds(
                 }
                 continue;
             }
-            let auto_evidence = candidate.admission.clone();
+            let auto_evidence = candidate
+                .admission
+                .as_ref()
+                .and_then(|evidence_id| model.evidence.get(evidence_id))
+                .cloned();
+            let mut auto_supersede = None;
+            let mut auto_expectation = None;
             if let Some(admission) = &auto_evidence {
                 report.auto_candidates += 1;
                 report.held_out_checked += admission.held_out_blocks;
                 report.held_out_matched += admission.held_out_matched;
-                if !admission.admitted {
-                    let cause = admission
-                        .cause
-                        .clone()
-                        .unwrap_or_else(|| "auto_not_admitted".to_string());
-                    if let Some(old_id) = model
-                        .domains
-                        .iter()
-                        .find(|domain| {
-                            domain.name == candidate.name
-                                && !model.is_retracted(&domain.id)
-                                && domain
-                                    .admission
-                                    .as_ref()
-                                    .is_some_and(|old| old.source == input.key)
-                        })
-                        .map(|domain| domain.id.clone())
-                        && model
-                            .retract(&old_id, &format!("auto_retract:{cause}"))
-                            .is_ok()
-                    {
+                let plan = crate::domain_induct::plan_auto_admission(
+                    &candidate,
+                    admission,
+                    &input.key,
+                    &model,
+                );
+                for (old_id, reason) in &plan.retractions {
+                    if model.retract(old_id, reason).is_ok() {
                         report.auto_retracted += 1;
                     }
+                }
+                auto_supersede = plan.supersede.clone();
+                if let Some(cause) = plan.cause.clone() {
                     if let Ok(pack) = build_lexicon_pack(&candidate) {
                         candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
                         candidate.pack_hash = Some(pack.hash);
                         candidate.pack_text = Some(pack.to_text());
                     }
                     candidate.status = "quarantined".to_string();
-                    candidate.cause = Some(cause.clone());
+                    candidate.cause = Some(cause);
                     report.quarantined += 1;
                     quarantined_here += 1;
                     report.auto_quarantined += 1;
@@ -3157,35 +3224,7 @@ pub fn train_domains_with_seeds(
                     dirty = true;
                     continue;
                 }
-                if let Some(existing) = model
-                    .domains
-                    .iter()
-                    .find(|domain| {
-                        domain.name == candidate.name && !model.is_retracted(&domain.id)
-                    })
-                {
-                    let same_auto_source = existing
-                        .admission
-                        .as_ref()
-                        .is_some_and(|old| old.source == input.key);
-                    if !same_auto_source {
-                        let cause = "duplicate_domain".to_string();
-                        if let Ok(pack) = build_lexicon_pack(&candidate) {
-                            candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
-                            candidate.pack_hash = Some(pack.hash);
-                            candidate.pack_text = Some(pack.to_text());
-                        }
-                        candidate.status = "quarantined".to_string();
-                        candidate.cause = Some(cause);
-                        report.quarantined += 1;
-                        quarantined_here += 1;
-                        report.auto_quarantined += 1;
-                        report.quarantined_ids.push(candidate.id.clone());
-                        model.candidates.push(candidate);
-                        dirty = true;
-                        continue;
-                    }
-                }
+                auto_expectation = plan.expectation;
             }
             // Cross-source counterexample scan: same concept name with a
             // different kind, or same law/subject with a different formula.
@@ -3250,9 +3289,7 @@ pub fn train_domains_with_seeds(
                         candidate.pack_name = Some(format!("domain-{}", candidate.name));
                         candidate.pack_hash = Some(pack.hash);
                         candidate.pack_text = Some(pack.to_text());
-                        if auto_evidence.is_some()
-                            && let Some(expectation) =
-                                crate::domain_induct::router_expectation(&candidate)
+                        if let Some(expectation) = auto_expectation.clone()
                             && !model
                                 .expectations
                                 .iter()
@@ -3327,20 +3364,8 @@ pub fn train_domains_with_seeds(
                             if auto_evidence.is_some() {
                                 report.auto_admitted += 1;
                                 active_auto_names.insert(domain.name.clone());
-                                let old_same: Option<String> = model
-                                    .domains
-                                    .iter()
-                                    .filter(|old| {
-                                        old.name == domain.name
-                                            && old.id != domain.id
-                                            && !model.is_retracted(&old.id)
-                                            && old.admission.as_ref().is_some_and(|admission| {
-                                                admission.source == input.key
-                                            })
-                                    })
-                                    .map(|old| old.id.clone())
-                                    .next();
-                                if let Some(old_id) = old_same
+                                if let Some(old_id) = auto_supersede.clone()
+                                    && old_id != domain.id
                                     && model.retract(&old_id, "auto_superseded").is_ok()
                                 {
                                     report.auto_retracted += 1;
@@ -3637,6 +3662,18 @@ pub fn retract_domain(dir: &Path, domain_id: &str, reason: &str) -> Result<Domai
     manifest.model_id = new_id.clone();
     save_domain_model(dir, &model, &manifest)?;
     Ok(model)
+}
+
+fn auto_domain_from_source(
+    model: &DomainModel,
+    domain: &DomainRecord,
+    source_key: &str,
+) -> bool {
+    domain
+        .admission
+        .as_ref()
+        .and_then(|evidence_id| model.evidence.get(evidence_id))
+        .is_some_and(|evidence| evidence.source == source_key)
 }
 
 fn find_domain<'a>(model: &'a DomainModel, term: &str) -> Option<&'a DomainRecord> {

@@ -127,6 +127,27 @@ pub struct PackParts<'a> {
 /// engine cannot test is a named refusal.
 pub const LAW_PROPERTIES: [&str; 3] = ["associative", "commutative", "idempotent"];
 
+/// The built-in relation vocabulary every compiled pack declares. One table:
+/// the compiler writes it and learners must not redefine a term with this
+/// name under a conflicting kind.
+pub const BUILTIN_RELATIONS: [(&str, usize); 9] = [
+    ("is_a", 2),
+    ("associative", 1),
+    ("commutative", 1),
+    ("idempotent", 1),
+    ("kind", 2),
+    ("key", 1),
+    ("partition", 2),
+    ("inherits", 2),
+    ("binds", 2),
+];
+
+pub fn is_builtin_relation(name: &str) -> bool {
+    BUILTIN_RELATIONS
+        .iter()
+        .any(|(relation, _)| *relation == name)
+}
+
 /// A content-addressed domain theory: a canonical body and its FNV-1a hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainPack {

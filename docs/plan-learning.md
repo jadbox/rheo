@@ -926,14 +926,40 @@ active auto-domains with receipts; license is provenance only. Optional
 `<source>.proposals.json` sidecars accept LLM-proposed units only after line
 replay; failures are labelled `Hypothesized` and quarantined.
 
-Library v14 (`domain-extractor/v14` with core, catalog, and shape index):
+Library v16 (`domain-extractor/v16` with core, catalog, and shape index):
 36 analyzed (29 books + 7 blessed), 9 active domains (7 blessed + auto `html5`
 markup_language and `bash` shell), 5 auto candidates / 2 admitted / 3
-quarantined / 0 retracted, held-out 192/196 (html5 93/93 bps 10000, bash 33/34
-bps 9705), 16 quarantined candidates (13 lexicons + 3 auto), 182 candidates,
+quarantined / 0 retracted, held-out 192/192 (html5 93/93, bash 34/34, bps
+10000), 16 quarantined candidates (13 lexicons + 3 auto), 182 candidates,
 12 expectations, 12 plans, 159 book refusals (`121 no_typed_vocabulary`,
-`35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 1.5 MB domain
-model; shape model unchanged 280 KB / 67 shapes / 221 sections; `model verify`
-passes. Auto-quarantine causes: Rust `insufficient_normative_blocks`, Go
-`concept_kind_conflict`, WGSL `duplicate_domain` (blessed gold seed kept).
+`35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 1.3 MB domain
+model (content-addressed evidence ledger); shape model unchanged 280 KB /
+67 shapes / 221 sections; `model verify` passes. Auto-quarantine causes: Rust
+`insufficient_normative_blocks`, Go `concept_kind_conflict`, WGSL
+`duplicate_domain` (blessed gold seed kept).
 Tests: domain_induct 4, host domain 14, CLI domain_learning 9, CLI train 10.
+
+
+### 12.16 Learning base consolidation (v15)
+
+- `doc_outline.rs` is the shared structural view (normalized lines, markdown
+  headings, fences, recipe spans); `learn::section_index` and `domain_induct`
+  consume it.
+- `schema.rs` is the one declarative schema table: route/kind/role/kind cues,
+  allowed kinds, role aliases, and reserved structural terms (built-in
+  relations come from `DomainPack::is_builtin_relation`).
+- `AdmissionEvidence` is content-addressed and stored once in
+  `DomainModel.evidence`; candidates and domains reference `evidence_<hash>`.
+  `plan_auto_admission` is the pure decision over candidate + evidence + active
+  model for quarantine/retraction/expectation/supersession; training only
+  applies the plan.
+
+
+### 12.17 v16 measurement
+
+After the evidence-ledger dedup and schema/outline consolidation, library v16
+(`domain-extractor/v16`): 36 analyzed, 9 active domains, 5 auto candidates /
+2 admitted / 3 quarantined / 0 retracted, held-out 192/192 (html5 93/93, bash
+34/34, precision bps 10000), 182 candidates, 12 expectations, 12 plans, 16
+quarantined, 159 refusals, domain model 1.3 MB (from 1.5 MB), shape model
+280 KB / 67 shapes / 221 sections; `model verify` passes.

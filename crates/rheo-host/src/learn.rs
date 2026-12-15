@@ -541,10 +541,16 @@ pub fn section_index(
 ) -> Vec<SectionRecord> {
     const MAX_SECTION_LINES: usize = 200;
     const MAX_SECTIONS: usize = 256;
-    let lines: Vec<&str> = text.lines().collect();
+    let outline = crate::doc_outline::outline(text);
+    let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     if lines.is_empty() {
         return Vec::new();
     }
+    let heading_lines: BTreeSet<usize> = outline
+        .markdown_headings
+        .iter()
+        .map(|heading| heading.line)
+        .collect();
     let mut records = Vec::new();
     let mut start = 1usize;
     let mut forms: BTreeMap<String, usize> = BTreeMap::new();
@@ -562,7 +568,7 @@ pub fn section_index(
     };
     for (index, line) in lines.iter().enumerate() {
         let line_no = index + 1;
-        let heading = line.trim_start().starts_with('#');
+        let heading = heading_lines.contains(&line_no);
         if line_no > start && (heading || line_no - start >= MAX_SECTION_LINES) {
             flush(start, line_no - 1, &mut forms);
             start = line_no;

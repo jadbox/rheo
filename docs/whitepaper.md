@@ -974,14 +974,19 @@ furniture do not become axioms.
 **Structured books are admitted by measured evidence, not manual review.**
 Format-aware ingestion lowers recipes, page-form outlines/prompts, and generic
 markdown headings/bullets/declarations into text-free typed units with source
-hashes and line locators. A deterministic structural router supplies schema
-expectations (`markup`, `language`, `shell`, `logic`, `mathematics`, `law`)
-rather than authored per-domain seeds. Automated admission records
-`AdmissionEvidence` (normative blocks/sections, typed relations/rules/
-signatures/recipes, span replay, leave-one-section-out schema prediction,
-precision bps, consistency) and requires replay, held-out and precision floors;
-a failed or stale domain is quarantined or automatically retracted with a
-receipt. Optional `<source>.proposals.json` sidecars accept LLM proposals
+hashes and line locators. A shared document outline owns normalized lines,
+headings, fences, and recipe spans; one declarative schema table owns routes,
+role expectations, cue aliases, allowed kinds, and the built-in relation
+vocabulary. A deterministic structural router supplies schema expectations
+(`markup`, `language`, `shell`, `logic`, `mathematics`, `law`) rather than
+authored per-domain seeds. Automated admission records `AdmissionEvidence`
+(normative blocks/sections, typed relations/rules/signatures/recipes, span
+replay, leave-one-section-out schema prediction, precision bps, consistency)
+once in a content-addressed model evidence ledger; candidates and domains
+reference the evidence id. A pure admission-plan function decides quarantine,
+retraction, expectation matching, and supersession; replay, held-out, and
+precision floors gate admission, and a failed or stale domain is quarantined or
+automatically retracted with a receipt. Optional `<source>.proposals.json` sidecars accept LLM proposals
 outside the answer path only when each unit replays from its source line;
 failed proposals remain `Hypothesized`. License metadata is provenance, not an
 admission gate, because the model stores normalized logical form only.
