@@ -119,12 +119,36 @@ pub fn review_document(root: &Path, source: &str, text: &str) -> FeatureReviewRe
 }
 
 fn review_rows(root: &Path, features: Vec<FeatureSpec>) -> FeatureReviewReport {
+    if let Ok(session) = rheo_host::session::ProjectSession::open(root) {
+        let bodies = crawl::census(session.root());
+        let tested = session.tested_report().ok();
+        let contracts = session
+            .contract_report(None, None)
+            .unwrap_or_else(|_| rheo_read::contracts::report(session.root()));
+        return collect_review_rows(
+            session.root(),
+            features,
+            &bodies,
+            tested.as_ref(),
+            &contracts,
+        );
+    }
     let bodies = crawl::census(root);
     let tested = plugin_lsp::scan_workspace(root).ok();
     let contracts = rheo_read::contracts::report(root);
+    collect_review_rows(root, features, &bodies, tested.as_ref(), &contracts)
+}
+
+fn collect_review_rows(
+    root: &Path,
+    features: Vec<FeatureSpec>,
+    bodies: &[rheo_census::BodyFact],
+    tested: Option<&plugin_lsp::TestedReport>,
+    contracts: &rheo_read::contracts::ContractReport,
+) -> FeatureReviewReport {
     let rows: Vec<FeatureReview> = features
         .into_iter()
-        .map(|feature| review_one(root, &feature, &bodies, tested.as_ref(), &contracts))
+        .map(|feature| review_one(root, &feature, bodies, tested, contracts))
         .collect();
     let mut counts = ReviewCounts {
         features: rows.len(),
@@ -434,10 +458,7 @@ pub(crate) fn review_command(args: &[String]) -> Result<std::process::ExitCode, 
         .map_err(|error| format!("{}: {error}", document.display()))?;
     let report = review_document(&root, &document.display().to_string(), &text);
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report.to_json()).map_err(|error| error.to_string())?
-        );
+        crate::json_out::print(report.to_json(), &root)?;
     } else {
         println!(
             "features: {} total, {} defined; implemented {}, missing {}, broken {}, ambiguous {}",

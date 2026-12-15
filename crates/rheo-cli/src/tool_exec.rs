@@ -82,7 +82,9 @@ pub(crate) fn maybe_tool(args: &[String]) -> Result<Option<ExitCode>, String> {
         Capability::Download => download(&common, &root, &arguments),
         Capability::WebFetch | Capability::WebSearch => {
             if common.json {
-                println!("{}", json!({"tool": name, "arguments": arguments}));
+                let mut value = json!({"tool": name, "arguments": arguments});
+                crate::json_out::pin(&mut value, &root);
+                println!("{}", value);
             } else {
                 println!(
                     "call: {name} {}\n  the agent executes this tool",
@@ -229,7 +231,7 @@ fn download(common: &Common, root: &Path, arguments: &Value) -> ExitCode {
         Err(refusal) => return refuse(common, refusal.code, &refusal.detail),
     };
     if common.json {
-        println!("{}", written.envelope());
+        crate::json_out::print_json_text(&written.envelope(), root);
     } else {
         println!("{}", written.describe());
     }
@@ -243,7 +245,10 @@ fn emit(common: &Common, target: String, rows: Vec<rheo_effect::Json>, text: Str
             rheo_effect::Basis::Explicit { target },
             rows,
         );
-        println!("{}", envelope.render());
+        crate::json_out::print_envelope(
+            &envelope,
+            common.root.as_deref().unwrap_or(Path::new(".")),
+        );
     } else {
         print!("{text}");
         if !text.ends_with('\n') {
@@ -255,10 +260,12 @@ fn emit(common: &Common, target: String, rows: Vec<rheo_effect::Json>, text: Str
 
 fn refuse(common: &Common, code: &str, detail: &str) -> ExitCode {
     if common.json {
-        println!(
-            "{}",
-            json!({"status": "refused", "reason_code": code, "reason": detail})
+        let mut value = json!({"status": "refused", "reason_code": code, "reason": detail});
+        crate::json_out::pin(
+            &mut value,
+            common.root.as_deref().unwrap_or(Path::new(".")),
         );
+        println!("{}", value);
     } else {
         println!("refused: {code}: {detail}");
     }

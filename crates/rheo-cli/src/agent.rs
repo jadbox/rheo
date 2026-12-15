@@ -82,7 +82,7 @@ pub(crate) fn maybe_run_with_root(
                 &reason,
                 rheo_effect::Next::command("run rheo doctor to check the environment"),
             );
-            println!("{}", envelope.render());
+            crate::json_out::print_envelope(&envelope, root.unwrap_or(Path::new(".")));
             Ok(Some(ExitCode::from(1)))
         }
         Err(reason) => Err(reason),
@@ -562,7 +562,7 @@ fn run_plan(
             let mut envelope =
                 rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
             envelope.reason_code = "reported".to_string();
-            println!("{}", envelope.render());
+            crate::json_out::print_envelope(&envelope, root);
         } else {
             print_plan("", &steps);
             println!("  plan: {plan_id}");
@@ -589,7 +589,7 @@ fn run_plan(
         let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, rows);
         envelope.reason_code = "confirmation_required".to_string();
         envelope.next = vec!["--yes".to_string()];
-        println!("{}", envelope.render());
+        crate::json_out::print_envelope(&envelope, root);
         return Ok(Some(ExitCode::from(1)));
     }
 
@@ -889,7 +889,7 @@ fn run_plan(
             envelope.reason = detail.clone();
             envelope.next = vec!["inspect the diff, then re-run with --yes".to_string()];
         }
-        println!("{}", envelope.render());
+        crate::json_out::print_envelope(&envelope, root);
     } else {
         if !execution.stdout.is_empty() {
             println!("stdout: {}", execution.stdout);
@@ -1733,7 +1733,7 @@ fn print_construct_envelope(path: &Path, code: &str, detail: &str, claim: &str) 
         vec![row],
     );
     envelope.reason_code = code.to_string();
-    println!("{}", envelope.render());
+    crate::json_out::print_envelope(&envelope, path);
 }
 
 /// Language builtins a generated function may name without an import.

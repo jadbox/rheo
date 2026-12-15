@@ -317,10 +317,7 @@ fn print_report(
             }
             None => {}
         }
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&object).map_err(|error| error.to_string())?
-        );
+        crate::json_out::print(object, root)?;
         return Ok(());
     }
     println!("spec: {}", spec_text(&request.spec));
@@ -376,16 +373,15 @@ fn print_clarify(
     why: &str,
 ) -> Result<(), String> {
     if *json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "status": "clarify",
                 "root": root.display().to_string(),
                 "why": why,
                 "candidates": candidates.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
-            }))
-            .map_err(|error| error.to_string())?
-        );
+            }),
+            root,
+        )?;
     } else {
         println!("clarify: {why}");
         for path in candidates {
@@ -403,17 +399,16 @@ fn print_refused(
     next: &str,
 ) -> Result<(), String> {
     if *json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "status": "refused",
                 "root": root.display().to_string(),
                 "reason_code": code,
                 "reason": why,
                 "next": next,
-            }))
-            .map_err(|error| error.to_string())?
-        );
+            }),
+            root,
+        )?;
     } else {
         println!("refused: {code}: {why}");
         println!("next: {next}");

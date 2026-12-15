@@ -166,9 +166,9 @@ fn print_report(
         let narrow = json_rows("narrow");
         let unknown = json_rows("unknown");
         let refused = json_rows("refused");
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        let target = report.patch.clone();
+        crate::json_out::print(
+            json!({
                 "status": status,
                 "patch": report.patch,
                 "base": rev,
@@ -181,9 +181,10 @@ fn print_report(
                 "narrow": narrow,
                 "unknown": unknown,
                 "refused": refused,
-            }))
-            .map_err(|error| format!("diff: {error}"))?
-        );
+            }),
+            Path::new(&target),
+        )
+        .map_err(|error| format!("diff: {error}"))?;
     } else {
         println!(
             "diff: {} ({} file{}, {} hunk{}, +{} -{})",

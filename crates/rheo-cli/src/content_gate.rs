@@ -98,18 +98,14 @@ fn python_content(
     }
     if !write {
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "preview",
                     "file": file,
                     "goal": goal,
                     "kind": "python",
                     "syntax": "ok",
                     "red": "none (syntax-only; no suite)",
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("goal: {}", goal.unwrap_or("none"));
@@ -150,9 +146,7 @@ fn python_content(
         }),
     )?;
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        crate::json_out::print(json!({
                 "status": "written",
                 "file": file,
                 "goal": goal,
@@ -161,9 +155,7 @@ fn python_content(
                 "red": "none (syntax)",
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }))
-            .map_err(|error| format!("heal: {error}"))?
-        );
+            }), Path::new(file))?;
     } else {
         println!("content: {file}");
         println!("status: written (syntax ok; no suite)");
@@ -196,17 +188,13 @@ fn prose_content(
             .map(|(left, right)| format!("  {left} vs {right}"))
             .collect();
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "refused",
                     "file": file,
                     "goal": goal,
                     "reason": "the content contradicts an attested claim",
                     "contradictions": introduced,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("status: refused");
@@ -219,16 +207,12 @@ fn prose_content(
     }
     if !write {
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "preview",
                     "file": file,
                     "goal": goal,
                     "contradictions": 0,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("contradictions: none introduced");
@@ -243,18 +227,14 @@ fn prose_content(
         .collect();
     if !regressions.is_empty() {
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "restored",
                     "file": file,
                     "goal": goal,
                     "reason": "the written document regressed; restored",
                     "contradictions": regressions,
                     "backup": "",
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("status: restored");
@@ -290,18 +270,14 @@ fn prose_content(
         }),
     )?;
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        crate::json_out::print(json!({
                 "status": "written",
                 "file": file,
                 "goal": goal,
                 "contradictions": 0,
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }))
-            .map_err(|error| format!("heal: {error}"))?
-        );
+            }), Path::new(file))?;
     } else {
         println!("content: {file}");
         println!("status: written (re-read: no contradiction)");
@@ -352,17 +328,13 @@ fn rust_content(
             changed.join(", ")
         );
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "clarify",
                     "file": file,
                     "goal": goal,
                     "functions": changed,
                     "reason": detail,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("status: clarify");
@@ -385,18 +357,14 @@ fn rust_content(
         // is unread, and the suite/red is the witness.
         if check.status() == "contradicted" {
             if as_json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
+                crate::json_out::print(json!({
                         "status": "refused",
                         "file": file,
                         "function": changed_name,
                         "goal": claim,
                         "goal_check": check.to_json(),
                         "reason": check.summary(),
-                    }))
-                    .map_err(|error| format!("heal: {error}"))?
-                );
+                    }), Path::new(file))?;
             } else {
                 println!("content: {file}");
                 println!("function: {changed_name}");
@@ -485,9 +453,7 @@ fn rust_content(
     });
     if !write {
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "preview",
                     "file": file,
                     "function": name,
@@ -500,9 +466,7 @@ fn rust_content(
                     "red": red_content(&before, content).is_some(),
                     "diff": diff,
                     "test_diff": test_diff,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("function: {name}");
@@ -547,9 +511,7 @@ fn rust_content(
     let (green, output) = run_suite(worktree.dir(), &test, &root)?;
     if !green {
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "refused",
                     "file": file,
                     "function": name,
@@ -557,9 +519,7 @@ fn rust_content(
                     "reason": "the suite failed on the content",
                     "test": test,
                     "stderr": output,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("status: refused (the suite failed on the content)");
@@ -634,9 +594,7 @@ fn rust_content(
         }),
     )?;
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        crate::json_out::print(json!({
                 "status": "written",
                 "file": file,
                 "function": name,
@@ -645,9 +603,7 @@ fn rust_content(
                 "red": "failed",
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }))
-            .map_err(|error| format!("heal: {error}"))?
-        );
+            }), Path::new(file))?;
     } else {
         println!("content: {file}");
         println!("function: {name}");
@@ -676,18 +632,14 @@ fn coverage_content(
     let test = test_command_for(&root, Path::new(file))?;
     if !write {
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "preview",
                     "file": file,
                     "goal": goal,
                     "test": test,
                     "coverage": true,
                     "red": "not applicable (test-only)",
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("goal: {}", goal.unwrap_or("none"));
@@ -707,18 +659,14 @@ fn coverage_content(
     let (green, output) = run_suite(worktree.dir(), &test, &root)?;
     if !green {
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": "refused",
                     "file": file,
                     "goal": goal,
                     "reason": "the suite failed on the test-only content",
                     "test": test,
                     "stderr": output,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), Path::new(file))?;
         } else {
             println!("content: {file}");
             println!("status: refused (the suite failed on the test-only content)");
@@ -755,9 +703,7 @@ fn coverage_content(
         }),
     )?;
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        crate::json_out::print(json!({
                 "status": "written",
                 "file": file,
                 "goal": goal,
@@ -766,9 +712,7 @@ fn coverage_content(
                 "red": "not applicable (test-only)",
                 "backup": backup.display().to_string(),
                 "receipt": receipt,
-            }))
-            .map_err(|error| format!("heal: {error}"))?
-        );
+            }), Path::new(file))?;
     } else {
         println!("content: {file}");
         println!("status: written (test-only coverage; suite green)");
@@ -844,17 +788,13 @@ fn refused(
 ) -> Result<ExitCode, String> {
     let next = next_step(reason);
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        crate::json_out::print(json!({
                 "status": "refused",
                 "file": file,
                 "goal": goal,
                 "reason": reason,
                 "next": next,
-            }))
-            .map_err(|error| format!("heal: {error}"))?
-        );
+            }), Path::new(file))?;
     } else {
         println!("content: {file}");
         println!("status: refused");
@@ -1484,9 +1424,7 @@ pub(crate) fn heal_diff(
             "coverage"
         };
         if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
+            crate::json_out::print(json!({
                     "status": status,
                     "red": red_kind,
                     "test": test,
@@ -1498,9 +1436,7 @@ pub(crate) fn heal_diff(
                     "checks": checks_json,
                     "partial": !unchecked.is_empty(),
                     "unchecked": unchecked_json,
-                }))
-                .map_err(|error| format!("heal: {error}"))?
-            );
+                }), &root)?;
         } else {
             println!("status: {status} (red-before: {red_kind})");
             if let Some(test) = &test {
@@ -1546,9 +1482,7 @@ pub(crate) fn heal_diff(
         }),
     )?;
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        crate::json_out::print(json!({
                 "status": "written",
                 "patch": patch_arg,
                 "base": rev,
@@ -1565,9 +1499,7 @@ pub(crate) fn heal_diff(
                 "production_unchanged": production_unchanged,
                 "backup": backup_root.display().to_string(),
                 "receipt": receipt,
-            }))
-            .map_err(|error| format!("heal: {error}"))?
-        );
+            }), &root)?;
     } else {
         println!("patch: {patch_arg}");
         println!("base: {rev}");
@@ -1630,17 +1562,13 @@ fn diff_refused(
 ) -> Result<ExitCode, String> {
     let next = next_step(reason);
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
+        crate::json_out::print(json!({
                 "status": "refused",
                 "patch": patch,
                 "reason": reason,
                 "detail": detail,
                 "next": next,
-            }))
-            .map_err(|error| format!("heal: {error}"))?
-        );
+            }), Path::new(patch))?;
     } else {
         println!("patch: {patch}");
         println!("status: refused");

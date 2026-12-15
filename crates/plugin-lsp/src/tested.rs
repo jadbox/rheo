@@ -101,13 +101,23 @@ pub fn scan_file(path: &Path, source: &str) -> TestedReport {
 /// Scan every Rust source file under `root`.
 pub fn scan_workspace(root: &Path) -> Result<TestedReport, String> {
     let (files, _) = search::source_files(root, "rs")?;
-    let mut definitions = Vec::new();
+    let mut sources = Vec::with_capacity(files.len());
     for file in files {
         let source = std::fs::read_to_string(&file)
             .map_err(|error| format!("{}: {error}", file.display()))?;
+        sources.push((file, source));
+    }
+    Ok(scan_sources(sources))
+}
+
+/// Scan already-validated `(path, source)` pairs from a project session
+/// snapshot.
+pub fn scan_sources(sources: impl IntoIterator<Item = (PathBuf, String)>) -> TestedReport {
+    let mut definitions = Vec::new();
+    for (file, source) in sources {
         definitions.extend(parse_file(&file, &source));
     }
-    Ok(coverage(definitions))
+    coverage(definitions)
 }
 
 fn parse_file(path: &Path, source: &str) -> Vec<Definition> {

@@ -1,8 +1,12 @@
 //! One project session: canonical root, policy, frozen paths, skip rules, and
 //! a content-pinned snapshot shared by every read and write.
 
+use plugin_lsp::{Symbol, TestedReport, WorkspaceIndex};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Workspace policy from `rheo.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -138,9 +142,33 @@ pub struct FileStamp {
     pub len: u64,
 }
 
+/// One cached document page parsed from a snapshot-validated text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentPage {
+    pub number: usize,
+    pub text: String,
+}
+
+#[derive(Default)]
+struct LspCache {
+    session: Mutex<Option<WorkspaceIndex>>,
+    opens: AtomicUsize,
+}
+
+impl Drop for LspCache {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.session.lock()
+            && let Some(index) = slot.take()
+        {
+            index.shutdown();
+        }
+    }
+}
+
 /// One content-pinned project view. Reads verify the file still matches the
-/// snapshot; committed plans refresh it.
-#[derive(Clone, Debug)]
+/// snapshot; committed plans refresh it. Parsed text, pages, and one lazy LSP
+/// workspace are cached on the session.
+#[derive(Clone)]
 pub struct ProjectSession {
     root: PathBuf,
     policy: Policy,
@@ -148,6 +176,24 @@ pub struct ProjectSession {
     frozen: BTreeSet<PathBuf>,
     snapshot_id: String,
     files: BTreeMap<PathBuf, FileStamp>,
+    texts: Arc<Mutex<BTreeMap<PathBuf, String>>>,
+    pages: Arc<Mutex<BTreeMap<PathBuf, Vec<DocumentPage>>>>,
+    lsp: Arc<LspCache>,
+    tested: Arc<Mutex<Option<Result<TestedReport, String>>>>,
+    contracts: Arc<Mutex<BTreeMap<String, rheo_read::contracts::ContractReport>>>,
+}
+
+impl fmt::Debug for ProjectSession {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ProjectSession")
+            .field("root", &self.root)
+            .field("policy_digest", &self.policy_digest)
+            .field("snapshot_id", &self.snapshot_id)
+            .field("files", &self.files.len())
+            .field("lsp_opens", &self.lsp.opens.load(Ordering::Relaxed))
+            .finish()
+    }
 }
 
 impl ProjectSession {
@@ -173,6 +219,11 @@ impl ProjectSession {
             frozen,
             snapshot_id,
             files,
+            texts: Arc::new(Mutex::new(BTreeMap::new())),
+            pages: Arc::new(Mutex::new(BTreeMap::new())),
+            lsp: Arc::new(LspCache::default()),
+            tested: Arc::new(Mutex::new(None)),
+            contracts: Arc::new(Mutex::new(BTreeMap::new())),
         })
     }
 
@@ -241,10 +292,19 @@ impl ProjectSession {
 
     fn relative(&self, path: &Path) -> Result<PathBuf, String> {
         if path.is_absolute() {
-            return path
-                .strip_prefix(&self.root)
-                .map(Path::to_path_buf)
-                .map_err(|_| format!("stale_snapshot: {} is outside {}", path.display(), self.root.display()));
+            if let Ok(relative) = path.strip_prefix(&self.root) {
+                return Ok(relative.to_path_buf());
+            }
+            if let Ok(canonical) = path.canonicalize()
+                && let Ok(relative) = canonical.strip_prefix(&self.root)
+            {
+                return Ok(relative.to_path_buf());
+            }
+            return Err(format!(
+                "stale_snapshot: {} is outside {}",
+                path.display(),
+                self.root.display()
+            ));
         }
         if path
             .components()
@@ -266,10 +326,18 @@ impl ProjectSession {
         match (stamp, current) {
             (None, None) => Ok(None),
             (Some(expected), Some(actual)) if expected == &actual => {
+                if let Ok(cache) = self.texts.lock()
+                    && let Some(text) = cache.get(&relative)
+                {
+                    return Ok(Some(text.clone()));
+                }
                 let full = self.root.join(&relative);
-                std::fs::read_to_string(&full)
-                    .map(Some)
-                    .map_err(|error| format!("{}: {error}", full.display()))
+                let text = std::fs::read_to_string(&full)
+                    .map_err(|error| format!("{}: {error}", full.display()))?;
+                if let Ok(mut cache) = self.texts.lock() {
+                    cache.insert(relative, text.clone());
+                }
+                Ok(Some(text))
             }
             _ => Err(format!(
                 "stale_snapshot: {} changed after session {}",
@@ -317,16 +385,296 @@ impl ProjectSession {
         }
     }
 
+    fn reset_lsp(&self) {
+        if let Ok(mut slot) = self.lsp.session.lock()
+            && let Some(index) = slot.take()
+        {
+            index.shutdown();
+        }
+    }
+
     /// Re-pin the session to the current tree after a committed plan.
     pub fn refresh(&mut self) -> Result<(), String> {
-        let (snapshot_id, files) = scan_snapshot(&self.root, &self.policy_digest)?;
+        let policy = Policy::load(&self.root)?.unwrap_or_default();
+        let policy_digest = policy.digest();
+        let frozen = policy
+            .frozen
+            .iter()
+            .map(PathBuf::from)
+            .collect::<BTreeSet<_>>();
+        let (snapshot_id, files) = scan_snapshot(&self.root, &policy_digest)?;
+        self.policy = policy;
+        self.policy_digest = policy_digest;
+        self.frozen = frozen;
         self.snapshot_id = snapshot_id;
         self.files = files;
+        if let Ok(mut cache) = self.texts.lock() {
+            cache.clear();
+        }
+        if let Ok(mut cache) = self.pages.lock() {
+            cache.clear();
+        }
+        if let Ok(mut cache) = self.tested.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.contracts.lock() {
+            cache.clear();
+        }
+        self.reset_lsp();
         Ok(())
+    }
+
+    /// Refresh only when the tree or policy changed; returns whether it did.
+    pub fn refresh_if_stale(&mut self) -> Result<bool, String> {
+        let policy = Policy::load(&self.root)?.unwrap_or_default();
+        let policy_digest = policy.digest();
+        let (snapshot_id, files) = scan_snapshot(&self.root, &policy_digest)?;
+        if snapshot_id == self.snapshot_id && policy_digest == self.policy_digest {
+            return Ok(false);
+        }
+        self.policy = policy;
+        self.policy_digest = policy_digest;
+        self.frozen = self
+            .policy
+            .frozen
+            .iter()
+            .map(PathBuf::from)
+            .collect::<BTreeSet<_>>();
+        self.snapshot_id = snapshot_id;
+        self.files = files;
+        if let Ok(mut cache) = self.texts.lock() {
+            cache.clear();
+        }
+        if let Ok(mut cache) = self.pages.lock() {
+            cache.clear();
+        }
+        if let Ok(mut cache) = self.tested.lock() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.contracts.lock() {
+            cache.clear();
+        }
+        self.reset_lsp();
+        Ok(true)
     }
 
     pub fn file_count(&self) -> usize {
         self.files.len()
+    }
+
+    /// Snapshot-validated source files carrying `extension` (without the dot).
+    pub fn source_files(&self, extension: &str) -> Vec<PathBuf> {
+        let suffix = format!(".{extension}");
+        self.files
+            .keys()
+            .filter(|path| path.to_string_lossy().ends_with(&suffix))
+            .map(|path| self.root.join(path))
+            .collect()
+    }
+
+    /// Cached page split for a document in this snapshot.
+    pub fn document_pages(&self, path: &Path) -> Result<Vec<DocumentPage>, String> {
+        let relative = self.relative(path)?;
+        if let Ok(cache) = self.pages.lock()
+            && let Some(pages) = cache.get(&relative)
+        {
+            return Ok(pages.clone());
+        }
+        let text = self
+            .read(&relative)?
+            .ok_or_else(|| format!("{} is absent from the session snapshot", relative.display()))?;
+        let pages = rheo_read::reader::pages(&text)
+            .into_iter()
+            .map(|page| DocumentPage {
+                number: page.number,
+                text: page.text,
+            })
+            .collect::<Vec<_>>();
+        if let Ok(mut cache) = self.pages.lock() {
+            cache.insert(relative, pages.clone());
+        }
+        Ok(pages)
+    }
+
+    fn verify_snapshot(&self) -> Result<(), String> {
+        let policy = Policy::load(&self.root)?.unwrap_or_default();
+        let policy_digest = policy.digest();
+        let (snapshot_id, _) = scan_snapshot(&self.root, &policy_digest)?;
+        if snapshot_id != self.snapshot_id || policy_digest != self.policy_digest {
+            return Err(format!(
+                "stale_snapshot: project changed after session {}",
+                self.snapshot_id
+            ));
+        }
+        Ok(())
+    }
+
+    fn source_texts(&self, extension: &str) -> Result<Vec<(PathBuf, String)>, String> {
+        let mut out = Vec::new();
+        for file in self.source_files(extension) {
+            let Some(text) = self.read(&file)? else {
+                continue;
+            };
+            out.push((file, text));
+        }
+        Ok(out)
+    }
+
+    /// Cached test coverage report over the snapshot's Rust sources.
+    pub fn tested_report(&self) -> Result<TestedReport, String> {
+        if let Ok(cache) = self.tested.lock()
+            && let Some(report) = cache.as_ref()
+        {
+            self.verify_snapshot()?;
+            return report.clone();
+        }
+        let report = self
+            .source_texts("rs")
+            .map(|sources| plugin_lsp::scan_sources(sources));
+        if let Ok(mut cache) = self.tested.lock() {
+            *cache = Some(report.clone());
+        }
+        report
+    }
+
+    /// Cached contract report over the snapshot's Rust sources.
+    pub fn contract_report(
+        &self,
+        pack: Option<&rheo_reason::domain_pack::DomainPack>,
+        guide: Option<&str>,
+    ) -> Result<rheo_read::contracts::ContractReport, String> {
+        let key = format!(
+            "{:?}:{:?}",
+            pack.map(|pack| pack.hash),
+            guide.map(|guide| content_digest(guide.as_bytes()))
+        );
+        if let Ok(cache) = self.contracts.lock()
+            && let Some(report) = cache.get(&key)
+        {
+            self.verify_snapshot()?;
+            return Ok(report.clone());
+        }
+        let sources = self.source_texts("rs")?;
+        let report = rheo_read::contracts::report_sources(sources, pack, guide);
+        if let Ok(mut cache) = self.contracts.lock() {
+            cache.insert(key, report.clone());
+        }
+        Ok(report)
+    }
+
+    fn with_lsp<T>(
+        &self,
+        callback: impl FnOnce(&mut WorkspaceIndex) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut slot = self
+            .lsp
+            .session
+            .lock()
+            .map_err(|_| "project session LSP lock poisoned".to_string())?;
+        if slot.is_none() {
+            let index = WorkspaceIndex::open(&self.root, plugin_lsp::RUST, None);
+            self.lsp.opens.fetch_add(1, Ordering::Relaxed);
+            *slot = Some(index);
+        }
+        let index = slot.as_mut().expect("LSP opened");
+        if !index.available() {
+            return Err(format!(
+                "LSP unavailable: {}",
+                index.error().unwrap_or("unknown reason")
+            ));
+        }
+        callback(index)
+    }
+
+    pub fn lsp_session_opens(&self) -> usize {
+        self.lsp.opens.load(Ordering::Relaxed)
+    }
+
+    fn full_path(&self, file: &Path) -> Result<PathBuf, String> {
+        let relative = self.relative(file)?;
+        self.ensure_unchanged(&relative)?;
+        Ok(self.root.join(relative))
+    }
+
+    pub fn document_symbols(&self, file: &Path) -> Result<Vec<Symbol>, String> {
+        let full = self.full_path(file)?;
+        self.with_lsp(|index| index.document_symbols(&full))
+    }
+
+    pub fn workspace_symbols(&self, query: &str) -> Result<Vec<Symbol>, String> {
+        self.with_lsp(|index| index.workspace_symbols(query))
+    }
+
+    pub fn references(
+        &self,
+        file: &Path,
+        line: u32,
+        character: u32,
+    ) -> Result<Vec<(PathBuf, u32, u32)>, String> {
+        let full = self.full_path(file)?;
+        self.with_lsp(|index| index.references(&full, line, character))
+    }
+
+    pub fn hover(
+        &self,
+        file: &Path,
+        line: u32,
+        character: u32,
+    ) -> Result<Option<plugin_lsp::Hover>, String> {
+        let full = self.full_path(file)?;
+        self.with_lsp(|index| index.hover(&full, line, character))
+    }
+
+    pub fn rename(
+        &self,
+        file: &Path,
+        line: u32,
+        character: u32,
+        new_name: &str,
+    ) -> Result<Vec<plugin_lsp::FileEdit>, String> {
+        let full = self.full_path(file)?;
+        self.with_lsp(|index| index.rename(&full, line, character, new_name))
+    }
+}
+
+fn session_root(target: &Path) -> PathBuf {
+    let absolute = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(target))
+            .unwrap_or_else(|_| target.to_path_buf())
+    };
+    if let Some(root) = root_for(&absolute) {
+        return root;
+    }
+    if absolute.is_dir() {
+        return absolute;
+    }
+    absolute
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Pin `snapshot` and `policy_digest` on a JSON object for a CLI/MCP answer.
+/// `target` may be the project root, a file inside it, or a document path.
+pub fn pin_snapshot(value: &mut serde_json::Value, target: &Path) {
+    let Ok(session) = ProjectSession::open(&session_root(target)) else {
+        return;
+    };
+    pin_snapshot_session(value, &session);
+}
+
+/// Pin an existing session's snapshot on a JSON object.
+pub fn pin_snapshot_session(value: &mut serde_json::Value, session: &ProjectSession) {
+    if let Some(object) = value.as_object_mut() {
+        object
+            .entry("snapshot".to_string())
+            .or_insert_with(|| serde_json::json!(session.snapshot_id()));
+        object
+            .entry("policy_digest".to_string())
+            .or_insert_with(|| serde_json::json!(session.policy_digest()));
     }
 }
 
@@ -462,6 +810,59 @@ mod tests {
             session.read(Path::new("src/lib.rs")).unwrap().as_deref(),
             Some("pub fn f() -> i32 { 2 }\n")
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_session_reuses_its_page_and_lsp_cache_and_refreshes_on_change() {
+        let root = scratch("indexes");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"session_index\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "pub fn alpha() -> i32 { 1 }\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("notes.md"), "p1\u{c}p2\n").unwrap();
+        let mut session = ProjectSession::open(&root).expect("session");
+        let pages = session.document_pages(Path::new("notes.md")).unwrap();
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[1].text.trim(), "p2");
+        assert_eq!(
+            session.document_pages(Path::new("notes.md")).unwrap(),
+            pages
+        );
+        assert!(!session.refresh_if_stale().unwrap());
+        // Two LSP queries share one workspace; an unavailable server is still
+        // a single named refusal, not a second spawn.
+        let first = session.document_symbols(Path::new("src/lib.rs"));
+        let second = session.workspace_symbols("alpha");
+        assert_eq!(session.lsp_session_opens(), 1);
+        if first.is_ok() {
+            assert!(second.is_ok(), "{second:?}");
+            let _ = session.hover(Path::new("src/lib.rs"), 0, 8);
+            assert_eq!(session.lsp_session_opens(), 1);
+        }
+        let tested = session.tested_report();
+        let _ = session.tested_report();
+        if tested.is_ok() {
+            std::fs::write(root.join("notes.md"), "p1\u{c}p2\n").unwrap();
+            assert!(
+                session.tested_report().unwrap_err().contains("stale_snapshot")
+            );
+            session.refresh().unwrap();
+        }
+        std::fs::write(root.join("notes.md"), "p1\u{c}p2\u{c}p3\n").unwrap();
+        assert!(session.refresh_if_stale().unwrap());
+        assert_eq!(session.document_pages(Path::new("notes.md")).unwrap().len(), 3);
+        let mut value = serde_json::json!({"status": "answered"});
+        pin_snapshot(&mut value, &root);
+        assert_eq!(value["snapshot"], session.snapshot_id());
+        assert!(value["policy_digest"].is_string());
         let _ = std::fs::remove_dir_all(&root);
     }
 

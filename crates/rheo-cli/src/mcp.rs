@@ -52,11 +52,14 @@ impl SessionCache {
 
     fn snapshot(&mut self, root: &Path) -> Result<String, String> {
         let key = Self::root_key(root)?;
-        if !self.sessions.contains_key(&key) {
-            let session = ProjectSession::open(&key)?;
-            self.sessions.insert(key.clone(), session);
+        if let Some(session) = self.sessions.get_mut(&key) {
+            let _ = session.refresh_if_stale()?;
+            return Ok(session.snapshot_id().to_string());
         }
-        Ok(self.sessions.get(&key).expect("inserted").snapshot_id().to_string())
+        let session = ProjectSession::open(&key)?;
+        let snapshot = session.snapshot_id().to_string();
+        self.sessions.insert(key, session);
+        Ok(snapshot)
     }
 
     fn refresh(&mut self, root: &Path) -> Result<String, String> {

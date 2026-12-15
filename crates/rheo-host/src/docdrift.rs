@@ -737,7 +737,7 @@ fn choose_symbol<'a>(
 /// server is available — the lexical scan then stands as the labelled
 /// fallback, never silently mixed with exact edges.
 pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
-    let mut session = plugin_lsp::Session::open(root).ok()?;
+    let session = crate::session::ProjectSession::open(root).ok()?;
     let texts = crate_texts(root);
     let mut symbols: BTreeMap<PathBuf, Vec<(String, u32, u32, u32)>> = BTreeMap::new();
     let mut with_caller = 0;
@@ -764,13 +764,7 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
         let Some((_, line, character, _)) = choose_symbol(table, &node.name) else {
             continue;
         };
-        let Ok(references) = session.references(
-            &file,
-            plugin_lsp::Position {
-                line: *line,
-                character: *character,
-            },
-        ) else {
+        let Ok(references) = session.references(&file, *line, *character) else {
             continue;
         };
         let mut callers = Vec::new();
@@ -780,7 +774,11 @@ pub fn exact_callers(graph: &mut OperationGraph, root: &Path) -> Option<usize> {
             // reference there is read on demand: the citation still carries
             // the line it points at.
             let on_demand = if cached_text(&texts, &path).is_none() {
-                std::fs::read_to_string(&path).ok()
+                session
+                    .read(&path)
+                    .ok()
+                    .flatten()
+                    .or_else(|| std::fs::read_to_string(&path).ok())
             } else {
                 None
             };

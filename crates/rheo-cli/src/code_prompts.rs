@@ -283,7 +283,7 @@ fn cut_certificate_path(path: &Path, json: bool) -> Result<ExitCode, String> {
                 "status": "refused", "reason": reason
             }),
         };
-        println!("{value}");
+        crate::json_out::print(value, root)?;
     } else {
         print!("{}", replay.render());
     }
@@ -302,7 +302,7 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
     }
     let Some((report, _read)) = check_file(file, diff)? else {
         if json {
-            println!("{}", check_envelope(path, &[]).render());
+            crate::json_out::print_envelope(&check_envelope(path, &[]), Path::new(path));
         } else {
             println!("{}: no changed lines", file.display());
         }
@@ -311,7 +311,10 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
     let code = check_exit(&report);
     if json {
         let label = file.display().to_string();
-        println!("{}", check_envelope(path, &[(label, report)]).render());
+        crate::json_out::print_envelope(
+            &check_envelope(path, &[(label, report)]),
+            Path::new(path),
+        );
     } else {
         print_check(&file.display().to_string(), &report);
     }
@@ -466,7 +469,7 @@ pub(crate) fn check_named(
     // with its true capabilities, before any name is resolved.
     let Some((report, _read)) = check_file(file, diff)? else {
         if json {
-            println!("{}", check_envelope(path, &[]).render());
+            crate::json_out::print_envelope(&check_envelope(path, &[]), Path::new(path));
         } else {
             println!("{file_label}: no changed lines");
         }
@@ -504,7 +507,7 @@ pub(crate) fn check_named(
     {
         if diff {
             if json {
-                println!("{}", check_envelope(&target, &[]).render());
+                crate::json_out::print_envelope(&check_envelope(&target, &[]), Path::new(&target));
             } else {
                 println!("{label}: no changed lines");
             }
@@ -528,9 +531,9 @@ pub(crate) fn check_named(
         check_exit(&narrowed)
     };
     if json {
-        println!(
-            "{}",
-            check_named_envelope(&target, &narrowed, contract.as_deref()).render()
+        crate::json_out::print_envelope(
+            &check_named_envelope(&target, &narrowed, contract.as_deref()),
+            Path::new(&target),
         );
     } else {
         print_check_named(&label, &narrowed, contract.as_deref());
@@ -605,7 +608,7 @@ fn check_dir(dir: &Path, diff: bool, json: bool) -> Result<ExitCode, String> {
                 &reason,
                 rheo_effect::Next::command("name a file with function bodies, or run rheo doctor"),
             );
-            println!("{}", envelope.render());
+            crate::json_out::print_envelope(&envelope, dir);
         } else {
             return Err(format!("{}: refused: {reason}", dir.display()));
         }
@@ -623,9 +626,9 @@ fn check_dir(dir: &Path, diff: bool, json: bool) -> Result<ExitCode, String> {
         }
     }
     if json {
-        println!(
-            "{}",
-            check_envelope(&dir.display().to_string(), &reports).render()
+        crate::json_out::print_envelope(
+            &check_envelope(&dir.display().to_string(), &reports),
+            dir,
         );
     }
     Ok(if failed {
@@ -1221,6 +1224,8 @@ fn emit_optimize_json(file: &Path, report: &rheo_host::update::OptimizeReport, w
         "certificates": report.certificates,
         "backup": report.backup.as_ref().map(|path| path.display().to_string()),
     });
+    let mut value = value;
+    crate::json_out::pin(&mut value, file);
     println!(
         "{}",
         serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string())
@@ -2100,6 +2105,7 @@ fn where_used_prompt(prompt: &str) -> Option<(String, PathBuf)> {
 fn where_used(name: &str, root: &Path, json: bool) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     collect_code(root, &mut files)?;
+    let session = rheo_host::session::ProjectSession::open(root).ok();
     let mut hits: Vec<(PathBuf, usize, String)> = Vec::new();
     for file in &files {
         // A reference is code: prose docs and logs quote the name too, and a
@@ -2107,7 +2113,11 @@ fn where_used(name: &str, root: &Path, json: bool) -> Result<ExitCode, String> {
         if rheo_code::code_reader::adapter_for(file).is_none() {
             continue;
         }
-        let Ok(source) = fs::read_to_string(file) else {
+        let source = session
+            .as_ref()
+            .and_then(|session| session.read(file).ok().flatten())
+            .or_else(|| fs::read_to_string(file).ok());
+        let Some(source) = source else {
             continue;
         };
         for (at, line) in source.lines().enumerate() {
@@ -2129,7 +2139,7 @@ fn where_used(name: &str, root: &Path, json: bool) -> Result<ExitCode, String> {
             rheo_effect::Basis::Explicit { target },
             rows,
         );
-        println!("{}", envelope.render());
+        crate::json_out::print_envelope(&envelope, root);
         return Ok(ExitCode::SUCCESS);
     }
     for (file, line, text) in &hits {

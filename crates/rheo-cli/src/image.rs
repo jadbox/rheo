@@ -614,9 +614,7 @@ fn run(
         &file, dimensions, question, None, &backend, timeout, region, None,
     )?;
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(serde_json::json!({
                 "status": "assessed",
                 "image": shown,
                 "width": dimensions.map(|(width, _)| width),
@@ -627,9 +625,8 @@ fn run(
                 "question": question,
                 "boxes": boxes_json(&boxes),
                 "assessment": assessment,
-            }))
-            .map_err(|error| format!("image: {error}"))?
-        );
+            }), &file)
+            .map_err(|error| format!("image: {error}"))?;
     } else {
         match dimensions {
             Some((width, height)) => println!("image: {shown} ({width}x{height})"),
@@ -710,9 +707,7 @@ fn run_video(
             return Err("the vision model returned no text".to_string());
         }
         if json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
+            crate::json_out::print(serde_json::json!({
                     "status": "assessed",
                     "video": shown,
                     "duration_seconds": duration,
@@ -723,9 +718,8 @@ fn run_video(
                     "runtime": "llama.cpp",
                     "advisory": true,
                     "question": question,
-                }))
-                .map_err(|error| format!("video: {error}"))?
-            );
+                }), &file)
+            .map_err(|error| format!("image: {error}"))?;
         } else {
             println!("video: {shown} ({duration:.2}s, 6 fps)");
             if !question.trim().is_empty() {
@@ -826,9 +820,7 @@ fn run_video(
     }
 
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(serde_json::json!({
                 "status": "assessed",
                 "video": shown,
                 "duration_seconds": duration,
@@ -844,9 +836,8 @@ fn run_video(
                 "runtime": "llama.cpp",
                 "advisory": true,
                 "question": question,
-            }))
-            .map_err(|error| format!("video: {error}"))?
-        );
+            }), &file)
+            .map_err(|error| format!("image: {error}"))?;
     } else {
         println!("video: {shown} ({duration:.2}s, {} frame(s))", results.len());
         if !question.trim().is_empty() {
@@ -1273,9 +1264,7 @@ fn run_panels(
         }
     }
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(serde_json::json!({
                 "status": "assessed",
                 "image": shown,
                 "width": width,
@@ -1297,9 +1286,8 @@ fn run_panels(
                         "assessment": assessment,
                     })
                 }).collect::<Vec<_>>(),
-            }))
-            .map_err(|error| format!("image: {error}"))?
-        );
+            }), &file)
+            .map_err(|error| format!("image: {error}"))?;
     } else {
         println!("image: {shown} ({width}x{height})");
         if rows == 1 {

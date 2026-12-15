@@ -1282,3 +1282,89 @@ fn rheo_inspect_img_accepts_a_question() {
     assert!(seen.contains("FOCUS CHECK"), "{seen}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn mcp_session_snapshot_refreshes_after_an_external_edit() {
+    use std::io::{BufRead, BufReader};
+    let root = rheo_host::test_support::temp_crate("rheo-mcp-snapshot", &[]);
+    std::fs::create_dir_all(root.join("src")).expect("src");
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"mcp_snapshot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "/// Adds one.\npub fn add_one(x: i64) -> i64 {\n    x + 1\n}\n",
+    )
+    .expect("source");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout"));
+    let mut line = String::new();
+    let request = |value: Value, stdin: &mut std::process::ChildStdin| {
+        writeln!(stdin, "{value}").expect("write request");
+        stdin.flush().expect("flush");
+    };
+    request(
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        &mut stdin,
+    );
+    line.clear();
+    reader.read_line(&mut line).expect("initialize response");
+    request(
+        json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"summarize","arguments":{"path":"src/lib.rs","root":root.to_string_lossy()}}
+        }),
+        &mut stdin,
+    );
+    line.clear();
+    reader.read_line(&mut line).expect("first summarize");
+    let first: Value = serde_json::from_str(line.trim()).expect("json");
+    let first_snapshot = first["result"]["structuredContent"]["snapshot"]
+        .as_str()
+        .unwrap_or_else(|| panic!("snapshot: {first}"))
+        .to_string();
+    assert_eq!(
+        first_snapshot,
+        rheo_host::session::ProjectSession::open(&root)
+            .expect("session")
+            .snapshot_id()
+    );
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "/// Adds two.\npub fn add_two(x: i64) -> i64 {\n    x + 2\n}\n",
+    )
+    .expect("external edit");
+    request(
+        json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"summarize","arguments":{"path":"src/lib.rs","root":root.to_string_lossy()}}
+        }),
+        &mut stdin,
+    );
+    line.clear();
+    reader.read_line(&mut line).expect("second summarize");
+    let second: Value = serde_json::from_str(line.trim()).expect("json");
+    let second_snapshot = second["result"]["structuredContent"]["snapshot"]
+        .as_str()
+        .unwrap_or_else(|| panic!("snapshot: {second}"))
+        .to_string();
+    assert_ne!(first_snapshot, second_snapshot, "{first} / {second}");
+    assert_eq!(
+        second_snapshot,
+        rheo_host::session::ProjectSession::open(&root)
+            .expect("session")
+            .snapshot_id()
+    );
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&root);
+}

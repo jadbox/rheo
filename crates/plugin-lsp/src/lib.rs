@@ -56,7 +56,7 @@ pub use plugin_api::{
     StepOutcome, TextEdit, apply, apply_edits, apply_many, edit_plan, make_file_edit, one, position_of,
 };
 pub use search::{FunctionMatch, Located, find_functions};
-pub use tested::{TestedFunction, TestedReport, scan_file, scan_workspace};
+pub use tested::{TestedFunction, TestedReport, scan_file, scan_sources, scan_workspace};
 
 /// A read-only result: symbol lists, definitions, or formatting status.
 #[derive(Debug, Clone)]

@@ -956,10 +956,7 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
     };
     let report = run_generate(&root, input, write)?;
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report.to_json()).map_err(|error| error.to_string())?
-        );
+        crate::json_out::print(report.to_json(), &root)?;
     } else {
         print!("{}", report.render_text());
     }

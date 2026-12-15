@@ -397,6 +397,8 @@ fn json_uses_generic_rows() {
     assert!(stdout.contains("\"reason\":null"), "{stdout}");
     assert!(stdout.contains("\"rows\":["), "{stdout}");
     assert!(stdout.contains("\"quote\""), "{stdout}");
+    assert!(stdout.contains("\"snapshot\":\""), "{stdout}");
+    assert!(stdout.contains("\"policy_digest\":\""), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 

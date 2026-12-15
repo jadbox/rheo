@@ -236,9 +236,8 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
         .filter(|act| act.status != "refused" && act.status != "unknown")
         .count();
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "demo": root,
                 "acts": acts.iter().map(|act| serde_json::json!({
                     "name": act.name,
@@ -248,9 +247,10 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
                 })).collect::<Vec<_>>(),
                 "unsupported": unsupported,
                 "acts_ok": passed,
-            }))
-            .map_err(|error| format!("demo: {error}"))?
-        );
+            }),
+            &root,
+        )
+        .map_err(|error| format!("demo: {error}"))?;
     } else {
         println!("demo: {}", root.display());
         for act in &acts {

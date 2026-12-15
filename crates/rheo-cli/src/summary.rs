@@ -96,18 +96,17 @@ fn prose_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
         .unwrap_or(0.0);
     let text = rheo_simplify::intent::strip_page_markers(text);
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "status": "lossy",
                 "target_kind": "prose_document",
                 "file": path.display().to_string(),
                 "lossy": true,
                 "reduction_percent": reduction,
                 "text": text,
-            }))
-            .map_err(|error| error.to_string())?
-        );
+            }),
+            path,
+        )?;
     } else {
         println!(
             "--- condensed prose (labelled lossy, not sound; {reduction:.1}% shorter) ---"
@@ -150,9 +149,8 @@ fn code_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
         lines.push(format!("… {} more", report.len() - 12));
     }
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "status": "ok",
                 "target_kind": "code_file",
                 "file": path.display().to_string(),
@@ -161,9 +159,9 @@ fn code_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
                 "explained": explained,
                 "refused": report.len() - explained,
                 "summary": lines.join("\n"),
-            }))
-            .map_err(|error| error.to_string())?
-        );
+            }),
+            path,
+        )?;
     } else {
         println!(
             "code summary: {} ({} functions, {} explained, {} refused)",

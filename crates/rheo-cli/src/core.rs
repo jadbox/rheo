@@ -43,10 +43,7 @@ pub(crate) fn maybe_core(args: &[String]) -> Result<Option<ExitCode>, String> {
     } else {
         prose_core(&path)?
     };
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-    );
+    crate::json_out::print(value, &path)?;
     Ok(Some(ExitCode::SUCCESS))
 }
 

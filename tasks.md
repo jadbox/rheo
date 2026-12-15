@@ -75,10 +75,24 @@ only through `ChangePlan` and refresh the session. Receipts and answers pin
     `snapshot` to structured results, refreshes after mutating operations.
   - [x] Session/policy tests: snapshot pin, stale read, refresh, parent
     escape, frozen policy refusal through `ChangePlan`, policy tamper digest.
-  - [ ] Remaining: move the remaining read-only CLI/service handlers and their
-    parsed document/code/LSP indexes onto the cached session (today they open
-    their own transient readers/LSP sessions); pin `snapshot_id` in every
-    CLI JSON answer, not just plan/MCP outputs.
+  - [x] Next slice — session indexes and CLI snapshot pins (2026-12-14).
+    - `ProjectSession`: snapshot-validated text/page caches, `source_files`,
+      cached tested/contract reports, lazy shared `WorkspaceIndex`
+      (`document_symbols`, `workspace_symbols`, `references`, `hover`,
+      `rename`), `refresh_if_stale`, `reset_lsp`; cache hits re-verify the
+      snapshot instead of surviving an external edit. Resident MCP refreshes on
+      external change.
+    - `pin_snapshot` derives the project root from any target path and CLI
+      `json_out` pins ask envelopes, summary, report, feature review, spec,
+      generate, receipt/content/diff/gate/core/optimize/image/demo answers with
+      `snapshot`/`policy_digest`.
+    - `feature_review`, `project` contract reports, `docdrift::exact_callers`
+      and `code_prompts::where_used` read through the session helpers.
+    - Tests: cached page/LSP reuse and stale cache refusal; MCP snapshot
+      changes after an external edit; CLI snapshot/policy pin across covered
+      JSON answers.
+    - Remaining: `content/v1` and `diff/v1` receipts pin their snapshot in the
+      worktree-witness slice below.
 - **Falsifier.** Two operations on one root observe different policy/content
   or frozen sets; a cached/session read survives a file change without
   `stale_snapshot`; one request opens duplicate LSP/root views; a path escapes
@@ -144,10 +158,20 @@ one place. Receipts store witnesses; `receipt --verify` validates them;
     unit tests; plan mixed witness + policy frozen; receipt replay and
     missing-witness refusal; existing dead-cut/generate/heal/optimize/diff
     suites green.
-  - [ ] Remaining: wrap the content-gate worktree red-before/coverage checks
-    themselves in a `Witness` (today the worktree gate decides, then a
-    postcondition witness pins the written file), and route the remaining
-    legacy repair/fix/agent write paths through `ChangePlan` + witnesses.
+  - [ ] Next slice — worktree witnesses and legacy writers.
+    - Add witness `Shell` env support and `red_compile` classification; wrap
+      `content_gate::rust_content`, `coverage_content`, and `heal_diff`
+      worktree green/red runs in `probe_before`/`finish_witness` (red-before
+      required for production edits, green-only for coverage), store the
+      worktree witness in `content/v1`/`diff/v1` receipts, then keep the final
+      write through `ChangePlan` + postcondition witness.
+    - Route `prose_heal`, `optimize_wgsl`, `agent::write_construct` (append and
+      new-file + module wiring as one plan), and `fix` accepted edits through
+      `ChangePlan` with declarative witnesses; keep legacy `.rheo-backup`
+      projections where tests expect them.
+    - Tests: worktree witness red/compile/coverage cases, prose/WGSL/construct
+      plan receipts verify+undo, fix acceptance witness, no direct source write
+      path remains in the migrated handlers.
 - **Falsifier.** The same change is accepted by one surface and refused by
   another; a green test that survives reversion is admitted; a missing,
   stale, tampered, or unreplayable witness is accepted by `gate --plan` or

@@ -266,7 +266,8 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
                 .unwrap_or(false);
         if code {
             let pack = domain_pack()?;
-            let report = rheo_read::contracts::report_with_pack(dir, pack.as_ref());
+            let session = rheo_host::session::ProjectSession::open(dir)?;
+            let report = session.contract_report(pack.as_ref(), None)?;
             let unfolded = report
                 .proofs
                 .iter()
@@ -392,7 +393,7 @@ pub(crate) fn maybe_ambiguous_condense(args: &[String]) -> Result<Option<ExitCod
             "condense on a directory is ambiguous: a prose condensation or a code compaction",
             next,
         );
-        println!("{}", envelope.render());
+        crate::json_out::print_envelope(&envelope, &dir);
     } else {
         println!("refused: condense {show} is ambiguous.");
         println!("  prose compaction needs a document: rheo ask 'condense <document>'");
@@ -688,8 +689,8 @@ fn report_json(dir: &Path) -> Result<(), String> {
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let pack = domain_pack()?;
     let guide_joined = guide_text(dir);
-    let contract_report =
-        rheo_read::contracts::report_with_pack_and_guide(dir, pack.as_ref(), Some(&guide_joined));
+    let session = rheo_host::session::ProjectSession::open(dir)?;
+    let contract_report = session.contract_report(pack.as_ref(), Some(&guide_joined))?;
     let arch = crate::arch::findings(dir);
     let tests = crate::arch::test_findings(dir);
     let hypotheses = crate::arch::hypotheses(dir);
@@ -875,10 +876,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
             },
         },
     });
-    println!(
-        "{}",
-        serde_json::to_string(&json).map_err(|error| error.to_string())?
-    );
+    crate::json_out::print(json, &root)?;
     Ok(())
 }
 
@@ -1074,7 +1072,15 @@ fn report(dir: &Path) -> Result<(), String> {
     let pack = domain_pack()?;
     let guide_joined = guide_text(dir);
     let contract_report =
-        rheo_read::contracts::report_with_pack_and_guide(dir, pack.as_ref(), Some(&guide_joined));
+        rheo_host::session::ProjectSession::open(dir)
+            .and_then(|session| session.contract_report(pack.as_ref(), Some(&guide_joined)))
+            .unwrap_or_else(|_| {
+                rheo_read::contracts::report_with_pack_and_guide(
+                    dir,
+                    pack.as_ref(),
+                    Some(&guide_joined),
+                )
+            });
     let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
     for finding in &contract_report.findings {
         let doc_guard = finding

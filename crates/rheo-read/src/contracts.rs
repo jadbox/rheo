@@ -80,9 +80,24 @@ pub fn report_with_pack_and_guide(
     pack: Option<&rheo_reason::domain_pack::DomainPack>,
     guide: Option<&str>,
 ) -> ContractReport {
+    let sources = rust_files(dir).into_iter().filter_map(|file| {
+        std::fs::read_to_string(&file)
+            .ok()
+            .map(|text| (file, text))
+    });
+    report_sources(sources, pack, guide)
+}
+
+/// The same contract scan over already-validated `(path, source)` pairs from a
+/// project session snapshot.
+pub fn report_sources(
+    sources: impl IntoIterator<Item = (PathBuf, String)>,
+    pack: Option<&rheo_reason::domain_pack::DomainPack>,
+    guide: Option<&str>,
+) -> ContractReport {
     let mut report = ContractReport::default();
-    for file in rust_files(dir) {
-        scan_with_pack(&file, &mut report, pack, guide);
+    for (file, text) in sources {
+        scan_text_with_pack(&file, &text, &mut report, pack, guide);
     }
     report
         .findings
@@ -510,15 +525,14 @@ pub fn check_surface(dir: &Path, surface: &Path) -> Vec<SurfaceRow> {
     rows
 }
 
-fn scan_with_pack(
+fn scan_text_with_pack(
     path: &Path,
+    text: &str,
     report: &mut ContractReport,
     pack: Option<&rheo_reason::domain_pack::DomainPack>,
     guide: Option<&str>,
 ) {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return;
-    };
+    let text = text.to_string();
     for located in located_in(path, &text) {
         let LocatedFunction {
             name,

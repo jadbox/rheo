@@ -1220,7 +1220,7 @@ fn maybe_transform(args: &[String]) -> Result<Option<ExitCode>, String> {
         }
     };
     if common.json {
-        println!("{}", certificate.envelope(&cited, applied));
+        crate::json_out::print_json_text(&certificate.envelope(&cited, applied), &root);
     } else if applied {
         println!(
             "patched: {cited} ({} matches)",
@@ -1242,14 +1242,17 @@ fn transform_refusal(
     refusal: rheo_code::transform::Refusal,
 ) -> ExitCode {
     if common.json {
-        println!(
-            "{}",
-            serde_json::json!({
-                "status": "refused",
-                "reason_code": refusal.code,
-                "reason": refusal.detail,
-            })
-        );
+        let target = common
+            .root
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let mut value = serde_json::json!({
+            "status": "refused",
+            "reason_code": refusal.code,
+            "reason": refusal.detail,
+        });
+        crate::json_out::pin(&mut value, &target);
+        println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
     } else {
         println!("refused: {refusal}");
     }
@@ -1403,7 +1406,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             {
                 continue;
             }
-            print_soft_answer(question, fact, options.json);
+            print_soft_answer(question, fact, options.json, &options.document);
             *question = String::new();
         }
     }
@@ -1895,14 +1898,23 @@ fn ask_join(options: &Options) -> Result<u8, String> {
     )?;
     if options.json {
         let value = report.to_json(&options.document, constants, map);
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-        );
+        crate::json_out::print(value, envelope_target(options))?;
     } else {
         print!("{}", report.format_text(&options.document, constants));
     }
     Ok(report.exit_code())
+}
+
+fn envelope_target(options: &Options) -> &Path {
+    if options.document.is_empty() {
+        Path::new(".")
+    } else {
+        Path::new(&options.document)
+    }
+}
+
+fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
+    crate::json_out::print_envelope(envelope, envelope_target(options));
 }
 
 /// S11 first slice: a similarity question over admitted kinds. The facts
@@ -1923,7 +1935,7 @@ fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
                 &explain,
                 rheo_effect::Next::command("Set RHEO_LEXICONS to the lexicon directory"),
             );
-            println!("{}", envelope.render());
+            emit_envelope(&envelope, options);
         } else {
             println!("{explain}");
         }
@@ -1967,7 +1979,7 @@ fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
                 ]);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
                 if !spans.is_empty() {
@@ -2002,7 +2014,7 @@ fn answer_similarity(options: &Options, left: &str, right: &str) -> u8 {
                     &explain,
                     next,
                 );
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
                 if let rheo_reason::inquiry::Disconnect::Presupposition {
@@ -2061,7 +2073,7 @@ fn answer_attribution(
                 let row = plugin_api::Json::object(fields);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explained}");
                 if !spans.is_empty() {
@@ -2084,7 +2096,7 @@ fn answer_attribution(
                     &explained,
                     rheo_effect::Next::question(next_text),
                 );
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explained}");
                 println!("next: {next_text}");
@@ -2199,7 +2211,7 @@ fn answer_essence(options: &Options, phrase: &str) -> Option<u8> {
                         &explain,
                         rheo_effect::Next::question("Ask about a specific claim in the document"),
                     );
-                    println!("{}", envelope.render());
+                    emit_envelope(&envelope, options);
                 } else {
                     println!("{explain}");
                 }
@@ -2263,7 +2275,7 @@ fn answer_essence(options: &Options, phrase: &str) -> Option<u8> {
         }
         let row = plugin_api::Json::object(fields);
         let envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-        println!("{}", envelope.render());
+        emit_envelope(&envelope, options);
     } else {
         println!("{detail}");
         if total > 0 {
@@ -2351,7 +2363,7 @@ fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuest
                 ]);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
                 println!("basis: pack {}@{:016x}", pack.name, pack.hash);
@@ -2379,7 +2391,7 @@ fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuest
                     &explain,
                     next,
                 );
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
             }
@@ -2423,7 +2435,7 @@ fn answer_circle(options: &Options, bound: &rheo_reason::inquiry::CircleQuestion
                 ]);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{detail}");
                 println!("basis: pack {}@{:016x}", pack.name, pack.hash);
@@ -2442,7 +2454,7 @@ fn answer_circle(options: &Options, bound: &rheo_reason::inquiry::CircleQuestion
                 ]);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{detail}");
             }
@@ -2462,7 +2474,7 @@ fn answer_circle(options: &Options, bound: &rheo_reason::inquiry::CircleQuestion
                     &explain,
                     rheo_effect::Next::question("Rephrase the question or add a premise"),
                 );
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
             }
@@ -2515,7 +2527,7 @@ fn answer_river(options: &Options, bound: &rheo_reason::inquiry::RiverQuestion) 
                 ]);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 for (index, step) in steps.iter().enumerate() {
                     println!("{}. {step}.", index + 1);
@@ -2534,7 +2546,7 @@ fn answer_river(options: &Options, bound: &rheo_reason::inquiry::RiverQuestion) 
                     &explain,
                     rheo_effect::Next::question("Rephrase the crossing or add a source"),
                 );
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
             }
@@ -2628,7 +2640,7 @@ fn answer_affordance(
                 ]);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
                 if !spans.is_empty() {
@@ -2651,7 +2663,7 @@ fn answer_affordance(
                     &explain,
                     next,
                 );
-                println!("{}", envelope.render());
+                emit_envelope(&envelope, options);
             } else {
                 println!("{explain}");
             }
@@ -2710,7 +2722,7 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
             ]);
             let envelope =
                 rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-            println!("{}", envelope.render());
+            emit_envelope(&envelope, options);
         } else {
             println!("{detail}");
         }
@@ -4845,7 +4857,7 @@ fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
         let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
         let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
         envelope.reason_code = "passages".to_string();
-        println!("{}", envelope.render());
+        emit_envelope(&envelope, options);
     } else {
         println!("question: {}", options.question());
         println!(
@@ -5149,20 +5161,28 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
     (positionals, rest)
 }
 
-fn print_soft_answer(question: &str, fact: &rheo_host::soft::SoftAssertion, json: bool) {
+fn print_soft_answer(
+    question: &str,
+    fact: &rheo_host::soft::SoftAssertion,
+    json: bool,
+    document: &str,
+) {
     if json {
-        println!(
-            "{}",
-            Json::object(vec![
-                ("question", Json::string(question)),
-                ("status", Json::string("answer")),
-                ("reason", Json::Null),
-                ("tier", Json::string("user_asserted")),
-                ("soft_fact", Json::string(&fact.sentence)),
-                ("rows", Json::Array(Vec::new())),
-            ])
-            .render()
-        );
+        let rendered = Json::object(vec![
+            ("question", Json::string(question)),
+            ("status", Json::string("answer")),
+            ("reason", Json::Null),
+            ("tier", Json::string("user_asserted")),
+            ("soft_fact", Json::string(&fact.sentence)),
+            ("rows", Json::Array(Vec::new())),
+        ])
+        .render();
+        let target = if document.is_empty() {
+            Path::new(".")
+        } else {
+            Path::new(document)
+        };
+        crate::json_out::print_json_text(&rendered, target);
     } else {
         println!("answer: yes — user asserted (soft fact: {})", fact.sentence);
     }
@@ -5643,7 +5663,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                 let mut envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
                 envelope.reason_code = "suggested".to_string();
-                println!("{}", envelope.render());
+                crate::json_out::print_envelope(&envelope, Path::new(&document));
             } else {
                 println!("question: {q}");
                 if !quiet {
@@ -5686,7 +5706,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                 rheo_effect::Next::command("cargo build -p rheo-read"),
             );
             envelope.reason = problem.clone();
-            println!("{}", envelope.render());
+            crate::json_out::print_envelope(&envelope, Path::new(&document));
         } else {
             eprintln!("refused: {problem}");
         }
@@ -6004,20 +6024,18 @@ fn ask_claims(options: &Options) -> Result<u8, String> {
                 ])
             })
             .collect();
-        println!(
-            "{}",
-            Json::object(vec![
-                ("document", Json::string(&options.document)),
-                ("question", Json::string(options.question())),
-                ("plan", Json::Array(vec![Json::string("claims")])),
-                ("claims", Json::Array(items)),
-                (
-                    "method",
-                    Json::string("engine facts + lexicon phrases + source spans"),
-                ),
-            ])
-            .render()
-        );
+        let rendered = Json::object(vec![
+            ("document", Json::string(&options.document)),
+            ("question", Json::string(options.question())),
+            ("plan", Json::Array(vec![Json::string("claims")])),
+            ("claims", Json::Array(items)),
+            (
+                "method",
+                Json::string("engine facts + lexicon phrases + source spans"),
+            ),
+        ])
+        .render();
+        crate::json_out::print_json_text(&rendered, envelope_target(options));
     } else {
         println!("question: {}", options.question());
         println!("plan: claims (source-attested)");
@@ -8175,7 +8193,7 @@ fn unknown(options: &Options, message: &str) -> u8 {
             message,
         );
         envelope.reason = message.to_string();
-        println!("{}", envelope.render());
+        emit_envelope(&envelope, options);
     } else {
         println!("unknown: {message}");
     }
@@ -8190,7 +8208,7 @@ fn refuse(options: &Options, message: &str) -> u8 {
             "unsupported_request",
             message,
         );
-        println!("{}", envelope.render());
+        emit_envelope(&envelope, options);
     } else {
         println!("refused: {message}");
     }
@@ -8365,7 +8383,7 @@ fn print_json(answer: &Answer<'_>) {
             rheo_effect::Next::command("add a supporting source or ask a narrower question"),
         );
         envelope.body = rheo_effect::Body::Rows(vec![plugin_api::Json::Object(row)]);
-        println!("{}", envelope.render());
+        emit_envelope(&envelope, answer.options);
         return;
     }
     if let Some(reason) = answer.support_gate() {
@@ -8394,7 +8412,7 @@ fn print_json(answer: &Answer<'_>) {
         if !refused {
             envelope = envelope.with_status(rheo_effect::Status::Unknown);
         }
-        println!("{}", envelope.render());
+        emit_envelope(&envelope, answer.options);
         return;
     }
     // The answer is one row and its witnesses follow: the envelope contract.
@@ -8437,7 +8455,7 @@ fn print_json(answer: &Answer<'_>) {
     if envelope.status() != rheo_effect::Status::Ok {
         envelope.next = vec!["rephrase the question or add a source".to_string()];
     }
-    println!("{}", envelope.render());
+    emit_envelope(&envelope, answer.options);
 }
 
 fn answer_json(answer: &Answer<'_>) -> Json {

@@ -28,6 +28,7 @@ mod generate;
 mod fix;
 mod gate;
 mod image;
+mod json_out;
 mod ledger_io;
 mod library;
 mod plugin_host;

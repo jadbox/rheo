@@ -113,16 +113,16 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
             .map(Vec::len)
             .unwrap_or(0);
         if json {
-            println!(
-                "{}",
+            crate::json_out::print(
                 serde_json::json!({
                     "status": "witnessed",
                     "source": "plan",
                     "plan_id": plan_id,
                     "plan_hash": plan_hash,
                     "files": files,
-                })
-            );
+                }),
+                std::path::Path::new(&plan_path),
+            )?;
         } else {
             println!(
                 "gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)"
@@ -149,7 +149,10 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
     };
     if patch.trim().is_empty() {
         if json {
-            println!("{}", serde_json::json!({"status": "clean", "reason": "no changes"}));
+            crate::json_out::print(
+                serde_json::json!({"status": "clean", "reason": "no changes"}),
+                &root,
+            )?;
         } else {
             println!("gate: no changes");
         }
