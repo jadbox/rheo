@@ -193,6 +193,36 @@ model changes the answer back. **Open:** code-change and codegen shape
 proposals (operation/contract/template-hole candidates under existing gates)
 and broader gold measurements.
 
+## 5. Gated usage shape learning and relation admission — `[ ]`
+
+**Requirement.** Learn new candidate shapes from regular gated Rheo episodes
+(successful proofs, verified writes, passing repairs/generations, and named
+refusals with causes) without training on raw prompts or model-only output.
+A candidate needs independent witness digests or a replayable certificate, a
+strong structural relation to the active model, a counterexample scan, and
+the `ModelPlan` admission receipt before it can affect proposals. Usage
+learning must not invalidate existing knowledge: model versions stay
+append-only, existing answers replay unchanged on the new version, and a
+rejected/conflicting candidate leaves the active model byte-identical.
+Hosted serving is excluded; the local session/CLI episode store is the first
+consumer.
+
+**Engineering design.**
+
+- Add an opt-in local episode ledger (hashed goal/premises/proof/effect/body
+  shapes, oracle result, model parent; no raw prose or source text) populated
+  only after a gate passes.
+- Batched `rheo train usage` (or an explicit local admission path) extracts
+  LGG candidates over canonical shape keys, checks relations/counterexamples/
+  round-trip, and writes through the same manifest/model receipt.
+- Replay existing regression answers before activation; a conflict becomes a
+  `contradicts` finding, never an overwrite.
+
+**Falsifier.** A prompt, source sentence, or ungated model answer enters the
+model; an orphan or counterexampled candidate activates; a new model version
+changes an old supported answer without a witness; or a rejected admission
+mutates the active model/manifest.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,
