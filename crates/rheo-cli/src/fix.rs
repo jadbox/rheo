@@ -254,8 +254,8 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
         )
     };
 
-    let plan_id = crate::undo::plan_id();
-    let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
+    let scratch_id = crate::undo::plan_id();
+    let backup = crate::undo::Backup::capture_tree(root, session, &scratch_id)?;
     let planner_request = rheo_repair::planner::Request {
         root,
         repro: &search_repro,
@@ -267,9 +267,118 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
     };
     match rheo_repair::planner::search(&planner_request) {
         Ok(Some(plan)) => {
-            backup.finish(root)?;
-            let certificate = crate::ledger_io::write(root, &plan_id, &plan.ledger)?;
-            print_plan_success(request, root, session, &plan_id, &plan, &certificate);
+            // The search leaves the green tree in place. Revert to the
+            // pre-search snapshot and commit the same result through one
+            // ChangePlan row per changed file, with the reproduction as the
+            // declarative witness and the plan's own undo receipt.
+            let mut relatives = BTreeSet::new();
+            for action in &plan.steps {
+                for edit in &action.edits {
+                    let (_, relative) = crate::plan::location(root, &edit.path)?;
+                    relatives.insert(relative);
+                }
+            }
+            let mut changed: Vec<(PathBuf, Option<String>, Option<String>)> = Vec::new();
+            for relative in &relatives {
+                let full = root.join(relative);
+                let after = fs::read_to_string(&full).ok();
+                changed.push((relative.clone(), None, after));
+            }
+            backup.restore(root)?;
+            backup.discard();
+            for (relative, before, _) in &mut changed {
+                let full = root.join(&relative);
+                *before = fs::read_to_string(&full).ok();
+            }
+            let mut rows = Vec::new();
+            let mut paths = Vec::new();
+            for (relative, before, after) in changed {
+                if before == after || after.is_none() {
+                    continue;
+                }
+                let (line, source, title) = plan
+                    .steps
+                    .iter()
+                    .find(|step| {
+                        step.edits.iter().any(|edit| {
+                            edit.path.ends_with(&relative) || relative.ends_with(&edit.path)
+                        })
+                    })
+                    .map(|step| (step.line + 1, step.source.clone(), step.diagnostic.clone()))
+                    .unwrap_or((
+                        1,
+                        "multi-step repair plan".to_string(),
+                        "repair".to_string(),
+                    ));
+                let before = before.unwrap_or_default();
+                let after = after.unwrap_or_default();
+                let diff = rheo_host::docdrift::unified_diff(&relative, &before, &after);
+                rows.push(
+                    rheo_code::proposal::Change::new(
+                        rheo_code::proposal::Kind::Update,
+                        rheo_code::proposal::Citation::new(relative.clone(), line, source),
+                        rheo_code::proposal::Citation::new(relative.clone(), line, title),
+                        diff,
+                        rheo_code::proposal::ProposalBasis::Observed,
+                        Default::default(),
+                        rheo_code::proposal::Oracle::Command(request.repro.clone()),
+                    )
+                    .with_files(vec![rheo_code::proposal::FileChange {
+                        path: relative.clone(),
+                        before: Some(before),
+                        after: Some(after),
+                    }]),
+                );
+                paths.push(relative.display().to_string());
+            }
+            if rows.is_empty() {
+                return Ok(None);
+            }
+            let change_plan = crate::plan::ChangePlan::new(rows);
+            let expected = change_plan.plan_hash.clone();
+            let command = match suite.as_deref() {
+                Some(suite) => format!("{search_repro} && {suite}"),
+                None => search_repro.clone(),
+            };
+            let mut spec = rheo_host::witness::OracleSpec::shell(
+                "repair-plan",
+                "project",
+                command,
+                paths,
+                rheo_host::witness::BaselinePolicy::Strict,
+                rheo_host::witness::RedRequirement::MustFail,
+            );
+            if let Some(seconds) = request.timeout {
+                spec = spec.with_timeout_ms(seconds.saturating_mul(1000).saturating_add(5000));
+            }
+            let applied = match crate::plan::apply_with_witness(
+                &change_plan,
+                root,
+                Some(session),
+                Some(&expected),
+                &BTreeSet::new(),
+                &spec,
+                Some(&[]),
+            ) {
+                Ok(applied) => applied,
+                Err(refusal) => {
+                    eprintln!(
+                        "fix: multi-step planner: {}: {}",
+                        refusal.code, refusal.detail
+                    );
+                    return Ok(None);
+                }
+            };
+            let certificate = crate::ledger_io::write(root, &applied.plan_id, &plan.ledger)?;
+            print_plan_success(
+                request,
+                root,
+                session,
+                &applied.plan_id,
+                &plan,
+                &certificate,
+                &applied.receipt,
+            );
             Ok(Some(ExitCode::SUCCESS))
         }
         Ok(None) => {
@@ -293,6 +402,7 @@ fn print_plan_success(
     plan_id: &str,
     plan: &rheo_repair::planner::Plan,
     certificate: &Path,
+    receipt: &Path,
 ) {
     if request.json {
         println!(
@@ -321,6 +431,7 @@ fn print_plan_success(
                     "certificate",
                     Json::string(certificate.display().to_string())
                 ),
+                ("receipt", Json::string(receipt.display().to_string())),
                 ("verified", Json::bool(true)),
             ])
             .render()
@@ -340,6 +451,7 @@ fn print_plan_success(
         println!("plan: {plan_id} (session {session})");
         println!("ledger: {}", plan.ledger.claim.key());
         println!("certificate: {}", certificate.display());
+        println!("receipt: {}", receipt.display());
         println!("repro: {} (passes after)", request.repro);
         println!("live: unknown (multi-step plan; no reversible single edit)");
         println!(

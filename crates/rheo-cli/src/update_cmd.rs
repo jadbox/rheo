@@ -13,7 +13,7 @@ fn print_applied_diff(backup: &Path, after: &Path) {
     }
 }
 
-use rheo_host::update::{Mode, apply_update};
+use rheo_host::update::Mode;
 
 pub(crate) fn update_command(args: &[String]) -> Result<ExitCode, String> {
     let mut file = None;
@@ -43,17 +43,23 @@ pub(crate) fn update_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let file = file.ok_or("usage: rheo update <file> \"<prompt>\" [--change <test>]")?;
     let prompt = prompt.ok_or("usage: rheo update <file> \"<prompt>\" [--change <test>]")?;
+    let path = root.join(&file);
+    if !Path::new(&file).is_absolute() && !path.starts_with(&root) {
+        return Err("the file is outside the workspace".to_string());
+    }
     if file.ends_with(".py") {
         if change.is_some() {
             return Err("`--change` is not declared for Python".to_string());
         }
-        let applied = rheo_host::update::apply_update_py(&root, &file, &prompt)?;
-        println!(
-            "updated `{}`; backup {}",
-            applied.name,
-            applied.backup.display()
-        );
-        print_applied_diff(&applied.backup, &root.join(&file));
+        let update = rheo_host::update::propose_apply_update_py(&path, &prompt)?;
+        let backup = crate::code_prompts::apply_update_py_proposal(
+            &path,
+            &update.proposal,
+            &format!("update {}", update.name),
+            "update",
+        )?;
+        println!("updated `{}`; backup {}", update.name, backup.display());
+        print_applied_diff(&backup, &path);
         return Ok(ExitCode::SUCCESS);
     }
     let typescript = file.ends_with(".ts")
@@ -73,39 +79,47 @@ pub(crate) fn update_command(args: &[String]) -> Result<ExitCode, String> {
             if name.is_empty() {
                 return Err("a refactor needs a function name".to_string());
             }
-            let applied = rheo_host::update::refactor_ts(&root, &file, name)?;
-            println!(
-                "refactored `{}`; backup {}",
-                applied.name,
-                applied.backup.display()
-            );
-            print_applied_diff(&applied.backup, &root.join(&file));
+            let proposal = rheo_host::update::propose_refactor_ts(&path, name)?;
+            let backup = crate::code_prompts::apply_update_ts_proposal(
+                &path,
+                &proposal,
+                &format!("refactor {name}"),
+                "refactor",
+            )?;
+            println!("refactored `{name}`; backup {}", backup.display());
+            print_applied_diff(&backup, &path);
             return Ok(ExitCode::SUCCESS);
         }
         if change.is_some() {
             return Err("`--change` is not declared for TypeScript".to_string());
         }
-        let applied = rheo_host::update::apply_update_ts(&root, &file, &prompt)?;
-        println!(
-            "updated `{}`; backup {}",
-            applied.name,
-            applied.backup.display()
-        );
-        print_applied_diff(&applied.backup, &root.join(&file));
+        let update = rheo_host::update::propose_apply_update_ts(&path, &prompt)?;
+        let backup = crate::code_prompts::apply_update_ts_proposal(
+            &path,
+            &update.proposal,
+            &format!("update {}", update.name),
+            "update",
+        )?;
+        println!("updated `{}`; backup {}", update.name, backup.display());
+        print_applied_diff(&backup, &path);
         return Ok(ExitCode::SUCCESS);
     }
     let mode = match change {
         Some(test) => Mode::Change { superseded: test },
         None => Mode::Refactor,
     };
-    let applied = apply_update(&root, &file, &prompt, mode)?;
-    println!(
-        "updated `{}`; backup {}",
-        applied.name,
-        applied.backup.display()
-    );
-    print_applied_diff(&applied.backup, &root.join(&file));
-    for superseded in &applied.superseded {
+    let update = rheo_host::update::propose_update(&path, &prompt, &mode)?;
+    let fresh_test = matches!(mode, Mode::Change { .. }).then(|| format!("{}_tests", update.name));
+    let backup = crate::code_prompts::apply_update_rust_proposal(
+        &path,
+        &update.proposal,
+        &format!("update {}", update.name),
+        fresh_test.as_deref(),
+        update.superseded.first().map(String::as_str),
+    )?;
+    println!("updated `{}`; backup {}", update.name, backup.display());
+    print_applied_diff(&backup, &path);
+    for superseded in &update.superseded {
         println!("superseded test: {superseded}");
     }
     Ok(ExitCode::SUCCESS)

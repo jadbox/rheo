@@ -9,8 +9,7 @@
 //! clarify response, not a guessed write.
 
 use crate::feature_review::{
-    FeatureReview, FeatureReviewReport, ReviewCitation, ReviewCounts, ReviewStatus,
-    review_document,
+    FeatureReview, FeatureReviewReport, ReviewCitation, ReviewCounts, ReviewStatus, review_document,
 };
 use crate::library::{LibraryPassage as LibraryHint, passages_for};
 use rheo_code::feature_spec::{FeatureSpec, FeatureStatus, parse_prompt};
@@ -346,6 +345,7 @@ fn prompt_review(feature: FeatureSpec) -> FeatureReviewReport {
             reason,
         }],
         counts,
+        view: None,
     }
 }
 
@@ -373,6 +373,7 @@ fn review_prompt(root: &Path, text: &str) -> (FeatureSpec, FeatureReviewReport) 
                     ambiguous: 1,
                     ..ReviewCounts::default()
                 },
+                view: None,
             },
         );
     }
@@ -659,7 +660,8 @@ pub(crate) fn run_generate(
     if !changes.is_empty() {
         if changes.iter().any(|change| change.kind == Kind::Delete) {
             status = "refused";
-            refusals.push("delete: codegen never deletes; optimize is the deletion path".to_string());
+            refusals
+                .push("delete: codegen never deletes; optimize is the deletion path".to_string());
         } else {
             let plan = crate::plan::ChangePlan::new(changes.clone());
             plan_id = Some(plan.plan_id.clone());

@@ -42,7 +42,10 @@ impl std::fmt::Debug for WorkspaceView {
             .field("session", &self.session)
             .field("census_builds", &self.census_builds.load(Ordering::Relaxed))
             .field("drift_builds", &self.drift_builds.load(Ordering::Relaxed))
-            .field("dead_code_builds", &self.dead_code_builds.load(Ordering::Relaxed))
+            .field(
+                "dead_code_builds",
+                &self.dead_code_builds.load(Ordering::Relaxed),
+            )
             .finish()
     }
 }
@@ -139,7 +142,10 @@ impl WorkspaceView {
         if let Ok(cache) = self.members.lock()
             && let Some(members) = cache.as_ref()
         {
-            return members.iter().map(|member| self.root().join(member)).collect();
+            return members
+                .iter()
+                .map(|member| self.root().join(member))
+                .collect();
         }
         let relative = self.members_relative();
         let result = relative
@@ -159,9 +165,7 @@ impl WorkspaceView {
             let mut out = Vec::new();
             for member in list {
                 if member.contains('*') {
-                    let prefix = member
-                        .trim_end_matches('*')
-                        .trim_end_matches('/');
+                    let prefix = member.trim_end_matches('*').trim_end_matches('/');
                     out.extend(self.manifest_dirs(Path::new(prefix)));
                 } else {
                     let relative = PathBuf::from(&member);
@@ -181,9 +185,7 @@ impl WorkspaceView {
             let mut out = Vec::new();
             for member in json_array(&text, "workspaces") {
                 if member.contains('*') {
-                    let prefix = member
-                        .trim_end_matches('*')
-                        .trim_end_matches('/');
+                    let prefix = member.trim_end_matches('*').trim_end_matches('/');
                     out.extend(self.manifest_dirs(Path::new(prefix)));
                 } else {
                     let relative = PathBuf::from(&member);
@@ -349,27 +351,19 @@ impl WorkspaceView {
         }
         for (file, text) in self.source_texts_under(&["go"], prefix)? {
             let operations: BTreeMap<String, rheo_reason::adapter::Body> =
-                rheo_go::core_ast::bodies(&text)
-                    .into_iter()
-                    .collect();
+                rheo_go::core_ast::bodies(&text).into_iter().collect();
             for line in text.lines() {
                 let Some(name) = go_function_name(line) else {
                     continue;
                 };
                 let (class, key, core) = if let Some(body) = operations.get(&name) {
                     (
-                        rheo_census::Class::Operation(
-                            body.operation().unwrap_or("go operation"),
-                        ),
+                        rheo_census::Class::Operation(body.operation().unwrap_or("go operation")),
                         Some(body.key()),
                         Some(body.lower()),
                     )
                 } else {
-                    (
-                        rheo_census::Class::NonOperation("go body"),
-                        None,
-                        None,
-                    )
+                    (rheo_census::Class::NonOperation("go body"), None, None)
                 };
                 facts.push(BodyFact {
                     file: file.clone(),
@@ -407,7 +401,9 @@ impl WorkspaceView {
             return Ok(ledger.clone());
         }
         self.dead_code_builds.fetch_add(1, Ordering::Relaxed);
-        let ledger = plugin_lsp::dead_code::analyze_dead_code(self.root(), true, None);
+        let sources = self.rust_sources()?;
+        let ledger =
+            plugin_lsp::dead_code::analyze_dead_code_from_sources(self.root(), true, None, sources);
         if let Ok(mut cache) = self.dead_code.lock() {
             *cache = Some(ledger.clone());
         }
@@ -418,6 +414,70 @@ impl WorkspaceView {
         self.dead_code_builds.load(Ordering::Relaxed)
     }
 
+    fn guide_texts(&self) -> Result<Vec<(PathBuf, String)>, String> {
+        let mut out = Vec::new();
+        for relative in ["README.md", "docs/whitepaper.md"] {
+            let relative = Path::new(relative);
+            if self.session.has_snapshot_file(relative)
+                && let Some(text) = self.session.read(relative)?
+            {
+                out.push((self.root().join(relative), text));
+            }
+        }
+        Ok(out)
+    }
+
+    fn surface_rust_texts(&self) -> Result<Vec<(PathBuf, String)>, String> {
+        let crates_under = self.session.has_snapshot_dir(Path::new("crates"));
+        let mut out = Vec::new();
+        for (path, text) in self.rust_sources()? {
+            let relative = path.strip_prefix(self.root()).unwrap_or(&path);
+            if crates_under && !relative.starts_with("crates") {
+                continue;
+            }
+            out.push((path, text));
+        }
+        Ok(out)
+    }
+
+    fn surface_go_texts(&self) -> Result<Vec<(PathBuf, String)>, String> {
+        let crates_under = self.session.has_snapshot_dir(Path::new("crates"));
+        let mut out = Vec::new();
+        for (path, text) in self.source_texts("go")? {
+            let relative = path.strip_prefix(self.root()).unwrap_or(&path);
+            if crates_under && !relative.starts_with("crates") {
+                continue;
+            }
+            if relative.to_string_lossy().ends_with("_test.go")
+                || relative
+                    .components()
+                    .any(|part| part.as_os_str() == "testdata")
+            {
+                continue;
+            }
+            out.push((path, text));
+        }
+        Ok(out)
+    }
+
+    fn surface_ts_texts(&self) -> Result<Vec<(PathBuf, String)>, String> {
+        let crates_under = self.session.has_snapshot_dir(Path::new("crates"));
+        let mut out = Vec::new();
+        for extension in ["ts", "tsx", "js", "mjs", "cjs"] {
+            for (path, text) in self.source_texts(extension)? {
+                let relative = path.strip_prefix(self.root()).unwrap_or(&path);
+                if crates_under && !relative.starts_with("crates") {
+                    continue;
+                }
+                if relative.to_string_lossy().ends_with(".d.ts") {
+                    continue;
+                }
+                out.push((path, text));
+            }
+        }
+        Ok(out)
+    }
+
     pub fn surface(&self) -> Result<CliSurface, String> {
         self.ensure_current()?;
         if let Ok(cache) = self.surface.lock()
@@ -425,7 +485,10 @@ impl WorkspaceView {
         {
             return Ok(value.clone());
         }
-        let value = surface::surface(self.root());
+        let guides = self.guide_texts()?;
+        let rust = self.surface_rust_texts()?;
+        let go = self.surface_go_texts()?;
+        let value = surface::surface_sources(&guides, &rust, &go);
         if let Ok(mut cache) = self.surface.lock() {
             *cache = Some(value.clone());
         }
@@ -439,7 +502,9 @@ impl WorkspaceView {
         {
             return Ok(value.clone());
         }
-        let value = surface::routes(self.root());
+        let guides = self.guide_texts()?;
+        let ts = self.surface_ts_texts()?;
+        let value = surface::routes_sources(self.root(), &guides, &ts);
         if let Ok(mut cache) = self.routes.lock() {
             *cache = Some(value.clone());
         }
@@ -453,7 +518,9 @@ impl WorkspaceView {
         {
             return Ok(value.clone());
         }
-        let value = surface::scoped_surface(self.root());
+        let guides = self.guide_texts()?;
+        let rust = self.surface_rust_texts()?;
+        let value = surface::scoped_surface_sources(&guides, &rust);
         if let Ok(mut cache) = self.scoped.lock() {
             *cache = Some(value.clone());
         }
@@ -467,7 +534,9 @@ impl WorkspaceView {
         {
             return Ok(value.clone());
         }
-        let value = surface::capability_claims(self.root());
+        let guides = self.guide_texts()?;
+        let rust = self.surface_rust_texts()?;
+        let value = surface::capability_claims_sources(self.root(), &guides, &rust);
         if let Ok(mut cache) = self.claims.lock() {
             *cache = Some(value.clone());
         }
@@ -482,7 +551,10 @@ impl WorkspaceView {
         let mut sources = Vec::new();
         for (path, text) in self.rust_sources()? {
             let relative = path.strip_prefix(self.root()).unwrap_or(&path);
-            if relative.components().any(|component| component.as_os_str() == "tests") {
+            if relative
+                .components()
+                .any(|component| component.as_os_str() == "tests")
+            {
                 test_text.push_str(&text);
             } else {
                 sources.push(text);
@@ -499,8 +571,7 @@ impl WorkspaceView {
                 let is_public = rheo_reason::adapter::function_slice(&text, &name)
                     .and_then(|slice| text.find(slice))
                     .map(|at| {
-                        let line_start =
-                            text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+                        let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
                         text[line_start..at].contains("pub ")
                     })
                     .unwrap_or(false);
@@ -541,9 +612,7 @@ impl WorkspaceView {
         }
         self.ensure_current()?;
         self.drift_builds.fetch_add(1, Ordering::Relaxed);
-        let report = self
-            .rust_sources()
-            .map(docdrift::report_sources);
+        let report = self.rust_sources().map(docdrift::report_sources);
         if let Ok(mut cache) = self.drift.lock() {
             *cache = Some(report.clone());
         }
@@ -602,6 +671,19 @@ impl WorkspaceView {
         self.session.lsp_session_opens()
     }
 
+    /// Snapshot identity plus derivation build counters for the falsifier:
+    /// one view should derive each cached projection at most once.
+    pub fn cache_stats(&self) -> serde_json::Value {
+        serde_json::json!({
+            "snapshot": self.snapshot_id(),
+            "policy_digest": self.policy_digest(),
+            "census_builds": self.census_builds(),
+            "drift_builds": self.drift_builds(),
+            "dead_code_builds": self.dead_code_builds(),
+            "lsp_session_opens": self.lsp_session_opens(),
+        })
+    }
+
     pub fn document_symbols(&self, file: &Path) -> Result<Vec<Symbol>, String> {
         self.session.document_symbols(file)
     }
@@ -619,12 +701,7 @@ impl WorkspaceView {
         self.session.references(file, line, character)
     }
 
-    pub fn hover(
-        &self,
-        file: &Path,
-        line: u32,
-        character: u32,
-    ) -> Result<Option<Hover>, String> {
+    pub fn hover(&self, file: &Path, line: u32, character: u32) -> Result<Option<Hover>, String> {
         self.session.hover(file, line, character)
     }
 
@@ -753,11 +830,7 @@ mod tests {
             "[package]\nname = \"view_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         )
         .unwrap();
-        std::fs::write(
-            root.join("src/lib.rs"),
-            "pub fn one() -> i64 {\n    1\n}\n",
-        )
-        .unwrap();
+        std::fs::write(root.join("src/lib.rs"), "pub fn one() -> i64 {\n    1\n}\n").unwrap();
         let mut view = WorkspaceView::open(&root).expect("view");
         let facts = view.census().expect("census");
         assert!(facts.iter().any(|fact| fact.name == "one"), "{facts:?}");
@@ -773,7 +846,10 @@ mod tests {
         assert!(view.census().unwrap_err().contains("stale_snapshot"));
         assert!(view.refresh_if_stale().unwrap());
         let refreshed = view.census().expect("refreshed");
-        assert!(refreshed.iter().any(|fact| fact.name == "two"), "{refreshed:?}");
+        assert!(
+            refreshed.iter().any(|fact| fact.name == "two"),
+            "{refreshed:?}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -790,9 +866,7 @@ mod tests {
         for (name, file) in [("a", "alpha"), ("b", "beta")] {
             std::fs::write(
                 root.join(format!("crates/{name}/Cargo.toml")),
-                format!(
-                    "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
-                ),
+                format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
             )
             .unwrap();
             std::fs::write(

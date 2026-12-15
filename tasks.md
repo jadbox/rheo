@@ -82,12 +82,16 @@ snapshot (`stale_snapshot`); callers refresh by opening a new view.
   are cached; `feature_review`/`report` reuse the same facts and tested report.
 - [~] Slice C — dead-code and surface projections: `WorkspaceView::dead_code`,
   `surface`, `routes`, `scoped_surface`, `capability_claims`, and lexical test
-  surface are cached once per view with snapshot validation; the underlying
-  surface/dead-code scanners still read disk, so source-map conversion is the
-  next refinement.
-- [ ] Slice D — MCP/CLI resident cache shares views; structured projections
-  (`report --json`, `feature_review --json`) include view snapshot and cache
-  statistics for the falsifier.
+  surface are cached once per view with snapshot validation. Surface/routes/
+  scoped/capability and dead-code source lists now consume snapshot texts
+  (`surface_sources`, `routes_sources`, `scoped_surface_sources`,
+  `capability_claims_sources`, `analyze_dead_code_from_sources`). Remaining:
+  file-existence probes in surface claims and the external LSP/compiler index
+  passes still consult disk.
+- [x] Slice D — MCP's resident `SessionCache` now holds `WorkspaceView`s and
+  refreshes only through the view; structured `report --json`,
+  `feature_review --json`, and MCP `structuredContent` carry `snapshot`,
+  `policy_digest`, and `view` cache counters (`WorkspaceView::cache_stats`).
 
 ## 2. One transaction spine for every writer — `[~]`
 
@@ -136,11 +140,16 @@ transaction authority.
   code fixes; CLI `write` and `fix drift code` apply through `ChangePlan` with
   `new-failures-only` crate-test witnesses (Rust/TS/Python runner failure
   parsers added) and legacy backup projections, verified/undoable by tests.
-  Remaining: convert `update`/`refactor`/`fill_ts`/`edit_ts` and Python
-  host wrappers to the same pure-proposal + plan path.
-- [ ] Slice C — multi-step repair planner and any remaining `plugin_api::apply`
-  path commit one plan per accepted step or one atomic plan; no second undo
-  ledger.
+  CLI `update`/`refactor`/`edit`/`fill` and Rust/TypeScript/Python proposals
+  now share this path; pure proposals exist for `update`, `refactor_ts`,
+  `fill_ts`, and edits (`propose_*`). Remaining: legacy host wrappers
+  (`apply_update*`, `edit_*`, `fill_ts`, docdrift `apply_*`) stay for direct
+  host-API compatibility while no CLI handler calls them.
+- [~] Slice C — the multi-step repair planner now commits its accepted result
+  through one `ChangePlan` with a `repair-plan` reproduction witness and one
+  plan receipt/undo (the tree capture is scratch-only and discarded before the
+  plan). Remaining: the `agent` verify-repair loop still calls
+  `plugin_api::apply` for per-round compiler fixes.
 
 ## Guardrails
 

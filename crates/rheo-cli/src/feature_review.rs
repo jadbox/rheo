@@ -81,11 +81,13 @@ pub struct ReviewCounts {
 pub struct FeatureReviewReport {
     pub rows: Vec<FeatureReview>,
     pub counts: ReviewCounts,
+    /// Snapshot identity and cache counters from the one workspace view.
+    pub view: Option<Value>,
 }
 
 impl FeatureReviewReport {
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut value = json!({
             "counts": {
                 "features": self.counts.features,
                 "defined": self.counts.defined,
@@ -108,7 +110,13 @@ impl FeatureReviewReport {
                 "tests": row.tests.iter().map(ReviewCitation::to_json).collect::<Vec<_>>(),
                 "contracts": row.contracts.iter().map(ReviewCitation::to_json).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
-        })
+        });
+        if let Some(view) = &self.view {
+            value["snapshot"] = view.get("snapshot").cloned().unwrap_or(Value::Null);
+            value["policy_digest"] = view.get("policy_digest").cloned().unwrap_or(Value::Null);
+            value["view"] = view.clone();
+        }
+        value
     }
 }
 
@@ -126,7 +134,9 @@ fn review_rows(root: &Path, features: Vec<FeatureSpec>) -> FeatureReviewReport {
         let contracts = view
             .contract_report(None, None)
             .unwrap_or_else(|_| rheo_read::contracts::report(root));
-        return collect_review_rows(root, features, &bodies, tested.as_ref(), &contracts);
+        let mut report = collect_review_rows(root, features, &bodies, tested.as_ref(), &contracts);
+        report.view = Some(view.cache_stats());
+        return report;
     }
     let bodies = crawl::census(root);
     let tested = plugin_lsp::scan_workspace(root).ok();
@@ -160,7 +170,11 @@ fn collect_review_rows(
             ReviewStatus::Ambiguous => counts.ambiguous += 1,
         }
     }
-    FeatureReviewReport { rows, counts }
+    FeatureReviewReport {
+        rows,
+        counts,
+        view: None,
+    }
 }
 
 fn review_one(
@@ -429,7 +443,9 @@ pub(crate) fn review_command(args: &[String]) -> Result<std::process::ExitCode, 
             "--json" => json = true,
             "--help" | "-h" => {
                 println!("usage: rheo generate --review <document> [--root DIR] [--json]");
-                println!("  read-only feature review; use `rheo generate <document|prompt> [--write]` for codegen");
+                println!(
+                    "  read-only feature review; use `rheo generate <document|prompt> [--write]` for codegen"
+                );
                 return Ok(std::process::ExitCode::SUCCESS);
             }
             other if other.starts_with('-') => {

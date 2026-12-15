@@ -340,6 +340,7 @@ fn analyze_with_compiler(
     budget: Option<Duration>,
     compiler: Option<&[DeadCodeItem]>,
     shared_workspace: Option<&mut WorkspaceIndex>,
+    preloaded: Option<Vec<(PathBuf, String)>>,
 ) -> DeadCodeLedger {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut notes = Vec::new();
@@ -365,18 +366,30 @@ fn analyze_with_compiler(
             &owned_compiler
         }
     };
-    let (files, truncated) = search::source_files(&root, "rs").unwrap_or((Vec::new(), false));
-    if truncated {
-        notes.push("source file list truncated at search limit".to_string());
-    }
-    let sources: Vec<(PathBuf, PathBuf, String)> = files
-        .iter()
-        .filter_map(|abs| {
-            let text = fs::read_to_string(abs).ok()?;
-            let rel = abs.strip_prefix(&root).unwrap_or(abs).to_path_buf();
-            Some((abs.clone(), rel, text))
-        })
-        .collect();
+    let sources: Vec<(PathBuf, PathBuf, String)> = match preloaded {
+        Some(preloaded) => preloaded
+            .into_iter()
+            .map(|(abs, text)| {
+                let rel = abs.strip_prefix(&root).unwrap_or(&abs).to_path_buf();
+                (abs, rel, text)
+            })
+            .collect(),
+        None => {
+            let (files, truncated) =
+                search::source_files(&root, "rs").unwrap_or((Vec::new(), false));
+            if truncated {
+                notes.push("source file list truncated at search limit".to_string());
+            }
+            files
+                .iter()
+                .filter_map(|abs| {
+                    let text = fs::read_to_string(abs).ok()?;
+                    let rel = abs.strip_prefix(&root).unwrap_or(abs).to_path_buf();
+                    Some((abs.clone(), rel, text))
+                })
+                .collect()
+        }
+    };
 
     let owns_workspace = use_lsp && shared_workspace.is_none();
     let mut owned_workspace = None;
@@ -708,7 +721,19 @@ fn analyze_with_compiler(
 }
 
 pub fn analyze_dead_code(root: &Path, use_lsp: bool, budget: Option<Duration>) -> DeadCodeLedger {
-    analyze_with_compiler(root, use_lsp, budget, None, None)
+    analyze_with_compiler(root, use_lsp, budget, None, None, None)
+}
+
+/// The same ledger over source texts already pinned in a snapshot: no second
+/// source walk or disk read for the projection. A supplied source list is
+/// used as-is; the compiler/LSP passes remain the oracle index.
+pub fn analyze_dead_code_from_sources(
+    root: &Path,
+    use_lsp: bool,
+    budget: Option<Duration>,
+    sources: Vec<(PathBuf, String)>,
+) -> DeadCodeLedger {
+    analyze_with_compiler(root, use_lsp, budget, None, None, Some(sources))
 }
 
 pub(crate) fn analyze_dead_code_with_compiler(
@@ -717,7 +742,7 @@ pub(crate) fn analyze_dead_code_with_compiler(
     budget: Option<Duration>,
     compiler: &[DeadCodeItem],
 ) -> DeadCodeLedger {
-    analyze_with_compiler(root, use_lsp, budget, Some(compiler), None)
+    analyze_with_compiler(root, use_lsp, budget, Some(compiler), None, None)
 }
 
 pub(crate) fn analyze_dead_code_with_compiler_and_index(
@@ -727,5 +752,5 @@ pub(crate) fn analyze_dead_code_with_compiler_and_index(
     compiler: &[DeadCodeItem],
     workspace: &mut WorkspaceIndex,
 ) -> DeadCodeLedger {
-    analyze_with_compiler(root, use_lsp, budget, Some(compiler), Some(workspace))
+    analyze_with_compiler(root, use_lsp, budget, Some(compiler), Some(workspace), None)
 }

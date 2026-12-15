@@ -7,10 +7,10 @@
 //! gated fold write; `generate_code --write` is the gated additive codegen
 //! write. The pre-rename names are accepted for one release, not listed.
 
-use serde_json::{json, Value};
-use std::io::{self, BufRead, Read, Write};
-use rheo_host::session::ProjectSession;
+use rheo_host::view::WorkspaceView;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
@@ -34,14 +34,16 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
             println!("rheo mcp serve — the stdio MCP server (tools are rheo_*)");
             Ok(ExitCode::SUCCESS)
         }
-        [other] => Err(format!("mcp: unknown argument `{other}`; use `rheo mcp serve`")),
+        [other] => Err(format!(
+            "mcp: unknown argument `{other}`; use `rheo mcp serve`"
+        )),
         _ => Err("mcp: use `rheo mcp serve`".to_string()),
     }
 }
 
 #[derive(Default)]
 struct SessionCache {
-    sessions: BTreeMap<PathBuf, ProjectSession>,
+    views: BTreeMap<PathBuf, WorkspaceView>,
 }
 
 impl SessionCache {
@@ -52,30 +54,37 @@ impl SessionCache {
 
     fn snapshot(&mut self, root: &Path) -> Result<String, String> {
         let key = Self::root_key(root)?;
-        if let Some(session) = self.sessions.get_mut(&key) {
-            let _ = session.refresh_if_stale()?;
-            return Ok(session.snapshot_id().to_string());
+        if let Some(view) = self.views.get_mut(&key) {
+            let _ = view.refresh_if_stale()?;
+            return Ok(view.snapshot_id().to_string());
         }
-        let session = ProjectSession::open(&key)?;
-        let snapshot = session.snapshot_id().to_string();
-        self.sessions.insert(key, session);
+        let view = WorkspaceView::open(&key)?;
+        let snapshot = view.snapshot_id().to_string();
+        self.views.insert(key, view);
         Ok(snapshot)
     }
 
     fn refresh(&mut self, root: &Path) -> Result<String, String> {
         let key = Self::root_key(root)?;
-        match self.sessions.get_mut(&key) {
-            Some(session) => {
-                session.refresh()?;
-                Ok(session.snapshot_id().to_string())
+        match self.views.get_mut(&key) {
+            Some(view) => {
+                view.refresh()?;
+                Ok(view.snapshot_id().to_string())
             }
             None => {
-                let session = ProjectSession::open(&key)?;
-                let snapshot = session.snapshot_id().to_string();
-                self.sessions.insert(key, session);
+                let view = WorkspaceView::open(&key)?;
+                let snapshot = view.snapshot_id().to_string();
+                self.views.insert(key, view);
                 Ok(snapshot)
             }
         }
+    }
+
+    fn stats(&mut self, root: &Path) -> Option<Value> {
+        let key = Self::root_key(root).ok()?;
+        let view = self.views.get_mut(&key)?;
+        let _ = view.refresh_if_stale();
+        Some(view.cache_stats())
     }
 }
 
@@ -114,6 +123,15 @@ fn attach_snapshot(mut structured: Value, snapshot: Option<String>) -> Value {
         && let Some(object) = structured.as_object_mut()
     {
         object.entry("snapshot").or_insert(json!(snapshot));
+    }
+    structured
+}
+
+fn attach_view(mut structured: Value, stats: Option<Value>) -> Value {
+    if let Some(stats) = stats
+        && let Some(object) = structured.as_object_mut()
+    {
+        object.insert("view".to_string(), stats);
     }
     structured
 }
@@ -226,7 +244,10 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         .get("name")
         .and_then(Value::as_str)
         .ok_or("missing tool name")?;
-    let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     let operation = crate::operations::parse(name, &arguments)?;
     let canonical = operation.canonical_name();
     if let crate::operations::Operation::InspectMedia(args) = &operation
@@ -259,13 +280,15 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         ) {
             Ok(report) => {
                 let data = report.to_json();
-                let text = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
+                let text =
+                    serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
                 let is_error = !report.ok();
                 let snapshot = if args.write {
                     sessions.refresh(&root_path).ok()
                 } else {
                     snapshot_before
                 };
+                let stats = sessions.stats(&root_path);
                 log_usage(
                     canonical,
                     started.elapsed().as_millis(),
@@ -274,7 +297,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 );
                 Ok(json!({
                     "content": [{"type": "text", "text": text}],
-                    "structuredContent": attach_snapshot(data, snapshot),
+                    "structuredContent": attach_view(attach_snapshot(data, snapshot), stats),
                     "isError": is_error
                 }))
             }
@@ -345,7 +368,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         } else {
             snapshot_before
         };
-        let structured = attach_snapshot(structured, snapshot);
+        let stats = sessions.stats(&root_path);
+        let structured = attach_view(attach_snapshot(structured, snapshot), stats);
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
         return Ok(json!({
             "content": [{"type": "text", "text": content}],

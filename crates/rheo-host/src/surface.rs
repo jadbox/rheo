@@ -10,9 +10,9 @@
 //! dropped — which side is stale is decided at the preview gate, never here.
 
 use regex::Regex;
+use rheo_code::surface::TsRoute;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use rheo_code::surface::TsRoute;
 
 /// Documented-vs-implemented surface counts, with every miss named.
 #[derive(Clone, Debug, Default)]
@@ -109,24 +109,6 @@ fn guides_of(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// The crate sources under `dir` (or `dir/crates` when the guide is a
-/// repo root).
-fn sources_of(dir: &Path) -> String {
-    let root = if dir.join("crates").is_dir() {
-        dir.join("crates")
-    } else {
-        dir.to_path_buf()
-    };
-    let mut out = String::new();
-    for path in rheo_read::contracts::rust_files(&root) {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            out.push_str(&text);
-            out.push('\n');
-        }
-    }
-    out
-}
-
 /// Every TypeScript/JavaScript source under `dir`, excluding test files.
 fn ts_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -134,10 +116,16 @@ fn ts_files(dir: &Path, out: &mut Vec<PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if path.is_dir() {
             if rheo_reason::adapter::skipped_dir(name)
-                || matches!(name, "node_modules" | "dist" | "build" | "testdata" | ".git")
+                || matches!(
+                    name,
+                    "node_modules" | "dist" | "build" | "testdata" | ".git"
+                )
             {
                 continue;
             }
@@ -185,12 +173,12 @@ pub struct RouteSurface {
 
 /// Guide paths that look like an HTTP route. A URL scheme, an absolute host
 /// path, or a bare number is not a promise; a mount prefix (`/api/mcp`) is.
-fn route_promises(dir: &Path, namespaces: &BTreeSet<String>) -> Vec<RoutePromise> {
+fn route_promises(
+    guides: &[(PathBuf, String)],
+    namespaces: &BTreeSet<String>,
+) -> Vec<RoutePromise> {
     let mut out = Vec::new();
-    for guide in guides_of(dir) {
-        let Ok(raw) = std::fs::read_to_string(&guide) else {
-            continue;
-        };
+    for (guide, raw) in guides {
         for (line_index, line) in raw.lines().enumerate() {
             if !line.contains('/') {
                 continue;
@@ -224,11 +212,7 @@ fn route_promises(dir: &Path, namespaces: &BTreeSet<String>) -> Vec<RoutePromise
                 }
                 // A filesystem path (`/etc/...`, `/opt/...`) or a URL is not
                 // an HTTP promise. The program's own route namespace decides.
-                let namespace = path
-                    .trim_start_matches('/')
-                    .split('/')
-                    .next()
-                    .unwrap_or("");
+                let namespace = path.trim_start_matches('/').split('/').next().unwrap_or("");
                 if !namespaces.contains(namespace) {
                     continue;
                 }
@@ -248,25 +232,36 @@ fn route_answers(promise: &str, route: &str) -> bool {
     route == promise || route.starts_with(&format!("{promise}/"))
 }
 
-pub fn routes(dir: &Path) -> RouteSurface {
-    let root = if dir.join("crates").is_dir() {
-        dir.join("crates")
-    } else {
-        dir.to_path_buf()
-    };
-    let mut files = Vec::new();
-    ts_files(&root, &mut files);
+fn loaded_guides(dir: &Path) -> Vec<(PathBuf, String)> {
+    guides_of(dir)
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+        .collect()
+}
+
+fn to_texts(texts: &[(PathBuf, String)]) -> String {
+    let mut out = String::new();
+    for (_, text) in texts {
+        out.push_str(text);
+        out.push('\n');
+    }
+    out
+}
+
+/// The HTTP route surface over already-pinned sources and guide texts.
+pub fn routes_sources(
+    dir: &Path,
+    guides: &[(PathBuf, String)],
+    files: &[(PathBuf, String)],
+) -> RouteSurface {
     let mut sources: Vec<(String, String)> = Vec::new();
     let mut tests: Vec<String> = Vec::new();
-    for path in &files {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            continue;
-        };
+    for (path, text) in files {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if name.contains(".test.") || name.contains(".spec.") {
-            tests.extend(rheo_code::surface::ts_requests(&text));
+            tests.extend(rheo_code::surface::ts_requests(text));
         } else {
-            sources.push((path.display().to_string(), text));
+            sources.push((path.display().to_string(), text.clone()));
         }
     }
     let routes = rheo_code::surface::ts_project_routes(&sources);
@@ -285,10 +280,8 @@ pub fn routes(dir: &Path) -> RouteSurface {
                 .map(str::to_string)
         })
         .collect();
-    // A relative `.` has no parent, so the guide search must start at the
-    // canonical directory; a bare `.` would miss the repo README.
-    let guide_dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let promises = route_promises(&guide_dir, &namespaces);
+    let _ = dir;
+    let promises = route_promises(guides, &namespaces);
     let mut promised = Vec::new();
     let mut mounts = Vec::new();
     let mut missing = Vec::new();
@@ -315,10 +308,9 @@ pub fn routes(dir: &Path) -> RouteSurface {
     let hidden: Vec<TsRoute> = routes
         .iter()
         .filter(|route| {
-            !promised
-                .iter()
-                .any(|(_, promised_route)| promised_route.cite == route.cite
-                    && promised_route.method == route.method)
+            !promised.iter().any(|(_, promised_route)| {
+                promised_route.cite == route.cite && promised_route.method == route.method
+            })
         })
         .cloned()
         .collect();
@@ -331,6 +323,22 @@ pub fn routes(dir: &Path) -> RouteSurface {
         missing,
         gaps,
     }
+}
+
+pub fn routes(dir: &Path) -> RouteSurface {
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    let mut paths = Vec::new();
+    ts_files(&root, &mut paths);
+    let files: Vec<(PathBuf, String)> = paths
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+        .collect();
+    let guides = loaded_guides(dir);
+    routes_sources(dir, &guides, &files)
 }
 
 /// A guide path names the route when the segments agree; a `:param` on
@@ -360,16 +368,13 @@ fn command_word(line: &str) -> String {
 /// Whether every guide occurrence of `flag` sits in install prose for an
 /// external package manager. A documented flag with no declaration is a
 /// missing promise; a package manager's flag is not this program's promise.
-fn foreign_install_flag(guides: &[PathBuf], flag: &str) -> bool {
+fn foreign_install_flag(guides: &[(PathBuf, String)], flag: &str) -> bool {
     const INSTALLERS: [&str; 15] = [
-        "brew", "apt", "apt-get", "pacman", "paru", "yay", "dnf", "zypper", "npm", "pnpm",
-        "yarn", "flatpak", "snap", "pip", "pip3",
+        "brew", "apt", "apt-get", "pacman", "paru", "yay", "dnf", "zypper", "npm", "pnpm", "yarn",
+        "flatpak", "snap", "pip", "pip3",
     ];
     let mut seen = false;
-    for guide in guides {
-        let Ok(raw) = std::fs::read_to_string(guide) else {
-            continue;
-        };
+    for (_, raw) in guides {
         let lines: Vec<&str> = raw.lines().collect();
         for (index, line) in lines.iter().enumerate() {
             if !line.contains(flag) {
@@ -414,25 +419,6 @@ fn clap_long_flags(source: &str) -> BTreeSet<String> {
             out.insert(name[1].to_string());
         } else {
             out.insert(captures[2].replace('_', "-"));
-        }
-    }
-    out
-}
-
-/// The Go sources under `dir`, concatenated: the flag surface is one text.
-fn go_sources_of(dir: &Path) -> String {
-    let root = if dir.join("crates").is_dir() {
-        dir.join("crates")
-    } else {
-        dir.to_path_buf()
-    };
-    let mut files = Vec::new();
-    source_files(&root, &mut files);
-    let mut out = String::new();
-    for path in files {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            out.push_str(&text);
-            out.push('\n');
         }
     }
     out
@@ -503,7 +489,10 @@ fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if path.is_dir() {
             if rheo_reason::adapter::skipped_dir(name)
                 || matches!(name, "node_modules" | "dist" | "build" | "testdata")
@@ -549,13 +538,15 @@ fn first_string(text: &str) -> Option<String> {
     .then(|| name.to_string())
 }
 
-/// The documented surface of the guides at/above `dir`, resolved
-/// against the crate sources beneath it.
-pub fn surface(dir: &Path) -> CliSurface {
-    let guides = guides_of(dir);
-    let sources = sources_of(dir);
+/// The documented surface over already-pinned guide and source texts.
+pub fn surface_sources(
+    guides: &[(PathBuf, String)],
+    rust_sources: &[(PathBuf, String)],
+    go_sources: &[(PathBuf, String)],
+) -> CliSurface {
+    let sources = to_texts(rust_sources);
     let clap_flags = clap_long_flags(&sources);
-    let go_text = go_sources_of(dir);
+    let go_text = to_texts(go_sources);
     let go_flags = go_flags_of_text(&go_text);
     let go_shorts = go_flag_pairs(&go_text);
     let go_hidden = go_hidden_flags(&go_text);
@@ -563,12 +554,9 @@ pub fn surface(dir: &Path) -> CliSurface {
     let mut short_flags: BTreeSet<String> = BTreeSet::new();
     let mut verbs: BTreeMap<String, usize> = BTreeMap::new();
     let mut guide_names = Vec::new();
-    for guide in &guides {
+    for (guide, raw) in guides {
         guide_names.push(guide.display().to_string());
-        let Ok(raw) = std::fs::read_to_string(guide) else {
-            continue;
-        };
-        let text = prose_only(&raw);
+        let text = prose_only(raw);
         for token in text.split(|ch: char| ch.is_whitespace() || "`(),.;:>|".contains(ch)) {
             let Some(flag) = token.trim().strip_prefix("--") else {
                 continue;
@@ -603,7 +591,10 @@ pub fn surface(dir: &Path) -> CliSurface {
                 .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-')
                 .to_string();
             let ok = !verb.is_empty()
-                && verb.chars().next().is_some_and(|ch| ch.is_ascii_lowercase())
+                && verb
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_lowercase())
                 && verb
                     .chars()
                     .all(|ch| ch.is_ascii_alphanumeric() || ch == '-');
@@ -619,9 +610,12 @@ pub fn surface(dir: &Path) -> CliSurface {
     for flag in flags.keys() {
         surface.flags_documented += 1;
         let name = flag.trim_start_matches("--");
-        if sources.contains(flag.as_str()) || go_flags.contains_key(name) || clap_flags.contains(name) {
+        if sources.contains(flag.as_str())
+            || go_flags.contains_key(name)
+            || clap_flags.contains(name)
+        {
             surface.flags_implemented += 1;
-        } else if foreign_install_flag(&guides, flag) {
+        } else if foreign_install_flag(guides, flag) {
             surface.flags_foreign.push(flag.clone());
         } else {
             surface.flags_missing.push(flag.clone());
@@ -659,6 +653,41 @@ pub fn surface(dir: &Path) -> CliSurface {
     surface.flags_missing.sort();
     surface.verbs_missing.sort();
     surface
+}
+
+fn rust_source_texts(dir: &Path) -> Vec<(PathBuf, String)> {
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    rheo_read::contracts::rust_files(&root)
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+        .collect()
+}
+
+fn go_source_texts(dir: &Path) -> Vec<(PathBuf, String)> {
+    let root = if dir.join("crates").is_dir() {
+        dir.join("crates")
+    } else {
+        dir.to_path_buf()
+    };
+    let mut files = Vec::new();
+    source_files(&root, &mut files);
+    files
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+        .collect()
+}
+
+/// The documented surface of the guides at/above `dir`, resolved
+/// against the crate sources beneath it.
+pub fn surface(dir: &Path) -> CliSurface {
+    let guides = loaded_guides(dir);
+    let rust = rust_source_texts(dir);
+    let go = go_source_texts(dir);
+    surface_sources(&guides, &rust, &go)
 }
 
 /// The declared per-binary surface pack: a guide's paragraph marker names
@@ -703,10 +732,7 @@ impl ScopedSurface {
         self.rows.iter().filter(|row| row.status == status).count()
     }
     pub fn misses(&self) -> Vec<&ScopedFlag> {
-        self.rows
-            .iter()
-            .filter(|row| row.status != "ok")
-            .collect()
+        self.rows.iter().filter(|row| row.status != "ok").collect()
     }
 }
 
@@ -738,19 +764,9 @@ fn binary_for_marker(marker: &str) -> Option<&'static str> {
 /// Scope every documented flag to a binary: inline binary before the flag,
 /// else the paragraph's short bold marker through the declared pack.
 /// Unattributed flags are skipped, never guessed.
-pub fn scoped_surface(dir: &Path) -> ScopedSurface {
-    let guides = guides_of(dir);
-    let sources = sources_of(dir);
+fn crates_from_texts(rust: &[(PathBuf, String)]) -> BTreeMap<String, String> {
     let mut crates: BTreeMap<String, String> = BTreeMap::new();
-    let root = if dir.join("crates").is_dir() {
-        dir.join("crates")
-    } else {
-        dir.to_path_buf()
-    };
-    for path in rheo_read::contracts::rust_files(&root) {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
+    for (path, text) in rust {
         let display = path.display().to_string();
         let Some(at) = display.rfind("/crates/") else {
             continue;
@@ -760,14 +776,21 @@ pub fn scoped_surface(dir: &Path) -> ScopedSurface {
             .next()
             .unwrap_or_default();
         if !name.is_empty() {
-            crates.entry(name.to_string()).or_default().push_str(&text);
+            crates.entry(name.to_string()).or_default().push_str(text);
         }
     }
+    crates
+}
+
+/// Scope every documented flag over pinned guide and crate source texts.
+pub fn scoped_surface_sources(
+    guides: &[(PathBuf, String)],
+    rust: &[(PathBuf, String)],
+) -> ScopedSurface {
+    let sources = to_texts(rust);
+    let crates = crates_from_texts(rust);
     let mut out = ScopedSurface::default();
-    for guide in &guides {
-        let Ok(raw) = std::fs::read_to_string(guide) else {
-            continue;
-        };
+    for (_, raw) in guides {
         let mut marker: Option<String> = None;
         let mut paragraph = String::new();
         let flush = |marker: &Option<String>, paragraph: &mut String, out: &mut ScopedSurface| {
@@ -802,18 +825,30 @@ pub fn scoped_surface(dir: &Path) -> ScopedSurface {
             // The scoping ledger keeps the strict marker rule it was
             // gated under: a marker line ends with `**`. A leading bold
             // run with trailing prose scopes only the claim level.
-            if trimmed.len() >= 4 && trimmed.starts_with("**") && trimmed.ends_with("**")
-                && let Some((found, _)) = marker_of(line) {
-                    flush(&marker, &mut paragraph, &mut out);
-                    marker = Some(found);
-                    continue;
-                }
+            if trimmed.len() >= 4
+                && trimmed.starts_with("**")
+                && trimmed.ends_with("**")
+                && let Some((found, _)) = marker_of(line)
+            {
+                flush(&marker, &mut paragraph, &mut out);
+                marker = Some(found);
+                continue;
+            }
             paragraph.push_str(line);
             paragraph.push(' ');
         }
         flush(&marker, &mut paragraph, &mut out);
     }
     out
+}
+
+/// Scope every documented flag to a binary: inline binary before the flag,
+/// else the paragraph's short bold marker through the declared pack.
+/// Unattributed flags are skipped, never guessed.
+pub fn scoped_surface(dir: &Path) -> ScopedSurface {
+    let guides = loaded_guides(dir);
+    let rust = rust_source_texts(dir);
+    scoped_surface_sources(&guides, &rust)
 }
 
 fn scope_sentence(
@@ -962,8 +997,10 @@ fn surface_found(
     // A file reference (`synth_body.rs`, `AGENTS.md`, `Cargo.toml`):
     // existence, checked at the repo root, a crate root, and corpora.
     let extension = span.rsplit('.').next().unwrap_or_default();
-    if matches!(extension, "rs" | "md" | "toml" | "tsv" | "ts" | "py" | "json")
-        && !span.contains(' ')
+    if matches!(
+        extension,
+        "rs" | "md" | "toml" | "tsv" | "ts" | "py" | "json"
+    ) && !span.contains(' ')
     {
         let root = if dir.join("crates").is_dir() {
             dir.join("crates")
@@ -971,12 +1008,14 @@ fn surface_found(
             dir.to_path_buf()
         };
         let repo = root.parent().unwrap_or(&root);
-        let places = [dir.join(span),
+        let places = [
+            dir.join(span),
             root.join(crate_name).join("src").join(span),
             root.join(crate_name).join(span),
             repo.join(span),
             repo.join("corpora").join(span),
-            repo.join("corpora/gold").join(span)];
+            repo.join("corpora/gold").join(span),
+        ];
         return places.iter().any(|place| place.is_file());
     }
     // A crate path (`rheo-reason::support`): the module must be declared
@@ -1074,22 +1113,25 @@ fn surface_found(
                 || body.contains(&format!("{head}:"))
         });
     }
-    let pascal = head.chars().next().is_some_and(|ch| ch.is_ascii_uppercase());
+    let pascal = head
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_uppercase());
     if pascal {
         // A type is a workspace symbol: it may be defined in an engine
         // crate and used by the one the guide section names.
         let workspace = crates.values().map(String::as_str).collect::<Vec<_>>();
         let defined = |form: &str| {
-            workspace
-                .iter()
-                .any(|body| body.contains(&format!("{form} {head}")) || body.contains(&format!("\"{head}\"")))
+            workspace.iter().any(|body| {
+                body.contains(&format!("{form} {head}")) || body.contains(&format!("\"{head}\""))
+            })
         };
         return ["struct", "enum", "trait", "const", "type"]
             .iter()
             .any(|form| defined(form))
-            || workspace
-                .iter()
-                .any(|body| body.contains(&format!("{head} {{")) || body.contains(&format!("{head}(")));
+            || workspace.iter().any(|body| {
+                body.contains(&format!("{head} {{")) || body.contains(&format!("{head}("))
+            });
     }
     // A lowercase word is a declared cue (cue table), a match arm or
     // JSON key, a code-use literal (a quoted argument), or a real
@@ -1124,35 +1166,15 @@ fn surface_found(
 /// The guide's module capability claims: sentences that name a crate,
 /// scoped to the binary its paragraph marker declares (or the crate it
 /// names), with every backticked surface resolved. Existence only.
-pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
-    let guides = guides_of(dir);
-    let mut crates: BTreeMap<String, String> = BTreeMap::new();
-    let root = if dir.join("crates").is_dir() {
-        dir.join("crates")
-    } else {
-        dir.to_path_buf()
-    };
-    for path in rheo_read::contracts::rust_files(&root) {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let display = path.display().to_string();
-        let Some(at) = display.rfind("/crates/") else {
-            continue;
-        };
-        let name = display[at + "/crates/".len()..]
-            .split('/')
-            .next()
-            .unwrap_or_default();
-        if !name.is_empty() {
-            crates.entry(name.to_string()).or_default().push_str(&text);
-        }
-    }
+/// The guide's module capability claims over pinned guide and crate texts.
+pub fn capability_claims_sources(
+    dir: &Path,
+    guides: &[(PathBuf, String)],
+    rust: &[(PathBuf, String)],
+) -> Vec<CapabilityClaim> {
+    let crates = crates_from_texts(rust);
     let mut out = Vec::new();
-    for guide in &guides {
-        let Ok(raw) = std::fs::read_to_string(guide) else {
-            continue;
-        };
+    for (guide, raw) in guides {
         let mut marker: Option<String> = None;
         let mut paragraph = String::new();
         let mut flush = |marker: &Option<String>, paragraph: &mut String| {
@@ -1162,17 +1184,14 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
             }
             for sentence in rheo_reason::spec::spec_sentences(paragraph) {
                 let lower = sentence.to_ascii_lowercase();
-                let named = crates
-                    .keys()
-                    .find(|name| lower.contains(&format!("`{name}`")) || lower.contains(&format!("{name} ")));
+                let named = crates.keys().find(|name| {
+                    lower.contains(&format!("`{name}`")) || lower.contains(&format!("{name} "))
+                });
                 // The paragraph marker is the guide's own scoping key
                 // (the pack), so it outranks a crate merely named later
                 // in the sentence ("the service routes ... to `rheo-read`").
                 let scoped = marker.as_deref().and_then(binary_for_marker);
-                let Some(crate_name) = scoped
-                    .map(str::to_string)
-                    .or_else(|| named.cloned())
-                else {
+                let Some(crate_name) = scoped.map(str::to_string).or_else(|| named.cloned()) else {
                     continue;
                 };
                 if !crates.contains_key(&crate_name) {
@@ -1208,7 +1227,10 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
                     .filter(|span| {
                         let bare = span.trim_matches('`').trim();
                         let milestone = bare.len() <= 3
-                            && bare.chars().next().is_some_and(|ch| ch.is_ascii_uppercase())
+                            && bare
+                                .chars()
+                                .next()
+                                .is_some_and(|ch| ch.is_ascii_uppercase())
                             && bare.chars().any(|ch| ch.is_ascii_digit());
                         let version = bare.starts_with('v')
                             && bare.chars().nth(1).is_some_and(|ch| ch.is_ascii_digit());
@@ -1284,6 +1306,15 @@ pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
     out
 }
 
+/// The guide's module capability claims: sentences that name a crate,
+/// scoped to the binary its paragraph marker declares (or the crate it
+/// names), with every backticked surface resolved. Existence only.
+pub fn capability_claims(dir: &Path) -> Vec<CapabilityClaim> {
+    let guides = loaded_guides(dir);
+    let rust = rust_source_texts(dir);
+    capability_claims_sources(dir, &guides, &rust)
+}
+
 /// The declared cue vocabulary of the workspace: every quoted token in a
 /// `const *_CUES: &[&str] = &[ … ]` table. Modality and hedge words are
 /// data the engine declares, so a modality surface resolves only against
@@ -1318,29 +1349,7 @@ fn declared_cues(crates: &BTreeMap<String, String>) -> std::collections::BTreeSe
 
 /// The crate sources of a workspace, keyed by crate directory name.
 fn workspace_crates(dir: &Path) -> BTreeMap<String, String> {
-    let mut crates: BTreeMap<String, String> = BTreeMap::new();
-    let root = if dir.join("crates").is_dir() {
-        dir.join("crates")
-    } else {
-        dir.to_path_buf()
-    };
-    for path in rheo_read::contracts::rust_files(&root) {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let display = path.display().to_string();
-        let Some(at) = display.rfind("/crates/") else {
-            continue;
-        };
-        let name = display[at + "/crates/".len()..]
-            .split('/')
-            .next()
-            .unwrap_or_default();
-        if !name.is_empty() {
-            crates.entry(name.to_string()).or_default().push_str(&text);
-        }
-    }
-    crates
+    crates_from_texts(&rust_source_texts(dir))
 }
 
 impl CapabilityClaim {
@@ -1363,7 +1372,11 @@ impl CapabilityClaim {
         // Ambiguity mutant: only a *cross-crate* flag (absent from the
         // attributed crate) may refuse for having two implementers; a
         // flag the attributed crate implements is resolved, not guessed.
-        if let Some((span, _)) = self.surfaces.iter().find(|(span, _)| span.starts_with("--")) {
+        if let Some((span, _)) = self
+            .surfaces
+            .iter()
+            .find(|(span, _)| span.starts_with("--"))
+        {
             let flag = span.split_whitespace().next().unwrap_or(span);
             let attributed_has = crates
                 .get(&self.crate_name)
@@ -1401,17 +1414,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rheo-surface-{}", std::process::id()));
         let src = dir.join("crates/demo/src");
         std::fs::create_dir_all(&src).expect("temp crate");
-        std::fs::write(dir.join("README.md"), "Run `demo --real` or `demo --absent`.\n").unwrap();
         std::fs::write(
-            src.join("main.rs"),
-            "fn main() { let _ = \"--real\"; }\n",
+            dir.join("README.md"),
+            "Run `demo --real` or `demo --absent`.\n",
         )
         .unwrap();
+        std::fs::write(src.join("main.rs"), "fn main() { let _ = \"--real\"; }\n").unwrap();
         let surface = surface(&dir);
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(surface.flags_documented, 2, "{surface:?}");
         assert_eq!(surface.flags_implemented, 1, "{surface:?}");
-        assert_eq!(surface.flags_missing, vec!["--absent".to_string()], "{surface:?}");
+        assert_eq!(
+            surface.flags_missing,
+            vec!["--absent".to_string()],
+            "{surface:?}"
+        );
         assert!(surface.missing_bps() > 0);
     }
 
@@ -1427,16 +1444,15 @@ mod tests {
              Mentions `rheo-serve --absent` again.\n",
         )
         .unwrap();
-        std::fs::write(
-            src.join("main.rs"),
-            "fn main() { let _ = \"--real\"; }\n",
-        )
-        .unwrap();
+        std::fs::write(src.join("main.rs"), "fn main() { let _ = \"--real\"; }\n").unwrap();
         let scoped = scoped_surface(&dir);
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(scoped.count("ok"), 1, "{scoped:?}");
         assert_eq!(scoped.count("missing"), 2, "{scoped:?}");
-        assert!(scoped.rows.iter().all(|row| row.binary == "rheo-serve"), "{scoped:?}");
+        assert!(
+            scoped.rows.iter().all(|row| row.binary == "rheo-serve"),
+            "{scoped:?}"
+        );
     }
 
     #[test]
@@ -1495,8 +1511,11 @@ mod tests {
              **Reader.** `rheo-read --absent` does nothing.\n",
         )
         .unwrap();
-        std::fs::write(src.join("lib.rs"), "pub fn region() { let _ = \"--region\"; }\n")
-            .unwrap();
+        std::fs::write(
+            src.join("lib.rs"),
+            "pub fn region() { let _ = \"--region\"; }\n",
+        )
+        .unwrap();
         let claims = capability_claims(&dir);
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(claims.len(), 2, "{claims:?}");

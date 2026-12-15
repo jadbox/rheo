@@ -208,6 +208,58 @@ pub struct Applied {
     pub superseded: Vec<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct UpdateProposal {
+    pub name: String,
+    pub proposal: WriteProposal,
+    pub superseded: Vec<String>,
+}
+
+/// A pure Rust update proposal: the current text and the updated splice.
+pub fn propose_update(file: &Path, prompt: &str, mode: &Mode) -> Result<UpdateProposal, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let update = update_request(prompt, &source)?;
+    let (start, end) = update.range;
+    if start > end || end > source.len() {
+        return Err("the update range is outside the file".to_string());
+    }
+    let crate_dir = crate_root(file)?;
+    if matches!(mode, Mode::Refactor) && !covering_test(&crate_dir, &update.name) {
+        return Err(format!(
+            "no test names `{}`; the refactor has no oracle",
+            update.name
+        ));
+    }
+    let mut insert = update.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    let spliced = match mode {
+        Mode::Refactor => format!("{}{}{}", &source[..start], insert, &source[end..]),
+        Mode::Change { .. } => format!(
+            "{}{}{}{}",
+            &source[..start],
+            insert,
+            update.test,
+            &source[end..]
+        ),
+    };
+    let superseded = match mode {
+        Mode::Change { superseded } => vec![superseded.clone()],
+        Mode::Refactor => Vec::new(),
+    };
+    Ok(UpdateProposal {
+        name: update.name,
+        proposal: WriteProposal {
+            before: source,
+            after: spliced,
+            unchanged: false,
+        },
+        superseded,
+    })
+}
+
 pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result<Applied, String> {
     let path = root.join(file);
     if !path.starts_with(root) {
@@ -794,8 +846,13 @@ pub fn undo_file(file: &Path) -> Result<PathBuf, String> {
 }
 
 /// `edit <path>:<fn> with "<old>" -> "<new>"`: replace one clause of the
-/// reader's own sentence and re-emit through the same test-gated write.
-pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
+/// reader's own sentence and return the pure proposal.
+pub fn propose_edit_rust(
+    file: &Path,
+    name: &str,
+    old: &str,
+    new: &str,
+) -> Result<WriteProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let slice = rheo_reason::code_source::function_slice(&source, name)
@@ -811,11 +868,10 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
         let close = slice.rfind('}').unwrap_or(slice.len());
         let current = rheo_reason::code_source::normalize_code(&slice[open + 1..close]);
         if rheo_reason::code_source::normalize_code(&made.body) == current {
-            return Ok(WriteReport {
-                name: name.to_string(),
-                backup: file.to_path_buf(),
+            return Ok(WriteProposal {
+                before: source.clone(),
+                after: source,
                 unchanged: true,
-                preexisting: Vec::new(),
             });
         }
     }
@@ -832,7 +888,60 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
             }
         }
     }
-    write_rust_checked(file, name, Some(&edited), false)
+    propose_rust_write(file, name, Some(&edited), false)
+}
+
+/// `edit <path>:<fn> with "<old>" -> "<new>"`: apply the Rust proposal and
+/// gate it by the crate's tests.
+pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
+    let proposal = propose_edit_rust(file, name, old, new)?;
+    if proposal.unchanged {
+        return Ok(WriteReport {
+            name: name.to_string(),
+            backup: file.to_path_buf(),
+            unchanged: true,
+            preexisting: Vec::new(),
+        });
+    }
+    let source = proposal.before;
+    let spliced = proposal.after;
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    let report = |preexisting: Vec<String>| WriteReport {
+        name: name.to_string(),
+        backup: backup.clone(),
+        unchanged: false,
+        preexisting,
+    };
+    match cargo_test_failures(file) {
+        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
+        Ok(failures) => {
+            std::fs::write(file, &source)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let baseline = cargo_test_failures(file).unwrap_or_default();
+            std::fs::write(file, &spliced)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let new_failures: Vec<String> = failures
+                .iter()
+                .filter(|name| !baseline.contains(*name))
+                .cloned()
+                .collect();
+            if new_failures.is_empty() {
+                Ok(report(failures.into_iter().collect()))
+            } else {
+                let _ = std::fs::copy(&backup, file);
+                Err(format!(
+                    "edit reverted: new failing tests: {}",
+                    new_failures.join(", ")
+                ))
+            }
+        }
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("edit reverted: {reason}"))
+        }
+    }
 }
 
 /// The `old`/`new` a sentence actually carries. A prompt may still be written
@@ -897,12 +1006,17 @@ fn unfence(text: &str) -> &str {
     rest[..close].trim()
 }
 
-/// `edit` for TypeScript: one clause of the reader's sentence, re-emitted
-/// through the package's own tests, with a backup and a revert.
-pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
+/// `edit` for TypeScript: one clause of the reader's sentence, as a pure
+/// before/after proposal.
+pub fn propose_edit_ts(
+    file: &Path,
+    name: &str,
+    old: &str,
+    new: &str,
+) -> Result<WriteProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let package = package_root(file)?;
+    let _package = package_root(file)?;
     let sentence = rheo_ts::explain_function(&source, name)?;
     let (old, new) = edit_clause(&sentence, old, new)?;
     let edited = sentence.replacen(&old, &new, 1);
@@ -915,11 +1029,22 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
         ts_synth(&spec, &header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
+    Ok(WriteProposal {
+        before: source,
+        after: spliced,
+        unchanged: false,
+    })
+}
+
+/// `edit` for TypeScript: apply the proposal through the package's tests.
+pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
+    let proposal = propose_edit_ts(file, name, old, new)?;
+    let source = proposal.before;
+    let spliced = proposal.after;
+    let package = package_root(file)?;
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    // The same gate as `write`: a test that was already failing is not this
-    // edit's defect, so only a *new* failure reverts it.
     let report = |preexisting: Vec<String>| WriteReport {
         name: name.to_string(),
         backup: backup.clone(),
@@ -980,6 +1105,36 @@ pub fn backup_path(path: &Path) -> PathBuf {
 /// The TypeScript guarded apply: synthesize, replace the named function,
 /// back it up, run `node --test` in the nearest package, and revert on a
 /// failure. The oracle is the user's own tests.
+/// A pure TypeScript update proposal: synthesize and splice before testing.
+pub fn propose_apply_update_ts(file: &Path, prompt: &str) -> Result<UpdateProposal, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let generated = rheo_ts::synthesize(prompt)?;
+    let (start, end) = rheo_ts::function_range(&source, &generated.name)
+        .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
+    let package = package_root(file)?;
+    if !ts_covering_test(&package, &generated.name) {
+        return Err(format!(
+            "no test names `{}`; the update has no oracle",
+            generated.name
+        ));
+    }
+    let mut insert = generated.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
+    Ok(UpdateProposal {
+        name: generated.name,
+        proposal: WriteProposal {
+            before: source,
+            after: spliced,
+            unchanged: false,
+        },
+        superseded: Vec::new(),
+    })
+}
+
 pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied, String> {
     let path = root.join(file);
     // A relative path may not escape the workspace; an absolute one is the
@@ -1023,6 +1178,40 @@ pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied,
 /// Refactor a TypeScript function from its own explanation: the file's
 /// sentence is projected to a spec and re-emitted with the file's header. The
 /// package's tests are the oracle; a failure restores the numbered backup.
+/// A pure TypeScript refactor proposal from the function's own explanation.
+pub fn propose_refactor_ts(file: &Path, name: &str) -> Result<WriteProposal, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let (start, end) = rheo_ts::function_range(&source, name)
+        .ok_or_else(|| format!("no function `{name}` in the file"))?;
+    let slice = &source[start..end];
+    if rheo_ts::is_callable(&source, name) {
+        return Err(format!(
+            "{name}: a callable is refactored through its call, not a declaration"
+        ));
+    }
+    let header = rheo_ts::function_header(slice).ok_or("the function has no body")?;
+    let prose = rheo_ts::explain_slice(slice, name)?;
+    let spec = rheo_reason::spec::project_prose("update", &prose)?;
+    let generated = ts_synth(&spec, &header, &source, slice)?;
+    let package = package_root(file)?;
+    if !ts_covering_test(&package, name) {
+        return Err(format!(
+            "no test names `{name}`; the refactor has no oracle"
+        ));
+    }
+    let mut insert = generated.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
+    Ok(WriteProposal {
+        before: source,
+        after: spliced,
+        unchanged: false,
+    })
+}
+
 pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, String> {
     let path = root.join(file);
     if !Path::new(file).is_absolute() && !path.starts_with(root) {
@@ -1723,6 +1912,39 @@ fn collect_ts(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// The Python guarded apply: synthesize, replace the named function, back it
 /// up, run `python3 -m unittest`, and revert on a failure.
+/// A pure Python update proposal: synthesize and splice before testing.
+pub fn propose_apply_update_py(file: &Path, prompt: &str) -> Result<UpdateProposal, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let generated = rheo_py::synthesize(prompt)?;
+    let (start, end) = rheo_py::function_range(&source, &generated.name)
+        .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
+    let dir = file
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    if !py_covering_test(&dir, &generated.name) {
+        return Err(format!(
+            "no test names `{}`; the update has no oracle",
+            generated.name
+        ));
+    }
+    let mut insert = generated.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
+    Ok(UpdateProposal {
+        name: generated.name,
+        proposal: WriteProposal {
+            before: source,
+            after: spliced,
+            unchanged: false,
+        },
+        superseded: Vec::new(),
+    })
+}
+
 pub fn apply_update_py(root: &Path, file: &str, prompt: &str) -> Result<Applied, String> {
     let path = root.join(file);
     if !path.starts_with(root) {
@@ -2996,11 +3218,16 @@ pub struct FillReport {
     pub backup: Option<PathBuf>,
 }
 
-/// Fill a TypeScript file from `(function, mechanism)` pairs: an existing
-/// function keeps its declared header, a new one is built from the request.
-/// All rewrites are spliced together and the package's tests run once; a
-/// failure restores the whole file. Nothing is written if one clause refuses.
-pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, String> {
+#[derive(Debug, Clone)]
+pub struct FillProposal {
+    pub proposal: WriteProposal,
+    pub rewritten: Vec<String>,
+    pub added: Vec<String>,
+}
+
+/// Fill a TypeScript file from `(function, mechanism)` pairs: synthesis only,
+/// before any byte changes.
+pub fn propose_fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package_root(file)?;
@@ -3053,13 +3280,31 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
         spliced.push('\n');
         spliced.push_str(&appended);
     }
+    Ok(FillProposal {
+        proposal: WriteProposal {
+            before: source,
+            after: spliced,
+            unchanged: false,
+        },
+        rewritten,
+        added,
+    })
+}
+
+/// Fill a TypeScript file from `(function, mechanism)` pairs: apply through
+/// the package's tests.
+pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, String> {
+    let fill = propose_fill_ts(file, clauses)?;
+    let source = fill.proposal.before;
+    let spliced = fill.proposal.after;
+    let package = package_root(file)?;
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     match run_ts_tests(&package) {
         Ok(()) => Ok(FillReport {
-            rewritten,
-            added,
+            rewritten: fill.rewritten,
+            added: fill.added,
             backup: Some(backup),
         }),
         Err(reason) => {
@@ -3678,7 +3923,12 @@ pub fn plan_collapse_scalar_writers(file: &Path) -> Result<Option<ScalarWriterPl
     let Some(group) = rheo_reason::code_source::scalar_writers(&source) else {
         return Ok(None);
     };
-    let insert_at = group.spans.iter().map(|(start, _)| *start).min().unwrap_or(0);
+    let insert_at = group
+        .spans
+        .iter()
+        .map(|(start, _)| *start)
+        .min()
+        .unwrap_or(0);
     let mut spliced = source.clone();
     for (start, end) in group.spans.iter().rev() {
         let mut end = *end;
@@ -3860,10 +4110,7 @@ fn dedupe_plan(file: &Path) -> Result<Option<DedupePlan>, String> {
         }
         // A crate-wide sweep cuts every pair at once; scoping to the file the
         // caller named keeps the suite gate's failure surface small.
-        if !members
-            .iter()
-            .any(|member| entries[*member].file == file)
-        {
+        if !members.iter().any(|member| entries[*member].file == file) {
             continue;
         }
         let kept = &entries[members[0]];
@@ -3964,10 +4211,12 @@ pub fn plan_dedupe_identical_file(file: &Path) -> Result<Option<DedupeFilePlan>,
         let slice = rheo_reason::code_source::function_slice(text, &entry.name)
             .unwrap_or_default()
             .to_string();
-        if !slice.starts_with("pub") && !slice.starts_with("pub(crate)")
-            && let Some(at) = text.find(&format!("fn {}(", entry.name)) {
-                text.replace_range(at..at, "pub(crate) ");
-            }
+        if !slice.starts_with("pub")
+            && !slice.starts_with("pub(crate)")
+            && let Some(at) = text.find(&format!("fn {}(", entry.name))
+        {
+            text.replace_range(at..at, "pub(crate) ");
+        }
     }
     // The module a kept function lives in, from the crate's `src` root.
     let module_of = |path: &Path| -> Option<String> {
@@ -4037,7 +4286,10 @@ pub fn plan_dedupe_identical_file(file: &Path) -> Result<Option<DedupeFilePlan>,
             *text = rebuilt;
         }
     }
-    if next.iter().all(|(path, text)| texts.iter().any(|(p, t)| p == path && t == text)) {
+    if next
+        .iter()
+        .all(|(path, text)| texts.iter().any(|(p, t)| p == path && t == text))
+    {
         return Ok(None);
     }
     let changes: Vec<(PathBuf, String, String)> = next
@@ -4922,6 +5174,11 @@ fn node_test_failures(dir: &Path) -> Result<std::collections::BTreeSet<String>, 
     Ok(names)
 }
 
+/// The crate directory containing `file`.
+pub fn crate_root_for(file: &Path) -> Result<PathBuf, String> {
+    crate_root(file)
+}
+
 fn crate_root(file: &Path) -> Result<PathBuf, String> {
     let mut dir = file.parent();
     while let Some(current) = dir {
@@ -5126,9 +5383,11 @@ mod tests {
                 .is_none(),
             "two docs, two contracts: no fold"
         );
-        assert!(std::fs::read_to_string(&file)
-            .expect("source")
-            .contains("alternate spelling"));
+        assert!(
+            std::fs::read_to_string(&file)
+                .expect("source")
+                .contains("alternate spelling")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -5941,12 +6200,15 @@ pub fn divmod100_let(value: u32) -> (u32, u32) {
     fn a_ts_const_is_still_a_local_for_the_source_laws() {
         let dir = crate::test_support::temp_crate(
             "host-const-ts",
-            &[("src/lib.ts", "export function divmod100(value: number): number {
+            &[(
+                "src/lib.ts",
+                "export function divmod100(value: number): number {
   const SIG = 4;
   const div = (value * SIG) / 2;
   return div;
 }
-")],
+",
+            )],
         );
         let file = dir.join("src/lib.ts");
         let report = crate::update::preview_ts(&file).expect("preview");
@@ -6132,7 +6394,10 @@ mod tests {
             .map(|text| text.lines().count())
             .unwrap_or(0);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(outcome.is_ok(), "a flake must not cancel the write: {outcome:?}");
+        assert!(
+            outcome.is_ok(),
+            "a flake must not cancel the write: {outcome:?}"
+        );
         assert_eq!(runs, 2, "the failing test ran once, then alone once");
     }
 

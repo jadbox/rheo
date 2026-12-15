@@ -697,8 +697,14 @@ fn report_json(dir: &Path) -> Result<(), String> {
     let hypotheses = crate::arch::hypotheses(dir);
     let (cross, refusals) = cross_derivations(&contract_report, &arch, &tests, &hypotheses);
     let facts = view.census()?;
-    let proposal =
-        crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests, tested.as_ref());
+    let proposal = crate::proposal::proposals(
+        &root,
+        &facts,
+        &contract_report,
+        &arch,
+        &tests,
+        tested.as_ref(),
+    );
     let (delete, update, generate) = proposal.counts();
     let mut json = cross_json(&root, &cross, &refusals);
     json["proposals"] = serde_json::json!({
@@ -878,6 +884,10 @@ fn report_json(dir: &Path) -> Result<(), String> {
             },
         },
     });
+    let stats = view.cache_stats();
+    json["snapshot"] = stats["snapshot"].clone();
+    json["policy_digest"] = stats["policy_digest"].clone();
+    json["view"] = stats;
     crate::json_out::print_compact(json, &root)?;
     Ok(())
 }
@@ -1268,9 +1278,7 @@ fn report(dir: &Path) -> Result<(), String> {
             let repairable = graph
                 .operations
                 .iter()
-                .filter(|op| {
-                    !op.name.is_empty() && !op.tests.is_empty() && op.contract.is_some()
-                })
+                .filter(|op| !op.name.is_empty() && !op.tests.is_empty() && op.contract.is_some())
                 .count();
             println!(
                 "  repair universe {tested} tested · {repairable} tested with a contract (of {} fn)",
@@ -1351,7 +1359,10 @@ fn report(dir: &Path) -> Result<(), String> {
             }
             if !graph.unjudged_proved(usize::MAX).is_empty() {
                 let unjudged = graph.unjudged_proved(usize::MAX);
-                let no_test = unjudged.iter().filter(|row| row.1 > 0 && row.2 == 0).count();
+                let no_test = unjudged
+                    .iter()
+                    .filter(|row| row.1 > 0 && row.2 == 0)
+                    .count();
                 println!(
                     "  unjudged-proved {} ({} have exact callers and no naming test; the rest lack a caller)",
                     unjudged.len(),
@@ -1538,10 +1549,7 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
         for proof in proofs.iter().filter(|proof| proof.law == "echo").take(2) {
-            println!(
-                "  echo: {} {} vs {}",
-                proof.name, proof.doc, proof.body
-            );
+            println!("  echo: {} {} vs {}", proof.name, proof.doc, proof.body);
         }
         for (doc, body, law) in pairs.iter().take(5) {
             println!("  {doc} vs {body} ({law})");
@@ -1568,13 +1576,23 @@ fn report(dir: &Path) -> Result<(), String> {
             rows.len(),
             rows.len() - proved
         );
-        for row in rows.iter().filter(|row| row.verdict == rheo_read::contracts::SurfaceVerdict::Proved).take(5) {
+        for row in rows
+            .iter()
+            .filter(|row| row.verdict == rheo_read::contracts::SurfaceVerdict::Proved)
+            .take(5)
+        {
             println!("    proved: {} \u{b7} {}", row.target, row.sentence);
         }
-        for row in rows.iter().filter_map(|row| match &row.verdict {
-            rheo_read::contracts::SurfaceVerdict::Refused(reason) => Some((&row.target, reason)),
-            _ => None,
-        }).take(5) {
+        for row in rows
+            .iter()
+            .filter_map(|row| match &row.verdict {
+                rheo_read::contracts::SurfaceVerdict::Refused(reason) => {
+                    Some((&row.target, reason))
+                }
+                _ => None,
+            })
+            .take(5)
+        {
             println!("    refused: {} \u{b7} {}", row.0, row.1);
         }
     }
@@ -1862,8 +1880,14 @@ fn report(dir: &Path) -> Result<(), String> {
             );
         }
     }
-    let proposal =
-        crate::proposal::proposals(&root, &facts, &contract_report, &arch, &tests, tested.as_ref());
+    let proposal = crate::proposal::proposals(
+        &root,
+        &facts,
+        &contract_report,
+        &arch,
+        &tests,
+        tested.as_ref(),
+    );
     let (delete, update, generate) = proposal.counts();
     println!("proposals: {delete} delete, {update} update, {generate} generate");
     for refusal in proposal.refused.iter().take(8) {

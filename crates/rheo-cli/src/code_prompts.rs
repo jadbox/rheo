@@ -2495,43 +2495,23 @@ fn mechanism_clause(mechanism: &str) -> String {
     }
 }
 
-fn apply_write_plan(
+/// Apply one before/after proposal through the shared transaction spine:
+/// legacy backup projection, plan write, declarative witness, receipt, undo.
+pub(crate) fn apply_file_proposal_plan(
     path: &Path,
-    name: &str,
+    root: &Path,
     proposal: &rheo_host::update::WriteProposal,
-    language: Option<rheo_code::code_reader::Language>,
-) -> Result<PathBuf, String> {
-    let root = match language {
-        Some(rheo_code::code_reader::Language::TypeScript) => {
-            rheo_host::update::package_root(path)?
-        }
-        Some(rheo_code::code_reader::Language::Python) => path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .to_path_buf(),
-        _ => crate::policy::root_for(path).unwrap_or_else(|| {
-            path.parent()
-                .unwrap_or(Path::new("."))
-                .to_path_buf()
-        }),
-    };
-    let (plan_root, relative) = crate::plan::location(&root, path)?;
+    label: &str,
+    witness_id: &str,
+    command: &str,
+    prefix: &str,
+) -> Result<(PathBuf, Option<rheo_host::witness::Witness>), String> {
+    let (plan_root, relative) = crate::plan::location(root, path)?;
     let backup = rheo_host::update::backup_path(path);
     fs::write(&backup, &proposal.before)
         .map_err(|error| format!("{}: {error}", backup.display()))?;
-    let (label, command) = match language {
-        Some(rheo_code::code_reader::Language::TypeScript) => (
-            "write-typescript",
-            "node --test --test-reporter=tap",
-        ),
-        Some(rheo_code::code_reader::Language::Python) => (
-            "write-python",
-            "python3 -m unittest discover -p 'test_*.py'",
-        ),
-        _ => ("write-rust", "cargo test --quiet"),
-    };
     let spec = rheo_host::witness::OracleSpec::shell(
-        label,
+        witness_id,
         "crate",
         command,
         vec![relative.display().to_string()],
@@ -2543,14 +2523,14 @@ fn apply_write_plan(
         &relative,
         Some(&proposal.before),
         &proposal.after,
-        &format!("write {name}"),
+        label,
         &spec.id,
         &spec,
         None,
     ) {
         Ok(applied) => applied,
         Err(refusal) if refusal.code == "oracle" => {
-            return Err(format!("write reverted: {}", refusal.detail));
+            return Err(format!("{prefix} reverted: {}", refusal.detail));
         }
         Err(refusal) => return Err(format!("{}: {}", refusal.code, refusal.detail)),
     };
@@ -2563,7 +2543,122 @@ fn apply_write_plan(
             witness.after_failures.join(", ")
         );
     }
-    Ok(backup)
+    Ok((backup, applied.witness))
+}
+
+fn proposal_root(
+    path: &Path,
+    language: Option<rheo_code::code_reader::Language>,
+) -> Result<PathBuf, String> {
+    Ok(match language {
+        Some(rheo_code::code_reader::Language::TypeScript) => {
+            rheo_host::update::package_root(path)?
+        }
+        Some(rheo_code::code_reader::Language::Python) => {
+            path.parent().unwrap_or(Path::new(".")).to_path_buf()
+        }
+        _ => crate::policy::root_for(path)
+            .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")).to_path_buf()),
+    })
+}
+
+fn proposal_runner(
+    language: Option<rheo_code::code_reader::Language>,
+) -> (&'static str, &'static str) {
+    match language {
+        Some(rheo_code::code_reader::Language::TypeScript) => {
+            ("write-typescript", "node --test --test-reporter=tap")
+        }
+        Some(rheo_code::code_reader::Language::Python) => (
+            "write-python",
+            "python3 -m unittest discover -p 'test_*.py'",
+        ),
+        _ => ("write-rust", "cargo test --quiet"),
+    }
+}
+
+fn apply_write_plan(
+    path: &Path,
+    name: &str,
+    proposal: &rheo_host::update::WriteProposal,
+    language: Option<rheo_code::code_reader::Language>,
+) -> Result<PathBuf, String> {
+    let root = proposal_root(path, language)?;
+    let (witness_id, command) = proposal_runner(language);
+    apply_file_proposal_plan(
+        path,
+        &root,
+        proposal,
+        &format!("write {name}"),
+        witness_id,
+        command,
+        "write",
+    )
+    .map(|(backup, _)| backup)
+}
+
+pub(crate) fn apply_update_ts_proposal(
+    path: &Path,
+    proposal: &rheo_host::update::WriteProposal,
+    label: &str,
+    prefix: &str,
+) -> Result<PathBuf, String> {
+    let root = rheo_host::update::package_root(path)?;
+    apply_file_proposal_plan(
+        path,
+        &root,
+        proposal,
+        label,
+        "write-typescript",
+        "node --test --test-reporter=tap",
+        prefix,
+    )
+    .map(|(backup, _)| backup)
+}
+
+pub(crate) fn apply_update_py_proposal(
+    path: &Path,
+    proposal: &rheo_host::update::WriteProposal,
+    label: &str,
+    prefix: &str,
+) -> Result<PathBuf, String> {
+    let root = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    apply_file_proposal_plan(
+        path,
+        &root,
+        proposal,
+        label,
+        "write-python",
+        "python3 -m unittest discover -p 'test_*.py'",
+        prefix,
+    )
+    .map(|(backup, _)| backup)
+}
+
+pub(crate) fn apply_update_rust_proposal(
+    path: &Path,
+    proposal: &rheo_host::update::WriteProposal,
+    label: &str,
+    fresh_test: Option<&str>,
+    superseded: Option<&str>,
+) -> Result<PathBuf, String> {
+    let root = rheo_host::update::crate_root_for(path)?;
+    let command = match (fresh_test, superseded) {
+        (Some(fresh), Some(test)) => format!(
+            "cargo test --quiet {fresh} && if cargo test --quiet {test} >/dev/null 2>&1; then echo 'the test `{test}` still passes; the behavior did not change' >&2; exit 1; else exit 0; fi"
+        ),
+        _ => "cargo test --quiet".to_string(),
+    };
+    apply_file_proposal_plan(
+        path,
+        &root,
+        proposal,
+        label,
+        "write-rust",
+        &command,
+        "update",
+    )
+    .map(|(backup, _)| backup)
 }
 
 /// `update function <name> in <file> to <mechanism>` as an ask prompt:
@@ -2593,9 +2688,10 @@ pub(crate) fn maybe_update_function(
     // the adapter, whose own update law splices and runs the project tests.
     let mechanism = mechanism_clause(&mechanism);
     let lower_file = file.to_ascii_lowercase();
-    let applied = if lower_file.ends_with(".py") {
-        let source = fs::read_to_string(root.join(&file))
-            .map_err(|error| format!("{}: {error}", root.join(&file).display()))?;
+    let path = root.join(&file);
+    let (proposed_name, backup) = if lower_file.ends_with(".py") {
+        let source =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let (start, end) = rheo_py::function_range(&source, &name)
             .ok_or_else(|| format!("no function `{name}` in the file"))?;
         let slice = &source[start..end];
@@ -2605,13 +2701,20 @@ pub(crate) fn maybe_update_function(
             .map(|(params, _)| params.trim())
             .ok_or_else(|| format!("`{name}` has no readable parameter list"))?;
         let prompt = format!("add a function named {name}({params}) that {mechanism}");
-        rheo_host::update::apply_update_py(&root, &file, &prompt)?
+        let update = rheo_host::update::propose_apply_update_py(&path, &prompt)?;
+        let backup = apply_update_py_proposal(
+            &path,
+            &update.proposal,
+            &format!("update {}", update.name),
+            "update",
+        )?;
+        (update.name, backup)
     } else if [".ts", ".tsx", ".js", ".jsx", ".mjs"]
         .iter()
         .any(|ext| lower_file.ends_with(ext))
     {
-        let source = fs::read_to_string(root.join(&file))
-            .map_err(|error| format!("{}: {error}", root.join(&file).display()))?;
+        let source =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let (start, end) = rheo_ts::function_range(&source, &name)
             .ok_or_else(|| format!("no function `{name}` in the file"))?;
         let header = rheo_ts::function_header(&source[start..end])
@@ -2621,24 +2724,29 @@ pub(crate) fn maybe_update_function(
             .map(|(_, tail)| tail.trim())
             .ok_or_else(|| format!("`{name}` has no readable header"))?;
         let prompt = format!("add a function named {name}{tail} that {mechanism}");
-        rheo_host::update::apply_update_ts(&root, &file, &prompt)?
+        let update = rheo_host::update::propose_apply_update_ts(&path, &prompt)?;
+        let backup = apply_update_ts_proposal(
+            &path,
+            &update.proposal,
+            &format!("update {}", update.name),
+            "update",
+        )?;
+        (update.name, backup)
     } else {
-        rheo_host::update::apply_update(&root, &file, prompt, rheo_host::update::Mode::Refactor)?
+        let mode = rheo_host::update::Mode::Refactor;
+        let update = rheo_host::update::propose_update(&path, prompt, &mode)?;
+        let backup = apply_update_rust_proposal(
+            &path,
+            &update.proposal,
+            &format!("update {}", update.name),
+            None,
+            None,
+        )?;
+        (update.name, backup)
     };
-    println!(
-        "updated `{}`; backup {}",
-        applied.name,
-        applied.backup.display()
-    );
-    if let (Ok(before), Ok(after)) = (
-        fs::read_to_string(&applied.backup),
-        fs::read_to_string(root.join(&file)),
-    ) {
-        crate::agent::print_diff_capped(&rheo_host::docdrift::unified_diff(
-            &root.join(&file),
-            &before,
-            &after,
-        ));
+    println!("updated `{proposed_name}`; backup {}", backup.display());
+    if let (Ok(before), Ok(after)) = (fs::read_to_string(&backup), fs::read_to_string(&path)) {
+        crate::agent::print_diff_capped(&rheo_host::docdrift::unified_diff(&path, &before, &after));
     }
     Ok(Some(ExitCode::SUCCESS))
 }
@@ -2704,11 +2812,8 @@ fn apply_drift_code_fix(
     path: &Path,
     fix: &rheo_host::docdrift::CodeFix,
 ) -> Result<PathBuf, String> {
-    let root = crate::policy::root_for(path).unwrap_or_else(|| {
-        path.parent()
-            .unwrap_or(Path::new("."))
-            .to_path_buf()
-    });
+    let root = crate::policy::root_for(path)
+        .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")).to_path_buf());
     let (plan_root, relative) = crate::plan::location(&root, path)?;
     let backup = path.with_extension("rs.rheo-backup");
     fs::write(&backup, &fix.before).map_err(|error| format!("{}: {error}", backup.display()))?;
@@ -2741,11 +2846,8 @@ fn apply_drift_comment_fix(
 ) -> Result<PathBuf, String> {
     let before =
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let root = crate::policy::root_for(path).unwrap_or_else(|| {
-        path.parent()
-            .unwrap_or(Path::new("."))
-            .to_path_buf()
-    });
+    let root = crate::policy::root_for(path)
+        .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")).to_path_buf());
     let (plan_root, relative) = crate::plan::location(&root, path)?;
     let backup = path.with_extension("rs.rheo-backup");
     fs::write(&backup, &before).map_err(|error| format!("{}: {error}", backup.display()))?;
@@ -3497,22 +3599,30 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             if clauses.is_empty() {
                 return Err("a fill needs at least one `<name>: <sentence>`".to_string());
             }
-            let report = rheo_host::update::fill_ts(std::path::Path::new(path.trim()), &clauses)?;
+            let target = std::path::Path::new(path.trim());
+            let fill = rheo_host::update::propose_fill_ts(target, &clauses)?;
+            let backup = apply_write_plan(
+                target,
+                &clauses
+                    .first()
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_default(),
+                &fill.proposal,
+                Some(rheo_code::code_reader::Language::TypeScript),
+            )?;
             println!(
                 "filled {}: {} rewritten, {} added",
                 path.trim(),
-                report.rewritten.len(),
-                report.added.len()
+                fill.rewritten.len(),
+                fill.added.len()
             );
-            for name in &report.rewritten {
+            for name in &fill.rewritten {
                 println!("  {name:<24} rewritten");
             }
-            for name in &report.added {
+            for name in &fill.added {
                 println!("  {name:<24} added");
             }
-            if let Some(backup) = &report.backup {
-                println!("backup {}", backup.display());
-            }
+            println!("backup {}", backup.display());
             return Ok(Some(ExitCode::SUCCESS));
         }
         if lower.starts_with("edit ") {
@@ -3529,25 +3639,38 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 .rsplit_once(':')
                 .ok_or("an edit needs `edit <path>:<fn> with '<old>' -> '<new>'`")?;
             let file = std::path::Path::new(path.trim());
-            let report = if matches!(
+            let typescript = matches!(
                 rheo_code::code_reader::language_of(file),
                 rheo_code::code_reader::Language::TypeScript
-            ) {
-                rheo_host::update::edit_ts(file, name.trim(), old, new)?
+            );
+            let proposal = if typescript {
+                rheo_host::update::propose_edit_ts(file, name.trim(), old, new)?
             } else {
-                rheo_host::update::edit_rust(file, name.trim(), old, new)?
+                rheo_host::update::propose_edit_rust(file, name.trim(), old, new)?
             };
-            if report.unchanged {
-                println!("{}: already canonical", report.name);
+            if proposal.unchanged {
+                println!("{}: already canonical", name.trim());
+            } else if typescript {
+                let backup = apply_update_ts_proposal(
+                    file,
+                    &proposal,
+                    &format!("edit {}", name.trim()),
+                    "edit",
+                )?;
+                println!("edited {}; backup {}", name.trim(), backup.display());
             } else {
-                println!("edited {}; backup {}", report.name, report.backup.display());
-                if !report.preexisting.is_empty() {
-                    println!(
-                        "  {} pre-existing failing test(s): {}",
-                        report.preexisting.len(),
-                        report.preexisting.join(", ")
-                    );
-                }
+                let root = rheo_host::update::crate_root_for(file)?;
+                let backup = apply_file_proposal_plan(
+                    file,
+                    &root,
+                    &proposal,
+                    &format!("edit {}", name.trim()),
+                    "write-rust",
+                    "cargo test --quiet",
+                    "edit",
+                )?
+                .0;
+                println!("edited {}; backup {}", name.trim(), backup.display());
             }
             return Ok(Some(ExitCode::SUCCESS));
         }
