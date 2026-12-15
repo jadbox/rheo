@@ -118,14 +118,15 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     assert_eq!(listed_json["domains"][0]["display"], "Clifford algebra");
     assert_eq!(listed_json["domains"][0]["scope"]["kind"], "shared");
     assert_eq!(listed_json["domains"][0]["tier"], "Inferred");
-    assert_eq!(
-        listed_json["plans"][0]["expectation_id"],
-        listed_json["domains"][0]["expectation_id"]
-    );
+    let domain = &listed_json["domains"][0];
+    let receipt = domain["receipt_id"].as_str().expect("receipt id");
     assert!(
-        listed_json["plans"][0]["witness"]
-            .as_str()
-            .is_some_and(|w| !w.is_empty())
+        listed_json["plans"].as_array().unwrap().iter().any(|plan| {
+            plan["plan_id"].as_str() == Some(receipt)
+                && plan["expectation_id"] == domain["expectation_id"]
+                && plan["witness"].as_str().is_some_and(|w| !w.is_empty())
+        }),
+        "{listed_json}"
     );
     assert!(
         listed_json["expectations"]
@@ -670,7 +671,7 @@ fn cli_core_pack_bootstraps_a_domain_without_a_seed_source() {
         String::from_utf8_lossy(&trained.stderr)
     );
     let trained_json = json(&trained);
-    assert_eq!(trained_json["core_expectations"], 5, "{trained_json}");
+    assert_eq!(trained_json["core_expectations"], 8, "{trained_json}");
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");
     let _ = fs::remove_dir_all(&root);
 }
@@ -706,9 +707,9 @@ fn cli_blessed_catalog_promotes_core_math_and_clifford_branches() {
         String::from_utf8_lossy(&trained.stderr)
     );
     let trained_json = json(&trained);
-    assert_eq!(trained_json["core_expectations"], 5, "{trained_json}");
-    assert_eq!(trained_json["blessed_packs"], 3, "{trained_json}");
-    assert_eq!(trained_json["promoted"], 3, "{trained_json}");
+    assert_eq!(trained_json["core_expectations"], 8, "{trained_json}");
+    assert_eq!(trained_json["blessed_packs"], 7, "{trained_json}");
+    assert_eq!(trained_json["promoted"], 7, "{trained_json}");
     let listed = run(
         &[
             "model",
@@ -726,8 +727,19 @@ fn cli_blessed_catalog_promotes_core_math_and_clifford_branches() {
         .iter()
         .filter_map(|domain| domain["name"].as_str())
         .collect();
-    assert!(names.contains(&"formal_logic"), "{names:?}");
-    assert!(names.contains(&"mathematics"), "{names:?}");
-    assert!(names.contains(&"clifford_algebra"), "{names:?}");
+    for expected in [
+        "formal_logic",
+        "mathematics",
+        "calculus",
+        "clifford_algebra",
+        "common_law",
+        "constitutional_law",
+        "wgsl",
+    ] {
+        assert!(
+            names.contains(&expected),
+            "{expected} missing from {names:?}"
+        );
+    }
     let _ = fs::remove_dir_all(&root);
 }

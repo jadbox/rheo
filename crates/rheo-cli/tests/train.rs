@@ -764,3 +764,51 @@ fn train_library_uses_pdf_text_mirrors_instead_of_refusing_the_pdf_path() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn train_library_also_trains_domains_from_the_blessed_catalog() {
+    let root = scratch("library-domains");
+    let library = root.join("library");
+    let ledger = root.join("ledger");
+    let text = root.join("text");
+    let models = root.join("models");
+    fs::create_dir_all(&library).unwrap();
+    fs::write(library.join("book.md"), "Placeholder is an unrelated thing.\n").unwrap();
+    let envs = [
+        ("RHEO_LIBRARY_DIR", library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains");
+    let trained = run(
+        &[
+            "train",
+            "library",
+            "--core",
+            base.join("core.rhl").to_str().unwrap(),
+            "--blessed-catalog",
+            base.join("catalog.json").to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(
+        trained.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&trained.stdout),
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let trained_json = json(&trained);
+    assert!(
+        trained_json["shapes_total"].as_u64().unwrap() >= 1,
+        "{trained_json}"
+    );
+    assert_eq!(trained_json["domains"]["blessed_packs"], 7, "{trained_json}");
+    assert_eq!(trained_json["domains"]["promoted"], 7, "{trained_json}");
+    assert!(models.join("domain-model.rheom").is_file());
+    assert!(models.join("domain-model.manifest.json").is_file());
+    let _ = fs::remove_dir_all(&root);
+}

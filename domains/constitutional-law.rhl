@@ -1,0 +1,39 @@
+# domain-pack constitutional-law
+# hash a77064eb6beb6d24
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred expects(entity, entity, entity).
+pred kind(entity, entity).
+pred grants(entity, entity, entity).
+pred has_power(entity, entity).
+pred separated(entity).
+fact @src("us-constitution:articles") kind(constitutional_law, structure).
+fact @src("us-constitution:articles") kind(legal_system, structure).
+fact @src("us-constitution:article-1") kind(written_constitution, law).
+fact @src("us-constitution:article-1") kind(legislature, structure).
+fact @src("us-constitution:article-2") kind(executive, structure).
+fact @src("us-constitution:article-3") kind(judiciary, structure).
+fact @src("us-constitution:article-1") kind(legislative_power, operation).
+fact @src("us-constitution:article-2") kind(executive_power, operation).
+fact @src("us-constitution:article-3") kind(judicial_power, operation).
+fact @src("us-constitution:articles") kind(separation_of_powers, property).
+fact @src("us-constitution:articles") kind(sample_constitution, written_constitution).
+fact @src("us-constitution:articles") specializes(constitutional_law, legal_system).
+fact @src("us-constitution:articles") has_component(constitutional_law, written_constitution).
+fact @src("us-constitution:articles") has_component(constitutional_law, legislature).
+fact @src("us-constitution:article-2") has_component(constitutional_law, executive).
+fact @src("us-constitution:article-3") has_component(constitutional_law, judiciary).
+fact @src("us-constitution:article-1") grants(sample_constitution, legislature, legislative_power).
+fact @src("us-constitution:article-2") grants(sample_constitution, executive, executive_power).
+fact @src("us-constitution:article-3") grants(sample_constitution, judiciary, judicial_power).
+rule @src("us-constitution:articles") has_power(?branch, ?power) :- grants(?constitution, ?branch, ?power).
+rule @src("us-constitution:articles") separated(?constitution) :- grants(?constitution, legislature, legislative_power), grants(?constitution, executive, executive_power), grants(?constitution, judiciary, judicial_power).
+rule @src("us-constitution:articles") uses(?x, ?y) :- has_component(?x, ?y).

@@ -866,3 +866,40 @@ refusals, 562 KB domain model; shape model 67 shapes/221 sections/280 KB.
 Critical review: active domains are anchored authored branch theories with
 held-out derivations and metadata, not extracted prose clusters; raw books
 stay at zero active domains.
+
+
+### 12.14 Library branch expansion and precision audit (v13)
+
+`rheo train library` now trains both shape and domain models over the global
+library with the default core and blessed catalog when present. The catalog
+loader enforces parent existence, library source URLs, and at least one
+`held_out` derivation per branch; each blessed pack also contributes its
+`expects/3` facts from its own origin, and a pack cannot satisfy its own
+expectation.
+
+Four library-derived branches join the blessed catalog (seven active domains):
+
+| branch | library source | license | held-out reach |
+| --- | --- | --- | --- |
+| calculus | OpenStax Calculus Volume 1 | CC BY 4.0 | differentiable ⇒ continuous / has_limit; closed-interval continuous ⇒ integrable; uses(calculus, derivative) |
+| common_law | Blackstone Commentaries Vol 1 | Project Gutenberg public domain | precedent_based(common_law); uses(common_law, precedent) |
+| constitutional_law | US Constitution | Project Gutenberg public domain | has_power(legislature, legislative_power); separated(sample_constitution) |
+| wgsl | tour-of-wgsl.md | BSD-3-Clause | entry_point(vertex_main); type_resolves(literal_one, i32) |
+
+Existing branches remain formal-logic, mathematics, and Clifford algebra;
+`mathematics` declares limit/derivative operation expectations for calculus.
+
+Critical exclusions: OpenStax Business Law I Essentials is CC BY-NC-SA 4.0
+(noncommercial/share-alike, not blessed); HTML5 Cookbook and Learning the bash
+Shell are O'Reilly copyrighted; `Rogers-Students-History-of-Philosophy.txt`
+contains the Project Gutenberg text of *Elizabethan England* by William
+Harrison (filename/content mismatch); Spinoza/Mill/Russell and literary or
+medical PDFs are not authored shared formal theories. Raw book prose remains
+quarantined/refused at 0 active domains.
+
+Library v13 (`domain-extractor/v13`): 36 analyzed (29 books + 7 blessed packs),
+7 active domains, 10 expectations all satisfied, 10 plans, 177 candidates, 13
+quarantined lexicons, 159 refusals (`121 no_typed_vocabulary`,
+`35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 620 KB domain
+model; shape model unchanged (67 shapes / 221 sections / 280 KB); `model
+verify` passes.

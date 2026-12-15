@@ -1,5 +1,5 @@
 # domain-pack domain-core
-# hash a1f3e172d788ae83
+# hash cf0a2e8546fd1384
 sort entity.
 pred is_a(entity, entity).
 pred specializes(entity, entity).
@@ -38,5 +38,10 @@ fact @src("domain-core:v1:13") expects(formal_logic, proposition, type).
 fact @src("domain-core:v1:14") expects(formal_logic, inference_rule, law).
 fact @src("domain-core:v1:15") kind(mathematics, structure).
 fact @src("domain-core:v1:15") expects(mathematics, algebraic_structure, algebraic_structure).
+fact @src("domain-core:v1:19") kind(legal_system, structure).
+fact @src("domain-core:v1:19") expects(legal_system, precedent, law).
+fact @src("domain-core:v1:20") expects(legal_system, written_constitution, law).
+fact @src("domain-core:v1:21") kind(programming_language, structure).
+fact @src("domain-core:v1:21") expects(programming_language, type, type).
 rule @src("domain-core:v1:17") specializes(?x, ?y) :- specializes(?x, ?z), specializes(?z, ?y).
 rule @src("domain-core:v1:18") uses(?x, ?z) :- uses(?x, ?y), part_of(?y, ?z).

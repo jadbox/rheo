@@ -1,5 +1,5 @@
 # domain-pack mathematics
-# hash bae21b5b24c369fc
+# hash 82b64ab2b76c9370
 sort entity.
 pred is_a(entity, entity).
 pred specializes(entity, entity).
@@ -18,6 +18,10 @@ fact @src("authored:mathematics:v1") kind(algebra, branch).
 fact @src("authored:mathematics:v1") kind(vector_space, algebraic_structure).
 fact @src("authored:mathematics:v1") kind(uses, relation).
 fact @src("authored:mathematics:v1") kind(has_component, relation).
+fact @src("authored:mathematics:v1") kind(limit, operation).
+fact @src("authored:mathematics:v1") kind(derivative, operation).
+fact @src("authored:mathematics:v1") expects(mathematics, limit, operation).
+fact @src("authored:mathematics:v1") expects(mathematics, derivative, operation).
 fact @src("authored:mathematics:v1") specializes(mathematics, structure).
 fact @src("authored:mathematics:v1") has_component(mathematics, algebraic_structure).
 fact @src("authored:mathematics:v1") has_component(mathematics, algebra).

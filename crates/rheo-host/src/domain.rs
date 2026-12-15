@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v12";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v13";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -2433,6 +2433,13 @@ fn extract_guided(
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BlessedProof {
+    pub pred: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlessedEntry {
     pub id: String,
     pub kind: String,
@@ -2447,6 +2454,8 @@ pub struct BlessedEntry {
     pub source_url: String,
     #[serde(default)]
     pub parent: Option<String>,
+    #[serde(default)]
+    pub held_out: Vec<BlessedProof>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -2471,14 +2480,16 @@ pub fn blessed_catalog_inputs(catalog_path: &Path) -> Result<Vec<TrainInput>, St
     }
     let base = catalog_path.parent().unwrap_or(Path::new("."));
     let mut ids = BTreeSet::new();
-    let mut out = Vec::new();
-    for entry in catalog.blessed {
+    for entry in &catalog.blessed {
         if entry.id.trim().is_empty() || !ids.insert(entry.id.clone()) {
             return Err(format!(
                 "blessed catalog: invalid or duplicate id `{}`",
                 entry.id
             ));
         }
+    }
+    let mut out = Vec::new();
+    for entry in catalog.blessed {
         if entry.kind != "branch" {
             continue;
         }
@@ -2492,6 +2503,27 @@ pub fn blessed_catalog_inputs(catalog_path: &Path) -> Result<Vec<TrainInput>, St
                 entry.id
             ));
         }
+        if entry.source.starts_with("library:") && entry.source_url.trim().is_empty() {
+            return Err(format!(
+                "blessed catalog: library branch `{}` needs a source_url",
+                entry.id
+            ));
+        }
+        let Some(parent) = entry.parent.as_deref() else {
+            continue;
+        };
+        if parent == entry.id || !ids.contains(parent) {
+            return Err(format!(
+                "blessed catalog: branch `{}` names unknown parent `{parent}`",
+                entry.id
+            ));
+        }
+        if entry.held_out.is_empty() {
+            return Err(format!(
+                "blessed catalog: branch `{}` needs at least one held-out proof",
+                entry.id
+            ));
+        }
         let pack_path = if Path::new(&entry.pack).is_absolute() {
             PathBuf::from(&entry.pack)
         } else {
@@ -2499,6 +2531,22 @@ pub fn blessed_catalog_inputs(catalog_path: &Path) -> Result<Vec<TrainInput>, St
         };
         let content = fs::read_to_string(&pack_path)
             .map_err(|error| format!("blessed pack {}: {error}", pack_path.display()))?;
+        let pack = DomainPack::parse(&content)
+            .map_err(|reason| format!("blessed pack {}: {reason}", pack_path.display()))?;
+        if !pack.check() {
+            return Err(format!("blessed pack {} hash mismatch", pack_path.display()));
+        }
+        for proof in &entry.held_out {
+            let pred = proof.pred.trim();
+            let args: Vec<&str> = proof.args.iter().map(String::as_str).collect();
+            if pred.is_empty() || !pack.derives(pred, &args) {
+                return Err(format!(
+                    "blessed catalog: branch `{}` held-out proof `{pred}({})` failed",
+                    entry.id,
+                    proof.args.join(", ")
+                ));
+            }
+        }
         out.push(TrainInput {
             key: format!("blessed:{}", entry.id),
             path: pack_path,
@@ -2521,6 +2569,38 @@ fn extract_blessed_source(
         return Err(format!("blessed domain pack {key} hash mismatch"));
     }
     let main_name = normalize_id(&pack.name);
+    let expectations: Vec<TypedExpectation> = pack
+        .role_expectations()
+        .into_iter()
+        .filter_map(|(host, role, expected)| {
+            let host = normalize_id(&host);
+            let role = normalize_id(&role);
+            let expected = normalize_id(&expected);
+            if host.is_empty() || role.is_empty() || expected.is_empty() {
+                return None;
+            }
+            Some(
+                TypedExpectation {
+                    id: String::new(),
+                    origin: key.to_string(),
+                    origin_model_id: None,
+                    kind: "component".to_string(),
+                    host_kind: host,
+                    role,
+                    expected_kind: expected,
+                    satisfied_by: None,
+                    provenance: DomainProvenance {
+                        source: key.to_string(),
+                        source_hash: hash.to_string(),
+                        kind: kind.to_string(),
+                        locator: "fact:expects".to_string(),
+                        license: "curated".to_string(),
+                    },
+                }
+                .seal(),
+            )
+        })
+        .collect();
     let mut concepts: BTreeMap<String, Concept> = BTreeMap::new();
     for (name, kind) in pack.terms() {
         add_concept(
@@ -2636,7 +2716,7 @@ fn extract_blessed_source(
     seal_candidate(&mut candidate);
     Ok(ExtractedSource {
         candidate: Some(candidate),
-        expectations: Vec::new(),
+        expectations,
         refusal: None,
     })
 }
@@ -2950,9 +3030,20 @@ pub fn train_domains_with_seeds(
                         candidate.pack_name = Some(format!("domain-{}", candidate.name));
                         candidate.pack_hash = Some(pack.hash);
                         candidate.pack_text = Some(pack.to_text());
+                        let self_expectation = candidate
+                            .provenance
+                            .first()
+                            .map(|provenance| provenance.source.clone())
+                            .unwrap_or_default();
                         let matched: Vec<(TypedExpectation, String)> = model
                             .expectations
                             .iter()
+                            .filter(|expectation| {
+                                expectation.origin != self_expectation
+                                    && !expectation
+                                        .origin
+                                        .starts_with(&format!("source:{self_expectation}:"))
+                            })
                             .filter_map(|expectation| {
                                 match_expectation(&candidate, expectation)
                                     .map(|witness| (expectation.clone(), witness))
@@ -3842,7 +3933,7 @@ mod tests {
             Some(&core),
         )
         .unwrap();
-        assert_eq!(report.core_expectations, 5, "{report:?}");
+        assert_eq!(report.core_expectations, 8, "{report:?}");
         assert_eq!(report.promoted, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
@@ -3865,15 +3956,23 @@ mod tests {
         let catalog = base.join("catalog.json");
         let report = train_domains_with_seeds(&models, Vec::new(), Some(&core), Some(&catalog))
             .unwrap();
-        assert_eq!(report.core_expectations, 5, "{report:?}");
-        assert_eq!(report.blessed_packs, 3, "{report:?}");
-        assert_eq!(report.promoted, 3, "{report:?}");
+        assert_eq!(report.core_expectations, 8, "{report:?}");
+        assert_eq!(report.blessed_packs, 7, "{report:?}");
+        assert_eq!(report.promoted, 7, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
         let names: Vec<_> = model.domains.iter().map(|domain| domain.name.as_str()).collect();
-        assert!(names.contains(&"formal_logic"), "{names:?}");
-        assert!(names.contains(&"mathematics"), "{names:?}");
-        assert!(names.contains(&"clifford_algebra"), "{names:?}");
+        for expected in [
+            "formal_logic",
+            "mathematics",
+            "calculus",
+            "clifford_algebra",
+            "common_law",
+            "constitutional_law",
+            "wgsl",
+        ] {
+            assert!(names.contains(&expected), "{expected} missing from {names:?}");
+        }
         let formal = model
             .domains
             .iter()
@@ -3896,11 +3995,66 @@ mod tests {
             .expect("clifford branch");
         let clifford_pack = DomainPack::parse(&clifford.pack_text).unwrap();
         assert!(clifford_pack.derives("square_law", &["v"]));
+        let calculus = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "calculus")
+            .expect("calculus branch");
+        let calculus_pack = DomainPack::parse(&calculus.pack_text).unwrap();
+        assert!(calculus_pack.derives("continuous", &["sample_function"]));
+        assert!(calculus_pack.derives("has_limit", &["sample_function"]));
+        assert!(calculus_pack.derives(
+            "integrable_on_closed_interval",
+            &["sample_function"]
+        ));
+        assert!(calculus_pack.derives("uses", &["calculus", "derivative"]));
+        let common_law = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "common_law")
+            .expect("common law branch");
+        let common_law_pack = DomainPack::parse(&common_law.pack_text).unwrap();
+        assert!(common_law_pack.derives("precedent_based", &["common_law"]));
+        assert!(common_law_pack.derives("uses", &["common_law", "precedent"]));
+        let constitutional = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "constitutional_law")
+            .expect("constitutional law branch");
+        let constitutional_pack = DomainPack::parse(&constitutional.pack_text).unwrap();
+        assert!(constitutional_pack.derives("has_power", &["legislature", "legislative_power"]));
+        assert!(constitutional_pack.derives("separated", &["sample_constitution"]));
+        assert!(constitutional_pack.derives(
+            "uses",
+            &["constitutional_law", "written_constitution"]
+        ));
+        let wgsl = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "wgsl")
+            .expect("wgsl branch");
+        let wgsl_pack = DomainPack::parse(&wgsl.pack_text).unwrap();
+        assert!(wgsl_pack.derives("entry_point", &["vertex_main"]));
+        assert!(wgsl_pack.derives("shader_function", &["fragment_main"]));
+        assert!(wgsl_pack.derives("type_resolves", &["literal_one", "i32"]));
+        assert!(wgsl_pack.derives("uses", &["wgsl", "type"]));
         assert!(model
             .expectations
             .iter()
             .filter(|expectation| expectation.origin == "core:domain-core")
             .all(|expectation| expectation.satisfied_by.is_some()));
+        // Branch expectations come from parent packs, never self-approval.
+        assert!(model
+            .expectations
+            .iter()
+            .filter(|expectation| expectation.origin == "blessed:mathematics")
+            .all(|expectation| expectation
+                .satisfied_by
+                .as_deref()
+                .is_some_and(|id| model
+                    .domains
+                    .iter()
+                    .any(|domain| domain.id == id && domain.name == "calculus"))));
         // Catalog metadata is mandatory.
         let bad = dir.join("bad-catalog.json");
         fs::write(
@@ -3909,6 +4063,87 @@ mod tests {
         )
         .unwrap();
         assert!(blessed_catalog_inputs(&bad).is_err());
+        // A declared held-out proof that the pack cannot derive refuses.
+        let failed_proof = dir.join("failed-proof.json");
+        let mut catalog_json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&catalog).unwrap()).unwrap();
+        catalog_json["blessed"][1]["pack"] = serde_json::json!(base
+            .join("formal-logic.rhl")
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .to_string());
+        catalog_json["blessed"][1]["held_out"] =
+            serde_json::json!([{"pred": "valid", "args": ["missing_argument"]}]);
+        fs::write(&failed_proof, catalog_json.to_string()).unwrap();
+        let error = blessed_catalog_inputs(&failed_proof).unwrap_err();
+        assert!(error.contains("held-out proof"), "{error}");
+        // Library-derived branches need attribution metadata.
+        let missing_url = dir.join("missing-url.json");
+        let mut catalog_json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&catalog).unwrap()).unwrap();
+        catalog_json["blessed"][1]["source_url"] = serde_json::json!("");
+        fs::write(&missing_url, catalog_json.to_string()).unwrap();
+        let error = blessed_catalog_inputs(&missing_url).unwrap_err();
+        assert!(error.contains("source_url"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blessed_pack_cannot_self_satisfy_its_own_expectation() {
+        let dir = scratch("self-expectation");
+        let models = dir.join("models");
+        let pack_body = "sort entity.\npred is_a(entity, entity).\npred specializes(entity, entity).\npred requires(entity, entity).\npred uses(entity, entity).\npred has_component(entity, entity).\npred part_of(entity, entity).\npred defines(entity, entity).\npred proves(entity, entity).\npred derives(entity, entity).\npred expects(entity, entity, entity).\npred kind(entity, entity).\nfact @src(\"self:v1\") kind(fake_system, structure).\nfact @src(\"self:v1\") kind(gadget, widget).\nfact @src(\"self:v1\") expects(fake_system, gadget, widget).\nfact @src(\"self:v1\") has_component(fake_system, gadget).\nrule @src(\"self:v1\") uses(fake_system, gadget) :- has_component(fake_system, gadget).";
+        let hash = {
+            let mut h = 0xcbf29ce484222325u64;
+            for b in pack_body.as_bytes() {
+                h ^= *b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+            h
+        };
+        let pack = format!("# domain-pack fake-system\n# hash {hash:016x}\n{pack_body}\n");
+        let pack_path = dir.join("fake.rhl");
+        fs::write(&pack_path, pack).unwrap();
+        let catalog = dir.join("catalog.json");
+        let pack_file = pack_path.display().to_string();
+        fs::write(
+            &catalog,
+            serde_json::json!({
+                "version": 1,
+                "blessed": [
+                    {
+                        "id": "core",
+                        "kind": "core",
+                        "pack": pack_file,
+                        "license": "MIT",
+                        "curator": "t",
+                        "source": "authored:x",
+                        "parent": null
+                    },
+                    {
+                        "id": "fake-system",
+                        "kind": "branch",
+                        "pack": pack_file,
+                        "license": "MIT",
+                        "curator": "t",
+                        "source": "authored:x",
+                        "parent": "core",
+                        "held_out": [{"pred": "uses", "args": ["fake_system", "gadget"]}]
+                    }
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let report =
+            train_domains_with_seeds(&models, Vec::new(), None, Some(&catalog)).unwrap();
+        assert_eq!(report.promoted, 0, "{report:?}");
+        assert_eq!(report.quarantined, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        assert!(model.domains.is_empty());
+        assert_eq!(model.expectations.len(), 1);
+        assert!(model.expectations[0].satisfied_by.is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 

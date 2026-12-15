@@ -638,11 +638,86 @@ proof/expectation gates; measure precision and held-out proof reach.
   model; shape model 67 shapes / 221 sections / 280 KB; `model verify` passes.
   Critical review: the three active domains are proper small authored branch
   theories with held-out derivations, not OCR prose clusters; raw books still
-  contribute zero active domains, which is the honest precision boundary.
+  contribute zero active domains, which is the honest precision boundary. The
+  branch set was expanded to seven in §14.
 
 **Falsifier.** OCR artifacts enter a law; a form shape alone or generic/
 unanchored head promotes; core/blessed metadata is missing or unverifiable; a
 blessed branch lacks a held-out derivation; or a library active domain fails
+hand review.
+
+## 14. Library branch expansion and precision audit — `[x]`
+
+**Requirement.** Grow the global library's active domains through curated
+branch packs that are source-grounded, license-attributed, expectation-filled,
+and proved against held-out consequences; reject weak or mislabeled sources by
+name rather than inflating counts with prose clusters.
+
+**Slices.**
+
+- [x] 14.1 Catalog proof gate and parent-pack expectations. `domains/catalog.json`
+  entries now require at least one `held_out` derivation that
+  `blessed_catalog_inputs` verifies against the parsed pack; every library
+  source requires a `source_url`; every branch parent must exist in the
+  catalog. Blessed packs' `expects/3` facts become model expectations sourced
+  from their pack, and a candidate cannot satisfy an expectation declared by
+  its own source (`a_blessed_pack_cannot_self_satisfy_its_own_expectation`).
+- [x] 14.2 Four clean-library branch packs. Added:
+  - `domains/calculus.rhl` (parent `mathematics`; source OpenStax Calculus
+    Volume 1, CC BY 4.0): limit/derivative roles, differentiable ⇒ continuous
+    / limit exists, continuous-on-closed-interval ⇒ integrable; held-out
+    proofs include `continuous(sample_function)`,
+    `integrable_on_closed_interval(sample_function)`,
+    `uses(calculus, derivative)`.
+  - `domains/common-law.rhl` (parent `core`; source Blackstone Commentaries,
+    Project Gutenberg public domain): legal-system component roles, precedent
+    basis and uses rules; held-out `precedent_based(common_law)`,
+    `uses(common_law, precedent)`.
+  - `domains/constitutional-law.rhl` (parent `core`; source US Constitution,
+    Project Gutenberg public domain): written-constitution role, grant/power
+    and separation rules; held-out `has_power(legislature,
+    legislative_power)`, `separated(sample_constitution)`.
+  - `domains/wgsl.rhl` (parent `core`; source `tour-of-wgsl.md`, BSD-3-Clause):
+    type/function/entry-point roles, annotated entry-point rule, abstract-int
+    resolution rule; held-out `entry_point(vertex_main)`,
+    `type_resolves(literal_one, i32)`.
+  Core adds upper-ontology expectations for `legal_system` (precedent and
+  written constitution roles) and `programming_language` (type role);
+  `mathematics` declares `limit`/`derivative` operation expectations.
+- [x] 14.3 Critical source review. Seven active domains now: `formal_logic`,
+  `mathematics`, `calculus`, `clifford_algebra`, `common_law`,
+  `constitutional_law`, `wgsl` — all blessed, anchored, expectation-satisfied,
+  and held-out-proof verified. Excluded by review:
+  - `OpenStax-Business-Law-I-Essentials.txt`: CC BY-NC-SA 4.0 (noncommercial/
+    share-alike does not fit the repository blessing); remains an unblessed
+    local source.
+  - `HTML5 Cookbook`, `Learning the bash Shell`: O'Reilly copyright; not
+    blessed.
+  - `Rogers-Students-History-of-Philosophy.txt`: Project Gutenberg header
+    identifies the file as *Elizabethan England* by William Harrison, not
+    Rogers; filename/content mismatch, not used as a philosophy source.
+  - Spinoza/Mill/Russell and literary/medical/poetry PDFs: public-domain or
+    local prose, but not an authored shared formal theory; remain quarantined
+    or refused rather than promoted.
+  Raw-library prose extraction still yields zero active domains; all 159 book
+  refusals and 13 quarantined lexicons remain visible, so the 7 active domains
+  come only from proof-checked branch packs with explicit source attribution.
+- [x] 14.4 CLI integration. `rheo train library` now trains the shape model and
+  domain model in one pass (core + catalog defaults when present; explicit
+  `--core`/`--blessed-catalog` override) and adds a nested `domains` report to
+  `--json`; the explicit `rheo train domains library|DIR` surface remains.
+  Help/README/whitepaper document the surface.
+  Library v13 (`domain-extractor/v13`) with core+catalog: **36 analyzed**
+  (29 books + 7 blessed packs), **7 active domains**, 10 expectations all
+  satisfied, 10 plans, 177 candidates, 13 quarantined lexicons, 159 book
+  refusals (`121 no_typed_vocabulary`, `35 untyped_domain_head`, `1
+  unanchored_theory`, `2 no_laws`), 620 KB domain model; shape model
+  unchanged at 67 shapes / 221 sections / 280 KB; `model verify` passes.
+  Tests: host domain 14, CLI `domain_learning` 8, CLI `train` 10.
+
+**Falsifier.** A blessed branch has no held-out proof, missing attribution, or
+unknown parent; a pack self-approves through its own expectation; a
+non-permissive or mislabeled source is blessed; or a promoted domain fails
 hand review.
 
 ## Guardrails

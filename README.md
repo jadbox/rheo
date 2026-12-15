@@ -106,10 +106,10 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo ask books "does any of the books mention gold?"
 
 # Learn a text-free shape model locally (stored under ./models/, git-ignored).
-./target/release/rheo train library
+./target/release/rheo train library            # shape + domain models
 ./target/release/rheo train crates/rheo-host
 ./target/release/rheo train usage --root .
-./target/release/rheo train domains library
+./target/release/rheo train domains library    # domain model only
 ./target/release/rheo train domains --root docs
 ./target/release/rheo model stats
 ./target/release/rheo model construction
@@ -263,15 +263,19 @@ boundary:
 - **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
   blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,
   core rules, and typed `expects/3` role expectations. `domains/catalog.json`
-  declares blessed branches with required license/curator/source metadata:
-  formal logic (forall x: Calgary, CC BY 4.0), mathematics, and Clifford
-  algebra. `rheo train domains library` loads core + catalog by default when
-  present (or `--core FILE`, `--blessed-catalog FILE`, `$RHEO_DOMAIN_CORE`);
-  child domains still promote only through the `DomainPack` derivation and
-  typed-expectation gates. Text normalization (`learn::normalize_text`/
-  `normalize_document` and `ocr_noise_reason`) repairs ligatures/soft hyphens/
-  NBSP/repeated page furniture and skips damaged OCR lines while keeping line
-  citations stable.
+  declares blessed branches with required license/curator/source/parent
+  metadata and held-out derivations verified at load: formal logic (forall x:
+  Calgary, CC BY 4.0), mathematics, calculus (OpenStax Calculus Volume 1,
+  CC BY 4.0), Clifford algebra, common law (Blackstone, public domain),
+  constitutional law (US Constitution, public domain), and WGSL
+  (`tour-of-wgsl.md`, BSD-3-Clause). Parent packs may declare child role
+  expectations; a pack's own expectation cannot approve its own candidate.
+  `rheo train library` trains shape + domain models and defaults to core +
+  catalog when present (`rheo train domains library` is domain-only;
+  `--core FILE`, `--blessed-catalog FILE`, `$RHEO_DOMAIN_CORE` override).
+  Text normalization (`learn::normalize_text`/`normalize_document` and
+  `ocr_noise_reason`) repairs ligatures/soft hyphens/NBSP/repeated page
+  furniture and skips damaged OCR lines while keeping line citations stable.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.

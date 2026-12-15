@@ -1,0 +1,32 @@
+# domain-pack common-law
+# hash 9a6be37ebaf8a67f
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred expects(entity, entity, entity).
+pred kind(entity, entity).
+pred precedent_based(entity).
+fact @src("blackstone:book1:ch1") kind(common_law, structure).
+fact @src("blackstone:book1:ch1") kind(legal_system, structure).
+fact @src("blackstone:book1:ch1") kind(precedent, law).
+fact @src("blackstone:book1:ch1") kind(statute, law).
+fact @src("blackstone:book1:ch1") kind(custom, law).
+fact @src("blackstone:book1:ch1") kind(court, structure).
+fact @src("blackstone:book1:ch1") kind(remedy, operation).
+fact @src("blackstone:book1:ch1") kind(precedent_based, property).
+fact @src("blackstone:book1:ch1") specializes(common_law, legal_system).
+fact @src("blackstone:book1:ch1") has_component(common_law, precedent).
+fact @src("blackstone:book1:ch1") has_component(common_law, statute).
+fact @src("blackstone:book1:ch1") has_component(common_law, custom).
+fact @src("blackstone:book1:ch1") has_component(common_law, court).
+fact @src("blackstone:book1:ch1") has_component(common_law, remedy).
+fact @src("blackstone:book1:ch1") has_component(common_law, precedent_based).
+rule @src("blackstone:book1:ch1") precedent_based(?s) :- has_component(?s, precedent).
+rule @src("blackstone:book1:ch1") uses(?x, ?y) :- has_component(?x, ?y).

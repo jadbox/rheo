@@ -19,7 +19,21 @@
       "curator": "forall x: Calgary authors (Magnus, Button, Loftis, Trueman, Thomas-Bolduc, Zach)",
       "source": "library:books/stem/OpenLogic-forallx-Calgary.txt",
       "source_url": "https://forallx.openlogicproject.org/",
-      "parent": "core"
+      "parent": "core",
+      "held_out": [
+        {
+          "pred": "valid",
+          "args": [
+            "argument_sample"
+          ]
+        },
+        {
+          "pred": "sound",
+          "args": [
+            "argument_sample"
+          ]
+        }
+      ]
     },
     {
       "id": "mathematics",
@@ -29,7 +43,53 @@
       "curator": "Rheo authors",
       "source": "authored:domains/mathematics.rhl",
       "source_url": "",
-      "parent": "core"
+      "parent": "core",
+      "held_out": [
+        {
+          "pred": "uses",
+          "args": [
+            "mathematics",
+            "algebra"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "calculus",
+      "kind": "branch",
+      "pack": "calculus.rhl",
+      "license": "CC BY 4.0",
+      "curator": "OpenStax Calculus Volume 1 authors (Edwin 'Jed' Herman, Gilbert Strang, et al.)",
+      "source": "library:books/stem/OpenStax-Calculus-Volume-1.txt",
+      "source_url": "https://openstax.org/details/books/calculus-volume-1",
+      "parent": "mathematics",
+      "held_out": [
+        {
+          "pred": "continuous",
+          "args": [
+            "sample_function"
+          ]
+        },
+        {
+          "pred": "has_limit",
+          "args": [
+            "sample_function"
+          ]
+        },
+        {
+          "pred": "integrable_on_closed_interval",
+          "args": [
+            "sample_function"
+          ]
+        },
+        {
+          "pred": "uses",
+          "args": [
+            "calculus",
+            "derivative"
+          ]
+        }
+      ]
     },
     {
       "id": "clifford-algebra",
@@ -39,7 +99,110 @@
       "curator": "Rheo authors",
       "source": "authored:domains/clifford-algebra.rhl; standard definitions/facts only",
       "source_url": "",
-      "parent": "mathematics"
+      "parent": "mathematics",
+      "held_out": [
+        {
+          "pred": "square_law",
+          "args": [
+            "v"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "common-law",
+      "kind": "branch",
+      "pack": "common-law.rhl",
+      "license": "Public domain (Project Gutenberg eBook #30802)",
+      "curator": "Sir William Blackstone; Project Gutenberg transcription",
+      "source": "library:books/stem/Blackstone-Commentaries-on-the-Laws-of-England-Vol1.txt",
+      "source_url": "https://www.gutenberg.org/ebooks/30802",
+      "parent": "core",
+      "held_out": [
+        {
+          "pred": "precedent_based",
+          "args": [
+            "common_law"
+          ]
+        },
+        {
+          "pred": "uses",
+          "args": [
+            "common_law",
+            "precedent"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constitutional-law",
+      "kind": "branch",
+      "pack": "constitutional-law.rhl",
+      "license": "Public domain (Project Gutenberg eBook #5)",
+      "curator": "United States (1787); Project Gutenberg transcription",
+      "source": "library:books/stem/US-Constitution.txt",
+      "source_url": "https://www.gutenberg.org/ebooks/5",
+      "parent": "core",
+      "held_out": [
+        {
+          "pred": "has_power",
+          "args": [
+            "legislature",
+            "legislative_power"
+          ]
+        },
+        {
+          "pred": "separated",
+          "args": [
+            "sample_constitution"
+          ]
+        },
+        {
+          "pred": "uses",
+          "args": [
+            "constitutional_law",
+            "written_constitution"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wgsl",
+      "kind": "branch",
+      "pack": "wgsl.rhl",
+      "license": "BSD-3-Clause",
+      "curator": "Google Tour of WGSL authors",
+      "source": "library:tour-of-wgsl.md",
+      "source_url": "https://github.com/google/tour-of-wgsl",
+      "parent": "core",
+      "held_out": [
+        {
+          "pred": "entry_point",
+          "args": [
+            "vertex_main"
+          ]
+        },
+        {
+          "pred": "shader_function",
+          "args": [
+            "fragment_main"
+          ]
+        },
+        {
+          "pred": "type_resolves",
+          "args": [
+            "literal_one",
+            "i32"
+          ]
+        },
+        {
+          "pred": "uses",
+          "args": [
+            "wgsl",
+            "type"
+          ]
+        }
+      ]
     }
   ]
 }

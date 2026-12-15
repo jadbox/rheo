@@ -24,15 +24,17 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 println!(
                     "usage: rheo train library [--model-dir DIR] [--json]\n\
                      \x20      rheo train <dir> [--model-dir DIR] [--json]\n\
+                     \x20      rheo train domains [library|DIR] [--model-dir DIR] [--json]\n\
                      \n\
                      Learn a text-free shape model (`shape-model.rheom`) and a file-hash\n\
                      cache (`shape-model.manifest.json`). Default model dir: ./models\n\
-                     (or $RHEO_MODEL_DIR). `library` trains over the full global library;\n\
-                     `<dir>` recursively scans code and documents. Unchanged files whose\n\
-                     hash matches the manifest are skipped; the source tree is never modified.\n\
-                     `usage` learns only from applied plan receipts with passed witnesses under --root.\n\
-                     `--core FILE` seeds domain training from a blessed authored DomainPack\n\
-                     (`expects/3` facts); `domains library` defaults to ./domains/core.rhl."
+                     (or $RHEO_MODEL_DIR). `library` trains the shape model and the domain\n\
+                     model over the full global library; `<dir>` recursively scans code and\n\
+                     documents. Unchanged files whose hash matches the manifest are skipped;\n\
+                     the source tree is never modified. `usage` learns only from applied plan\n\
+                     receipts with passed witnesses under --root. `--core FILE` and\n\
+                     `--blessed-catalog FILE` seed domain training (library defaults:\n\
+                     ./domains/core.rhl and ./domains/catalog.json)."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -159,6 +161,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+    let mut domain_report: Option<rheo_host::domain::DomainTrainReport> = None;
     let (label, report) = if target == "library" {
         crate::library::convert_missing_folder_pdfs(None);
         let inputs = model::library_inputs()?;
@@ -167,7 +170,27 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 "global library is empty; add documents with `rheo add <file|folder>`".to_string(),
             );
         }
-        ("library".to_string(), model::train_inputs(&dir, inputs)?)
+        let report = model::train_inputs(&dir, inputs)?;
+        let domain_inputs = rheo_host::domain::library_inputs()?;
+        if !domain_inputs.is_empty() {
+            let core = core_path.clone().or_else(|| {
+                PathBuf::from("domains/core.rhl")
+                    .is_file()
+                    .then(|| PathBuf::from("domains/core.rhl"))
+            });
+            let catalog = blessed_catalog.clone().or_else(|| {
+                PathBuf::from("domains/catalog.json")
+                    .is_file()
+                    .then(|| PathBuf::from("domains/catalog.json"))
+            });
+            domain_report = Some(rheo_host::domain::train_domains_with_seeds(
+                &dir,
+                domain_inputs,
+                core.as_deref(),
+                catalog.as_deref(),
+            )?);
+        }
+        ("library".to_string(), report)
     } else if target == "usage" {
         let canonical = root
             .canonicalize()
@@ -197,15 +220,43 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
         (canonical.display().to_string(), report)
     };
     if json_out {
+        let mut output = report.to_json(&label);
+        if let Some(domain) = &domain_report {
+            output["domains"] = domain.to_json(&label);
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&report.to_json(&label))
-                .map_err(|error| error.to_string())?
+            serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
         );
     } else {
         print_report(&label, &report);
+        if let Some(domain) = &domain_report {
+            print_domain_report(&label, domain);
+        }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainReport) {
+    println!(
+        "trained domains {label}: {} analyzed, {} skipped, {} refused; {} promoted, {} quarantined, {} expectations; {} domain(s) total",
+        report.analyzed,
+        report.skipped,
+        report.refused,
+        report.promoted,
+        report.quarantined,
+        report.expectations_added,
+        report.domains_total
+    );
+    for (cause, count) in &report.refused_causes {
+        println!("  refused {count}: {cause}");
+    }
+    println!(
+        "domain model: {} ({})",
+        report.model_path.display(),
+        report.model_id
+    );
+    println!("domain manifest: {}", report.manifest_path.display());
 }
 
 fn print_report(label: &str, report: &TrainReport) {
