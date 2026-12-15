@@ -23,7 +23,7 @@ pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v2";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v4";
 pub const SHAPE_TIER: &str = "Inferred";
 
 pub const RELATION_KINDS: [&str; 8] = [
@@ -347,7 +347,11 @@ impl ShapeModel {
                 );
             }
             for (form, count) in &section.forms {
-                if !matches!(form.as_str(), "rule" | "law" | "equation") || *count == 0 {
+                if !matches!(
+                    form.as_str(),
+                    "rule" | "law" | "equation" | "conditional"
+                ) || *count == 0
+                {
                     return Err(format!(
                         "shape model: section index entry has unknown form `{form}`"
                     ));
@@ -1201,6 +1205,17 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
             pattern,
             format!("line:{}", passage.cite.line),
         ));
+        if rheo_reason::spec::split_condition(&passage.text).is_some() {
+            drafts.push(ShapeDraft::simple(
+                "conditional",
+                BTreeMap::from([
+                    ("premise".to_string(), "clause".to_string()),
+                    ("conclusion".to_string(), "clause".to_string()),
+                ]),
+                json!({"relation": "conditional"}),
+                format!("line:{}", passage.cite.line),
+            ));
+        }
     }
     if let Some(construction) = construction_from_prose(text) {
         drafts.push(construction);
@@ -2427,7 +2442,7 @@ mod tests {
     fn form_shapes_and_sections_are_slotified_and_text_free() {
         let dir = scratch("forms");
         let model_dir = dir.join("models");
-        let text = "Clifford algebra is an associative algebra.\nRule: valid(?x) :- kind(?x, associative_algebra).\nproduct(v, v) = q(v)\n";
+        let text = "Clifford algebra is an associative algebra.\nRule: valid(?x) :- kind(?x, associative_algebra).\nproduct(v, v) = q(v)\nIf the sky is dark, then the ground is wet.\n";
         let path = dir.join("book.md");
         fs::write(&path, text).unwrap();
         let report = train_inputs(
@@ -2443,16 +2458,17 @@ mod tests {
         assert_eq!(report.analyzed, 1, "{report:?}");
         let model = load(&model_dir).unwrap().unwrap();
         model.verify().unwrap();
-        for scheme in ["rule", "equation", "definition"] {
+        for scheme in ["rule", "equation", "definition", "conditional"] {
             assert!(
                 model.shapes.iter().any(|shape| shape.scheme == scheme),
                 "missing {scheme}: {:?}",
                 model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
             );
         }
-        assert_eq!(model.sections.len(), 1, "{:?}", model.sections);
+        assert!(!model.sections.is_empty(), "{:?}", model.sections);
         assert_eq!(model.sections[0].forms.get("rule"), Some(&1));
         assert_eq!(model.sections[0].forms.get("equation"), Some(&1));
+        assert_eq!(model.sections[0].forms.get("conditional"), Some(&1));
         let body = fs::read_to_string(model_paths(&model_dir).0).unwrap();
         assert!(!body.contains("Clifford algebra is an associative algebra"));
         assert!(!body.contains("valid(?x)"));

@@ -389,6 +389,16 @@ pub fn line_form_kind(line: &str) -> Option<&'static str> {
     if looks_like_equation(trimmed) {
         return Some("equation");
     }
+    if (lower.starts_with("if ") || lower.starts_with("when "))
+        && lower.contains(" then ")
+        && !trimmed.contains(';')
+        && trimmed.len() <= 240
+        && [" is ", " are ", " has ", " have "]
+            .iter()
+            .any(|copula| lower.contains(copula))
+    {
+        return Some("conditional");
+    }
     None
 }
 
@@ -452,6 +462,10 @@ mod tests {
         assert_eq!(line_form_kind("Rule: lawful(?x) :- kind(?x, group)."), Some("rule"));
         assert_eq!(line_form_kind("Law: a * b = b * a"), Some("law"));
         assert_eq!(line_form_kind("product(v, v) = q(v)"), Some("equation"));
+        assert_eq!(
+            line_form_kind("If the sky is dark, then the ground is wet."),
+            Some("conditional")
+        );
     }
 
     #[test]

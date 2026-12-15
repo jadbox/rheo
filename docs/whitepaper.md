@@ -914,7 +914,13 @@ source span.
   candidates (`no_laws`, terms/relations only) and incoherent candidates refuse
   (`no_typed_vocabulary`, `incoherent_theory`, `description_only`) rather than
   becoming active domains. Quarantine preserves the lexicon for later
-  law/expectation assembly but never answers or promotes it. Library folder PDFs train through their converted text
+  law/expectation assembly but never answers or promotes it. A bounded natural
+  prose reader lowers single `If/When <copula/has atom>, then <atom>`
+  conditionals into canonical ground `classified_as`/`has_property` rules and
+  unconditional copula/has sentences into ground facts; promotion still
+  requires a `DomainPack` derivation witness and a typed expectation. Compound,
+  negated, pronominal, and non-copula clauses refuse rather than reconstructing
+  an elided subject or inventing a relation. Library folder PDFs train through their converted text
   mirrors, while model provenance stores one representative witness per
   source/shape pair (not every repeated sentence). Candidates promote only when
   they fill a typed expectation

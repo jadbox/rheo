@@ -742,3 +742,48 @@ no_laws`); the candidate cannot promote, answer, or satisfy an expectation until
 another source supplies coherent rules/equations that pass the proof gate.
 Books with no typed vocabulary, incoherent equations, or narrative-only text
 refuse with named causes instead of inventing domains.
+
+
+### 12.10 Natural prose conditionals into canonical rules (2026-12-15)
+
+The next research slice beyond lexicon quarantine is a **bounded prose
+conditional reader**:
+
+- `learn::line_form_kind` / `SectionRecord` recognizes `conditional` lines;
+  `shape-extractor/v4` adds slotified `conditional` shapes and keeps conditional
+  sections in the form index (they are not used as per-section domain extraction
+  windows; domain extraction still guides on `rule`/`law`/`equation` only to
+  avoid fragmenting prose books).
+- `domain::extract_prose_inferences` reuses the shared sentence splitter and
+  `rheo_reason::spec::split_condition`; it accepts only a single copula/has atom
+  on each side (`X is Y`, `X are Y`, `X has Y`, `X have Y`), normalizes terms
+  through `rheo_read::chain::key`, and lowers the sentence to a canonical ground
+  rule, e.g. `If the sky is dark, then the ground is wet.` becomes
+  `classified_as(ground, wet) :- classified_as(sky, dark)`. Unconditional
+  simple copula/has sentences become `DomainFact` ground facts.
+- `DomainCandidate`/`DomainRecord` carry bounded, deduped facts; facts are
+  included in IDs, lexicon/theory `DomainPack` compilation, and verification.
+  `match_expectation` accepts a prose rule/fact head filling a typed component
+  role.
+- Soundness boundary: compound (`and`/`or`/`but`), negative, pronominal,
+  multi-verb, non-copula, and non-simple clauses refuse; caps bound concepts
+  (256), signatures (128), laws (128), relations (256), and facts (256). No
+  source sentence text is stored — only normalized identifiers and canonical
+  formulas. Promotion still requires `build_domain_pack` derivation
+  (`lawful` plus every rule head derivable from ground facts/source terms) and
+  an existing typed expectation; a conditional with no assertion of its
+  antecedent refuses `no_derivation`.
+- `domain-extractor/v6` invalidates old cache entries. Unit tests prove
+  modus-ponens derivation (`classified_as(ground, wet)` from the source fact),
+  prose-free model serialization, compound refusal, and model-only answer;
+  CLI test proves end-to-end promotion and answer.
+
+**Measured library result after the conditional slice:** shape model 29/29
+analyzed, 68 shapes (2 `conditional`, 1 `equation`), 221 sections (`154
+equation`, `77 conditional`) across 18 sources, 281 KB; domain model 9 guided
+sources / 154 guided equation sections (conditional sections stay indexed but
+are not per-section guides), 173 candidate records, 22 prose lexicons
+quarantined (`no_laws`), 0 promoted, 151 refusals (`109 no_typed_vocabulary`,
+`38 incoherent_theory`, `3 no_derivation:classified_as`, `1
+no_derivation:has_property`), 0 expectations, 0 active domains, 775 KB;
+second runs skip 29/29 in ~0.07 s (shape) / ~0.18 s (domain).

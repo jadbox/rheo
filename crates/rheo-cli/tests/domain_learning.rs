@@ -493,3 +493,70 @@ fn model_verify_checks_cross_links_between_shape_and_domain_models() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn natural_prose_conditionals_can_promote_and_answer_model_only() {
+    let root = scratch("prose-conditional");
+    let sources = root.join("sources");
+    let models = root.join("models");
+    let library = root.join("library");
+    let ledger = root.join("ledger");
+    let text = root.join("text");
+    fs::create_dir_all(&sources).unwrap();
+    fs::create_dir_all(&library).unwrap();
+    fs::write(
+        sources.join("seed.md"),
+        "Entity requires a ground that is wet.\n",
+    )
+    .unwrap();
+    fs::write(
+        sources.join("prose.md"),
+        "If the sky is dark, then the ground is wet.\nThe sky is dark.\n",
+    )
+    .unwrap();
+    let trained = run(
+        &[
+            "train",
+            "domains",
+            "--root",
+            sources.to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        trained.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&trained.stdout),
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let trained_json = json(&trained);
+    assert_eq!(trained_json["promoted"], 1, "{trained_json}");
+    let model_text = fs::read_to_string(models.join("domain-model.rheom")).unwrap();
+    assert!(!model_text.contains("If the sky is dark"), "{model_text}");
+    assert!(!model_text.contains("The sky is dark"), "{model_text}");
+    assert!(model_text.contains("classified_as(ground, wet) :- classified_as(sky, dark)"));
+    let envs = [
+        ("RHEO_MODEL_DIR", models.as_path()),
+        ("RHEO_LIBRARY_DIR", library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+    let answered = run(&["ask", "--json", "what is sky?"], &envs);
+    assert!(
+        answered.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&answered.stdout),
+        String::from_utf8_lossy(&answered.stderr)
+    );
+    let answer = json(&answered);
+    assert_eq!(answer["answer"]["term"], "sky", "{answer}");
+    assert!(answer["answer"]["laws"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|law| law.as_str().is_some_and(|text| text.contains("classified_as"))));
+    let _ = fs::remove_dir_all(&root);
+}

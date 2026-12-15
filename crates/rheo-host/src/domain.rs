@@ -20,7 +20,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v4";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v6";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -61,6 +61,13 @@ pub struct DomainRelation {
     pub to: String,
 }
 
+/// A canonical ground atom learned from prose or an authored pack.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DomainFact {
+    pub pred: String,
+    pub args: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DomainScope {
@@ -90,6 +97,8 @@ pub struct DomainRecord {
     pub laws: Vec<DomainLaw>,
     #[serde(default)]
     pub relations: Vec<DomainRelation>,
+    #[serde(default)]
+    pub facts: Vec<DomainFact>,
     pub pack_name: String,
     pub pack_text: String,
     pub pack_hash: u64,
@@ -112,6 +121,7 @@ impl DomainRecord {
             "signatures": self.signatures,
             "laws": self.laws,
             "relations": self.relations,
+            "facts": self.facts,
             "pack_name": self.pack_name,
             "pack_hash": self.pack_hash,
             "tier": self.tier,
@@ -136,6 +146,8 @@ pub struct DomainCandidate {
     pub laws: Vec<DomainLaw>,
     #[serde(default)]
     pub relations: Vec<DomainRelation>,
+    #[serde(default)]
+    pub facts: Vec<DomainFact>,
     #[serde(default)]
     pub pack_name: Option<String>,
     #[serde(default)]
@@ -164,6 +176,7 @@ impl DomainCandidate {
             "signatures": self.signatures,
             "laws": self.laws,
             "relations": self.relations,
+            "facts": self.facts,
             "scope": self.scope,
             "licensed_quotes": self.licensed_quotes,
         });
@@ -322,6 +335,8 @@ impl DomainModel {
             domain.laws.dedup();
             domain.relations.sort();
             domain.relations.dedup();
+            domain.facts.sort();
+            domain.facts.dedup();
             domain.provenance.sort();
             domain.provenance.dedup();
             domain.id = domain.compute_id();
@@ -335,6 +350,8 @@ impl DomainModel {
             candidate.laws.dedup();
             candidate.relations.sort();
             candidate.relations.dedup();
+            candidate.facts.sort();
+            candidate.facts.dedup();
             candidate.provenance.sort();
             candidate.provenance.dedup();
             candidate.id = candidate.compute_id();
@@ -900,6 +917,8 @@ fn seal_candidate(candidate: &mut DomainCandidate) {
     candidate.laws.dedup();
     candidate.relations.sort();
     candidate.relations.dedup();
+    candidate.facts.sort();
+    candidate.facts.dedup();
     candidate.provenance.sort();
     candidate.provenance.dedup();
     candidate.id = candidate.compute_id();
@@ -914,6 +933,8 @@ fn seal_domain(domain: &mut DomainRecord) {
     domain.laws.dedup();
     domain.relations.sort();
     domain.relations.dedup();
+    domain.facts.sort();
+    domain.facts.dedup();
     domain.provenance.sort();
     domain.provenance.dedup();
     domain.id = domain.compute_id();
@@ -923,6 +944,7 @@ const MAX_EXTRACT_CONCEPTS: usize = 256;
 const MAX_EXTRACT_SIGNATURES: usize = 128;
 const MAX_EXTRACT_LAWS: usize = 128;
 const MAX_EXTRACT_RELATIONS: usize = 256;
+const MAX_EXTRACT_FACTS: usize = 256;
 
 fn add_concept(concepts: &mut BTreeMap<String, Concept>, concept: Concept) {
     if concepts.contains_key(&concept.name) || concepts.len() < MAX_EXTRACT_CONCEPTS {
@@ -947,6 +969,12 @@ fn add_law(laws: &mut Vec<DomainLaw>, law: DomainLaw) {
 fn add_relation(relations: &mut Vec<DomainRelation>, relation: DomainRelation) {
     if relations.len() < MAX_EXTRACT_RELATIONS && !relations.contains(&relation) {
         relations.push(relation);
+    }
+}
+
+fn add_fact(facts: &mut Vec<DomainFact>, fact: DomainFact) {
+    if facts.len() < MAX_EXTRACT_FACTS && !facts.contains(&fact) {
+        facts.push(fact);
     }
 }
 
@@ -1011,13 +1039,202 @@ struct ExtractedSource {
     refusal: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ParsedProseAtom {
+    pred: &'static str,
+    args: (String, String),
+    subject_display: String,
+}
+
+fn prose_term_ok(id: &str) -> bool {
+    if id.is_empty() || id.len() > 64 || id.split('_').count() > 4 {
+        return false;
+    }
+    !matches!(
+        id,
+        "it" | "its"
+            | "they"
+            | "them"
+            | "their"
+            | "he"
+            | "him"
+            | "his"
+            | "she"
+            | "her"
+            | "we"
+            | "us"
+            | "you"
+            | "your"
+            | "i"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "there"
+            | "here"
+            | "one"
+            | "which"
+            | "what"
+            | "who"
+            | "where"
+            | "when"
+            | "something"
+            | "everything"
+            | "anything"
+            | "nothing"
+    )
+}
+
+fn parse_prose_atom(text: &str) -> Option<ParsedProseAtom> {
+    let cleaned = clean_phrase(text);
+    let lower = cleaned.to_ascii_lowercase();
+    if cleaned.is_empty()
+        || cleaned.len() > 160
+        || cleaned.contains([',', ';', ':', '?', '!', '"', '\''])
+        || lower.starts_with("if ")
+        || lower.starts_with("when ")
+        || lower.starts_with("unless ")
+        || lower.contains(" not ")
+        || lower.starts_with("not ")
+        || lower.contains(" and ")
+        || lower.contains(" or ")
+        || lower.contains(" but ")
+    {
+        return None;
+    }
+    let (pred, subject, object) = if let Some((subject, object)) = cleaned.split_once(" is ") {
+        ("classified_as", subject, object)
+    } else if let Some((subject, object)) = cleaned.split_once(" are ") {
+        ("classified_as", subject, object)
+    } else if let Some((subject, object)) = cleaned.split_once(" has ") {
+        ("has_property", subject, object)
+    } else if let Some((subject, object)) = cleaned.split_once(" have ") {
+        ("has_property", subject, object)
+    } else {
+        return None;
+    };
+    if subject.contains(" that ")
+        || object.contains(" that ")
+        || object.contains(" is ")
+        || object.contains(" are ")
+        || object.contains(" has ")
+        || object.contains(" have ")
+    {
+        return None;
+    }
+    let subject_id = normalize_id(&rheo_read::chain::key(subject));
+    let object_id = normalize_id(&rheo_read::chain::key(object));
+    if !prose_term_ok(&subject_id) || !prose_term_ok(&object_id) {
+        return None;
+    }
+    let subject_display = strip_article(subject);
+    Some(ParsedProseAtom {
+        pred,
+        args: (subject_id, object_id),
+        subject_display,
+    })
+}
+
+fn strip_condition_lead(text: &str) -> &str {
+    let trimmed = text.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for cue in [
+        "if ",
+        "when ",
+        "whenever ",
+        "provided that ",
+        "given that ",
+    ] {
+        if lower.starts_with(cue) {
+            return trimmed[cue.len()..].trim();
+        }
+    }
+    trimmed
+}
+
+fn register_prose_term(concepts: &mut BTreeMap<String, Concept>, id: &str) {
+    add_concept(
+        concepts,
+        Concept {
+            name: id.to_string(),
+            kind: "entity".to_string(),
+        },
+    );
+}
+
+fn extract_prose_inferences(
+    text: &str,
+    key: &str,
+    concepts: &mut BTreeMap<String, Concept>,
+    laws: &mut Vec<DomainLaw>,
+    facts: &mut Vec<DomainFact>,
+    main_name: &mut Option<String>,
+    display: &mut Option<String>,
+) {
+    for (sentence, _cite) in rheo_read::discourse::sentences(key, text) {
+        if let Some((condition, consequent)) = rheo_reason::spec::split_condition(&sentence) {
+            let body = strip_condition_lead(condition);
+            let head = consequent
+                .trim()
+                .strip_prefix("then ")
+                .unwrap_or(consequent.trim());
+            if let (Some(body), Some(head)) = (parse_prose_atom(body), parse_prose_atom(head)) {
+                let formula = format!(
+                    "{}({}, {}) :- {}({}, {})",
+                    head.pred, head.args.0, head.args.1, body.pred, body.args.0, body.args.1
+                );
+                add_law(
+                    laws,
+                    DomainLaw {
+                        name: format!("{}_rule", head.pred),
+                        formula,
+                        kind: "rule".to_string(),
+                    },
+                );
+                for id in [&body.args.0, &body.args.1, &head.args.0, &head.args.1] {
+                    register_prose_term(concepts, id);
+                }
+                if main_name.is_none() {
+                    *main_name = Some(body.args.0.clone());
+                    *display = Some(body.subject_display.clone());
+                }
+            }
+            continue;
+        }
+        if let Some(atom) = parse_prose_atom(&sentence) {
+            add_fact(
+                facts,
+                DomainFact {
+                    pred: atom.pred.to_string(),
+                    args: vec![atom.args.0.clone(), atom.args.1.clone()],
+                },
+            );
+            register_prose_term(concepts, &atom.args.0);
+            register_prose_term(concepts, &atom.args.1);
+            if main_name.is_none() {
+                *main_name = Some(atom.args.0.clone());
+                *display = Some(atom.subject_display.clone());
+            }
+        }
+    }
+}
+
 fn extract_source(
     text: &str,
     key: &str,
     hash: &str,
     kind: &str,
 ) -> Result<ExtractedSource, String> {
-    extract_source_at(text, key, hash, kind, 0)
+    extract_source_at(text, key, hash, kind, 0, true)
+}
+
+fn extract_source_without_inferences(
+    text: &str,
+    key: &str,
+    hash: &str,
+    kind: &str,
+) -> Result<ExtractedSource, String> {
+    extract_source_at(text, key, hash, kind, 0, false)
 }
 
 fn extract_source_at(
@@ -1026,11 +1243,13 @@ fn extract_source_at(
     hash: &str,
     kind: &str,
     line_offset: usize,
+    parse_inferences: bool,
 ) -> Result<ExtractedSource, String> {
     let mut concepts: BTreeMap<String, Concept> = BTreeMap::new();
     let mut signatures: BTreeMap<String, Signature> = BTreeMap::new();
     let mut laws: Vec<DomainLaw> = Vec::new();
     let mut relations: Vec<DomainRelation> = Vec::new();
+    let mut facts: Vec<DomainFact> = Vec::new();
     let mut expectations: Vec<TypedExpectation> = Vec::new();
     let mut display: Option<String> = None;
     let mut main_name: Option<String> = None;
@@ -1127,6 +1346,7 @@ fn extract_source_at(
             let (role_text, kind_text) = rest
                 .split_once(" that is a ")
                 .or_else(|| rest.split_once(" that is an "))
+                .or_else(|| rest.split_once(" that is "))
                 .map(|(role, kind)| (role, Some(kind)))
                 .unwrap_or((rest, None));
             let Some(host_kind) = plausible_subject(subject) else {
@@ -1266,6 +1486,7 @@ fn extract_source_at(
             let (role_text, kind_text) = rest
                 .split_once(" that is a ")
                 .or_else(|| rest.split_once(" that is an "))
+                .or_else(|| rest.split_once(" that is "))
                 .map(|(role, kind)| (role, Some(kind)))
                 .unwrap_or((rest, None));
             let role = normalize_id(role_text);
@@ -1307,6 +1528,17 @@ fn extract_source_at(
             );
             continue;
         }
+    }
+    if parse_inferences {
+        extract_prose_inferences(
+            text,
+            key,
+            &mut concepts,
+            &mut laws,
+            &mut facts,
+            &mut main_name,
+            &mut display,
+        );
     }
     if quote.is_some() && license.as_deref().is_none_or(str::is_empty) {
         return Err("unlicensed_source".to_string());
@@ -1377,6 +1609,7 @@ fn extract_source_at(
         signatures: signatures.into_values().collect(),
         laws,
         relations,
+        facts,
         pack_name: None,
         pack_text: None,
         pack_hash: None,
@@ -1549,6 +1782,18 @@ fn build_lexicon_pack(candidate: &DomainCandidate) -> Result<DomainPack, String>
             span: span.clone(),
         });
     }
+    for fact in &candidate.facts {
+        let pred = normalize_id(&fact.pred);
+        if pred.is_empty() || fact.args.is_empty() {
+            continue;
+        }
+        relation_decls.entry(pred.clone()).or_insert(fact.args.len());
+        facts.push(Fact {
+            pred,
+            args: fact.args.clone(),
+            span: span.clone(),
+        });
+    }
     let relations: Vec<Relation> = relation_decls
         .into_iter()
         .map(|(name, arity)| Relation {
@@ -1642,6 +1887,18 @@ fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> 
         facts.push(Fact {
             pred,
             args: vec![relation.from.clone(), relation.to.clone()],
+            span: span.clone(),
+        });
+    }
+    for fact in &candidate.facts {
+        let pred = normalize_id(&fact.pred);
+        if pred.is_empty() || fact.args.is_empty() {
+            continue;
+        }
+        relation_decls.entry(pred.clone()).or_insert(fact.args.len());
+        facts.push(Fact {
+            pred,
+            args: fact.args.clone(),
             span: span.clone(),
         });
     }
@@ -1888,7 +2145,52 @@ fn match_expectation(
             return Some(format!("component:{}={}", expectation.role, actual_kind));
         }
     }
+    // A prose rule/fact can fill a component expectation without a synthetic
+    // relation: e.g. `classified_as(ground, wet) :- ...` fills role `ground`
+    // of kind `wet` when the host concept kind matches.
+    let atom_matches = |pred: &str, args: &[String]| {
+        let expected_pred = if expectation.role.ends_with("_property") {
+            "has_property"
+        } else {
+            "classified_as"
+        };
+        pred == expected_pred
+            && args.len() == 2
+            && args[0] == expectation.role
+            && kind_compatible(&expectation.expected_kind, &args[1])
+    };
+    for fact in &candidate.facts {
+        if atom_matches(&fact.pred, &fact.args) {
+            return Some(format!("fact:{}={}", expectation.role, fact.args[1]));
+        }
+    }
+    for law in candidate.laws.iter().filter(|law| law.kind == "rule") {
+        let head = law.formula.split(":-").next().unwrap_or("").trim();
+        if let Some((pred, args)) = parse_rule_atom(head)
+            && atom_matches(&pred, &args)
+        {
+            return Some(format!("rule:{}={}", expectation.role, args[1]));
+        }
+    }
     None
+}
+
+fn parse_rule_atom(text: &str) -> Option<(String, Vec<String>)> {
+    let text = text.trim();
+    let open = text.find('(')?;
+    let close = text.rfind(')')?;
+    if close <= open {
+        return None;
+    }
+    let pred = normalize_id(text[..open].trim());
+    let args = text[open + 1..close]
+        .split(',')
+        .map(|arg| normalize_id(arg.trim()))
+        .collect::<Vec<_>>();
+    if pred.is_empty() || args.is_empty() || args.iter().any(String::is_empty) {
+        return None;
+    }
+    Some((pred, args))
 }
 
 fn replay_domain_model(old: &DomainModel, new: &DomainModel) -> Result<(), String> {
@@ -1986,6 +2288,7 @@ fn extract_guided(
                     hash,
                     kind,
                     section.start_line.saturating_sub(1),
+                    true,
                 ));
             }
             if !extractions.is_empty() {
@@ -2048,7 +2351,9 @@ pub fn train_domains(
         if already {
             continue;
         }
-        if let Ok(extracted) = extract_source(content, &input.key, &hash, &input.kind) {
+        if let Ok(extracted) =
+            extract_source_without_inferences(content, &input.key, &hash, &input.kind)
+        {
             for expectation in extracted.expectations {
                 if !model
                     .expectations
@@ -2232,6 +2537,7 @@ pub fn train_domains(
                                 signatures: candidate.signatures.clone(),
                                 laws: candidate.laws.clone(),
                                 relations: candidate.relations.clone(),
+                                facts: candidate.facts.clone(),
                                 pack_name: candidate.pack_name.clone().unwrap_or_default(),
                                 pack_text: candidate.pack_text.clone().unwrap_or_default(),
                                 pack_hash: pack.hash,
@@ -2774,6 +3080,57 @@ mod tests {
         assert!(candidate.name.starts_with("n_20_"), "{}", candidate.name);
         assert!(candidate.pack_hash.is_some());
         assert!(candidate.laws.iter().all(|law| !law.formula.contains("where")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn natural_conditionals_extract_canonical_rules_and_promote_with_proof() {
+        let dir = scratch("prose-rule");
+        let models = dir.join("models");
+        let seed = "Entity requires a ground that is wet.\n";
+        let prose = "If the sky is dark, then the ground is wet.\nThe sky is dark.\n";
+        let report = train_text(
+            &dir,
+            &models,
+            &[("seed.md", seed), ("prose.md", prose)],
+        );
+        assert_eq!(report.promoted, 1, "{report:?}");
+        assert_eq!(report.refused, 0, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        let domain = &model.domains[0];
+        assert_eq!(domain.name, "sky");
+        assert!(domain.laws.iter().any(|law| {
+            law.kind == "rule"
+                && law.formula
+                    == "classified_as(ground, wet) :- classified_as(sky, dark)"
+        }));
+        assert!(domain
+            .facts
+            .iter()
+            .any(|fact| fact.pred == "classified_as" && fact.args == ["sky", "dark"]));
+        let pack = DomainPack::parse(&domain.pack_text).unwrap();
+        assert!(pack.derives("classified_as", &["ground", "wet"]));
+        let model_text = fs::read_to_string(domain_paths(&models).0).unwrap();
+        assert!(!model_text.contains("If the sky is dark"), "{model_text}");
+        assert!(!model_text.contains("The sky is dark"), "{model_text}");
+
+        // Compound or non-copula conditionals refuse rather than guessing.
+        let compound_models = dir.join("models-compound");
+        let compound = train_text(
+            &dir,
+            &compound_models,
+            &[(
+                "compound.md",
+                "If the sky is dark and the ground is wet, then the game is lost.\n",
+            )],
+        );
+        assert_eq!(compound.promoted, 0, "{compound:?}");
+        assert!(compound.refused >= 1, "{compound:?}");
+        let compound_model = load_domain_model(&compound_models).unwrap();
+        if let Some(compound_model) = compound_model {
+            assert!(compound_model.domains.is_empty());
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

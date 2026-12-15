@@ -246,9 +246,13 @@ boundary:
   coherent canonical rule/equation theory never become active domains. A
   prose-only book with typed concepts/relations is quarantined as a text-free
   lexicon (`no_laws`, `lexicon-*` pack) for later law/expectation assembly;
-  books with no typed vocabulary or incoherent laws refuse by name
-  (`no_typed_vocabulary`, `incoherent_theory`, `description_only`). Library
-  PDFs train through their fresh text mirrors without storing source prose.
+  bounded natural conditionals (`If/When <copula/has atom>, then <atom>`) and
+  unconditional copula/has sentences become canonical `classified_as` /
+  `has_property` rules and facts, and promote only through the `DomainPack`
+  derivation + typed-expectation gates. Compound, negated, pronoun, or
+  non-copula clauses refuse instead of guessing; books with no typed vocabulary
+  or incoherent laws refuse by name. Library PDFs train through their fresh
+  text mirrors without storing source prose.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.

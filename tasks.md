@@ -478,12 +478,12 @@ against the shape model and refuses when they cannot be verified; replay keeps
 links. Domain extraction uses matching `rule`/`law`/`equation` sections with
 original line offsets, reports `guided_sources`/`guided_sections`, deduplicates
 candidates, and falls back to whole-source extraction without an index
-(`domain-extractor/v3`). Library run: 9 guided sources / 154 guided sections,
-159 candidates, 0 promoted, 172 refusals (`148 no_typed_vocabulary`,
-`20 no_laws`, `4 incoherent_theory`), 0 domains, 186 KB; second runs skip 29/29
-in ~0.07 s / ~0.14 s. Tests: `learn` 2, model + form/section 11, domain +
-form-guided/cross-link 5, CLI `domain_learning` 4 (including cross-link
-verify/refusal), `train` 9, `generate` 6, `check_json` 1; clippy clean.
+(`domain-extractor/v3`; later versions below). Initial guided library run:
+9 guided sources / 154 guided sections, 159 candidates, 0 promoted, 172
+refusals, 0 domains, 186 KB. The current post-conditional measurements are in
+§11. Tests: `learn` 2, model + form/section 11, domain + form-guided/cross-link
+5, CLI `domain_learning` 4 (including cross-link verify/refusal), `train` 9,
+`generate` 6, `check_json` 1; clippy clean.
 
 ## 10. Prose-only domain lexicon quarantine — `[x]`
 
@@ -503,6 +503,42 @@ cause, no active answer, and pack shape. Library run: 159 candidate records,
 `4 incoherent_theory`), 0 promoted domains, 194 KB. Falsifier: a prose-only
 candidate promotes/answers; a lexicon pack carries prose; or no-law books lose
 their typed concepts entirely.
+
+## 11. Natural prose conditionals into canonical rules — `[x]`
+
+**Requirement.** Advance from prose lexicon quarantine to bounded natural
+conditional extraction: sentences of the form `If/When <copula/has atom>,
+then <copula/has atom>` become canonical ground rules over
+`classified_as`/`has_property`, with unconditional prose copula/has sentences
+as ground facts. Promotion still requires the `DomainPack` derivation gate,
+counterexample/rights checks, and a typed expectation. Compound, negated,
+pronoun/anaphoric, non-copula, and code-like clauses refuse rather than guess;
+no source sentence text enters the model.
+
+**Landed.** `learn::line_form_kind` / section index adds `conditional`; shape
+extraction adds slotified `conditional` shapes (`shape-extractor/v3`).
+`domain::extract_prose_inferences` uses the shared sentence splitter and
+`spec::split_condition` + copula/has atom normalization into `DomainFact`s and
+canonical rules; candidates carry `facts` (included in IDs, packs, verify);
+`match_expectation` accepts prose rule/fact heads filling a typed component
+role; extraction caps/dedupes laws/facts and skips inference scanning on the
+expectations-only pre-pass. `domain-extractor/v5` invalidates old caches.
+Tests: `natural_conditionals_extract_canonical_rules_and_promote_with_proof`
+(modus-ponens derivation `classified_as(ground, wet) :- classified_as(sky,
+dark)` + fact, promotion from `Entity requires a ground that is wet`, no prose
+leak, compound refusal); CLI `natural_prose_conditionals_can_promote_and_answer_model_only`;
+form/section conditional test. Library re-measure after tightening conditional
+sections to `then` + copula/has and excluding conditional-only sections from
+per-section domain guidance: shape model 29/29, 68 shapes (2 conditional, 1
+equation), 221 sections (154 equation, 77 conditional) across 18 sources,
+281 KB; domain model 9 guided sources / 154 equation sections, 173 candidate
+records, 22 lexicons quarantined, 0 promoted, 151 refusals (`109
+no_typed_vocabulary`, `38 incoherent_theory`, `3 no_derivation:classified_as`,
+`1 no_derivation:has_property`), 0 expectations, 0 domains, 775 KB; cache
+reruns skip 29/29 in ~0.07 s (shape) / ~0.18 s (domain). Falsifier: an unparsed
+compound conditional becomes a rule; source prose enters `domain-model.rheom`;
+or a natural rule promotes without a `DomainPack` derivation and expectation
+witness.
 
 ## Guardrails
 
