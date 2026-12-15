@@ -23,6 +23,7 @@ pub mod reflect;
 pub mod repair;
 mod resources;
 pub mod session;
+pub mod view;
 pub mod witness;
 pub mod soft;
 pub mod update;

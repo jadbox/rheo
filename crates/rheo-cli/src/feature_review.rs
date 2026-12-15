@@ -119,19 +119,14 @@ pub fn review_document(root: &Path, source: &str, text: &str) -> FeatureReviewRe
 }
 
 fn review_rows(root: &Path, features: Vec<FeatureSpec>) -> FeatureReviewReport {
-    if let Ok(session) = rheo_host::session::ProjectSession::open(root) {
-        let bodies = crawl::census(session.root());
-        let tested = session.tested_report().ok();
-        let contracts = session
+    if let Ok(view) = rheo_host::view::WorkspaceView::open(root) {
+        let root = view.root();
+        let bodies = crawl::census(root);
+        let tested = view.tested_report().ok();
+        let contracts = view
             .contract_report(None, None)
-            .unwrap_or_else(|_| rheo_read::contracts::report(session.root()));
-        return collect_review_rows(
-            session.root(),
-            features,
-            &bodies,
-            tested.as_ref(),
-            &contracts,
-        );
+            .unwrap_or_else(|_| rheo_read::contracts::report(root));
+        return collect_review_rows(root, features, &bodies, tested.as_ref(), &contracts);
     }
     let bodies = crawl::census(root);
     let tested = plugin_lsp::scan_workspace(root).ok();

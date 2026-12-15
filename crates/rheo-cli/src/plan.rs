@@ -735,6 +735,36 @@ pub(crate) fn apply_file_at_postcondition(
     )
 }
 
+/// Resolve one plan root and relative file path from a workspace root and a
+/// target path. The target may be new; its nearest existing parent is used to
+/// normalize the path. One spelling for every writer.
+pub(crate) fn location(root: &Path, path: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let root_canon = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root_canon.join(path)
+    };
+    let normalized = if absolute.exists() {
+        absolute.canonicalize().unwrap_or_else(|_| absolute.clone())
+    } else {
+        match (absolute.parent(), absolute.file_name()) {
+            (Some(parent), Some(name)) => parent
+                .canonicalize()
+                .map(|parent| parent.join(name))
+                .unwrap_or_else(|_| absolute.clone()),
+            _ => absolute.clone(),
+        }
+    };
+    if let Ok(relative) = normalized.strip_prefix(&root_canon) {
+        return Ok((root_canon, relative.to_path_buf()));
+    }
+    resolve_file(&path.display().to_string())
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
 /// Resolve a CLI file target to `(root, relative)` using the nearest existing
 /// directory as the root. Used by whole-file content writers that do not
 /// require a git repository.

@@ -2627,6 +2627,39 @@ fn print_drift_tip(file: &str, name: Option<&str>) {
 /// file's drifted descriptors are the target. The proposed diff always
 /// prints — preview and apply alike — and applying needs a direction word
 /// plus `--yes`, through the same gates as every other write.
+fn apply_drift_comment_fix(
+    path: &Path,
+    fix: &rheo_host::docdrift::CommentFix,
+    label: &str,
+) -> Result<PathBuf, String> {
+    let before =
+        fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let root = crate::policy::root_for(path).unwrap_or_else(|| {
+        path.parent()
+            .unwrap_or(Path::new("."))
+            .to_path_buf()
+    });
+    let (plan_root, relative) = crate::plan::location(&root, path)?;
+    let backup = path.with_extension("rs.rheo-backup");
+    fs::write(&backup, &before).map_err(|error| format!("{}: {error}", backup.display()))?;
+    let spec = rheo_host::witness::OracleSpec::postcondition(
+        relative.display().to_string(),
+        rheo_host::session::content_digest(fix.after.as_bytes()),
+    );
+    crate::plan::apply_file_at_witness(
+        &plan_root,
+        &relative,
+        Some(&before),
+        &fix.after,
+        label,
+        &spec.id,
+        &spec,
+        Some(&[]),
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    Ok(backup)
+}
+
 pub(crate) fn maybe_fix_drift(args: &[String], prompt: &str) -> Result<Option<ExitCode>, String> {
     let Some((direction, file, name)) = parse_fix_drift(prompt) else {
         return Ok(None);
@@ -2656,7 +2689,8 @@ pub(crate) fn maybe_fix_drift(args: &[String], prompt: &str) -> Result<Option<Ex
             println!("preview only; re-run with --yes to apply");
             return Ok(Some(ExitCode::SUCCESS));
         }
-        let backup = rheo_host::docdrift::apply_comment_fix(&path, name)?;
+        rheo_host::docdrift::comment_fix_holds(&path, name, &fix.after)?;
+        let backup = apply_drift_comment_fix(&path, &fix, "drift comment fix")?;
         println!("comment updated on `{name}`; backup {}", backup.display());
         return Ok(Some(ExitCode::SUCCESS));
     }
@@ -2716,17 +2750,18 @@ pub(crate) fn maybe_fix_drift(args: &[String], prompt: &str) -> Result<Option<Ex
     }
     match direction {
         Some(true) => {
-            let diff = rheo_host::docdrift::comments_fix_preview(&path)?;
+            let fix = rheo_host::docdrift::comments_fix(&path)?;
             println!(
                 "plan: fix drift comments {file} ({} functions)",
                 names.len()
             );
-            print!("{diff}");
+            print!("{}", fix.diff);
             if !yes {
                 println!("preview only; re-run with --yes to apply");
                 return Ok(Some(ExitCode::SUCCESS));
             }
-            let backup = rheo_host::docdrift::apply_comments_fix(&path)?;
+            rheo_host::docdrift::comments_fix_holds(&path, &names, &fix.after)?;
+            let backup = apply_drift_comment_fix(&path, &fix, "drift comments fix")?;
             println!("comments updated; backup {}", backup.display());
         }
         Some(false) => {

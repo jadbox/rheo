@@ -496,7 +496,9 @@ impl ProjectSession {
         Ok(pages)
     }
 
-    fn verify_snapshot(&self) -> Result<(), String> {
+    /// Verify the tree and policy still match this snapshot; a changed root is
+    /// a stale snapshot, never a mixed view.
+    pub fn ensure_current(&self) -> Result<(), String> {
         let policy = Policy::load(&self.root)?.unwrap_or_default();
         let policy_digest = policy.digest();
         let (snapshot_id, _) = scan_snapshot(&self.root, &policy_digest)?;
@@ -525,7 +527,7 @@ impl ProjectSession {
         if let Ok(cache) = self.tested.lock()
             && let Some(report) = cache.as_ref()
         {
-            self.verify_snapshot()?;
+            self.ensure_current()?;
             return report.clone();
         }
         let report = self
@@ -551,7 +553,7 @@ impl ProjectSession {
         if let Ok(cache) = self.contracts.lock()
             && let Some(report) = cache.get(&key)
         {
-            self.verify_snapshot()?;
+            self.ensure_current()?;
             return Ok(report.clone());
         }
         let sources = self.source_texts("rs")?;

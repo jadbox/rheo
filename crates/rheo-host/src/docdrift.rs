@@ -1353,8 +1353,18 @@ fn skip(
 
 /// The flow context string for one fn doc: caller/test citation counts
 /// from `removal_impact`, or `no_flow` when unresolved. Context only.
-fn flow_of(file: &Path, name: &str) -> String {
-    match removal_impact(file, name) {
+fn flow_of(flow: Option<&FlowIndex>, file: &Path, name: &str) -> String {
+    let cites = match flow {
+        Some(flow) => removal_impact_indexed(
+            &flow.texts,
+            &flow.bindings,
+            &flow.calls,
+            file,
+            name,
+        ),
+        None => removal_impact(file, name),
+    };
+    match cites {
         Ok(cites) => {
             let (callers, tests) = count_kinds(&cites);
             format!("callers={callers} tests={tests}")
@@ -2023,18 +2033,63 @@ fn file_doc(text: &str) -> Option<String> {
 
 /// Factor every fn descriptor comment and file-top comment under dir.
 pub fn report(dir: &Path) -> DriftReport {
-    let located = rheo_read::contracts::locate(dir);
+    let sources = rheo_read::contracts::rust_files(dir)
+        .into_iter()
+        .filter_map(|path| {
+            std::fs::read_to_string(&path)
+                .ok()
+                .map(|text| (path, text))
+        });
+    report_sources(sources)
+}
+
+/// The same drift report over already-validated `(path, text)` pairs from a
+/// project-session snapshot. Flow counts come from the same in-memory crate
+/// map, never a second disk walk.
+pub fn report_sources(sources: impl IntoIterator<Item = (PathBuf, String)>) -> DriftReport {
     let mut by_file: BTreeMap<PathBuf, Vec<rheo_read::contracts::LocatedFunction>> =
         BTreeMap::new();
-    for item in located {
-        by_file.entry(item.path.clone()).or_default().push(item);
-    }
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
-    for path in rheo_read::contracts::rust_files(dir) {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            texts.insert(path, text);
-        }
+    for (path, text) in sources {
+        let located = rheo_read::contracts::located_in(&path, &text);
+        by_file.insert(path.clone(), located);
+        texts.insert(path, text);
     }
+    report_from(by_file, texts)
+}
+
+struct FlowIndex {
+    texts: BTreeMap<PathBuf, String>,
+    bindings: BTreeMap<PathBuf, BTreeMap<String, String>>,
+    calls: CallIndex,
+}
+
+fn report_from(
+    by_file: BTreeMap<PathBuf, Vec<rheo_read::contracts::LocatedFunction>>,
+    texts: BTreeMap<PathBuf, String>,
+) -> DriftReport {
+    let mut groups: BTreeMap<PathBuf, BTreeMap<PathBuf, String>> = BTreeMap::new();
+    let mut file_root: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    for (path, text) in &texts {
+        let root = crate_root_of(path);
+        file_root.insert(path.clone(), root.clone());
+        groups.entry(root).or_default().insert(path.clone(), text.clone());
+    }
+    let flows: BTreeMap<PathBuf, FlowIndex> = groups
+        .into_iter()
+        .map(|(root, texts)| {
+            let bindings = crate_bindings(&texts);
+            let calls = call_index(&texts);
+            (
+                root,
+                FlowIndex {
+                    texts,
+                    bindings,
+                    calls,
+                },
+            )
+        })
+        .collect();
     let workers = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(4)
@@ -2045,11 +2100,16 @@ pub fn report(dir: &Path) -> DriftReport {
         let mut handles = Vec::new();
         for group in entries.chunks(chunk) {
             let by_file = &by_file;
+            let file_root = &file_root;
+            let flows = &flows;
             handles.push(scope.spawn(move || {
                 let mut report = DriftReport::default();
                 for (path, text) in group {
                     let fns = by_file.get(*path).cloned().unwrap_or_default();
-                    report.merge(drift_for_file(path, text, &fns));
+                    let flow = file_root
+                        .get(*path)
+                        .and_then(|root| flows.get(root));
+                    report.merge(drift_for_file(path, text, &fns, flow));
                 }
                 report
             }));
@@ -2073,6 +2133,7 @@ fn drift_for_file(
     path: &Path,
     text: &str,
     fns: &[rheo_read::contracts::LocatedFunction],
+    flow: Option<&FlowIndex>,
 ) -> DriftReport {
     let mut report = DriftReport::default();
     // Body laws are explained once per function per file; a doc that
@@ -2103,7 +2164,7 @@ fn drift_for_file(
                 &mut report,
                 "contract_proved",
                 "proof",
-                flow_of(path, &located.name),
+                flow_of(flow, path, &located.name),
                 &located.doc_cite,
             );
             continue;
@@ -2112,7 +2173,7 @@ fn drift_for_file(
         if claims.is_empty() {
             let cause = doc_no_claims_subcause(&flat, &located.doc_cite, Some(&located.name));
             let role = fragment_role(&flat);
-            let flow = flow_of(path, &located.name);
+            let flow = flow_of(flow, path, &located.name);
             judge_claims(
                 &located.name,
                 &located.doc_cite,
@@ -2131,7 +2192,7 @@ fn drift_for_file(
         file_body.extend(body.iter().cloned());
         let body_pred = rheo_reason::contract::returned_predicate(text, &located.name)
             .map(|(text, _)| text);
-        let flow = flow_of(path, &located.name);
+        let flow = flow_of(flow, path, &located.name);
         judge_claims(
             &located.name,
             &located.doc_cite,
@@ -2399,44 +2460,46 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     Ok(CommentFix { diff, after })
 }
 
+/// Whether a repaired comment text proves the body's laws. Pure: verifies
+/// supplied text, never writes.
+pub fn comment_fix_holds(file: &Path, name: &str, text: &str) -> Result<(), String> {
+    let mut probe = DriftReport::default();
+    let located = locate_one_text(text, file, name)?;
+    let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(name));
+    if let Ok((_, body)) = body_sentence(text, name) {
+        let body_pred = rheo_reason::contract::returned_predicate(text, name);
+        judge_claims(
+            name,
+            &located.doc_cite,
+            &located.fn_cite,
+            &claims,
+            &body,
+            body_pred.as_ref().map(|(t, _)| t.as_str()),
+            "no_claims",
+            "claim_bearing",
+            "no_flow".to_string(),
+            &mut probe,
+        );
+    }
+    if probe.proofs.is_empty() {
+        return Err(format!(
+            "the repaired comment on `{name}` does not hold in {}",
+            file.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Apply a comment repair: write, then re-judge; a comment that still drifts
 /// restores the original file. Returns the backup path.
 pub fn apply_comment_fix(file: &Path, name: &str) -> Result<PathBuf, String> {
     let fix = comment_fix(file, name)?;
+    comment_fix_holds(file, name, &fix.after)?;
     let before =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let backup = file.with_extension("rs.rheo-backup");
     std::fs::write(&backup, &before).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &fix.after).map_err(|error| format!("{}: {error}", file.display()))?;
-    // Re-judge the repaired file: the comment must now be a proof.
-    let mut probe = DriftReport::default();
-    let text =
-        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    if let Ok((_, located)) = locate_one(file, name) {
-        let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(name));
-        if let Ok((_, body)) = body_sentence(&text, name) {
-            let body_pred = rheo_reason::contract::returned_predicate(&text, name);
-            judge_claims(
-                name,
-                &located.doc_cite,
-                &located.fn_cite,
-                &claims,
-                &body,
-                body_pred.as_ref().map(|(t, _)| t.as_str()),
-                "no_claims",
-                "claim_bearing",
-                "no_flow".to_string(),
-                &mut probe,
-            );
-        }
-    }
-    if probe.proofs.is_empty() {
-        std::fs::write(file, &before).map_err(|error| format!("{}: {error}", file.display()))?;
-        return Err(format!(
-            "the repaired comment on `{name}` does not hold; restored {}",
-            file.display()
-        ));
-    }
     Ok(backup)
 }
 
@@ -2977,11 +3040,11 @@ pub fn drifted_functions(file: &Path) -> Result<Vec<String>, String> {
     Ok(drifted_in(&text, file))
 }
 
-/// Batch comment repair preview: every drifting descriptor in the file,
-/// repaired in memory in file order, as one combined diff. File-top (`//!`)
-/// drift has no single body sentence to rewrite from and is not batched;
-/// per-function prompts name it.
-pub fn comments_fix_preview(file: &Path) -> Result<String, String> {
+/// Batch comment repair: every drifting descriptor in the file, repaired in
+/// memory in file order, with one combined diff and the full after text.
+/// File-top (`//!`) drift has no single body sentence to rewrite from and is
+/// not batched; per-function prompts name it.
+pub fn comments_fix(file: &Path) -> Result<CommentFix, String> {
     let original =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let names = drifted_in(&original, file);
@@ -2992,33 +3055,26 @@ pub fn comments_fix_preview(file: &Path) -> Result<String, String> {
     for name in &names {
         cur = comment_fix_text(file, name, &cur)?.after;
     }
-    Ok(unified_diff(file, &original, &cur))
+    Ok(CommentFix {
+        diff: unified_diff(file, &original, &cur),
+        after: cur,
+    })
 }
 
-/// Apply the batch comment repair atomically: one write of the fully
-/// repaired text, every repaired descriptor re-judged to a proof, or the
-/// original file restored. Returns the backup path.
-pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
-    let original =
-        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let names = drifted_in(&original, file);
-    if names.is_empty() {
-        return Err(format!("no drift in {}", file.display()));
-    }
-    let mut cur = original.clone();
-    for name in &names {
-        cur = comment_fix_text(file, name, &cur)?.after;
-    }
-    let backup = file.with_extension("rs.rheo-backup");
-    std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &cur).map_err(|error| format!("{}: {error}", file.display()))?;
-    // Re-judge every repaired descriptor in the final text.
+/// Batch comment repair preview: every drifting descriptor in the file,
+/// repaired in memory in file order, as one combined diff. Nothing writes.
+pub fn comments_fix_preview(file: &Path) -> Result<String, String> {
+    comments_fix(file).map(|fix| fix.diff)
+}
+
+/// Whether every repaired descriptor in `text` proves the body's laws.
+pub fn comments_fix_holds(file: &Path, names: &[String], text: &str) -> Result<(), String> {
     let mut probe = DriftReport::default();
-    for name in &names {
-        if let Ok(located) = locate_one_text(&cur, file, name) {
+    for name in names {
+        if let Ok(located) = locate_one_text(text, file, name) {
             let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(name));
-            if let Ok((_, body)) = body_sentence(&cur, name) {
-                let body_pred = rheo_reason::contract::returned_predicate(&cur, name);
+            if let Ok((_, body)) = body_sentence(text, name) {
+                let body_pred = rheo_reason::contract::returned_predicate(text, name);
                 judge_claims(
                     name,
                     &located.doc_cite,
@@ -3044,17 +3100,33 @@ pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
         .filter(|name| !proven.contains(name.as_str()))
         .collect();
     if !unproven.is_empty() {
-        std::fs::write(file, &original).map_err(|error| format!("{}: {error}", file.display()))?;
         return Err(format!(
-            "repaired comments do not all hold ({}); restored {}",
+            "repaired comments do not all hold ({})",
             unproven
                 .iter()
                 .map(|name| name.as_str())
                 .collect::<Vec<_>>()
-                .join(", "),
-            file.display()
+                .join(", ")
         ));
     }
+    Ok(())
+}
+
+/// Apply the batch comment repair atomically: one write of the fully
+/// repaired text, every repaired descriptor re-judged to a proof, or the
+/// original file restored. Returns the backup path.
+pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
+    let original =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let names = drifted_in(&original, file);
+    if names.is_empty() {
+        return Err(format!("no drift in {}", file.display()));
+    }
+    let fix = comments_fix(file)?;
+    comments_fix_holds(file, &names, &fix.after)?;
+    let backup = file.with_extension("rs.rheo-backup");
+    std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &fix.after).map_err(|error| format!("{}: {error}", file.display()))?;
     Ok(backup)
 }
 

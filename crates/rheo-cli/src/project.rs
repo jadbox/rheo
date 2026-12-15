@@ -266,8 +266,8 @@ pub(crate) fn maybe_pack(args: &[String]) -> Result<Option<ExitCode>, String> {
                 .unwrap_or(false);
         if code {
             let pack = domain_pack()?;
-            let session = rheo_host::session::ProjectSession::open(dir)?;
-            let report = session.contract_report(pack.as_ref(), None)?;
+            let view = rheo_host::view::WorkspaceView::open(dir)?;
+            let report = view.contract_report(pack.as_ref(), None)?;
             let unfolded = report
                 .proofs
                 .iter()
@@ -689,8 +689,8 @@ fn report_json(dir: &Path) -> Result<(), String> {
     let root = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let pack = domain_pack()?;
     let guide_joined = guide_text(dir);
-    let session = rheo_host::session::ProjectSession::open(dir)?;
-    let contract_report = session.contract_report(pack.as_ref(), Some(&guide_joined))?;
+    let view = rheo_host::view::WorkspaceView::open(dir)?;
+    let contract_report = view.contract_report(pack.as_ref(), Some(&guide_joined))?;
     let arch = crate::arch::findings(dir);
     let tests = crate::arch::test_findings(dir);
     let hypotheses = crate::arch::hypotheses(dir);
@@ -741,7 +741,7 @@ fn report_json(dir: &Path) -> Result<(), String> {
             "cuts": row.cuts,
         })).collect::<Vec<_>>(),
     });
-    let drift = rheo_host::docdrift::report(dir);
+    let drift = view.drift_report()?;
     let clarification_prompts = rheo_host::docdrift::clarification_prompts(&drift);
     let retained_answers = rheo_host::clarify::load_answers(&rheo_host::default_cache_dir());
     let mut clarifications_by_kind: std::collections::BTreeMap<&str, usize> =
@@ -1071,16 +1071,8 @@ fn report(dir: &Path) -> Result<(), String> {
     // seen before detail. Computed once here; the sections below reuse.
     let pack = domain_pack()?;
     let guide_joined = guide_text(dir);
-    let contract_report =
-        rheo_host::session::ProjectSession::open(dir)
-            .and_then(|session| session.contract_report(pack.as_ref(), Some(&guide_joined)))
-            .unwrap_or_else(|_| {
-                rheo_read::contracts::report_with_pack_and_guide(
-                    dir,
-                    pack.as_ref(),
-                    Some(&guide_joined),
-                )
-            });
+    let view = rheo_host::view::WorkspaceView::open(dir)?;
+    let contract_report = view.contract_report(pack.as_ref(), Some(&guide_joined))?;
     let mut contract_program = rheo_reason::project_complex::ComplexProgram::new();
     for finding in &contract_report.findings {
         let doc_guard = finding
@@ -1107,7 +1099,7 @@ fn report(dir: &Path) -> Result<(), String> {
     tick("contracts");
     let (public_functions, untested_functions) = test_surface(dir);
     tick("tests");
-    let drift = rheo_host::docdrift::report(dir);
+    let drift = view.drift_report()?;
     tick("drift");
     let any_denominators = !(contract_report.proofs.is_empty()
         && contract_report.findings.is_empty()

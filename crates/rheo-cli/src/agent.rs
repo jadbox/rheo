@@ -1503,30 +1503,7 @@ fn planned_module_wiring(path: &Path, source: &str) -> Option<(PathBuf, String, 
 }
 
 fn construct_plan_location(root: &Path, path: &Path) -> Result<(PathBuf, PathBuf), String> {
-    let root_canon = root
-        .canonicalize()
-        .map_err(|error| format!("{}: {error}", root.display()))?;
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        root_canon.join(path)
-    };
-    let normalized = if absolute.exists() {
-        absolute.canonicalize().unwrap_or_else(|_| absolute.clone())
-    } else {
-        match (absolute.parent(), absolute.file_name()) {
-            (Some(parent), Some(name)) => parent
-                .canonicalize()
-                .map(|parent| parent.join(name))
-                .unwrap_or_else(|_| absolute.clone()),
-            _ => absolute.clone(),
-        }
-    };
-    if let Ok(relative) = normalized.strip_prefix(&root_canon) {
-        return Ok((root_canon, relative.to_path_buf()));
-    }
-    crate::plan::resolve_file(&path.display().to_string())
-        .map_err(|error| format!("{}: {error}", path.display()))
+    crate::plan::location(root, path)
 }
 
 /// Whether a runner's output reports no test at all. Cargo prints one

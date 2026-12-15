@@ -301,3 +301,49 @@ fn update_verb_prints_the_applied_diff() {
         "diff shows the new body:\n{shown}"
     );
 }
+
+#[test]
+fn a_comment_fix_is_a_verified_plan_that_undo_restores() {
+    let dir = fixture("comment-plan");
+    let file = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&file).unwrap();
+    let prompt = format!("fix drift comment {}:check", file.display());
+    let applied = run(&dir, &prompt, true);
+    assert!(applied.status.success(), "apply succeeds");
+    assert_ne!(fs::read_to_string(&file).unwrap(), before);
+    assert!(dir.join("src/lib.rs.rheo-backup").exists());
+    let plans = dir.join(".rheo").join("plans").join("default");
+    let receipt = fs::read_dir(&plans)
+        .expect("plan receipts")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .expect("plan receipt");
+    let value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
+    assert_eq!(value["status"], "applied", "{value}");
+    assert_eq!(value["witness"]["outcome"], "passed", "{value}");
+    assert_eq!(value["witness"]["spec"]["kind"], "postcondition", "{value}");
+    let verify = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["receipt", "--verify", receipt.to_str().unwrap()])
+        .output()
+        .expect("verify");
+    assert!(
+        verify.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&verify.stdout),
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    let undo = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["undo", "--root", dir.to_str().unwrap(), "--session", "default"])
+        .output()
+        .expect("undo");
+    assert!(
+        undo.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&undo.stdout),
+        String::from_utf8_lossy(&undo.stderr)
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    let _ = fs::remove_dir_all(&dir);
+}
