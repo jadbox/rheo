@@ -398,3 +398,98 @@ fn domains_train_over_the_global_library_including_pdf_mirrors() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn model_verify_checks_cross_links_between_shape_and_domain_models() {
+    let root = scratch("cross");
+    let sources = root.join("sources");
+    let models = root.join("models");
+    fs::create_dir_all(&sources).unwrap();
+    fs::write(sources.join("seed.md"), SEED).unwrap();
+    fs::write(sources.join("clifford.md"), CLIFFORD).unwrap();
+    fs::write(
+        sources.join("state.md"),
+        "GameState is a state.\nRule: valid(?x) :- kind(?x, state).\n",
+    )
+    .unwrap();
+    fs::write(
+        sources.join("loop.rs"),
+        "pub fn run_game(state: &mut GameState, input: &mut ControllerInput, renderer: &mut FrameRenderer) {\n    loop {\n        input.poll();\n        resolve_logic(state);\n        renderer.render(state);\n    }\n}\n",
+    )
+    .unwrap();
+    let shape = run(
+        &[
+            "train",
+            sources.to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        shape.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&shape.stdout),
+        String::from_utf8_lossy(&shape.stderr)
+    );
+    let domains = run(
+        &[
+            "train",
+            "domains",
+            "--root",
+            sources.to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        domains.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&domains.stdout),
+        String::from_utf8_lossy(&domains.stderr)
+    );
+    let domains_json = json(&domains);
+    assert_eq!(domains_json["promoted"], 2, "{domains_json}");
+    assert_eq!(domains_json["guided_sources"], 2, "{domains_json}");
+    let verified = run(
+        &[
+            "model",
+            "verify",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        verified.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&verified.stdout),
+        String::from_utf8_lossy(&verified.stderr)
+    );
+    let verified_json = json(&verified);
+    assert_eq!(verified_json["links"], 1, "{verified_json}");
+    assert_eq!(verified_json["domains"], 2, "{verified_json}");
+    // Removing the shape model leaves the cross-link unverifiable, not stale.
+    fs::remove_file(models.join("shape-model.rheom")).unwrap();
+    let missing = run(
+        &[
+            "model",
+            "verify",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("shape model"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+    let _ = fs::remove_dir_all(&root);
+}

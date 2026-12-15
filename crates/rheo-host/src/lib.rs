@@ -12,6 +12,7 @@ pub mod docdrift;
 mod documents;
 pub mod domain;
 pub mod form;
+pub mod learn;
 mod help;
 pub mod improve;
 pub mod model;

@@ -421,6 +421,70 @@ by large books, and publish denominators without over-claiming promotion.
   active shared domains; or a second library training run re-analyzes unchanged
   sources.
 
+## 9. Tighten and integrate form + domain learning — `[x]`
+
+**Requirement.** Unify the common learning substrate without merging the two
+model payloads or their admission gates. Make cross-model expectations and
+links explicit and verifiable, let the form model guide *where* domain
+extraction looks (not whether a domain is true), and keep every authority gate
+and text-free/license rule intact.
+
+**Slices.**
+
+- [x] 9.1 — shared learning substrate. Extract `rheo_host::learn` for model-dir
+  resolution, canonical JSON/hash, atomic paired save, JSON load, source cache
+  checks, one `TrainInput`, one library input collector (fresh PDF mirrors), one
+  directory walker with filters, and shared line-form/equation detection;
+  migrate `model` and `domain` to it and remove duplicate save/load/input code.
+- [x] 9.2 — shared expectations and cross-model links. Record the shape-model
+  origin/version on shape-derived expectations; add explicit domain→shape
+  `CrossLink` records for promotions that fill shape roles; verify links when
+  both models are present; reconcile shape expectations on domain training
+  without silently trusting stale origins.
+- [x] 9.3 — domain-relevant form schemes and section index. Extract `rule`,
+  `law`, and `equation` form shapes (slotified, text-free) plus a compact
+  section index (`source`, hash, line range, detected form counts) in
+  `shape-model.rheom`; keep section records bounded and verified.
+- [x] 9.4 — form-guided domain extraction. In `train_domains`, use matching
+  shape sections with `rule`/`law`/`equation` forms to extract per-section
+  candidates with original line locators; report guided source/section counts;
+  fall back to whole-source extraction when no shape index exists. Keep the
+  domain proof/expectation/rights gates authoritative; add a fixture proving
+  form-guided promotion and one proving a prose-only book still refuses.
+- [x] 9.5 — integration verification and library re-measure. Add tests for the
+  shared substrate, cross-link verification/reconciliation, form-guided
+  extraction, and cache/leakage invariants; retrain the local library models
+  and record shape/domain counts, model sizes, cache timings, and remaining
+  named refusals.
+
+**Falsifier.** The same source-input/PDF-mirror logic lives in two collectors;
+a shape-derived expectation has no verifiable origin; a domain promotion link
+is dangling; a stored section or form contains source prose; form-guided
+extraction promotes a candidate without the domain proof/expectation gate; a
+prose-only library book becomes an active domain; or a cache rerun reanalyzes
+unchanged sources.
+
+**Landed slice — tight integration (9.1–9.5).** `rheo_host::learn` now owns
+model-dir resolution, canonical JSON/short IDs, atomic paired saves, JSON load,
+source cache lookup, `TrainInput`, one library collector (fresh PDF mirrors),
+one filtered directory walker (directory keys unified to `dir:`), shared
+equation/form detection, and bounded `SectionRecord` indexing; `model` and
+`domain` retain only schema-specific verification/admission/replay. Shape
+extraction adds slotified `rule`/`law`/`equation` schemes
+(`shape-extractor/v2`) and 154 equation sections across 9 library sources
+(254 KB model). Shape-derived expectations record `origin_model_id`; promotions
+add `CrossLink` records; `rheo model verify` checks cross-links/shape origins
+against the shape model and refuses when they cannot be verified; replay keeps
+links. Domain extraction uses matching `rule`/`law`/`equation` sections with
+original line offsets, reports `guided_sources`/`guided_sections`, deduplicates
+candidates, and falls back to whole-source extraction without an index
+(`domain-extractor/v3`). Library run: 9 guided sources / 154 guided sections,
+159 candidates, 0 promoted, 172 refusals (`148 no_typed_vocabulary`,
+`20 no_laws`, `4 incoherent_theory`), 0 domains, 186 KB; second runs skip 29/29
+in ~0.07 s / ~0.14 s. Tests: `learn` 2, model + form/section 11, domain +
+form-guided/cross-link 5, CLI `domain_learning` 4 (including cross-link
+verify/refusal), `train` 9, `generate` 6, `check_json` 1; clippy clean.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,

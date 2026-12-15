@@ -691,3 +691,44 @@ rules/equations promote when coherent and expected; unformalized books refuse.
   (`what is a vector space?`) had rejected a thin .25 vs .142 ratio flip that
   turned an attested Clifford-algebra answer into `unknown`; after the guard
   the model still pins `model_id` while the attested answer returns.
+
+
+### 12.9 Integration: shared learning substrate, expectations, and form-guided extraction (2026-12-15)
+
+Implemented the tightening/integration slices:
+
+- **Shared substrate `rheo_host::learn`.** Model-dir resolution, canonical JSON
+  and short hashes, atomic paired save, JSON load, source cache checks, one
+  `TrainInput`, one library collector resolving fresh PDF text mirrors, one
+  filtered directory walker, shared equation/form detection, and bounded
+  section indexing. Both `model` and `domain` now call it; duplicate collectors
+  and save/load code were removed.
+- **Cross-model expectations and links.** `TypedExpectation` records
+  `origin_model_id` for shape-derived expectations; domain promotions that fill
+  construction-shape roles create `CrossLink` records (domain, expectation,
+  shape ID, shape-model ID, witness). `DomainModel::verify_links` checks all
+  shape origins/links against the shape model; `rheo model verify` runs it when
+  both files are present and refuses missing shape provenance. Replay retains
+  cross-links; shape expectations reconcile their origin model version on
+  domain training.
+- **Form schemes and section index.** Shape extraction adds slotified `rule`,
+  `law`, and `equation` forms and a `SectionRecord` index (`source`,
+  `source_hash`, kind, start/end line, bounded form counts) with no source
+  prose. `shape-extractor/v2` re-analyzes sources once; section records are
+  verified and included in the model hash.
+- **Form-guided domain extraction.** `train_domains` matches shape sections by
+  source key + content hash and extracts per-section candidates with original
+  line offsets; it reports `guided_sources` / `guided_sections`, deduplicates
+  identical candidates, and falls back to whole-source extraction when no
+  indexed section has a domain form. Domain proof, expectation, rights, and
+  counterexample gates remain authoritative; `domain-extractor/v3` invalidates
+  old cache entries.
+
+**Measured library result after integration:** shape model 29/29 documents
+analyzed, 66 shapes (one `equation` form) and 154 equation sections across 9
+sources, 254 KB, 0 refused; domain model 9 guided sources / 154 guided sections,
+159 candidate records, 0 promoted, 172 per-section refusals (`148
+no_typed_vocabulary`, `20 no_laws`, `4 incoherent_theory`), 0 domains, 186 KB.
+Second runs skip 29/29 on both models (`~0.07 s` shape, `~0.14 s` domain).
+Tests: `learn` 2, `model` 11, `domain` 5, CLI `domain_learning` 4 + `train` 9 +
+`generate` 6 + `check_json` 1; clippy clean.

@@ -9,24 +9,20 @@
 //! expectations from existing shape/domain knowledge to promote; otherwise they
 //! stay quarantined with a named cause.
 
-use crate::model::{MODEL_DIR_DEFAULT, canonical_json, short_digest};
+use crate::learn::{self, TrainInput, canonical_json, short_digest};
 use rheo_reason::domain_pack::{DomainPack, Fact, PackParts, Relation, RuleDecl, Term as PackTerm};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v2";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v3";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
-
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DomainProvenance {
@@ -179,6 +175,8 @@ impl DomainCandidate {
 pub struct TypedExpectation {
     pub id: String,
     pub origin: String,
+    #[serde(default)]
+    pub origin_model_id: Option<String>,
     pub kind: String,
     pub host_kind: String,
     pub role: String,
@@ -235,6 +233,18 @@ impl ModelPlan {
     }
 }
 
+/// A cross-artifact link from a promoted domain to the shape it fills.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CrossLink {
+    pub kind: String,
+    pub domain_id: String,
+    pub expectation_id: String,
+    pub shape_id: String,
+    #[serde(default)]
+    pub shape_model_id: String,
+    pub witness: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DomainModel {
     pub semantics: String,
@@ -251,6 +261,8 @@ pub struct DomainModel {
     pub plans: Vec<ModelPlan>,
     #[serde(default)]
     pub licensed_quotes: Vec<LicensedQuote>,
+    #[serde(default)]
+    pub links: Vec<CrossLink>,
 }
 
 impl DomainModel {
@@ -264,6 +276,7 @@ impl DomainModel {
             expectations: Vec::new(),
             plans: Vec::new(),
             licensed_quotes: Vec::new(),
+            links: Vec::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -294,6 +307,7 @@ impl DomainModel {
             "expectations": self.expectations,
             "plans": plans,
             "licensed_quotes": self.licensed_quotes,
+            "links": self.links,
         });
         format!("domain_model_{}", short_digest(&canonical_json(&payload)))
     }
@@ -346,6 +360,8 @@ impl DomainModel {
             ))
         });
         self.licensed_quotes.dedup();
+        self.links.sort();
+        self.links.dedup();
     }
 
     pub fn verify(&self) -> Result<(), String> {
@@ -525,9 +541,99 @@ impl DomainModel {
                 ));
             }
         }
+        for link in &self.links {
+            if !domain_ids.contains(link.domain_id.as_str())
+                || !expectation_ids.contains(link.expectation_id.as_str())
+                || link.shape_id.trim().is_empty()
+                || link.witness.trim().is_empty()
+            {
+                return Err(format!(
+                    "domain model: cross-link for `{}` has an invalid endpoint",
+                    link.domain_id
+                ));
+            }
+        }
+        for expectation in &self.expectations {
+            if expectation.origin.starts_with("shape:")
+                && expectation
+                    .origin
+                    .strip_prefix("shape:")
+                    .is_none_or(str::is_empty)
+            {
+                return Err(format!(
+                    "domain model: expectation `{}` has an empty shape origin",
+                    expectation.id
+                ));
+            }
+        }
         for quote in &self.licensed_quotes {
             if quote.license.trim().is_empty() {
                 return Err("domain model: a licensed quote has no license".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    /// Verify cross-artifact links and shape-derived expectations against the
+    /// current shape model. Shape IDs are content-addressed and append-only,
+    /// so a missing ID is a real dangling/stale origin, not a version change.
+    pub fn verify_links(&self, shape_model: Option<&crate::model::ShapeModel>) -> Result<(), String> {
+        let needs_shape = !self.links.is_empty()
+            || self
+                .expectations
+                .iter()
+                .any(|expectation| expectation.origin.starts_with("shape:"));
+        if needs_shape && shape_model.is_none() {
+            return Err(
+                "domain model: shape-derived expectations/links require a shape model to verify"
+                    .to_string(),
+            );
+        }
+        let Some(shape_model) = shape_model else {
+            return Ok(());
+        };
+        let shape_ids: BTreeSet<&str> = shape_model
+            .shapes
+            .iter()
+            .map(|shape| shape.id.as_str())
+            .collect();
+        for expectation in &self.expectations {
+            if let Some(shape_id) = expectation.origin.strip_prefix("shape:")
+                && !shape_ids.contains(shape_id)
+            {
+                return Err(format!(
+                    "domain model: expectation `{}` names missing shape `{shape_id}`",
+                    expectation.id
+                ));
+            }
+            if let Some(origin_model) = &expectation.origin_model_id
+                && origin_model.trim().is_empty()
+            {
+                return Err(format!(
+                    "domain model: expectation `{}` has an empty origin model id",
+                    expectation.id
+                ));
+            }
+        }
+        for link in &self.links {
+            if !shape_ids.contains(link.shape_id.as_str()) {
+                return Err(format!(
+                    "domain model: cross-link names missing shape `{}`",
+                    link.shape_id
+                ));
+            }
+            if let Some(expectation) = self
+                .expectations
+                .iter()
+                .find(|expectation| expectation.id == link.expectation_id)
+                && let Some(origin_model) = &expectation.origin_model_id
+                && !link.shape_model_id.is_empty()
+                && origin_model != &link.shape_model_id
+            {
+                return Err(format!(
+                    "domain model: cross-link `{}` disagrees with expectation origin model",
+                    link.expectation_id
+                ));
             }
         }
         Ok(())
@@ -554,12 +660,7 @@ pub enum DomainAnswer {
 }
 
 fn domain_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("RHEO_MODEL_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-    std::env::current_dir()
-        .map(|cwd| cwd.join(MODEL_DIR_DEFAULT))
-        .map_err(|error| format!("cwd: {error}"))
+    learn::resolve_model_dir(None)
 }
 
 pub fn domain_paths(dir: &Path) -> (PathBuf, PathBuf) {
@@ -568,24 +669,18 @@ pub fn domain_paths(dir: &Path) -> (PathBuf, PathBuf) {
 
 pub fn load_domain_model(dir: &Path) -> Result<Option<DomainModel>, String> {
     let (path, _) = domain_paths(dir);
-    if !path.exists() {
+    let Some(model) = learn::load_json::<DomainModel>(&path)? else {
         return Ok(None);
-    }
-    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let model: DomainModel = serde_json::from_str(&text)
-        .map_err(|error| format!("{} is corrupt: {error}", path.display()))?;
+    };
     model.verify()?;
     Ok(Some(model))
 }
 
 pub fn load_domain_manifest(dir: &Path) -> Result<Option<DomainManifest>, String> {
     let (_, path) = domain_paths(dir);
-    if !path.exists() {
+    let Some(manifest) = learn::load_json::<DomainManifest>(&path)? else {
         return Ok(None);
-    }
-    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let manifest: DomainManifest = serde_json::from_str(&text)
-        .map_err(|error| format!("{} is corrupt: {error}", path.display()))?;
+    };
     manifest.verify()?;
     Ok(Some(manifest))
 }
@@ -664,6 +759,8 @@ pub struct DomainTrainReport {
     pub promoted: usize,
     pub quarantined: usize,
     pub expectations_added: usize,
+    pub guided_sources: usize,
+    pub guided_sections: usize,
     pub domains_total: usize,
     pub refused_causes: BTreeMap<String, usize>,
     pub promoted_ids: Vec<String>,
@@ -685,6 +782,8 @@ impl DomainTrainReport {
             "promoted": self.promoted,
             "quarantined": self.quarantined,
             "expectations_added": self.expectations_added,
+            "guided_sources": self.guided_sources,
+            "guided_sections": self.guided_sections,
             "domains_total": self.domains_total,
             "promoted_ids": self.promoted_ids,
             "quarantined_ids": self.quarantined_ids,
@@ -702,37 +801,15 @@ pub fn save_domain_model(
 ) -> Result<(), String> {
     model.verify()?;
     manifest.verify()?;
-    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let (model_path, manifest_path) = domain_paths(dir);
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let suffix = format!(".tmp-{}-{sequence}", std::process::id());
-    let model_tmp = model_path.with_file_name(format!("{DOMAIN_FILE}{suffix}"));
-    let manifest_tmp = manifest_path.with_file_name(format!("{DOMAIN_MANIFEST_FILE}{suffix}"));
-    let model_body = format!(
-        "{}\n",
-        serde_json::to_string_pretty(model).map_err(|error| error.to_string())?
-    );
-    let manifest_body = format!(
-        "{}\n",
-        serde_json::to_string_pretty(manifest).map_err(|error| error.to_string())?
-    );
-    let write = || -> Result<(), String> {
-        fs::write(&model_tmp, model_body)
-            .map_err(|error| format!("{}: {error}", model_tmp.display()))?;
-        fs::write(&manifest_tmp, manifest_body)
-            .map_err(|error| format!("{}: {error}", manifest_tmp.display()))?;
-        fs::rename(&model_tmp, &model_path)
-            .map_err(|error| format!("{}: {error}", model_path.display()))?;
-        fs::rename(&manifest_tmp, &manifest_path)
-            .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
-        Ok(())
-    };
-    let outcome = write();
-    if outcome.is_err() {
-        let _ = fs::remove_file(&model_tmp);
-        let _ = fs::remove_file(&manifest_tmp);
-    }
-    outcome
+    let model_body = learn::json_body(model)?;
+    let manifest_body = learn::json_body(manifest)?;
+    learn::atomic_save_pair(
+        dir,
+        DOMAIN_FILE,
+        &model_body,
+        DOMAIN_MANIFEST_FILE,
+        &manifest_body,
+    )
 }
 
 fn normalize_id(text: &str) -> String {
@@ -940,6 +1017,16 @@ fn extract_source(
     hash: &str,
     kind: &str,
 ) -> Result<ExtractedSource, String> {
+    extract_source_at(text, key, hash, kind, 0)
+}
+
+fn extract_source_at(
+    text: &str,
+    key: &str,
+    hash: &str,
+    kind: &str,
+    line_offset: usize,
+) -> Result<ExtractedSource, String> {
     let mut concepts: BTreeMap<String, Concept> = BTreeMap::new();
     let mut signatures: BTreeMap<String, Signature> = BTreeMap::new();
     let mut laws: Vec<DomainLaw> = Vec::new();
@@ -963,7 +1050,7 @@ fn extract_source(
     .iter()
     .any(|cue| narrative_head.contains(cue));
     for (index, raw) in text.lines().enumerate() {
-        let line_no = index + 1;
+        let line_no = index + 1 + line_offset;
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -993,42 +1080,42 @@ fn extract_source(
             locator: locator.clone(),
             license: license.clone().unwrap_or_default(),
         };
-        // Explicit canonical rule line.
-        if let Some(rest) = line
-            .strip_prefix("Rule:")
-            .or_else(|| line.strip_prefix("rule:"))
-            .or_else(|| line.strip_prefix("Law rule:"))
-        {
-            let formula = clean_phrase(rest);
-            if formula.contains(":-") {
-                let head = formula.split(":-").next().unwrap_or("").trim();
-                let name = head
-                    .split('(')
-                    .next()
-                    .map(normalize_id)
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| "rule".to_string());
-                add_law(
-                    &mut laws,
-                    DomainLaw {
-                        name,
-                        formula,
-                        kind: "rule".to_string(),
-                    },
-                );
-                continue;
+        // Canonical form line: rule, named law, or symbolic equation.
+        if let Some(form) = learn::line_form_kind(line) {
+            match form {
+                "rule" => {
+                    let rest = line.split_once(':').map(|(_, rest)| rest).unwrap_or("");
+                    let formula = clean_phrase(rest);
+                    let head = formula.split(":-").next().unwrap_or("").trim();
+                    let name = head
+                        .split('(')
+                        .next()
+                        .map(normalize_id)
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or_else(|| "rule".to_string());
+                    add_law(
+                        &mut laws,
+                        DomainLaw {
+                            name,
+                            formula,
+                            kind: "rule".to_string(),
+                        },
+                    );
+                }
+                "law" => {
+                    let rest = line.split_once(':').map(|(_, rest)| rest).unwrap_or("");
+                    let formula = clean_phrase(rest);
+                    if formula.contains('=') {
+                        record_equation(&formula, &mut laws, &mut signatures);
+                    }
+                }
+                "equation" => {
+                    let formula = clean_phrase(line);
+                    record_equation(&formula, &mut laws, &mut signatures);
+                }
+                _ => {}
             }
-        }
-        // Explicit named equation.
-        if let Some(rest) = line
-            .strip_prefix("Law:")
-            .or_else(|| line.strip_prefix("law:"))
-        {
-            let formula = clean_phrase(rest);
-            if formula.contains('=') {
-                record_equation(&formula, &mut laws, &mut signatures);
-                continue;
-            }
+            continue;
         }
         // Expectation line: `<X> requires a <role> [that is a <kind>].`
         if sentence_line
@@ -1061,6 +1148,7 @@ fn extract_source(
                     TypedExpectation {
                         id: String::new(),
                         origin: format!("source:{key}:{locator}"),
+                        origin_model_id: None,
                         kind: "component".to_string(),
                         host_kind,
                         role,
@@ -1219,12 +1307,6 @@ fn extract_source(
             );
             continue;
         }
-        // Symbolic equation law: `product(v, v) = q(v)`.
-        if line.contains('=') && looks_like_equation(line) {
-            let formula = clean_phrase(line);
-            record_equation(&formula, &mut laws, &mut signatures);
-            continue;
-        }
     }
     if quote.is_some() && license.as_deref().is_none_or(str::is_empty) {
         return Err("unlicensed_source".to_string());
@@ -1283,7 +1365,7 @@ fn extract_source(
         source: key.to_string(),
         source_hash: hash.to_string(),
         kind: kind.to_string(),
-        locator: "line:1".to_string(),
+        locator: format!("line:{}", line_offset + 1),
         license: String::new(),
     }];
     let mut candidate = DomainCandidate {
@@ -1312,66 +1394,6 @@ fn extract_source(
         expectations,
         refusal: None,
     })
-}
-
-fn looks_like_equation(line: &str) -> bool {
-    let Some((left, right)) = line.split_once('=') else {
-        return false;
-    };
-    let allowed = |side: &str| {
-        let side = side.trim();
-        !side.is_empty()
-            && side.chars().all(|ch| {
-                ch.is_alphanumeric()
-                    || matches!(
-                        ch,
-                        '_' | '('
-                            | ')'
-                            | ','
-                            | ' '
-                            | '*'
-                            | '+'
-                            | '^'
-                            | '/'
-                            | '-'
-                            | '·'
-                            | '×'
-                            | '²'
-                            | '³'
-                    )
-            })
-    };
-    if !allowed(left) || !allowed(right) || !(line.contains('(') || line.contains('*')) {
-        return false;
-    }
-    if line.matches('=').count() != 1
-        || line.contains([';', '{', '}', '[', ']', '"', '\'', '`'])
-        || line.contains("==")
-        || line.contains("!=")
-        || line.contains(":=")
-        || line.contains("=>")
-        || line.matches('(').count() != line.matches(')').count()
-    {
-        return false;
-    }
-    let lower = line.to_ascii_lowercase();
-    let trimmed = lower.trim_start();
-    if [
-        "const ", "let ", "var ", "fn ", "func ", "def ", "return ", "if ", "for ",
-        "while ", "match ", "class ", "struct ", "enum ", "impl ", "import ", "use ",
-        "pub ",
-    ]
-    .iter()
-    .any(|prefix| trimmed.starts_with(prefix))
-    {
-        return false;
-    }
-    let prose = [
-        "the ", "a ", "an ", "where", " and ", " or ", " is ", " are ", " given ",
-        "equation", "function", " if ", " then ", " this ", " that ", " of ", " to ",
-        " in ", " for ", " with ", "we ", "you ", "as ", "on ", "at ", "from ",
-    ];
-    !prose.iter().any(|cue| lower.contains(cue))
 }
 
 fn record_equation(
@@ -1684,6 +1706,7 @@ fn shape_expectations(dir: &Path) -> Result<Vec<TypedExpectation>, String> {
     let Some(shape_model) = crate::model::load(dir)? else {
         return Ok(Vec::new());
     };
+    let shape_model_id = shape_model.model_id.clone();
     let mut out = Vec::new();
     for shape in shape_model
         .shapes
@@ -1719,6 +1742,7 @@ fn shape_expectations(dir: &Path) -> Result<Vec<TypedExpectation>, String> {
                 TypedExpectation {
                     id: String::new(),
                     origin: format!("shape:{}", shape.id),
+                    origin_model_id: Some(shape_model_id.clone()),
                     kind: "construction_role".to_string(),
                     host_kind: shape_name.to_string(),
                     role: role.clone(),
@@ -1860,12 +1884,64 @@ fn replay_domain_model(old: &DomainModel, new: &DomainModel) -> Result<(), Strin
             return Err(format!("replay: plan `{}` disappeared", old_plan.plan_id));
         }
     }
+    for old_link in &old.links {
+        if !new.links.contains(old_link) {
+            return Err(format!(
+                "replay: cross-link for `{}` disappeared",
+                old_link.domain_id
+            ));
+        }
+    }
     Ok(())
+}
+
+fn extract_guided(
+    key: &str,
+    kind: &str,
+    content: &str,
+    hash: &str,
+    shape_model: Option<&crate::model::ShapeModel>,
+) -> Result<(Vec<Result<ExtractedSource, String>>, usize), String> {
+    if let Some(shape_model) = shape_model {
+        let sections: Vec<_> = shape_model
+            .sections
+            .iter()
+            .filter(|section| {
+                section.source == key
+                    && section.source_hash == hash
+                    && section.has_domain_form()
+            })
+            .cloned()
+            .collect();
+        if !sections.is_empty() {
+            let lines: Vec<&str> = content.lines().collect();
+            let mut extractions = Vec::new();
+            for section in &sections {
+                let start = section.start_line.saturating_sub(1).min(lines.len());
+                let end = section.end_line.min(lines.len());
+                if start >= end {
+                    continue;
+                }
+                let slice = lines[start..end].join("\n");
+                extractions.push(extract_source_at(
+                    &slice,
+                    key,
+                    hash,
+                    kind,
+                    section.start_line.saturating_sub(1),
+                ));
+            }
+            if !extractions.is_empty() {
+                return Ok((extractions, sections.len()));
+            }
+        }
+    }
+    Ok((vec![extract_source(content, key, hash, kind)], 0))
 }
 
 pub fn train_domains(
     dir: &Path,
-    mut inputs: Vec<crate::model::TrainInput>,
+    mut inputs: Vec<TrainInput>,
 ) -> Result<DomainTrainReport, String> {
     if inputs.is_empty() {
         return Err("no supported domain sources to train".to_string());
@@ -1882,6 +1958,7 @@ pub fn train_domains(
     let old_model = existing.clone();
     let old_id = existing.as_ref().map(|model| model.model_id.clone());
     let mut model = existing.unwrap_or_else(DomainModel::empty);
+    let shape_model = crate::model::load(dir)?;
     inputs.sort_by(|left, right| left.key.cmp(&right.key));
     let mut report = DomainTrainReport {
         model_id: model.model_id.clone(),
@@ -1902,12 +1979,15 @@ pub fn train_domains(
             continue;
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        let already = cache_valid
-            && manifest.sources.get(&input.key).is_some_and(|trained| {
-                trained.hash == hash
-                    && trained.kind == input.kind
-                    && trained.extractor == DOMAIN_EXTRACTOR
-            });
+        let already = learn::cache_hit(
+            cache_valid,
+            &manifest.sources,
+            &input.key,
+            &hash,
+            &input.kind,
+            DOMAIN_EXTRACTOR,
+            |trained| (&trained.hash, &trained.kind, &trained.extractor),
+        );
         if already {
             continue;
         }
@@ -1926,11 +2006,16 @@ pub fn train_domains(
         }
     }
     for expectation in shape_expectations(dir)? {
-        if !model
+        if let Some(existing) = model
             .expectations
-            .iter()
-            .any(|existing| existing.id == expectation.id)
+            .iter_mut()
+            .find(|existing| existing.id == expectation.id)
         {
+            if existing.origin_model_id != expectation.origin_model_id {
+                existing.origin_model_id = expectation.origin_model_id.clone();
+                dirty = true;
+            }
+        } else {
             model.expectations.push(expectation);
             report.expectations_added += 1;
             dirty = true;
@@ -1946,59 +2031,42 @@ pub fn train_domains(
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if cache_valid
-            && manifest.sources.get(&input.key).is_some_and(|trained| {
-                trained.hash == hash
-                    && trained.kind == input.kind
-                    && trained.extractor == DOMAIN_EXTRACTOR
-            })
-        {
+        if learn::cache_hit(
+            cache_valid,
+            &manifest.sources,
+            &input.key,
+            &hash,
+            &input.kind,
+            DOMAIN_EXTRACTOR,
+            |trained| (&trained.hash, &trained.kind, &trained.extractor),
+        ) {
             report.skipped += 1;
             continue;
         }
-        let extracted = match extract_source(&content, &input.key, &hash, &input.kind) {
-            Ok(extracted) => extracted,
-            Err(reason) => {
+        let (extractions, guided_sections) =
+            extract_guided(&input.key, &input.kind, &content, &hash, shape_model.as_ref())?;
+        if guided_sections > 0 {
+            report.guided_sources += 1;
+            report.guided_sections += guided_sections;
+        }
+        dirty = true;
+        let mut candidates_seen = 0usize;
+        let mut promoted_here = 0usize;
+        let mut quarantined_here = 0usize;
+        for extracted_result in extractions {
+            let extracted = match extracted_result {
+                Ok(extracted) => extracted,
+                Err(reason) => {
+                    report.refused += 1;
+                    *report.refused_causes.entry(reason).or_default() += 1;
+                    continue;
+                }
+            };
+            if let Some(cause) = extracted.refusal {
                 report.refused += 1;
-                *report.refused_causes.entry(reason).or_default() += 1;
-                witness_digests.push(hash.clone());
-                manifest.sources.insert(
-                    input.key.clone(),
-                    DomainTrainedSource {
-                        path: input.path.display().to_string(),
-                        hash: hash.clone(),
-                        kind: input.kind.clone(),
-                        extractor: DOMAIN_EXTRACTOR.to_string(),
-                        candidates: 0,
-                        promoted: 0,
-                        quarantined: 0,
-                    },
-                );
-                report.analyzed += 1;
-                dirty = true;
+                *report.refused_causes.entry(cause).or_default() += 1;
                 continue;
             }
-        };
-        if let Some(cause) = extracted.refusal {
-            report.refused += 1;
-            *report.refused_causes.entry(cause).or_default() += 1;
-            witness_digests.push(hash.clone());
-            manifest.sources.insert(
-                input.key.clone(),
-                DomainTrainedSource {
-                    path: input.path.display().to_string(),
-                    hash: hash.clone(),
-                    kind: input.kind.clone(),
-                    extractor: DOMAIN_EXTRACTOR.to_string(),
-                    candidates: 0,
-                    promoted: 0,
-                    quarantined: 0,
-                },
-            );
-            report.analyzed += 1;
-            dirty = true;
-            continue;
-        }
         let mut added_expectations = 0usize;
         for expectation in extracted.expectations {
             if !model
@@ -2014,11 +2082,22 @@ pub fn train_domains(
         if added_expectations > 0 {
             dirty = true;
         }
-        let mut candidates_seen = 0usize;
-        let mut promoted_here = 0usize;
-        let mut quarantined_here = 0usize;
         if let Some(mut candidate) = extracted.candidate {
-            candidates_seen = 1;
+            candidates_seen += 1;
+            if let Some(existing) = model
+                .candidates
+                .iter_mut()
+                .find(|existing| existing.id == candidate.id)
+            {
+                let before = existing.provenance.len();
+                existing.provenance.extend(candidate.provenance);
+                existing.provenance.sort();
+                existing.provenance.dedup();
+                if existing.provenance.len() != before {
+                    dirty = true;
+                }
+                continue;
+            }
             // Cross-source counterexample scan: same concept name with a
             // different kind, or same law/subject with a different formula.
             let conflict = model.domains.iter().find_map(|domain| {
@@ -2112,6 +2191,22 @@ pub fn train_domains(
                             {
                                 stored.satisfied_by = Some(domain.id.clone());
                             }
+                            if let Some(shape_id) = expectation.origin.strip_prefix("shape:") {
+                                let link = CrossLink {
+                                    kind: "fills_shape_role".to_string(),
+                                    domain_id: domain.id.clone(),
+                                    expectation_id: expectation.id.clone(),
+                                    shape_id: shape_id.to_string(),
+                                    shape_model_id: expectation
+                                        .origin_model_id
+                                        .clone()
+                                        .unwrap_or_default(),
+                                    witness: witness.clone(),
+                                };
+                                if !model.links.contains(&link) {
+                                    model.links.push(link);
+                                }
+                            }
                             model.candidates.push(candidate);
                             plan_ids.push(plan.plan_id.clone());
                             model.plans.push(plan);
@@ -2140,6 +2235,7 @@ pub fn train_domains(
                     }
                 }
             }
+        }
         }
         witness_digests.push(hash.clone());
         manifest.sources.insert(
@@ -2199,114 +2295,12 @@ pub fn train_domains(
 /// Collect the global library's readable text documents as domain sources.
 /// Folder PDFs with fresh text mirrors are included; a missing mirror or a
 /// non-text plain file is a named refusal, never silently skipped.
-pub fn library_inputs() -> Result<Vec<crate::model::TrainInput>, String> {
-    let entries = rheo_library::enumerate()?;
-    let mut inputs = Vec::new();
-    for entry in entries {
-        if entry.broken {
-            inputs.push(crate::model::TrainInput {
-                key: format!("library:{}", entry.name),
-                path: entry.path,
-                kind: "library".to_string(),
-                content: Err("broken_library_entry".to_string()),
-            });
-            continue;
-        }
-        match entry.kind {
-            rheo_library::EntryKind::File => {
-                let key = format!("library:{}", entry.name);
-                let content = if rheo_library::is_text_path(&entry.path) {
-                    fs::read_to_string(&entry.path).map_err(|error| error.to_string())
-                } else {
-                    Err("unsupported_library_file".to_string())
-                };
-                inputs.push(crate::model::TrainInput {
-                    key,
-                    path: entry.path,
-                    kind: "library".to_string(),
-                    content,
-                });
-            }
-            rheo_library::EntryKind::Folder => {
-                for doc in entry.docs {
-                    let key = format!("library:{}", doc.relpath);
-                    let content = if doc.is_text {
-                        fs::read_to_string(&doc.text_path).map_err(|error| error.to_string())
-                    } else {
-                        Err("pending_pdf_conversion".to_string())
-                    };
-                    inputs.push(crate::model::TrainInput {
-                        key,
-                        path: doc.text_path,
-                        kind: "library".to_string(),
-                        content,
-                    });
-                }
-            }
-        }
-    }
-    Ok(inputs)
+pub fn library_inputs() -> Result<Vec<TrainInput>, String> {
+    learn::library_inputs()
 }
 
-pub fn scaffold_domain_inputs(root: &Path) -> Result<Vec<crate::model::TrainInput>, String> {
-    let root = root
-        .canonicalize()
-        .map_err(|error| format!("{}: {error}", root.display()))?;
-    if !root.is_dir() {
-        return Err(format!("{} is not a directory", root.display()));
-    }
-    let mut inputs = Vec::new();
-    let mut stack = vec![root];
-    while let Some(dir) = stack.pop() {
-        let entries = fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-        let mut items: Vec<_> = entries.flatten().collect();
-        items.sort_by_key(|entry| entry.file_name());
-        for item in items {
-            let path = item.path();
-            let name = item.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
-                continue;
-            }
-            let Ok(file_type) = item.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                continue;
-            }
-            if file_type.is_dir() {
-                if rheo_reason::adapter::skipped_dir(&name)
-                    || matches!(
-                        name.as_str(),
-                        "node_modules" | "dist" | "build" | "testdata" | "vendor"
-                    )
-                {
-                    continue;
-                }
-                stack.push(path);
-                continue;
-            }
-            if !file_type.is_file() {
-                continue;
-            }
-            let extension = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map(str::to_ascii_lowercase)
-                .unwrap_or_default();
-            if !matches!(extension.as_str(), "md" | "markdown" | "txt" | "rhl") {
-                continue;
-            }
-            let key = format!("domain:{}", path.display());
-            let content = fs::read_to_string(&path).map_err(|error| error.to_string());
-            inputs.push(crate::model::TrainInput {
-                key,
-                path,
-                kind: "domain".to_string(),
-                content,
-            });
-        }
-    }
-    Ok(inputs)
+pub fn scaffold_domain_inputs(root: &Path) -> Result<Vec<TrainInput>, String> {
+    learn::directory_inputs(root, "dir", false)
 }
 
 fn expected_term(question: &str) -> Option<(String, bool)> {
@@ -2538,6 +2532,10 @@ pub fn model_dir_for_cli() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -2555,7 +2553,7 @@ mod tests {
         for (name, text) in files {
             let path = dir.join(name);
             fs::write(&path, text).unwrap();
-            inputs.push(crate::model::TrainInput {
+            inputs.push(TrainInput {
                 key: format!("domain:{}", path.display()),
                 path,
                 kind: "domain".to_string(),
@@ -2696,6 +2694,58 @@ mod tests {
         assert!(candidate.name.starts_with("n_20_"), "{}", candidate.name);
         assert!(candidate.pack_hash.is_some());
         assert!(candidate.laws.iter().all(|law| !law.formula.contains("where")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn form_sections_guide_extraction_and_shape_links_verify() {
+        let dir = scratch("guided");
+        let models = dir.join("models");
+        let seed = "AlgebraicStructure requires a carrier that is a vector space.\nAlgebraicStructure requires a quadratic form.\n";
+        let clifford = "Clifford algebra is an algebraic structure.\nClifford algebra has a carrier that is a vector space.\nClifford algebra has a quadratic form.\nRule: structured(?x) :- kind(?x, algebraic_structure), has_component(?x, ?c).\nproduct(v, v) = q(v)\n";
+        let state = "GameState is a state.\nRule: valid(?x) :- kind(?x, state).\n";
+        let loop_code = "pub fn run_game(state: &mut GameState, input: &mut ControllerInput, renderer: &mut FrameRenderer) {\n    loop {\n        input.poll();\n        resolve_logic(state);\n        renderer.render(state);\n    }\n}\n";
+        let input = |key: &str, kind: &str, text: &str| TrainInput {
+            key: key.to_string(),
+            path: dir.join(key.replace(':', "_")),
+            kind: kind.to_string(),
+            content: Ok(text.to_string()),
+        };
+        let shape_inputs = vec![
+            input("library:clifford.md", "library", clifford),
+            input("library:state.md", "library", state),
+            input("library:seed.md", "library", seed),
+            input("dir:loop.rs", "code", loop_code),
+        ];
+        crate::model::train_inputs(&models, shape_inputs).unwrap();
+        let shape_model = crate::model::load(&models).unwrap().unwrap();
+        assert!(
+            shape_model
+                .shapes
+                .iter()
+                .any(|shape| shape.scheme == "construction"),
+            "{:?}",
+            shape_model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+        );
+        let domain_inputs = vec![
+            input("library:seed.md", "library", seed),
+            input("library:clifford.md", "library", clifford),
+            input("library:state.md", "library", state),
+        ];
+        let report = train_domains(&models, domain_inputs).unwrap();
+        assert_eq!(report.promoted, 2, "{report:?}");
+        assert_eq!(report.guided_sources, 2, "{report:?}");
+        assert!(report.guided_sections >= 2, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert_eq!(model.links.len(), 1, "{:?}", model.links);
+        model.verify_links(Some(&shape_model)).unwrap();
+        assert!(model.verify_links(None).is_err());
+        assert!(model.expectations.iter().any(|expectation| {
+            expectation.origin.starts_with("shape:")
+                && expectation.origin_model_id.as_deref() == Some(shape_model.model_id.as_str())
+                && expectation.satisfied_by.is_some()
+        }));
         let _ = fs::remove_dir_all(&dir);
     }
 

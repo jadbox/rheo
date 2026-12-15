@@ -11,17 +11,19 @@ use rheo_reason::core_ir::{Atom as CoreAtom, CoreIR, Node as CoreNode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use crate::learn::{
+    self, SectionRecord, canonical_json, is_code_path, is_doc_path, line_form_kind, section_index, short_digest,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const MODEL_DIR_DEFAULT: &str = "models";
+pub use crate::learn::{MODEL_DIR_DEFAULT, TrainInput};
 pub const MODEL_FILE: &str = "shape-model.rheom";
 pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v1";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v2";
 pub const SHAPE_TIER: &str = "Inferred";
 
 pub const RELATION_KINDS: [&str; 8] = [
@@ -34,8 +36,6 @@ pub const RELATION_KINDS: [&str; 8] = [
     "revises",
     "binds_surface",
 ];
-
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// One normalized logic shape. Identity is the canonical payload; provenance
 /// is separate so repeated evidence merges into one shape record.
@@ -80,6 +80,8 @@ pub struct ShapeModel {
     pub relations: Vec<Value>,
     #[serde(default)]
     pub surface_bindings: Vec<Value>,
+    #[serde(default)]
+    pub sections: Vec<SectionRecord>,
 }
 
 impl ShapeModel {
@@ -93,6 +95,7 @@ impl ShapeModel {
             rules: Vec::new(),
             relations: Vec::new(),
             surface_bindings: Vec::new(),
+            sections: Vec::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -106,6 +109,7 @@ impl ShapeModel {
             "rules": self.rules,
             "relations": self.relations,
             "surface_bindings": self.surface_bindings,
+            "sections": self.sections,
         });
         format!("model_{}", short_digest(&canonical_json(&payload)))
     }
@@ -200,6 +204,8 @@ impl ShapeModel {
         self.rules.sort_by_key(canonical_json);
         self.relations.sort_by_key(canonical_json);
         self.surface_bindings.sort_by_key(canonical_json);
+        self.sections.sort();
+        self.sections.dedup();
     }
 
     pub fn scheme_counts(&self) -> BTreeMap<String, usize> {
@@ -329,6 +335,25 @@ impl ShapeModel {
                 ));
             }
         }
+        for section in &self.sections {
+            if section.source.trim().is_empty()
+                || section.source_hash.trim().is_empty()
+                || section.start_line == 0
+                || section.end_line < section.start_line
+                || section.forms.is_empty()
+            {
+                return Err(
+                    "shape model: section index entry has invalid source or range".to_string(),
+                );
+            }
+            for (form, count) in &section.forms {
+                if !matches!(form.as_str(), "rule" | "law" | "equation") || *count == 0 {
+                    return Err(format!(
+                        "shape model: section index entry has unknown form `{form}`"
+                    ));
+                }
+            }
+        }
         let expected = self.compute_id();
         if self.model_id != expected {
             return Err(format!(
@@ -438,16 +463,6 @@ impl ShapeManifest {
     }
 }
 
-/// A source passed to `rheo train`. `content` carries a named refusal for an
-/// unsupported/unreadable document instead of silently skipping it.
-#[derive(Clone, Debug)]
-pub struct TrainInput {
-    pub key: String,
-    pub path: PathBuf,
-    pub kind: String,
-    pub content: Result<String, String>,
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct TrainReport {
     pub model_id: String,
@@ -486,15 +501,7 @@ impl TrainReport {
 }
 
 pub fn model_dir(explicit: Option<&Path>) -> Result<PathBuf, String> {
-    if let Some(dir) = explicit {
-        return Ok(dir.to_path_buf());
-    }
-    if let Some(dir) = std::env::var_os("RHEO_MODEL_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-    std::env::current_dir()
-        .map(|cwd| cwd.join(MODEL_DIR_DEFAULT))
-        .map_err(|error| format!("cwd: {error}"))
+    learn::resolve_model_dir(explicit)
 }
 
 pub fn model_paths(dir: &Path) -> (PathBuf, PathBuf) {
@@ -503,24 +510,18 @@ pub fn model_paths(dir: &Path) -> (PathBuf, PathBuf) {
 
 pub fn load(dir: &Path) -> Result<Option<ShapeModel>, String> {
     let (path, _) = model_paths(dir);
-    if !path.exists() {
+    let Some(model) = learn::load_json::<ShapeModel>(&path)? else {
         return Ok(None);
-    }
-    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let model: ShapeModel = serde_json::from_str(&text)
-        .map_err(|error| format!("{} is corrupt: {error}", path.display()))?;
+    };
     model.verify()?;
     Ok(Some(model))
 }
 
 pub fn load_manifest(dir: &Path) -> Result<Option<ShapeManifest>, String> {
     let (_, path) = model_paths(dir);
-    if !path.exists() {
+    let Some(manifest) = learn::load_json::<ShapeManifest>(&path)? else {
         return Ok(None);
-    }
-    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let manifest: ShapeManifest = serde_json::from_str(&text)
-        .map_err(|error| format!("{} is corrupt: {error}", path.display()))?;
+    };
     manifest.verify()?;
     Ok(Some(manifest))
 }
@@ -530,37 +531,9 @@ pub fn load_manifest(dir: &Path) -> Result<Option<ShapeManifest>, String> {
 pub fn save(dir: &Path, model: &ShapeModel, manifest: &ShapeManifest) -> Result<(), String> {
     model.verify()?;
     manifest.verify()?;
-    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let (model_path, manifest_path) = model_paths(dir);
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let suffix = format!(".tmp-{}-{sequence}", std::process::id());
-    let model_tmp = model_path.with_file_name(format!("{MODEL_FILE}{suffix}"));
-    let manifest_tmp = manifest_path.with_file_name(format!("{MANIFEST_FILE}{suffix}"));
-    let model_body = format!(
-        "{}\n",
-        serde_json::to_string_pretty(model).map_err(|error| error.to_string())?
-    );
-    let manifest_body = format!(
-        "{}\n",
-        serde_json::to_string_pretty(manifest).map_err(|error| error.to_string())?
-    );
-    let write = || -> Result<(), String> {
-        fs::write(&model_tmp, model_body)
-            .map_err(|error| format!("{}: {error}", model_tmp.display()))?;
-        fs::write(&manifest_tmp, manifest_body)
-            .map_err(|error| format!("{}: {error}", manifest_tmp.display()))?;
-        fs::rename(&model_tmp, &model_path)
-            .map_err(|error| format!("{}: {error}", model_path.display()))?;
-        fs::rename(&manifest_tmp, &manifest_path)
-            .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
-        Ok(())
-    };
-    let outcome = write();
-    if outcome.is_err() {
-        let _ = fs::remove_file(&model_tmp);
-        let _ = fs::remove_file(&manifest_tmp);
-    }
-    outcome
+    let model_body = learn::json_body(model)?;
+    let manifest_body = learn::json_body(manifest)?;
+    learn::atomic_save_pair(dir, MODEL_FILE, &model_body, MANIFEST_FILE, &manifest_body)
 }
 
 /// Train the model from explicit inputs. Unchanged hashes in the manifest are
@@ -605,13 +578,15 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if cache_valid
-            && manifest.sources.get(&input.key).is_some_and(|trained| {
-                trained.hash == hash
-                    && trained.kind == input.kind
-                    && trained.extractor == MODEL_EXTRACTOR
-            })
-        {
+        if learn::cache_hit(
+            cache_valid,
+            &manifest.sources,
+            &input.key,
+            &hash,
+            &input.kind,
+            MODEL_EXTRACTOR,
+            |trained| (&trained.hash, &trained.kind, &trained.extractor),
+        ) {
             report.skipped += 1;
             continue;
         }
@@ -672,6 +647,15 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             }
             for (role, surface) in bindings {
                 model.add_surface_binding(&id, &role, &surface, &hash);
+            }
+        }
+        let sections = section_index(&input.key, &hash, &input.kind, &content);
+        model
+            .sections
+            .retain(|section| section.source != input.key || section.source_hash == hash);
+        for section in sections {
+            if !model.sections.contains(&section) {
+                model.sections.push(section);
             }
         }
         witness_digests.push(hash.clone());
@@ -1080,130 +1064,17 @@ pub fn train_dir(model_dir: &Path, dir: &Path) -> Result<TrainReport, String> {
 }
 
 fn collect_dir_inputs(root: &Path) -> Result<Vec<TrainInput>, String> {
-    let mut inputs = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let entries = fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-        let mut items: Vec<_> = entries.flatten().collect();
-        items.sort_by_key(|entry| entry.file_name());
-        for item in items {
-            let path = item.path();
-            let name = item.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
-                continue;
-            }
-            let Ok(file_type) = item.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                continue;
-            }
-            if file_type.is_dir() {
-                if rheo_reason::adapter::skipped_dir(&name)
-                    || matches!(
-                        name.as_str(),
-                        "node_modules" | "dist" | "build" | "testdata" | "vendor"
-                    )
-                {
-                    continue;
-                }
-                stack.push(path);
-                continue;
-            }
-            if !file_type.is_file() {
-                continue;
-            }
-            if !is_trainable_path(&path) {
-                continue;
-            }
-            let key = format!("dir:{}", path.display());
-            let kind = if is_code_path(&path) { "code" } else { "doc" };
-            let content = fs::read_to_string(&path).map_err(|error| error.to_string());
-            inputs.push(TrainInput {
-                key,
-                path,
-                kind: kind.to_string(),
-                content,
-            });
-        }
-    }
-    Ok(inputs)
-}
-
-fn is_doc_path(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("md" | "markdown" | "txt" | "rhl")
-    )
-}
-
-fn is_code_path(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("rs" | "ts" | "tsx" | "js" | "mjs" | "cjs" | "py" | "go" | "wgsl")
-    )
+    learn::directory_inputs(root, "dir", true)
 }
 
 pub fn is_trainable_path(path: &Path) -> bool {
-    is_doc_path(path) || is_code_path(path)
+    learn::is_trainable_path(path)
 }
 
-/// Collect the global library's text documents as training inputs. PDFs with
-/// no fresh text mirror are named refusals; callers may convert missing
-/// mirrors before calling.
+/// Collect the global library's text documents as training inputs. One shared
+/// collector resolves PDF text mirrors for both models.
 pub fn library_inputs() -> Result<Vec<TrainInput>, String> {
-    let entries = rheo_library::enumerate()?;
-    let mut inputs = Vec::new();
-    for entry in entries {
-        if entry.broken {
-            inputs.push(TrainInput {
-                key: format!("library:{}", entry.name),
-                path: entry.path,
-                kind: "library".to_string(),
-                content: Err("broken_library_entry".to_string()),
-            });
-            continue;
-        }
-        match entry.kind {
-            rheo_library::EntryKind::File => {
-                let key = format!("library:{}", entry.name);
-                let content = if rheo_library::is_text_path(&entry.path) {
-                    fs::read_to_string(&entry.path).map_err(|error| error.to_string())
-                } else {
-                    Err("unsupported_library_file".to_string())
-                };
-                inputs.push(TrainInput {
-                    key,
-                    path: entry.path,
-                    kind: "library".to_string(),
-                    content,
-                });
-            }
-            rheo_library::EntryKind::Folder => {
-                for doc in entry.docs {
-                    let key = format!("library:{}", doc.relpath);
-                    let content = if doc.is_text {
-                        fs::read_to_string(&doc.text_path).map_err(|error| error.to_string())
-                    } else {
-                        Err("pending_pdf_conversion".to_string())
-                    };
-                    inputs.push(TrainInput {
-                        key,
-                        path: doc.text_path,
-                        kind: "library".to_string(),
-                        content,
-                    });
-                }
-            }
-        }
-    }
-    Ok(inputs)
+    learn::library_inputs()
 }
 
 fn extract_text(path: &Path, kind: &str, text: &str) -> Result<Vec<ShapeDraft>, String> {
@@ -1333,6 +1204,27 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
     }
     if let Some(construction) = construction_from_prose(text) {
         drafts.push(construction);
+    }
+    for (index, line) in text.lines().enumerate() {
+        let Some(form) = line_form_kind(line) else {
+            continue;
+        };
+        let slots = match form {
+            "rule" => BTreeMap::from([
+                ("head".to_string(), "predicate".to_string()),
+                ("body".to_string(), "clause".to_string()),
+            ]),
+            _ => BTreeMap::from([
+                ("lhs".to_string(), "expression".to_string()),
+                ("rhs".to_string(), "expression".to_string()),
+            ]),
+        };
+        drafts.push(ShapeDraft::simple(
+            form,
+            slots,
+            json!({"form": form}),
+            format!("line:{}", index + 1),
+        ));
     }
     Ok(drafts)
 }
@@ -2080,52 +1972,19 @@ impl ShapeDraft {
     }
 }
 
-pub(crate) fn short_digest(text: &str) -> String {
-    crate::session::content_digest(text.as_bytes())
-}
-
-/// Deterministic JSON text with sorted object keys.
-pub(crate) fn canonical_json(value: &Value) -> String {
-    match value {
-        Value::Null => "null".to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::String(value) => serde_json::to_string(value).unwrap_or_default(),
-        Value::Array(values) => format!(
-            "[{}]",
-            values
-                .iter()
-                .map(canonical_json)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Value::Object(map) => {
-            let mut keys: Vec<_> = map.keys().collect();
-            keys.sort();
-            format!(
-                "{{{}}}",
-                keys.into_iter()
-                    .map(|key| format!(
-                        "{}:{}",
-                        serde_json::to_string(key).unwrap_or_default(),
-                        canonical_json(&map[key])
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "rheo-model-{tag}-{}-{}",
             std::process::id(),
-            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+            SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -2561,6 +2420,44 @@ mod tests {
             }],
         );
         assert!(verify_construction_shape(&candidate).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn form_shapes_and_sections_are_slotified_and_text_free() {
+        let dir = scratch("forms");
+        let model_dir = dir.join("models");
+        let text = "Clifford algebra is an associative algebra.\nRule: valid(?x) :- kind(?x, associative_algebra).\nproduct(v, v) = q(v)\n";
+        let path = dir.join("book.md");
+        fs::write(&path, text).unwrap();
+        let report = train_inputs(
+            &model_dir,
+            vec![TrainInput {
+                key: "library:book.md".to_string(),
+                path,
+                kind: "library".to_string(),
+                content: Ok(text.to_string()),
+            }],
+        )
+        .unwrap();
+        assert_eq!(report.analyzed, 1, "{report:?}");
+        let model = load(&model_dir).unwrap().unwrap();
+        model.verify().unwrap();
+        for scheme in ["rule", "equation", "definition"] {
+            assert!(
+                model.shapes.iter().any(|shape| shape.scheme == scheme),
+                "missing {scheme}: {:?}",
+                model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(model.sections.len(), 1, "{:?}", model.sections);
+        assert_eq!(model.sections[0].forms.get("rule"), Some(&1));
+        assert_eq!(model.sections[0].forms.get("equation"), Some(&1));
+        let body = fs::read_to_string(model_paths(&model_dir).0).unwrap();
+        assert!(!body.contains("Clifford algebra is an associative algebra"));
+        assert!(!body.contains("valid(?x)"));
+        let section_json = serde_json::to_string(&model.sections).unwrap();
+        assert!(!section_json.contains("Clifford"));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -897,6 +897,11 @@ source span.
   by name, emits one deterministic Rust crate through the existing
   `ChangePlan` gate, and verifies init-once/input/resolve/render tick tests;
   the measured fixture kills one mutant per phase.
+  Source documents add slotified `rule`/`law`/`equation` form shapes and a
+  bounded section index (`source`, hash, line range, form counts) carrying no
+  prose. Domain extraction reads `rule`/`law`/`equation` sections when the
+  index exists; absent an index it falls back to whole-source extraction. The
+  form index proposes where to look and never promotes a domain by itself.
 
 **The domain model is a scoped theory, not copied prose.** `rheo train domains
   library` and `rheo train domains --root DIR` write `domain-model.rheom` plus a
@@ -920,7 +925,15 @@ source span.
   labelled `Inferred` with `model_id` and source digests; a verbatim quote
   without a licensed source refuses `no_licensed_source`. Domain updates are
   append-only and replay refuses a version that drops an old domain, theory, or
-  promotion, so an old supported answer survives.
+  promotion, so an old supported answer survives. Shape-derived expectations
+  record their origin shape ID and shape-model version; promotions that fill a
+  construction-shape role add explicit domain→shape `CrossLink` records. Model
+  verification checks both artifacts and refuses dangling or stale cross-links
+  when a shape model is present. Both models share the `rheo_host::learn`
+  substrate for model dirs, canonical IDs, atomic pair saves, cache checks,
+  shared library/directory source collection with PDF text mirrors, and
+  line-form/section parsing; schemas, verifiers, admission gates, and replay
+  remain separate.
 
 **Local derived data.** The public tree ships authored data only. Derived
 lexicons live under the user's config (`RHEO_LEXICON_DIR`), and book-derived

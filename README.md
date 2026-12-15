@@ -220,7 +220,10 @@ boundary:
   codegen consumer matches `game_loop` against a prompt, refuses a missing role
   by name, emits a deterministic Rust crate through the existing `ChangePlan`
   gate, and runs headless tick tests (init once, input changes state, resolve
-  once per tick, render observes post-resolution state).
+  once per tick, render observes post-resolution state). Source documents also
+  learn slotified `rule`/`law`/`equation` form shapes plus a compact line-range
+  section index; domain training uses matching `rule`/`law`/`equation` sections
+  to choose per-section extraction windows without storing source text.
 - **A learned domain model, not copied prose.** `rheo train domains library`
   or `rheo train domains --root DIR` writes ignored
   `./models/domain-model.rheom` plus its manifest. A domain is a
@@ -234,6 +237,11 @@ boundary:
   witness, and source hash. Model-only `ask` answers synthesize a canonical
   structural definition labelled `Inferred` with `model_id` and support digests;
   verbatim quotes refuse `no_licensed_source` without a licensed source.
+  Shape-derived expectations carry the origin shape-model version and promotions
+  record verifiable domain→shape links; `rheo model verify` checks both models
+  and refuses dangling/stale cross-links. Both models share one learning
+  substrate (`rheo_host::learn`) for source collection, PDF mirror resolution,
+  canonical IDs, atomic pair saves, cache checks, and form/section parsing.
   Domain extraction is deliberately precision-first: prose books without a
   coherent canonical rule/equation theory refuse with named causes
   (`no_laws`, `no_typed_vocabulary`, `incoherent_theory`), while library PDFs

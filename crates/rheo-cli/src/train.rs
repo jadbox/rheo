@@ -263,6 +263,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             }
             if let Some(domain_model) = &domain_model {
                 domain_model.verify()?;
+                domain_model.verify_links(shape.as_ref())?;
                 if let Some(manifest) = rheo_host::domain::load_domain_manifest(&dir)? {
                     manifest.verify()?;
                     if !manifest.model_id.is_empty() && manifest.model_id != domain_model.model_id {
@@ -282,6 +283,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "parent_id": shape.as_ref().and_then(|model| model.parent_id.clone()),
                         "shapes": shape.as_ref().map(|model| model.shapes.len()),
                         "relations": shape.as_ref().map(|model| model.relations.len()),
+                        "sections": shape.as_ref().map(|model| model.sections.len()),
                         "manifest": shape.is_some() && model::load_manifest(&dir)?.is_some(),
                         "domain_model_id": domain_model.as_ref().map(|model| model.model_id.clone()),
                         "domain_parent_id": domain_model.as_ref().and_then(|model| model.parent_id.clone()),
@@ -289,6 +291,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "candidates": domain_model.as_ref().map(|model| model.candidates.len()),
                         "expectations": domain_model.as_ref().map(|model| model.expectations.len()),
                         "plans": domain_model.as_ref().map(|model| model.plans.len()),
+                        "links": domain_model.as_ref().map(|model| model.links.len()),
                         "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
                         "model": model_path.display().to_string(),
                     }))
@@ -338,6 +341,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "shapes": model.shapes.len(),
                         "relations": model.relations.len(),
                         "schemes": model.scheme_counts(),
+                        "sections": model.sections.len(),
                         "provenance_sources": model.provenance_sources().len(),
                         "manifest_sources": sources,
                         "last_receipt": last_receipt,
@@ -349,9 +353,10 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             } else {
                 println!("model: {} ({})", model_path.display(), model.model_id);
                 println!(
-                    "shapes: {} · relations: {} · sources: {} (manifest {})",
+                    "shapes: {} · relations: {} · sections: {} · sources: {} (manifest {})",
                     model.shapes.len(),
                     model.relations.len(),
+                    model.sections.len(),
                     model.provenance_sources().len(),
                     sources
                 );
@@ -490,6 +495,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "candidates": domain_model.candidates,
                         "expectations": domain_model.expectations,
                         "plans": domain_model.plans,
+                        "links": domain_model.links,
                         "last_receipt": manifest.as_ref().and_then(|manifest| manifest.last_receipt.clone()),
                         "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
                         "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),
@@ -543,6 +549,12 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         } else {
                             "open"
                         }
+                    );
+                }
+                for link in &domain_model.links {
+                    println!(
+                        "  link {} -> shape {} ({})",
+                        link.domain_id, link.shape_id, link.witness
                     );
                 }
             }
