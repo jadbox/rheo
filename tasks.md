@@ -3,13 +3,166 @@
 > **Fresh list, 2026-12-14.** The completed view/transaction ledger is archived
 > at
 > [`docs/archive/tasks-2026-12-14-view-transaction-ledger.md`](./docs/archive/tasks-2026-12-14-view-transaction-ledger.md).
+> The design brainstorm for this ledger is
+> [`docs/plan-learning.md`](./docs/plan-learning.md).
 >
-> **Current focus:** next measured slice not yet chosen.
+> **Current focus: a learned, text-free shape model.** Derive a canonical
+> `shape-model.rheom` over the global library and workspace code/docs, cache
+> trained file hashes in a companion manifest, and use learned shapes only as
+> proposals under existing gates. The model lives under ignored `./models/`;
+> it is never committed and no source prose is stored in it.
 >
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier. A claim is not done because it prints a proposal; it is done when
 > a cited witness, a gated write, and an oracle agree.
 
-## Active tasks
+## Starting point (evidence, not a task)
 
-None yet.
+- `docs/plan-learning.md` proposes a universal shape model: normalized
+  logic/proof forms with typed slots and relations, not definitions or a
+  compressed corpus.
+- The global library (`rheo-library`, `rheo-cli::library`) already holds
+  sources, folder links, BM25 ledger records, and PDF text mirrors. There is no
+  persistent learned model.
+- `.gitignore` already ignores `/models/` and `*.rheom`; `./models/` is the
+  local model directory, not a tracked asset.
+- `rheo-reason` already has `Spec`/`Effect`, `Body` keys, `anti_unify` (LGG),
+  and `rule_lgg`. `rheo-code` has language adapters and body explanation.
+- Hosted OpenAI/MCP serving is out of scope for this ledger; only the local
+  CLI and shared core/store are built.
+
+## 1. Shape model file, manifest, and local store — `[ ]`
+
+**Requirement.** One canonical `models/shape-model.rheom` (override with
+`--model-dir` or `RHEO_MODEL_DIR`) plus companion
+`models/shape-model.manifest.json`. The model is `rheo-shape-model/v1`:
+deterministic JSON with `semantics`, `vocabulary`, `model_id`, `parent_id`,
+`shapes`, `rules`, `relations`, and `surface_bindings`. A shape record has a
+content-addressed `id`, `scheme`, typed `slots`, normalized `pattern`,
+guards/premises/conclusion, provenance digests/span pointers, and tier
+`Inferred`; no source sentence, paragraph, definition, or upload text is
+stored. The manifest tracks trained source identities, content hashes, kind,
+extractor version, and model id for cache hits.
+
+**Engineering design.**
+
+- Add `rheo_host::model` (types, canonicalization, hash, verify, atomic
+  load/save, manifest cache, default `./models`/`RHEO_MODEL_DIR` resolution).
+- `model_id` is a stable digest over the canonical logical payload; shape IDs
+  are digests over each canonical shape payload. Identical training runs yield
+  identical bytes. Tampering or unsupported semantics refuses by name.
+- Manifest keys are source identities (`library:<relpath>`,
+  `dir:<canonical path>`), with file hash, extractor version, kind, and last
+  model id. Missing/corrupt/tampered manifest is a named refusal or a clean
+  rebuild path; it never silently mixes stale model facts.
+- Update writes both files atomically (temp + rename), keeping the previous
+  model intact on any error. Existing model knowledge is append-only:
+  provenance/witnesses merge into one shape record when the same shape is seen
+  again; no record is overwritten or dropped by an addition.
+
+**Falsifier.** A model file contains copied source prose or a verbatim
+definition; two runs over unchanged inputs produce different `model_id` bytes;
+a corrupt or tampered model verifies; a changed source hash is skipped by the
+cache; or one training update deletes an existing shape.
+
+## 2. `rheo train library` and `rheo train <dir>` — `[ ]`
+
+**Requirement.** Add the CLI command:
+- `rheo train library`: enumerate the full global library (files, folder
+  links, converted PDF text mirrors), analyze every supported source, skip
+  docs whose manifest hash and extractor version already match, and mark them
+  analyzed in the companion manifest.
+- `rheo train <dir>`: recursively scan `dir` for supported code and prose
+  files, skipping VCS/build/dependency/model/hidden trees, with the same hash
+  cache and incremental update.
+Both write `./models/shape-model.rheom` and `shape-model.manifest.json` (or the
+selected model dir), print analyzed/skipped/refused counts, and support
+`--json`. Training is read-only over the source tree and library, and an empty
+or unsupported input refuses.
+
+**Engineering design.**
+
+- Add a thin CLI module routed by `main.rs` (help and dispatch tables updated
+  together; no hidden verb drift). `train library` reuses library enumeration
+  and PDF mirror conversion rules; it does not mutate the library.
+- Supported code: `.rs`, `.ts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.py`, `.go`,
+  `.wgsl`; supported prose: `.md`, `.markdown`, `.txt`, `.rhl`, converted PDF
+  text. `train <dir>` never follows symlinks out of root and reuses the
+  standing skipped-directory list and hidden-file skip rule.
+- Extract text-free shapes using existing readers:
+  - code bodies -> operation/contract shapes from the adapter explanation and
+    `Spec`/`Effect` canon (function name/literals become typed slots, effect
+    kinds/order/relations remain);
+  - prose -> query/claim/definition/counterfactual/rule forms from the
+    existing reader/claim projector, with sentence text replaced by its
+    normalized clause shape and a source digest/span pointer.
+- Unsupported/unreadable files are counted with a named cause, never silently
+  treated as trained. The manifest records each analyzed source only after
+  its shapes are extracted and the model is written.
+
+**Falsifier.** Running `train library` twice analyzes zero unchanged docs but
+does analyze an edited/new doc; `train <dir>` misses a nested supported file
+or reads ignored/build trees; a PDF/text sentence appears in the model; a
+failed write leaves a half-updated model/model-manifest pair.
+
+## 3. Relation graph and append-only admission — `[ ]`
+
+**Requirement.** Every learned shape is connected to the model through at
+least one structural relation (`generalizes`, `specializes`, `composes_with`,
+`decomposes_into`, `parameterizes`, `contradicts`, or `binds_surface`); an
+orphan candidate is recorded as a refused cause and never enters the active
+shape graph. Same-shape observations merge provenance; a revised shape adds a
+new id with a `revises` edge. Admission receipts record parent/new model id,
+added/merged/refused counts, and witness digests.
+
+**Engineering design.**
+
+- Use existing canonical keys/LGG where shapes share structure; define
+  explicit relation witnesses (supporting shape IDs or a proof/round-trip).
+- Add `ModelPlan`/receipt validation in `rheo_host::model` and a `verify`
+  check that replays shape payload hashes and relation endpoints.
+- Keep the model file append-only across training updates: a new `parent_id`
+  links the previous payload; no shape removal/silent overwrite.
+
+**Falsifier.** An orphan shape appears in the active model; a relation points
+at a missing id; replay/verify accepts a broken edge; a second training run
+replaces an existing shape id instead of merging provenance; a receipt has no
+parent/model digest.
+
+## 4. Model-assisted prose/code/codegen reasoning — `[ ]`
+
+**Requirement.** Read the shape model behind a capability flag or explicit
+surface and use its shapes as proposals only: query/claim/definition plans for
+prose, operation/contract/rewrite candidates for code and codegen. Existing
+proofs, `WorkspaceView` snapshots, tests, mutants, and `ChangePlan` gates
+remain the authority; a shape with no source/witness support abstains or
+refuses. Model usage carries `model_id` in the answer/receipt.
+
+**Engineering design.**
+
+- Expose model lookup/projection from `rheo_host::model` (shape by scheme,
+  relation neighborhood, surface binding) without adding a second execution
+  engine or putting embeddings/LLM in the answer path.
+- Wire a bounded first consumer: prose question shape -> existing reader
+  assembly order; code change/generation shape -> existing candidate order and
+  template holes, then normal gates. Add `rheo model show|verify|stats`
+  inspection if the CLI needs a read-only surface.
+- Measure with and without the model on existing gold/code fixtures: refusal
+  conversion, proof reach, and codegen/mutant/test results; publish
+  denominators and named refusals. No claim from the model alone upgrades tier
+  or bypasses a citation.
+
+**Falsifier.** A model shape changes an answer without a proof/source witness;
+an answer depends on a learned premise without citing model/source; disabling
+the model loses no measured capability; codegen with the model passes no
+additional test/mutant kill.
+
+## Guardrails
+
+- `models/shape-model.rheom` and its manifest stay out of git (`/models/`,
+  `*.rheom`). No source prose or verbatim definitions in the model.
+- One representation: reuse `Spec`/`Effect`/`Body`/proof/relation laws; no
+  second inference engine, no embedding/LLM in the answer path.
+- Observed never upgrades; learned shapes are `Inferred` proposals; unknown
+  abstains; every answer still carries span/source support.
+- Online/hosted serving is intentionally excluded from this ledger.
