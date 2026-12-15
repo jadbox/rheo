@@ -986,3 +986,12 @@ quarantined (`tour-of-wgsl` duplicate of blessed wgsl), held-out 290/290
 (precision bps 10000), 182 candidates, 13 expectations, 16 plans, 14
 quarantined, 159 refusals, 1.7 MB domain model; shape model unchanged 280 KB
 / 67 shapes / 221 sections; `model verify` passes.
+
+
+### 12.19 Contribution ledger slice
+
+`Contribution` rows are content-addressed in `DomainModel.contributions` and
+verified for endpoint/locator/hash integrity. Page-form language books emit
+scoped `invokes_command` contributions from `$ ` spans to a unique active shell
+domain; contributions never enter the target DomainPack. Fixture test covers
+language→shell contribution without term leakage. `domain-extractor/v18`.

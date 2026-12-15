@@ -772,7 +772,7 @@ and measured precision, with automatic retraction on regressions.
   proposal candidates are labelled `Hypothesized` and quarantined with
   `proposal_replay_failed`/`proposal_kind_refused`/`proposal_parse_failed`;
   admitted proposals enter the same automated gate and never store text.
-- [x] 15.5 Calibration and scale (`domain-extractor/v17`). Library run with
+- [x] 15.5 Calibration and scale (`domain-extractor/v18`). Library run with
   core + blessed catalog + shape index: **36 analyzed** (29 books + 7 blessed),
   **11 active domains** (7 blessed + auto `html5` markup_language, `bash`
   shell, `go` and `rust` programming_language), **5 auto candidates / 4
@@ -782,8 +782,9 @@ and measured precision, with automatic retraction on regressions.
   remains gold seed). 14 quarantined candidates (13 prose lexicons + 1 auto),
   182 candidates, 13 expectations, 16 plans, 159 book refusals
   (`121 no_typed_vocabulary`, `35 untyped_domain_head`, `1 unanchored_theory`,
-  `2 no_laws`), 1.7 MB domain model (content-addressed evidence store), 280 KB
-  / 67 shapes / 221 sections shape model; `model verify` passes. Page-form
+  `2 no_laws`), 1.7 MB domain model (content-addressed evidence store), 26
+  scoped cross-domain contributions from page-form language books to `bash`,
+  280 KB / 67 shapes / 221 sections shape model; `model verify` passes. Page-form
   technical books route by code-declaration score before shell, witness-pair
   derivation cuts library training to ~14 s. Progress events show source
   index/total, current source, auto-accepted domains so far, and per-source
@@ -885,18 +886,20 @@ never move prose or example values into universal facts/rules.
   density, logic/math/law vocabulary). Emit a primary schema and secondary
   schema projections with scores/evidence; add ambiguity/regression fixtures
   (Rust, Go, Bash, mixed tech books, non-theory PDFs).
-- [ ] 17.3 Multi-domain contribution ledger. Add content-addressed
-  `Contribution`/bridge records (source hash, spans, primary domain,
-  target domain/role, relation kind, scope, tier) and persist them once like
-  `AdmissionEvidence`. Cover `applies_recipe`, `invokes_command`,
-  `implements_contract`, `uses_term`, and `example_instance`; expose and
-  verify them in `DomainModel`.
-- [ ] 17.4 Contribution admission and consistency gate. Require target
-  domain/role/expectation, canonical term identity + kind compatibility,
-  exact span replay, non-circular witness, and no target contradiction.
-  Contributions inherit retraction: retracting a domain or contribution
-  receipt removes dependent links from answers while preserving audit history.
-  Add tests for the Rust-book-CLI-to-bash case and cross-domain kind conflict.
+- [~] 17.3 Multi-domain contribution ledger. Added content-addressed
+  `Contribution` rows in `DomainModel.contributions` (source hash, target
+  domain id, relation, term, kind, scope, tier, locator), verified endpoints
+  and IDs, and exposed them in `rheo model domains --json`. `invokes_command`
+  is emitted from page-form language books' `$ ` spans; other relation kinds
+  remain to add. Fixture proves a language book contributes a scoped command
+  link to the shell domain without leaking the term into the target pack.
+- [~] 17.4 Contribution admission and consistency gate. Current gate resolves
+  a unique active target by schema kind, checks schema-allowed term kind,
+  preserves source hash/locator, and keeps contributions out of the target
+  `DomainPack` (fixture covers language→shell command contribution). Still
+  open: canonical shared term ledger, alias collisions, retraction cascade
+  from target/contribution receipts, cross-domain conflict receipts, and
+  coverage of recipe/contract/term/example relation kinds.
 - [ ] 17.5 Cross-source consistency and conflict receipts. Add a shared term
   ledger with aliases/kinds across active domains; detect kind conflicts,
   contradictory ground laws, and alias collisions; quarantine/refuse/retract
@@ -910,10 +913,10 @@ never move prose or example values into universal facts/rules.
   and replay held-out normative blocks; measure precision/recall on gold
   fixtures and local library sources. Existing schema-kind check remains a
   cheap pre-gate, not the final evidence.
-- [ ] 17.8 Reporting and progress for contributions. Extend per-source manifest
-  partitions, `rheo model domains --json`, and `rheo train library` progress
-  events to show primary domains, secondary contributions, covered-by links,
-  and conflicts without mixing them into stdout JSON.
+- [~] 17.8 Reporting and progress for contributions. `rheo model domains --json`
+  now includes `contributions`, and the train report carries
+  `contributions_added`; per-source manifest partitions, progress event
+  contribution lines, covered-by links, and conflict counts remain open.
 
 **Falsifier.** A secondary book example becomes a universal fact/rule in a
 target domain; a contribution lacks target-role/span replay/kind checks; a

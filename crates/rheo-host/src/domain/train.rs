@@ -109,6 +109,7 @@ pub fn train_domains_with_seeds_progress(
     }
     let mut witness_digests = Vec::new();
     let mut plan_ids = Vec::new();
+    let mut pending_contributions: Vec<(String, String, crate::domain_induct::PendingContribution)> = Vec::new();
     // Expectations are knowledge, not a per-source side effect: collect all
     // new expectations and construction-shape role expectations before any
     // candidate is tested for promotion.
@@ -220,6 +221,7 @@ pub fn train_domains_with_seeds_progress(
                     expectations: Vec::new(),
                     refusal: None,
                     evidence: Some(book.evidence),
+                    contributions: book.contributions,
                 }));
             }
         }
@@ -262,6 +264,9 @@ pub fn train_domains_with_seeds_progress(
                 report.refused += 1;
                 *report.refused_causes.entry(cause).or_default() += 1;
                 continue;
+            }
+            for contribution in extracted.contributions.clone() {
+                pending_contributions.push((input.key.clone(), hash.clone(), contribution));
             }
             if let Some(evidence) = extracted.evidence.clone() {
                 let id = evidence.compute_id();
@@ -658,6 +663,41 @@ pub fn train_domains_with_seeds_progress(
             skipped: false,
             auto_accepted: auto_accepted_here,
         });
+    }
+    for (source, source_hash, draft) in pending_contributions {
+        let Some(spec) = crate::schema::spec(&draft.target_schema) else {
+            continue;
+        };
+        let mut targets = model.domains.iter().filter(|domain| {
+            !model.is_retracted(&domain.id)
+                && domain.kind == spec.kind
+                && crate::schema::schema_kinds(&draft.target_schema)
+                    .contains(&draft.kind.as_str())
+        });
+        let Some(target) = targets.next() else {
+            continue;
+        };
+        if targets.next().is_some() {
+            continue;
+        }
+        let contribution = crate::domain::Contribution {
+            id: String::new(),
+            source,
+            source_hash,
+            target_domain: target.id.clone(),
+            relation: draft.relation,
+            term: draft.term,
+            kind: draft.kind,
+            scope: draft.scope,
+            tier: DOMAIN_TIER_INFERRED.to_string(),
+            locator: draft.locator,
+        }
+        .seal();
+        if !model.contributions.contains(&contribution) {
+            model.contributions.push(contribution);
+            report.contributions_added += 1;
+            dirty = true;
+        }
     }
     if dirty || !dir.join(DOMAIN_FILE).exists() {
         model.normalize();

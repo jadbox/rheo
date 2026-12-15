@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v17";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v18";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -360,6 +360,45 @@ pub struct CrossLink {
     pub witness: String,
 }
 
+/// A scoped, source-attested contribution from one book to another domain.
+/// Contribution rows never enter the target DomainPack as universal facts or
+/// rules; they are typed links in the model graph.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Contribution {
+    pub id: String,
+    pub source: String,
+    pub source_hash: String,
+    pub target_domain: String,
+    pub relation: String,
+    pub term: String,
+    pub kind: String,
+    pub scope: String,
+    pub tier: String,
+    pub locator: String,
+}
+
+impl Contribution {
+    pub fn compute_id(&self) -> String {
+        let payload = json!({
+            "source": self.source,
+            "source_hash": self.source_hash,
+            "target_domain": self.target_domain,
+            "relation": self.relation,
+            "term": self.term,
+            "kind": self.kind,
+            "scope": self.scope,
+            "tier": self.tier,
+            "locator": self.locator,
+        });
+        format!("contribution_{}", short_digest(&canonical_json(&payload)))
+    }
+
+    pub fn seal(mut self) -> Self {
+        self.id = self.compute_id();
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DomainModel {
     pub semantics: String,
@@ -382,6 +421,8 @@ pub struct DomainModel {
     pub retracted: Vec<Retraction>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub evidence: BTreeMap<String, AdmissionEvidence>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contributions: Vec<Contribution>,
 }
 
 impl DomainModel {
@@ -398,6 +439,7 @@ impl DomainModel {
             links: Vec::new(),
             retracted: Vec::new(),
             evidence: BTreeMap::new(),
+            contributions: Vec::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -431,6 +473,7 @@ impl DomainModel {
             "links": self.links,
             "retracted": self.retracted,
             "evidence": self.evidence,
+            "contributions": self.contributions,
         });
         format!("domain_model_{}", short_digest(&canonical_json(&payload)))
     }
@@ -487,6 +530,8 @@ impl DomainModel {
             ))
         });
         self.licensed_quotes.dedup();
+        self.contributions.sort();
+        self.contributions.dedup();
         self.links.sort();
         self.links.dedup();
         self.retracted.sort();
@@ -759,6 +804,28 @@ impl DomainModel {
                 return Err(format!(
                     "domain model: expectation `{}` has an empty shape origin",
                     expectation.id
+                ));
+            }
+        }
+        for contribution in &self.contributions {
+            if contribution.id != contribution.compute_id() {
+                return Err(format!(
+                    "domain model: contribution `{}` hash mismatch",
+                    contribution.id
+                ));
+            }
+            if !domain_ids.contains(contribution.target_domain.as_str())
+                || contribution.source.trim().is_empty()
+                || contribution.source_hash.trim().is_empty()
+                || contribution.relation.trim().is_empty()
+                || contribution.term.trim().is_empty()
+                || contribution.kind.trim().is_empty()
+                || contribution.locator.trim().is_empty()
+                || !contribution.locator.contains("line:")
+            {
+                return Err(format!(
+                    "domain model: contribution `{}` has an invalid endpoint/evidence",
+                    contribution.id
                 ));
             }
         }
@@ -1101,6 +1168,7 @@ struct ExtractedSource {
     expectations: Vec<TypedExpectation>,
     refusal: Option<String>,
     evidence: Option<AdmissionEvidence>,
+    contributions: Vec<crate::domain_induct::PendingContribution>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1619,6 +1687,7 @@ fn extract_source_at(
                 expectations,
                 refusal: None,
                 evidence: None,
+                contributions: Vec::new(),
             });
         }
         let cause = if narrative {
@@ -1633,6 +1702,7 @@ fn extract_source_at(
             expectations: Vec::new(),
             refusal: Some(cause.to_string()),
             evidence: None,
+            contributions: Vec::new(),
         });
     }
     let name = main_name.unwrap_or_else(|| "domain".to_string());
@@ -1699,6 +1769,7 @@ fn extract_source_at(
         expectations,
         refusal: None,
         evidence: None,
+        contributions: Vec::new(),
     })
 }
 
@@ -2371,6 +2442,7 @@ fn extract_blessed_source(
         expectations,
         refusal: None,
         evidence: None,
+        contributions: Vec::new(),
     })
 }
 

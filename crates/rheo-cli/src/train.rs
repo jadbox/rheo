@@ -671,6 +671,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "links": domain_model.links,
                         "retracted": domain_model.retracted,
                         "evidence": domain_model.evidence,
+                        "contributions": domain_model.contributions,
                         "last_receipt": manifest.as_ref().and_then(|manifest| manifest.last_receipt.clone()),
                         "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
                         "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),

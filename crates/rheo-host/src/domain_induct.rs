@@ -26,10 +26,20 @@ const MAX_SIGNATURES: usize = 128;
 const MAX_RECIPES: usize = 80;
 const MAX_TERMS: usize = 160;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingContribution {
+    pub target_schema: String,
+    pub relation: String,
+    pub term: String,
+    pub kind: String,
+    pub scope: String,
+    pub locator: String,
+}
+
 pub struct BookExtraction {
     pub candidate: DomainCandidate,
     pub evidence: AdmissionEvidence,
+    pub contributions: Vec<PendingContribution>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -254,6 +264,7 @@ struct Builder {
     conflict: bool,
     explicit_rules: usize,
     notes: Vec<String>,
+    contributions: Vec<PendingContribution>,
 }
 
 impl Builder {
@@ -508,7 +519,11 @@ impl Builder {
             }],
         };
         crate::domain::seal_candidate(&mut candidate);
-        BookExtraction { candidate, evidence }
+        BookExtraction {
+            candidate,
+            evidence,
+            contributions: self.contributions,
+        }
     }
 }
 
@@ -764,6 +779,28 @@ fn extract_page_language_book(
             .map(|(_, term)| term.clone())
             .unwrap_or_else(|| head_for_section.clone())
     };
+    let shell_prompt = Regex::new(r"^\$\s+([A-Za-z_][A-Za-z0-9_.-]*)").unwrap();
+    let mut contribution_terms: BTreeSet<String> = BTreeSet::new();
+    for (index, raw) in lines.iter().enumerate() {
+        if let Some(caps) = shell_prompt.captures(raw.trim()) {
+            let cmd = normalize_id(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if cmd.len() >= 2
+                && cmd.len() <= 40
+                && !reserved_term(&cmd)
+                && contribution_terms.insert(cmd.clone())
+                && builder.contributions.len() < 32
+            {
+                builder.contributions.push(PendingContribution {
+                    target_schema: "shell".to_string(),
+                    relation: "invokes_command".to_string(),
+                    term: cmd,
+                    kind: "operation".to_string(),
+                    scope: "instance".to_string(),
+                    locator: format!("line:{}", index + 1),
+                });
+            }
+        }
+    }
     let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_:<>]+))?").unwrap();
     let func_re = Regex::new(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
     let type_re = Regex::new(r"^\s*(?:pub\s+)?(?:struct|enum|type|interface)\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
@@ -1648,6 +1685,7 @@ mod tests {
             "=== page 3 ===",
             "Functions",
             "Functions declare inputs and outputs in this reference.",
+            "$ cargo run",
             "fn alpha(x: i32) -> i32",
             "fn beta(x: i32) -> i32",
             "",
@@ -1678,6 +1716,52 @@ mod tests {
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
         assert!(model.domains.iter().any(|d| d.name == "zap" && d.kind == "programming_language"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn language_book_can_contribute_a_scoped_shell_command_without_polluting_shell() {
+        let dir = scratch("contrib");
+        let models = dir.join("models");
+        let shell_path = dir.join("shell.txt");
+        let lang_path = dir.join("lang.txt");
+        fs::write(&shell_path, shell_book()).unwrap();
+        fs::write(&lang_path, page_language_book()).unwrap();
+        let inputs = vec![
+            TrainInput {
+                key: "library:shell.txt".to_string(),
+                path: shell_path,
+                kind: "library".to_string(),
+                content: Ok(shell_book()),
+            },
+            TrainInput {
+                key: "library:lang.txt".to_string(),
+                path: lang_path,
+                kind: "library".to_string(),
+                content: Ok(page_language_book()),
+            },
+        ];
+        let report = train_domains_with_seeds(&models, inputs, None, None).unwrap();
+        assert_eq!(report.auto_admitted, 2, "{report:?}");
+        assert_eq!(report.contributions_added, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert_eq!(model.contributions.len(), 1);
+        let contribution = &model.contributions[0];
+        assert_eq!(contribution.relation, "invokes_command");
+        assert_eq!(contribution.term, "cargo");
+        assert_eq!(contribution.scope, "instance");
+        let target = model
+            .domains
+            .iter()
+            .find(|domain| domain.id == contribution.target_domain)
+            .expect("target shell domain");
+        assert_eq!(target.kind, "shell");
+        assert!(
+            !target.pack_text.contains("cargo"),
+            "secondary contribution leaked into target pack: {}",
+            target.pack_text
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
