@@ -819,6 +819,12 @@ one pure admission plan; remove duplicated schema/extraction/admission policy.
   expectation, and supersession from candidate + evidence + active model;
   `train_domains_with_seeds` only applies the plan and handles I/O/cache/
   report updates.
+- [x] Unified candidate pack compiler: `compile_candidate_pack` serves both
+  lexicon and domain modes; rule predicates use
+  `domain_pack::is_builtin_relation` instead of a copied builtin list.
+- [x] Shared `learn::TrainCache` + `CachedSource` trait: model and domain
+  manifests use the same cache-validity, stale-row clearing, and per-source
+  hash/kind/extractor check.
 - [x] `domain-extractor/v16`; model verify, host domain/induct tests, CLI
   domain/train tests, and clippy pass. Library v16 measurement: 36 analyzed,
   9 active domains, 5 auto candidates / 2 admitted / 3 quarantined / 0

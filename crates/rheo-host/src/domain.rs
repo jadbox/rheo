@@ -945,6 +945,20 @@ pub struct DomainTrainedSource {
     pub held_out_matched: usize,
 }
 
+impl learn::CachedSource for DomainTrainedSource {
+    fn source_hash(&self) -> &str {
+        &self.hash
+    }
+
+    fn source_kind(&self) -> &str {
+        &self.kind
+    }
+
+    fn source_extractor(&self) -> &str {
+        &self.extractor
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct DomainReceipt {
     #[serde(default)]
@@ -1986,36 +2000,63 @@ fn first_provenance(candidate: &DomainCandidate) -> Result<&DomainProvenance, St
 }
 
 fn rule_predicates(rule: &str) -> Vec<(String, usize)> {
-    let builtin: BTreeSet<&str> = [
-        "is_a",
-        "associative",
-        "commutative",
-        "idempotent",
-        "kind",
-        "key",
-        "partition",
-        "inherits",
-        "binds",
-    ]
-    .into_iter()
-    .collect();
     let mut out: Vec<(String, usize)> = calls(rule)
         .into_iter()
-        .filter(|(name, _)| !builtin.contains(name.as_str()))
+        .filter(|(name, _)| !rheo_reason::domain_pack::is_builtin_relation(name))
         .collect();
     out.sort();
     out.dedup();
     out
 }
 
-/// Compile a quarantined lexicon for prose-only sources: typed terms and
-/// relations, no laws or rules. It cannot promote or answer as a domain; it
-/// preserves the candidate for later expectation/law assembly and audit.
-fn build_lexicon_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PackMode {
+    Lexicon,
+    Domain,
+}
+
+/// Compile a candidate through one pack path. Lexicon mode preserves typed
+/// terms/relations without laws; Domain mode enforces the theory laws,
+/// anchored-head/rule checks, lawful derivation, and every rule-head
+/// derivation. One compiler means the two modes cannot drift.
+fn compile_candidate_pack(
+    candidate: &DomainCandidate,
+    mode: PackMode,
+) -> Result<DomainPack, String> {
     let provenance = first_provenance(candidate)?;
     let span = format!("{}:{}", provenance.source, provenance.locator);
     if candidate.concepts.is_empty() {
         return Err("no_typed_vocabulary".to_string());
+    }
+    if mode == PackMode::Domain {
+        if candidate.laws.is_empty() {
+            return Err(if matches!(candidate.scope, DomainScope::Scoped { .. }) {
+                "description_only".to_string()
+            } else {
+                "no_laws".to_string()
+            });
+        }
+        for law in &candidate.laws {
+            if law.formula.trim().is_empty() {
+                return Err("empty_law".to_string());
+            }
+            if let Some((left, right)) = law.formula.split_once('=')
+                && left.trim() == right.trim()
+            {
+                return Err("tautology".to_string());
+            }
+            if law.kind == "rule" && !law.formula.contains(":-") {
+                return Err("malformed_rule".to_string());
+            }
+        }
+        if generic_domain_kind(&candidate.kind) {
+            return Err("untyped_domain_head".to_string());
+        }
+        if !candidate.laws.iter().any(|law| {
+            law_is_anchored(&candidate.name, &candidate.kind, &candidate.concepts, law)
+        }) {
+            return Err("unanchored_theory".to_string());
+        }
     }
     let terms: Vec<PackTerm> = candidate
         .concepts
@@ -2052,175 +2093,36 @@ fn build_lexicon_pack(candidate: &DomainCandidate) -> Result<DomainPack, String>
             span: span.clone(),
         });
     }
-    let relations: Vec<Relation> = relation_decls
-        .into_iter()
-        .map(|(name, arity)| Relation {
-            name,
-            arity,
-            span: span.clone(),
-        })
-        .collect();
-    let pack = DomainPack::compile_parts(
-        &format!("lexicon-{}", candidate.name),
-        &PackParts {
-            terms: &terms,
-            relations: &relations,
-            facts: &facts,
-            ..PackParts::default()
-        },
-    )
-    .map_err(|_| "malformed_pack".to_string())?;
-    let parsed = DomainPack::parse(&pack.to_text())?;
-    if !parsed.check() || parsed.hash != pack.hash {
-        return Err("pack_round_trip".to_string());
-    }
-    Ok(pack)
-}
-
-fn generic_domain_kind(kind: &str) -> bool {
-    matches!(
-        kind,
-        "entity" | "thing" | "example" | "great_example" | "term" | "word" | "concept"
-    )
-}
-
-fn formula_has_ident(formula: &str, ident: &str) -> bool {
-    if ident.len() < 2 {
-        return false;
-    }
-    let lower = ident.to_ascii_lowercase();
-    formula.match_indices(&lower).any(|(at, _)| {
-        let before = formula[..at].chars().next_back();
-        let after = formula[at + lower.len()..].chars().next();
-        let boundary = |ch: Option<char>| {
-            ch.is_none_or(|ch| !ch.is_alphanumeric() && ch != '_')
-        };
-        boundary(before) && boundary(after)
-    })
-}
-
-/// A domain law must be about the candidate's named head or a declared
-/// non-generic concept/kind. Rule-local prose terms are not anchors; matching
-/// is identifier-bounded so concept `a`/`x` cannot match a letter in a word.
-fn law_is_anchored(
-    name: &str,
-    kind: &str,
-    concepts: &[Concept],
-    law: &DomainLaw,
-) -> bool {
-    let formula = law.formula.to_ascii_lowercase();
-    if formula_has_ident(&formula, name)
-        || (!generic_domain_kind(kind) && formula_has_ident(&formula, kind))
-    {
-        return true;
-    }
-    concepts.iter().any(|concept| {
-        !generic_domain_kind(&concept.kind)
-            && (formula_has_ident(&formula, &concept.name)
-                || formula_has_ident(&formula, &concept.kind))
-    })
-}
-
-fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
-    let provenance = first_provenance(candidate)?;
-    let span = format!("{}:{}", provenance.source, provenance.locator);
-    if candidate.concepts.is_empty() {
-        return Err("no_typed_vocabulary".to_string());
-    }
-    if candidate.laws.is_empty() {
-        return Err(if matches!(candidate.scope, DomainScope::Scoped { .. }) {
-            "description_only".to_string()
-        } else {
-            "no_laws".to_string()
-        });
-    }
-    for law in &candidate.laws {
-        if law.formula.trim().is_empty() {
-            return Err("empty_law".to_string());
-        }
-        if let Some((left, right)) = law.formula.split_once('=')
-            && left.trim() == right.trim()
-        {
-            return Err("tautology".to_string());
-        }
-        if law.kind == "rule" && !law.formula.contains(":-") {
-            return Err("malformed_rule".to_string());
-        }
-    }
-    if generic_domain_kind(&candidate.kind) {
-        return Err("untyped_domain_head".to_string());
-    }
-    if !candidate
-        .laws
-        .iter()
-        .any(|law| law_is_anchored(&candidate.name, &candidate.kind, &candidate.concepts, law))
-    {
-        return Err("unanchored_theory".to_string());
-    }
-    let terms: Vec<PackTerm> = candidate
-        .concepts
-        .iter()
-        .map(|concept| PackTerm {
-            name: concept.name.clone(),
-            kind: concept.kind.clone(),
-            span: span.clone(),
-        })
-        .collect();
-    let mut relation_decls: BTreeMap<String, usize> = BTreeMap::new();
-    let mut facts: Vec<Fact> = Vec::new();
-    for relation in &candidate.relations {
-        let pred = normalize_id(&relation.kind);
-        if pred.is_empty() {
-            continue;
-        }
-        let arity = 2usize;
-        relation_decls.entry(pred.clone()).or_insert(arity);
-        facts.push(Fact {
-            pred,
-            args: vec![relation.from.clone(), relation.to.clone()],
-            span: span.clone(),
-        });
-    }
-    for fact in &candidate.facts {
-        let pred = normalize_id(&fact.pred);
-        if pred.is_empty() || fact.args.is_empty() {
-            continue;
-        }
-        relation_decls.entry(pred.clone()).or_insert(fact.args.len());
-        facts.push(Fact {
-            pred,
-            args: fact.args.clone(),
-            span: span.clone(),
-        });
-    }
     let mut rules: Vec<RuleDecl> = Vec::new();
-    for law in &candidate.laws {
-        if law.kind == "rule" {
-            let text = law.formula.trim().trim_end_matches('.').to_string();
-            for (pred, arity) in rule_predicates(&text) {
-                relation_decls.entry(pred).or_insert(arity);
+    if mode == PackMode::Domain {
+        for law in &candidate.laws {
+            if law.kind == "rule" {
+                let text = law.formula.trim().trim_end_matches('.').to_string();
+                for (pred, arity) in rule_predicates(&text) {
+                    relation_decls.entry(pred).or_insert(arity);
+                }
+                rules.push(RuleDecl {
+                    text,
+                    span: span.clone(),
+                    premise: String::new(),
+                    conclusion: String::new(),
+                });
             }
-            rules.push(RuleDecl {
-                text,
+            facts.push(Fact {
+                pred: "holds_law".to_string(),
+                args: vec![candidate.name.clone(), law.name.clone()],
                 span: span.clone(),
-                premise: String::new(),
-                conclusion: String::new(),
             });
         }
-        facts.push(Fact {
-            pred: "holds_law".to_string(),
-            args: vec![candidate.name.clone(), law.name.clone()],
+        relation_decls.insert("holds_law".to_string(), 2);
+        relation_decls.insert("lawful".to_string(), 1);
+        rules.push(RuleDecl {
+            text: "lawful(?x) :- holds_law(?x, ?law)".to_string(),
             span: span.clone(),
+            premise: String::new(),
+            conclusion: String::new(),
         });
     }
-    relation_decls.insert("holds_law".to_string(), 2);
-    relation_decls.insert("lawful".to_string(), 1);
-    rules.push(RuleDecl {
-        text: "lawful(?x) :- holds_law(?x, ?law)".to_string(),
-        span: span.clone(),
-        premise: String::new(),
-        conclusion: String::new(),
-    });
     let relations: Vec<Relation> = relation_decls
         .into_iter()
         .map(|(name, arity)| Relation {
@@ -2229,8 +2131,12 @@ fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> 
             span: span.clone(),
         })
         .collect();
+    let pack_name = match mode {
+        PackMode::Lexicon => format!("lexicon-{}", candidate.name),
+        PackMode::Domain => format!("domain-{}", candidate.name),
+    };
     let pack = DomainPack::compile_parts(
-        &format!("domain-{}", candidate.name),
+        &pack_name,
         &PackParts {
             terms: &terms,
             relations: &relations,
@@ -2243,6 +2149,9 @@ fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> 
     let parsed = DomainPack::parse(&pack.to_text())?;
     if !parsed.check() || parsed.hash != pack.hash {
         return Err("pack_round_trip".to_string());
+    }
+    if mode == PackMode::Lexicon {
+        return Ok(pack);
     }
     if !pack.derives("lawful", &[candidate.name.as_str()]) {
         return Err("no_derivation".to_string());
@@ -2305,6 +2214,58 @@ fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> 
         return Err("unlicensed_source".to_string());
     }
     Ok(pack)
+}
+
+fn build_lexicon_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
+    compile_candidate_pack(candidate, PackMode::Lexicon)
+}
+
+fn generic_domain_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "entity" | "thing" | "example" | "great_example" | "term" | "word" | "concept"
+    )
+}
+
+fn formula_has_ident(formula: &str, ident: &str) -> bool {
+    if ident.len() < 2 {
+        return false;
+    }
+    let lower = ident.to_ascii_lowercase();
+    formula.match_indices(&lower).any(|(at, _)| {
+        let before = formula[..at].chars().next_back();
+        let after = formula[at + lower.len()..].chars().next();
+        let boundary = |ch: Option<char>| {
+            ch.is_none_or(|ch| !ch.is_alphanumeric() && ch != '_')
+        };
+        boundary(before) && boundary(after)
+    })
+}
+
+/// A domain law must be about the candidate's named head or a declared
+/// non-generic concept/kind. Rule-local prose terms are not anchors; matching
+/// is identifier-bounded so concept `a`/`x` cannot match a letter in a word.
+fn law_is_anchored(
+    name: &str,
+    kind: &str,
+    concepts: &[Concept],
+    law: &DomainLaw,
+) -> bool {
+    let formula = law.formula.to_ascii_lowercase();
+    if formula_has_ident(&formula, name)
+        || (!generic_domain_kind(kind) && formula_has_ident(&formula, kind))
+    {
+        return true;
+    }
+    concepts.iter().any(|concept| {
+        !generic_domain_kind(&concept.kind)
+            && (formula_has_ident(&formula, &concept.name)
+                || formula_has_ident(&formula, &concept.kind))
+    })
+}
+
+fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
+    compile_candidate_pack(candidate, PackMode::Domain)
 }
 
 fn shape_expectations(dir: &Path) -> Result<Vec<TypedExpectation>, String> {
@@ -2961,13 +2922,14 @@ pub fn train_domains_with_seeds(
     }
     let existing = load_domain_model(dir)?;
     let mut manifest = load_domain_manifest(dir)?.unwrap_or_default();
-    let cache_valid = existing.as_ref().is_some_and(|model| {
-        manifest.extractor == DOMAIN_EXTRACTOR && manifest.model_id == model.model_id
-    });
-    if !cache_valid {
-        manifest.sources.clear();
-        manifest.extractor = DOMAIN_EXTRACTOR.to_string();
-    }
+    let cache = learn::TrainCache::new(
+        existing.as_ref().map(|model| model.model_id.as_str()),
+        &manifest.extractor,
+        &manifest.model_id,
+        DOMAIN_EXTRACTOR,
+    );
+    let cache_valid = cache.valid;
+    cache.prepare(&mut manifest.sources, &mut manifest.extractor);
     let old_model = existing.clone();
     let old_id = existing.as_ref().map(|model| model.model_id.clone());
     let mut model = existing.unwrap_or_else(DomainModel::empty);
@@ -3013,16 +2975,7 @@ pub fn train_domains_with_seeds(
             continue;
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        let already = learn::cache_hit(
-            cache_valid,
-            &manifest.sources,
-            &input.key,
-            &hash,
-            &input.kind,
-            DOMAIN_EXTRACTOR,
-            |trained| (&trained.hash, &trained.kind, &trained.extractor),
-        );
-        if already {
+        if cache.hit(&manifest.sources, &input.key, &hash, &input.kind) {
             continue;
         }
         if let Ok(extracted) =
@@ -3067,15 +3020,7 @@ pub fn train_domains_with_seeds(
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if learn::cache_hit(
-            cache_valid,
-            &manifest.sources,
-            &input.key,
-            &hash,
-            &input.kind,
-            DOMAIN_EXTRACTOR,
-            |trained| (&trained.hash, &trained.kind, &trained.extractor),
-        ) {
+        if cache.hit(&manifest.sources, &input.key, &hash, &input.kind) {
             report.skipped += 1;
             continue;
         }

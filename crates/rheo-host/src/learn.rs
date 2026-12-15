@@ -145,21 +145,59 @@ pub fn atomic_save_pair(
     outcome
 }
 
-/// One source cache lookup shared by both manifests.
-pub fn cache_hit<T>(
-    cache_valid: bool,
-    sources: &BTreeMap<String, T>,
-    key: &str,
-    hash: &str,
-    kind: &str,
-    extractor: &str,
-    fields: impl Fn(&T) -> (&str, &str, &str),
-) -> bool {
-    cache_valid
-        && sources.get(key).is_some_and(|trained| {
-            let (trained_hash, trained_kind, trained_extractor) = fields(trained);
-            trained_hash == hash && trained_kind == kind && trained_extractor == extractor
-        })
+/// A manifest source row exposes the three fields the shared cache checks.
+pub trait CachedSource {
+    fn source_hash(&self) -> &str;
+    fn source_kind(&self) -> &str;
+    fn source_extractor(&self) -> &str;
+}
+
+/// One cache view shared by shape and domain training. `new` derives validity
+/// from the model/extractor pair; `prepare` clears stale source rows; `hit`
+/// answers the per-source hash/kind/extractor check.
+#[derive(Clone, Debug)]
+pub struct TrainCache {
+    pub valid: bool,
+    pub extractor: String,
+}
+
+impl TrainCache {
+    pub fn new(
+        existing_model_id: Option<&str>,
+        manifest_extractor: &str,
+        manifest_model_id: &str,
+        extractor: &str,
+    ) -> Self {
+        let valid = existing_model_id.is_some_and(|model_id| {
+            manifest_extractor == extractor && manifest_model_id == model_id
+        });
+        Self {
+            valid,
+            extractor: extractor.to_string(),
+        }
+    }
+
+    pub fn prepare<S>(&self, sources: &mut BTreeMap<String, S>, manifest_extractor: &mut String) {
+        if !self.valid {
+            sources.clear();
+            *manifest_extractor = self.extractor.clone();
+        }
+    }
+
+    pub fn hit<S: CachedSource>(
+        &self,
+        sources: &BTreeMap<String, S>,
+        key: &str,
+        hash: &str,
+        kind: &str,
+    ) -> bool {
+        self.valid
+            && sources.get(key).is_some_and(|trained| {
+                trained.source_hash() == hash
+                    && trained.source_kind() == kind
+                    && trained.source_extractor() == self.extractor
+            })
+    }
 }
 
 /// Deterministic text normalization for OCR/PDF mirrors. Preserves line

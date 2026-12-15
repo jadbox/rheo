@@ -418,6 +418,20 @@ pub struct TrainedSource {
     pub shapes: usize,
 }
 
+impl learn::CachedSource for TrainedSource {
+    fn source_hash(&self) -> &str {
+        &self.hash
+    }
+
+    fn source_kind(&self) -> &str {
+        &self.kind
+    }
+
+    fn source_extractor(&self) -> &str {
+        &self.extractor
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelReceipt {
     pub parent_id: Option<String>,
@@ -548,13 +562,14 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
     }
     let existing = load(model_dir)?;
     let mut manifest = load_manifest(model_dir)?.unwrap_or_default();
-    let cache_valid = existing.as_ref().is_some_and(|model| {
-        manifest.extractor == MODEL_EXTRACTOR && manifest.model_id == model.model_id
-    });
-    if !cache_valid {
-        manifest.sources.clear();
-        manifest.extractor = MODEL_EXTRACTOR.to_string();
-    }
+    let cache = learn::TrainCache::new(
+        existing.as_ref().map(|model| model.model_id.as_str()),
+        &manifest.extractor,
+        &manifest.model_id,
+        MODEL_EXTRACTOR,
+    );
+    let cache_valid = cache.valid;
+    cache.prepare(&mut manifest.sources, &mut manifest.extractor);
     let old_model = existing.clone();
     let old_id = existing.as_ref().map(|model| model.model_id.clone());
     let mut model = existing.unwrap_or_else(ShapeModel::empty);
@@ -582,14 +597,11 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if learn::cache_hit(
-            cache_valid,
+        if cache.hit(
             &manifest.sources,
             &input.key,
             &hash,
             &input.kind,
-            MODEL_EXTRACTOR,
-            |trained| (&trained.hash, &trained.kind, &trained.extractor),
         ) {
             report.skipped += 1;
             continue;

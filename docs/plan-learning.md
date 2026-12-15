@@ -963,3 +963,6 @@ After the evidence-ledger dedup and schema/outline consolidation, library v16
 34/34, precision bps 10000), 182 candidates, 12 expectations, 12 plans, 16
 quarantined, 159 refusals, domain model 1.3 MB (from 1.5 MB), shape model
 280 KB / 67 shapes / 221 sections; `model verify` passes.
+- Follow-up cleanup: one `compile_candidate_pack` path for lexicon/domain
+  packs; one `learn::TrainCache` + `CachedSource` trait for shape/domain
+  manifest caching; builtin relation checks reuse `DomainPack`.
