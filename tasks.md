@@ -286,6 +286,57 @@ as a construction shape; a shape missing render/input/resolve is admitted as
 or the shape changes no measured codegen test/mutant result over the existing
 generator.
 
+## 7. Automatic domain learning with predictive promotion — `[ ]`
+
+**Requirement.** Learn scoped domain candidates (typed concepts, signatures,
+axioms, relations) from definitions/laws in library and directory sources,
+without storing prose definitions or classifying a movie/fiction book as a
+domain. A domain is a checked theory with typed symbols and inferential laws;
+candidates that fill an existing typed expectation in admitted shape/domain
+knowledge (construction-shape role, `requires`/`uses`/`specializes` slot,
+or named missing premise) are promoted automatically after proof,
+counterexample, witness, and rights gates. Unexplained candidates remain
+quarantined with named causes. Domain updates are versioned, append-only, and
+replay-checked; model-only answers render canonical formal definitions labelled
+`Inferred` with `model_id` and refuse verbatim quotes without a licensed source.
+
+**Engineering design.**
+
+- Add a domain artifact under `./models/` (`domain-model.rheom` or
+  `domains/<id>.rheom`) using `DomainPack`/proof IR records + provenance,
+  relations, receipts; share the existing store/manifest/cache/replay
+  machinery, not the `ShapeRecord` schema.
+- Add structural extraction/classification: typed vocabulary/signatures,
+  non-tautological laws, held-out derivation, counterexample scan,
+  corroboration; movie/narrative text fails as `description_only`/`no_laws`;
+  explicit fictional rule systems are scoped `Declared` packs only.
+- Add predictive promotion: maintain typed expectations from existing
+  construction shapes/domains; promote candidates filling an expectation with
+  compatible type/arity/law witnesses; record expectation + witness in
+  `ModelPlan` receipt; otherwise quarantine with `no_expectation`,
+  `type_mismatch`, `counterexample`, `unlicensed_source`, etc.
+- Add rights gate: canonical symbolic definitions/axioms only; no copied
+  prose/definitions by default; optional licensed quote record; source
+  digests/spans/license/tier; per-tenant/private scope.
+- Add CLI/model surface (`rheo train domains`, `rheo model domains|verify`)
+  and model-only answer rendering through existing envelope with `Inferred`,
+  `model_id`, support digests; quote request refusal.
+
+**Falsifier.** A movie/fiction book enters the shared active domain model; a
+candidate with no existing expectation promotes; a contradictory or
+counterexampled domain promotes; verbatim definition/prose enters the domain
+model without an explicit licensed quote record; a domain update drops an old
+supported answer; or disabling the model loses a measured canonical
+structural answer.
+
+**Slices.**
+
+- [ ] D0 — domain artifact schema/store/candidate records + verify/tamper.
+- [ ] D1 — domain extraction/classification and held-out proof gate.
+- [ ] D2 — predictive promotion from existing typed expectations + receipt.
+- [ ] D3 — model-only canonical definition answer/render + quote refusal and
+  replay tests.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,

@@ -1,6 +1,8 @@
 # Plan learning — a universal shape model for Rheo
 
-**Status:** Proposed (2026-12-14). No implementation yet.
+**Status:** Partially implemented (2026-12-15): form model, manifests, training,
+shape admission, and bounded consumers landed; construction and domain layers
+are scoped below.
 **Scope:** a persistent, versioned logic/proof model that learns solution
 *shapes* from attested materials and gated usage, improves prose/code/codegen
 reasoning, and can power a hosted server without storing source prose.
@@ -473,3 +475,150 @@ pass the headless driver test or whose role mutant survives is not accepted.
 - **Platform boundary:** start with one bounded language/platform and a
   `render_loop`/`game_loop` fixture; do not claim general game synthesis from a
   single skeleton.
+
+
+## 12. Automatic domain learning and predictive promotion
+
+A shape model learns reusable *forms*. A domain model learns a scoped,
+checkable *theory*: typed symbols, operations, relations, and laws. They share
+the model store, provenance, receipts, and replay discipline, but they are
+separate artifacts with separate admission gates and rights policies.
+
+### 12.1 What counts as a domain
+
+A domain is not a document, genre, title, or topic. It is an extracted
+structure that satisfies all of:
+
+1. **Typed vocabulary and signatures** — terms have sorts/arities; operations
+   have typed inputs/outputs; relations are declared.
+2. **Inferential laws** — at least one non-tautological equation, rule, axiom,
+   or constraint that derives new statements from admitted facts.
+3. **Reuse and closure** — the same symbols participate consistently across
+   multiple claims and yield held-out consequences.
+4. **Falsifiability** — removing a law breaks a named derivation; adding a
+   contradictory fact produces a conflict receipt rather than a silent answer.
+5. **Corroboration** — independent source witnesses or a replayable proof;
+   a single ambiguous sentence never establishes a domain.
+
+A movie, novel, or fictional book is not a domain by classification. It can
+contribute a concept lexicon, narrative events, or a scoped fictional theory
+only if it explicitly states consistent formal rules; even then its domain
+pack is marked `Declared`/scoped, not global observed truth. A book that
+mentions a domain without stating its laws is refused as `description_only` or
+`no_laws`. No genre classifier, embedding, or LLM decides this; a model may
+propose extraction candidates only.
+
+### 12.2 Transactional form: store the theory, not the prose
+
+The domain artifact is a versioned, content-addressed theory (a verified
+`DomainPack`-like record with concept/signature/axiom/relation entries), never
+source paragraphs. Default storage:
+
+- short term/symbol identifiers and typed signatures;
+- canonical axioms/rules/equations in the shared logic/IR;
+- relation edges to concepts, rules, and learned shapes;
+- provenance digests, span pointers, license/consent, tier `Inferred`;
+- model ID, parent ID, admission receipt, replay witness.
+
+No verbatim definitions, explanatory prose, examples, exercises, or glossary
+blocks are stored by default. A single definition quote may be retained only
+when attached to explicit rights/license metadata; otherwise a canonical
+formal definition is synthesized from the record. Mathematical facts/formulas
+may be unprotectable ideas, but exact wording can still be expressive content;
+the engineering rule is conservative, not legal advice.
+
+### 12.3 Predictive promotion — not just quarantine
+
+Candidates are quarantined only when nothing in existing knowledge predicts
+them. When admitted domain/shape knowledge already contains a **typed
+expectation**, a candidate that fills it can promote automatically after the
+normal proof and rights gates.
+
+Existing knowledge can predict a candidate through:
+
+- a construction/operation shape with an unfilled typed role (for example a
+  `game_loop` expecting `input`, `rules`, `render`, `state`);
+- an existing domain concept with `requires`, `uses`, `specializes`, or
+  `expected_relation` edges to unresolved symbols;
+- a proof obligation or named `Unknown` whose missing premise is a typed
+  concept/law;
+- a relation pattern with one open endpoint and a compatible type/arity.
+
+A candidate is **predictively promoted** only if all hold:
+
+1. it fills at least one existing typed expectation with a compatible symbol,
+   signature, law, or relation (not string similarity);
+2. its laws pass consistency/proof replay and counterexample scan;
+3. every promoted node carries a source witness and allowed rights/scope;
+4. a `ModelPlan` receipt records the expectation ID/type/witness it satisfied.
+
+Otherwise it remains in quarantine with a named cause (`no_expectation`,
+`type_mismatch`, `counterexample`, `unlicensed_source`, `no_laws`, ...).
+Promotion is still append-only, `Inferred` (or `Declared` for scoped fictional
+packs), replay-checked, and revocable only by a new version/retraction receipt.
+
+Example: if the model already knows an `AlgebraicStructure` role graph expects
+a carrier vector space and a quadratic form, a candidate `CliffordAlgebra` with
+those typed components and verified laws fills the expected structure and is
+promoted. If the model also has a `game_loop` construction shape expecting
+input/rules/render/state roles, a candidate source defining those typed roles
+and constraints fills that expected construction and is promoted. Conversely a
+novel concept with no predicted typed slot stays quarantined until corroborated
+or connected.
+
+### 12.4 Sharing architecture with form learning
+
+**Shared platform:** source enumeration/hash cache, `./models/` store,
+canonical serialization, content IDs, atomic save, `parent_id`, manifest cache,
+relation edges/witnesses, admission receipts, replay/non-invalidation, tier/
+provenance rules, and CLI training/reporting conventions.
+
+**Separate payloads:** `shape-model.rheom` for shapes and
+`domain-model.rheom`/`domains/<id>.rheom` for domain theories. Domain records
+reuse `DomainPack` verification and the reasoner's proof engine; shape records
+reuse `Spec`/`Effect`/`CoreIR` patterns. Shapes can reference domain roles and
+domains can reference shape templates through relations, but they are not one
+record type.
+
+**Different gates:** shapes pass specialization/round-trip and LGG witness
+checks; domains must pass structural domain classification, held-out
+derivation/proof replay, consistency/counterexample checks, and rights/scope
+gate. A domain update cannot silently invalidate an old supported answer;
+domain versions replay independently and old shapes remain stable.
+
+### 12.5 Answer behavior from a domain model
+
+With the source present, answers cite spans and may quote under license. With
+**only the domain model**, an answer is a canonical structural definition:
+
+```text
+Clifford algebra
+kind: associative algebra / algebraic structure
+components: V vector space, q quadratic form, product, unit 1
+laws: v * v = q(v) * 1; v*w + w*v = 2 B(v,w) * 1
+basis: model-derived (Inferred, model_id=...)
+provenance: source digests/spans (text not retained)
+```
+
+A verbatim quote request without a licensed source refuses with
+`no_licensed_source`. A consequence not proved from the admitted laws returns
+`Unknown` with the missing law. No model answer upgrades to `Observed`.
+
+### 12.6 Gates and first slices
+
+- **D0 — domain artifact and candidate store.** Schema/verify/version/receipt
+  for domain candidates and active packs; no answer change; text-free audit.
+- **D1 — structural domain extraction/classification.** Extract concepts,
+  typed signatures, and axioms from definitions/laws; mixed-corpus gate
+  (fiction/movie text must not become active domains); held-out derivation and
+  counterexample gate.
+- **D2 — predictive promotion.** Implement expected typed roles/relations from
+  existing shapes/domains and automatic promotion when a candidate fills them;
+  receipt names the expectation; quarantine otherwise.
+- **D3 — model-only answers and proof use.** Canonical formal definition render,
+  `Inferred`/`model_id` envelope, quote refusal, proof/replay tests.
+- **Falsifier:** a movie/fiction book enters the shared domain model; a
+  candidate with no expectation promotes; a candidate with a wrong/contradictory
+  law promotes; any verbatim definition/prose enters `domain-model.rheom`
+  without an explicit licensed quote record; disabling the domain model loses a
+  proved model-only structural answer; or an update invalidates an old answer.
