@@ -343,3 +343,133 @@ is measured on prose and code should session telemetry and hosted PDF ingestion
 be connected. This keeps the learning loop honest: every new shape is tied to an
 existing form and a replayable witness, and every model version remains
 reversible and auditable.
+
+## 11. Construction shapes for codegen — the game-loop target
+
+A flat operation shape (`bind -> guard -> fold -> return`) is enough to
+recognize or validate a simple body, but not to generate a program with a
+control loop. Codegen needs **construction shapes**: reusable, platform-neutral
+control skeletons with typed holes, role phases, ordering constraints, and
+subshape relations. The model still stores no source code; it stores the form
+of the loop and witnesses that instances realize it.
+
+### 11.1 Shape form
+
+Use the existing `CoreIR` primitives as the pattern language: `Seq` for phase
+order, `Loop` for iteration, `Branch` for conditionals, `App` for role calls,
+and `Law` for constraints. A game-loop shape looks like a role skeleton:
+
+```text
+Scheme: construction
+Shape: game_loop
+Slots:
+  $state    : GameState
+  $input    : InputSource
+  $rules    : (GameState, Input) -> GameState
+  $render   : (GameState, Frame) -> ()
+  $running  : () -> bool
+
+Pattern:
+  Seq [
+    Init($state),
+    Loop(
+      condition: $running,
+      body: Seq [
+        PollInput(source: $input),
+        ResolveLogic(rules: $rules, state: $state),
+        Render(frame: $render, state: $state)
+      ]
+    )
+  ]
+
+Constraints:
+  PollInput before ResolveLogic before Render
+  $state is shared across all phases
+  Render observes the post-resolve state
+  Init runs once before the loop
+```
+
+The shape is identified by the canonical pattern, not by a game name or engine
+name. `Render` in a browser event callback and a manual `while running` loop are
+two `binds_surface` realizations of the same shape, not two core shapes.
+
+Nearby shapes form a small lattice:
+
+- `render_loop`: `loop { render }`; `generalizes` to `game_loop`.
+- `input_loop`: `loop { poll_input -> resolve_logic }`; specializes the
+  non-render phases.
+- `fixed_timestep_loop`: `loop { poll_input -> while accumulator { resolve_logic }
+  -> render }`; specializes `game_loop` with a timing constraint.
+- `event_driven_loop`: callback registration whose invoked handler performs the
+  `poll_input -> resolve_logic -> render` body; a surface binding plus the same
+  phase shape.
+
+Subshapes (`input_adapter`, `update_step`, `frame_presenter`) are separately
+learned or declared roles; the construction shape composes them through
+`composes_with` edges. Optional phases (audio, physics) are slots/children,
+not hard-coded names in the core.
+
+### 11.2 Learning construction shapes
+
+1. **Extract nested control skeletons.** Lower each loop/sequence/branch from
+   code into `CoreIR`; replace identifiers and literals with typed slots. For
+   prose/code examples, read the stated role sequence (`poll input`, `update
+   state`, `render frame`) into the same role skeleton when the reader admits
+   the relation. Never store the function body or source sentence.
+2. **Generalize with the shared LGG.** Anti-unify two or more admitted loops
+   with `anti_unify::generalize`; require every witness to specialize back.
+   A single certified example may seed a shape only with a counterexample scan;
+   ordinary admission needs independent witnesses or a replayable proof.
+3. **Attach relations and constraints.** Require `generalizes` /
+   `specializes` / `composes_with` edges to existing shapes/roles and witness
+   digests. Constraints (phase order, shared state, once-per-tick) are checked
+   against every witness, and a conflicting loop admits only as a narrower
+   shape or a `contradicts` finding.
+4. **Surface bindings stay tables.** Language/platform realizations (event loop,
+   `requestAnimationFrame`, frame callback, `while` loop) are versioned table
+   rows mapping role calls to syntax, not core codegen branches.
+5. **Same admission gate.** Construction shapes are `Inferred` records in
+   `shape-model.rheom`, verified by hash/relation/replay, and merged
+   append-only with provenance.
+
+### 11.3 Codegen use
+
+A request like “render loop with controller input plus game logic resolution”
+matches `game_loop` and produces a typed **shape plan**, not a guessed body:
+
+```text
+matched_shape: game_loop
+required_roles:
+  input    = controller input source
+  rules    = game logic resolution
+  render   = frame renderer
+  state    = game state
+missing: none | named refusal
+```
+
+The deterministic emitter fills each role from:
+
+- declared `Spec`/`DomainPack` roles and existing emitters,
+- compiler-verified project utilities or library-attested examples with
+  citations,
+- typed slots the planner can ask the caller to fill.
+
+It emits a `ChangePlan`/`FeatureSpec`, runs the target suite, and runs role
+tests: init once, input changes state, rules resolve once per tick, render
+observes post-resolve state. A missing required role (`missing role:
+renderer`, `missing role: input`) refuses before writing. A loop that cannot
+pass the headless driver test or whose role mutant survives is not accepted.
+
+### 11.4 Falsifiers and bounded first slice
+
+- **Shape purity:** the stored pattern contains no source identifiers/literals,
+  body text, or copied code; it specializes back to all witnesses.
+- **Negative classification:** a movie plot or fiction “loop” with no
+  operational phases/witnesses does not become a `construction` shape; a loop
+  missing a render phase is not admitted as `game_loop`.
+- **Codegen value:** generated loop compiles and passes a headless tick test;
+  mutating away input, resolution, or render kills a test. If the shape adds no
+  test/mutant kill over the existing generator, it remains a proposal only.
+- **Platform boundary:** start with one bounded language/platform and a
+  `render_loop`/`game_loop` fixture; do not claim general game synthesis from a
+  single skeleton.

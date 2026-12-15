@@ -247,6 +247,45 @@ provenance, and relation is still present before saving a new version.
 Host tests cover LGG generalized shape/edges, counterexample refusal, and
 dropped-shape replay refusal.
 
+## 6. Construction shapes for codegen — the game-loop target — `[ ]`
+
+**Requirement.** Extend the shape model with a `construction` scheme carrying a
+nested `CoreIR` control skeleton, typed slots/roles, phase constraints, and
+witnessed relations (`generalizes`, `specializes`, `composes_with`,
+`binds_surface`). It must learn a platform-neutral game-loop shape such as
+`Seq[Init, Loop(condition, Seq[PollInput, ResolveLogic, Render])]` from code and
+docs without storing source bodies, then use it in codegen only as a typed
+shape plan whose holes are filled by deterministic emitters and gates. A loop
+must pass a headless tick test where input changes state, resolution runs once
+per tick, and render observes post-resolution state; missing roles refuse.
+
+**Engineering design.**
+
+- Extend `ShapeRecord` patterns/verification for nested `CoreIR` construction
+  skeletons with typed slots and constraints; keep `shape-model.rheom` text-free
+  and append-only, with relation witnesses and replay checks.
+- Add extraction from nested loops/branches/sequences in code (identifiers and
+  literals slotified) and admitted prose role sequences; LGG across loops using
+  `anti_unify::generalize`, requiring specialization back to every witness and
+  a counterexample scan before admission.
+- Add surface-binding tables for bounded platforms/languages (manual loop vs
+  event callback) and construction-shape inspection in the model surface.
+- Add a bounded codegen consumer: request -> matched construction shape -> typed
+  role holes (`state`, `input`, `rules`, `render`, `running`) -> deterministic
+  emitters/templates for one language/platform -> `ChangePlan` + compile + tests
+  + demo tick. Missing role refuses by name; an unknown/mutated phase fails a
+  test. No arbitrary body synthesis from a shape alone.
+- Measure on held-out loop examples and one generated game-loop fixture:
+  compile/test pass, per-phase mutant kills, no source code leakage, and
+  refusal for incomplete loops.
+
+**Falsifier.** A stored construction pattern contains copied source code or
+literals; a fictional “loop” with no operational phases/witnesses is classified
+as a construction shape; a shape missing render/input/resolve is admitted as
+`game_loop`; generated code bypasses compile/tick tests; a role mutant survives;
+or the shape changes no measured codegen test/mutant result over the existing
+generator.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and its manifest stay out of git (`/models/`,
