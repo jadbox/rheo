@@ -536,7 +536,9 @@ impl WorkspaceView {
         }
         let guides = self.guide_texts()?;
         let rust = self.surface_rust_texts()?;
-        let value = surface::capability_claims_sources(self.root(), &guides, &rust);
+        let files: BTreeSet<PathBuf> = self.session.snapshot_relative_files().into_iter().collect();
+        let value =
+            surface::capability_claims_sources_in(self.root(), &guides, &rust, Some(&files));
         if let Ok(mut cache) = self.claims.lock() {
             *cache = Some(value.clone());
         }

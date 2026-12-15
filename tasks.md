@@ -85,9 +85,10 @@ snapshot (`stale_snapshot`); callers refresh by opening a new view.
   surface are cached once per view with snapshot validation. Surface/routes/
   scoped/capability and dead-code source lists now consume snapshot texts
   (`surface_sources`, `routes_sources`, `scoped_surface_sources`,
-  `capability_claims_sources`, `analyze_dead_code_from_sources`). Remaining:
-  file-existence probes in surface claims and the external LSP/compiler index
-  passes still consult disk.
+  `capability_claims_sources_in`, `analyze_dead_code_from_sources`), including
+  snapshot file-existence probes for claims. Remaining: the external LSP
+  workspace index and compiler diagnostics pass (oracles, not source reads)
+  still consult disk after snapshot validation.
 - [x] Slice D — MCP's resident `SessionCache` now holds `WorkspaceView`s and
   refreshes only through the view; structured `report --json`,
   `feature_review --json`, and MCP `structuredContent` carry `snapshot`,
@@ -142,9 +143,10 @@ transaction authority.
   parsers added) and legacy backup projections, verified/undoable by tests.
   CLI `update`/`refactor`/`edit`/`fill` and Rust/TypeScript/Python proposals
   now share this path; pure proposals exist for `update`, `refactor_ts`,
-  `fill_ts`, and edits (`propose_*`). Remaining: legacy host wrappers
-  (`apply_update*`, `edit_*`, `fill_ts`, docdrift `apply_*`) stay for direct
-  host-API compatibility while no CLI handler calls them.
+  `fill_ts`, and edits (`propose_*`), and docdrift's legacy direct
+  `apply_*` writers are removed. Remaining: legacy host wrappers
+  (`apply_update*`, `edit_*`, `fill_ts`) stay for direct host-API test
+  compatibility while no CLI handler calls them.
 - [~] Slice C — the multi-step repair planner now commits its accepted result
   through one `ChangePlan` with a `repair-plan` reproduction witness and one
   plan receipt/undo (the tree capture is scratch-only and discarded before the

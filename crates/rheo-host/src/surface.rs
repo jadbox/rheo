@@ -988,6 +988,16 @@ fn surface_found(
     crates: &BTreeMap<String, String>,
     dir: &Path,
 ) -> bool {
+    surface_found_in(span, crate_name, crates, dir, None)
+}
+
+fn surface_found_in(
+    span: &str,
+    crate_name: &str,
+    crates: &BTreeMap<String, String>,
+    dir: &Path,
+    files: Option<&BTreeSet<PathBuf>>,
+) -> bool {
     let span = span.trim();
     if span.len() < 3 {
         return false;
@@ -1016,6 +1026,14 @@ fn surface_found(
             repo.join("corpora").join(span),
             repo.join("corpora/gold").join(span),
         ];
+        if let Some(files) = files {
+            return places.iter().any(|place| {
+                place
+                    .strip_prefix(dir)
+                    .ok()
+                    .is_some_and(|relative| files.contains(relative))
+            });
+        }
         return places.iter().any(|place| place.is_file());
     }
     // A crate path (`rheo-reason::support`): the module must be declared
@@ -1172,6 +1190,16 @@ pub fn capability_claims_sources(
     guides: &[(PathBuf, String)],
     rust: &[(PathBuf, String)],
 ) -> Vec<CapabilityClaim> {
+    capability_claims_sources_in(dir, guides, rust, None)
+}
+
+/// The same claims over pinned source texts with snapshot file existence.
+pub fn capability_claims_sources_in(
+    dir: &Path,
+    guides: &[(PathBuf, String)],
+    rust: &[(PathBuf, String)],
+    files: Option<&BTreeSet<PathBuf>>,
+) -> Vec<CapabilityClaim> {
     let crates = crates_from_texts(rust);
     let mut out = Vec::new();
     for (guide, raw) in guides {
@@ -1254,7 +1282,7 @@ pub fn capability_claims_sources(
                             .max_by_key(|(at, _)| *at)
                             .map(|(_, name)| name.clone())
                             .unwrap_or_else(|| crate_name.clone());
-                        let found = surface_found(&span, &owner, &crates, dir);
+                        let found = surface_found_in(&span, &owner, &crates, dir, files);
                         (span, found)
                     })
                     .collect();

@@ -262,11 +262,17 @@ impl OperationGraph {
     }
     /// Operations that are functions (complete context is possible).
     pub fn fn_operations(&self) -> usize {
-        self.operations.iter().filter(|op| !op.name.is_empty()).count()
+        self.operations
+            .iter()
+            .filter(|op| !op.name.is_empty())
+            .count()
     }
     /// File-top module nodes: purpose statements, never complete.
     pub fn module_operations(&self) -> usize {
-        self.operations.iter().filter(|op| op.name.is_empty()).count()
+        self.operations
+            .iter()
+            .filter(|op| op.name.is_empty())
+            .count()
     }
     pub fn complete_context(&self) -> usize {
         self.operations.iter().filter(|op| op.complete()).count()
@@ -649,14 +655,9 @@ fn defines(line: &str, name: &str) -> bool {
             None => break,
         }
     }
-    rest.strip_prefix("fn ")
-        .is_some_and(|after| {
-            after.starts_with(name)
-                && matches!(
-                    after[name.len()..].chars().next(),
-                    Some('(' | '<')
-                )
-        })
+    rest.strip_prefix("fn ").is_some_and(|after| {
+        after.starts_with(name) && matches!(after[name.len()..].chars().next(), Some('(' | '<'))
+    })
 }
 
 /// A line that states a declined outcome. The four forms a Rust body uses to
@@ -962,7 +963,11 @@ fn body_edges(
     text: &str,
     name: &str,
     callee_table: &BTreeMap<String, String>,
-) -> (Vec<ImpactCitation>, Vec<ImpactCitation>, Vec<ImpactCitation>) {
+) -> (
+    Vec<ImpactCitation>,
+    Vec<ImpactCitation>,
+    Vec<ImpactCitation>,
+) {
     let (mut guards, mut refusals, mut callees) = (Vec::new(), Vec::new(), Vec::new());
     if name.is_empty() {
         return (guards, refusals, callees);
@@ -1010,8 +1015,7 @@ fn body_edges(
                 // segment alone does not prove the target. Only `self::`
                 // (this module, same-file resolution) proves it here.
                 let before_ok = before_ok
-                    && (!before.ends_with("::")
-                        || (label == callee && before.ends_with("self::")));
+                    && (!before.ends_with("::") || (label == callee && before.ends_with("self::")));
                 if !before_ok {
                     continue;
                 }
@@ -1109,10 +1113,8 @@ pub fn operation_graph(
     // The crate's files, read once per crate: the graph is O(operations) over
     // an in-memory tree, not O(operations x files) on disk.
     let mut crate_files: BTreeMap<PathBuf, BTreeMap<PathBuf, String>> = BTreeMap::new();
-    let mut crate_binding_cache: BTreeMap<
-        PathBuf,
-        BTreeMap<PathBuf, BTreeMap<String, String>>,
-    > = BTreeMap::new();
+    let mut crate_binding_cache: BTreeMap<PathBuf, BTreeMap<PathBuf, BTreeMap<String, String>>> =
+        BTreeMap::new();
     let mut crate_call_index: BTreeMap<PathBuf, CallIndex> = BTreeMap::new();
     for node in nodes.values_mut() {
         node.doc_cites.sort();
@@ -1163,14 +1165,11 @@ pub fn operation_graph(
                     }
                 }
                 for (defined, (count, files)) in index {
-                    if *count == 1
-                        && files.len() == 1
-                        && files[0] != file
-                        && defined != &node.name
+                    if *count == 1 && files.len() == 1 && files[0] != file && defined != &node.name
                     {
-                        table.entry(defined.clone()).or_insert_with(|| {
-                            format!("{}::{defined}", files[0].display())
-                        });
+                        table
+                            .entry(defined.clone())
+                            .or_insert_with(|| format!("{}::{defined}", files[0].display()));
                     }
                 }
                 let (guards, refusals, callees) = body_edges(&file, &text, &node.name, &table);
@@ -1197,17 +1196,18 @@ pub fn operation_graph(
             let (file, _name) = cited_operation(root, &answer.cite, &mut texts);
             let fragment = flattened(&answer.text);
             if !fragment.is_empty()
-                && let Some(text) = texts.get(&file).cloned() {
-                    let matches: Vec<String> = rheo_read::contracts::located_in(&file, &text)
-                        .into_iter()
-                        .filter(|located| flattened(&located.doc).contains(&fragment))
-                        .map(|located| format!("{}::{}", file.display(), located.name))
-                        .collect();
-                    if matches.len() == 1 {
-                        let id = &matches[0];
-                        node = graph.operations.iter_mut().find(|op| &op.id == id);
-                    }
+                && let Some(text) = texts.get(&file).cloned()
+            {
+                let matches: Vec<String> = rheo_read::contracts::located_in(&file, &text)
+                    .into_iter()
+                    .filter(|located| flattened(&located.doc).contains(&fragment))
+                    .map(|located| format!("{}::{}", file.display(), located.name))
+                    .collect();
+                if matches.len() == 1 {
+                    let id = &matches[0];
+                    node = graph.operations.iter_mut().find(|op| &op.id == id);
                 }
+            }
         }
         if let Some(node) = node {
             node.attestations += 1;
@@ -1355,13 +1355,7 @@ fn skip(
 /// from `removal_impact`, or `no_flow` when unresolved. Context only.
 fn flow_of(flow: Option<&FlowIndex>, file: &Path, name: &str) -> String {
     let cites = match flow {
-        Some(flow) => removal_impact_indexed(
-            &flow.texts,
-            &flow.bindings,
-            &flow.calls,
-            file,
-            name,
-        ),
+        Some(flow) => removal_impact_indexed(&flow.texts, &flow.bindings, &flow.calls, file, name),
         None => removal_impact(file, name),
     };
     match cites {
@@ -1378,8 +1372,12 @@ fn count_kinds(cites: &[ImpactCitation]) -> (usize, usize) {
     let mut callers = 0usize;
     let mut tests = 0usize;
     for cite in cites.iter() {
-        if cite.kind == "call" { callers += 1; }
-        if cite.kind == "test" { tests += 1; }
+        if cite.kind == "call" {
+            callers += 1;
+        }
+        if cite.kind == "test" {
+            tests += 1;
+        }
     }
     (callers, tests)
 }
@@ -1429,11 +1427,7 @@ fn fragment_role(doc: &str) -> &'static str {
 /// Why one sentence yields no claim: extraction engaged but its main is
 /// a fragment, extraction/projector engaged but scoping leaves no law,
 /// or no cue and no projection at all.
-fn sentence_no_claim_cause(
-    sentence: &str,
-    label: &str,
-    expected: Option<&str>,
-) -> &'static str {
+fn sentence_no_claim_cause(sentence: &str, label: &str, expected: Option<&str>) -> &'static str {
     let mut fell_through = false;
     if let Some(forms) = verb_forms() {
         let is_verb = |word: &str| forms.contains(word);
@@ -1555,10 +1549,11 @@ fn verb_forms() -> Option<&'static std::collections::BTreeSet<String>> {
                             && let Ok(wordnet) = rheo_read::wordnet::WordNet::load_cached(
                                 &dict,
                                 Some(&rheo_read::wordnet::shared_cache_dir()),
-                            ) {
-                                found = Some(wordnet.verb_forms().clone());
-                                break 'outer;
-                            }
+                            )
+                        {
+                            found = Some(wordnet.verb_forms().clone());
+                            break 'outer;
+                        }
                     }
                     current = dir.parent();
                 }
@@ -1654,20 +1649,16 @@ fn subject_scoped(spec: &mut rheo_reason::spec::Spec, expected: Option<&str>) {
         }
         // Wh-scope statements ("what an adapter may touch") state a remit,
         // not a behavior of any one body: out of scope here too.
-        if first.is_some_and(|token| {
-            matches!(*token, "what" | "which" | "whether" | "how" | "when")
-        }) {
+        if first
+            .is_some_and(|token| matches!(*token, "what" | "which" | "whether" | "how" | "when"))
+        {
             return false;
         }
         tokens.iter().any(|token| *token == expected)
     });
 }
 
-fn sentence_law_nodes(
-    sentence: &str,
-    label: &str,
-    expected: Option<&str>,
-) -> Vec<CoreIR> {
+fn sentence_law_nodes(sentence: &str, label: &str, expected: Option<&str>) -> Vec<CoreIR> {
     if let Some(forms) = verb_forms() {
         let is_verb = |word: &str| forms.contains(word);
         if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
@@ -1718,13 +1709,13 @@ fn sentence_claims(sentence: &str, label: &str, expected: Option<&str>) -> Vec<D
         let is_verb = |word: &str| forms.contains(word);
         if let Some(ext) = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
             && let Some(value) = &ext.value
-                && matches!(value.as_str(), "true" | "false")
-            {
-                claims.push(DocClaim::Pred {
-                    condition: ext.condition.trim_matches('`').trim().to_string(),
-                    value: value == "true",
-                });
-            }
+            && matches!(value.as_str(), "true" | "false")
+        {
+            claims.push(DocClaim::Pred {
+                condition: ext.condition.trim_matches('`').trim().to_string(),
+                value: value == "true",
+            });
+        }
     }
     let nodes = sentence_law_nodes(sentence, label, expected);
     if !nodes.is_empty() {
@@ -1930,9 +1921,7 @@ fn judge_claims(
                 } else {
                     format!("!({condition})")
                 };
-                let is_verb = |word: &str| {
-                    verb_forms().is_some_and(|forms| forms.contains(word))
-                };
+                let is_verb = |word: &str| verb_forms().is_some_and(|forms| forms.contains(word));
                 match rheo_reason::contract::compare_predicates(&expr, body_text, &is_verb) {
                     rheo_reason::contract::PredicateComparison::Agree => {
                         proven += 1;
@@ -1991,7 +1980,6 @@ fn judge_claims(
     }
 }
 
-
 /// The names of a file's public functions, for the file-level union.
 fn pub_fn_names(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -2035,11 +2023,7 @@ fn file_doc(text: &str) -> Option<String> {
 pub fn report(dir: &Path) -> DriftReport {
     let sources = rheo_read::contracts::rust_files(dir)
         .into_iter()
-        .filter_map(|path| {
-            std::fs::read_to_string(&path)
-                .ok()
-                .map(|text| (path, text))
-        });
+        .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)));
     report_sources(sources)
 }
 
@@ -2073,7 +2057,10 @@ fn report_from(
     for (path, text) in &texts {
         let root = crate_root_of(path);
         file_root.insert(path.clone(), root.clone());
-        groups.entry(root).or_default().insert(path.clone(), text.clone());
+        groups
+            .entry(root)
+            .or_default()
+            .insert(path.clone(), text.clone());
     }
     let flows: BTreeMap<PathBuf, FlowIndex> = groups
         .into_iter()
@@ -2106,9 +2093,7 @@ fn report_from(
                 let mut report = DriftReport::default();
                 for (path, text) in group {
                     let fns = by_file.get(*path).cloned().unwrap_or_default();
-                    let flow = file_root
-                        .get(*path)
-                        .and_then(|root| flows.get(root));
+                    let flow = file_root.get(*path).and_then(|root| flows.get(root));
                     report.merge(drift_for_file(path, text, &fns, flow));
                 }
                 report
@@ -2190,8 +2175,8 @@ fn drift_for_file(
         }
         let body = laws_of(&located.name, &mut cache).unwrap_or_default();
         file_body.extend(body.iter().cloned());
-        let body_pred = rheo_reason::contract::returned_predicate(text, &located.name)
-            .map(|(text, _)| text);
+        let body_pred =
+            rheo_reason::contract::returned_predicate(text, &located.name).map(|(text, _)| text);
         let flow = flow_of(flow, path, &located.name);
         judge_claims(
             &located.name,
@@ -2348,9 +2333,16 @@ fn drifting_sentences_text(
     let (body_sentence, body) = body_sentence(text, name)?;
     let mut drifting = Vec::new();
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite, Some(name)));
+        let nodes = unblobbed(&sentence_law_nodes(
+            &sentence,
+            &located.doc_cite,
+            Some(name),
+        ));
         if !nodes.is_empty()
-            && !matches!(compare_laws(&nodes, &body, &is_verb_word), ClaimComparison::Supported)
+            && !matches!(
+                compare_laws(&nodes, &body, &is_verb_word),
+                ClaimComparison::Supported
+            )
         {
             drifting.push(sentence);
         }
@@ -2406,9 +2398,16 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     let mut kept: Vec<String> = Vec::new();
     let mut replaced = false;
     for sentence in spec_sentences(&located.doc.replace('\n', " ")) {
-        let nodes = unblobbed(&sentence_law_nodes(&sentence, &located.doc_cite, Some(name)));
+        let nodes = unblobbed(&sentence_law_nodes(
+            &sentence,
+            &located.doc_cite,
+            Some(name),
+        ));
         let drifts = !nodes.is_empty()
-            && !matches!(compare_laws(&nodes, &body, &is_verb_word), ClaimComparison::Supported);
+            && !matches!(
+                compare_laws(&nodes, &body, &is_verb_word),
+                ClaimComparison::Supported
+            );
         if drifts {
             if !replaced {
                 kept.push(body_sentence.clone());
@@ -2422,7 +2421,12 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
     let rebuilt = kept.join(" ");
     // The rebuilt comment must now state only laws the body states.
     let nodes = unblobbed(&doc_law_nodes(&rebuilt, &located.doc_cite, Some(name)));
-    if !nodes.is_empty() && !matches!(compare_laws(&nodes, &body, &is_verb_word), ClaimComparison::Supported) {
+    if !nodes.is_empty()
+        && !matches!(
+            compare_laws(&nodes, &body, &is_verb_word),
+            ClaimComparison::Supported
+        )
+    {
         return Err("the rebuilt comment still drifts; refused".to_string());
     }
     // Rewrap at 96 columns under the block's own indent.
@@ -2465,7 +2469,11 @@ fn comment_fix_text(file: &Path, name: &str, text: &str) -> Result<CommentFix, S
 pub fn comment_fix_holds(file: &Path, name: &str, text: &str) -> Result<(), String> {
     let mut probe = DriftReport::default();
     let located = locate_one_text(text, file, name)?;
-    let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(name));
+    let claims = doc_claims(
+        &located.doc.replace('\n', " "),
+        &located.doc_cite,
+        Some(name),
+    );
     if let Ok((_, body)) = body_sentence(text, name) {
         let body_pred = rheo_reason::contract::returned_predicate(text, name);
         judge_claims(
@@ -2488,19 +2496,6 @@ pub fn comment_fix_holds(file: &Path, name: &str, text: &str) -> Result<(), Stri
         ));
     }
     Ok(())
-}
-
-/// Apply a comment repair: write, then re-judge; a comment that still drifts
-/// restores the original file. Returns the backup path.
-pub fn apply_comment_fix(file: &Path, name: &str) -> Result<PathBuf, String> {
-    let fix = comment_fix(file, name)?;
-    comment_fix_holds(file, name, &fix.after)?;
-    let before =
-        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let backup = file.with_extension("rs.rheo-backup");
-    std::fs::write(&backup, &before).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &fix.after).map_err(|error| format!("{}: {error}", file.display()))?;
-    Ok(backup)
 }
 
 /// One proposed code repair: the before/after texts and their unified diff.
@@ -2665,19 +2660,6 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m as u32, d as u32)
 }
 
-/// Apply a code repair for one drift through the guarded write (sentence
-/// restatement + crate tests + revert on failure): the doc sentence is the
-/// spec, unmodified.
-pub fn apply_code_fix(file: &Path, name: &str) -> Result<crate::update::WriteReport, String> {
-    let (drifting, _, _, _, _) = drifting_sentences(file, name)?;
-    let Some(sentence) = drifting.first() else {
-        return Err(format!(
-            "no drift: the comment on `{name}` already states the body's laws"
-        ));
-    };
-    crate::update::write_rust(file, name, Some(sentence))
-}
-
 /// Names of documented functions in `text` whose comments drift.
 fn drifted_in(text: &str, file: &Path) -> Vec<String> {
     let mut out = Vec::new();
@@ -2708,9 +2690,10 @@ fn replace_return_line(
     let mut lines: Vec<String> = original.lines().map(str::to_string).collect();
     let start = located.doc_start_line;
     let end = located.doc_end_line.min(lines.len().saturating_sub(1));
-    let cue = lines[start..=end].iter().position(|line| {
-        line.to_lowercase().contains("returns")
-    })? + start;
+    let cue = lines[start..=end]
+        .iter()
+        .position(|line| line.to_lowercase().contains("returns"))?
+        + start;
     let indent: String = lines[cue]
         .chars()
         .take_while(|ch| ch.is_whitespace())
@@ -2796,8 +2779,8 @@ fn insert_doc_lines(original: &str, additions: &[(usize, String, String)]) -> St
 }
 
 pub fn derived_doc_preview(file: &Path) -> Result<String, String> {
-    let original = std::fs::read_to_string(file)
-        .map_err(|error| format!("{}: {error}", file.display()))?;
+    let original =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let additions = derived_doc_insertions(file, &original);
     if additions.is_empty() {
         return Err(format!(
@@ -2815,8 +2798,8 @@ pub fn derived_doc_preview(file: &Path) -> Result<String, String> {
 /// sentence is the body's own law, so the write adds a claim the code already
 /// makes — never a guess.
 pub fn apply_derived_doc(file: &Path) -> Result<Vec<String>, String> {
-    let original = std::fs::read_to_string(file)
-        .map_err(|error| format!("{}: {error}", file.display()))?;
+    let original =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let additions = derived_doc_insertions(file, &original);
     if additions.is_empty() {
         return Err(format!(
@@ -2825,8 +2808,7 @@ pub fn apply_derived_doc(file: &Path) -> Result<Vec<String>, String> {
         ));
     }
     let updated = insert_doc_lines(&original, &additions);
-    std::fs::write(file, updated)
-        .map_err(|error| format!("{}: {error}", file.display()))?;
+    std::fs::write(file, updated).map_err(|error| format!("{}: {error}", file.display()))?;
     Ok(additions.into_iter().map(|(_, name, _)| name).collect())
 }
 
@@ -2853,8 +2835,8 @@ pub struct HealReport {
 /// when re-reading shows the doc decides against the body; an operator that
 /// cannot resolve its cause is refused by name. `apply = false` is a preview.
 pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
-    let original = std::fs::read_to_string(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let original =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut report = HealReport::default();
     // Every repair is computed from the original, then applied in one pass:
     // reverse source order, so a line number computed on the original stays
@@ -2953,7 +2935,8 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
     // Reverse source order keeps the pending line numbers valid.
     actions.sort_by_key(|action| match action {
         Action::Derived(line, _, _) => *line,
-        Action::DocSide(located, _) => located.fn_cite
+        Action::DocSide(located, _) => located
+            .fn_cite
             .rsplit_once(':')
             .and_then(|(_, line)| line.parse::<usize>().ok())
             .unwrap_or(0),
@@ -2978,12 +2961,11 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
             }
         }
     }
-    std::fs::write(path, &working)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    std::fs::write(path, &working).map_err(|error| format!("{}: {error}", path.display()))?;
     // Verify as a unit: every repaired doc must now decide against its body,
     // and none may be an echo.
-    let reread = std::fs::read_to_string(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let reread =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let located_now = rheo_read::contracts::located_in(path, &reread);
     let mut failed = Vec::new();
     for action in &actions {
@@ -3001,12 +2983,12 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
         }
     }
     if !failed.is_empty() {
-        std::fs::write(path, &original)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        std::fs::write(path, &original).map_err(|error| format!("{}: {error}", path.display()))?;
         for name in failed {
-            report
-                .refused
-                .push((name, "rejected: the rewritten doc does not decide".to_string()));
+            report.refused.push((
+                name,
+                "rejected: the rewritten doc does not decide".to_string(),
+            ));
         }
         return Ok(report);
     }
@@ -3015,9 +2997,9 @@ pub fn heal_file(path: &Path, apply: bool) -> Result<HealReport, String> {
             Action::Derived(_, name, _) => {
                 report.repaired.push((name.clone(), RepairKind::DerivedDoc))
             }
-            Action::DocSide(located, _) => {
-                report.repaired.push((located.name.clone(), RepairKind::DocSide))
-            }
+            Action::DocSide(located, _) => report
+                .repaired
+                .push((located.name.clone(), RepairKind::DocSide)),
         }
     }
     Ok(report)
@@ -3077,7 +3059,11 @@ pub fn comments_fix_holds(file: &Path, names: &[String], text: &str) -> Result<(
     let mut probe = DriftReport::default();
     for name in names {
         if let Ok(located) = locate_one_text(text, file, name) {
-            let claims = doc_claims(&located.doc.replace('\n', " "), &located.doc_cite, Some(name));
+            let claims = doc_claims(
+                &located.doc.replace('\n', " "),
+                &located.doc_cite,
+                Some(name),
+            );
             if let Ok((_, body)) = body_sentence(text, name) {
                 let body_pred = rheo_reason::contract::returned_predicate(text, name);
                 judge_claims(
@@ -3115,24 +3101,6 @@ pub fn comments_fix_holds(file: &Path, names: &[String], text: &str) -> Result<(
         ));
     }
     Ok(())
-}
-
-/// Apply the batch comment repair atomically: one write of the fully
-/// repaired text, every repaired descriptor re-judged to a proof, or the
-/// original file restored. Returns the backup path.
-pub fn apply_comments_fix(file: &Path) -> Result<PathBuf, String> {
-    let original =
-        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let names = drifted_in(&original, file);
-    if names.is_empty() {
-        return Err(format!("no drift in {}", file.display()));
-    }
-    let fix = comments_fix(file)?;
-    comments_fix_holds(file, &names, &fix.after)?;
-    let backup = file.with_extension("rs.rheo-backup");
-    std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &fix.after).map_err(|error| format!("{}: {error}", file.display()))?;
-    Ok(backup)
 }
 
 /// One citation that would dangle if a function were removed (P6.4
@@ -3332,7 +3300,10 @@ pub fn usage_review(graph: &OperationGraph) -> Vec<(String, String)> {
             if is_import(&caller.detail) {
                 continue;
             }
-            if matches!(call_usage(&caller.detail, name), Usage::Discard | Usage::Unwrap) {
+            if matches!(
+                call_usage(&caller.detail, name),
+                Usage::Discard | Usage::Unwrap
+            ) {
                 out.push((node.id.clone(), caller.cite.clone()));
             }
         }
@@ -3365,11 +3336,7 @@ pub fn predicate_candidates(graph: &OperationGraph) -> Vec<(String, usize, Strin
         if let Some(contract) = rheo_reason::contract::derived_contract(source, &node.name)
             && contract.kind == "predicate"
         {
-            out.push((
-                node.id.clone(),
-                node.callers.len(),
-                contract.condition,
-            ));
+            out.push((node.id.clone(), node.callers.len(), contract.condition));
         }
     }
     out
@@ -3411,10 +3378,16 @@ pub fn predicate_examples(graph: &OperationGraph, id: &str) -> Vec<ObservedExamp
             false
         };
         // A comparison against a non-boolean is not a predicate example.
-        if detail.contains("assert_eq!") && !detail.contains(", true)") && !detail.contains(", false)") {
+        if detail.contains("assert_eq!")
+            && !detail.contains(", true)")
+            && !detail.contains(", false)")
+        {
             continue;
         }
-        if detail.contains("assert_ne!") && !detail.contains(", true)") && !detail.contains(", false)") {
+        if detail.contains("assert_ne!")
+            && !detail.contains(", true)")
+            && !detail.contains(", false)")
+        {
             continue;
         }
         out.push(ObservedExample {
@@ -3473,9 +3446,7 @@ fn target_is_receiver(before: &str, owner: &str, bindings: &BTreeMap<String, Str
     let before = before.trim_end();
     if let Some(qualifier) = before.strip_suffix("::") {
         let segment = path_segment(qualifier);
-        return segment == "Self"
-            || segment == "self"
-            || (!owner.is_empty() && segment == owner);
+        return segment == "Self" || segment == "self" || (!owner.is_empty() && segment == owner);
     }
     if let Some(receiver) = before.strip_suffix('.') {
         let receiver = receiver.trim();
@@ -3485,9 +3456,7 @@ fn target_is_receiver(before: &str, owner: &str, bindings: &BTreeMap<String, Str
         // `v.foo()` is this function only when the file states `v`'s type and
         // it is the owner. An inferred binding (`let v = other.into()`) stays
         // unresolved: a guess is not a caller.
-        return receiver
-            .chars()
-            .all(|ch| ch.is_alphanumeric() || ch == '_')
+        return receiver.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
             && !owner.is_empty()
             && bindings.get(receiver).is_some_and(|ty| ty == owner);
     }
@@ -3622,9 +3591,7 @@ fn same_source(cite: &str, file: &str) -> bool {
         _ => path,
     };
     let (path, file) = (norm(path), norm(file));
-    path == file
-        || path.ends_with(&format!("/{file}"))
-        || file.ends_with(&format!("/{path}"))
+    path == file || path.ends_with(&format!("/{file}")) || file.ends_with(&format!("/{path}"))
 }
 
 fn crate_root_of(file: &Path) -> PathBuf {
@@ -3654,11 +3621,7 @@ pub fn removal_impact(file: &Path, name: &str) -> Result<Vec<ImpactCitation>, St
 fn crate_texts(root: &Path) -> BTreeMap<PathBuf, String> {
     rheo_read::contracts::rust_files(root)
         .into_iter()
-        .filter_map(|path| {
-            std::fs::read_to_string(&path)
-                .ok()
-                .map(|text| (path, text))
-        })
+        .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
         .collect()
 }
 
@@ -3723,7 +3686,9 @@ pub fn call_index(texts: &BTreeMap<PathBuf, String>) -> CallIndex {
 /// Per-file receiver bindings, built once per crate: rebuilding them for every
 /// operation is O(operations x files) and made a 912-function crate
 /// intractable.
-pub fn crate_bindings(texts: &BTreeMap<PathBuf, String>) -> BTreeMap<PathBuf, BTreeMap<String, String>> {
+pub fn crate_bindings(
+    texts: &BTreeMap<PathBuf, String>,
+) -> BTreeMap<PathBuf, BTreeMap<String, String>> {
     texts
         .iter()
         .map(|(path, text)| (path.clone(), binding_types(text)))
@@ -3750,8 +3715,8 @@ pub fn removal_impact_indexed(
     file: &Path,
     name: &str,
 ) -> Result<Vec<ImpactCitation>, String> {
-    let text = cached_text(texts, file)
-        .ok_or_else(|| format!("{} is not a read file", file.display()))?;
+    let text =
+        cached_text(texts, file).ok_or_else(|| format!("{} is not a read file", file.display()))?;
     if rheo_reason::code_source::function_slice(text, name).is_none() {
         return Err(format!("`{name}` is not a function in {}", file.display()));
     }
@@ -3768,12 +3733,7 @@ pub fn removal_impact_indexed(
     // different operation, not a caller of this one.
     let owner = impl_owner(text, name);
     let empty = BTreeMap::new();
-    for site in index
-        .sites
-        .get(name)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-    {
+    for site in index.sites.get(name).map(Vec::as_slice).unwrap_or_default() {
         // The definition line names the function; it is not a call.
         if defines(&site.text, name) {
             continue;
@@ -3783,11 +3743,7 @@ pub fn removal_impact_indexed(
         if !target_is_receiver(before, &owner, site_bindings) {
             continue;
         }
-        let kind = if site.test {
-            "test"
-        } else {
-            "call"
-        };
+        let kind = if site.test { "test" } else { "call" };
         out.push(ImpactCitation {
             kind,
             cite: format!("{}:{}", site.path.display(), site.line + 1),
@@ -3812,7 +3768,7 @@ mod tests {
     /// (S2.1b) rewrites to one pass.
     #[test]
     fn count_kinds_counts_callers_and_tests() {
-        use super::{count_kinds, ImpactCitation};
+        use super::{ImpactCitation, count_kinds};
         let cite = |kind: &'static str| ImpactCitation {
             kind,
             cite: "src/lib.rs:1".to_string(),
@@ -3863,7 +3819,11 @@ mod tests {
         let refused = OperationGraph {
             operations: vec![node(Some("target_arch = \"aarch64\""), "refused")],
         };
-        assert_eq!(refused.configured_in_context(), 0, "a refusal is not a judgment");
+        assert_eq!(
+            refused.configured_in_context(),
+            0,
+            "a refusal is not a judgment"
+        );
     }
 
     use super::*;
@@ -3995,7 +3955,11 @@ mod tests {
         // are callers; `b.scale()` (Blade) is not.
         assert_eq!(calls.len(), 2, "{impact:?}");
         assert!(calls.iter().any(|call| call.detail.contains("v.scale()")));
-        assert!(calls.iter().any(|call| call.detail.contains("Multivector::<f64>::scale")));
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.detail.contains("Multivector::<f64>::scale"))
+        );
         assert!(calls.iter().all(|call| !call.detail.contains("b.scale()")));
     }
 
@@ -4135,10 +4099,17 @@ mod tests {
         let report = heal_file(&mutant, true).expect("mutant");
         assert!(report.repaired.is_empty(), "{report:?}");
         assert!(
-            report.refused.iter().any(|(_, reason)| reason.contains("no_operator")),
+            report
+                .refused
+                .iter()
+                .any(|(_, reason)| reason.contains("no_operator")),
             "{report:?}"
         );
-        assert_eq!(std::fs::read_to_string(&mutant).unwrap(), before, "a mutant is untouched");
+        assert_eq!(
+            std::fs::read_to_string(&mutant).unwrap(),
+            before,
+            "a mutant is untouched"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4262,7 +4233,10 @@ mod tests {
     fn a_production_line_after_an_inline_test_module_is_not_a_test() {
         let text = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { helper(); }\n}\npub fn caller() {\n    helper();\n}\n";
         let ranges = test_ranges(text);
-        assert!(ranges.iter().any(|(from, to)| *from == 0 && *to >= 4), "{ranges:?}");
+        assert!(
+            ranges.iter().any(|(from, to)| *from == 0 && *to >= 4),
+            "{ranges:?}"
+        );
         let production = 6;
         assert!(
             !ranges
@@ -4276,7 +4250,10 @@ mod tests {
     /// and a binding wins over a discarded statement.
     #[test]
     fn a_call_site_usage_is_condition_value_discard_or_unwrap() {
-        assert_eq!(usage_of("if catalog.is_state(&effect.kind) =>"), Usage::Condition);
+        assert_eq!(
+            usage_of("if catalog.is_state(&effect.kind) =>"),
+            Usage::Condition
+        );
         assert_eq!(usage_of("let ok = is_state(kind);"), Usage::Value);
         assert_eq!(usage_of("is_state(kind);"), Usage::Discard);
         assert_eq!(usage_of("let x = is_state(kind).unwrap();"), Usage::Unwrap);
@@ -4416,9 +4393,7 @@ mod tests {
         assert!(calls[0].detail.contains("foo();"));
         assert_eq!(tests.len(), 1, "one test call: {impact:?}");
         assert!(
-            impact
-                .iter()
-                .all(|cite| !cite.detail.contains("in prose")),
+            impact.iter().all(|cite| !cite.detail.contains("in prose")),
             "a doc mention is not a call"
         );
     }
@@ -4439,14 +4414,20 @@ pub fn load(x: Option<u32>) -> Option<u32> {
     }
 }
 ";
-        let (_, refusals, _) =
-            body_edges(std::path::Path::new("src/lib.rs"), text, "load", &BTreeMap::new());
+        let (_, refusals, _) = body_edges(
+            std::path::Path::new("src/lib.rs"),
+            text,
+            "load",
+            &BTreeMap::new(),
+        );
         assert!(
             refusals.len() >= 3,
             "an arm, a try, and a None are refusals: {refusals:?}"
         );
         assert!(
-            refusals.iter().all(|refusal| !refusal.detail.contains("why?")),
+            refusals
+                .iter()
+                .all(|refusal| !refusal.detail.contains("why?")),
             "a comment question is not a refusal"
         );
     }
@@ -4456,7 +4437,11 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         let mut graph = one_node();
         let mut report = rheo_read::contracts::ContractReport::default();
         report.proofs.push(proof());
-        assert_eq!(graph.join_contracts(&report), 1, "the proof joins by name and file");
+        assert_eq!(
+            graph.join_contracts(&report),
+            1,
+            "the proof joins by name and file"
+        );
         assert_eq!(graph.proved_contract(), 1);
         assert_eq!(graph.judged_in_context(), 0, "no context edges yet");
 
@@ -4477,7 +4462,10 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             "a lexical edge never counts as a judgment"
         );
         graph.operations[0].edges_exact = true;
-        assert!(!graph.operations[0].complete(), "the four-edge census stays strict");
+        assert!(
+            !graph.operations[0].complete(),
+            "the four-edge census stays strict"
+        );
 
         // Remove the contract: the edges alone are not a judged operation.
         graph.operations[0].contract = None;
@@ -4502,7 +4490,10 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             },
         });
         assert_eq!(graph.join_contracts(&report), 1);
-        assert_eq!(graph.operations[0].contract.as_ref().unwrap().verdict, "violated");
+        assert_eq!(
+            graph.operations[0].contract.as_ref().unwrap().verdict,
+            "violated"
+        );
         assert_eq!(graph.proved_contract(), 0);
 
         let mut graph = one_node();
@@ -4513,7 +4504,10 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             reason: "plain description".to_string(),
         });
         assert_eq!(graph.join_contracts(&report), 1);
-        assert_eq!(graph.operations[0].contract.as_ref().unwrap().verdict, "refused");
+        assert_eq!(
+            graph.operations[0].contract.as_ref().unwrap().verdict,
+            "refused"
+        );
         assert_eq!(graph.proved_contract(), 0, "a refusal is a named gap");
     }
 
@@ -4544,7 +4538,10 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             },
         });
         assert_eq!(graph.join_contracts(&report), 1);
-        assert!(graph.operations[0].contract.is_none(), "the first node stays silent");
+        assert!(
+            graph.operations[0].contract.is_none(),
+            "the first node stays silent"
+        );
         assert_eq!(
             graph.operations[1].contract.as_ref().unwrap().verdict,
             "violated"
@@ -4611,7 +4608,12 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             .iter()
             .filter(|op| op.name == "ready")
             .collect();
-        assert_eq!(readys.len(), 1, "one node per operation: {:?}", graph.operations.iter().map(|op| &op.id).collect::<Vec<_>>());
+        assert_eq!(
+            readys.len(),
+            1,
+            "one node per operation: {:?}",
+            graph.operations.iter().map(|op| &op.id).collect::<Vec<_>>()
+        );
         // The proof spelled in the relative form joins that one node.
         let mut graph = graph;
         let mut contracts = rheo_read::contracts::ContractReport::default();
@@ -4706,7 +4708,10 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         // absences. The attested operation is found by identity, not index.
         assert!(graph.operations.len() > 1, "{graph:?}");
         assert!(
-            graph.operations.iter().any(|node| node.id.ends_with("::caller")),
+            graph
+                .operations
+                .iter()
+                .any(|node| node.id.ends_with("::caller")),
             "a doc-less public function is a row: {graph:?}"
         );
         let node = graph
@@ -4727,7 +4732,9 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         assert_eq!(graph.attested_operations(), 1);
         assert!(!node.callers.is_empty(), "{node:?}");
         assert!(
-            node.callees.iter().any(|edge| edge.detail.contains("helper()")),
+            node.callees
+                .iter()
+                .any(|edge| edge.detail.contains("helper()")),
             "{node:?}"
         );
         // Unique-in-crate resolves cross-file with its target cited;
@@ -4807,18 +4814,22 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             .collect();
         let strict_genuine = strict.iter().filter(|row| row[6] == "G").count();
         assert_eq!((strict.len(), strict_genuine), (7, 1), "{strict:?}");
-        assert!(strict_genuine * 10 < strict.len() * 9, "strict rule must stay below 90%");
+        assert!(
+            strict_genuine * 10 < strict.len() * 9,
+            "strict rule must stay below 90%"
+        );
         let refined: Vec<_> = rows
             .iter()
             .filter(|row| {
-                row[2] == "call"
-                    && row[5] == "true"
-                    && row[4].parse::<usize>().unwrap_or(0) >= 1
+                row[2] == "call" && row[5] == "true" && row[4].parse::<usize>().unwrap_or(0) >= 1
             })
             .collect();
         let refined_genuine = refined.iter().filter(|row| row[6] == "G").count();
         assert_eq!((refined.len(), refined_genuine), (4, 2), "{refined:?}");
-        assert!(refined_genuine * 10 < refined.len() * 9, "refined rule must stay below 90%");
+        assert!(
+            refined_genuine * 10 < refined.len() * 9,
+            "refined rule must stay below 90%"
+        );
     }
 
     /// The statement-span sample also stays below the gate (P8.3
@@ -4996,10 +5007,12 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                     continue;
                 };
                 let slice_start = slice.as_ptr() as usize - text.as_ptr() as usize;
-                if at_byte >= slice_start && at_byte < slice_start + slice.len()
-                    && best.as_ref().is_none_or(|(start, _)| slice_start > *start) {
-                        best = Some((slice_start, name));
-                    }
+                if at_byte >= slice_start
+                    && at_byte < slice_start + slice.len()
+                    && best.as_ref().is_none_or(|(start, _)| slice_start > *start)
+                {
+                    best = Some((slice_start, name));
+                }
             }
             let _ = file;
             best.map(|(_, name)| name)
@@ -5099,9 +5112,8 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             // check doc-law key membership in the substituted set.
             if !comp {
                 let params: Vec<String> = {
-                    let slice =
-                        rheo_reason::code_source::function_slice(&text, &located.name)
-                            .unwrap_or_default();
+                    let slice = rheo_reason::code_source::function_slice(&text, &located.name)
+                        .unwrap_or_default();
                     let signature =
                         rheo_reason::adapter::declared_signature(slice).unwrap_or_default();
                     signature
@@ -5117,9 +5129,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                                 .split_whitespace()
                                 .next_back()
                                 .unwrap_or(head)
-                                .trim_matches(|ch: char| {
-                                    !ch.is_ascii_alphanumeric() && ch != '_'
-                                });
+                                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
                             (!head.is_empty()).then(|| head.to_string())
                         })
                         .collect()
@@ -5201,8 +5211,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                         }
                     }
                 }
-                let doc_keys: BTreeSet<String> =
-                    doc_laws.iter().map(|law| law.key()).collect();
+                let doc_keys: BTreeSet<String> = doc_laws.iter().map(|law| law.key()).collect();
                 if !doc_keys.is_subset(&composed_keys) && doc_keys.is_subset(&substituted_keys) {
                     gains += 1;
                     eprintln!(
@@ -5282,24 +5291,18 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             let Some(caller_fn) = enclosing(&cpath, line_no, &ctext) else {
                 continue;
             };
-            let caller_sentence =
-                rheo_reason::code_source::function_slice(&ctext, &caller_fn)
-                    .and_then(|slice| rheo_rust::code_prose::explain_function(slice).ok());
-            let callee_sentence =
-                rheo_reason::code_source::function_slice(&text, &located.name)
-                    .and_then(|slice| rheo_rust::code_prose::explain_function(slice).ok());
-            let (Some(caller_sentence), Some(callee_sentence)) =
-                (caller_sentence, callee_sentence)
+            let caller_sentence = rheo_reason::code_source::function_slice(&ctext, &caller_fn)
+                .and_then(|slice| rheo_rust::code_prose::explain_function(slice).ok());
+            let callee_sentence = rheo_reason::code_source::function_slice(&text, &located.name)
+                .and_then(|slice| rheo_rust::code_prose::explain_function(slice).ok());
+            let (Some(caller_sentence), Some(callee_sentence)) = (caller_sentence, callee_sentence)
             else {
                 continue;
             };
             synth_tried += 1;
             let joined = format!("{flat} {caller_sentence} {callee_sentence}");
-            let composed = rheo_reason::spec::project_composed_with_verbs(
-                "unfold",
-                &joined,
-                &is_verb,
-            );
+            let composed =
+                rheo_reason::spec::project_composed_with_verbs("unfold", &joined, &is_verb);
             let composed = match composed {
                 Ok(composed) => composed,
                 Err(error) => {
@@ -5342,9 +5345,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                 );
             }
         }
-        eprintln!(
-            "SYNTH-TOTAL tried={synth_tried} refused={synth_refused} gains={synth_gains}"
-        );
+        eprintln!("SYNTH-TOTAL tried={synth_tried} refused={synth_refused} gains={synth_gains}");
         // Slice 4 (quad-checked composed contracts): real doc Pred
         // claims judged against the body predicate with caller args
         // substituted AND the caller guard span conjoined, via the
@@ -5371,13 +5372,14 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                 continue;
             };
             let flat = located.doc.replace('\n', " ");
-            let preds: Vec<(String, bool)> = doc_claims(&flat, &located.doc_cite, Some(&located.name))
-                .into_iter()
-                .filter_map(|claim| match claim {
-                    DocClaim::Pred { condition, value } => Some((condition, value)),
-                    DocClaim::Laws(_) => None,
-                })
-                .collect();
+            let preds: Vec<(String, bool)> =
+                doc_claims(&flat, &located.doc_cite, Some(&located.name))
+                    .into_iter()
+                    .filter_map(|claim| match claim {
+                        DocClaim::Pred { condition, value } => Some((condition, value)),
+                        DocClaim::Laws(_) => None,
+                    })
+                    .collect();
             if preds.is_empty() {
                 continue;
             }
@@ -5477,10 +5479,8 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                     let mut substituted = body_pred.clone();
                     for (param, arg) in params.iter().zip(args.iter()) {
                         if param.len() >= 2 {
-                            substituted = substituted.replace(
-                                param,
-                                &arg.trim().chars().take(48).collect::<String>(),
-                            );
+                            substituted = substituted
+                                .replace(param, &arg.trim().chars().take(48).collect::<String>());
                         }
                     }
                     let guard_text = caller
@@ -5528,9 +5528,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                 }
             }
         }
-        eprintln!(
-            "QUAD-TOTAL tried={quad_tried} base_agree={quad_base} gains={quad_gains}"
-        );
+        eprintln!("QUAD-TOTAL tried={quad_tried} base_agree={quad_base} gains={quad_gains}");
         eprintln!(
             "UNFOLD-TOTAL candidates={total} with_doc_laws={with_laws} with_callers={with_callers} base_supported={base_supported} gains={gains}"
         );
@@ -5647,9 +5645,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                 file_hit.map(|path| path.display().to_string())
             );
         }
-        eprintln!(
-            "JOIN-TOTAL scoped_fn={total} joined_fn={joined_fn} joined_file={joined_file}"
-        );
+        eprintln!("JOIN-TOTAL scoped_fn={total} joined_fn={joined_fn} joined_file={joined_file}");
         assert!(total > 0, "expected scoped fn docs in crates/");
     }
 
@@ -5692,8 +5688,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         const STOP: &[&str] = &[
             "the", "a", "an", "is", "are", "when", "if", "not", "no", "of", "to", "in", "on",
             "for", "with", "its", "it", "this", "that", "there", "any", "one", "two", "other",
-            "than", "then", "was", "were", "be", "been", "has", "have", "had", "does", "do",
-            "did",
+            "than", "then", "was", "were", "be", "been", "has", "have", "had", "does", "do", "did",
         ];
         let words_of = |text: &str| -> Vec<String> {
             text.to_ascii_lowercase()
@@ -5748,13 +5743,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
                 .take(140)
                 .collect::<String>()
                 .replace('\n', " ");
-            rows.push((
-                score,
-                located.doc_cite.clone(),
-                overlap,
-                condition,
-                excerpt,
-            ));
+            rows.push((score, located.doc_cite.clone(), overlap, condition, excerpt));
         }
         rows.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         let ge_half = rows.iter().filter(|row| row.0 >= 0.5).count();
@@ -5781,15 +5770,15 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join("crates");
-        let wn = rheo_read::wordnet::WordNet::load(&root.join("../training/lexicons/wordnet-3.1/dict"))
-            .expect("wordnet");
+        let wn =
+            rheo_read::wordnet::WordNet::load(&root.join("../training/lexicons/wordnet-3.1/dict"))
+                .expect("wordnet");
         let forms = verb_forms().expect("lexicon required for census");
         let is_verb = |word: &str| forms.contains(word);
         const STOP: &[&str] = &[
             "the", "a", "an", "is", "are", "when", "if", "not", "no", "of", "to", "in", "on",
             "for", "with", "its", "it", "this", "that", "there", "any", "one", "two", "other",
-            "than", "then", "was", "were", "be", "been", "has", "have", "had", "does", "do",
-            "did",
+            "than", "then", "was", "were", "be", "been", "has", "have", "had", "does", "do", "did",
         ];
         let words_of = |text: &str| -> Vec<String> {
             text.to_ascii_lowercase()
@@ -5823,8 +5812,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             }) else {
                 continue;
             };
-            let Some(slice) = rheo_reason::code_source::function_slice(text, &located.name)
-            else {
+            let Some(slice) = rheo_reason::code_source::function_slice(text, &located.name) else {
                 continue;
             };
             let lexical: std::collections::BTreeSet<String> =
@@ -6177,17 +6165,17 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             };
             let path = &resolved;
             let mut verdict = "refused";
-                // Ledger cites are workspace-relative (`./crates/…:n`);
-                // located cites are absolute — match on the `:line` tail
+            // Ledger cites are workspace-relative (`./crates/…:n`);
+            // located cites are absolute — match on the `:line` tail
             // within the same file. A line cite goes stale when an edit
             // above it shifts lines (identity is the operation, not the
             // line): fall back to the located doc that contains the
             // attested fragment itself, the exact text the prompt cited.
-                let tail = |cite: &str| {
-                    cite.rsplit(':')
-                        .next()
-                        .and_then(|line| line.parse::<usize>().ok())
-                };
+            let tail = |cite: &str| {
+                cite.rsplit(':')
+                    .next()
+                    .and_then(|line| line.parse::<usize>().ok())
+            };
             let located_all = rheo_read::contracts::located_in(path, text);
             let located = located_all
                 .iter()
@@ -6361,8 +6349,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             else {
                 continue;
             };
-            let (callers, guards, refusals, tests) =
-                operation_context(&resolved, &located.name);
+            let (callers, guards, refusals, tests) = operation_context(&resolved, &located.name);
             with_callers += (callers > 0) as usize;
             with_guards += (guards > 0) as usize;
             with_refusals += (refusals > 0) as usize;
@@ -6423,7 +6410,9 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             };
             let fragment = spec_sentences(&flat).iter().find_map(|sentence| {
                 let ext = rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)?;
-                extracted_spec(&located.doc_cite, &ext, &is_verb).is_none().then_some(ext)
+                extracted_spec(&located.doc_cite, &ext, &is_verb)
+                    .is_none()
+                    .then_some(ext)
             });
             let Some(ext) = fragment else { continue };
             total += 1;
@@ -6433,7 +6422,9 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             let mut quad_aligned = false;
             let mut value_aligned = false;
             for law in &body_laws {
-                let Node::Law(inner) = &law.node else { continue };
+                let Node::Law(inner) = &law.node else {
+                    continue;
+                };
                 let guard_raw = inner
                     .guard
                     .as_ref()
@@ -6461,10 +6452,7 @@ pub fn load(x: Option<u32>) -> Option<u32> {
             aligned_value += (quad_aligned && value_aligned) as usize;
             eprintln!(
                 "ORACLE {} cond={:?} value={:?} main={:?} aligned={quad_aligned} value_aligned={value_aligned} guards={guards:?}",
-                located.doc_cite,
-                ext.condition,
-                ext.value,
-                ext.main
+                located.doc_cite, ext.condition, ext.value, ext.main
             );
         }
         eprintln!(
@@ -6472,7 +6460,6 @@ pub fn load(x: Option<u32>) -> Option<u32> {
         );
         assert!(total > 0, "expected fragment-main fn docs in crates/");
     }
-
 }
 
 #[cfg(test)]
@@ -6501,7 +6488,8 @@ mod normal_form_census {
                 .join(" ")
         };
         let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
-        let (mut tried, mut raw_agree, mut normal_agree, mut gained) = (0usize, 0usize, 0usize, 0usize);
+        let (mut tried, mut raw_agree, mut normal_agree, mut gained) =
+            (0usize, 0usize, 0usize, 0usize);
         let mut seen: BTreeSet<String> = BTreeSet::new();
         for doc in report.candidate_docs() {
             if !seen.insert(doc.cite.clone()) {
@@ -6524,18 +6512,16 @@ mod normal_form_census {
             else {
                 continue;
             };
-            let Some((body_pred, _)) = rheo_reason::contract::returned_predicate(&text, &located.name)
+            let Some((body_pred, _)) =
+                rheo_reason::contract::returned_predicate(&text, &located.name)
             else {
                 continue;
             };
             let flat = located.doc.replace('\n', " ");
-            let Some(condition) = spec_sentences(&flat)
-                .iter()
-                .find_map(|sentence| {
-                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                        .map(|ext| ext.condition)
-                })
-            else {
+            let Some(condition) = spec_sentences(&flat).iter().find_map(|sentence| {
+                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                    .map(|ext| ext.condition)
+            }) else {
                 continue;
             };
             tried += 1;
