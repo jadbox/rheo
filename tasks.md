@@ -34,7 +34,7 @@
 - Pre-existing unrelated failure: `proposal::tests::the_real_changelog_is_zero_delete_update_with_named_refusals`
   also fails at clean `HEAD`.
 
-## 1. True leave-one-section-out validation — `[ ]`
+## 1. True leave-one-section-out validation — `[~]`
 
 **Requirement.** Validate every candidate by holding out whole sections before
 extraction, deriving schema roles/types only from training sections, then
@@ -44,18 +44,25 @@ recall separately from replay.
 
 **Slices.**
 
-- [ ] 1.1 Pre-scan structural section sets (markdown headings, recipe titles,
-  page headings, shell chapters, numbered outlines) before extraction and
-  choose held-out sections deterministically.
-- [ ] 1.2 Build a training-only kind/role map (concepts, signatures, roles)
-  from non-held-out sections; predict held-out unit kinds from that map with
-  an explicit abstention rule.
-- [ ] 1.3 Store held-out precision and recall bps in `AdmissionEvidence`,
-  verify them, and gate admission on both; keep old evidence hashes valid when
-  fields are absent/zero.
-- [ ] 1.4 Calibrate on fixtures and local library sources; record the
-  denominator (held-out blocks, matched, missed, abstained) and keep current
-  admitted domains green.
+- [~] 1.1 Pre-scan structural section sets (markdown headings, recipe titles,
+  page headings, shell chapters) before extraction and choose held-out sections
+  deterministically. Numbered outlines will reuse the same selector in §2.
+- [x] 1.2 Training-only kind/role map from non-held-out units (concept names,
+  unit-kind bucket, syntax lead token from the source line) predicts held-out
+  unit kinds; missing evidence abstains rather than matching. Term fallback
+  uses the declared heading cue on section+name only when that kind is present
+  in the training map.
+- [x] 1.3 Store `held_out_precision_bps` and `held_out_recall_bps` in
+  `AdmissionEvidence`, verify/gate both, and include them in the content hash
+  only when nonzero so older evidence hashes still verify.
+- [x] 1.4 Calibrate on fixtures and library v20 (`domain-extractor/v20`):
+  292 held-out blocks / 290 matched overall; admitted auto domains all
+  10000 bps precision and recall (`html5` 95/95, `go` 66/66, `bash` 33/33,
+  `rust` 67/67); `tour-of-wgsl` duplicate evidence 29/31 (9354 bps) and still
+  quarantines `duplicate_domain`; 11 active domains, 26 contributions,
+  1.8 MB model, `model verify` passes, library training ~15 s; domain_induct
+  13 tests. Fixtures enriched with repeated kinds so a held-out section's
+  kind is genuinely learnable from training sections.
 
 **Falsifier.** A held-out section contributes concepts/signatures/types to the
 predictor; held-out precision or recall below threshold still admits; an
@@ -125,7 +132,7 @@ a successor only through the normal stronger gate.
 - [ ] 4.3 Replace duplicate-only quarantine accounting with
   duplicate/covered_by reporting while keeping the duplicate candidate
   audit-visible.
-- [ ] 4.4 Fixture: duplicate WGS L candidate covers blessed `wgsl`; no blessed
+- [ ] 4.4 Fixture: duplicate WGSL candidate covers blessed `wgsl`; no blessed
   pack text changes.
 
 **Falsifier.** A duplicate silently overwrites gold theory; a covered_by row

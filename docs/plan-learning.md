@@ -1019,3 +1019,25 @@ active domains (7 blessed + auto html5/bash/go/rust), 5 auto candidates / 4
 admitted / 1 quarantined (`tour-of-wgsl` duplicate), held-out 290/290,
 26 contributions, 1.8 MB domain model; shape model 280 KB / 67 shapes / 221
 sections; `model verify` passes; library training ~16 s.
+
+
+### 12.21 True leave-one-section-out validation (v20)
+
+Each reader pre-scans its structural section set before extraction and chooses
+held-out sections deterministically (markdown headings, recipe titles, page
+headings, shell chapters; numbered outlines reuse the same selector in §2).
+`AdmissionEvidence` now records `held_out_precision_bps` and
+`held_out_recall_bps` separately from replay `precision_bps`. The predictor is
+built only from non-held-out units: exact training concept names, learned
+unit-kind buckets (signature/recipe/element/attribute/option/command), and
+lowercase code-syntax lead tokens; term fallback uses the declared heading cue
+on section+name only when that kind exists in the training map. Missing
+evidence abstains and counts as a recall miss, never a match. Old evidence
+without the new fields keeps its content hash.
+
+Library v20 (`domain-extractor/v20`): 36 analyzed, 11 active domains (7
+blessed + auto html5/bash/go/rust), 5 auto candidates / 4 admitted / 1
+quarantined (`tour-of-wgsl` duplicate), held-out 290/292 overall: html5 95/95,
+go 66/66, bash 33/33, rust 67/67 (10000 bps precision/recall), wgsl duplicate
+29/31 (9354 bps); 26 contributions, 1.8 MB domain model, shape model 280 KB /
+67 shapes / 221 sections; `model verify` passes; library training ~15 s.

@@ -69,10 +69,6 @@ fn route_schema(schema: &str) -> Option<SchemaRoute> {
     })
 }
 
-fn schema_kinds(schema: &str) -> &'static [&'static str] {
-    crate::schema::schema_kinds(schema)
-}
-
 /// Result of the pure auto-admission decision. Training only applies these
 /// actions (retract, quarantine, insert expectation, promote, supersede).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,6 +219,18 @@ pub fn verify_admission(evidence: &AdmissionEvidence) -> Result<(), String> {
             "held-out prediction {held_out_bps} bps < {MIN_HELD_OUT_BPS}"
         ));
     }
+    if evidence.held_out_precision_bps > 0 && evidence.held_out_precision_bps < MIN_HELD_OUT_BPS {
+        return Err(format!(
+            "held-out precision {} bps < {MIN_HELD_OUT_BPS}",
+            evidence.held_out_precision_bps
+        ));
+    }
+    if evidence.held_out_recall_bps > 0 && evidence.held_out_recall_bps < MIN_HELD_OUT_BPS {
+        return Err(format!(
+            "held-out recall {} bps < {MIN_HELD_OUT_BPS}",
+            evidence.held_out_recall_bps
+        ));
+    }
     if evidence.precision_bps < MIN_PRECISION_BPS {
         return Err(format!(
             "precision {} bps < {MIN_PRECISION_BPS}",
@@ -275,6 +283,33 @@ pub fn router_expectation(
     )
 }
 
+fn select_holdout_sections(sections: &BTreeSet<String>) -> BTreeSet<String> {
+    if sections.len() <= 2 {
+        return sections.iter().last().cloned().into_iter().collect();
+    }
+    let held: BTreeSet<String> = sections
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index % 4 == 3)
+        .map(|(_, section)| section.clone())
+        .collect();
+    if held.is_empty() {
+        sections.iter().last().cloned().into_iter().collect()
+    } else {
+        held
+    }
+}
+
+fn syntax_lead_token(text: &str) -> Option<String> {
+    let trimmed = strip_declaration_prefixes(text.trim_start_matches('#').trim_start());
+    let token = trimmed
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .next()
+        .unwrap_or("");
+    (token.len() >= 2 && token.chars().next().is_some_and(|ch| ch.is_ascii_lowercase()))
+        .then(|| token.to_ascii_lowercase())
+}
+
 #[derive(Default)]
 struct Builder {
     head: String,
@@ -295,6 +330,7 @@ struct Builder {
     explicit_rules: usize,
     notes: Vec<String>,
     contributions: Vec<PendingContribution>,
+    holdout_sections: BTreeSet<String>,
 }
 
 impl Builder {
@@ -395,58 +431,120 @@ impl Builder {
                 replay_matched += 1;
             }
         }
-        // Held-out sections: deterministic split by sorted non-example section.
-        let sections: Vec<String> = self
+        // Held-out sections are chosen before extraction by each reader. The
+        // predictor learns only from non-held-out units; held-out units never
+        // contribute to the training map.
+        let section_set: BTreeSet<String> = self
             .normative_sections
             .iter()
             .map(|section| normalize_id(section))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
             .collect();
-        let held_out_sections: BTreeSet<String> = if sections.len() <= 2 {
-            sections.last().cloned().into_iter().collect()
-        } else {
-            sections
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| index % 4 == 3)
-                .map(|(_, section)| section.clone())
-                .collect()
+        let mut held_out_sections: BTreeSet<String> = self
+            .holdout_sections
+            .intersection(&section_set)
+            .cloned()
+            .collect();
+        if held_out_sections.is_empty() {
+            held_out_sections = select_holdout_sections(&section_set);
+        }
+        let observed_kind = |unit: &StructuredUnit| -> String {
+            self.concepts
+                .get(&unit.name)
+                .map(|concept| concept.kind.clone())
+                .unwrap_or_else(|| unit.role.clone())
         };
-        let held_out_sections = if held_out_sections.is_empty() {
-            sections.last().cloned().into_iter().collect()
-        } else {
-            held_out_sections
-        };
-        let mut training_kinds: BTreeSet<String> = self
-            .concepts
-            .values()
-            .filter(|concept| {
-                !self.units.iter().any(|unit| {
-                    unit.name == concept.name
-                        && held_out_sections.contains(&unit.section)
+        let mut training_concepts: BTreeMap<String, String> = BTreeMap::new();
+        let mut bucket_kinds: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
+        let mut syntax_kinds: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
+        for unit in &self.units {
+            if held_out_sections.contains(&unit.section) {
+                continue;
+            }
+            let kind = observed_kind(unit);
+            if kind.is_empty() {
+                continue;
+            }
+            training_concepts
+                .entry(unit.name.clone())
+                .or_insert_with(|| kind.clone());
+            *bucket_kinds
+                .entry(unit.kind.clone())
+                .or_default()
+                .entry(kind.clone())
+                .or_default() += 1;
+            let text = parse_locator(&unit.locator)
+                .and_then(|(start, end)| {
+                    (start > 0 && end <= lines.len() && end >= start)
+                        .then(|| lines[start - 1..end].join(" "))
                 })
-            })
-            .map(|concept| concept.kind.clone())
-            .collect();
-        training_kinds.extend(
-            schema_kinds(self.route.name)
-                .iter()
-                .map(|kind| (*kind).to_string()),
-        );
+                .unwrap_or_default();
+            if let Some(lead) = syntax_lead_token(&text) {
+                *syntax_kinds
+                    .entry(lead)
+                    .or_default()
+                    .entry(kind.clone())
+                    .or_default() += 1;
+            }
+        }
+        let training_kinds: BTreeSet<String> = training_concepts.values().cloned().collect();
+        let predict_kind = |unit: &StructuredUnit| -> Option<String> {
+            if let Some(kind) = training_concepts.get(&unit.name) {
+                return Some(kind.clone());
+            }
+            if unit.kind != "term" {
+                let by_kind = bucket_kinds.get(&unit.kind)?;
+                let mut best: Option<(String, u32)> = None;
+                for (kind, count) in by_kind {
+                    if best.as_ref().is_none_or(|(best_kind, best_count)| {
+                        count > best_count || (count == best_count && kind < best_kind)
+                    }) {
+                        best = Some((kind.clone(), *count));
+                    }
+                }
+                let kind = best?.0;
+                return training_kinds.contains(&kind).then_some(kind);
+            }
+            let text = parse_locator(&unit.locator)
+                .and_then(|(start, end)| {
+                    (start > 0 && end <= lines.len() && end >= start)
+                        .then(|| lines[start - 1..end].join(" "))
+                })
+                .unwrap_or_default();
+            if let Some(lead) = syntax_lead_token(&text)
+                && let Some(by_kind) = syntax_kinds.get(&lead)
+            {
+                let mut best: Option<(String, u32)> = None;
+                for (kind, count) in by_kind {
+                    if best.as_ref().is_none_or(|(best_kind, best_count)| {
+                        count > best_count || (count == best_count && kind < best_kind)
+                    }) {
+                        best = Some((kind.clone(), *count));
+                    }
+                }
+                if let Some((kind, _)) = best
+                    && training_kinds.contains(&kind)
+                {
+                    return Some(kind);
+                }
+            }
+            let context = format!("{} {}", unit.section, unit.name);
+            let kind = crate::schema::heading_kind(&context, self.route.name);
+            training_kinds.contains(&kind).then_some(kind)
+        };
         let mut held_out_blocks = 0usize;
         let mut held_out_matched = 0usize;
+        let mut held_out_predicted = 0usize;
         for unit in &self.units {
             if !held_out_sections.contains(&unit.section) {
                 continue;
             }
             held_out_blocks += 1;
-            let kind = self
-                .concepts
-                .get(&unit.name)
-                .map(|concept| concept.kind.clone())
-                .unwrap_or_else(|| unit.role.clone());
-            if training_kinds.contains(&kind) {
+            let truth = observed_kind(unit);
+            let prediction = predict_kind(unit);
+            if prediction.is_some() {
+                held_out_predicted += 1;
+            }
+            if replay_unit(unit, lines) && prediction.as_deref() == Some(truth.as_str()) {
                 held_out_matched += 1;
             }
         }
@@ -460,7 +558,15 @@ impl Builder {
         } else {
             (held_out_matched as u64 * 10_000 / held_out_blocks as u64) as u32
         };
-        let precision_bps = replay_bps.min(held_out_bps);
+        let held_out_precision_bps = if held_out_predicted == 0 {
+            0
+        } else {
+            (held_out_matched as u64 * 10_000 / held_out_predicted as u64) as u32
+        };
+        let held_out_recall_bps = held_out_bps;
+        let precision_bps = replay_bps
+            .min(held_out_precision_bps)
+            .min(held_out_recall_bps);
         let mut cause = None;
         if self.head.is_empty() {
             cause = Some("untyped_domain_head".to_string());
@@ -506,6 +612,8 @@ impl Builder {
             replay_matched,
             held_out_blocks,
             held_out_matched,
+            held_out_precision_bps,
+            held_out_recall_bps,
             precision_bps,
             consistency_ok: !self.conflict,
             admitted,
@@ -1018,6 +1126,14 @@ fn extract_page_language_book(
         source_kind,
     );
     let headings = page_headings(lines);
+    let heading_sections: BTreeSet<String> = headings
+        .iter()
+        .filter_map(|(_, title)| {
+            let term = normalize_id(title);
+            (!term.is_empty() && term.len() <= 80 && !reserved_term(&term)).then_some(term)
+        })
+        .collect();
+    builder.holdout_sections = select_holdout_sections(&heading_sections);
     let mut terms: BTreeSet<String> = BTreeSet::new();
     let mut heading_lines: Vec<(usize, String)> = Vec::new();
     for (line, title) in &headings {
@@ -1309,6 +1425,14 @@ fn extract_recipe_book(
     let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     let recipes = &outline.recipes;
     let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license, source_kind);
+    let recipe_sections: BTreeSet<String> = recipes
+        .iter()
+        .filter_map(|recipe| {
+            let term = normalize_id(&recipe.title);
+            (!term.is_empty() && term.len() <= 80 && !reserved_term(&term)).then_some(term)
+        })
+        .collect();
+    builder.holdout_sections = select_holdout_sections(&recipe_sections);
     builder.add_role("element", "type");
     builder.add_role("attribute", "type");
     let tag_re = Regex::new(r"<([A-Za-z][A-Za-z0-9-]*)(\s[^<>]*)?>").unwrap();
@@ -1388,6 +1512,39 @@ fn extract_recipe_book(
     builder.finish(&lines)
 }
 
+fn shell_heading_parts(heading_re: &Regex, raw: &str) -> Option<(String, String, String)> {
+    let line = raw.trim();
+    let caps = heading_re.captures(line)?;
+    if line.len() > 75 || line.ends_with('.') {
+        return None;
+    }
+    let number = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+    let title = caps.get(2).map(|m| m.as_str()).unwrap_or("").trim();
+    if title.is_empty() || title.contains('.') && title.split_whitespace().count() > 3 {
+        return None;
+    }
+    let first = title.chars().next().unwrap_or(' ');
+    let lower = title.to_ascii_lowercase();
+    if !first.is_uppercase()
+        && !(title.split_whitespace().count() <= 3 || lower.contains('/'))
+    {
+        return None;
+    }
+    let term = normalize_id(title);
+    if term.is_empty() || term.len() > 80 || reserved_term(&term) {
+        return None;
+    }
+    let chapter = number.split('.').next().unwrap_or("").to_string();
+    Some((chapter, title.to_string(), term))
+}
+
+fn shell_heading_excluded(title: &str) -> bool {
+    let lower = title.to_ascii_lowercase();
+    ["example", "examples", "exercise", "exercises", "questions", "preface", "acknowledgments", "bugs"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+}
+
 fn extract_shell_book(
     head: String,
     route: SchemaRoute,
@@ -1402,48 +1559,28 @@ fn extract_shell_book(
     let heading_re = Regex::new(r"^(\d+(?:\.\d+)+|[A-Z]\.\d+)\.?\s+(.+)$").unwrap();
     let prompt_re = Regex::new(r"^\$\s+([A-Za-z_][A-Za-z0-9_.-]*)").unwrap();
     let option_re = Regex::new(r"(?:^|\s)(-{1,2}[A-Za-z0-9][A-Za-z0-9-]*)").unwrap();
+    let shell_sections: BTreeSet<String> = lines
+        .iter()
+        .filter_map(|raw| shell_heading_parts(&heading_re, raw))
+        .filter(|(_, title, _)| !shell_heading_excluded(title))
+        .map(|(chapter, _, _)| chapter)
+        .collect();
+    builder.holdout_sections = select_holdout_sections(&shell_sections);
     let mut terms: BTreeSet<String> = BTreeSet::new();
     for (index, raw) in lines.iter().enumerate() {
         let line = raw.trim();
-        if let Some(caps) = heading_re.captures(line) {
-            if line.len() > 75 || line.ends_with('.') {
-                continue;
-            }
-            let number = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-            let title = caps.get(2).map(|m| m.as_str()).unwrap_or("").trim();
-            if title.is_empty() || title.contains('.') && title.split_whitespace().count() > 3 {
-                continue;
-            }
-            let first = title.chars().next().unwrap_or(' ');
-            let lower = title.to_ascii_lowercase();
-            if !first.is_uppercase()
-                && !(title.split_whitespace().count() <= 3 || lower.contains('/'))
-            {
-                continue;
-            }
-            let chapter = number
-                .split('.')
-                .next()
-                .unwrap_or("")
-                .to_string();
-            let term = normalize_id(title);
-            if term.is_empty() || term.len() > 80 || reserved_term(&term) {
-                continue;
-            }
-            let excluded = ["example", "examples", "exercise", "exercises", "questions", "preface", "acknowledgments", "bugs"]
-                .iter()
-                .any(|cue| lower.contains(cue));
-            if !excluded {
+        if let Some((chapter, title, term)) = shell_heading_parts(&heading_re, raw) {
+            if !shell_heading_excluded(&title) {
                 builder.normative_blocks += 1;
                 builder.normative_sections.insert(chapter.clone());
             }
-            let kind = tech_heading_kind(title, "shell");
+            let kind = tech_heading_kind(&title, "shell");
             if terms.insert(term.clone()) && terms.len() <= MAX_TERMS {
                 builder.add_concept(&term, &kind);
                 builder.add_relation("has_component", &builder.head.clone(), &term);
                 builder.add_unit("term", &term, &kind, &chapter, index + 1);
             }
-            add_cue_roles(&mut builder, title, &chapter, index + 1);
+            add_cue_roles(&mut builder, &title, &chapter, index + 1);
             continue;
         }
         if let Some(caps) = prompt_re.captures(line) {
@@ -1498,6 +1635,40 @@ fn extract_markdown_book(
     let heading_re = Regex::new(r"^(#{1,6})\s+(.+?)\s*#*\s*$").unwrap();
     let bullet_re = Regex::new(r"^[-*]\s+(?:\*\*)?`([^`]+)`(?:\*\*)?(?:\s*[-:—]\s*|\s+)(.+)$").unwrap();
     let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_<>]+))?").unwrap();
+    let mut scanned_section = String::new();
+    let mut markdown_sections: BTreeSet<String> = BTreeSet::new();
+    {
+        let mut in_code = false;
+        for raw in lines {
+            let line = raw.trim();
+            if line.starts_with("```") {
+                in_code = !in_code;
+                continue;
+            }
+            if in_code {
+                continue;
+            }
+            if let Some(caps) = heading_re.captures(line) {
+                let level = caps[1].len();
+                let title = caps.get(2).map(|m| m.as_str()).unwrap_or("").trim();
+                let term = normalize_id(title);
+                if term.is_empty() || term.len() > 80 || reserved_term(&term) {
+                    continue;
+                }
+                if level <= 2 {
+                    scanned_section = term.clone();
+                }
+                if scanned_section.is_empty() {
+                    scanned_section = term.clone();
+                }
+                let lower = title.to_ascii_lowercase();
+                if term != builder.head && !lower.contains("example") {
+                    markdown_sections.insert(scanned_section.clone());
+                }
+            }
+        }
+    }
+    builder.holdout_sections = select_holdout_sections(&markdown_sections);
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut in_code = false;
     let mut code_section = String::new();
@@ -1765,6 +1936,10 @@ mod tests {
             "* `bolt` - a numeric scalar type.",
             "* `spark` - a boolean scalar type.",
             "",
+            "## Scalar Types",
+            "",
+            "* `flag` - a boolean scalar type.",
+            "",
             "## Functions",
             "",
             "```zorch",
@@ -1829,6 +2004,7 @@ mod tests {
             "1.1. Commands and Options",
             "1.2. Pipelines and Variables",
             "1.3. Scripts and Functions",
+            "1.4. Shell Topics",
             "=== page 2 ===",
             "$ run --fast input",
             "$ show --quiet output",
@@ -1859,6 +2035,9 @@ mod tests {
         assert!(book.evidence.normative_blocks >= 3);
         assert!(book.evidence.signatures >= 2);
         assert!(book.evidence.held_out_blocks > 0);
+        assert_eq!(book.evidence.held_out_matched, book.evidence.held_out_blocks);
+        assert_eq!(book.evidence.held_out_precision_bps, 10_000);
+        assert_eq!(book.evidence.held_out_recall_bps, 10_000);
         assert!(book.evidence.replay_matched == book.evidence.replay_checked);
         assert!(router_expectation(&book.candidate, &book.evidence).is_some());
         assert!(book
@@ -1938,6 +2117,11 @@ mod tests {
             "fn gamma() -> i32",
             "fn delta() -> i32",
             "",
+            "=== page 5 ===",
+            "Type Layout",
+            "Type layout describes the memory shape of values.",
+            "struct Envelope",
+            "",
         ]
         .join("\n")
     }
@@ -1986,6 +2170,7 @@ mod tests {
             "=== page 2 ===",
             "Methods",
             "Methods declare functions with receivers and behavior for types.",
+            "type Server struct",
             "func (s *Server) Start() error",
             "func (s *Server) Stop()",
             "",
@@ -2225,6 +2410,60 @@ mod tests {
             target.pack_text
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn held_out_section_with_unseen_kind_is_missed_and_blocks_admission() {
+        let text = [
+            "# Zorch",
+            "",
+            "## Alpha",
+            "",
+            "```zorch",
+            "fn alpha() -> number { 1 }",
+            "```",
+            "",
+            "* `one` - a numeric value.",
+            "* `two` - another numeric value.",
+            "* `three` - a third numeric value.",
+            "* `four` - a fourth numeric value.",
+            "* `five` - a fifth numeric value.",
+            "",
+            "## Beta",
+            "",
+            "```zorch",
+            "fn beta() -> number { 2 }",
+            "```",
+            "",
+            "* `six` - a numeric value.",
+            "* `seven` - another numeric value.",
+            "* `eight` - a third numeric value.",
+            "* `nine` - a fourth numeric value.",
+            "",
+            "## Gamma",
+            "",
+            "```zorch",
+            "fn gamma() -> number { 3 }",
+            "```",
+            "",
+            "* `ten` - a numeric value.",
+            "* `eleven` - another numeric value.",
+            "",
+            "## Types",
+            "",
+            "* `bolt` - a numeric scalar type.",
+            "* `spark` - a boolean scalar type.",
+            "",
+        ]
+        .join("\n");
+        let book = ingest_book(&text, "library:zorch.md", "hash-zorch", "library").unwrap();
+        assert_eq!(book.evidence.schema, "language");
+        assert!(!book.evidence.admitted);
+        assert_eq!(book.evidence.cause.as_deref(), Some("below_precision_target"));
+        assert!(book.evidence.held_out_blocks > 0);
+        assert_eq!(book.evidence.held_out_matched, 0);
+        assert_eq!(book.evidence.held_out_precision_bps, 0);
+        assert_eq!(book.evidence.held_out_recall_bps, 0);
     }
 
     #[test]

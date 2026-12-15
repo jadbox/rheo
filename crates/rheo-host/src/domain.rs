@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v19";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v20";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -141,6 +141,10 @@ pub struct AdmissionEvidence {
     pub replay_matched: usize,
     pub held_out_blocks: usize,
     pub held_out_matched: usize,
+    #[serde(default)]
+    pub held_out_precision_bps: u32,
+    #[serde(default)]
+    pub held_out_recall_bps: u32,
     pub precision_bps: u32,
     pub consistency_ok: bool,
     pub admitted: bool,
@@ -190,6 +194,10 @@ impl AdmissionEvidence {
         });
         if !self.schema_projections.is_empty() {
             payload["schema_projections"] = json!(self.schema_projections);
+        }
+        if self.held_out_precision_bps > 0 || self.held_out_recall_bps > 0 {
+            payload["held_out_precision_bps"] = json!(self.held_out_precision_bps);
+            payload["held_out_recall_bps"] = json!(self.held_out_recall_bps);
         }
         format!("evidence_{}", short_digest(&canonical_json(&payload)))
     }

@@ -275,7 +275,8 @@ boundary:
   (`router:markup`, `router:shell`, `router:language`, ...), so root domains
   need no authored `expects/3`. Admission requires normative
   support, typed relations/recipes/signatures, 100% span replay, held-out
-  schema prediction, precision ≥90%, and consistency; failures quarantine by
+  section precision/recall ≥90% from training-only roles/types, and
+  consistency; failures quarantine by
   name, stale auto-domains auto-retract with receipts, and license is
   provenance only. A pure admission-plan function decides auto quarantine,
   retraction, expectation, and supersession. Optional

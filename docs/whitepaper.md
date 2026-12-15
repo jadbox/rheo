@@ -987,7 +987,8 @@ supplies schema expectations (`markup`, `language`, `shell`, `logic`,
 components, and cues are recorded in the admission evidence receipt; secondary
 projections inform scoped cross-domain contributions. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes, span
-replay, leave-one-section-out schema prediction, precision bps, consistency)
+replay, held-out section precision/recall from training-only roles/types,
+precision bps, consistency)
 once in a content-addressed model evidence ledger; candidates and domains
 reference the evidence id. A pure admission-plan function decides quarantine,
 retraction, expectation matching, and supersession; replay, held-out, and
