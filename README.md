@@ -697,7 +697,7 @@ hash and after-images; `gate --plan` accepts a verified applied plan as the
 read-only witness. Calls execute in-process through one typed dispatcher and
 return `structuredContent` beside text; the pre-rename names (`rheo_ask`,
 `rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases,
-`read_image`, `read_screenshot`, and `read_screensho` alias `inspect_media`,
+`read_image` and `read_screenshot` alias `inspect_media`,
 and `RHEO_BIN` is the explicit diagnostic override. A refusal returns
 `isError: true` and the named reason. After a rebuild,
 `scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,

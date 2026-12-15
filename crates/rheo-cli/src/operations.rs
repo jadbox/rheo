@@ -378,7 +378,7 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         "summarize" | "summarise" | "rheo_summarize" | "rheo_summarise" => Some("summarize"),
         "generate_code" | "rheo_generate_code" => Some("generate_code"),
         "inspect_media" | "inspect" | "rheo_inspect_img" | "rheo_inspect_video"
-        | "read_image" | "read_screenshot" | "read_screensho" => Some("inspect_media"),
+        | "read_image" | "read_screenshot" => Some("inspect_media"),
         "undo" | "rheo_undo" => Some("undo"),
         "change" | "rheo_change" => Some("change"),
         "verify" | "rheo_verify" => Some("verify"),
@@ -915,12 +915,7 @@ mod tests {
 
     #[test]
     fn media_aliases_resolve_to_inspect_media() {
-        for name in [
-            "inspect_media",
-            "read_image",
-            "read_screenshot",
-            "read_screensho",
-        ] {
+        for name in ["inspect_media", "read_image", "read_screenshot"] {
             assert_eq!(canonical_name(name), Some("inspect_media"), "{name}");
             let operation = parse(name, &json!({"path": "image.png"})).unwrap();
             assert_eq!(operation.canonical_name(), "inspect_media", "{name}");
