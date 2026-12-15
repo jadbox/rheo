@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v24";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v25";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -138,6 +138,8 @@ pub struct AdmissionEvidence {
     pub recipes: usize,
     #[serde(default)]
     pub claims: usize,
+    #[serde(default)]
+    pub references: usize,
     pub units_total: usize,
     pub replay_checked: usize,
     pub replay_matched: usize,
@@ -203,6 +205,9 @@ impl AdmissionEvidence {
         }
         if self.claims > 0 {
             payload["claims"] = json!(self.claims);
+        }
+        if self.references > 0 {
+            payload["references"] = json!(self.references);
         }
         format!("evidence_{}", short_digest(&canonical_json(&payload)))
     }

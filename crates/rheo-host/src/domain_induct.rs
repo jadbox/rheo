@@ -26,6 +26,7 @@ const MAX_SIGNATURES: usize = 128;
 const MAX_RECIPES: usize = 80;
 const MAX_TERMS: usize = 160;
 const MIN_MARKUP_RECIPES: usize = 2;
+const MIN_MARKUP_REFERENCES: usize = 6;
 const MIN_LANGUAGE_HEADINGS: usize = 2;
 const MIN_LANGUAGE_DECLARATIONS: usize = 5;
 const MIN_SHELL_PROMPTS: usize = 5;
@@ -378,6 +379,7 @@ struct Builder {
     conflict: bool,
     explicit_rules: usize,
     claims: usize,
+    references: usize,
     notes: Vec<String>,
     contributions: Vec<PendingContribution>,
     holdout_sections: BTreeSet<String>,
@@ -672,7 +674,8 @@ impl Builder {
         } else if self.relations.is_empty()
             || (self.explicit_rules == 0
                 && self.signatures.len() + self.recipes < 2
-                && self.claims < MIN_THEORY_CLAIMS)
+                && self.claims < MIN_THEORY_CLAIMS
+                && self.references < MIN_MARKUP_REFERENCES)
         {
             cause = Some("no_typed_theory".to_string());
         } else if self.units.is_empty() || replay_matched != self.units.len() {
@@ -705,6 +708,7 @@ impl Builder {
             signatures: self.signatures.len(),
             recipes: self.recipes,
             claims: self.claims,
+            references: self.references,
             units_total,
             replay_checked: units_total,
             replay_matched,
@@ -879,6 +883,7 @@ fn read_proposals(
 struct StructuralCounts {
     declarations: u32,
     prompts: u32,
+    references: u32,
     lines: u32,
 }
 
@@ -1020,6 +1025,34 @@ fn is_page_language_declaration(raw: &str) -> bool {
     false
 }
 
+fn reference_element_at(line: &str, following: Option<&str>) -> Option<String> {
+    let tag = line.trim();
+    if tag.len() < 2
+        || tag.len() > 24
+        || !tag
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_lowercase())
+        || !tag
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+    {
+        return None;
+    }
+    let following = following?.trim_start();
+    let syntax = format!("<{tag}");
+    let after = following.strip_prefix(&syntax)?;
+    if after.starts_with('>')
+        || after.starts_with(' ')
+        || after.starts_with('/')
+        || after.starts_with(" .")
+    {
+        Some(tag.to_string())
+    } else {
+        None
+    }
+}
+
 fn structural_counts(
     outline: &crate::doc_outline::Outline,
     lines: &[&str],
@@ -1027,6 +1060,7 @@ fn structural_counts(
     let mut counts = StructuralCounts {
         declarations: 0,
         prompts: 0,
+        references: 0,
         lines: lines.len().min(u32::MAX as usize) as u32,
     };
     for (index, raw) in lines.iter().enumerate() {
@@ -1039,6 +1073,9 @@ fn structural_counts(
         }
         if raw.trim_start().starts_with("$ ") {
             counts.prompts = counts.prompts.saturating_add(1);
+        }
+        if reference_element_at(raw, lines.get(index + 1).copied()).is_some() {
+            counts.references = counts.references.saturating_add(1);
         }
     }
     counts
@@ -1094,7 +1131,10 @@ fn schema_supported(
     outline: &crate::doc_outline::Outline,
 ) -> bool {
     match schema {
-        "markup" => recipes >= MIN_MARKUP_RECIPES as u32,
+        "markup" => {
+            recipes >= MIN_MARKUP_RECIPES as u32
+                || counts.references >= MIN_MARKUP_REFERENCES as u32
+        }
         "language" => markdown_book || counts.declarations >= MIN_LANGUAGE_DECLARATIONS as u32,
         "shell" => counts.prompts >= MIN_SHELL_PROMPTS as u32,
         "logic" | "mathematics" | "law" | "system" => {
@@ -1152,7 +1192,11 @@ fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Optio
                 if recipes > 0 {
                     components.insert("recipes".to_string(), recipes);
                 }
+                if counts.references > 0 {
+                    components.insert("reference_entries".to_string(), counts.references);
+                }
                 recipes
+                    .saturating_add(counts.references)
                     .saturating_mul(10_000)
                     .checked_div(counts.lines)
                     .unwrap_or(0)
@@ -1753,7 +1797,12 @@ pub fn ingest_book_with_proposals(
     let detection = detect_schema(&outline, &lines)?;
     let route = route_schema(&detection.schema)?;
     let builder = match detection.schema.as_str() {
-        "markup" => extract_recipe_book(head, route, key, hash, license, source_kind, &outline),
+        "markup" if outline.recipes.len() >= MIN_MARKUP_RECIPES => {
+            extract_recipe_book(head, route, key, hash, license, source_kind, &outline)
+        }
+        "markup" => extract_markup_reference_book(
+            head, route, key, hash, license, source_kind, &outline,
+        ),
         "language" if outline.markdown_headings.len() >= 2 && outline.has_fences() => {
             extract_markdown_book(head, route, key, hash, license, &lines, source_kind)
         }
@@ -1870,6 +1919,149 @@ fn mark_proposal_failure(extraction: &mut BookExtraction, reason: &str) {
     extraction.candidate.cause = Some(cause);
     extraction.candidate.tier = "Hypothesized".to_string();
     crate::domain::seal_candidate(&mut extraction.candidate);
+}
+
+fn reference_attribute_at(line: &str, following: Option<&str>) -> Option<String> {
+    let trimmed = line.trim();
+    let (name, value) = trimmed.split_once('=')?;
+    let name = name.trim();
+    let value = value.trim_start();
+    if name.len() < 2
+        || name.len() > 24
+        || !name
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_lowercase())
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == ':')
+        || !value.starts_with('"')
+    {
+        return None;
+    }
+    let following = following?.trim();
+    if following
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_uppercase())
+    {
+        Some(name.to_string())
+    } else {
+        None
+    }
+}
+
+fn extract_markup_reference_book(
+    head: String,
+    route: SchemaRoute,
+    key: &str,
+    hash: &str,
+    license: String,
+    source_kind: &str,
+    outline: &crate::doc_outline::Outline,
+) -> BookExtraction {
+    let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
+    let mut builder = Builder::new(
+        head,
+        route,
+        key.to_string(),
+        hash.to_string(),
+        license,
+        source_kind,
+    );
+    builder.add_role("element", "type");
+    builder.add_role("attribute", "type");
+    let elements: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, raw)| {
+            reference_element_at(raw, lines.get(index + 1).copied())
+                .map(|tag| (index + 1, tag))
+        })
+        .collect();
+    let attributes: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, raw)| {
+            reference_attribute_at(raw, lines.get(index + 1).copied())
+                .map(|attr| (index + 1, attr))
+        })
+        .collect();
+    let first_element_line = elements.first().map(|(line, _)| *line).unwrap_or(usize::MAX);
+    let mut sections: BTreeSet<String> = elements
+        .iter()
+        .map(|(_, tag)| normalize_id(tag))
+        .filter(|term| !term.is_empty() && term.len() <= 80 && !reserved_term(term))
+        .collect();
+    if attributes
+        .iter()
+        .any(|(line, _)| *line < first_element_line)
+    {
+        sections.insert("global_attributes".to_string());
+    }
+    builder.holdout_sections = select_holdout_sections(&sections);
+    let mut heading_positions: BTreeMap<usize, String> = BTreeMap::new();
+    let mut elements_seen: BTreeSet<String> = BTreeSet::new();
+    for (line, tag) in &elements {
+        let term = normalize_id(tag);
+        if term.is_empty()
+            || term.len() > 80
+            || term == builder.head
+            || reserved_term(&term)
+            || !elements_seen.insert(term.clone())
+        {
+            continue;
+        }
+        let head_name = builder.head.clone();
+        builder.add_concept(&term, "element");
+        builder.add_relation("has_component", &head_name, &term);
+        builder.add_unit("element", &term, "element", &term, *line);
+        builder.normative_blocks += 1;
+        builder.normative_sections.insert(term.clone());
+        builder.references += 1;
+        heading_positions.insert(*line, term);
+    }
+    let mut attributes_seen: BTreeSet<String> = BTreeSet::new();
+    let head_for_section = builder.head.clone();
+    for (line, attr) in &attributes {
+        let section = heading_positions
+            .range(..=*line)
+            .next_back()
+            .map(|(_, term)| term.clone())
+            .unwrap_or_else(|| "global_attributes".to_string());
+        let base = normalize_id(attr);
+        if base.is_empty() || base.len() > 32 || reserved_term(&base) {
+            continue;
+        }
+        let attr_name = if builder
+            .concepts
+            .get(&base)
+            .is_some_and(|existing| existing.kind != "attribute")
+        {
+            format!("{base}_attribute")
+        } else {
+            base.clone()
+        };
+        if !attributes_seen.insert(attr_name.clone()) {
+            continue;
+        }
+        if section == "global_attributes"
+            && builder.normative_sections.insert(section.clone())
+        {
+            builder.add_concept(&section, "structure");
+            builder.add_relation("has_component", &head_for_section, &section);
+        }
+        builder.add_concept(&attr_name, "attribute");
+        builder.add_relation("has_component", &head_for_section, &attr_name);
+        if section != "global_attributes" {
+            builder.add_relation("has_attribute", &section, &attr_name);
+        }
+        builder.add_unit("attribute", &attr_name, attr, &section, *line);
+        builder.normative_blocks += 1;
+        builder.normative_sections.insert(section);
+        builder.references += 1;
+    }
+    builder.finish(&lines)
 }
 
 fn extract_recipe_book(
@@ -2299,11 +2491,17 @@ fn derive_head(key: &str, _text: &str, lines: &[&str]) -> String {
     // Earliest short title-like line in the front matter.
     for line in lines.iter().take(500) {
         let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
         if trimmed.is_empty()
             || trimmed.starts_with("=== page")
             || trimmed.starts_with("Table of")
-            || trimmed.to_ascii_lowercase().contains("copyright")
-            || trimmed.to_ascii_lowercase().contains("isbn")
+            || lower.contains("copyright")
+            || lower.contains("isbn")
+            || lower.contains("edition")
+            || lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("www.")
+            || lower.contains("://")
             || trimmed.contains('|')
             || trimmed.ends_with('.')
             || trimmed.len() > 100
@@ -2316,6 +2514,7 @@ fn derive_head(key: &str, _text: &str, lines: &[&str]) -> String {
     }
     let base = key.rsplit('/').next().unwrap_or(key);
     let stem = base.split('.').next().unwrap_or(base);
+    let stem = stem.split('[').next().unwrap_or(stem);
     title_token(stem).unwrap_or_else(|| "book".to_string())
 }
 
@@ -2324,11 +2523,11 @@ fn reserved_term(name: &str) -> bool {
 }
 
 fn title_token(text: &str) -> Option<String> {
-    const GENERIC: [&str; 34] = [
+    const GENERIC: [&str; 36] = [
         "the", "a", "an", "of", "and", "or", "for", "to", "in", "on", "with", "by", "learning",
         "cookbook", "book", "guide", "handbook", "manual", "edition", "volume", "vol", "tour",
         "introduction", "principles", "practice", "programming", "language", "shell", "comprehensive",
-        "modern", "practical", "essential", "essentials", "table",
+        "modern", "practical", "essential", "essentials", "table", "reference", "pocket",
     ];
     let tokens: Vec<String> = text
         .split(|ch: char| !ch.is_ascii_alphanumeric())
@@ -3190,6 +3389,92 @@ mod tests {
         dangling.contributions[0] = dangling_contribution.seal();
         dangling.model_id = dangling.compute_id();
         assert!(dangling.verify().is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn markup_reference_book() -> String {
+        [
+            "=== page 1 ===",
+            "http://example.invalid/user/AUDI-A4/",
+            "FIFTH EDITION",
+            "HTML5",
+            "Pocket Reference",
+            "",
+            "article",
+            "<article> . . . </article>",
+            "Not in HTML 4.01. Represents self-contained content.",
+            "cite=\"URL\"",
+            "Specifies a citation URL for the element.",
+            "",
+            "div",
+            "<div> . . . </div>",
+            "Represents a generic flow container.",
+            "class=\"text string\"",
+            "Assigns one or more classification names.",
+            "",
+            "footer",
+            "<footer> . . . </footer>",
+            "Represents a footer for its nearest sectioning content.",
+            "",
+            "header",
+            "<header> . . . </header>",
+            "Represents introductory content or navigation aids.",
+            "",
+            "main",
+            "<main> . . . </main>",
+            "Represents the dominant content of the document.",
+            "",
+            "nav",
+            "<nav> . . . </nav>",
+            "Represents links to other pages or parts of the page.",
+            "",
+            "section",
+            "<section> . . . </section>",
+            "Represents a thematic grouping of content.",
+            "",
+            "span",
+            "<span> . . . </span>",
+            "Represents phrasing content without a semantic meaning.",
+            "lang=\"language code\"",
+            "Specifies the language of the element content.",
+            "",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn markup_reference_books_extract_elements_and_attributes_without_recipes() {
+        let text = markup_reference_book();
+        let book = ingest_book(&text, "library:html5_ref.txt", "hash-html5-ref", "library").unwrap();
+        assert_eq!(book.candidate.name, "html5");
+        assert_eq!(book.candidate.kind, "markup_language", "{:?}", book.evidence);
+        assert_eq!(book.evidence.schema, "markup");
+        assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
+        assert!(book.evidence.references >= MIN_MARKUP_REFERENCES, "{:?}", book.evidence);
+        assert_eq!(book.evidence.recipes, 0);
+        assert!(book
+            .candidate
+            .concepts
+            .iter()
+            .any(|concept| concept.name == "article" && concept.kind == "element"));
+        assert!(book
+            .candidate
+            .concepts
+            .iter()
+            .any(|concept| concept.name == "class" && concept.kind == "attribute"));
+        assert_eq!(book.evidence.replay_matched, book.evidence.replay_checked);
+        assert_eq!(book.evidence.held_out_precision_bps, 10_000);
+        assert_eq!(book.evidence.held_out_recall_bps, 10_000);
+        let dir = scratch("markup-ref");
+        let models = dir.join("models");
+        let report = train_book(&dir, &models, "html5_ref.txt", &text);
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(model
+            .domains
+            .iter()
+            .any(|domain| domain.name == "html5" && domain.kind == "markup_language"));
         let _ = fs::remove_dir_all(&dir);
     }
 

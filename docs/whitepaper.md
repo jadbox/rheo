@@ -975,8 +975,9 @@ furniture do not become axioms.
 Format-aware ingestion lowers recipes, page-form outlines/prompts, page-form
 technical language headings/code declarations, generic markdown
 headings/bullets/declarations, and numbered theory outlines with explicit
-definition/axiom/theorem/proposition/proof/article/section blocks into
-text-free typed units with source hashes and line spans; explicit theory claims
+definition/axiom/theorem/proposition/proof/article/section blocks and
+reference-style element/attribute entries into text-free typed units with
+source hashes and line spans; explicit theory claims
 are counted separately from recipes/signatures. Shared code-region spans
 (fences and page-form code blocks) bound JS/TS and page-language declarations
 so embedded examples and mathematical notation do not become declarations. Training emits source-index/current-source/auto-accepted

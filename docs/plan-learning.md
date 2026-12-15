@@ -1119,3 +1119,24 @@ covered_by (calculus, constitution, wgsl) / 0 auto-quarantined, held-out
 14 expectations, 20 plans, 2.5 MB domain model, 280 KB / 67 shapes / 221
 sections shape model; `model verify` passes; library training ~17 s. Per-book
 library statuses: 6 admitted, 3 covered_by, 11 quarantined, 9 refused.
+
+
+### 12.25 Markup reference adapter and PDF head fix (v25)
+
+`extract_markup_reference_book` supports reference-style markup books without
+recipes: element headings are bare lowercase tags followed by a `<tag...>`
+syntax line, attributes are `name="..."` definition lines followed by a
+capitalized description, and attributes attach to the nearest element section
+(`has_attribute`). No prose is stored. `AdmissionEvidence.references` counts
+reference entries separately from recipes; detection accepts markup via
+recipes >=2 or reference entries >=6 with the same replay/held-out gate.
+`derive_head` now skips URLs, edition lines, and bracket suffixes
+(`HTML5 Pocket Reference` -> `html5`), so the reference candidate links as
+`covered_by html5` rather than creating a spurious `a4`/`fifth` domain.
+
+Library v25 (`domain-extractor/v25`): 36 analyzed, 13 active domains, 10 auto
+candidates / 6 admitted / 4 covered_by / 0 auto-quarantined, held-out 598/610;
+HTML5 Pocket Reference refs 174, recipes 0, replay 174/174, held-out 37/37 at
+10000 bps; HTML5 Cookbook stays markup recipes (95/95); 30 contributions
+(26 scoped + 4 covered_by), 187 candidates, 14 expectations, 20 plans, 2.6 MB
+domain model, `model verify` passes; training ~17 s.

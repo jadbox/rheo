@@ -210,6 +210,116 @@ no structured surface. Stream progress without polluting `--json` stdout.
 **Falsifier.** A source is invisible in the report; a quarantine cause is
 dropped; or progress text corrupts JSON output.
 
+## 6. Markup reference adapter and PDF head/title fix — `[x]`
+
+**Requirement.** Support reference-style markup books (element/attribute
+entries with examples) without recipes, and derive a stable title from PDF
+front matter rather than a URL/bracket suffix. HTML5 Pocket Reference should
+link as `covered_by` `html5` (or admit a reference domain only if distinct
+and gated); cookbook recipe routing must not regress.
+
+**Slices.**
+
+- [x] 6.1 `derive_head` skips URL/edition/bracket artifacts and prefers
+  meaningful front-matter tokens (`HTML5 Pocket Reference` head -> `html5`,
+  not `a4`/`fifth`).
+- [x] 6.2 Added `extract_markup_reference_book`: bare element headings whose
+  next line begins `<tag` yield element concepts/units, attribute definition
+  lines yield attribute concepts/relations/units, no source prose stored.
+- [x] 6.3 Detection records `reference_entries`; markup support accepts
+  recipes or >=6 reference entries, `AdmissionEvidence.references` counts them
+  separately from recipes, and the normal replay/held-out/consistency gate
+  applies. Compatible head `html5` links as `covered_by html5`.
+- [x] 6.4 Library v25 (`domain-extractor/v25`): 36 analyzed, 13 active domains
+  (7 blessed + auto html5/bash/go/rust/ethics/bun), 10 auto candidates /
+  6 admitted / 4 covered_by (calculus, constitution, wgsl, HTML5 Pocket
+  Reference -> html5) / 0 auto-quarantined; held-out 598/610; HTML5 reference
+  evidence refs 174, recipes 0, replay 174/174, held-out 37/37 at 10000 bps;
+  HTML5 Cookbook still routes markup recipes 95/95. 30 contributions total
+  (26 scoped + 4 covered_by), 187 candidates, 14 expectations, 20 plans, 2.6 MB
+  domain model, `model verify` passes.
+
+**Falsifier.** A reference entry has no source line replay; a recipe cookbook
+flips routing; a URL/bracket token becomes a domain head; or a reference
+overwrites the active `html5` domain.
+
+## 7. OpenLogic proof/definition claim reader — `[ ]`
+
+**Requirement.** Extract explicit inline definition/lemma/theorem statements
+and proof supports from formal-logic prose when they have unambiguous cue
+shape and replayable spans. OpenLogic must either produce a gated
+`formal_logic` candidate or stay refused with a named cause; no invented
+claims.
+
+**Slices.**
+
+- [ ] 7.1 Extend shared outline/theory parsing for explicit inline claim cues
+  (`Definition`, `Lemma`, `Theorem`, `Proof.`) while rejecting prose references
+  and TOC/page furniture.
+- [ ] 7.2 Emit typed claims and proof-support units with exact line spans;
+  reuse held-out validation and conflict checks.
+- [ ] 7.3 Add OpenLogic fixtures and measure library impact; keep
+  non-claim prose books refused.
+
+**Falsifier.** A metalinguistic mention becomes a claim; proof support counts as
+a claim; a prose sentence passes on cue words alone; or OpenLogic fails replay.
+
+## 8. Real theory laws from explicit blocks — `[ ]`
+
+**Requirement.** Turn explicit theory blocks into canonical `DomainLaw` rows
+or typed relations when a deterministic template is provable. Do not invent
+formulas from prose; generic `uses_component` remains the fallback only when
+no explicit template applies.
+
+**Slices.**
+
+- [ ] 8.1 Define deterministic claim templates (e.g., property/definition,
+  implication/equivalence, axiom/rule) with source spans and conflicts.
+- [ ] 8.2 Gate pack derivation and counterexample checks; ensure theory domains
+  derive from real laws or stay on the anchored fallback.
+- [ ] 8.3 Add fixtures for template extraction and rejection of ambiguous
+  prose; retrain and record derivation coverage.
+
+**Falsifier.** A law is synthesized from prose without an exact template/span;
+an ambiguous sentence becomes a universal law; or a generic fallback is
+misreported as a learned law.
+
+## 9. Cross-domain contribution extensions — `[ ]`
+
+**Requirement.** Extend the contribution ledger beyond `invokes_command` and
+`covered_by` with source-attested `uses_term`, `example_instance`, and
+`implements_contract` rows. Contributions stay scoped, replayable, verified
+against target role/kind, and never enter target packs as axioms.
+
+**Slices.**
+
+- [ ] 9.1 Emit `uses_term`/`example_instance` from typed code/recipe blocks
+  targeting unique active domains; reject ambiguous targets.
+- [ ] 9.2 Add `implements_contract` only from explicit contract/signature
+  evidence with target expectation/role checks.
+- [ ] 9.3 Verify retraction/conflict inheritance and add cross-domain
+  fixtures; measure contribution counts without polluting target packs.
+
+**Falsifier.** An example becomes a universal fact/rule; a contribution has no
+span replay/target-kind check; or a contribution retracts nothing when its
+target/origin retracts.
+
+## 10. Report hygiene for prose-only sources — `[ ]`
+
+**Requirement.** Distinguish legacy prose-candidate quarantine (`no_laws`) from
+a source with no structured surface so the per-book denominator is accurate.
+
+**Slices.**
+
+- [ ] 10.1 Track structured-surface presence per source; set manifest status
+  `no_structured_surface` when no structured candidate was emitted, preserving
+  legacy refused causes separately.
+- [ ] 10.2 Update train/report/model-domains JSON and CLI assertions; verify
+  library partition counts and keep JSON stdout clean.
+
+**Falsifier.** A novel/poetry source is reported as a failed structured domain;
+a refusal cause is lost; or a structured candidate is mislabelled prose-only.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and `models/domain-model.rheom` stay out of git
