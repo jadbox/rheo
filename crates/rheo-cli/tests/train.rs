@@ -330,3 +330,84 @@ fn train_refuses_an_empty_directory() {
     assert!(!model_dir.join("shape-model.rheom").exists());
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn train_usage_learns_applied_gated_plans_and_refuses_unwitnessed_ones() {
+    let root = scratch("usage");
+    let model_dir = root.join(".rheo-test-models");
+    let plans = root.join(".rheo/plans/default");
+    fs::create_dir_all(&plans).unwrap();
+    fs::write(
+        plans.join("plan_ok.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "semantics": "change-plan/v1",
+            "plan_id": "plan_ok",
+            "status": "applied",
+            "rows": [{"kind": "update"}],
+            "witness": {
+                "scope": "crate",
+                "baseline": "new-failures-only",
+                "red_before": "not-failed",
+                "outcome": "passed"
+            },
+            "diff": "SECRET DIFF CONTENT SHOULD NEVER BE IN THE MODEL"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        plans.join("plan_restored.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "semantics": "change-plan/v1",
+            "plan_id": "plan_restored",
+            "status": "restored",
+            "rows": [{"kind": "update"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let first = run(
+        &[
+            "train",
+            "usage",
+            "--root",
+            root.to_str().unwrap(),
+            "--model-dir",
+            model_dir.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        first.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let first_json = json(&first);
+    assert_eq!(first_json["analyzed"], 1, "{first_json}");
+    assert_eq!(first_json["refused"], 1, "{first_json}");
+    assert_eq!(first_json["shapes_added"], 1, "{first_json}");
+    assert_eq!(first_json["refused_causes"]["usage_receipt_not_applied"], 1);
+    let model_text = fs::read_to_string(model_dir.join("shape-model.rheom")).unwrap();
+    assert!(!model_text.contains("SECRET DIFF CONTENT"), "{model_text}");
+    assert!(model_text.contains("change_plan"), "{model_text}");
+
+    let second = run(
+        &[
+            "train",
+            "usage",
+            "--root",
+            root.to_str().unwrap(),
+            "--model-dir",
+            model_dir.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    let second_json = json(&second);
+    assert_eq!(second_json["analyzed"], 0, "{second_json}");
+    assert_eq!(second_json["skipped"], 1, "{second_json}");
+    assert_eq!(second_json["refused"], 1, "{second_json}");
+    let _ = fs::remove_dir_all(&root);
+}

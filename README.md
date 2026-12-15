@@ -108,6 +108,7 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # Learn a text-free shape model locally (stored under ./models/, git-ignored).
 ./target/release/rheo train library
 ./target/release/rheo train crates/rheo-host
+./target/release/rheo train usage --root .
 ./target/release/rheo model stats
 ./target/release/rheo model verify
 ```

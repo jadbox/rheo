@@ -519,7 +519,7 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             report.skipped += 1;
             continue;
         }
-        let extracted = match extract_text(&input.path, &content) {
+        let extracted = match extract_text(&input.path, &input.kind, &content) {
             Ok(shapes) if !shapes.is_empty() => shapes,
             Ok(_) => {
                 report.refused += 1;
@@ -736,14 +736,109 @@ pub fn library_inputs() -> Result<Vec<TrainInput>, String> {
     Ok(inputs)
 }
 
-fn extract_text(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
-    if is_code_path(path) {
+fn extract_text(path: &Path, kind: &str, text: &str) -> Result<Vec<ShapeDraft>, String> {
+    if kind == "usage" {
+        extract_usage(text)
+    } else if is_code_path(path) {
         extract_code(path, text)
     } else if is_doc_path(path) {
         extract_doc(text)
     } else {
         Err("unsupported_source".to_string())
     }
+}
+
+/// Collect applied plan receipts under `.rheo/plans` as gated usage episodes.
+/// Only receipts with an applied status and a passed witness are admitted; the
+/// diff and shell/oracle command text are never stored.
+pub fn usage_inputs(root: &Path) -> Result<Vec<TrainInput>, String> {
+    let plans = root.join(".rheo/plans");
+    if !plans.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut files = Vec::new();
+    collect_receipt_files(&plans, &mut files)?;
+    files.sort();
+    Ok(files
+        .into_iter()
+        .map(|path| {
+            let key = format!("usage:{}", path.display());
+            let content = fs::read_to_string(&path).map_err(|error| error.to_string());
+            TrainInput {
+                key,
+                path,
+                kind: "usage".to_string(),
+                content,
+            }
+        })
+        .collect())
+}
+
+fn collect_receipt_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_receipt_files(&path, out)?;
+        } else if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext == "json")
+        {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn extract_usage(text: &str) -> Result<Vec<ShapeDraft>, String> {
+    let value: Value =
+        serde_json::from_str(text).map_err(|_| "malformed_usage_receipt".to_string())?;
+    if value.get("semantics").and_then(Value::as_str) != Some("change-plan/v1") {
+        return Err("not_change_plan_receipt".to_string());
+    }
+    if value.get("status").and_then(Value::as_str) != Some("applied") {
+        return Err("usage_receipt_not_applied".to_string());
+    }
+    let Some(witness) = value.get("witness").and_then(Value::as_object) else {
+        return Err("usage_receipt_without_witness".to_string());
+    };
+    if witness.get("outcome").and_then(Value::as_str) != Some("passed") {
+        return Err("usage_receipt_witness_not_passed".to_string());
+    }
+    let rows = value
+        .get("rows")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "usage_receipt_without_rows".to_string())?;
+    let mut kinds: BTreeSet<String> = BTreeSet::new();
+    for row in rows {
+        if let Some(kind) = row.get("kind").and_then(Value::as_str) {
+            kinds.insert(kind.to_string());
+        }
+    }
+    if kinds.is_empty() {
+        return Err("usage_receipt_without_row_kinds".to_string());
+    }
+    let mut slots = BTreeMap::new();
+    slots.insert("rows".to_string(), "change_rows".to_string());
+    let pattern = json!({
+        "kind": "plan",
+        "row_kinds": kinds.into_iter().collect::<Vec<_>>(),
+        "oracle_scope": witness.get("scope").and_then(Value::as_str).unwrap_or("unknown"),
+        "baseline": witness.get("baseline").and_then(Value::as_str).unwrap_or("unknown"),
+        "red_before": witness.get("red_before").and_then(Value::as_str).unwrap_or("unknown"),
+        "status": "applied",
+    });
+    let plan_id = value
+        .get("plan_id")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    Ok(vec![ShapeDraft {
+        scheme: "change_plan".to_string(),
+        slots,
+        pattern,
+        locator: format!("plan:{plan_id}"),
+    }])
 }
 
 fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {

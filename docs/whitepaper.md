@@ -879,7 +879,10 @@ source span.
   may reorder existing library candidates for that form and pin its `model_id`
   in the answer envelope, but it never supplies a citation, upgrades a tier,
   or enters codegen/repair without the ordinary proof, source, test, or
-  `ChangePlan` gate.
+  `ChangePlan` gate. `rheo train usage --root DIR` reads only applied
+  `change-plan/v1` receipts whose witness passed and learns a `change_plan`
+  shape from row kinds/oracle scope/baseline; diffs and command text never
+  enter the model, and restored or unwitnessed receipts are named refusals.
 
 **Local derived data.** The public tree ships authored data only. Derived
 lexicons live under the user's config (`RHEO_LEXICON_DIR`), and book-derived

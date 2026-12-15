@@ -12,6 +12,7 @@ use std::process::ExitCode;
 pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let mut target: Option<String> = None;
     let mut model_dir: Option<PathBuf> = None;
+    let mut root = PathBuf::from(".");
     let mut json_out = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -25,7 +26,8 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                      cache (`shape-model.manifest.json`). Default model dir: ./models\n\
                      (or $RHEO_MODEL_DIR). `library` trains over the full global library;\n\
                      `<dir>` recursively scans code and documents. Unchanged files whose\n\
-                     hash matches the manifest are skipped; the source tree is never modified."
+                     hash matches the manifest are skipped; the source tree is never modified.\n\
+                     `usage` learns only from applied plan receipts with passed witnesses under --root."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -34,6 +36,13 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                     .get(index + 1)
                     .ok_or_else(|| "`--model-dir` requires a directory".to_string())?;
                 model_dir = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--root" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--root` requires a directory".to_string())?;
+                root = PathBuf::from(value);
                 index += 2;
             }
             "--json" => {
@@ -63,6 +72,21 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
             );
         }
         ("library".to_string(), model::train_inputs(&dir, inputs)?)
+    } else if target == "usage" {
+        let canonical = root
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", root.display()))?;
+        let inputs = model::usage_inputs(&canonical)?;
+        if inputs.is_empty() {
+            return Err(format!(
+                "no applied plan receipts under {}",
+                canonical.join(".rheo/plans").display()
+            ));
+        }
+        (
+            format!("usage:{}", canonical.display()),
+            model::train_inputs(&dir, inputs)?,
+        )
     } else {
         let path = Path::new(&target);
         if !path.is_dir() {

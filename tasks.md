@@ -193,7 +193,7 @@ model changes the answer back. **Open:** code-change and codegen shape
 proposals (operation/contract/template-hole candidates under existing gates)
 and broader gold measurements.
 
-## 5. Gated usage shape learning and relation admission — `[ ]`
+## 5. Gated usage shape learning and relation admission — `[~]`
 
 **Requirement.** Learn new candidate shapes from regular gated Rheo episodes
 (successful proofs, verified writes, passing repairs/generations, and named
@@ -222,6 +222,15 @@ consumer.
 model; an orphan or counterexampled candidate activates; a new model version
 changes an old supported answer without a witness; or a rejected admission
 mutates the active model/manifest.
+
+**Landed slice.** `rheo train usage [--root DIR]` scans `.rheo/plans` and
+admits only `change-plan/v1` receipts with `status: applied` and a passed
+witness; it extracts a `change_plan` shape from row kinds, oracle scope,
+baseline, and red-before shape — never the diff or command text. Restored or
+unwitnessed receipts are named refusals and remain untrained; the normal
+manifest hash cache skips unchanged receipts. **Open:** LGG generalization
+across episodes, relation/counterexample admission beyond the vocabulary
+anchor, and replay regression checks for old answers.
 
 ## Guardrails
 
