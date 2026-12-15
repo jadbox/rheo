@@ -772,7 +772,7 @@ and measured precision, with automatic retraction on regressions.
   proposal candidates are labelled `Hypothesized` and quarantined with
   `proposal_replay_failed`/`proposal_kind_refused`/`proposal_parse_failed`;
   admitted proposals enter the same automated gate and never store text.
-- [x] 15.5 Calibration and scale (`domain-extractor/v18`). Library run with
+- [x] 15.5 Calibration and scale (`domain-extractor/v19`). Library run with
   core + blessed catalog + shape index: **36 analyzed** (29 books + 7 blessed),
   **11 active domains** (7 blessed + auto `html5` markup_language, `bash`
   shell, `go` and `rust` programming_language), **5 auto candidates / 4
@@ -782,14 +782,17 @@ and measured precision, with automatic retraction on regressions.
   remains gold seed). 14 quarantined candidates (13 prose lexicons + 1 auto),
   182 candidates, 13 expectations, 16 plans, 159 book refusals
   (`121 no_typed_vocabulary`, `35 untyped_domain_head`, `1 unanchored_theory`,
-  `2 no_laws`), 1.7 MB domain model (content-addressed evidence store), 26
+  `2 no_laws`), 1.8 MB domain model (content-addressed evidence store), 26
   scoped cross-domain contributions from page-form language books to `bash`,
-  280 KB / 67 shapes / 221 sections shape model; `model verify` passes. Page-form
-  technical books route by code-declaration score before shell, witness-pair
-  derivation cuts library training to ~14 s. Progress events show source
+  280 KB / 67 shapes / 221 sections shape model; `model verify` passes. Scored
+  schema projections store primary and secondary schema evidence
+  (structural density, normative headings, vocabulary cues); page-form
+  technical books route by declaration density before shell, witness-pair
+  derivation keeps library training ~16 s. Progress events show source
   index/total, current source, auto-accepted domains so far, and per-source
   promoted/quarantined/refused counts on stderr while stdout remains JSON.
-  Tests: domain_induct 4, host domain 14, CLI domain_learning 9, CLI train 10;
+  Tests: domain_induct 12, schema 2, host domain 14, CLI domain_learning 9,
+  CLI train 10;
   falsifier: admitted domain fails replay/held-out/precision/consistency,
   example becomes an axiom, proposal stores prose, or promotion needs
   per-domain human review.
@@ -880,12 +883,16 @@ never move prose or example values into universal facts/rules.
   blocks; extract typed terms/rules/signatures for logic, mathematics, law,
   and system schemas. Calibrate on OpenLogic, Calculus, Spinoza, US
   Constitution, and Blackstone; no source prose in candidates.
-- [ ] 17.2 Scored multi-schema classification. Replace first-match format
-  order with per-schema score components from the one `SchemaSpec` table
-  (normative headings, code declarations, recipe/tag structure, shell prompt
-  density, logic/math/law vocabulary). Emit a primary schema and secondary
-  schema projections with scores/evidence; add ambiguity/regression fixtures
-  (Rust, Go, Bash, mixed tech books, non-theory PDFs).
+- [x] 17.2 Scored multi-schema classification. `AdmissionEvidence` now stores
+  ranked `SchemaProjection` rows (schema, score, component counts, matched
+  cues) instead of first-match format order. Scores combine a structural
+  floor, structural density in basis points (recipes, strict declaration
+  lines, prompts), capped normative-heading cues, and distinct vocabulary
+  cues from `SchemaSpec` (role aliases + detect words). Vocabulary-only
+  schemas stay secondary until a structural extractor exists; primary still
+  requires a supported structural surface. Fixtures cover Rust/Go page
+  declarations, Bash comments/functions, markdown-with-fences shell books,
+  mixed recipe/language vocabulary, and dictionary/non-theory prose.
 - [~] 17.3 Multi-domain contribution ledger. Added content-addressed
   `Contribution` rows in `DomainModel.contributions` (source hash, target
   domain id, relation, term, kind, scope, tier, locator), verified endpoints

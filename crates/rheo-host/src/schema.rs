@@ -4,6 +4,9 @@
 //! allowed concept kinds, header/bullet cue aliases, and heading-kind markers.
 //! The router, the admission gate, and the extractors read the same rows.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
 pub struct RoleCue {
     pub role: &'static str,
     pub kind: &'static str,
@@ -23,6 +26,7 @@ pub struct SchemaSpec {
     pub allowed_kinds: &'static [&'static str],
     pub role_cues: &'static [RoleCue],
     pub kind_cues: &'static [KindCue],
+    pub detect_words: &'static [&'static str],
     pub default_kind: &'static str,
 }
 
@@ -70,6 +74,7 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["type", "element", "attribute", "recipe", "relation"],
         role_cues: &MARKUP_CUES,
         kind_cues: &[],
+        detect_words: &["element", "attribute", "tag", "markup", "html", "css", "selector", "stylesheet", "dom"],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -80,6 +85,7 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["type", "function", "operation", "component", "structure", "relation"],
         role_cues: &LANGUAGE_CUES,
         kind_cues: &LANGUAGE_KINDS,
+        detect_words: &["function", "type", "struct", "module", "package", "variable", "expression", "statement", "borrow", "interface"],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -90,6 +96,7 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["operation", "component", "function", "topic", "command", "option", "relation"],
         role_cues: &SHELL_CUES,
         kind_cues: &SHELL_KINDS,
+        detect_words: &["command", "option", "pipeline", "redirection", "shell", "script", "quoting", "subshell", "job", "exit", "alias", "history"],
         default_kind: "topic",
     },
     SchemaSpec {
@@ -100,6 +107,7 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["type", "proposition", "structure", "relation", "law"],
         role_cues: &LOGIC_CUES,
         kind_cues: &[],
+        detect_words: &["argument", "premise", "conclusion", "valid", "invalid", "sound", "proposition", "sentence", "entail", "tautology", "contradiction", "connective", "quantifier", "inference"],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -110,6 +118,7 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["function", "type", "structure", "relation", "operation", "law"],
         role_cues: &MATH_CUES,
         kind_cues: &[],
+        detect_words: &["function", "limit", "derivative", "integral", "theorem", "lemma", "equation", "variable", "graph", "continuity", "series", "sequence", "vector", "matrix"],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -120,6 +129,7 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["law", "structure", "relation", "type"],
         role_cues: &LAW_CUES,
         kind_cues: &[],
+        detect_words: &["law", "article", "section", "constitution", "court", "statute", "right", "obligation", "jurisdiction", "contract", "crime", "tort", "plaintiff", "defendant"],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -130,6 +140,7 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["component", "structure", "relation", "type"],
         role_cues: &[],
         kind_cues: &[],
+        detect_words: &["component", "process", "system", "module", "state", "interface", "protocol"],
         default_kind: "structure",
     },
 ];
@@ -175,6 +186,77 @@ pub fn route(schema: &str) -> Option<(&'static str, &'static str, &'static str)>
     spec(schema).map(|spec| (spec.kind, spec.role, spec.role_kind))
 }
 
+/// Curated vocabulary cues for a schema: role aliases plus supplemental
+/// detection words, deduplicated from the one table.
+pub fn cue_words(schema: &str) -> Vec<&'static str> {
+    let Some(spec) = spec(schema) else {
+        return Vec::new();
+    };
+    let mut words = BTreeSet::new();
+    for cue in spec.role_cues {
+        words.extend(cue.aliases.iter().copied());
+    }
+    words.extend(spec.detect_words.iter().copied());
+    words.into_iter().collect()
+}
+
+/// Distinct schema cue words present in lines. One pass over the text, and a
+/// repeated word is one cue, not stronger evidence.
+pub fn detect_vocabulary(lines: &[&str]) -> BTreeMap<&'static str, Vec<String>> {
+    static LOOKUP: OnceLock<BTreeMap<String, Vec<&'static str>>> = OnceLock::new();
+    let lookup = LOOKUP.get_or_init(|| {
+        let mut map: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
+        for spec in &SCHEMAS {
+            for word in cue_words(spec.schema) {
+                let schemas = map.entry(word.to_string()).or_default();
+                if !schemas.contains(&spec.schema) {
+                    schemas.push(spec.schema);
+                }
+            }
+        }
+        map
+    });
+    let mut matched: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+    for line in lines {
+        let lower = line.to_ascii_lowercase();
+        for token in lower.split(|ch: char| !ch.is_ascii_alphanumeric()) {
+            if token.is_empty() {
+                continue;
+            }
+            if let Some(schemas) = lookup.get(token) {
+                for schema in schemas {
+                    matched
+                        .entry(*schema)
+                        .or_default()
+                        .insert(token.to_string());
+                }
+            }
+        }
+    }
+    matched
+        .into_iter()
+        .map(|(schema, cues)| (schema, cues.into_iter().collect()))
+        .collect()
+}
+
+/// Count lowercased headings whose words hit the schema cue vocabulary.
+pub fn heading_cue_hits(titles: &[String], schema: &str) -> u32 {
+    let cues: BTreeSet<&'static str> = cue_words(schema).into_iter().collect();
+    if cues.is_empty() {
+        return 0;
+    }
+    let mut hits = 0u32;
+    for title in titles {
+        if title
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .any(|token| !token.is_empty() && cues.contains(token))
+        {
+            hits = hits.saturating_add(1);
+        }
+    }
+    hits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +274,17 @@ mod tests {
         assert!(is_reserved_term("uses"));
         assert!(is_reserved_term("kind"));
         assert!(!is_reserved_term("widget"));
+    }
+
+    #[test]
+    fn vocabulary_is_distinct_cues_not_repetition() {
+        let repeated = vec!["function function function function function"; 20];
+        let mixed = vec!["A function uses a type and a package; struct values are values."];
+        let repeated = detect_vocabulary(&repeated);
+        let mixed = detect_vocabulary(&mixed);
+        assert_eq!(repeated["language"], vec!["function".to_string()]);
+        assert!(mixed["language"].len() > repeated["language"].len());
+        let headings = vec!["functions".to_string(), "prose heading".to_string()];
+        assert_eq!(heading_cue_hits(&headings, "language"), 1);
     }
 }

@@ -10,7 +10,7 @@
 
 use crate::domain::{
     AdmissionEvidence, Concept, DomainCandidate, DomainLaw, DomainProvenance, DomainRelation,
-    Signature, StructuredUnit, DOMAIN_TIER_INFERRED, normalize_id,
+    SchemaProjection, Signature, StructuredUnit, DOMAIN_TIER_INFERRED, normalize_id,
 };
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +25,15 @@ const MAX_RELATIONS: usize = 256;
 const MAX_SIGNATURES: usize = 128;
 const MAX_RECIPES: usize = 80;
 const MAX_TERMS: usize = 160;
+const MIN_MARKUP_RECIPES: usize = 2;
+const MIN_LANGUAGE_HEADINGS: usize = 2;
+const MIN_LANGUAGE_DECLARATIONS: usize = 4;
+const MIN_SHELL_PROMPTS: usize = 5;
+const HEADING_CUE_SCORE: u32 = 10;
+const MAX_HEADING_CUES: u32 = 8;
+const MAX_VOCABULARY_CUES: u32 = 24;
+const STRUCTURAL_EVIDENCE_FLOOR: u32 =
+    MAX_HEADING_CUES * HEADING_CUE_SCORE + MAX_VOCABULARY_CUES + 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingContribution {
@@ -155,6 +164,27 @@ pub fn verify_admission(evidence: &AdmissionEvidence) -> Result<(), String> {
         || evidence.source_hash.trim().is_empty()
     {
         return Err("admission evidence lacks schema/source/hash".to_string());
+    }
+    if let Some(primary) = evidence.schema_projections.first() {
+        let mut seen = BTreeSet::new();
+        for projection in &evidence.schema_projections {
+            if crate::schema::spec(&projection.schema).is_none()
+                || !seen.insert(projection.schema.as_str())
+                || projection.score == 0
+                || projection.score > primary.score
+            {
+                return Err(format!(
+                    "invalid schema projection `{}` (score {})",
+                    projection.schema, projection.score
+                ));
+            }
+        }
+        if primary.schema != evidence.schema {
+            return Err(format!(
+                "primary schema projection `{}` disagrees with schema `{}`",
+                primary.schema, evidence.schema
+            ));
+        }
     }
     if evidence.normative_blocks < MIN_NORMATIVE_BLOCKS {
         return Err(format!(
@@ -462,6 +492,7 @@ impl Builder {
         let units_total = self.units.len();
         let mut evidence = AdmissionEvidence {
             schema: self.route.name.to_string(),
+            schema_projections: Vec::new(),
             source: self.source.clone(),
             source_hash: self.source_hash.clone(),
             normative_blocks: self.normative_blocks,
@@ -634,6 +665,272 @@ fn read_proposals(
     Ok(out)
 }
 
+struct StructuralCounts {
+    declarations: u32,
+    prompts: u32,
+    lines: u32,
+}
+
+struct Detection {
+    schema: String,
+    projections: Vec<SchemaProjection>,
+}
+
+fn strip_declaration_prefixes(mut line: &str) -> &str {
+    loop {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("pub(")
+            && let Some(close) = rest.find(')')
+        {
+            line = &rest[close + 1..];
+            continue;
+        }
+        let stripped = ["pub ", "async ", "unsafe ", "export "]
+            .iter()
+            .find_map(|prefix| trimmed.strip_prefix(prefix));
+        if let Some(rest) = stripped {
+            line = rest;
+        } else {
+            return trimmed;
+        }
+    }
+}
+
+fn declaration_ident(rest: &str) -> (&str, &str) {
+    let rest = rest.trim_start();
+    let ident = rest
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .next()
+        .unwrap_or("");
+    let after = rest[ident.len()..].trim_start();
+    (ident, after)
+}
+
+fn is_page_language_declaration(raw: &str) -> bool {
+    let line = strip_declaration_prefixes(raw);
+    if let Some(rest) = line
+        .strip_prefix("fn ")
+        .or_else(|| line.strip_prefix("func "))
+    {
+        let rest = if line.starts_with("func ") && rest.trim_start().starts_with('(') {
+            let rest = rest.trim_start();
+            rest.find(')')
+                .map(|close| rest[close + 1..].trim_start())
+                .unwrap_or(rest)
+        } else {
+            rest.trim_start()
+        };
+        let (ident, after) = declaration_ident(rest);
+        return !ident.is_empty()
+            && ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && after.contains('(');
+    }
+    if let Some(rest) = line
+        .strip_prefix("struct ")
+        .or_else(|| line.strip_prefix("enum "))
+    {
+        let (ident, after) = declaration_ident(rest);
+        return !ident.is_empty()
+            && ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && (after.is_empty()
+                || after.starts_with(['{', '(', ';', '<'])
+                || after.starts_with("where "));
+    }
+    if let Some(rest) = line.strip_prefix("package ") {
+        let (ident, after) = declaration_ident(rest);
+        return !ident.is_empty()
+            && ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && (after.is_empty() || after.starts_with(';') || after.starts_with("//"));
+    }
+    if let Some(rest) = line.strip_prefix("type ") {
+        let (ident, after) = declaration_ident(rest);
+        return !ident.is_empty()
+            && ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && (after.starts_with(['=', '{'])
+                || ["struct", "interface", "class", "enum", "alias"]
+                    .iter()
+                    .any(|keyword| {
+                        after
+                            .strip_prefix(keyword)
+                            .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
+                    }));
+    }
+    if let Some(rest) = line.strip_prefix("interface ") {
+        let (ident, after) = declaration_ident(rest);
+        return !ident.is_empty()
+            && ident
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && (after.starts_with('{')
+                || after.starts_with("extends ")
+                || after.starts_with("implements "));
+    }
+    false
+}
+
+fn structural_counts(lines: &[&str]) -> StructuralCounts {
+    let mut counts = StructuralCounts {
+        declarations: 0,
+        prompts: 0,
+        lines: lines.len().min(u32::MAX as usize) as u32,
+    };
+    for raw in lines {
+        if is_page_language_declaration(raw) {
+            counts.declarations = counts.declarations.saturating_add(1);
+        }
+        if raw.trim_start().starts_with("$ ") {
+            counts.prompts = counts.prompts.saturating_add(1);
+        }
+    }
+    counts
+}
+
+fn schema_supported(
+    schema: &str,
+    recipes: u32,
+    markdown_book: bool,
+    counts: &StructuralCounts,
+) -> bool {
+    match schema {
+        "markup" => recipes >= MIN_MARKUP_RECIPES as u32,
+        "language" => markdown_book || counts.declarations >= MIN_LANGUAGE_DECLARATIONS as u32,
+        "shell" => counts.prompts >= MIN_SHELL_PROMPTS as u32,
+        _ => false,
+    }
+}
+
+fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Option<Detection> {
+    let recipes = outline.recipes.len().min(u32::MAX as usize) as u32;
+    let counts = structural_counts(lines);
+    let markdown_book =
+        outline.markdown_headings.len() >= MIN_LANGUAGE_HEADINGS && outline.has_fences();
+    if !["markup", "language", "shell"]
+        .iter()
+        .any(|schema| schema_supported(schema, recipes, markdown_book, &counts))
+    {
+        return None;
+    }
+    let vocabulary = crate::schema::detect_vocabulary(lines);
+    let mut titles: Vec<String> = outline
+        .markdown_headings
+        .iter()
+        .map(|heading| heading.title.to_ascii_lowercase())
+        .collect();
+    titles.extend(
+        page_headings(lines)
+            .into_iter()
+            .map(|(_, title)| title.to_ascii_lowercase()),
+    );
+    let mut projections = Vec::new();
+    for spec in &crate::schema::SCHEMAS {
+        let schema = spec.schema;
+        let cues = vocabulary.get(schema).cloned().unwrap_or_default();
+        let mut components: BTreeMap<String, u32> = BTreeMap::new();
+        let density_bps = match schema {
+            "markup" => {
+                if recipes > 0 {
+                    components.insert("recipes".to_string(), recipes);
+                }
+                recipes
+                    .saturating_mul(10_000)
+                    .checked_div(counts.lines)
+                    .unwrap_or(0)
+            }
+            "language" => {
+                if counts.declarations > 0 {
+                    components.insert("declarations".to_string(), counts.declarations);
+                }
+                if markdown_book {
+                    components.insert("markdown_book".to_string(), 1);
+                }
+                counts
+                    .declarations
+                    .saturating_mul(10_000)
+                    .checked_div(counts.lines)
+                    .unwrap_or(0)
+            }
+            "shell" => {
+                if counts.prompts > 0 {
+                    components.insert("prompts".to_string(), counts.prompts);
+                }
+                counts
+                    .prompts
+                    .saturating_mul(10_000)
+                    .checked_div(counts.lines)
+                    .unwrap_or(0)
+            }
+            _ => 0,
+        };
+        if density_bps > 0 {
+            components.insert("structural_density_bps".to_string(), density_bps);
+        }
+        let supported = schema_supported(schema, recipes, markdown_book, &counts);
+        let structural_score = if supported {
+            STRUCTURAL_EVIDENCE_FLOOR.saturating_add(density_bps)
+        } else {
+            0
+        };
+        let headings = crate::schema::heading_cue_hits(&titles, schema);
+        if headings > 0 {
+            components.insert("normative_headings".to_string(), headings);
+        }
+        if !cues.is_empty() {
+            components.insert("vocabulary_cues".to_string(), cues.len() as u32);
+        }
+        let heading_score = headings
+            .min(MAX_HEADING_CUES)
+            .saturating_mul(HEADING_CUE_SCORE);
+        let vocabulary_score = (cues.len() as u32).min(MAX_VOCABULARY_CUES);
+        let score = structural_score
+            .saturating_add(heading_score)
+            .saturating_add(vocabulary_score);
+        if score > 0 {
+            projections.push(SchemaProjection {
+                schema: schema.to_string(),
+                score,
+                components,
+                cues,
+            });
+        }
+    }
+    projections.sort_by(|left, right| {
+        right
+            .score
+            .cmp(&left.score)
+            .then_with(|| left.schema.cmp(&right.schema))
+    });
+    let primary = projections.first()?;
+    if !schema_supported(&primary.schema, recipes, markdown_book, &counts) {
+        return None;
+    }
+    Some(Detection {
+        schema: primary.schema.clone(),
+        projections,
+    })
+}
+
+fn apply_detection(mut extraction: BookExtraction, detection: &Detection) -> BookExtraction {
+    extraction.evidence.schema = detection.schema.clone();
+    extraction.evidence.schema_projections = detection.projections.clone();
+    extraction.evidence.seal();
+    extraction.candidate.admission = Some(extraction.evidence.compute_id());
+    crate::domain::seal_candidate(&mut extraction.candidate);
+    extraction
+}
+
 /// Detect and extract a structured book. `None` means no structured schema
 /// matched; existing prose extraction remains in charge.
 pub fn ingest_book(
@@ -643,33 +940,6 @@ pub fn ingest_book(
     source_kind: &str,
 ) -> Option<BookExtraction> {
     ingest_book_with_proposals(text, key, hash, source_kind, None)
-}
-
-fn page_language_score(lines: &[&str]) -> usize {
-    let mut score = 0usize;
-    for line in lines {
-        let t = line.trim_start();
-        let after = t
-            .strip_prefix("pub ")
-            .or_else(|| t.strip_prefix("async "))
-            .unwrap_or(t);
-        if let Some(rest) = after.strip_prefix("fn ").or_else(|| after.strip_prefix("func ")) {
-            let ident = rest.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').next().unwrap_or("");
-            if !ident.is_empty() && rest.contains('(') {
-                score += 1;
-            }
-        } else if let Some(rest) = after
-            .strip_prefix("struct ")
-            .or_else(|| after.strip_prefix("enum "))
-            .or_else(|| after.strip_prefix("package "))
-        {
-            let ident = rest.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').next().unwrap_or("");
-            if !ident.is_empty() && ident.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_') {
-                score += 1;
-            }
-        }
-    }
-    score
 }
 
 fn page_headings(lines: &[&str]) -> Vec<(usize, String)> {
@@ -908,48 +1178,21 @@ pub fn ingest_book_with_proposals(
     }
     let license = license_hint(&outline.lines.join("\n"));
     let head = derive_head(key, &raw, &raw_lines);
-    // Markdown structured language book.
-    if outline.markdown_headings.len() >= 2 && outline.has_fences() {
-        let route = route_schema("language")?;
-        let builder = extract_markdown_book(
-            head, route, key, hash, license, &lines, source_kind,
-        );
-        return Some(apply_proposals(builder, &lines, hash, proposals));
-    }
-    // Page-form technical language book (chapter/section headings + code declarations).
-    if page_language_score(&lines) >= 4 {
-        let route = route_schema("language")?;
-        let builder = extract_page_language_book(
-            head, route, key, hash, license, source_kind, &lines,
-        );
-        return Some(apply_proposals(builder, &lines, hash, proposals));
-    }
-    // Recipe book (Problem/Solution normative blocks).
-    if outline.recipes.len() >= 2 {
-        let route = route_schema("markup")?;
-        let builder = extract_recipe_book(
-            head,
-            route,
-            key,
-            hash,
-            license,
-            source_kind,
-            &outline,
-        );
-        return Some(apply_proposals(builder, &lines, hash, proposals));
-    }
-    // Page-form shell book: prompt lines and numbered outline.
-    if lines
-        .iter()
-        .filter(|line| line.trim_start().starts_with("$ "))
-        .count()
-        >= 5
-    {
-        let route = route_schema("shell")?;
-        let builder = extract_shell_book(head, route, key, hash, license, &lines, source_kind);
-        return Some(apply_proposals(builder, &lines, hash, proposals));
-    }
-    None
+    let detection = detect_schema(&outline, &lines)?;
+    let route = route_schema(&detection.schema)?;
+    let builder = match detection.schema.as_str() {
+        "markup" => extract_recipe_book(head, route, key, hash, license, source_kind, &outline),
+        "language" if outline.markdown_headings.len() >= 2 && outline.has_fences() => {
+            extract_markdown_book(head, route, key, hash, license, &lines, source_kind)
+        }
+        "language" => {
+            extract_page_language_book(head, route, key, hash, license, source_kind, &lines)
+        }
+        "shell" => extract_shell_book(head, route, key, hash, license, &lines, source_kind),
+        _ => return None,
+    };
+    let extraction = apply_proposals(builder, &lines, hash, proposals);
+    Some(apply_detection(extraction, &detection))
 }
 
 fn apply_proposals(
@@ -1708,6 +1951,19 @@ mod tests {
         assert_eq!(book.evidence.schema, "language");
         assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
         assert!(book.evidence.signatures >= 4, "{:?}", book.evidence);
+        let primary = &book.evidence.schema_projections[0];
+        assert_eq!(primary.schema, "language");
+        assert!(primary.score >= STRUCTURAL_EVIDENCE_FLOOR);
+        assert!(primary.components.contains_key("declarations"));
+        assert!(primary.components.contains_key("vocabulary_cues"));
+        let shell = book
+            .evidence
+            .schema_projections
+            .iter()
+            .find(|projection| projection.schema == "shell")
+            .expect("shell projection");
+        assert_eq!(shell.components.get("prompts"), Some(&1));
+        assert!(shell.components.contains_key("structural_density_bps"), "{shell:?}");
         assert!(book.candidate.concepts.iter().any(|c| c.name == "type" && c.kind == "type"));
         let dir = scratch("page-lang");
         let models = dir.join("models");
@@ -1717,6 +1973,212 @@ mod tests {
         model.verify().unwrap();
         assert!(model.domains.iter().any(|d| d.name == "zap" && d.kind == "programming_language"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn go_page_language_book() -> String {
+        [
+            "Gorp",
+            "=== page 1 ===",
+            "Packages",
+            "Package layout and module initialization are described here.",
+            "package main",
+            "",
+            "=== page 2 ===",
+            "Methods",
+            "Methods declare functions with receivers and behavior for types.",
+            "func (s *Server) Start() error",
+            "func (s *Server) Stop()",
+            "",
+            "=== page 3 ===",
+            "Commands",
+            "The toolchain commands build and test the package.",
+            "$ go build",
+            "$ go test ./...",
+            "",
+            "=== page 4 ===",
+            "Types",
+            "Struct types carry state for components.",
+            "type Server struct",
+            "",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn page_declaration_forms_stay_language_while_shell_prompts_stay_shell() {
+        assert!(is_page_language_declaration("pub async fn alpha() {}"));
+        assert!(is_page_language_declaration("pub(crate) struct Widget;"));
+        assert!(is_page_language_declaration(
+            "func (s *Server) Start() error"
+        ));
+        assert!(is_page_language_declaration("export type Name = string"));
+        assert!(!is_page_language_declaration("$ cargo run"));
+        assert!(!is_page_language_declaration("# a shell comment"));
+        assert!(!is_page_language_declaration("type of infantilism"));
+        assert!(!is_page_language_declaration(
+            "type attribute indicates a standardized item"
+        ));
+        assert!(!is_page_language_declaration("package of tools"));
+        assert!(is_page_language_declaration("type Server struct"));
+        assert!(is_page_language_declaration("type Name = string"));
+
+        let text = go_page_language_book();
+        let book = ingest_book(&text, "library:gorp.txt", "hash-gorp", "library").unwrap();
+        assert_eq!(book.evidence.schema, "language", "{:?}", book.evidence);
+        assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
+        assert_eq!(book.evidence.schema_projections[0].schema, "language");
+        let shell = book
+            .evidence
+            .schema_projections
+            .iter()
+            .find(|projection| projection.schema == "shell")
+            .expect("shell secondary projection");
+        assert_eq!(shell.components.get("prompts"), Some(&2), "{shell:?}");
+        assert!(book.evidence.schema_projections.iter().any(|projection| {
+            projection.schema == "mathematics"
+                && projection.components.contains_key("vocabulary_cues")
+        }));
+    }
+
+    #[test]
+    fn markdown_shell_book_with_fences_routes_to_shell_not_language() {
+        let text = [
+            "# Zish Shell",
+            "",
+            "## Commands",
+            "",
+            "```sh",
+            "$ run --fast input",
+            "$ show --quiet output",
+            "$ list --all",
+            "$ copy --force source target",
+            "$ remove --recursive target",
+            "$ status --short",
+            "```",
+            "",
+            "## Pipelines",
+            "",
+            "```sh",
+            "$ pipe | filter > output",
+            "```",
+            "",
+            "Shell commands compose through pipelines and options.",
+            "",
+        ]
+        .join("\n");
+        let book = ingest_book(&text, "library:zish.md", "hash-zish", "library").unwrap();
+        assert_eq!(book.evidence.schema, "shell", "{:?}", book.evidence);
+        assert_eq!(book.evidence.schema_projections[0].schema, "shell");
+        let shell = &book.evidence.schema_projections[0];
+        assert_eq!(shell.components.get("prompts"), Some(&7), "{shell:?}");
+        assert!(shell.components.contains_key("structural_density_bps"));
+        let language = book
+            .evidence
+            .schema_projections
+            .iter()
+            .find(|projection| projection.schema == "language");
+        if let Some(language) = language {
+            assert!(language.score < shell.score, "{language:?} {shell:?}");
+        }
+    }
+
+    #[test]
+    fn bash_comments_and_functions_do_not_route_to_language() {
+        let text = [
+            "# Bash Hints",
+            "",
+            "1.1. Commands and Options",
+            "# shell comments mention scripts and options",
+            "# history and aliases are shell topics",
+            "greet() { echo hello; }",
+            "check() { test -f \"$1\"; }",
+            "$ run --fast input",
+            "$ show --quiet output",
+            "$ list --all",
+            "$ copy --force source target",
+            "$ remove --recursive target",
+            "2.1. Pipelines and Jobs",
+            "Shell pipelines and jobs are explained here.",
+            "Options and arguments alter command behavior in scripts.",
+            "Quoting and expansion rules apply to each command line.",
+            "Subshells and jobs group commands in scripts.",
+            "Exit status and history support daily shell work.",
+            "Aliases shorten frequent command invocations.",
+            "Redirection connects command output to files.",
+            "",
+        ]
+        .join("\n");
+        let book = ingest_book(&text, "library:bashlike.txt", "hash-bashlike", "library").unwrap();
+        assert_eq!(book.evidence.schema, "shell", "{:?}", book.evidence);
+        assert_eq!(book.candidate.kind, "shell");
+    }
+
+    #[test]
+    fn mixed_tech_book_vocabulary_cannot_outvote_structural_recipes() {
+        let mut text = recipe_book();
+        text.push_str("\nFunctions and types appear in package documentation for other tools.\n");
+        let book = ingest_book(&text, "library:mixed.txt", "hash-mixed", "library").unwrap();
+        assert_eq!(book.evidence.schema, "markup", "{:?}", book.evidence);
+        let primary = &book.evidence.schema_projections[0];
+        assert_eq!(primary.schema, "markup");
+        assert_eq!(primary.components.get("recipes"), Some(&3), "{primary:?}");
+        assert!(
+            book.evidence
+                .schema_projections
+                .iter()
+                .any(|projection| projection.schema == "language"),
+            "{:?}",
+            book.evidence.schema_projections
+        );
+    }
+
+    #[test]
+    fn dictionary_entries_starting_with_type_or_enum_are_not_declarations() {
+        let text = [
+            "Medical Dictionary",
+            "enum [G. glischros. gluey, + gennao, to produce.]",
+            "type of infantilism, operative cachexia.",
+            "type of progressive pernicious anemia in which cells change.",
+            "type [G. typos, a mark, a model.] The usual form.",
+            "type in structure or form.",
+            "type attribute indicates a standardized item.",
+            "type of the submitted data to be text/plain.",
+            "package of tissues surrounding an organ.",
+            "interface between the parietal and visceral layers.",
+            "A dictionary entry describes words and their senses in prose.",
+            "Each entry is a paragraph without numbered sections or prompts.",
+            "Nothing here declares a function, a struct, or a package.",
+            "No fenced code, recipe block, or command prompt appears.",
+            "The remaining lines continue ordinary prose definitions.",
+            "Another entry follows with quoted Latin roots and abbreviations.",
+            "The text stays narrative from the first line to the last line.",
+            "No structured extraction surface should accept this source.",
+            "Words like function, variable, graph, and system may occur once.",
+            "They are vocabulary, not structural evidence for a schema.",
+            "The dictionary has many pages of such entries.",
+            "This fixture keeps the shape compact for the regression test.",
+            "",
+        ]
+        .join("\n");
+        assert_eq!(
+            structural_counts(&text.lines().collect::<Vec<_>>()).declarations,
+            0
+        );
+        assert!(ingest_book(&text, "library:dictionary.txt", "hash-dict", "library").is_none());
+    }
+
+    #[test]
+    fn non_theory_prose_with_scattered_vocabulary_is_not_a_structured_candidate() {
+        let text = [
+            "The argument in the old law case concerned a command and a function.",
+            "The court discussed a proposition, a variable, a graph, and an obligation.",
+            "A theorem and a lemma appeared in a sentence about a pipeline and a shell.",
+            "The statute, the contract, and the crime were described in prose only.",
+            "A process and a system were mentioned beside a component and a protocol.",
+            "No numbered headings, declarations, recipes, prompts, or fenced code appear.",
+        ]
+        .join("\n");
+        assert!(ingest_book(&text, "library:novel.txt", "hash-novel", "library").is_none());
     }
 
     #[test]

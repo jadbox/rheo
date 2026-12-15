@@ -995,3 +995,27 @@ verified for endpoint/locator/hash integrity. Page-form language books emit
 scoped `invokes_command` contributions from `$ ` spans to a unique active shell
 domain; contributions never enter the target DomainPack. Fixture test covers
 language→shell contribution without term leakage. `domain-extractor/v18`.
+
+
+### 12.20 Scored schema projections (v19)
+
+First-match schema order was replaced by ranked projections stored in
+`AdmissionEvidence.schema_projections`: each row carries a schema, score,
+component counts (`recipes`, `declarations`, `markdown_book`, `prompts`,
+`structural_density_bps`, `normative_headings`, `vocabulary_cues`), and the
+exact matched cue words. The structural floor guarantees a supported
+structural surface outranks vocabulary-only evidence; density in basis points
+prevents long books from winning by repetition; vocabulary uses distinct cues
+from `SchemaSpec` role aliases and detect words, so repeated words do not
+inflate score. Logic/math/law/system projections are recorded as secondary
+until a structural extractor exists.
+
+Declaration scoring is strict: `fn`/`func` (including Go receivers) plus
+`struct`/`enum`/`package`/`type`/`interface` with declaration syntax, so
+dictionary lines beginning "type of ..." or "type attribute ..." do not
+create language candidates. Old evidence without projections still hashes and
+verifies unchanged. Library v19 (`domain-extractor/v19`): 36 analyzed, 11
+active domains (7 blessed + auto html5/bash/go/rust), 5 auto candidates / 4
+admitted / 1 quarantined (`tour-of-wgsl` duplicate), held-out 290/290,
+26 contributions, 1.8 MB domain model; shape model 280 KB / 67 shapes / 221
+sections; `model verify` passes; library training ~16 s.

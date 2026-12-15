@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v18";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v19";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -110,10 +110,24 @@ pub struct StructuredUnit {
     pub source_hash: String,
 }
 
+/// One scored schema projection over a source document: the structural and
+/// vocabulary evidence that put a schema in contention, with the exact cues.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct SchemaProjection {
+    pub schema: String,
+    pub score: u32,
+    #[serde(default)]
+    pub components: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub cues: Vec<String>,
+}
+
 /// Automated admission receipt for a structured library domain.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdmissionEvidence {
     pub schema: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schema_projections: Vec<SchemaProjection>,
     pub source: String,
     pub source_hash: String,
     pub normative_blocks: usize,
@@ -140,12 +154,20 @@ impl AdmissionEvidence {
     pub fn seal(&mut self) {
         self.units.sort();
         self.units.dedup();
+        self.schema_projections.sort_by(|left, right| {
+            right
+                .score
+                .cmp(&left.score)
+                .then_with(|| left.schema.cmp(&right.schema))
+        });
+        for projection in &mut self.schema_projections {
+            projection.cues.sort();
+            projection.cues.dedup();
+        }
     }
 
     pub fn compute_id(&self) -> String {
-        format!(
-            "evidence_{}",
-            short_digest(&canonical_json(&json!({
+        let mut payload = json!({
                 "schema": self.schema,
                 "source": self.source,
                 "source_hash": self.source_hash,
@@ -165,8 +187,11 @@ impl AdmissionEvidence {
                 "admitted": self.admitted,
                 "cause": self.cause,
                 "units": self.units,
-            })))
-        )
+        });
+        if !self.schema_projections.is_empty() {
+            payload["schema_projections"] = json!(self.schema_projections);
+        }
+        format!("evidence_{}", short_digest(&canonical_json(&payload)))
     }
 }
 

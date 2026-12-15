@@ -265,19 +265,24 @@ boundary:
   fences, and recipe spans; one declarative schema table (`schema`) owns
   routes, upper-ontology kinds, role expectations, cue aliases, and allowed
   kinds. Structured books (recipe `Problem`/`Solution` blocks, page-form shell
-  outlines with `$ ` prompts, generic markdown headings/bullets/declarations)
-  emit text-free typed units and an `AdmissionEvidence` receipt stored once in
-  the model evidence ledger. The structural router supplies schema
-  expectations (`router:markup`, `router:shell`, `router:language`, ...), so
-  root domains need no authored `expects/3`. Admission requires normative
+  outlines with `$ ` prompts, page-form technical language declarations,
+  generic markdown headings/bullets/declarations) emit text-free typed units
+  and an `AdmissionEvidence` receipt stored once in the model evidence ledger.
+  Ranked schema projections record structural density, heading cues, and
+  distinct vocabulary cues; the highest supported projection supplies the
+  primary schema and secondary projections remain evidence for cross-domain
+  contributions. The structural router supplies schema expectations
+  (`router:markup`, `router:shell`, `router:language`, ...), so root domains
+  need no authored `expects/3`. Admission requires normative
   support, typed relations/recipes/signatures, 100% span replay, held-out
   schema prediction, precision ≥90%, and consistency; failures quarantine by
   name, stale auto-domains auto-retract with receipts, and license is
   provenance only. A pure admission-plan function decides auto quarantine,
   retraction, expectation, and supersession. Optional
   `<source>.proposals.json` sidecars accept LLM-proposed units only after
-  `line:N` replay and label failures `Hypothesized`. Library v16 yields auto
-  domains `html5` and `bash` alongside the blessed branches.
+  `line:N` replay and label failures `Hypothesized`. Library v19 yields auto
+  domains `html5`, `bash`, `go`, and `rust` alongside the blessed branches,
+  with scoped `invokes_command` contributions into `bash`.
 
 - **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
   blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,

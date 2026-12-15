@@ -978,10 +978,14 @@ headings/bullets/declarations into text-free typed units with source hashes
 and line locators. Training emits source-index/current-source/auto-accepted
 progress events for library runs; JSON stdout remains clean. A shared document outline owns normalized lines,
 headings, fences, and recipe spans; one declarative schema table owns routes,
-role expectations, cue aliases, allowed kinds, and the built-in relation
-vocabulary. A deterministic structural router supplies schema expectations
-(`markup`, `language`, `shell`, `logic`, `mathematics`, `law`) rather than
-authored per-domain seeds. Automated admission records `AdmissionEvidence`
+role expectations, cue aliases, allowed kinds, detection vocabulary, and the
+built-in relation vocabulary. A deterministic structural router scores ranked
+schema projections from structural density, normative heading cues, and
+distinct vocabulary cues; the highest structurally supported projection
+supplies schema expectations (`markup`, `language`, `shell`, `logic`,
+`mathematics`, `law`) rather than authored per-domain seeds. Projection scores,
+components, and cues are recorded in the admission evidence receipt; secondary
+projections inform scoped cross-domain contributions. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes, span
 replay, leave-one-section-out schema prediction, precision bps, consistency)
 once in a content-addressed model evidence ledger; candidates and domains
