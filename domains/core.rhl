@@ -1,0 +1,40 @@
+# domain-pack domain-core
+# hash 97c1218d5d073980
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred expects(entity, entity, entity).
+pred kind(entity, entity).
+fact @src("domain-core:v1:1") kind(entity, type).
+fact @src("domain-core:v1:1") kind(type, type).
+fact @src("domain-core:v1:2") kind(relation, type).
+fact @src("domain-core:v1:2") kind(operation, type).
+fact @src("domain-core:v1:3") kind(structure, type).
+fact @src("domain-core:v1:3") kind(proposition, type).
+fact @src("domain-core:v1:4") kind(law, type).
+fact @src("domain-core:v1:4") kind(axiom, type).
+fact @src("domain-core:v1:5") kind(definition, type).
+fact @src("domain-core:v1:5") kind(component, type).
+fact @src("domain-core:v1:6") kind(proof, type).
+fact @src("domain-core:v1:6") kind(evidence, type).
+fact @src("domain-core:v1:7") kind(quantity, type).
+fact @src("domain-core:v1:7") kind(set, type).
+fact @src("domain-core:v1:8") kind(function, type).
+fact @src("domain-core:v1:8") kind(algebraic_structure, structure).
+fact @src("domain-core:v1:9") kind(formal_logic, structure).
+fact @src("domain-core:v1:9") kind(vector_space, algebraic_structure).
+fact @src("domain-core:v1:10") kind(quadratic_form, function).
+fact @src("domain-core:v1:10") kind(group, algebraic_structure).
+fact @src("domain-core:v1:11") expects(algebraic_structure, carrier, vector_space).
+fact @src("domain-core:v1:12") expects(algebraic_structure, quadratic_form, quadratic_form).
+fact @src("domain-core:v1:13") expects(formal_logic, proposition, proposition).
+fact @src("domain-core:v1:14") expects(formal_logic, inference_rule, law).
+rule @src("domain-core:v1:15") specializes(?x, ?y) :- specializes(?x, ?z), specializes(?z, ?y).
+rule @src("domain-core:v1:16") uses(?x, ?z) :- uses(?x, ?y), part_of(?y, ?z).

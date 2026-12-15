@@ -12,6 +12,7 @@
 use crate::learn::{self, TrainInput, canonical_json, short_digest};
 use rheo_reason::domain_pack::{DomainPack, Fact, PackParts, Relation, RuleDecl, Term as PackTerm};
 use serde::{Deserialize, Serialize};
+use std::fs;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -20,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v9";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v10";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -861,6 +862,7 @@ pub struct DomainTrainReport {
     pub expectations_added: usize,
     pub guided_sources: usize,
     pub guided_sections: usize,
+    pub core_expectations: usize,
     pub domains_total: usize,
     pub refused_causes: BTreeMap<String, usize>,
     pub promoted_ids: Vec<String>,
@@ -884,6 +886,7 @@ impl DomainTrainReport {
             "expectations_added": self.expectations_added,
             "guided_sources": self.guided_sources,
             "guided_sections": self.guided_sections,
+            "core_expectations": self.core_expectations,
             "domains_total": self.domains_total,
             "promoted_ids": self.promoted_ids,
             "quarantined_ids": self.quarantined_ids,
@@ -1226,6 +1229,19 @@ fn register_prose_term(concepts: &mut BTreeMap<String, Concept>, id: &str) {
     );
 }
 
+fn example_sentence(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    lower.starts_with("for example")
+        || lower.starts_with("for instance")
+        || lower.contains(" for example")
+        || lower.contains(" for instance")
+        || lower.contains(" e.g.")
+        || lower.starts_with("suppose ")
+        || lower.starts_with("imagine ")
+        || lower.starts_with("consider ")
+        || lower.starts_with("let us ")
+}
+
 fn extract_prose_inferences(
     text: &str,
     key: &str,
@@ -1236,6 +1252,9 @@ fn extract_prose_inferences(
     display: &mut Option<String>,
 ) {
     for (sentence, _cite) in rheo_read::discourse::sentences(key, text) {
+        if example_sentence(&sentence) {
+            continue;
+        }
         if let Some((condition, consequent)) = rheo_reason::spec::split_condition(&sentence) {
             let body = strip_condition_lead(condition);
             let head = consequent
@@ -1309,6 +1328,8 @@ fn extract_source_at(
     line_offset: usize,
     parse_inferences: bool,
 ) -> Result<ExtractedSource, String> {
+    let normalized = learn::normalize_document(text);
+    let text = normalized.as_str();
     let mut concepts: BTreeMap<String, Concept> = BTreeMap::new();
     let mut signatures: BTreeMap<String, Signature> = BTreeMap::new();
     let mut laws: Vec<DomainLaw> = Vec::new();
@@ -2396,9 +2417,58 @@ fn extract_guided(
     Ok((vec![extract_source(content, key, hash, kind)], 0))
 }
 
+fn core_expectations(path: &Path) -> Result<Vec<TypedExpectation>, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let pack = DomainPack::parse(&text)
+        .map_err(|reason| format!("core domain pack {}: {reason}", path.display()))?;
+    if !pack.check() {
+        return Err(format!("core domain pack {} hash mismatch", path.display()));
+    }
+    let hash = format!("{:016x}", pack.hash);
+    let source = path.display().to_string();
+    let mut out = Vec::new();
+    for (host, role, expected) in pack.role_expectations() {
+        let host = normalize_id(&host);
+        let role = normalize_id(&role);
+        let expected = normalize_id(&expected);
+        if host.is_empty() || role.is_empty() || expected.is_empty() {
+            continue;
+        }
+        out.push(
+            TypedExpectation {
+                id: String::new(),
+                origin: format!("core:{}", pack.name),
+                origin_model_id: None,
+                kind: "component".to_string(),
+                host_kind: host,
+                role,
+                expected_kind: expected,
+                satisfied_by: None,
+                provenance: DomainProvenance {
+                    source: source.clone(),
+                    source_hash: hash.clone(),
+                    kind: "core".to_string(),
+                    locator: "fact:expects".to_string(),
+                    license: "curated".to_string(),
+                },
+            }
+            .seal(),
+        );
+    }
+    Ok(out)
+}
+
 pub fn train_domains(
     dir: &Path,
+    inputs: Vec<TrainInput>,
+) -> Result<DomainTrainReport, String> {
+    train_domains_with_core(dir, inputs, None)
+}
+
+pub fn train_domains_with_core(
+    dir: &Path,
     mut inputs: Vec<TrainInput>,
+    core: Option<&Path>,
 ) -> Result<DomainTrainReport, String> {
     if inputs.is_empty() {
         return Err("no supported domain sources to train".to_string());
@@ -2426,6 +2496,26 @@ pub fn train_domains(
         ..DomainTrainReport::default()
     };
     let mut dirty = !cache_valid;
+    let core_path = match core {
+        Some(path) => Some(path.to_path_buf()),
+        None => std::env::var_os("RHEO_DOMAIN_CORE")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from),
+    };
+    if let Some(path) = &core_path {
+        for expectation in core_expectations(path)? {
+            if !model
+                .expectations
+                .iter()
+                .any(|existing| existing.id == expectation.id)
+            {
+                model.expectations.push(expectation);
+                report.expectations_added += 1;
+                report.core_expectations += 1;
+                dirty = true;
+            }
+        }
+    }
     let mut witness_digests = Vec::new();
     let mut plan_ids = Vec::new();
     // Expectations are knowledge, not a per-source side effect: collect all
@@ -3439,6 +3529,39 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn core_pack_expectations_bootstrap_an_anchored_clifford_domain_without_seed() {
+        let dir = scratch("core-pack");
+        let models = dir.join("models");
+        let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/core.rhl");
+        let prose = "Clifford algebra is an algebraic structure.\nClifford algebra has a carrier that is a vector space.\nClifford algebra has a quadratic form.\nRule: structured(?x) :- kind(?x, algebraic_structure), has_component(?x, ?c).\nproduct(v, v) = q(v)\n";
+        let path = dir.join("clifford.md");
+        fs::write(&path, prose).unwrap();
+        let report = train_domains_with_core(
+            &models,
+            vec![TrainInput {
+                key: "library:clifford.md".to_string(),
+                path,
+                kind: "library".to_string(),
+                content: Ok(prose.to_string()),
+            }],
+            Some(&core),
+        )
+        .unwrap();
+        assert_eq!(report.core_expectations, 4, "{report:?}");
+        assert_eq!(report.promoted, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert_eq!(model.domains.len(), 1);
+        assert_eq!(model.domains[0].name, "clifford_algebra");
+        assert!(model
+            .expectations
+            .iter()
+            .any(|expectation| expectation.origin == "core:domain-core"
+                && expectation.satisfied_by.is_some()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn model_verify_rejects_generic_or_unanchored_stored_domains() {
         let dir = scratch("verify-domain");

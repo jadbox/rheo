@@ -635,3 +635,42 @@ fn model_retract_demotes_an_active_domain_with_a_receipt() {
     assert_eq!(listed_json["domains"].as_array().unwrap().len(), 1);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn cli_core_pack_bootstraps_a_domain_without_a_seed_source() {
+    let root = scratch("core-cli");
+    let sources = root.join("sources");
+    let models = root.join("models");
+    fs::create_dir_all(&sources).unwrap();
+    fs::write(
+        sources.join("clifford.md"),
+        "Clifford algebra is an algebraic structure.\nClifford algebra has a carrier that is a vector space.\nClifford algebra has a quadratic form.\nRule: structured(?x) :- kind(?x, algebraic_structure), has_component(?x, ?c).\nproduct(v, v) = q(v)\n",
+    )
+    .unwrap();
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/core.rhl");
+    assert!(core.is_file(), "{}", core.display());
+    let trained = run(
+        &[
+            "train",
+            "domains",
+            "--root",
+            sources.to_str().unwrap(),
+            "--core",
+            core.to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        trained.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&trained.stdout),
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let trained_json = json(&trained);
+    assert_eq!(trained_json["core_expectations"], 4, "{trained_json}");
+    assert_eq!(trained_json["promoted"], 1, "{trained_json}");
+    let _ = fs::remove_dir_all(&root);
+}

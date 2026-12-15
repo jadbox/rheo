@@ -14,6 +14,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let mut model_dir: Option<PathBuf> = None;
     let mut root = PathBuf::from(".");
     let mut domain_source: Option<String> = None;
+    let mut core_path: Option<PathBuf> = None;
     let mut json_out = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -28,7 +29,9 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                      (or $RHEO_MODEL_DIR). `library` trains over the full global library;\n\
                      `<dir>` recursively scans code and documents. Unchanged files whose\n\
                      hash matches the manifest are skipped; the source tree is never modified.\n\
-                     `usage` learns only from applied plan receipts with passed witnesses under --root."
+                     `usage` learns only from applied plan receipts with passed witnesses under --root.\n\
+                     `--core FILE` seeds domain training from a blessed authored DomainPack\n\
+                     (`expects/3` facts); `domains library` defaults to ./domains/core.rhl."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -37,6 +40,13 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                     .get(index + 1)
                     .ok_or_else(|| "`--model-dir` requires a directory".to_string())?;
                 model_dir = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--core" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--core` requires a file".to_string())?;
+                core_path = Some(PathBuf::from(value));
                 index += 2;
             }
             "--root" => {
@@ -95,7 +105,12 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
             }
             (canonical.display().to_string(), inputs)
         };
-        let report = rheo_host::domain::train_domains(&dir, inputs)?;
+        let core = core_path.or_else(|| {
+            (domain_source.as_deref() == Some("library"))
+                .then(|| PathBuf::from("domains/core.rhl"))
+                .filter(|path| path.is_file())
+        });
+        let report = rheo_host::domain::train_domains_with_core(&dir, inputs, core.as_deref())?;
         if json_out {
             println!(
                 "{}",

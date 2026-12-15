@@ -23,7 +23,7 @@ pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v4";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v5";
 pub const SHAPE_TIER: &str = "Inferred";
 
 pub const RELATION_KINDS: [&str; 8] = [
@@ -653,7 +653,8 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
                 model.add_surface_binding(&id, &role, &surface, &hash);
             }
         }
-        let sections = section_index(&input.key, &hash, &input.kind, &content);
+        let normalized = learn::normalize_document(&content);
+        let sections = section_index(&input.key, &hash, &input.kind, &normalized);
         model
             .sections
             .retain(|section| section.source != input.key || section.source_hash == hash);
@@ -1187,7 +1188,8 @@ fn extract_usage(text: &str) -> Result<Vec<ShapeDraft>, String> {
 }
 
 fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
-    let graph = rheo_read::discourse::read("train", text);
+    let normalized = learn::normalize_document(text);
+    let graph = rheo_read::discourse::read("train", &normalized);
     let mut drafts = Vec::new();
     for passage in graph.passages {
         let scheme = match &passage.relation {
@@ -1217,10 +1219,10 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
             ));
         }
     }
-    if let Some(construction) = construction_from_prose(text) {
+    if let Some(construction) = construction_from_prose(&normalized) {
         drafts.push(construction);
     }
-    for (index, line) in text.lines().enumerate() {
+    for (index, line) in normalized.lines().enumerate() {
         let Some(form) = line_form_kind(line) else {
             continue;
         };

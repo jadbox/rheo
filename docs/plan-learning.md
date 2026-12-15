@@ -797,3 +797,46 @@ boundary: no false active domains, and a coherent anchored conditional theory
 with an explicit typed expectation still promotes (fixtures prove it).
 Retraction tests verify answers skip retracted domains while the record and
 replay history remain.
+
+
+### 12.11 Domain learning upgrade — OCR first, authored core pack, blessed branches
+
+Order of work:
+1. Normalize OCR/layout before extraction (`learn::normalize_text` and
+   `normalize_document`: ligatures, soft hyphens, NBSP, CRLF, quotes, repeated
+   page furniture; line counts preserved). Remaining work is layout/bbox
+   metadata, confidence refusals, golden page fixtures, and mirror
+   re-extraction.
+2. Separate normative Definition/Axiom/Rule/Theorem blocks from examples and
+   narrative; never learn examples as axioms.
+3. Bootstrap from `domains/core.rhl`: a small authored upper-ontology/logic
+   DomainPack with core types, relation vocabulary, core rules, and typed
+   `expects/3` role expectations. `rheo train domains library` loads it by
+   default; `--core FILE`/`$RHEO_DOMAIN_CORE` override it. Fixture proves a
+   `CliffordAlgebra` child promotes from core expectations without a prose
+   seed.
+4. Add clean blessed sources to the global library catalog: first **forall x:
+   Calgary** for formal logic, then Stacks Project/Lean Mathlib for mathematics
+   and clean Clifford algebra source.
+5. Grow branches only through capability + proof + expectation + critical
+   hand-labelled review; measure active-domain precision and held-out proof
+   reach.
+
+
+### 12.12 Initial upgrade landing (v10)
+
+`domains/core.rhl` is authored and loads as four typed core expectations
+(`algebraic_structure` carrier/quadratic form; `formal_logic`
+proposition/inference rule). `learn::normalize_text`/`normalize_document`
+repair ligatures, soft hyphens, NBSP, CRLF/quotes and repeated page furniture
+with line counts preserved; both shape and domain extraction consume the
+normalized document. Example-cue sentences are refused in prose inference.
+
+Library v10 (`train domains library` with core): 4 core expectations loaded,
+29/29 analyzed, 0 active domains (no candidate matched core roles), 13
+lexicons quarantined, 170 candidates, 159 refusals (`121 no_typed_vocabulary`,
+`35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 530 KB domain
+model; shape model 67 shapes / 221 sections / 280 KB. Fixture test proves
+`Core -> CliffordAlgebra` promotion without a prose seed. Remaining slices:
+layout/bbox confidence + golden OCR corpus, normative-section classifier,
+blessed forall x/Stacks/Clean sources, and hand-labelled library precision.

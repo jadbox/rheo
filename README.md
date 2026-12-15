@@ -260,6 +260,14 @@ boundary:
   positive stays in history but no longer answers. Compound, negated, pronoun,
   or non-copula clauses refuse instead of guessing. Library PDFs train through
   their fresh text mirrors without storing source prose.
+- **Authored core domain pack.** `domains/core.rhl` is a blessed canonical
+  DomainPack for bootstrapping: upper-ontology terms/relations, core rules, and
+  typed `expects/3` role expectations. `rheo train domains library` loads it by
+  default when present (or `--core FILE` / `$RHEO_DOMAIN_CORE`); child domains
+  still promote only through the `DomainPack` derivation and typed-expectation
+  gates. Text normalization (`learn::normalize_text`/`normalize_document`)
+  repairs ligatures/soft hyphens/NBSP and repeated page furniture while keeping
+  line citations stable.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.

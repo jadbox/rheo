@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -160,6 +160,78 @@ pub fn cache_hit<T>(
             let (trained_hash, trained_kind, trained_extractor) = fields(trained);
             trained_hash == hash && trained_kind == kind && trained_extractor == extractor
         })
+}
+
+/// Deterministic text normalization for OCR/PDF mirrors. Preserves line
+/// counts (no newlines are removed) so provenance line locators stay stable.
+pub fn normalize_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    out.push('\n');
+                    chars.next();
+                } else {
+                    out.push('\n');
+                }
+            }
+            '\u{00ad}' | '\u{200b}' | '\u{feff}' => {}
+            '\u{00a0}' | '\u{2007}' | '\u{202f}' => out.push(' '),
+            '\u{fb01}' => out.push_str("fi"),
+            '\u{fb02}' => out.push_str("fl"),
+            '\u{fb00}' => out.push_str("ff"),
+            '\u{fb03}' => out.push_str("ffi"),
+            '\u{fb04}' => out.push_str("ffl"),
+            '\u{2018}' | '\u{2019}' => out.push('\''),
+            '\u{201c}' | '\u{201d}' => out.push('"'),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Replace likely repeated page furniture (running heads/footers) with blank
+/// lines while preserving line count. A short line repeated at least three
+/// times near page markers is treated as furniture.
+pub fn normalize_document(text: &str) -> String {
+    let normalized = normalize_text(text);
+    let lines: Vec<&str> = normalized.lines().collect();
+    let mut repeated: BTreeMap<String, usize> = BTreeMap::new();
+    let mut page_seen = 0usize;
+    for line in &lines {
+        let trimmed = line.trim();
+        if trimmed.starts_with("=== page ") && trimmed.ends_with(" ===") {
+            page_seen += 1;
+            continue;
+        }
+        if page_seen == 0 || trimmed.is_empty() || trimmed.len() > 80 {
+            continue;
+        }
+        if trimmed.split_whitespace().count() <= 8 {
+            *repeated.entry(trimmed.to_ascii_lowercase()).or_default() += 1;
+        }
+    }
+    let furniture: BTreeSet<String> = repeated
+        .into_iter()
+        .filter(|(_, count)| *count >= 3)
+        .map(|(line, _)| line)
+        .collect();
+    let mut out = String::with_capacity(normalized.len());
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let trimmed = line.trim().to_ascii_lowercase();
+        if !furniture.contains(&trimmed) {
+            out.push_str(line);
+        }
+    }
+    if normalized.ends_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 pub fn is_doc_path(path: &Path) -> bool {
@@ -466,6 +538,24 @@ mod tests {
             line_form_kind("If the sky is dark, then the ground is wet."),
             Some("conditional")
         );
+    }
+
+    #[test]
+    fn ocr_normalization_repairs_ligatures_and_preserves_lines() {
+        let input = "\u{fb01}rst\u{00ad} line\r\nsecond\u{00a0}line\n";
+        let normalized = normalize_text(input);
+        assert_eq!(normalized, "first line\nsecond line\n");
+        assert_eq!(normalized.lines().count(), 2);
+    }
+
+    #[test]
+    fn repeated_page_furniture_is_blanked_without_losing_lines() {
+        let text = "=== page 1 ===\nRunning Head\nreal one\n=== page 2 ===\nRunning Head\nreal two\n=== page 3 ===\nRunning Head\nreal three\n";
+        let normalized = normalize_document(text);
+        assert_eq!(normalized.lines().count(), text.lines().count());
+        assert!(normalized.lines().all(|line| line.trim() != "Running Head"));
+        assert!(normalized.contains("real one"));
+        assert!(normalized.contains("real three"));
     }
 
     #[test]

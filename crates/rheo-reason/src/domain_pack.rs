@@ -583,6 +583,20 @@ impl DomainPack {
         )
     }
 
+    /// The typed role expectations an authored core pack declares:
+    /// `(host_kind, role, expected_kind)` from `expects/3` facts.
+    pub fn role_expectations(&self) -> Vec<(String, String, String)> {
+        self.facts("expects")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [host, role, expected] => {
+                    Some((host.clone(), role.clone(), expected.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The pack's term for a prose name, case-insensitive and punctuation-free.
     /// A term the pack does not declare is `None`; the reader must not invent
     /// one.
