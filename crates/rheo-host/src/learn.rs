@@ -209,6 +209,9 @@ pub fn normalize_document(text: &str) -> String {
         if page_seen == 0 || trimmed.is_empty() || trimmed.len() > 80 {
             continue;
         }
+        if is_structural_marker(trimmed) {
+            continue;
+        }
         if trimmed.split_whitespace().count() <= 8 {
             *repeated.entry(trimmed.to_ascii_lowercase()).or_default() += 1;
         }
@@ -224,7 +227,7 @@ pub fn normalize_document(text: &str) -> String {
             out.push('\n');
         }
         let trimmed = line.trim().to_ascii_lowercase();
-        if !furniture.contains(&trimmed) {
+        if is_structural_marker(line.trim()) || !furniture.contains(&trimmed) {
             out.push_str(line);
         }
     }
@@ -232,6 +235,35 @@ pub fn normalize_document(text: &str) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Structural block labels repeat on every page in recipe/reference books and
+/// must never be mistaken for running page furniture.
+fn is_structural_marker(line: &str) -> bool {
+    matches!(
+        line.trim().to_ascii_lowercase().as_str(),
+        "problem"
+            | "solution"
+            | "discussion"
+            | "see also"
+            | "definition"
+            | "theorem"
+            | "lemma"
+            | "corollary"
+            | "proposition"
+            | "axiom"
+            | "rule"
+            | "example"
+            | "proof"
+            | "summary"
+            | "contents"
+            | "introduction"
+            | "preface"
+            | "chapter outline"
+            | "key terms"
+            | "glossary"
+            | "practice exercises"
+    )
 }
 
 /// A conservative OCR-noise screen for one non-empty line. Returns a named
@@ -580,6 +612,14 @@ mod tests {
             ocr_noise_reason("!!!!!!!!!!!!!!!!!!!!!!!!"),
             Some("garbled_token")
         );
+    }
+
+    #[test]
+    fn repeated_structural_labels_survive_furniture_blanking() {
+        let text = "=== page 1 ===\nProblem\nSolution\n=== page 2 ===\nProblem\nSolution\n=== page 3 ===\nProblem\nSolution\n";
+        let normalized = normalize_document(text);
+        assert_eq!(normalized.matches("Problem").count(), 3, "{normalized}");
+        assert_eq!(normalized.matches("Solution").count(), 3, "{normalized}");
     }
 
     #[test]

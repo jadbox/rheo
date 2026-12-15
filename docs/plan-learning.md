@@ -903,3 +903,37 @@ quarantined lexicons, 159 refusals (`121 no_typed_vocabulary`,
 `35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 620 KB domain
 model; shape model unchanged (67 shapes / 221 sections / 280 KB); `model
 verify` passes.
+
+
+### 12.15 Structured library induction and automated admission (v14)
+
+`domain_induct.rs` adds format-aware structured ingestion and automated
+admission:
+
+- recipe books (`Problem`/`Solution`/`Discussion`) → markup tags/attributes and
+  recipes;
+- page-form shell books → numbered outline terms, `$ ` command signatures and
+  options;
+- generic markdown books → heading/bullet terms and fenced function signatures
+  (WGSL is one instance, not a special case).
+
+The structural router supplies schema expectations (`router:markup`,
+`router:shell`, `router:language`, ...) so root domains need no authored
+`expects/3`. Admission evidence records normative blocks/sections, relations,
+rules/signatures/recipes, replay, held-out schema prediction, precision bps,
+consistency, and named causes. Failed revalidation/supersession auto-retracts
+active auto-domains with receipts; license is provenance only. Optional
+`<source>.proposals.json` sidecars accept LLM-proposed units only after line
+replay; failures are labelled `Hypothesized` and quarantined.
+
+Library v14 (`domain-extractor/v14` with core, catalog, and shape index):
+36 analyzed (29 books + 7 blessed), 9 active domains (7 blessed + auto `html5`
+markup_language and `bash` shell), 5 auto candidates / 2 admitted / 3
+quarantined / 0 retracted, held-out 192/196 (html5 93/93 bps 10000, bash 33/34
+bps 9705), 16 quarantined candidates (13 lexicons + 3 auto), 182 candidates,
+12 expectations, 12 plans, 159 book refusals (`121 no_typed_vocabulary`,
+`35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 1.5 MB domain
+model; shape model unchanged 280 KB / 67 shapes / 221 sections; `model verify`
+passes. Auto-quarantine causes: Rust `insufficient_normative_blocks`, Go
+`concept_kind_conflict`, WGSL `duplicate_domain` (blessed gold seed kept).
+Tests: domain_induct 4, host domain 14, CLI domain_learning 9, CLI train 10.

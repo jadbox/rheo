@@ -260,6 +260,20 @@ boundary:
   positive stays in history but no longer answers. Compound, negated, pronoun,
   or non-copula clauses refuse instead of guessing. Library PDFs train through
   their fresh text mirrors without storing source prose.
+- **Structured library induction and automated admission.** Structured books
+  (recipe `Problem`/`Solution` blocks, page-form shell outlines with `$ `
+  prompts, generic markdown headings/bullets/code declarations) emit
+  text-free typed units and an `AdmissionEvidence` receipt. The structural
+  router supplies schema expectations (`router:markup`, `router:shell`,
+  `router:language`, ...), so root domains need no authored `expects/3`.
+  Admission requires normative support, typed relations/recipes/signatures,
+  100% span replay, held-out schema prediction, precision ≥90%, and
+  consistency; failures quarantine by name, stale auto-domains auto-retract
+  with receipts, and license is provenance only. Optional
+  `<source>.proposals.json` sidecars accept LLM-proposed units only after
+  `line:N` replay and label failures `Hypothesized`. Library v14 yields auto
+  domains `html5` and `bash` alongside the blessed branches.
+
 - **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
   blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,
   core rules, and typed `expects/3` role expectations. `domains/catalog.json`

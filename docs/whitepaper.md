@@ -971,6 +971,21 @@ or refused rather than promoted on form alone. OCR normalization and named
 noise-line refusals run before text extraction so corrupted glyphs or page
 furniture do not become axioms.
 
+**Structured books are admitted by measured evidence, not manual review.**
+Format-aware ingestion lowers recipes, page-form outlines/prompts, and generic
+markdown headings/bullets/declarations into text-free typed units with source
+hashes and line locators. A deterministic structural router supplies schema
+expectations (`markup`, `language`, `shell`, `logic`, `mathematics`, `law`)
+rather than authored per-domain seeds. Automated admission records
+`AdmissionEvidence` (normative blocks/sections, typed relations/rules/
+signatures/recipes, span replay, leave-one-section-out schema prediction,
+precision bps, consistency) and requires replay, held-out and precision floors;
+a failed or stale domain is quarantined or automatically retracted with a
+receipt. Optional `<source>.proposals.json` sidecars accept LLM proposals
+outside the answer path only when each unit replays from its source line;
+failed proposals remain `Hypothesized`. License metadata is provenance, not an
+admission gate, because the model stores normalized logical form only.
+
 **Local derived data.** The public tree ships authored data only. Derived
 lexicons live under the user's config (`RHEO_LEXICON_DIR`), and book-derived
 gold lives under `tests/golds/untracked/`; both are git-ignored. The

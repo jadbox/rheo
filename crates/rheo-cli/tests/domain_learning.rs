@@ -743,3 +743,80 @@ fn cli_blessed_catalog_promotes_core_math_and_clifford_branches() {
     }
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn cli_structured_book_auto_admits_without_core_catalog_or_expectation_seed() {
+    let root = scratch("structured-auto");
+    let sources = root.join("sources");
+    let models = root.join("models");
+    fs::create_dir_all(&sources).unwrap();
+    let text = [
+        "# Zorch",
+        "",
+        "Zorch is a small structured language with types, functions, and expressions.",
+        "",
+        "## Types",
+        "",
+        "* `bolt` - a numeric scalar type.",
+        "* `spark` - a boolean scalar type.",
+        "",
+        "## Functions",
+        "",
+        "```zorch",
+        "fn charge(x: bolt) -> spark { true }",
+        "fn ignite(x: bolt) -> bolt { x }",
+        "```",
+        "",
+        "## Expressions",
+        "",
+        "* `add` - an arithmetic operator.",
+        "* `join` - a combination operator.",
+        "",
+        "## Entry Points",
+        "",
+        "* `launch` - the start function.",
+        "* `halt` - the stop function.",
+        "",
+    ]
+    .join("\n");
+    fs::write(sources.join("zorch.md"), text).unwrap();
+    let trained = run(
+        &[
+            "train",
+            "domains",
+            "--root",
+            sources.to_str().unwrap(),
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        trained.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&trained.stdout),
+        String::from_utf8_lossy(&trained.stderr)
+    );
+    let trained_json = json(&trained);
+    assert_eq!(trained_json["auto_admitted"], 1, "{trained_json}");
+    assert_eq!(trained_json["promoted"], 1, "{trained_json}");
+    assert!(trained_json["held_out_checked"].as_u64().unwrap() > 0, "{trained_json}");
+    let listed = run(
+        &[
+            "model",
+            "domains",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    let listed_json = json(&listed);
+    let domain = &listed_json["domains"][0];
+    assert_eq!(domain["name"], "zorch", "{listed_json}");
+    assert_eq!(domain["kind"], "programming_language", "{listed_json}");
+    assert_eq!(domain["admission"]["schema"], "language", "{listed_json}");
+    assert_eq!(domain["admission"]["admitted"], true, "{listed_json}");
+    let _ = fs::remove_dir_all(&root);
+}

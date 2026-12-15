@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v13";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v14";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -84,6 +84,52 @@ pub struct LicensedQuote {
     pub source_hash: String,
 }
 
+/// One text-free structured unit with its source digest and line locator.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct StructuredUnit {
+    pub kind: String,
+    pub name: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub section: String,
+    pub locator: String,
+    pub source_hash: String,
+}
+
+/// Automated admission receipt for a structured library domain.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdmissionEvidence {
+    pub schema: String,
+    pub source: String,
+    pub source_hash: String,
+    pub normative_blocks: usize,
+    pub sections: usize,
+    pub relations: usize,
+    pub rules: usize,
+    pub signatures: usize,
+    pub recipes: usize,
+    pub units_total: usize,
+    pub replay_checked: usize,
+    pub replay_matched: usize,
+    pub held_out_blocks: usize,
+    pub held_out_matched: usize,
+    pub precision_bps: u32,
+    pub consistency_ok: bool,
+    pub admitted: bool,
+    #[serde(default)]
+    pub cause: Option<String>,
+    #[serde(default)]
+    pub units: Vec<StructuredUnit>,
+}
+
+impl AdmissionEvidence {
+    pub fn seal(&mut self) {
+        self.units.sort();
+        self.units.dedup();
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DomainRecord {
     pub id: String,
@@ -109,6 +155,8 @@ pub struct DomainRecord {
     pub provenance: Vec<DomainProvenance>,
     #[serde(default)]
     pub licensed_quotes: Vec<LicensedQuote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admission: Option<AdmissionEvidence>,
     pub expectation_id: String,
     pub receipt_id: String,
 }
@@ -128,6 +176,7 @@ impl DomainRecord {
             "tier": self.tier,
             "scope": self.scope,
             "licensed_quotes": self.licensed_quotes,
+            "admission": self.admission,
         });
         format!("domain_{}", short_digest(&canonical_json(&payload)))
     }
@@ -164,6 +213,8 @@ pub struct DomainCandidate {
     pub expectation_id: Option<String>,
     #[serde(default)]
     pub licensed_quotes: Vec<LicensedQuote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admission: Option<AdmissionEvidence>,
     #[serde(default)]
     pub provenance: Vec<DomainProvenance>,
 }
@@ -180,6 +231,7 @@ impl DomainCandidate {
             "facts": self.facts,
             "scope": self.scope,
             "licensed_quotes": self.licensed_quotes,
+            "admission": self.admission,
         });
         format!("candidate_{}", short_digest(&canonical_json(&payload)))
     }
@@ -473,6 +525,11 @@ impl DomainModel {
                     domain.id
                 ));
             }
+            if let Some(admission) = &domain.admission {
+                crate::domain_induct::verify_admission(admission).map_err(|reason| {
+                    format!("domain model: domain `{}` admission: {reason}", domain.id)
+                })?;
+            }
             if !domain.licensed_quotes.is_empty()
                 && domain
                     .licensed_quotes
@@ -526,6 +583,21 @@ impl DomainModel {
                 if !pack.check() || pack.hash != hash {
                     return Err(format!(
                         "domain model: candidate `{}` pack hash mismatch",
+                        candidate.id
+                    ));
+                }
+            }
+            if let Some(admission) = &candidate.admission {
+                if candidate.status == "promoted" {
+                    crate::domain_induct::verify_admission(admission).map_err(|reason| {
+                        format!("domain model: candidate `{}` admission: {reason}", candidate.id)
+                    })?;
+                } else if admission.schema.trim().is_empty()
+                    || admission.source_hash.trim().is_empty()
+                    || (admission.admitted && admission.units.is_empty())
+                {
+                    return Err(format!(
+                        "domain model: candidate `{}` evidence is malformed",
                         candidate.id
                     ));
                 }
@@ -795,6 +867,20 @@ pub struct DomainTrainedSource {
     pub candidates: usize,
     pub promoted: usize,
     pub quarantined: usize,
+    #[serde(default)]
+    pub refused: usize,
+    #[serde(default)]
+    pub refused_causes: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub auto_admitted: usize,
+    #[serde(default)]
+    pub auto_quarantined: usize,
+    #[serde(default)]
+    pub auto_retracted: usize,
+    #[serde(default)]
+    pub held_out_checked: usize,
+    #[serde(default)]
+    pub held_out_matched: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -864,6 +950,12 @@ pub struct DomainTrainReport {
     pub guided_sections: usize,
     pub core_expectations: usize,
     pub blessed_packs: usize,
+    pub auto_candidates: usize,
+    pub auto_admitted: usize,
+    pub auto_quarantined: usize,
+    pub auto_retracted: usize,
+    pub held_out_checked: usize,
+    pub held_out_matched: usize,
     pub domains_total: usize,
     pub refused_causes: BTreeMap<String, usize>,
     pub promoted_ids: Vec<String>,
@@ -889,6 +981,12 @@ impl DomainTrainReport {
             "guided_sections": self.guided_sections,
             "core_expectations": self.core_expectations,
             "blessed_packs": self.blessed_packs,
+            "auto_candidates": self.auto_candidates,
+            "auto_admitted": self.auto_admitted,
+            "auto_quarantined": self.auto_quarantined,
+            "auto_retracted": self.auto_retracted,
+            "held_out_checked": self.held_out_checked,
+            "held_out_matched": self.held_out_matched,
             "domains_total": self.domains_total,
             "promoted_ids": self.promoted_ids,
             "quarantined_ids": self.quarantined_ids,
@@ -917,7 +1015,7 @@ pub fn save_domain_model(
     )
 }
 
-fn normalize_id(text: &str) -> String {
+pub(crate) fn normalize_id(text: &str) -> String {
     let mut out = String::new();
     let mut last_sep = false;
     let mut previous_lower = false;
@@ -996,7 +1094,7 @@ fn short_kind(text: &str) -> Option<String> {
     Some(kind)
 }
 
-fn seal_candidate(candidate: &mut DomainCandidate) {
+pub(crate) fn seal_candidate(candidate: &mut DomainCandidate) {
     candidate.concepts.sort();
     candidate.concepts.dedup();
     candidate.signatures.sort();
@@ -1712,6 +1810,7 @@ fn extract_source_at(
         cause: None,
         expectation_id: None,
         licensed_quotes,
+        admission: None,
         provenance,
     };
     seal_candidate(&mut candidate);
@@ -2705,6 +2804,7 @@ fn extract_blessed_source(
         cause: None,
         expectation_id: None,
         licensed_quotes: Vec::new(),
+        admission: None,
         provenance: vec![DomainProvenance {
             source: key.to_string(),
             source_hash: hash.to_string(),
@@ -2912,13 +3012,60 @@ pub fn train_domains_with_seeds(
             report.skipped += 1;
             continue;
         }
-        let (extractions, guided_sections) =
+        let (mut extractions, guided_sections) =
             extract_guided(&input.key, &input.kind, &content, &hash, shape_model.as_ref())?;
+        if input.kind != "blessed" {
+            let proposal_path = input
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| {
+                    input
+                        .path
+                        .with_file_name(format!("{name}.proposals.json"))
+                });
+            let proposals = proposal_path
+                .as_deref()
+                .filter(|path| path.is_file());
+            if let Some(book) = crate::domain_induct::ingest_book_with_proposals(
+                &content,
+                &input.key,
+                &hash,
+                &input.kind,
+                proposals,
+            ) {
+                extractions.push(Ok(ExtractedSource {
+                    candidate: Some(book.candidate),
+                    expectations: Vec::new(),
+                    refusal: None,
+                }));
+            }
+        }
         if guided_sections > 0 {
             report.guided_sources += 1;
             report.guided_sections += guided_sections;
         }
         dirty = true;
+        let old_auto_domains: Vec<(String, String)> = model
+            .domains
+            .iter()
+            .filter(|domain| {
+                !model.is_retracted(&domain.id)
+                    && domain
+                        .admission
+                        .as_ref()
+                        .is_some_and(|admission| admission.source == input.key)
+            })
+            .map(|domain| (domain.id.clone(), domain.name.clone()))
+            .collect();
+        let mut active_auto_names: BTreeSet<String> = BTreeSet::new();
+        let before_refused = report.refused;
+        let before_auto_admitted = report.auto_admitted;
+        let before_auto_quarantined = report.auto_quarantined;
+        let before_auto_retracted = report.auto_retracted;
+        let before_held_out_checked = report.held_out_checked;
+        let before_held_out_matched = report.held_out_matched;
+        let before_causes = report.refused_causes.clone();
         let mut candidates_seen = 0usize;
         let mut promoted_here = 0usize;
         let mut quarantined_here = 0usize;
@@ -2966,6 +3113,79 @@ pub fn train_domains_with_seeds(
                     dirty = true;
                 }
                 continue;
+            }
+            let auto_evidence = candidate.admission.clone();
+            if let Some(admission) = &auto_evidence {
+                report.auto_candidates += 1;
+                report.held_out_checked += admission.held_out_blocks;
+                report.held_out_matched += admission.held_out_matched;
+                if !admission.admitted {
+                    let cause = admission
+                        .cause
+                        .clone()
+                        .unwrap_or_else(|| "auto_not_admitted".to_string());
+                    if let Some(old_id) = model
+                        .domains
+                        .iter()
+                        .find(|domain| {
+                            domain.name == candidate.name
+                                && !model.is_retracted(&domain.id)
+                                && domain
+                                    .admission
+                                    .as_ref()
+                                    .is_some_and(|old| old.source == input.key)
+                        })
+                        .map(|domain| domain.id.clone())
+                        && model
+                            .retract(&old_id, &format!("auto_retract:{cause}"))
+                            .is_ok()
+                    {
+                        report.auto_retracted += 1;
+                    }
+                    if let Ok(pack) = build_lexicon_pack(&candidate) {
+                        candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
+                        candidate.pack_hash = Some(pack.hash);
+                        candidate.pack_text = Some(pack.to_text());
+                    }
+                    candidate.status = "quarantined".to_string();
+                    candidate.cause = Some(cause.clone());
+                    report.quarantined += 1;
+                    quarantined_here += 1;
+                    report.auto_quarantined += 1;
+                    report.quarantined_ids.push(candidate.id.clone());
+                    model.candidates.push(candidate);
+                    dirty = true;
+                    continue;
+                }
+                if let Some(existing) = model
+                    .domains
+                    .iter()
+                    .find(|domain| {
+                        domain.name == candidate.name && !model.is_retracted(&domain.id)
+                    })
+                {
+                    let same_auto_source = existing
+                        .admission
+                        .as_ref()
+                        .is_some_and(|old| old.source == input.key);
+                    if !same_auto_source {
+                        let cause = "duplicate_domain".to_string();
+                        if let Ok(pack) = build_lexicon_pack(&candidate) {
+                            candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
+                            candidate.pack_hash = Some(pack.hash);
+                            candidate.pack_text = Some(pack.to_text());
+                        }
+                        candidate.status = "quarantined".to_string();
+                        candidate.cause = Some(cause);
+                        report.quarantined += 1;
+                        quarantined_here += 1;
+                        report.auto_quarantined += 1;
+                        report.quarantined_ids.push(candidate.id.clone());
+                        model.candidates.push(candidate);
+                        dirty = true;
+                        continue;
+                    }
+                }
             }
             // Cross-source counterexample scan: same concept name with a
             // different kind, or same law/subject with a different formula.
@@ -3030,6 +3250,17 @@ pub fn train_domains_with_seeds(
                         candidate.pack_name = Some(format!("domain-{}", candidate.name));
                         candidate.pack_hash = Some(pack.hash);
                         candidate.pack_text = Some(pack.to_text());
+                        if auto_evidence.is_some()
+                            && let Some(expectation) =
+                                crate::domain_induct::router_expectation(&candidate)
+                            && !model
+                                .expectations
+                                .iter()
+                                .any(|existing| existing.id == expectation.id)
+                        {
+                            model.expectations.push(expectation);
+                            report.expectations_added += 1;
+                        }
                         let self_expectation = candidate
                             .provenance
                             .first()
@@ -3067,6 +3298,7 @@ pub fn train_domains_with_seeds(
                                 scope: candidate.scope.clone(),
                                 provenance: candidate.provenance.clone(),
                                 licensed_quotes: candidate.licensed_quotes.clone(),
+                                admission: candidate.admission.clone(),
                                 expectation_id: expectation.id.clone(),
                                 receipt_id: String::new(),
                             };
@@ -3091,6 +3323,28 @@ pub fn train_domains_with_seeds(
                             candidate.expectation_id = Some(expectation.id.clone());
                             if !model.domains.iter().any(|old| old.id == domain.id) {
                                 model.domains.push(domain.clone());
+                            }
+                            if auto_evidence.is_some() {
+                                report.auto_admitted += 1;
+                                active_auto_names.insert(domain.name.clone());
+                                let old_same: Option<String> = model
+                                    .domains
+                                    .iter()
+                                    .filter(|old| {
+                                        old.name == domain.name
+                                            && old.id != domain.id
+                                            && !model.is_retracted(&old.id)
+                                            && old.admission.as_ref().is_some_and(|admission| {
+                                                admission.source == input.key
+                                            })
+                                    })
+                                    .map(|old| old.id.clone())
+                                    .next();
+                                if let Some(old_id) = old_same
+                                    && model.retract(&old_id, "auto_superseded").is_ok()
+                                {
+                                    report.auto_retracted += 1;
+                                }
                             }
                             if let Some(stored) = model
                                 .expectations
@@ -3173,7 +3427,9 @@ pub fn train_domains_with_seeds(
                                 }
                             }
                         } else {
-                            let cause = if model.expectations.is_empty() {
+                            let cause = if auto_evidence.is_some() {
+                                "router_expectation_mismatch"
+                            } else if model.expectations.is_empty() {
                                 "no_expectation"
                             } else {
                                 "type_mismatch"
@@ -3182,6 +3438,9 @@ pub fn train_domains_with_seeds(
                             candidate.cause = Some(cause.to_string());
                             report.quarantined += 1;
                             quarantined_here += 1;
+                            if auto_evidence.is_some() {
+                                report.auto_quarantined += 1;
+                            }
                             report.quarantined_ids.push(candidate.id.clone());
                             model.candidates.push(candidate);
                         }
@@ -3191,6 +3450,26 @@ pub fn train_domains_with_seeds(
             }
         }
         }
+        for (old_id, old_name) in &old_auto_domains {
+            if model.is_retracted(old_id) || active_auto_names.contains(old_name) {
+                continue;
+            }
+            if model.domains.iter().any(|domain| domain.id == *old_id)
+                && model.retract(old_id, "auto_revalidation_failed").is_ok()
+            {
+                report.auto_retracted += 1;
+                dirty = true;
+            }
+        }
+        let refused_causes_here: BTreeMap<String, usize> = report
+            .refused_causes
+            .iter()
+            .filter_map(|(cause, count)| {
+                let before = before_causes.get(cause).copied().unwrap_or(0);
+                let delta = count.saturating_sub(before);
+                (delta > 0).then(|| (cause.clone(), delta))
+            })
+            .collect();
         witness_digests.push(hash.clone());
         manifest.sources.insert(
             input.key,
@@ -3202,6 +3481,23 @@ pub fn train_domains_with_seeds(
                 candidates: candidates_seen,
                 promoted: promoted_here,
                 quarantined: quarantined_here,
+                refused: report.refused.saturating_sub(before_refused),
+                refused_causes: refused_causes_here,
+                auto_admitted: report
+                    .auto_admitted
+                    .saturating_sub(before_auto_admitted),
+                auto_quarantined: report
+                    .auto_quarantined
+                    .saturating_sub(before_auto_quarantined),
+                auto_retracted: report
+                    .auto_retracted
+                    .saturating_sub(before_auto_retracted),
+                held_out_checked: report
+                    .held_out_checked
+                    .saturating_sub(before_held_out_checked),
+                held_out_matched: report
+                    .held_out_matched
+                    .saturating_sub(before_held_out_matched),
             },
         );
         report.analyzed += 1;

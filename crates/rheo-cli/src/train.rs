@@ -149,6 +149,16 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 report.expectations_added,
                 report.domains_total
             );
+            if report.auto_candidates > 0 {
+                println!(
+                    "  auto: {} admitted, {} quarantined, {} retracted; held-out {}/{}",
+                    report.auto_admitted,
+                    report.auto_quarantined,
+                    report.auto_retracted,
+                    report.held_out_matched,
+                    report.held_out_checked
+                );
+            }
             for (cause, count) in &report.refused_causes {
                 println!("  refused {count}: {cause}");
             }
@@ -248,6 +258,16 @@ fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainRepor
         report.expectations_added,
         report.domains_total
     );
+    if report.auto_candidates > 0 {
+        println!(
+            "  auto: {} admitted, {} quarantined, {} retracted; held-out {}/{}",
+            report.auto_admitted,
+            report.auto_quarantined,
+            report.auto_retracted,
+            report.held_out_matched,
+            report.held_out_checked
+        );
+    }
     for (cause, count) in &report.refused_causes {
         println!("  refused {count}: {cause}");
     }

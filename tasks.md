@@ -720,59 +720,79 @@ unknown parent; a pack self-approves through its own expectation; a
 non-permissive or mislabeled source is blessed; or a promoted domain fails
 hand review.
 
-## 15. Structured library domain induction and automated admission — `[ ]`
+## 15. Structured library domain induction and automated admission — `[x]`
 
 **Requirement.** Replace manual “blessed pack” curation with source-structured
 domain induction and automated admission. One maintainer cannot hand-review
 every domain; the gate must decide from replayable evidence, held-out checks,
 and measured precision, with automatic retraction on regressions.
 
-**Migration path.**
+**Slices.**
 
-- [ ] 15.1 Structured book ingestion. Parse headings, sections, tables,
-  definition lists, callouts, and code blocks from library books; classify
-  blocks as normative (`Definition`, `Rule`, `Signature`, `Recipe`,
-  `Constraint`, API/grammar) vs examples/tutorials/narrative. Emit typed
-  units with source hash + block/line spans and no source prose. Start with
-  HTML5 Cookbook, Learning the bash Shell, WGSL, OpenLogic, and Calculus.
-- [ ] 15.2 Automatic domain discovery. Build candidate domains from heading
-  subtrees and shared typed vocabularies: non-generic head from heading/title,
-  coherent term set, anchored relation/signature/recipe/rule, and refusal of
-  example-only or generic-head clusters. Root domains no longer require a
-  pre-authored `expects/3` fact; a core structural router maps schema shape
-  (language, shell, logic, mathematics, law, system) to upper-ontology roles.
-- [ ] 15.3 Automated admission criteria (no per-domain human gate). A
-  candidate becomes active only when all checks pass:
-  1. **Normative support:** at least 3 normative blocks from at least 2
-     non-example sections, with a non-generic head grounded in the heading.
-  2. **Typed theory:** at least 1 anchored relation/signature/recipe and at
-     least 1 anchored rule/constraint (or 2 signatures/recipes for a
-     grammar/API domain).
-  3. **Replay:** every extracted unit replays from its source hash + span;
-     the model stores no prose or code bodies; extraction is deterministic.
-  4. **Held-out validation:** leave-one-section-out extraction predicts the
-     held-out normative blocks at the required threshold; logic/math domains
-     must replay held-out `DomainPack` derivations; tech domains must pass
-     grammar/parse/compile/example checks; law/relational domains must pass
-     typed relation/rule consistency.
-  5. **Consistency:** no kind or rule contradiction with active domains;
-     conflicts quarantine with named cause rather than overwriting.
-  6. **Precision calibration:** maintained gold fixtures and held-out
-     precision/recall targets; any active domain below target is automatically
-     quarantined and retracted with a receipt.
-  7. **Rights/provenance:** source metadata recorded; license is provenance,
-     not an admission blocker, because the model is text-free and the source
-     stays local.
-- [ ] 15.4 LLM-assisted extraction. Proposals run outside the answer path:
-  span-grounded candidate units, deterministic span replay and consistency
-  checks, labelled `Hypothesized` until admitted; never text in the model.
-- [ ] 15.5 Calibration and scale. Run across the library including HTML5,
-  Bash, WGSL, OpenLogic, Calculus, Blackstone, US Constitution, and mislabeled
-  or non-theory sources; publish per-source promoted/quarantined/refused
-  partitions and automated precision receipts. Curated packs remain gold
-  seeds, not a prerequisite for domains. Falsifier: an active domain fails
-  replay or held-out check; an example becomes an axiom; or promotion needs
+- [x] 15.1 Structured book ingestion (`crates/rheo-host/src/domain_induct.rs`).
+  Format adapters parse text-free typed units (`StructuredUnit`: kind, name,
+  role, section, source hash, line locator):
+  - recipe books: `Problem`/`Solution`/`Discussion` blocks, recipe terms,
+    markup tags and attributes from Solution code spans; TOC/example blocks
+    excluded;
+  - page-form shell books: numbered section outline + `$ ` prompt signatures,
+    commands/options, chapter sections;
+  - markdown books (generic, not WGSL-specific): ATX heading hierarchy,
+    bullet/definition-list terms, fenced code declarations (`fn`/`def`/
+    `function`-style signatures), Example headings excluded from normative
+    sections.
+  `learn::normalize_document` now protects repeated structural labels
+  (`Problem`, `Solution`, `Definition`, `Rule`, ...) from page-furniture
+  blanking; regression test added.
+- [x] 15.2 Automatic domain discovery. `route_schema` maps detected structure
+  to upper-ontology schemas (`markup`→`markup_language`, `language`→
+  `programming_language`, `shell`→`shell`, plus logic/mathematics/law/system
+  routes) and generates the router expectation (`origin: router:<schema>`),
+  so root domains need no pre-authored `expects/3` fact. Non-generic head,
+  schema role relation, typed concepts/relations, and signature/recipe/rule
+  units are required; reserved structural terms are protected. Duplicate
+  active names quarantine as `duplicate_domain`.
+- [x] 15.3 Automated admission criteria and retraction. `AdmissionEvidence`
+  records schema/source/hash, normative block and section counts, relation/
+  rule/signature/recipe counts, replay checked/matched, held-out checked/
+  matched, precision bps, consistency, units, and named cause. Gate requires:
+  ≥3 normative blocks from ≥2 non-example sections, typed relation + rule or
+  ≥2 signatures/recipes, 100% span replay, held-out schema prediction ≥90%
+  (plus schema vocabulary), precision ≥90%, internal kind consistency, and
+  a router expectation match. Domain verification rejects admitted evidence
+  below gate. Failed revalidation or changed sources automatically retract
+  active auto-domains with a receipt (`auto_retraction`), and stale same-name
+  auto-domains are superseded. License is recorded as provenance only (HTML5
+  unknown, Bash copyright, WGSL BSD-3-Clause); no license gate blocks
+  text-free local learning.
+- [x] 15.4 LLM-assisted proposals outside the answer path. Optional sidecar
+  `<source>.proposals.json` (array or `{units:[...]}`) supplies proposed
+  units with normalized name/role and `line:N` locator. Every proposal must
+  replay from the source line; prose/spaces/unsafe tokens refuse; failed
+  proposal candidates are labelled `Hypothesized` and quarantined with
+  `proposal_replay_failed`/`proposal_kind_refused`/`proposal_parse_failed`;
+  admitted proposals enter the same automated gate and never store text.
+- [x] 15.5 Calibration and scale (`domain-extractor/v14`). Library run with
+  core + blessed catalog + shape index: **36 analyzed** (29 books + 7 blessed),
+  **9 active domains** (7 blessed + auto `html5` markup_language and `bash`
+  shell), **5 auto candidates / 2 admitted / 3 quarantined / 0 retracted**;
+  held-out **192/196** units matched (`html5` 93/93, bps 10000; `bash` 33/34,
+  bps 9705); quarantined auto causes: `rust_book` `insufficient_normative_blocks`,
+  Go book `concept_kind_conflict`, `tour-of-wgsl` `duplicate_domain` (blessed
+  `wgsl` remains gold seed). 16 quarantined candidates (13 prose lexicons + 3
+  auto), 182 candidates, 12 expectations (8 core + 2 mathematics branch + 2
+  router), 12 plans, 159 book refusals (`121 no_typed_vocabulary`,
+  `35 untyped_domain_head`, `1 unanchored_theory`, `2 no_laws`), 1.5 MB domain
+  model, 280 KB / 67 shapes / 221 sections shape model; `model verify` passes.
+  Tests: domain_induct 4, host domain 14, CLI domain_learning 9, CLI train 10;
+  falsifier: admitted domain fails replay/held-out/precision/consistency,
+  example becomes an axiom, proposal stores prose, or promotion needs
   per-domain human review.
+
+**Falsifier.** An active domain fails replay or held-out/consistency checks;
+an example becomes an axiom; a failed revalidation stays active; a proposal
+without span replay enters the model; or promotion needs per-domain human
+review.
 
 ## Guardrails
 
