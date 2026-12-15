@@ -31,7 +31,7 @@
 - Hosted OpenAI/MCP serving is out of scope for this ledger; only the local
   CLI and shared core/store are built.
 
-## 1. Shape model file, manifest, and local store — `[ ]`
+## 1. Shape model file, manifest, and local store — `[x]`
 
 **Requirement.** One canonical `models/shape-model.rheom` (override with
 `--model-dir` or `RHEO_MODEL_DIR`) plus companion
@@ -65,7 +65,14 @@ definition; two runs over unchanged inputs produce different `model_id` bytes;
 a corrupt or tampered model verifies; a changed source hash is skipped by the
 cache; or one training update deletes an existing shape.
 
-## 2. `rheo train library` and `rheo train <dir>` — `[ ]`
+**Landed.** `crates/rheo-host/src/model.rs` implements canonical
+`shape-model/v1` JSON, content-addressed shape/model IDs, manifest source
+hashes, atomic save, tamper verification, and `rheo model verify|stats|show`.
+Host tests cover deterministic round-trip, tamper refusal, orphan/relation
+endpoint refusal, incremental hash cache, append-only merge, and no source
+sentence leakage.
+
+## 2. `rheo train library` and `rheo train <dir>` — `[x]`
 
 **Requirement.** Add the CLI command:
 - `rheo train library`: enumerate the full global library (files, folder
@@ -105,7 +112,16 @@ does analyze an edited/new doc; `train <dir>` misses a nested supported file
 or reads ignored/build trees; a PDF/text sentence appears in the model; a
 failed write leaves a half-updated model/model-manifest pair.
 
-## 3. Relation graph and append-only admission — `[ ]`
+**Landed.** `rheo-cli/src/train.rs` routes `rheo train library` and
+`rheo train <dir>`; library training converts missing folder PDFs through the
+existing text-mirror cache, directory training walks recursively with skipped
+trees/hidden/symlinks excluded, and both share `model::train_inputs` with
+manifest hash skips, named refusal causes, `--json`, `--model-dir`, and empty
+input refusal. CLI tests cover recursive nested code/docs, ignored trees,
+second-run skips, edited-doc reanalysis, library folder links, and no source
+prose leakage.
+
+## 3. Relation graph and append-only admission — `[x]`
 
 **Requirement.** Every learned shape is connected to the model through at
 least one structural relation (`generalizes`, `specializes`, `composes_with`,
@@ -129,7 +145,14 @@ at a missing id; replay/verify accepts a broken edge; a second training run
 replaces an existing shape id instead of merging provenance; a receipt has no
 parent/model digest.
 
-## 4. Model-assisted prose/code/codegen reasoning — `[ ]`
+**Landed.** Every upserted shape carries a `binds_surface` edge to
+`vocab:<scheme>`; `verify` checks relation kind, source/target existence, and
+no orphan shapes. `ShapeManifest.last_receipt` records parent/model IDs,
+added/merged shape IDs, analyzed witness digests, and refused causes.
+Same-shape evidence merges provenance, changed models set `parent_id`, and
+host tests kill orphan/broken-edge mutants.
+
+## 4. Model-assisted prose/code/codegen reasoning — `[~]`
 
 **Requirement.** Read the shape model behind a capability flag or explicit
 surface and use its shapes as proposals only: query/claim/definition plans for
@@ -156,6 +179,19 @@ refuses. Model usage carries `model_id` in the answer/receipt.
 an answer depends on a learned premise without citing model/source; disabling
 the model loses no measured capability; codegen with the model passes no
 additional test/mutant kill.
+
+**Landed slice.** `rheo_host::model` exposes `scheme_counts` and provenance
+sources; `rheo model verify|stats|show` is the read-only inspection surface.
+The first prose consumer is library candidate reordering in
+`rheo-cli::library::resolve_for_question`: for a question form whose scheme is
+learned (definition/argument/contrast/example), existing BM25 candidates are
+stably reordered by the document's matching-shape ratio in the trained model;
+the winner and answer envelope carry `model_id`. A CLI test trains a fixture,
+shows BM25 picks `definition.md` without the model, and shows the learned
+argument shape reorders to `argument.md` with `model_id` pinned; disabling the
+model changes the answer back. **Open:** code-change and codegen shape
+proposals (operation/contract/template-hole candidates under existing gates)
+and broader gold measurements.
 
 ## Guardrails
 

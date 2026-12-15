@@ -863,6 +863,24 @@ whole-library scope (decision 0134). An absent library is a refusal, not a
 guess. The library is the domain, not truth: every answer still carries its
 source span.
 
+**The shape model is derived form, not source text.** `rheo train library`
+  and `rheo train <dir>` learn the `rheo-shape-model/v1` model in the ignored
+  local `./models/shape-model.rheom` (or `$RHEO_MODEL_DIR`) with a companion
+  `shape-model.manifest.json` cache of trained source hashes and extractor
+  version. A shape is a canonical scheme, typed slots, normalized
+  `Spec`/`Effect` or discourse-relation pattern, provenance digest/locator,
+  relation edge, and tier `Inferred`. The model never stores source prose,
+  verbatim definitions, or code bodies; text-free is a parse/invariant check.
+  Each shape gets a structural relation (`binds_surface` to the vocabulary
+  anchor, plus admitted edges), and verification replays shape hashes and
+  relation endpoints. Training is append-only: unchanged files skip by hash,
+  same-shape evidence merges provenance, and a changed model links its
+  `parent_id`. Model-assisted use is proposal-only: a learned question shape
+  may reorder existing library candidates for that form and pin its `model_id`
+  in the answer envelope, but it never supplies a citation, upgrades a tier,
+  or enters codegen/repair without the ordinary proof, source, test, or
+  `ChangePlan` gate.
+
 **Local derived data.** The public tree ships authored data only. Derived
 lexicons live under the user's config (`RHEO_LEXICON_DIR`), and book-derived
 gold lives under `tests/golds/untracked/`; both are git-ignored. The

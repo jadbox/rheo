@@ -48,6 +48,8 @@ struct Options {
     /// The document was an implicit global-library guess (not an explicit
     /// folder/reader/file), so multi-book retrieval may replace it.
     library_implicit: bool,
+    /// Shape model version that proposed the library candidate order, if any.
+    model_id: Option<String>,
     questions: Vec<String>,
     profile: Option<String>,
     limit: Option<usize>,
@@ -1502,10 +1504,8 @@ impl rheo_simplify::EditApplier for CliEditApplier {
         }
         plugin_lsp::preview_edits(edits)?;
         let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        let mut by_file: std::collections::BTreeMap<
-            std::path::PathBuf,
-            Vec<plugin_lsp::TextEdit>,
-        > = std::collections::BTreeMap::new();
+        let mut by_file: std::collections::BTreeMap<std::path::PathBuf, Vec<plugin_lsp::TextEdit>> =
+            std::collections::BTreeMap::new();
         for edit in edits {
             let path = edit
                 .file
@@ -1514,11 +1514,19 @@ impl rheo_simplify::EditApplier for CliEditApplier {
             let relative = path
                 .strip_prefix(&canonical_root)
                 .map(std::path::Path::to_path_buf)
-                .unwrap_or_else(|_| edit.file.strip_prefix(root).unwrap_or(&edit.file).to_path_buf());
-            by_file.entry(relative).or_default().push(plugin_lsp::TextEdit {
-                range: edit.range,
-                new_text: edit.replacement.clone(),
-            });
+                .unwrap_or_else(|_| {
+                    edit.file
+                        .strip_prefix(root)
+                        .unwrap_or(&edit.file)
+                        .to_path_buf()
+                });
+            by_file
+                .entry(relative)
+                .or_default()
+                .push(plugin_lsp::TextEdit {
+                    range: edit.range,
+                    new_text: edit.replacement.clone(),
+                });
         }
         let mut rows = Vec::new();
         let mut written = Vec::new();
@@ -1913,7 +1921,11 @@ fn envelope_target(options: &Options) -> &Path {
 }
 
 fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
-    crate::json_out::print_envelope(envelope, envelope_target(options));
+    crate::json_out::print_envelope_with_model(
+        envelope,
+        envelope_target(options),
+        options.model_id.as_deref(),
+    );
 }
 
 /// S11 first slice: a similarity question over admitted kinds. The facts
@@ -3540,6 +3552,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut suggest = false;
     let mut quiet = false;
     let mut library_entry: Option<String> = None;
+    let mut model_id: Option<String> = None;
     let mut any = false;
     let mut all = false;
     let mut roster: Option<String> = None;
@@ -3831,7 +3844,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             Some(doc) => doc,
             None if crate::library::has_books() => {
                 let hint_q = questions.first().map(String::as_str).unwrap_or("");
-                let (path, entry) = crate::library::resolve_for_question(
+                let (path, entry, proposed_model) = crate::library::resolve_for_question(
                     hint_q,
                     top.unwrap_or(5),
                     cache_dir.as_deref(),
@@ -3840,6 +3853,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 )?;
                 library_entry = Some(entry);
                 library_implicit = true;
+                model_id = proposed_model;
                 path
             }
             None => {
@@ -3918,6 +3932,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         compare,
         library_entry,
         library_implicit,
+        model_id,
         questions,
         profile,
         limit,
@@ -4812,8 +4827,7 @@ fn asks_how_to(question: &str) -> bool {
 /// still answer or refuse.
 fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
     let mut cache = BTreeMap::new();
-    let (checked, passages) =
-        crate::library::passages_for(options.question(), None, 4, &mut cache);
+    let (checked, passages) = crate::library::passages_for(options.question(), None, 4, &mut cache);
     if !checked || passages.is_empty() {
         return Ok(None);
     }
@@ -4872,9 +4886,7 @@ fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
                 passage.matched.join(", ")
             );
         }
-        println!(
-            "note: passages, not a procedure; each quote is from the named library document"
-        );
+        println!("note: passages, not a procedure; each quote is from the named library document");
     }
     Ok(Some(0))
 }
@@ -5027,6 +5039,9 @@ fn discovery_args(options: &Options) -> Vec<String> {
     ];
     if let Some(entry) = &options.library_entry {
         args.push(format!("--library-entry={entry}"));
+    }
+    if let Some(model_id) = &options.model_id {
+        args.push(format!("--model-id={model_id}"));
     }
     if let Some(dir) = &options.cache_dir {
         args.push("--cache-dir".to_string());
@@ -5470,13 +5485,21 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         }
         None => None,
     };
+    let model_id = match rest.iter().position(|arg| arg.starts_with("--model-id=")) {
+        Some(at) => {
+            let id = rest[at]["--model-id=".len()..].to_string();
+            rest.remove(at);
+            Some(id)
+        }
+        None => None,
+    };
     if (support_test || answer_cert.is_some()) && !rest.iter().any(|arg| arg == "--json") {
         rest.push("--json".to_string());
         eprintln!("note: discovery certificate/support gate forces JSON");
     }
     let cache = rest_cache(args);
     let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
-        let (path, entry) =
+        let (path, entry, _model_id) =
             crate::library::resolve_for_question("", 5, cache.as_deref(), false, quiet)?;
         library_entry = Some(entry);
         (path, None)
@@ -5722,13 +5745,33 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     {
         println!("source: {}", name.to_string_lossy());
     }
-    std::io::stdout()
-        .write_all(&output.stdout)
-        .map_err(|error| format!("stdout: {error}"))?;
+    write_reader_output(&output, json, model_id.as_deref())?;
     std::io::stderr()
         .write_all(&output.stderr)
         .map_err(|error| format!("stderr: {error}"))?;
     Ok(code as u8)
+}
+
+/// Relay a reader answer; when the shape model proposed the library candidate,
+/// pin `model_id` on the machine answer.
+fn write_reader_output(
+    output: &std::process::Output,
+    json: bool,
+    model_id: Option<&str>,
+) -> Result<(), String> {
+    if json
+        && let Some(model_id) = model_id
+        && let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&output.stdout)
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert("model_id".to_string(), serde_json::json!(model_id));
+        let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+        println!("{text}");
+        return Ok(());
+    }
+    std::io::stdout()
+        .write_all(&output.stdout)
+        .map_err(|error| format!("stdout: {error}"))
 }
 
 fn support_gate_json(stdout: &str) -> Result<(usize, usize), String> {
@@ -6162,8 +6205,7 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
             // is resolved there, so the audit/ask form does not depend on the
             // caller's cwd. A path that already exists from the cwd is left
             // alone, and a non-source token is never rewritten.
-            let source = is_document_file(&path)
-                || rheo_code::code_reader::is_code_path(&path);
+            let source = is_document_file(&path) || rheo_code::code_reader::is_code_path(&path);
             if source && !marked.is_empty() && !Path::new(marked).exists() {
                 changed = true;
                 if token.starts_with('@') {

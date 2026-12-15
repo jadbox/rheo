@@ -17,31 +17,31 @@ mod ask;
 mod clarify_cmd;
 mod cmd_help;
 mod code_prompts;
-mod core;
 mod content_gate;
+mod core;
 mod crawl;
 mod dead_cut;
+mod demo;
+mod diff;
+mod diff_receipt;
 mod docs;
 mod doctor;
 mod feature_review;
-mod generate;
 mod fix;
 mod gate;
+mod generate;
 mod image;
 mod json_out;
 mod ledger_io;
 mod library;
-mod plugin_host;
-mod policy;
-mod project;
-mod proposal;
-mod demo;
-mod diff;
-mod diff_receipt;
 mod mcp;
 mod operations;
 mod optimize;
 mod plan;
+mod plugin_host;
+mod policy;
+mod project;
+mod proposal;
 mod receipt;
 mod repair;
 mod repair_ledger;
@@ -50,12 +50,13 @@ mod spec;
 mod summary;
 mod tool;
 mod tool_exec;
+mod train;
 mod vision_server;
 
 mod sarif;
 mod undo;
-mod worktree;
 mod update_cmd;
+mod worktree;
 
 mod plugins;
 
@@ -97,9 +98,7 @@ fn run() -> Result<ExitCode, String> {
     // content gate validates the proposal and the suite, so the pre-route
     // missing-path check must not refuse the target it is about to create.
     let creates = args.first().is_some_and(|arg| arg == "heal")
-        && args
-            .iter()
-            .any(|arg| arg == "--from" || arg == "--content");
+        && args.iter().any(|arg| arg == "--from" || arg == "--content");
     if !creates
         && let Some(missing) =
             route::missing_at_path(&args).or_else(|| route::missing_bare_path(&args))
@@ -110,9 +109,9 @@ fn run() -> Result<ExitCode, String> {
     if let Some(code) = vision_server::maybe_command(&raw)? {
         return Ok(code);
     }
-    let verb = raw.first().map(|word| {
-        operations::canonical_cli_verb(word).unwrap_or(word.as_str())
-    });
+    let verb = raw
+        .first()
+        .map(|word| operations::canonical_cli_verb(word).unwrap_or(word.as_str()));
     match verb {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => {
@@ -180,6 +179,8 @@ fn run() -> Result<ExitCode, String> {
                 ExitCode::SUCCESS
             });
         }
+        Some("train") => return train::train_command(&raw[1..]),
+        Some("model") => return train::model_command(&raw[1..]),
         Some("update") => return update_cmd::update_command(&raw[1..]),
         Some("undo") => return undo::undo_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
@@ -1056,14 +1057,17 @@ Library:
   rheo ls [--index] [--json]
   rheo rm <name>
   rheo ledger [add <name>|reindex]
+  rheo train library [--model-dir DIR] [--json]
+  rheo train <dir> [--model-dir DIR] [--json]
+  rheo model verify|stats|show [--model-dir DIR] [--json]
   rheo receipt --ledger <path> [--json]
   rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
   rheo receipt --diff <PATCH|-> [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
   rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--json]
-  rheo optimize|simplify|condense <project|dir|file|fn> [--root DIR] [--lossy] [--write] [--json]
-  rheo summarize|overview <document|code> [--json]
+  rheo optimize <project|dir|file|fn> [--root DIR] [--lossy] [--write] [--json]
+  rheo summarize <document|code> [--json]
   rheo generate <document|prompt> [--root DIR] [--write] [--json]
   rheo generate --review <document> [--root DIR] [--json]
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]

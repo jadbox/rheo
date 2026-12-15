@@ -7,26 +7,27 @@
 use std::path::{Path, PathBuf};
 
 pub mod clarify;
-pub mod surface;
 pub mod cmd_help;
 pub mod docdrift;
-pub mod telos;
-#[cfg(feature = "test-support")]
-pub mod test_support;
 mod documents;
 pub mod form;
 mod help;
 pub mod improve;
+pub mod model;
 mod plan;
 mod query;
 pub mod reflect;
 pub mod repair;
 mod resources;
 pub mod session;
+pub mod soft;
+pub mod surface;
+pub mod telos;
+#[cfg(feature = "test-support")]
+pub mod test_support;
+pub mod update;
 pub mod view;
 pub mod witness;
-pub mod soft;
-pub mod update;
 
 pub use documents::{
     DocProgress, default_cache_dir, load_document, load_document_to, load_document_with,

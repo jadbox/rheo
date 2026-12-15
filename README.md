@@ -104,6 +104,12 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # Global library: add once, ask by name.
 ./target/release/rheo add book.pdf
 ./target/release/rheo ask books "does any of the books mention gold?"
+
+# Learn a text-free shape model locally (stored under ./models/, git-ignored).
+./target/release/rheo train library
+./target/release/rheo train crates/rheo-host
+./target/release/rheo model stats
+./target/release/rheo model verify
 ```
 
 Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction, `3`
@@ -192,6 +198,16 @@ boundary:
   is the explicit scope quantifier, not the default. `rheo serve` without
   `--reader` keeps the whole-library scope (decision 0134). The library is the
   domain, not truth.
+- **A learned shape model, not a corpus compression.** `rheo train library`
+  and `rheo train <dir>` write ignored `./models/shape-model.rheom` plus a
+  companion `shape-model.manifest.json` that caches trained file hashes and
+  extractor version. The model stores only normalized schemes, typed slots,
+  relation edges, and provenance digests/locators — no prose, definitions, or
+  code bodies. Unchanged files are skipped by content hash; changed files are
+  re-analyzed and new shapes are merged append-only under a new `parent_id`.
+  Learned shapes are `Inferred` proposals: they can reorder library
+  candidates for the question form (and report the `model_id` on the answer),
+  but proofs, source spans, suites, and `ChangePlan` gates remain the authority.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.
