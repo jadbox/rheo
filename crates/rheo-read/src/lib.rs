@@ -42,6 +42,7 @@ pub fn flag_value(
 pub mod patterns;
 pub mod plugin;
 pub(crate) mod prose_filters;
+pub mod prose_form;
 pub mod quantities;
 pub mod query;
 pub mod reader;

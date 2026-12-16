@@ -241,3 +241,23 @@ portals in some examples only). The result is a `SpatialComposition` accepted
 by `solve` for unseen grid sizes. Tests: spatial 9 pass, including 20x20 +
 28x31 portal induction solving 24x24, pillar induction omitting portal/
 enclosure atoms, mixed-evidence refusal, and horizontal-axis induction.
+
+
+**Cross-domain induction discipline (2026-12-16).** `rheo-reason::induction`
+holds two domain-neutral learners: deterministic transition machines
+(`TransitionExample` -> `TransitionForm`) and phase partial orders
+(`Vec<Vec<String>>` -> `OrderForm`). Both validate every training example and
+refuse empty/conflicting evidence by name. Thin domain adapters reuse them:
+
+- `kinetic::induce` learns role/state/event transitions; `InducedKinetic::plan`
+  exposes learned states so `Presentation::check_states_against` validates
+  state glyphs without hardcoded role lists.
+- `behavior::induce` learns required/optional phases and strict precedence;
+  conflicting order evidence leaves a pair unordered.
+- `rheo-read::prose_form` maps `discourse::Relation` values to move labels and
+  uses the same order inducer on example texts; unseen prose validates or
+  refuses by move order.
+
+Falsifiers: conflicting transition accepted; reversed order forced by one
+example; prose induction duplicates the order learner; unknown/missing phases
+validate. Tests: induction 2, behavior 2, kinetic 2, prose_form 2.

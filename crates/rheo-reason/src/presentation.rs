@@ -185,10 +185,24 @@ impl Presentation {
 
     /// Refuse a state glyph no composed kinetic form can render.
     pub fn check_states(&self, surface: &str) -> Result<(), String> {
+        match crate::kinetic::plan_for_surface(surface) {
+            Some(plan) => self.check_states_against(&plan),
+            None if self.glyph_variants.is_empty() => Ok(()),
+            None => Err(format!(
+                "presentation states have no kinetic form in `{surface}`"
+            )),
+        }
+    }
+
+    /// Check state glyphs against a resolved or induced kinetic plan.
+    pub fn check_states_against(
+        &self,
+        plan: &crate::kinetic::KineticPlan,
+    ) -> Result<(), String> {
         for (role, state) in self.glyph_variants.keys() {
-            if !crate::kinetic::supports_state(surface, role.label(), state) {
+            if !plan.supports_state(role.label(), state) {
                 return Err(format!(
-                    "presentation state `{}.{state}` has no kinetic form in `{surface}`",
+                    "presentation state `{}.{state}` has no kinetic form",
                     role.label()
                 ));
             }

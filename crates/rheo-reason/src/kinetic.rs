@@ -53,8 +53,18 @@ pub static MAZE_KINETICS: &[&KineticFormSpec] =
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KineticPlan {
-    pub forms: Vec<&'static str>,
+    pub forms: Vec<String>,
     pub obligations: Vec<String>,
+    /// Every explicit `(role, state)` pair the plan can render.
+    pub states: Vec<(String, String)>,
+}
+
+impl KineticPlan {
+    pub fn supports_state(&self, role: &str, state: &str) -> bool {
+        self.states
+            .iter()
+            .any(|(known_role, known_state)| known_role == role && known_state == state)
+    }
 }
 
 pub fn forms_for_surface(surface: &str) -> &'static [&'static KineticFormSpec] {
@@ -71,25 +81,110 @@ pub fn plan_for_surface(surface: &str) -> Option<KineticPlan> {
         return None;
     }
     Some(KineticPlan {
-        forms: forms.iter().map(|form| form.name).collect(),
+        forms: forms.iter().map(|form| form.name.to_string()).collect(),
         obligations: forms
             .iter()
             .flat_map(|form| form.obligations.iter().map(|text| (*text).to_string()))
+            .collect(),
+        states: forms
+            .iter()
+            .flat_map(|form| {
+                form.states
+                    .iter()
+                    .map(|(role, state)| ((*role).to_string(), (*state).to_string()))
+            })
             .collect(),
     })
 }
 
 pub fn supports_state(surface: &str, role: &str, state: &str) -> bool {
-    forms_for_surface(surface).iter().any(|form| {
-        form.states
-            .iter()
-            .any(|(known_role, known_state)| *known_role == role && *known_state == state)
-    })
+    plan_for_surface(surface)
+        .is_some_and(|plan| plan.supports_state(role, state))
+}
+
+/// A deterministic state machine learned from positive transition observations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InducedKinetic {
+    pub machine: crate::induction::TransitionForm,
+}
+
+pub fn induce(
+    examples: &[crate::induction::TransitionExample],
+) -> Result<InducedKinetic, String> {
+    let machine = crate::induction::induce_transitions(examples)?;
+    Ok(InducedKinetic { machine })
+}
+
+impl InducedKinetic {
+    pub fn states(&self, role: &str) -> Vec<&str> {
+        self.machine.states(role)
+    }
+
+    pub fn step(&self, role: &str, state: &str, event: &str) -> Option<&str> {
+        self.machine.step(role, state, event)
+    }
+
+    pub fn plan(&self) -> KineticPlan {
+        KineticPlan {
+            forms: vec!["induced_machine".to_string()],
+            obligations: self.machine.obligations.clone(),
+            states: self
+                .machine
+                .roles
+                .iter()
+                .flat_map(|(role, states)| {
+                    states
+                        .iter()
+                        .map(move |state| (role.clone(), state.clone()))
+                })
+                .collect(),
+        }
+    }
+
+    pub fn validate(
+        &self,
+        examples: &[crate::induction::TransitionExample],
+    ) -> Result<(), String> {
+        self.machine.validate(examples)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kinetic_forms_induce_from_transition_observations() {
+        use crate::induction::TransitionExample;
+        let examples = vec![
+            TransitionExample::new("adversary", "pursue", "special", "evade"),
+            TransitionExample::new("adversary", "evade", "window-expire", "pursue"),
+            TransitionExample::new("adversary", "evade", "contact", "return"),
+            TransitionExample::new("adversary", "return", "home", "pursue"),
+        ];
+        let learned = induce(&examples).expect("induced kinetics");
+        assert_eq!(
+            learned.step("adversary", "pursue", "special"),
+            Some("evade")
+        );
+        assert_eq!(learned.states("adversary").len(), 3);
+        assert!(learned.validate(&examples).is_ok());
+        let plan = learned.plan();
+        assert!(plan.supports_state("adversary", "evade"));
+        assert!(!plan.supports_state("adversary", "dancing"));
+        let presentation = crate::presentation::Presentation::parse(
+            "a maze graphics: terminal adversary.evade=W",
+            None,
+        )
+        .expect("presentation");
+        assert!(presentation.check_states_against(&plan).is_ok());
+        let unknown = crate::presentation::Presentation::parse(
+            "a maze graphics: terminal adversary.dancing=X",
+            None,
+        )
+        .expect("presentation");
+        assert!(unknown.check_states_against(&plan).is_err());
+    }
 
     #[test]
     fn role_states_are_general_presentation_targets() {

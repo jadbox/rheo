@@ -179,7 +179,31 @@
   the same `solve` path for new grid sizes.
   *Falsifier:* mixed examples are accepted; an inferred atom fails a training
   example; induction overfits one example size or requires a new generator
-  branch; axis symmetry is fixed to one orientation.## Measurements (2026-12-16)
+  branch; axis symmetry is fixed to one orientation.- [x] **T18 — Kinetic form induction (deterministic transition machines).**
+  Add `induction::induce_transitions` and `kinetic::induce`: learn roles,
+  states, deterministic transitions, and obligations from positive transition
+  observations; validate all examples; refuse empty/conflicting evidence;
+  `InducedKinetic::plan` exposes learned states to presentation validation via
+  `Presentation::check_states_against`.
+  *Falsifier:* same role/state/event with two next states is accepted; a
+  learned state cannot be validated by presentation; empty evidence succeeds.
+
+- [x] **T19 — Behavioral form induction (phase partial order).**
+  Add `induction::induce_order` and `behavior::induce`: learn required/optional
+  phase vocabulary and strict precedence pairs from example action traces;
+  mixed order leaves a pair unordered; validate unseen traces; refuse empty or
+  blank traces.
+  *Falsifier:* one reversed example forces the wrong order; an unknown phase
+  validates; a missing required phase validates; conflicting orders are guessed.
+
+- [x] **T20 — Prose form induction (discourse move order).**
+  Add `rheo-read::prose_form`: reuse the discourse reader's `Relation` values
+  as generic move labels (definition/argument/contrast/example/question/claim),
+  learn the shared partial order from example texts via the generic order
+  inducer, and validate/refuse unseen texts by move order.
+  *Falsifier:* prose induction uses its own duplicate order learner; reversed
+  move order validates; a domain-specific document template is hardcoded;
+  empty/no-move examples succeed.## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
   form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
@@ -286,3 +310,10 @@
   omits portal/enclosure; mixed portal+pillar evidence refuses by name; a
   horizontal-mirror example learns the `Axis::Horizontal` atom; independent
   mutation checks cover symmetry, connectivity, and gate failure.
+
+- Cross-domain induction core (`rheo-reason` lib 794 pass): `induction::` 2
+  (deterministic transition and phase-order algorithms), `behavior::` 2,
+  `kinetic::` 2 (including induced states accepted/refused by presentation),
+  `spatial::` 9; `rheo-read::prose_form` 2. All reuse the same induction
+  discipline: positive examples -> inferred form -> validate every example ->
+  named refusal on mixed/empty/conflicting evidence -> reusable model.
