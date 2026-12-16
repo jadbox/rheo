@@ -3191,7 +3191,15 @@ pub(crate) fn maybe_remove_impact(
 
 /// `build <feature sentence> into <dir>`: assemble the plan, write the files,
 /// then verify with the target crate's tests and its demo.
-pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
+pub(crate) fn maybe_build(
+    prompt: &str,
+    root: Option<&std::path::Path>,
+) -> Result<Option<ExitCode>, String> {
+    // A literal named-file action owns its payload; code words inside the
+    // payload (`cli`, `for`, `match`) must not select a program build.
+    if plugin_bash::writes_named_file(prompt) {
+        return Ok(None);
+    }
     let trimmed = prompt.trim();
     let lower = trimmed.to_lowercase();
     if let Some(rest) = lower.strip_prefix("build ") {
@@ -3231,7 +3239,7 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         if !claimable {
             return Ok(None);
         }
-        let dir = std::path::Path::new(".");
+        let dir = root.unwrap_or_else(|| std::path::Path::new("."));
         if dir.join("Cargo.toml").exists() {
             return Err(format!(
                 "refused: `{}` already holds a crate; build into a fresh directory: `build <sentence> into <dir>`",
@@ -3500,7 +3508,18 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
     let source = common
         .as_ref()
         .and_then(|common| common.positionals.first().cloned());
-    let rest = common.map(|common| common.rest).unwrap_or_default();
+    let rest = common
+        .as_ref()
+        .map(|common| common.rest.clone())
+        .unwrap_or_default();
+    // A literal named-file action is the shell planner's, including the
+    // `write a file named ...` alias that would otherwise hit the code
+    // `write <path>:<fn>` verb below.
+    if let Some(common) = &common
+        && plugin_bash::writes_named_file(&common.prompt)
+    {
+        return Ok(None);
+    }
     // `--write` / `--yes` before the prompt means apply, not preview.
     let write = args
         .iter()

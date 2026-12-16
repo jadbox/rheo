@@ -23,7 +23,7 @@ pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v8";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v9";
 pub const SHAPE_TIER: &str = "Inferred";
 
 pub const RELATION_KINDS: [&str; 8] = [
@@ -1348,6 +1348,9 @@ fn generalize_construction_shapes(model: &mut ShapeModel) -> Result<usize, Strin
             let mut candidate = ShapeRecord::new("construction", slots, pattern, provenance);
             candidate.constraints = constraints;
             candidate.id = candidate.compute_id();
+            if verify_construction_shape(&candidate).is_err() {
+                continue;
+            }
             if model.shapes.iter().any(|shape| shape.id == candidate.id) {
                 continue;
             }
@@ -1374,8 +1377,8 @@ fn generalize_construction_shapes(model: &mut ShapeModel) -> Result<usize, Strin
 }
 
 const FAMILY_GENERALIZE_SCHEMES: &[&str] = &[
-    "claim", "argument", "definition", "contrast", "example", "query", "conditional",
-    "rule", "law", "equation",
+    "operation", "claim", "argument", "definition", "contrast", "example", "query",
+    "conditional", "rule", "law", "equation",
 ];
 
 /// Generalize pairs of same-scheme prose/form shapes with the shared LGG law.
@@ -1395,6 +1398,10 @@ fn generalize_family_shapes(model: &mut ShapeModel) -> Result<usize, String> {
             .shapes
             .iter()
             .filter(|shape| shape.scheme == *scheme && !generalized.contains(&shape.id))
+            .filter(|shape| {
+                *scheme != "operation"
+                    || shape.pattern.get("listing_backed").and_then(Value::as_bool) == Some(true)
+            })
             .cloned()
             .collect();
         for left_at in 0..parents.len() {
@@ -1633,7 +1640,105 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
         attach_surface_cues(&mut draft, form, line);
         drafts.push(draft);
     }
+    drafts.extend(program_drafts(&normalized));
     Ok(drafts)
+}
+
+/// Learn listing-backed operation and construction shapes from a document.
+///
+/// The code listing itself goes through the same code adapter path as a `.rs`
+/// file; its lines are re-anchored to the document's source line numbers.
+/// Declared API/effect cues add operation shapes and a role-phase construction
+/// shape with the actual API surface kept only as surface bindings.
+fn program_drafts(text: &str) -> Vec<ShapeDraft> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut drafts = Vec::new();
+    for listing in crate::program::code_listings(&lines) {
+        let path = Path::new(&listing.path);
+        if let Ok(mut extracted) = extract_code(path, &listing.code) {
+            for draft in &mut extracted {
+                if let Some(rest) = draft.locator.strip_prefix("line:")
+                    && let Ok(line) = rest.parse::<usize>()
+                    && let Some(actual) = listing.line_numbers.get(line.saturating_sub(1))
+                {
+                    draft.locator = format!("line:{actual}");
+                }
+            }
+            drafts.extend(extracted);
+        }
+        let witnesses = crate::program::effect_witnesses(&lines, &listing);
+        if witnesses.is_empty() {
+            continue;
+        }
+        let mut seen_operations: BTreeSet<(&str, &str)> = BTreeSet::new();
+        for witness in &witnesses {
+            if !seen_operations.insert((witness.api, witness.effect)) {
+                continue;
+            }
+            let slots = BTreeMap::from([
+                ("operation".to_string(), "term".to_string()),
+                ("effect".to_string(), "effect".to_string()),
+            ]);
+            let pattern = json!({
+                "scheme": "effects",
+                "listing_backed": true,
+                "effects": [{
+                    "kind": witness.role,
+                    "declaration": witness.effect_kind,
+                    "form": witness.effect,
+                    "has_binders": false,
+                    "arity": [],
+                }],
+            });
+            let mut draft = ShapeDraft::simple(
+                "operation",
+                slots,
+                pattern,
+                format!("line:{}", witness.code_line),
+            );
+            draft
+                .bindings
+                .push(("role".to_string(), witness.surface.to_string()));
+            drafts.push(draft);
+        }
+        let mut phases: Vec<String> = Vec::new();
+        for witness in &witnesses {
+            if !phases.iter().any(|phase| phase == witness.role) {
+                phases.push(witness.role.to_string());
+            }
+        }
+        if phases.is_empty() {
+            continue;
+        }
+        let slots = BTreeMap::from([("state".to_string(), "ProgramState".to_string())]);
+        let mut items = vec![json!({"node": "init", "slot": "state"})];
+        for phase in &phases {
+            items.push(json!({"node": "app", "role": phase, "arg": "state"}));
+        }
+        let pattern = json!({
+            "kind": "construction",
+            "name": format!("program_{}", phases.join("_")),
+            "phases": phases,
+            "core": {"node": "seq", "items": items},
+        });
+        let mut draft = ShapeDraft::simple(
+            "construction",
+            slots,
+            pattern,
+            format!("line:{}", listing.start_line),
+        );
+        draft.constraints = vec![
+            "phases_sequential".to_string(),
+            "state_shared".to_string(),
+        ];
+        for witness in &witnesses {
+            draft
+                .bindings
+                .push((witness.role.to_string(), witness.surface.to_string()));
+        }
+        drafts.push(draft);
+    }
+    drafts
 }
 
 fn prose_pattern(
@@ -2783,6 +2888,104 @@ mod tests {
             edge["witness"]
                 .as_str()
                 .is_some_and(|w| w.starts_with("lgg:"))
+        }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn book_listings_learn_operation_and_construction_shapes_with_lgg() {
+        let dir = scratch("listing-shapes");
+        let model_dir = dir.join("models");
+        let program = "Program notes.\n\
+=== page 1 ===\n\
+The program reads command line arguments and prints to standard output.\n\
+Filename: src/main.rs\n\
+use std::env;\n\
+fn main() {\n\
+let args: Vec<String> = env::args().collect();\n\
+println!(\"{:?}\", args);\n\
+}\n\
+Listing 1-1: Collecting the command line arguments.\n";
+        let server = "Server notes.\n\
+=== page 1 ===\n\
+The program listens for TCP connections and spawns a new thread.\n\
+Filename: src/main.rs\n\
+use std::net::TcpListener;\n\
+fn main() {\n\
+let listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\n\
+thread::spawn(|| {});\n\
+}\n\
+Listing 1-2: Listening with a thread.\n";
+        let input = |key: &str, path: PathBuf, text: &str| TrainInput {
+            key: key.to_string(),
+            path,
+            kind: "library".to_string(),
+            content: Ok(text.to_string()),
+        };
+        let report = train_inputs(
+            &model_dir,
+            vec![
+                input("library:program.txt", dir.join("program.txt"), program),
+                input("library:server.txt", dir.join("server.txt"), server),
+            ],
+        )
+        .expect("train listings");
+        assert!(report.shapes_added >= 2, "{report:?}");
+        let model = load(&model_dir).expect("load").expect("model");
+        model.verify().expect("model verifies");
+        assert!(
+            model
+                .shapes
+                .iter()
+                .any(|shape| shape.scheme == "construction"),
+            "{:?}",
+            model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+        );
+        assert!(
+            model
+                .shapes
+                .iter()
+                .any(|shape| shape.scheme == "construction"
+                    && shape.pattern["generalized"].as_bool() == Some(true)),
+            "{:?}",
+            model
+                .shapes
+                .iter()
+                .filter(|shape| shape.scheme == "construction")
+                .map(|shape| &shape.pattern)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            model
+                .shapes
+                .iter()
+                .any(|shape| shape.scheme == "operation"),
+            "{:?}",
+            model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+        );
+        assert!(
+            model.surface_bindings.iter().any(|binding| {
+                binding["surface"] == "env::args" && binding["shape"].is_string()
+            }),
+            "{:?}",
+            model.surface_bindings
+        );
+        assert!(
+            model.relations.iter().any(|relation| {
+                relation["kind"] == "generalizes"
+                    && relation["witness"]
+                        .as_str()
+                        .is_some_and(|witness| witness.starts_with("lgg:"))
+            }),
+            "{:?}",
+            model.relations
+        );
+        // Every learned listing shape carries a source line witness.
+        assert!(model.shapes.iter().any(|shape| {
+            shape
+                .provenance
+                .iter()
+                .any(|provenance| provenance.kind == "library" && provenance.locator.starts_with("line:"))
         }));
         let _ = fs::remove_dir_all(&dir);
     }

@@ -377,27 +377,39 @@ Rheo's named-file action: hello-world Rust binary → `metadata [file]`
 and `rheo ask "audit <app>"` pass. Full evidence and proposal:
 [`docs/plan-rust-user-testing.md`](./docs/plan-rust-user-testing.md).
 
-- [ ] **R1 Route-safe literal file actions.** `writes_named_file` must win
-  before `absolutize_documents`/`maybe_spec`/`maybe_file_prompt`/`maybe_build`
-  (or scanning must be quote-aware), `--root` must be canonicalized once, and
-  `maybe_build` must not check process CWD. Evidence: relative `--root`
-  double-prefixed `src/main.rs` and failed verification; code payloads
-  containing `match `, `for `, or `cli` were misrouted to spec/program build;
-  `write a file named` hit `write <path>:<fn>`. Falsifier: payload tokens
-  change the target path or select a non-action route.
-- [ ] **R2 Learn program forms from corpus listings and prose.** Reject a
-  typed `CliPlan`/per-genre branch. Lift labeled Rust book code listings
-  (guessing game, `minigrep`, web server) into the code-adapter/`CoreIR`
-  shape path, generalize operation/construction slots via LGG with held-out
-  gates, and pair prose spans with code shapes to learn typed Rust domain
-  laws (`env::args`, `env::var`, file read, stderr, listener/pool) instead of
-  heading `has_component` edges. Falsifier: new genre needs a new hardcoded
-  type/enum, `model construction` stays empty after book training, or learned
-  forms/laws lack spans or held-out transfer.
-- [ ] **R3 Hermetic dogfood fixture.** Cover the write route and learned-form
-  generation end-to-end (hello, metadata vs `stat`, `--help`, missing file,
-  audit) with preview/write gates and no direct filesystem shortcut. Falsifier:
-  test passes without the CLI route or skips silently.
+- [x] **R1 Route-safe literal file actions.** `absolutize_documents` is
+  quote-aware and resolves `--root` to an absolute path once;
+  `writes_named_file` wins before spec/build/code-write routers
+  (`spec.rs`, `code_prompts.rs::maybe_build`/`maybe_file_prompt`); `maybe_build`
+  uses the effective root; multiline heredocs preserve an existing trailing
+  newline. Tests: `crates/rheo-cli/tests/action_payload.rs` (relative root,
+  payload containing `cli`/`match`/`for`/`using`, preview→write exact bytes,
+  `write a file named`, fresh CWD, `create` program honors `--root`).
+- [x] **R2 Learn program forms from corpus listings and prose.** Added
+  `rheo-host::program` listing extraction (page-form `Filename:` and fenced
+  blocks) with exact line maps and declared Rust API/effect cues paired to
+  nearby prose spans. Listings feed the existing `extract_code`/CoreIR path;
+  listing operation/construction shapes use LGG with verification and
+  counterexample gates (`model.rs`). Rust domain induction learns
+  `has_effect`/`provides_role`/`effect_role` facts and anchored laws instead
+  of only heading `has_component` edges, and `normalize_document` preserves
+  code lines/braces/labels instead of stripping them as page furniture.
+  Measured on the local library: `model verify` ok; 245 shapes (110 operation,
+  13 construction, 51 generalized), 13 active domains; Rust 269 concepts /
+  269 relations / 9 facts / 3 laws with 9 `has_effect` witnesses (`env::args`,
+  `env::var`, `read_to_string`, `File::open`, `println!`, `eprintln!`,
+  `TcpListener`, `thread::spawn`, `ThreadPool`). Tests: `program.rs` unit
+  tests, `domain_induct::rust_book_listings_learn_typed_effect_laws_with_spans`,
+  `model::book_listings_learn_operation_and_construction_shapes_with_lgg`.
+- [x] **R3 Hermetic dogfood fixture.** `crates/rheo-cli/tests/rust_cli_dogfood.rs`
+  creates a fixture book and the Rust CLI only through Rheo's preview/write
+  action gate, trains and verifies the shape/domain models from the fixture
+  listings (asserting construction/operation shapes, `env::args` surface, and
+  Rust `has_effect`/`provides_role` laws), then checks hello, metadata size
+  against `stat`, `--help`, missing-file exit, `cargo test`, and `ask audit`.
+  No source file is written directly by the test. Boundary: learned shapes
+  are learned/verified but not yet a separate app generator; the literal-file
+  action route is the current app writer.
 
 ## Guardrails
 

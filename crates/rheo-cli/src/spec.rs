@@ -56,6 +56,12 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(common) = route::parse_common(&filtered)? else {
         return Ok(None);
     };
+    // A literal named-file action owns its payload. Scanning the payload for
+    // spec cues (`match `, `for `, `using `) would turn Rust code into a
+    // missing-document refusal before the action planner sees it.
+    if plugin_bash::writes_named_file(&common.prompt) {
+        return Ok(None);
+    }
     // `build <sentence> into <dir>` is the program builder's, not a spec
     // prompt: its trailing directory is a target, never a spec root.
     // The same holds for `update|change|modify function …`, which the

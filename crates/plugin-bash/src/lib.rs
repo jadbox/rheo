@@ -2777,7 +2777,10 @@ fn compile_clause(
             Some(text) if !text.contains('\n') => {
                 format!("printf '%s\\n' {} {op} {quoted}", shell_quote_single(text))
             }
-            Some(text) => format!("cat {op} {quoted} <<'EOF'\n{text}\nEOF"),
+            Some(text) => {
+                let tail = if text.ends_with('\n') { "" } else { "\n" };
+                format!("cat {op} {quoted} <<'EOF'\n{text}{tail}EOF")
+            }
             None => format!("touch {quoted}"),
         };
         *last_file = Some(rel.clone());

@@ -263,7 +263,10 @@ pub fn normalize_document(text: &str) -> String {
         if page_seen == 0 || trimmed.is_empty() || trimmed.len() > 80 {
             continue;
         }
-        if is_structural_marker(trimmed) {
+        if is_structural_marker(trimmed)
+            || trimmed.starts_with("Filename:")
+            || is_code_marker(trimmed)
+        {
             continue;
         }
         if trimmed.split_whitespace().count() <= 8 {
@@ -289,6 +292,18 @@ pub fn normalize_document(text: &str) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Short lines with code punctuation are source listings, not running page
+/// furniture; stripping them would erase braces, shells, and `Filename:`
+/// labels from PDF text mirrors before program learning.
+fn is_code_marker(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.starts_with('$')
+        || trimmed.starts_with("```")
+        || trimmed
+            .chars()
+            .any(|ch| matches!(ch, '{' | '}' | ';' | '=' | '[' | ']' | '!' | '<' | '>'))
 }
 
 /// Structural block labels repeat on every page in recipe/reference books and

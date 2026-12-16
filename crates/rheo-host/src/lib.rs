@@ -24,6 +24,7 @@ mod help;
 pub mod improve;
 pub mod model;
 mod plan;
+mod program;
 mod query;
 pub mod reflect;
 pub mod repair;

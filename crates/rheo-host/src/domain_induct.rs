@@ -9,8 +9,9 @@
 //! retracted when revalidation fails.
 
 use crate::domain::{
-    AdmissionEvidence, Concept, DomainCandidate, DomainLaw, DomainProvenance, DomainRelation,
-    SchemaProjection, Signature, StructuredUnit, DOMAIN_TIER_INFERRED, normalize_id,
+    AdmissionEvidence, Concept, DomainCandidate, DomainFact, DomainLaw, DomainProvenance,
+    DomainRelation, SchemaProjection, Signature, StructuredUnit, DOMAIN_TIER_INFERRED,
+    normalize_id,
 };
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,8 +21,8 @@ pub const MIN_NORMATIVE_BLOCKS: usize = 3;
 pub const MIN_SECTIONS: usize = 2;
 pub const MIN_HELD_OUT_BPS: u32 = 9_000;
 pub const MIN_PRECISION_BPS: u32 = 9_000;
-const MAX_CONCEPTS: usize = 256;
-const MAX_RELATIONS: usize = 256;
+const MAX_CONCEPTS: usize = 512;
+const MAX_RELATIONS: usize = 512;
 const MAX_SIGNATURES: usize = 128;
 const MAX_RECIPES: usize = 80;
 const MAX_TERMS: usize = 160;
@@ -416,6 +417,8 @@ struct Builder {
     notes: Vec<String>,
     contributions: Vec<PendingContribution>,
     holdout_sections: BTreeSet<String>,
+    facts: Vec<DomainFact>,
+    extra_laws: Vec<DomainLaw>,
 }
 
 impl Builder {
@@ -453,6 +456,22 @@ impl Builder {
             return;
         }
         self.concepts.insert(name.clone(), Concept { name, kind });
+    }
+
+    fn add_fact(&mut self, pred: &str, args: Vec<String>) {
+        let pred = normalize_id(pred);
+        let args: Vec<String> = args
+            .into_iter()
+            .map(|arg| normalize_id(&arg))
+            .filter(|arg| !arg.is_empty())
+            .collect();
+        if pred.is_empty() || args.is_empty() || self.facts.len() >= 256 {
+            return;
+        }
+        let fact = DomainFact { pred, args };
+        if !self.facts.contains(&fact) {
+            self.facts.push(fact);
+        }
     }
 
     fn add_relation(&mut self, kind: &str, from: &str, to: &str) {
@@ -773,6 +792,11 @@ impl Builder {
             self.add_required_concept("asserted_claim", "relation");
         }
         let units_total = self.units.len();
+        let extra_rule_count = self
+            .extra_laws
+            .iter()
+            .filter(|law| law.kind == "rule")
+            .count();
         let mut evidence = AdmissionEvidence {
             schema: self.route.name.to_string(),
             schema_projections: Vec::new(),
@@ -781,7 +805,7 @@ impl Builder {
             normative_blocks: self.normative_blocks,
             sections: self.normative_sections.len(),
             relations: self.relations.len(),
-            rules: 1 + self.explicit_rules + claim_rule,
+            rules: 1 + self.explicit_rules + claim_rule + extra_rule_count,
             signatures: self.signatures.len(),
             recipes: self.recipes,
             claims: self.claims,
@@ -812,6 +836,7 @@ impl Builder {
                 kind: "rule".to_string(),
             });
         }
+        laws.extend(self.extra_laws);
         let evidence_id = evidence.compute_id();
         let mut candidate = DomainCandidate {
             id: String::new(),
@@ -822,7 +847,7 @@ impl Builder {
             signatures: self.signatures.into_values().collect(),
             laws,
             relations: self.relations.into_values().collect(),
-            facts: Vec::new(),
+            facts: self.facts,
             pack_name: None,
             pack_text: None,
             pack_hash: None,
@@ -1570,7 +1595,10 @@ fn extract_page_language_book(
     let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_:<>]+))?").unwrap();
     let func_re = Regex::new(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
     let function_re = Regex::new(r"^\s*(?:(?:export|default|async)\s+)*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
-    let variable_re = Regex::new(r"^\s*(?:(?:export|default)\s+)*(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=").unwrap();
+    // Local `let`/`var` bindings are implementation names, not domain terms;
+    // keeping them caused false kind conflicts with functions/types of the
+    // same book (for example a local `let result` vs a `type Result`).
+    let variable_re = Regex::new(r"^\s*(?:(?:export|default)\s+)*(?:const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=").unwrap();
     let type_re = Regex::new(r"^\s*(?:pub\s+)?(?:struct|enum|type|interface)\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
     let package_re = Regex::new(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
     let mut decls: BTreeSet<String> = BTreeSet::new();
@@ -1700,7 +1728,73 @@ fn extract_page_language_book(
             }
         }
     }
+    extend_with_rust_listing_effects(&mut builder, &lines);
     builder.finish(&lines)
+}
+
+/// Pair code-listing API cues with nearby prose spans and attach typed effect
+/// facts/relations to the same page-form language book.
+fn extend_with_rust_listing_effects(builder: &mut Builder, lines: &[&str]) {
+    let mut added = false;
+    for (_listing, witnesses) in crate::program::rust_effect_witnesses(lines) {
+        for witness in witnesses {
+            builder.add_concept(witness.api, "operation");
+            builder.add_concept(witness.effect, witness.effect_kind);
+            let role_concept = format!("effect_role_{}", witness.role);
+            builder.add_concept(&role_concept, "effect_role");
+            let head = builder.head.clone();
+            builder.add_relation("has_component", &head, witness.api);
+            builder.add_relation("has_effect", witness.api, witness.effect);
+            builder.add_relation("provides_role", witness.api, &role_concept);
+            builder.add_fact(
+                "effect_role",
+                vec![witness.effect.to_string(), role_concept.clone()],
+            );
+            builder.add_unit(
+                "operation",
+                &normalize_id(witness.surface),
+                "operation",
+                "code_listing",
+                witness.code_line,
+            );
+            if let (Some(line), Some(name)) = (witness.prose_line, witness.prose_name.as_deref())
+            {
+                builder.add_unit(
+                    "effect",
+                    name,
+                    witness.effect_kind,
+                    "code_listing",
+                    line,
+                );
+            }
+            added = true;
+        }
+    }
+    if !added {
+        return;
+    }
+    builder.add_required_concept("has_effect", "relation");
+    builder.add_required_concept("effect_role", "relation");
+    for law in [
+        DomainLaw {
+            name: "uses_effect".to_string(),
+            formula: "uses_effect(?x, ?y) :- has_effect(?x, ?y).".to_string(),
+            kind: "rule".to_string(),
+        },
+        DomainLaw {
+            name: "provides_role".to_string(),
+            formula: "provides_role(?x, ?role) :- has_effect(?x, ?effect), effect_role(?effect, ?role).".to_string(),
+            kind: "rule".to_string(),
+        },
+    ] {
+        if !builder
+            .extra_laws
+            .iter()
+            .any(|existing| existing.name == law.name)
+        {
+            builder.extra_laws.push(law);
+        }
+    }
 }
 
 pub(crate) fn identifier_from_text(text: &str) -> String {
@@ -3083,6 +3177,140 @@ mod tests {
             "",
         ]
         .join("\n")
+    }
+
+    fn rust_cli_book() -> String {
+        [
+            "Rust",
+            "=== page 1 ===",
+            "Overview",
+            "Rust is a systems programming language with functions and types.",
+            "",
+            "=== page 2 ===",
+            "Arguments",
+            "The program reads command line arguments and prints to standard output.",
+            "Filename: src/main.rs",
+            "use std::env;",
+            "fn main() {",
+            "let args: Vec<String> = env::args().collect();",
+            "println!(\"{:?}\", args);",
+            "}",
+            "Listing 2-1: Collecting command line arguments.",
+            "",
+            "=== page 3 ===",
+            "Files",
+            "Read the file contents and write errors to standard error.",
+            "Filename: src/main.rs",
+            "use std::fs;",
+            "fn load(path: &str) -> String {",
+            "let text = fs::read_to_string(path).unwrap();",
+            "eprintln!(\"{text}\");",
+            "text",
+            "}",
+            "Listing 2-2: Reading a file.",
+            "",
+            "=== page 4 ===",
+            "Concurrency",
+            "Listen for TCP connections with a thread pool.",
+            "Filename: src/main.rs",
+            "use std::net::TcpListener;",
+            "fn serve() {",
+            "let listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();",
+            "thread::spawn(|| {});",
+            "}",
+            "Listing 2-3: Listening for TCP connections.",
+            "",
+            "=== page 5 ===",
+            "Types",
+            "Type layout describes the memory shape of values.",
+            "struct Widget",
+            "",
+            "=== page 6 ===",
+            "Functions",
+            "Functions declare inputs and outputs in this reference.",
+            "fn alpha(x: i32) -> i32",
+            "fn beta(x: i32) -> i32",
+            "",
+            "=== page 7 ===",
+            "Modules",
+            "Modules group declarations into packages for reuse.",
+            "fn gamma() -> i32",
+            "fn delta() -> i32",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn rust_book_listings_learn_typed_effect_laws_with_spans() {
+        let text = rust_cli_book();
+        let book = ingest_book(&text, "library:rust.txt", "hash-rust", "library").unwrap();
+        assert_eq!(book.candidate.name, "rust");
+        assert_eq!(book.candidate.kind, "programming_language");
+        assert_eq!(book.evidence.schema, "language");
+        assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
+        for concept in [
+            "env_args",
+            "println",
+            "read_to_string",
+            "eprintln",
+            "tcp_listener",
+            "thread_spawn",
+        ] {
+            assert!(
+                book.candidate
+                    .concepts
+                    .iter()
+                    .any(|item| item.name == concept && item.kind == "operation"),
+                "missing operation {concept}: {:?}",
+                book.candidate.concepts
+            );
+        }
+        assert!(book.candidate.concepts.iter().any(|item| {
+            item.name == "command_line_arguments" && item.kind == "input_effect"
+        }));
+        assert!(book.candidate.relations.iter().any(|relation| {
+            relation.kind == "has_effect"
+                && relation.from == "env_args"
+                && relation.to == "command_line_arguments"
+        }));
+        assert!(book.candidate.facts.iter().any(|fact| {
+            fact.pred == "effect_role"
+                && fact.args == ["command_line_arguments", "effect_role_input"]
+        }));
+        assert!(book.candidate.laws.iter().any(|law| law.name == "provides_role"));
+        assert!(book.candidate.laws.iter().any(|law| law.name == "uses_effect"));
+        assert!(
+            book.evidence
+                .units
+                .iter()
+                .any(|unit| unit.kind == "operation"
+                    && unit.name == "env_args"
+                    && unit.locator.starts_with("line:")),
+            "{:?}",
+            book.evidence.units
+        );
+        assert!(
+            book.evidence
+                .units
+                .iter()
+                .any(|unit| unit.kind == "effect" && unit.locator.starts_with("line:")),
+            "{:?}",
+            book.evidence.units
+        );
+        let dir = scratch("rust-effects");
+        let models = dir.join("models");
+        let report = train_book(&dir, &models, "rust.txt", &text);
+        assert!(report.promoted >= 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        let rust = model
+            .domains
+            .iter()
+            .find(|domain| domain.name == "rust")
+            .expect("rust domain");
+        assert!(rust.laws.iter().any(|law| law.name == "provides_role"));
+        assert!(rust.pack_text.as_str().contains("has_effect"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

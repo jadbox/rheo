@@ -1,8 +1,30 @@
 # Rust CLI user-testing — findings and learning proposal
 
-Status: proposal (2026-12-16, revised after review). No engine code changed.
-Scratch app: `tmpagent/user-testing-2026-12-16/app` (git-ignored), written
-through Rheo's named-file action.
+Status: R1–R3 landed (2026-12-16, revised after review). Scratch app:
+`tmpagent/user-testing-2026-12-16/app` (git-ignored), written through Rheo's
+named-file action.
+
+## Landed (2026-12-16)
+
+- **R1:** quote-aware/absolute-root `absolutize_documents`; literal-file actions
+  win before spec/build/code-write routers (`spec.rs`, `code_prompts.rs`);
+  `maybe_build` uses `--root`; multiline heredoc preserves trailing newlines;
+  `action_payload.rs` covers payload colliders, preview/write, aliases, relative
+  roots, fresh CWD.
+- **R2:** `rheo-host::program` lifts labeled page/fenced code listings into
+  line-mapped synthetic code inputs and lists declared Rust API/effect cues;
+  `model.rs` feeds listings through `extract_code` and learns listing-backed
+  `operation`/`construction` shapes with LGG verification/counterexample gates;
+  `domain_induct.rs` learns typed `has_effect`/`provides_role`/`effect_role`
+  facts and anchored laws from prose+code spans; `normalize_document` preserves
+  code lines/braces/labels. Local library measure: `model verify` ok; 245 shapes
+  (110 operation, 13 construction, 51 generalized), 13 active domains; Rust
+  domain 269 concepts / 269 relations / 9 facts / 3 laws with 9 API effects.
+- **R3:** `crates/rheo-cli/tests/rust_cli_dogfood.rs` writes a fixture book and
+  the Rust app only through Rheo's preview/write gate, trains/verifies the
+  learned form models, and checks hello, metadata vs `stat`, `--help`,
+  missing-file exit, `cargo test`, and `ask audit`. Boundary: shape-driven app
+  generation is not wired; the action route remains the app writer.
 
 ## Tested
 

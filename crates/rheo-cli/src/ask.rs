@@ -1075,7 +1075,11 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     if let Some(seed) = seed {
         prompt.push_str(&format!(" seed {seed}"));
     }
-    if let Some(code) = crate::code_prompts::maybe_build(&prompt)? {
+    let build_root = args
+        .windows(2)
+        .find(|pair| pair[0] == "--root")
+        .map(|pair| PathBuf::from(&pair[1]));
+    if let Some(code) = crate::code_prompts::maybe_build(&prompt, build_root.as_deref())? {
         return Ok(Some(code));
     }
     if let Some(code) = crate::code_prompts::maybe_update_function(&args, &prompt)? {
@@ -6188,6 +6192,15 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
     else {
         return args.to_vec();
     };
+    // Resolve the root once to an absolute path. A relative root joined with
+    // a relative token would otherwise double the root inside the sandbox.
+    let root = if root.is_absolute() {
+        root
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(&root))
+            .unwrap_or(root)
+    };
     let mut out = Vec::with_capacity(args.len());
     for (index, arg) in args.iter().enumerate() {
         let is_root_value = index
@@ -6206,11 +6219,13 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
         }
         let mut rewritten = String::new();
         let mut changed = false;
-        for (position, token) in arg.split(' ').enumerate() {
-            if position > 0 {
-                rewritten.push(' ');
+        let mut token = String::new();
+        let mut quote: Option<char> = None;
+        let flush = |token: &mut String, rewritten: &mut String, changed: &mut bool| {
+            if token.is_empty() {
+                return;
             }
-            let marked = token.strip_prefix('@').unwrap_or(token);
+            let marked = token.strip_prefix('@').unwrap_or(token.as_str());
             let path = root.join(marked);
             // A source (a document or a code file) named relative to `--root`
             // is resolved there, so the audit/ask form does not depend on the
@@ -6218,7 +6233,7 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
             // alone, and a non-source token is never rewritten.
             let source = is_document_file(&path) || rheo_code::code_reader::is_code_path(&path);
             if source && !marked.is_empty() && !Path::new(marked).exists() {
-                changed = true;
+                *changed = true;
                 if token.starts_with('@') {
                     rewritten.push('@');
                 }
@@ -6226,7 +6241,30 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
             } else {
                 rewritten.push_str(token);
             }
+            token.clear();
+        };
+        for ch in arg.chars() {
+            if let Some(open) = quote {
+                rewritten.push(ch);
+                if ch == open {
+                    quote = None;
+                }
+                continue;
+            }
+            match ch {
+                '"' | '\'' => {
+                    flush(&mut token, &mut rewritten, &mut changed);
+                    quote = Some(ch);
+                    rewritten.push(ch);
+                }
+                ' ' | '\t' | '\n' | '\r' => {
+                    flush(&mut token, &mut rewritten, &mut changed);
+                    rewritten.push(ch);
+                }
+                _ => token.push(ch),
+            }
         }
+        flush(&mut token, &mut rewritten, &mut changed);
         out.push(if changed { rewritten } else { arg.clone() });
     }
     out
