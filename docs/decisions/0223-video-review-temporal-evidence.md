@@ -102,3 +102,17 @@ flat-color blocks/bars/patches, (2) solid black cutouts as holes/missing texture
 (3) straight offset/duplicated cuts as tearing/seams, and (4) clipping/broken
 geometry; reporting any requires `VERDICT: critical defects present`. Clean
 reference screenshots remained `VERDICT: clean`; a clean pan clip stayed clean.
+
+
+**Visual-language section (2026-12-16).** Image and video reviews now include
+a `VISUAL LANGUAGE / VIBE` section: genre/period, palette, lighting/shadows,
+materials/geometry, emotional atmosphere, and visible production-era cues
+(low-poly geometry, tiled low-resolution textures, flat lighting, limited
+palette, aliasing/dithering, 1990s software rendering vs modern cinematic
+rendering), anchored to visible cues and hedged as `evokes/looks like`.
+Measured examples: the Tomb Raider chamber reads as a techno-organic,
+moody concealed-laboratory aesthetic (earthy browns/greys, cyan-green glow,
+directional shadows); the GTA VI sunset reads as cinematic, painterly,
+warm monochrome golden-hour silhouettes with a peaceful/melancholic nostalgia
+vibe; the corridor frame reads as low-poly, cool-toned, flat-lit, slightly
+surreal low-fidelity geometry evoking early-2000s 3D or modern lo-fi.

@@ -30,7 +30,9 @@ const VIDEO_SECTIONS: &str = "1. OVERALL: What kind of clip is it (screen record
 
 3. MOTION: Describe what changes over the clip: movement, cuts, scrolling, counters, lighting, or anything that appears, disappears, or transforms. Name the order when you can.
 
-4. ODDITIES: Compare consecutive frames for temporal consistency. Patterned surfaces (tiles, text, brick, floor, ceiling) must slide, scale, or deform coherently with the camera; if a pattern pops, reshuffles, changes shape or color, or flickers between frames, report it as a temporal defect with the region and frame interval even when overall camera motion is smooth. Do not dismiss such changes as intentional style unless they persist smoothly across frames. Report rendering artifacts, broken layout, clipping, holes, tearing, seam artifacts, camera glitches, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say \"clean\".
+4. VISUAL LANGUAGE / VIBE: In 2-4 tight sentences, name the clip's visual language: genre or period, dominant palette, lighting and shadow behavior, materials and geometry, emotional atmosphere, and — when visible — the production constraints/era it evokes (e.g. low-poly geometry, tiled low-resolution textures, flat lighting, limited palette, aliasing or dithering, 1990s software/real-time rendering versus modern cinematic rendering). Give a compact phrase for the overall vibe and anchor every stylistic term in visible cues; use \"evokes/looks like\" for comparisons and never invent an engine, franchise, or title unless it is visible.
+
+5. ODDITIES: Compare consecutive frames for temporal consistency. Patterned surfaces (tiles, text, brick, floor, ceiling) must slide, scale, or deform coherently with the camera; if a pattern pops, reshuffles, changes shape or color, or flickers between frames, report it as a temporal defect with the region and frame interval even when overall camera motion is smooth. Do not dismiss such changes as intentional style unless they persist smoothly across frames. Report rendering artifacts, broken layout, clipping, holes, tearing, seam artifacts, camera glitches, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say \"clean\".
 
 Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
 
@@ -38,7 +40,9 @@ const SECTIONS: &str = "1. OVERALL: What kind of image is it (screenshot, photog
 
 2. OBJECTS: List every distinct object, person, creature, text block, UI element, or region you can identify. For each, give a short description and an approximate pixel bounding box [x1, y1, x2, y2] when you can.
 
-3. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, missing or duplicated elements, inconsistent lighting or shadows, unreadable or corrupted text, aliasing, impossible geometry, watermarks or logos. Check patterned surfaces (floor/wall/ceiling tiles, panels, text): colored patches or shapes must follow the surface's perspective and grid; hard-edged patches that cut across the grid, float, overlap seams, or break perspective are likely artifacts, not style. If none, say \"clean\" and note incidental overlays.
+3. VISUAL LANGUAGE / VIBE: In 2-4 tight sentences, name the image's visual language: genre or period, dominant palette, lighting and shadow behavior, materials and geometry, emotional atmosphere, and — when visible — the production constraints/era it evokes (e.g. low-poly geometry, tiled low-resolution textures, flat lighting, limited palette, aliasing or dithering, 1990s software/real-time rendering versus modern cinematic rendering). Give a compact phrase for the overall vibe and anchor every stylistic term in visible cues; use \"evokes/looks like\" for comparisons and never invent an engine, franchise, or title unless it is visible.
+
+4. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, missing or duplicated elements, inconsistent lighting or shadows, unreadable or corrupted text, aliasing, impossible geometry, watermarks or logos. Check patterned surfaces (floor/wall/ceiling tiles, panels, text): colored patches or shapes must follow the surface's perspective and grid; hard-edged patches that cut across the grid, float, overlap seams, or break perspective are likely artifacts, not style. If none, say \"clean\" and note incidental overlays.
 
 Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
 
@@ -399,7 +403,7 @@ fn build_prompt(
         prompt.push_str("The reviewer asks:\n");
         prompt.push_str(question);
         prompt.push_str(
-            "\n\nAddress that question within the three sections below; do not repeat the overall summary.\n\n",
+            "\n\nAddress that question within the four sections below; do not repeat the overall summary.\n\n",
         );
     }
     prompt.push_str(SECTIONS);
@@ -430,7 +434,7 @@ fn build_video_prompt(question: &str, duration: f64, scan: Option<&TemporalScan>
     if !question.is_empty() && !generic_question(question) {
         prompt.push_str("The reviewer asks:\n");
         prompt.push_str(question);
-        prompt.push_str("\n\nAddress that question inside the four sections below; do not repeat the overall summary.\n\n");
+        prompt.push_str("\n\nAddress that question inside the five sections below; do not repeat the overall summary.\n\n");
     }
     prompt.push_str(VIDEO_SECTIONS);
     if !question.is_empty() && !generic_question(question) {
@@ -2308,6 +2312,8 @@ mod tests {
         assert!(prompt.contains("Critical review rule"), "{prompt}");
         assert!(prompt.contains("VERDICT:"), "{prompt}");
         assert!(prompt.contains("patterned surfaces"), "{prompt}");
+        assert!(prompt.contains("VISUAL LANGUAGE"), "{prompt}");
+        assert!(prompt.contains("1990s"), "{prompt}");
         assert!(prompt.contains("hard-edged"), "{prompt}");
         assert!(prompt.contains("Do not use any other verdict wording"), "{prompt}");
         let neutral = build_prompt("Describe this image.", None, None, None, None);
