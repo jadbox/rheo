@@ -81,9 +81,8 @@ be validated against the whole library before admission.
   spans. Candidate contradictions route through `candidate_contradiction` and
   are refused with `counterexample:contradiction:*`; cross-domain polysemy stays
   witnessed as `record` receipts (never silently overwritten). Verify replays
-  the receipt ledger. Library v30: 18 term kind conflicts recorded (21 total
-  receipts with the rebuild's full-scope ledger); candidate conflict fixture
-  asserts `action: refuse`.
+  the receipt ledger. Library v30: 21 term kind conflicts recorded; candidate
+  conflict fixture asserts `action: refuse`.
 - [ ] 1.4 Evidence-based duplicate/covered_by. Resolve duplicates by shared
   canonical terms/claims and schema family, preserving existing name checks;
   blessed domains remain gold; merge evidence only through verified support.
