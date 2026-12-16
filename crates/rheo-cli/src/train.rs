@@ -549,6 +549,8 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "shapes": model.shapes.len(),
                         "relations": model.relations.len(),
                         "schemes": model.scheme_counts(),
+                        "support": model.support_by_scheme(),
+                        "surface_bindings": model.surface_bindings.len(),
                         "sections": model.sections.len(),
                         "provenance_sources": model.provenance_sources().len(),
                         "manifest_sources": sources,
@@ -561,15 +563,22 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             } else {
                 println!("model: {} ({})", model_path.display(), model.model_id);
                 println!(
-                    "shapes: {} · relations: {} · sections: {} · sources: {} (manifest {})",
+                    "shapes: {} · relations: {} · bindings: {} · sections: {} · sources: {} (manifest {})",
                     model.shapes.len(),
                     model.relations.len(),
+                    model.surface_bindings.len(),
                     model.sections.len(),
                     model.provenance_sources().len(),
                     sources
                 );
-                for (scheme, count) in model.scheme_counts() {
-                    println!("  {scheme}: {count}");
+                for (scheme, support) in model.support_by_scheme() {
+                    println!(
+                        "  {scheme}: shapes={} support={} sources={} bindings={}",
+                        support.get("shapes").copied().unwrap_or(0),
+                        support.get("provenance").copied().unwrap_or(0),
+                        support.get("sources").copied().unwrap_or(0),
+                        support.get("surface_bindings").copied().unwrap_or(0)
+                    );
                 }
             }
             Ok(ExitCode::SUCCESS)

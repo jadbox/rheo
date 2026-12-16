@@ -23,7 +23,7 @@ pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v5";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v6";
 pub const SHAPE_TIER: &str = "Inferred";
 
 pub const RELATION_KINDS: [&str; 8] = [
@@ -214,6 +214,51 @@ impl ShapeModel {
             *counts.entry(shape.scheme.clone()).or_default() += 1;
         }
         counts
+    }
+
+    /// Per-scheme support summary: shapes, provenance witnesses, distinct
+    /// sources, surface bindings, and section forms. Useful shapes have
+    /// witnessed support, not just a scheme name.
+    pub fn support_by_scheme(&self) -> BTreeMap<String, BTreeMap<String, usize>> {
+        let mut out: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
+        let mut add = |scheme: &str, key: &str, value: usize| {
+            if value > 0 {
+                *out.entry(scheme.to_string())
+                    .or_default()
+                    .entry(key.to_string())
+                    .or_default() += value;
+            }
+        };
+        for shape in &self.shapes {
+            add(&shape.scheme, "shapes", 1);
+            add(&shape.scheme, "provenance", shape.provenance.len());
+            let sources: BTreeSet<&str> = shape
+                .provenance
+                .iter()
+                .map(|provenance| provenance.source.as_str())
+                .collect();
+            add(&shape.scheme, "sources", sources.len());
+        }
+        let scheme_of: BTreeMap<&str, &str> = self
+            .shapes
+            .iter()
+            .map(|shape| (shape.id.as_str(), shape.scheme.as_str()))
+            .collect();
+        for binding in &self.surface_bindings {
+            if let Some(scheme) = binding
+                .get("shape")
+                .and_then(Value::as_str)
+                .and_then(|id| scheme_of.get(id).copied())
+            {
+                add(scheme, "surface_bindings", 1);
+            }
+        }
+        for section in &self.sections {
+            for (form, count) in &section.forms {
+                add(form, "section_forms", *count);
+            }
+        }
+        out
     }
 
     pub fn provenance_sources(&self) -> BTreeSet<String> {
@@ -752,28 +797,9 @@ fn domain_unit_form(kind: &str) -> Option<&'static str> {
 }
 
 fn domain_form_slots(form: &str) -> BTreeMap<String, String> {
-    match form {
-        "definition" => BTreeMap::from([
-            ("term".to_string(), "term".to_string()),
-            ("body".to_string(), "clause".to_string()),
-        ]),
-        "conditional" => BTreeMap::from([
-            ("premise".to_string(), "clause".to_string()),
-            ("conclusion".to_string(), "clause".to_string()),
-        ]),
-        "equation" => BTreeMap::from([
-            ("lhs".to_string(), "expression".to_string()),
-            ("rhs".to_string(), "expression".to_string()),
-        ]),
-        "proof" => BTreeMap::from([
-            ("claim".to_string(), "clause".to_string()),
-            ("support".to_string(), "clause".to_string()),
-        ]),
-        "reference" => BTreeMap::from([("entry".to_string(), "term".to_string())]),
-        "component" => BTreeMap::from([("role".to_string(), "term".to_string())]),
-        "command" => BTreeMap::from([("operation".to_string(), "operation".to_string())]),
-        _ => BTreeMap::from([("claim".to_string(), "clause".to_string())]),
-    }
+    crate::shape_schema::slots(form).unwrap_or_else(|| {
+        BTreeMap::from([("claim".to_string(), "clause".to_string())])
+    })
 }
 
 /// Flow domain-discovered document forms back into the domain-neutral shape
@@ -1323,22 +1349,23 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
             rheo_read::discourse::Relation::Claim { .. } => "claim",
         };
         let (pattern, slots) = prose_pattern(&passage.text, &passage.relation);
-        drafts.push(ShapeDraft::simple(
+        let mut draft = ShapeDraft::simple(
             scheme,
             slots,
             pattern,
             format!("line:{}", passage.cite.line),
-        ));
+        );
+        attach_surface_cues(&mut draft, scheme, &passage.text);
+        drafts.push(draft);
         if rheo_reason::spec::split_condition(&passage.text).is_some() {
-            drafts.push(ShapeDraft::simple(
+            let mut draft = ShapeDraft::simple(
                 "conditional",
-                BTreeMap::from([
-                    ("premise".to_string(), "clause".to_string()),
-                    ("conclusion".to_string(), "clause".to_string()),
-                ]),
+                crate::shape_schema::slots("conditional").unwrap_or_default(),
                 json!({"relation": "conditional"}),
                 format!("line:{}", passage.cite.line),
-            ));
+            );
+            attach_surface_cues(&mut draft, "conditional", &passage.text);
+            drafts.push(draft);
         }
     }
     if let Some(construction) = construction_from_prose(&normalized) {
@@ -1348,22 +1375,15 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
         let Some(form) = line_form_kind(line) else {
             continue;
         };
-        let slots = match form {
-            "rule" => BTreeMap::from([
-                ("head".to_string(), "predicate".to_string()),
-                ("body".to_string(), "clause".to_string()),
-            ]),
-            _ => BTreeMap::from([
-                ("lhs".to_string(), "expression".to_string()),
-                ("rhs".to_string(), "expression".to_string()),
-            ]),
-        };
-        drafts.push(ShapeDraft::simple(
+        let slots = crate::shape_schema::slots(form).unwrap_or_default();
+        let mut draft = ShapeDraft::simple(
             form,
             slots,
             json!({"form": form}),
             format!("line:{}", index + 1),
-        ));
+        );
+        attach_surface_cues(&mut draft, form, line);
+        drafts.push(draft);
     }
     Ok(drafts)
 }
@@ -2062,6 +2082,16 @@ pub fn match_source_shapes(
     Ok(out)
 }
 
+fn attach_surface_cues(draft: &mut ShapeDraft, scheme: &str, text: &str) {
+    let lower = text.to_ascii_lowercase();
+    for (role, surface) in crate::shape_schema::surface_cues(scheme) {
+        let cue = surface.trim().to_ascii_lowercase();
+        if !cue.is_empty() && lower.contains(&cue) && !draft.bindings.iter().any(|(_, seen)| *seen == *surface) {
+            draft.bindings.push((role.to_string(), surface.trim().to_string()));
+        }
+    }
+}
+
 struct ShapeDraft {
     scheme: String,
     slots: BTreeMap<String, String>,
@@ -2693,6 +2723,55 @@ mod tests {
         assert!(!text.contains("DomainRecord"));
         assert_eq!(absorb_domain_forms(&model_dir, &domain).unwrap(), 0);
         assert_eq!(load(&model_dir).unwrap().unwrap().model_id, updated.model_id);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shape_schema_slots_and_surface_cues_are_recorded() {
+        let dir = scratch("schema-cues");
+        let model_dir = dir.join("models");
+        let doc = dir.join("rules.md");
+        fs::write(
+            &doc,
+            "If the sky is dark, then the ground is wet.\nRule: lawful(?x) :- kind(?x, group).\nproduct(v, v) = q(v)\n",
+        )
+        .unwrap();
+        let inputs = vec![TrainInput {
+            key: "doc:rules".to_string(),
+            path: doc,
+            kind: "doc".to_string(),
+            content: Ok("If the sky is dark, then the ground is wet.\nRule: lawful(?x) :- kind(?x, group).\nproduct(v, v) = q(v)\n".to_string()),
+        }];
+        train_inputs(&model_dir, inputs).unwrap();
+        let model = load(&model_dir).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(!model.surface_bindings.is_empty(), "no surface bindings");
+        assert!(model
+            .surface_bindings
+            .iter()
+            .any(|binding| binding.get("role").and_then(Value::as_str) == Some("conclusion")
+                && binding.get("surface").and_then(Value::as_str) == Some("then")));
+        let conditional = model
+            .shapes
+            .iter()
+            .find(|shape| shape.scheme == "conditional")
+            .expect("conditional shape");
+        assert_eq!(
+            conditional.slots.get("premise").map(String::as_str),
+            Some("clause")
+        );
+        let rule = model
+            .shapes
+            .iter()
+            .find(|shape| shape.scheme == "rule")
+            .expect("rule shape");
+        assert_eq!(
+            rule.slots.get("head").map(String::as_str),
+            Some("predicate")
+        );
+        let support = model.support_by_scheme();
+        assert!(support["conditional"]["surface_bindings"] >= 1, "{support:?}");
+        assert!(support["conditional"]["sources"] >= 1, "{support:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 

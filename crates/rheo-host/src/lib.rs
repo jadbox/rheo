@@ -14,6 +14,7 @@ pub mod domain;
 pub mod domain_induct;
 pub mod doc_outline;
 pub mod schema;
+pub mod shape_schema;
 pub mod form;
 pub mod learn;
 mod help;

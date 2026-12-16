@@ -400,6 +400,40 @@ or laws. Shape updates remain append-only and replayable.
 model; absorption drops or rewrites existing shapes; a second run changes the
 model; or the shape manifest/model id diverges.
 
+## 13. Form-learning robustness and useful patterns — `[~]`
+
+**Requirement.** Make shape learning more robust and useful: one declarative
+scheme/slot/cue table, witnessed surface bindings, support-oriented reporting,
+held-out admission/ranking, cross-scheme generalization/relations, and direct
+use by retrieval/domain exploration.
+
+**Slices.**
+
+- [x] 13.1 Declarative shape schema table (`shape_schema.rs`) owns canonical
+  schemes, typed slots, and short surface cues; prose/domain/line-form
+  extractors read the same table. `shape-extractor/v6`.
+- [x] 13.2 Surface bindings are populated from schema cues with hash
+  provenance (e.g., conditional `then`, rule `:-`, equation `=`), and domain
+  absorption uses the same slot table.
+- [x] 13.3 `ShapeModel::support_by_scheme` reports shapes, provenance
+  witnesses, distinct sources, surface bindings, and section forms; `rheo
+  model stats` exports it in JSON and text. Fixture verifies schema slots,
+  cues, bindings, and support. Local library retrain: 82 shapes, 1347 surface
+  bindings, 238 sections, 502 KB; domain model 13 active domains; `model
+  verify` passes.
+- [ ] 13.4 Add held-out/support admission or ranking gates for new shapes
+  (single-source noisy shapes stay witnessed but rank below supported ones).
+- [ ] 13.5 Generalize repeated prose/rule/conditional patterns via LGG and
+  emit `generalizes`/`specializes`/`contradicts`/`revises` edges beyond code
+  construction/usage.
+- [ ] 13.6 Wire supported shape cues/roles into `form.rs` retrieval and
+  ranked domain hints; record usefulness ablations (shape hints on/off) and
+  per-scheme held-out precision/recall.
+
+**Falsifier.** Prose/code/domain emit different slot names for one scheme; a
+surface binding exists without a shape/source hash; a single noisy mention is
+reported as high support; or a shape relation/cue has no witness.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and `models/domain-model.rheom` stay out of git

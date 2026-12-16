@@ -1204,3 +1204,17 @@ sections, 290 KB); domain model unchanged at 13 active domains, 11 auto
 candidates / 6 admitted / 5 covered_by, 677/694 held-out, 58 contributions,
 2.8 MB; `model verify` passes. Tests: model 12, domain_induct 21, doc_outline 4,
 CLI domain_learning 10, CLI train 10; clippy clean.
+
+
+### 12.29 Shape schema, surface cues, and support report
+
+`shape_schema.rs` is the single declarative table for shape schemes, typed
+slots, and short surface cues; `model.rs` reads it for prose line forms,
+conditional/prose cues, and domain-to-shape absorption. `ShapeModel` now records
+surface bindings with source hashes (conditional `then`, rule `:-`, equation
+`=` etc.) and `support_by_scheme` reports shapes, provenance witnesses,
+distinct sources, bindings, and section forms; `rheo model stats` exposes it.
+`shape-extractor/v6`. Local library retrain: 82 shapes, 1347 surface bindings,
+238 sections, 502 KB; domain model 13 active domains; `model verify` passes.
+Held-out/support ranking, generalized relation edges, and retrieval/domain
+usefulness wiring remain open in tasks §13.

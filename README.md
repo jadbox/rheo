@@ -297,7 +297,9 @@ boundary:
   `uses_component` fallback; shape-model section forms guide theory claim
   exploration (`shape_forms` evidence), and domain-discovered generic forms
   flow back as domain-neutral shape records/provenance while the shape model
-  stays free of domain names/kinds/laws. Manifest/report partitions explain
+  stays free of domain names/kinds/laws. One declarative shape-schema table
+  owns slots/cues, surface bindings carry cues with source hashes, and `model
+  stats` reports support by scheme. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 
