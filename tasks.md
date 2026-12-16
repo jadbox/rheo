@@ -473,6 +473,32 @@ and `rheo ask "audit <app>"` pass. Full evidence and proposal:
   Exact multi-route app files remain written through the named-file gate.
 
 
+## User-testing findings (2026-12-16): live OpenAI service use
+
+- [x] **Image attachments use Rheo image analysis.** `/v1/chat/completions`
+  collects `image_url`/`input_image`/`image` and image `file`/`input_file`
+  parts, saves bytes under `uploads/` (reusing identical bytes), and runs the
+  same `rheo inspect-media --json` CLI path as `ask`/MCP. Text output keeps
+  the CLI `advisory, not attested` header; JSON mode returns the assessment
+  envelope; session follow-ups inherit the saved image after an advisory turn
+  or an explicit image/attachment cue; `clear` is a barrier. Remote image URLs
+  refuse by name. Tests:
+  `serve::an_image_attachment_uses_the_advisory_vision_path`,
+  `serve::an_image_file_part_is_inherited_for_a_follow_up`. Live probe:
+  `Goat_Simulator_cover.jpg` returned `image: uploads/image.jpg (467x181)`,
+  the advisory label, and box check; follow-up "What about the left side?"
+  reused the saved image in the same session.
+- **Observed good.** Live varied prompts: arithmetic (`17*23 = 391`), percent
+  (`12.5% of 80`), unit conversion (`3 cups`), library definitions
+  (`ownership in Rust`, `canvas element`), Rumi form retrieval, unknown
+  refusal. Attached text documents stayed scoped to the session and answered
+  definition/comparison questions; attached code/PDF paths unchanged.
+- **Known reader boundary (not a service regression).** Natural prose event
+  questions such as `What does the liver store?` on an attached note refuse
+  with `no attested event kind for store`; the reader's clause grammar needs
+  an attested predicate. Tracked as reader semantics work, not an attachment
+  leak.
+
 ## User-testing findings (2026-12-16): service reader and catalog comparison
 
 - [x] **Reader always available from the `rheo` build.** The `rheo-read` CLI

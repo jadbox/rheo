@@ -862,7 +862,11 @@ fn a_term_comparison_falls_back_to_the_catalog_after_an_unrelated_attachment() {
     )
     .expect("attachment");
     fs::write(service.library.join("one.md"), "The liver is a gland.\n").expect("one");
-    fs::write(service.library.join("two.md"), "The kidney filters blood.\n").expect("two");
+    fs::write(
+        service.library.join("two.md"),
+        "The kidney filters blood.\n",
+    )
+    .expect("two");
     wait_for_health(&service);
 
     let (status, answer) = service.request(
@@ -881,7 +885,10 @@ fn a_term_comparison_falls_back_to_the_catalog_after_an_unrelated_attachment() {
     let content = answer["choices"][0]["message"]["content"]
         .as_str()
         .expect("content");
-    assert!(content.contains("passages: the liver / the kidney"), "{content}");
+    assert!(
+        content.contains("passages: the liver / the kidney"),
+        "{content}"
+    );
     assert!(content.contains("liver definition"), "{content}");
     assert!(content.contains("kidney definition"), "{content}");
     assert!(!content.contains("unknown:"), "{content}");
@@ -974,11 +981,7 @@ fn a_profile_request_passes_the_cli_envelope_through() {
         .join(format!("fake-rheo-profile-{}", std::process::id()));
     fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
     let envelope = include_str!("../../rheo-effect/tests/fixtures/parity-envelope.json").trim_end();
-    fs::write(
-        &script,
-        format!("#!/bin/sh\nprintf '%s\\n' '{envelope}'\n"),
-    )
-    .expect("script");
+    fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' '{envelope}'\n")).expect("script");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
     let profile = root()
         .join("tmpagent")
@@ -1139,8 +1142,151 @@ fn attached_pdf_uses_a_layout_region() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn fake_vision_script(dir: &Path, name: &str) -> PathBuf {
+    fs::create_dir_all(dir).expect("script dir");
+    let script = dir.join(format!("fake-vision-{name}-{}.sh", std::process::id()));
+    fs::write(
+        &script,
+        "#!/bin/sh\n\
+         if [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\n\
+         image='upload.png'\n\
+         for arg in \"$@\"; do\n\
+           case \"$arg\" in *.png|*.jpg|*.jpeg) image=\"$arg\" ;; esac\n\
+         done\n\
+         printf '{\"status\":\"assessed\",\"image\":\"%s\",\"width\":2,\"height\":2,\"model\":\"Gemma-4-12B\",\"runtime\":\"llama.cpp\",\"advisory\":true,\"question\":\"\",\"boxes\":[],\"assessment\":\"A test scene: a red door and a window.\"}\\n' \"$image\"\n",
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    script
+}
+
 #[test]
-fn attached_pdf_term_falls_back_to_a_quoted_occurrence() {
+fn an_image_attachment_uses_the_advisory_vision_path() {
+    let fake = root()
+        .join("tmpagent")
+        .join(format!("serve-image-url-script-{}", std::process::id()));
+    let script = fake_vision_script(&fake, "url");
+    let capture = fake.join("args.txt");
+    let service = Service::start_args_env(
+        "image-url",
+        &[],
+        &[
+            ("RHEO_BIN", script.to_str().expect("script path")),
+            ("RHEO_TEST_ARGS", capture.to_str().expect("capture path")),
+        ],
+    );
+    wait_for_health(&service);
+
+    let png = base64(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    let data_url = format!("data:image/png;base64,{png}");
+    let messages = json!([{"role":"user","content":[
+        {"type":"text","text":"What colors are in this image?"},
+        {"type":"image_url","image_url":{"url": data_url}}
+    ]}]);
+    let body = json!({"model":"rheo","messages": messages});
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(body.clone()));
+    assert_eq!(status, 200, "{answer}");
+    let content = chat_text(&answer);
+    assert!(content.contains("A test scene: a red door"), "{content}");
+    assert!(content.contains("advisory, not attested"), "{content}");
+    assert!(
+        content.contains("image: uploads/shot.png") || content.contains("image: uploads/image.png"),
+        "{content}"
+    );
+    assert!(content.contains("(2x2)"), "{content}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("inspect-media"), "{seen}");
+    assert!(seen.contains("--json"), "{seen}");
+    assert!(seen.contains("What colors are in this image?"), "{seen}");
+    assert!(seen.lines().any(|line| line.ends_with(".png")), "{seen}");
+    assert!(
+        fs::read_dir(service.root.join("uploads"))
+            .expect("uploads")
+            .filter_map(Result::ok)
+            .any(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("png")),
+        "the uploaded image is saved under uploads/"
+    );
+
+    let json_body = json!({
+        "model": "rheo",
+        "response_format": {"type": "json_object"},
+        "messages": messages,
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(json_body));
+    assert_eq!(status, 200, "{answer}");
+    let value: Value = serde_json::from_str(chat_text(&answer)).expect("image JSON");
+    assert_eq!(value["status"], "assessed", "{value}");
+    assert_eq!(value["advisory"], true, "{value}");
+    assert_eq!(
+        value["assessment"],
+        "A test scene: a red door and a window."
+    );
+    // Resending the same data URL on the next turn reuses one upload path.
+    let uploads: Vec<_> = fs::read_dir(service.root.join("uploads"))
+        .expect("uploads")
+        .filter_map(Result::ok)
+        .collect();
+    assert_eq!(uploads.len(), 1, "{uploads:?}");
+    service.stop();
+    let _ = fs::remove_dir_all(&fake);
+}
+
+#[test]
+fn an_image_file_part_is_inherited_for_a_follow_up() {
+    let fake = root()
+        .join("tmpagent")
+        .join(format!("serve-image-session-script-{}", std::process::id()));
+    let script = fake_vision_script(&fake, "session");
+    let capture = fake.join("args.txt");
+    let service = Service::start_args_env(
+        "image-session",
+        &[],
+        &[
+            ("RHEO_BIN", script.to_str().expect("script path")),
+            ("RHEO_TEST_ARGS", capture.to_str().expect("capture path")),
+        ],
+    );
+    wait_for_health(&service);
+
+    let png = base64(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    let file_data = format!("data:image/png;base64,{png}");
+    let first = json!({
+        "model": "rheo",
+        "user": "default",
+        "messages": [{"role":"user","content":[
+            {"type":"input_file","filename":"shot.png","file_data": file_data},
+            {"type":"text","text":"What is in shot.png?"}
+        ]}]
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(first));
+    assert_eq!(status, 200, "{answer}");
+    let content = chat_text(&answer);
+    assert!(content.contains("A test scene"), "{content}");
+    assert!(content.contains("advisory, not attested"), "{content}");
+
+    let follow_up = json!({
+        "model": "rheo",
+        "user": "default",
+        "messages": [
+            {"role":"user","content":"What is in shot.png?"},
+            {"role":"assistant","content":"image: uploads/shot.png (2x2)\nmodel: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)\n\nA test scene."},
+            {"role":"user","content":"What about the right side?"}
+        ]
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(follow_up));
+    assert_eq!(status, 200, "{answer}");
+    let content = chat_text(&answer);
+    assert!(content.contains("A test scene"), "{content}");
+    assert!(content.contains("advisory, not attested"), "{content}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("uploads/shot.png"), "{seen}");
+    assert!(seen.contains("What about the right side?"), "{seen}");
+    service.stop();
+    let _ = fs::remove_dir_all(&fake);
+}
+
+#[test]
+fn an_attached_pdf_falls_back_to_a_quoted_occurrence() {
     let dir = root()
         .join("tmpagent")
         .join(format!("term-{}", std::process::id()));
@@ -1432,9 +1578,7 @@ fn two_auto_sessions_do_not_share_documents() {
     let service = Service::start("auto-namespace");
     wait_for_health(&service);
     let text = "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.";
-    let first = format!(
-        "Attached document(s):\n```md\n# \"philosophy.md\"\n{text}\n```\n\nAlpha."
-    );
+    let first = format!("Attached document(s):\n```md\n# \"philosophy.md\"\n{text}\n```\n\nAlpha.");
     let (status, _) = service.request(
         "POST",
         "/v1/chat/completions",
@@ -1456,7 +1600,10 @@ fn two_auto_sessions_do_not_share_documents() {
     let content = answer["choices"][0]["message"]["content"]
         .as_str()
         .expect("content");
-    assert!(!content.contains("philosophy.md"), "leaked a session document: {content}");
+    assert!(
+        !content.contains("philosophy.md"),
+        "leaked a session document: {content}"
+    );
 }
 
 /// A discourse follow-up uses the session's single source without repeating
@@ -1742,7 +1889,10 @@ fn an_attached_text_answers_a_why_question_by_the_spec_identity() {
     let content = answer["choices"][0]["message"]["content"]
         .as_str()
         .expect("content");
-    assert!(content.contains("it guides the particle's motion"), "{content}");
+    assert!(
+        content.contains("it guides the particle's motion"),
+        "{content}"
+    );
     assert!(content.contains("why.md:2"), "{content}");
 }
 
@@ -1807,14 +1957,20 @@ fn tool_calls_refuse_by_name_before_execution() {
         json!([]),
         r#"{"tool":"webfetch","arguments":{"url":"https://example.com/"}}"#,
     );
-    assert!(chat_text(&undeclared).contains("tool_undeclared"), "{undeclared}");
+    assert!(
+        chat_text(&undeclared).contains("tool_undeclared"),
+        "{undeclared}"
+    );
 
     let missing = chat_with_tools(
         &service,
         webfetch_tools(),
         r#"{"tool":"webfetch","arguments":{}}"#,
     );
-    assert!(chat_text(&missing).contains("schema: missing url"), "{missing}");
+    assert!(
+        chat_text(&missing).contains("schema: missing url"),
+        "{missing}"
+    );
 
     let mistyped = chat_with_tools(
         &service,
@@ -1984,10 +2140,7 @@ fn mcp_aggregates_two_servers_and_keeps_resources_out_of_tools() {
         Some(json!({"jsonrpc":"2.0","id":3,"method":"resources/list"})),
     );
     assert_eq!(status, 200, "{resources}");
-    assert!(
-        resources["result"]["resources"].is_array(),
-        "{resources}"
-    );
+    assert!(resources["result"]["resources"].is_array(), "{resources}");
     service.stop();
 }
 
@@ -2000,7 +2153,10 @@ fn a_url_lookup_plans_a_webfetch_tool_call() {
         webfetch_tools(),
         "fetch https://example.com/a and tell me what changed",
     );
-    assert_eq!(answer["choices"][0]["finish_reason"], "tool_calls", "{answer}");
+    assert_eq!(
+        answer["choices"][0]["finish_reason"], "tool_calls",
+        "{answer}"
+    );
     let call = &answer["choices"][0]["message"]["tool_calls"][0]["function"];
     assert_eq!(call["name"], "webfetch", "{answer}");
     let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).expect("args");
@@ -2017,10 +2173,7 @@ fn mcp_is_opt_in_and_absent_by_default() {
         json!([]),
         r#"{"tool":"alpha__webfetch","arguments":{"url":"https://example.com/"}}"#,
     );
-    assert!(
-        chat_text(&answer).contains("tool_undeclared"),
-        "{answer}"
-    );
+    assert!(chat_text(&answer).contains("tool_undeclared"), "{answer}");
     service.stop();
 }
 
@@ -2098,7 +2251,13 @@ fn an_explicit_lookup_returns_a_plan_envelope() {
     assert_eq!(steps[1]["importance"], "secondary");
     assert_eq!(envelope["plan"]["tiers"]["external"], 2);
     assert_eq!(envelope["plan"]["tiers"]["declared"], 0);
-    assert_eq!(envelope["plan"]["deferred"].as_array().expect("deferred").len(), 0);
+    assert_eq!(
+        envelope["plan"]["deferred"]
+            .as_array()
+            .expect("deferred")
+            .len(),
+        0
+    );
     service.stop();
 }
 
@@ -2112,7 +2271,10 @@ fn a_lookup_chain_runs_fetch_then_search_then_answers() {
         harness_tools(),
         json!([{"role":"user","content": prompt}]),
     );
-    assert_eq!(first["choices"][0]["finish_reason"], "tool_calls", "{first}");
+    assert_eq!(
+        first["choices"][0]["finish_reason"], "tool_calls",
+        "{first}"
+    );
     assert_eq!(
         first["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
         "webfetch"
@@ -2128,7 +2290,10 @@ fn a_lookup_chain_runs_fetch_then_search_then_answers() {
             {"role":"tool","tool_call_id":"call_1","content":"<html>changed</html>"}
         ]),
     );
-    assert_eq!(second["choices"][0]["finish_reason"], "tool_calls", "{second}");
+    assert_eq!(
+        second["choices"][0]["finish_reason"], "tool_calls",
+        "{second}"
+    );
     let call = &second["choices"][0]["message"]["tool_calls"][0]["function"];
     assert_eq!(call["name"], "websearch", "{second}");
     let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).expect("args");
@@ -2197,10 +2362,7 @@ fn a_third_webfetch_in_one_request_refuses() {
     ]);
     let third = chat_messages(&service, webfetch_tools(), two_prior);
     assert_eq!(third["choices"][0]["finish_reason"], "stop", "{third}");
-    assert!(
-        chat_text(&third).contains("webfetch_limit"),
-        "{third}"
-    );
+    assert!(chat_text(&third).contains("webfetch_limit"), "{third}");
     service.stop();
 }
 
@@ -2279,7 +2441,10 @@ fn a_replace_prompt_refuses_binary_and_code_inputs() {
 fn the_plantools_falsifiers_hold() {
     // text-as-PNG (policy, no service): text content is never an image.
     let error = rheo_tool::policy::guard_content(Path::new("a.png"), b"hello").unwrap_err();
-    assert!(error.starts_with("content_mismatch"), "text-as-PNG: {error}");
+    assert!(
+        error.starts_with("content_mismatch"),
+        "text-as-PNG: {error}"
+    );
 
     let service = Service::start("falsifiers");
     wait_for_health(&service);
@@ -2359,11 +2524,13 @@ fn an_unknown_reasoner_slot_searches_the_harness_and_answers_external() {
     let service = Service::start("readme-mcp");
     wait_for_health(&service);
     let tools = rheo_tool::harness::tools();
-    let prompt =
-        r#"{"program_path":"sign.rhl","query":"sign(alice,bob)","research":"Who signed the treaty?"}"#;
+    let prompt = r#"{"program_path":"sign.rhl","query":"sign(alice,bob)","research":"Who signed the treaty?"}"#;
 
     let first = chat_with_tools(&service, tools.clone(), prompt);
-    assert_eq!(first["choices"][0]["finish_reason"], "tool_calls", "{first}");
+    assert_eq!(
+        first["choices"][0]["finish_reason"], "tool_calls",
+        "{first}"
+    );
     let call = &first["choices"][0]["message"]["tool_calls"][0]["function"];
     assert_eq!(call["name"], "websearch", "{first}");
     let arguments: Value =
@@ -2403,7 +2570,10 @@ fn a_read_document_feeds_the_reasoner_before_the_search() {
         r#"{"read":"README.md","query":"sign(alice,bob)","research":"Who signed the treaty?"}"#;
 
     let first = chat_with_tools(&service, tools.clone(), prompt);
-    assert_eq!(first["choices"][0]["finish_reason"], "tool_calls", "{first}");
+    assert_eq!(
+        first["choices"][0]["finish_reason"], "tool_calls",
+        "{first}"
+    );
     let call = &first["choices"][0]["message"]["tool_calls"][0]["function"];
     assert_eq!(call["name"], "read", "{first}");
     let arguments: Value =
@@ -2420,7 +2590,10 @@ fn a_read_document_feeds_the_reasoner_before_the_search() {
             {"role":"tool","tool_call_id":"call_1","content":readme}
         ]),
     );
-    assert_eq!(second["choices"][0]["finish_reason"], "tool_calls", "{second}");
+    assert_eq!(
+        second["choices"][0]["finish_reason"], "tool_calls",
+        "{second}"
+    );
     let call = &second["choices"][0]["message"]["tool_calls"][0]["function"];
     assert_eq!(call["name"], "websearch", "{second}");
     let arguments: Value =

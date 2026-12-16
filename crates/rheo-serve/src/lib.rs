@@ -38,6 +38,10 @@ const MAX_HEADER: usize = 64 * 1024;
 /// persistent attachment cache and the per-turn clone.
 const MAX_CHAT_DOCUMENTS: usize = 8;
 const MAX_CHAT_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
+/// The same bounds for attached images. The service saves the bytes under
+/// `uploads/` and hands the path to the CLI's advisory image assessment.
+const MAX_CHAT_IMAGES: usize = 8;
+const MAX_CHAT_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 /// Follow-up revisions replay only the last 24 user turns: `it` refers to the
 /// artifact in the recent working set, not to a construction from an hour ago.
 const MAX_FOLLOWUP_TURNS: usize = 24;
@@ -709,6 +713,7 @@ fn clear(args: &[String]) -> Result<ExitCode, String> {
     };
     let cache = options.state_dir.join("cache");
     let removed = fs::remove_file(cache.join(LAST_DOCUMENTS)).is_ok();
+    let _ = fs::remove_file(cache.join(LAST_IMAGES));
     let reader_removed = reader && fs::remove_dir_all(cache.join("reader")).is_ok();
     let live = clear_live(&options.bind, reader);
     println!(
@@ -915,9 +920,90 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The last explicit attachments survive a service restart: a client that
+/// Every last explicit attachment survives a service restart: a client that
 /// drops the file part on a later turn still asks about the same document.
 const LAST_DOCUMENTS: &str = "last-documents.json";
+const LAST_IMAGES: &str = "last-images.json";
+
+#[derive(Clone, Debug)]
+struct ImageAttachment {
+    /// Workspace-relative upload path, also the citation the CLI prints.
+    name: String,
+    path: PathBuf,
+    mime: String,
+}
+
+fn load_last_images(host: &Host) -> Vec<ImageAttachment> {
+    load_images_file(&host.cache_dir().join(LAST_IMAGES), host.root())
+}
+
+fn save_last_images(host: &Host, images: &[ImageAttachment]) {
+    save_images_file(&host.cache_dir().join(LAST_IMAGES), images);
+}
+
+fn load_images_file(path: &Path, root: &Path) -> Vec<ImageAttachment> {
+    let Ok(metadata) = fs::metadata(path) else {
+        return Vec::new();
+    };
+    if metadata.len() > (MAX_CHAT_IMAGE_BYTES as u64) * 2 {
+        return Vec::new();
+    }
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    let images: Vec<ImageAttachment> = items
+        .iter()
+        .filter_map(|item| {
+            let name = item.get("name")?.as_str()?.to_string();
+            let relative = Path::new(&name);
+            if relative.is_absolute()
+                || relative.components().any(|part| {
+                    !matches!(
+                        part,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                })
+            {
+                return None;
+            }
+            let path = root.join(relative);
+            if !path.is_file() {
+                return None;
+            }
+            let mime = item
+                .get("mime")
+                .and_then(Value::as_str)
+                .unwrap_or("image/png")
+                .to_string();
+            Some(ImageAttachment { name, path, mime })
+        })
+        .collect();
+    if image_bounds(&images).is_err() {
+        return Vec::new();
+    }
+    images
+}
+
+fn save_images_file(path: &Path, images: &[ImageAttachment]) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let value = Value::Array(
+        images
+            .iter()
+            .map(|image| {
+                json!({
+                    "name": image.name,
+                    "mime": image.mime,
+                })
+            })
+            .collect(),
+    );
+    let _ = fs::write(path, value.to_string());
+}
 
 fn load_last_documents(host: &Host) -> Vec<Document> {
     let path = host.cache_dir().join(LAST_DOCUMENTS);
@@ -1057,6 +1143,12 @@ fn session_path(host: &Host, id: &str) -> std::path::PathBuf {
         .join(format!("session-{id}.json"))
 }
 
+fn session_images_path(host: &Host, id: &str) -> std::path::PathBuf {
+    host.cache_dir()
+        .join(SESSIONS_DIR)
+        .join(format!("session-{id}-images.json"))
+}
+
 /// The knowledge key the reader will use for this document. A chat document
 /// has no roster, so its roster component is 0; the lexicon and reader
 /// versions are the shared constants, so the manifest names the sidecar the
@@ -1126,6 +1218,14 @@ fn save_session_documents(host: &Host, id: &str, documents: &[Document], lexicon
     let _ = fs::write(path, value.to_string());
 }
 
+fn load_session_images(host: &Host, id: &str) -> Vec<ImageAttachment> {
+    load_images_file(&session_images_path(host, id), host.root())
+}
+
+fn save_session_images(host: &Host, id: &str, images: &[ImageAttachment]) {
+    save_images_file(&session_images_path(host, id), images);
+}
+
 /// The attachment bound: count and total extracted text. A turn that exceeds
 /// it is refused by name; a stale cache that exceeds it is dropped.
 fn document_bounds(documents: &[Document]) -> Result<(), String> {
@@ -1134,6 +1234,21 @@ fn document_bounds(documents: &[Document]) -> Result<(), String> {
         return Err(format!(
             "a chat turn carries at most {MAX_CHAT_DOCUMENTS} documents and {} MiB of text",
             MAX_CHAT_DOCUMENT_BYTES / (1024 * 1024)
+        ));
+    }
+    Ok(())
+}
+
+fn image_bounds(images: &[ImageAttachment]) -> Result<(), String> {
+    let bytes: usize = images
+        .iter()
+        .filter_map(|image| fs::metadata(&image.path).ok())
+        .map(|metadata| metadata.len() as usize)
+        .sum();
+    if images.len() > MAX_CHAT_IMAGES || bytes > MAX_CHAT_IMAGE_BYTES {
+        return Err(format!(
+            "a chat turn carries at most {MAX_CHAT_IMAGES} images and {} MiB of image data",
+            MAX_CHAT_IMAGE_BYTES / (1024 * 1024)
         ));
     }
     Ok(())
@@ -1188,9 +1303,8 @@ impl Server {
             );
         }
         let reply = self.route(&request);
-        let params = serde_json::from_slice::<Value>(&request.body).unwrap_or_else(|_| {
-            Value::String(String::from_utf8_lossy(&request.body).into_owned())
-        });
+        let params = serde_json::from_slice::<Value>(&request.body)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&request.body).into_owned()));
         let (sample, error) = match &reply {
             Reply::Json(status, value) => (
                 serde_json::to_string(value).unwrap_or_default(),
@@ -1273,7 +1387,9 @@ impl Server {
         let session = session_id(&body);
         let cache = self.host.cache_dir();
         let _ = fs::remove_file(session_path(&self.host, &session));
+        let _ = fs::remove_file(session_images_path(&self.host, &session));
         let _ = fs::remove_file(cache.join(LAST_DOCUMENTS));
+        let _ = fs::remove_file(cache.join(LAST_IMAGES));
         if reader {
             // Do not delete the reader index under an in-flight reader.
             let _guard = self.reader_lock.lock();
@@ -1349,6 +1465,10 @@ impl Server {
             Ok(documents) => documents,
             Err(error) => return json_error(400, &error),
         };
+        let mut images = match self.images(raw_messages) {
+            Ok(images) => images,
+            Err(error) => return json_error(400, &error),
+        };
         // A later turn may omit the attachment. Reuse the session's explicit
         // documents only when this turn names one: an unmentioned upload is not
         // in scope, and the service never invents an attachment for a request
@@ -1407,6 +1527,41 @@ impl Server {
                     *last = documents.clone();
                 }
                 save_last_documents(&self.host, &documents);
+            }
+        }
+        // Images use the same session lifetime as documents: an explicit
+        // attachment replaces the saved set, a clear command is a barrier,
+        // and a follow-up inherits the saved image only when it asks about
+        // the image/attachment or follows an advisory image answer.
+        if images.is_empty() {
+            let prompt = last_user_content(raw_messages).unwrap_or_default();
+            let cleared = session_start(raw_messages) > 0;
+            if cleared {
+                let _ = fs::remove_file(session_images_path(&self.host, &session));
+                if session == "default" {
+                    let _ = fs::remove_file(self.host.cache_dir().join(LAST_IMAGES));
+                }
+            } else {
+                let saved = if session == "default" {
+                    let last = load_last_images(&self.host);
+                    if last.is_empty() {
+                        load_session_images(&self.host, &session)
+                    } else {
+                        last
+                    }
+                } else {
+                    load_session_images(&self.host, &session)
+                };
+                if !saved.is_empty()
+                    && (names_an_image(&prompt, &saved) || follows_image_turn(raw_messages))
+                {
+                    images = saved;
+                }
+            }
+        } else {
+            save_session_images(&self.host, &session, &images);
+            if session == "default" {
+                save_last_images(&self.host, &images);
             }
         }
         chat_mark("documents", &chat_t0);
@@ -1496,6 +1651,7 @@ impl Server {
                 &catalog,
                 &tool_choice,
                 &documents,
+                &images,
                 json_answer,
             ) {
                 Ok(intent) => intent,
@@ -1632,6 +1788,7 @@ impl Server {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn intent(
         &self,
         messages: &[Value],
@@ -1639,6 +1796,7 @@ impl Server {
         catalog: &tooling::catalog::Catalog,
         tool_choice: &Value,
         documents: &[Document],
+        images: &[ImageAttachment],
         json: bool,
     ) -> Result<Intent, String> {
         let intent_t0 = std::time::Instant::now();
@@ -1715,6 +1873,9 @@ impl Server {
                 return Ok(Intent::Observed(apply_save_choice(outcome, &content)?));
             }
             return Ok(Intent::Observed(content));
+        }
+        if !images.is_empty() && !session_command(&prompt) {
+            return Ok(self.image_intent(&prompt, images, json));
         }
         if let Some(slots) = rheo_tool::plan::request_slots(&prompt) {
             // An empty lookup is a question, not a refusal.
@@ -2901,6 +3062,111 @@ impl Server {
         Ok(documents)
     }
 
+    fn images(&self, messages: &[Value]) -> Result<Vec<ImageAttachment>, String> {
+        let start = session_start(messages);
+        let mut images = Vec::new();
+        let mut seen = BTreeSet::new();
+        for message in &messages[start..] {
+            if message.get("role").and_then(Value::as_str) != Some("user") {
+                continue;
+            }
+            if let Some(content) = message.get("content") {
+                self.collect_images(content, &mut images, &mut seen)?;
+            }
+        }
+        image_bounds(&images)?;
+        Ok(images)
+    }
+
+    fn collect_images(
+        &self,
+        content: &Value,
+        out: &mut Vec<ImageAttachment>,
+        seen: &mut BTreeSet<(u64, usize)>,
+    ) -> Result<(), String> {
+        let Value::Array(parts) = content else {
+            return Ok(());
+        };
+        for part in parts {
+            let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+            let Some(raw) = image_part_data(part, kind)? else {
+                continue;
+            };
+            let digest = (fnv1a(&raw.bytes), raw.bytes.len());
+            if !seen.insert(digest) {
+                continue;
+            }
+            let path = self.save_image(&raw.filename, &raw.bytes)?;
+            let relative = path
+                .strip_prefix(self.host.root())
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|_| path.clone());
+            let name = relative.to_string_lossy().replace('\\', "/");
+            out.push(ImageAttachment {
+                name,
+                path,
+                mime: raw.mime,
+            });
+        }
+        Ok(())
+    }
+
+    fn save_image(&self, filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+        let dir = self.host.root().join("uploads");
+        fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        let base = Path::new(filename)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("image.png");
+        let clean: String = base
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.') {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let clean = if clean.is_empty() {
+            "image.png"
+        } else {
+            &clean
+        };
+        let stem = Path::new(clean)
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .filter(|value| !value.is_empty())
+            .unwrap_or("image");
+        let extension = Path::new(clean)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        let mut index = 0usize;
+        loop {
+            let candidate = if index == 0 {
+                dir.join(clean)
+            } else if extension.is_empty() {
+                dir.join(format!("{stem}-{index}"))
+            } else {
+                dir.join(format!("{stem}-{index}.{extension}"))
+            };
+            match fs::read(&candidate) {
+                Ok(existing) if existing == bytes => return Ok(candidate),
+                Ok(_) => {}
+                Err(_) => {
+                    fs::write(&candidate, bytes)
+                        .map_err(|error| format!("{}: {error}", candidate.display()))?;
+                    return Ok(candidate);
+                }
+            }
+            index += 1;
+            if index > 10_000 {
+                return Err(format!("{}: too many image uploads", dir.display()));
+            }
+        }
+    }
+
     fn collect_content(
         &self,
         content: &Value,
@@ -2913,7 +3179,9 @@ impl Server {
                 for part in parts {
                     let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
                     if kind == "file" || kind == "input_file" {
-                        self.collect_file_part(part, out)?;
+                        if !file_part_is_image(part) {
+                            self.collect_file_part(part, out)?;
+                        }
                     } else if let Some(text) = part.get("text").and_then(|v| {
                         v.as_str()
                             .or_else(|| v.get("value").and_then(Value::as_str))
@@ -3096,6 +3364,80 @@ impl Server {
             );
         }
         value
+    }
+
+    fn image_intent(&self, question: &str, images: &[ImageAttachment], json: bool) -> Intent {
+        let mut values = Vec::with_capacity(images.len());
+        for image in images {
+            match self.assess_image(image, question) {
+                Ok(value) => values.push(value),
+                Err(reason) => {
+                    let reason = reason
+                        .trim()
+                        .strip_prefix("refused: ")
+                        .unwrap_or(reason.trim());
+                    return if json {
+                        Intent::Direct(json!({
+                            "status": "refused",
+                            "reason_code": "image_assessment_failed",
+                            "reason": reason,
+                        }))
+                    } else {
+                        Intent::Refuse(format!("refused: image: {reason}"))
+                    };
+                }
+            }
+        }
+        if json {
+            if values.len() == 1 {
+                return Intent::Direct(values.remove(0));
+            }
+            return Intent::Direct(json!({
+                "status": "assessed",
+                "advisory": true,
+                "assessments": values,
+            }));
+        }
+        let rendered: Vec<String> = values.iter().map(image_assessment_text).collect();
+        Intent::Observed(rendered.join("\n\n"))
+    }
+
+    fn assess_image(&self, image: &ImageAttachment, question: &str) -> Result<Value, String> {
+        let binary = rheo_binary()
+            .ok_or_else(|| "the rheo binary was not found; set RHEO_BIN".to_string())?;
+        let mut command = Command::new(binary);
+        command.current_dir(self.host.root());
+        command.arg("inspect-media").arg("--json");
+        command.arg("--root").arg(self.host.root());
+        command.arg(&image.name);
+        let question = question.trim();
+        if !question.is_empty() {
+            command.arg(question);
+        }
+        let output = command
+            .output()
+            .map_err(|error| format!("rheo inspect-media: {error}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if !output.status.success() {
+            return Err(if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("image assessment exited with {}", output.status)
+            });
+        }
+        let value: Value = serde_json::from_str(&stdout)
+            .map_err(|error| format!("image assessment returned invalid JSON: {error}"))?;
+        if value.get("status").and_then(Value::as_str) != Some("assessed") {
+            let reason = value
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("image assessment refused");
+            return Err(reason.to_string());
+        }
+        Ok(value)
     }
 
     /// The discourse answer for an attached text: a cited assembly or a named
@@ -5372,6 +5714,396 @@ fn content_text(message: &Value) -> Option<String> {
     })
 }
 
+struct RawImage {
+    filename: String,
+    bytes: Vec<u8>,
+    mime: String,
+}
+
+fn file_part_filename(part: &Value) -> String {
+    let file = part.get("file").unwrap_or(part);
+    file.get("filename")
+        .or_else(|| part.get("filename"))
+        .and_then(Value::as_str)
+        .unwrap_or("upload.bin")
+        .to_string()
+}
+
+fn file_part_data(part: &Value) -> Option<&str> {
+    let file = part.get("file").unwrap_or(part);
+    file.get("file_data")
+        .or_else(|| part.get("file_data"))
+        .or_else(|| file.get("data"))
+        .or_else(|| part.get("data"))
+        .and_then(Value::as_str)
+}
+
+fn data_url_mime(data: &str) -> Option<&str> {
+    data.strip_prefix("data:")
+        .and_then(|rest| rest.split_once(',').map(|(meta, _)| meta))
+        .map(|meta| meta.split(';').next().unwrap_or(""))
+        .filter(|mime| !mime.is_empty())
+}
+
+fn is_imageish_extension(extension: &str) -> bool {
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "avif"
+    )
+}
+
+fn file_part_is_image(part: &Value) -> bool {
+    let filename = file_part_filename(part);
+    let mime = file_part_data(part).and_then(data_url_mime);
+    mime.is_some_and(|mime| mime.to_ascii_lowercase().starts_with("image/"))
+        || Path::new(&filename)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(is_imageish_extension)
+}
+
+fn image_part_data(part: &Value, kind: &str) -> Result<Option<RawImage>, String> {
+    match kind {
+        "image_url" | "input_image" => {
+            let url = part
+                .get("image_url")
+                .and_then(|value| {
+                    value
+                        .as_str()
+                        .or_else(|| value.get("url").and_then(Value::as_str))
+                })
+                .or_else(|| part.get("url").and_then(Value::as_str))
+                .ok_or_else(|| format!("{kind}: missing `image_url.url`"))?;
+            let (bytes, mime) = decode_image_url(url)?;
+            let filename = part
+                .get("filename")
+                .or_else(|| part.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| default_image_filename(&mime));
+            let filename = normalize_image_filename(&filename, &mime, &bytes);
+            let mime = image_mime(&filename);
+            Ok(Some(RawImage {
+                filename,
+                bytes,
+                mime,
+            }))
+        }
+        "image" => {
+            let filename = part
+                .get("filename")
+                .or_else(|| part.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if let Some(source) = part.get("source") {
+                let data = source
+                    .get("data")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "image attachment: missing `source.data`".to_string())?;
+                let bytes = decode_base64(data)?;
+                let mime = source
+                    .get("media_type")
+                    .or_else(|| source.get("mime_type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("image/png")
+                    .to_string();
+                let filename = filename.unwrap_or_else(|| default_image_filename(&mime));
+                let filename = normalize_image_filename(&filename, &mime, &bytes);
+                let mime = image_mime(&filename);
+                return Ok(Some(RawImage {
+                    filename,
+                    bytes,
+                    mime,
+                }));
+            }
+            if let Some(url) = part
+                .get("image_url")
+                .and_then(|value| {
+                    value
+                        .as_str()
+                        .or_else(|| value.get("url").and_then(Value::as_str))
+                })
+                .or_else(|| part.get("url").and_then(Value::as_str))
+            {
+                let (bytes, mime) = decode_image_url(url)?;
+                let filename = filename.unwrap_or_else(|| default_image_filename(&mime));
+                let filename = normalize_image_filename(&filename, &mime, &bytes);
+                let mime = image_mime(&filename);
+                return Ok(Some(RawImage {
+                    filename,
+                    bytes,
+                    mime,
+                }));
+            }
+            if let Some(data) = part.get("data").and_then(Value::as_str) {
+                let bytes = decode_base64(data)?;
+                let mime = part
+                    .get("mime_type")
+                    .or_else(|| part.get("media_type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("image/png")
+                    .to_string();
+                let filename = filename.unwrap_or_else(|| default_image_filename(&mime));
+                let filename = normalize_image_filename(&filename, &mime, &bytes);
+                let mime = image_mime(&filename);
+                return Ok(Some(RawImage {
+                    filename,
+                    bytes,
+                    mime,
+                }));
+            }
+            Err("image attachment: missing `source` or `image_url`".to_string())
+        }
+        "file" | "input_file" => {
+            let filename = file_part_filename(part);
+            let Some(data) = file_part_data(part) else {
+                if file_part_is_image(part) {
+                    return Err(format!("image attachment `{filename}` has no file_data"));
+                }
+                return Ok(None);
+            };
+            let mime = data_url_mime(data).map(str::to_string);
+            let image_name = Path::new(&filename)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(is_imageish_extension);
+            if !(mime
+                .as_deref()
+                .is_some_and(|mime| mime.to_ascii_lowercase().starts_with("image/"))
+                || image_name)
+            {
+                return Ok(None);
+            }
+            let (bytes, mime) = if data.starts_with("data:") {
+                decode_image_url(data)?
+            } else {
+                (
+                    decode_base64(data)?,
+                    mime.unwrap_or_else(|| "image/png".to_string()),
+                )
+            };
+            let filename = normalize_image_filename(&filename, &mime, &bytes);
+            let mime = image_mime(&filename);
+            Ok(Some(RawImage {
+                filename,
+                bytes,
+                mime,
+            }))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn decode_image_url(url: &str) -> Result<(Vec<u8>, String), String> {
+    if let Some(rest) = url.strip_prefix("data:") {
+        let (meta, body) = rest
+            .split_once(',')
+            .ok_or_else(|| "image data URL is missing `,`".to_string())?;
+        if !meta
+            .split(';')
+            .any(|part| part.eq_ignore_ascii_case("base64"))
+        {
+            return Err("image data URL must be base64-encoded".to_string());
+        }
+        let mime = meta
+            .split(';')
+            .next()
+            .filter(|mime| !mime.is_empty())
+            .unwrap_or("image/png")
+            .to_string();
+        return Ok((decode_base64(body)?, mime));
+    }
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return Err(
+            "remote image URLs are not fetched; send a base64 image_url data URL or a file part"
+                .to_string(),
+        );
+    }
+    Err("image_url must be a base64 data URL".to_string())
+}
+
+fn default_image_filename(mime: &str) -> String {
+    let lower = mime.to_ascii_lowercase();
+    match lower.as_str() {
+        "image/jpeg" | "image/jpg" => "image.jpg".to_string(),
+        "image/png" => "image.png".to_string(),
+        "image/webp" => "image.webp".to_string(),
+        "image/gif" => "image.gif".to_string(),
+        other if other.starts_with("image/") => {
+            let extension: String = other
+                .trim_start_matches("image/")
+                .chars()
+                .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.'))
+                .collect();
+            if extension.is_empty() {
+                "image.png".to_string()
+            } else {
+                format!("image.{extension}")
+            }
+        }
+        _ => "image.png".to_string(),
+    }
+}
+
+fn normalize_image_filename(filename: &str, mime: &str, bytes: &[u8]) -> String {
+    let path = Path::new(filename);
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("image");
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    if let Some(extension) = extension {
+        if is_imageish_extension(&extension) {
+            return filename.to_string();
+        }
+        if let Some(chosen) = choose_image_extension(mime, bytes) {
+            return format!("{stem}.{chosen}");
+        }
+        return filename.to_string();
+    }
+    match choose_image_extension(mime, bytes) {
+        Some(chosen) => format!("{stem}.{chosen}"),
+        None => format!("{stem}.bin"),
+    }
+}
+
+fn choose_image_extension(mime: &str, bytes: &[u8]) -> Option<String> {
+    let lower = mime.to_ascii_lowercase();
+    match lower.as_str() {
+        "image/png" => return Some("png".to_string()),
+        "image/jpeg" | "image/jpg" => return Some("jpg".to_string()),
+        _ => {}
+    }
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return Some("png".to_string());
+    }
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Some("jpg".to_string());
+    }
+    let subtype = lower.strip_prefix("image/")?;
+    let clean: String = subtype
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.'))
+        .collect();
+    (!clean.is_empty()).then_some(clean)
+}
+
+fn image_mime(filename: &str) -> String {
+    match Path::new(filename)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => "image/png".to_string(),
+        Some("jpg" | "jpeg") => "image/jpeg".to_string(),
+        Some("webp") => "image/webp".to_string(),
+        Some("gif") => "image/gif".to_string(),
+        Some(other) if !other.is_empty() => format!("image/{other}"),
+        _ => "application/octet-stream".to_string(),
+    }
+}
+
+fn image_assessment_text(value: &Value) -> String {
+    let shown = value
+        .get("image")
+        .and_then(Value::as_str)
+        .unwrap_or("image");
+    let dimensions = match (
+        value.get("width").and_then(Value::as_u64),
+        value.get("height").and_then(Value::as_u64),
+    ) {
+        (Some(width), Some(height)) => format!(" ({width}x{height})"),
+        _ => String::new(),
+    };
+    let mut lines = vec![format!("image: {shown}{dimensions}")];
+    let question = value
+        .get("question")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if !question.is_empty() {
+        lines.push(format!("question: {question}"));
+    }
+    let model = value
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("Gemma-4-12B");
+    let runtime = value
+        .get("runtime")
+        .and_then(Value::as_str)
+        .unwrap_or("llama.cpp");
+    lines.push(format!(
+        "model: {model} via {runtime} (local; advisory, not attested; boxes are estimates)"
+    ));
+    lines.push(String::new());
+    lines.push(
+        value
+            .get("assessment")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+    );
+    lines.join("\n")
+}
+
+fn names_an_image(prompt: &str, images: &[ImageAttachment]) -> bool {
+    const NOUNS: [&str; 16] = [
+        "image",
+        "images",
+        "picture",
+        "pictures",
+        "photo",
+        "photos",
+        "photograph",
+        "screenshot",
+        "screenshots",
+        "attachment",
+        "attachments",
+        "attached",
+        "upload",
+        "uploads",
+        "uploaded",
+        "file",
+    ];
+    let lower = prompt.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.iter().any(|word| NOUNS.contains(word)) {
+        return true;
+    }
+    images.iter().any(|image| {
+        let name = image
+            .name
+            .rsplit('/')
+            .next()
+            .unwrap_or(&image.name)
+            .to_ascii_lowercase();
+        let stem = name.split('.').next().unwrap_or(&name);
+        words.contains(&name.as_str()) || (stem.chars().count() >= 3 && words.contains(&stem))
+    })
+}
+
+fn follows_image_turn(messages: &[Value]) -> bool {
+    messages
+        .iter()
+        .rev()
+        .find(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
+        .and_then(content_text)
+        .is_some_and(|text| {
+            text.contains("advisory, not attested")
+                || text.contains("Gemma-4-12B")
+                || text.contains("\"advisory\"")
+        })
+}
+
 fn atom_text(text: &str) -> Option<String> {
     let text = text.trim().trim_end_matches('.');
     parse_atom(text).ok().map(|_| text.to_string())
@@ -6609,10 +7341,7 @@ impl Server {
             }));
         }
         match library {
-            Some(scope) => Intent::Observed(format!(
-                "source: library {}\n{answer}",
-                scope.entry
-            )),
+            Some(scope) => Intent::Observed(format!("source: library {}\n{answer}", scope.entry)),
             None => Intent::Observed(answer),
         }
     }

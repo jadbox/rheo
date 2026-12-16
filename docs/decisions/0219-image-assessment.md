@@ -28,6 +28,20 @@ when `RHEO_VISION_SERVER=0`) and prints a scene assessment.
 - **Boxes are estimates.** The model can report a box outside the frame. The
   header says so; the numbers are not measurements.
 
+## Service surface
+
+The OpenAI service (`/v1/chat/completions`) accepts image content parts
+(`image_url`, `input_image`, `image`, and image `file`/`input_file` parts) with
+base64 data or saved bytes. It stores the bytes under `uploads/` (reusing
+identical bytes), then runs the same `rheo inspect-media --json` CLI path on
+that path. Text output keeps the advisory header and assessment; JSON mode
+returns the CLI assessment envelope. Image attachments share the session
+lifetime of text attachments: a clear command is a barrier, and a follow-up
+inherits the saved image when it names the image/attachment or follows an
+advisory image answer. Remote image URLs are refused by name and never
+fetched; image bytes never enter the text reader, and the result stays
+`advisory, not attested`.
+
 ## The prompt
 
 General-purpose scene analysis, not the original render-QA prompt:
