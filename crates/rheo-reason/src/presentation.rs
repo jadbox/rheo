@@ -1,0 +1,404 @@
+//! Presentation: an explicit visual vocabulary supplied by the request.
+//!
+//! The program forms decide *which roles exist* in the world (actor,
+//! adversary, collectible, wall). They do not decide how a role looks. A
+//! presentation maps each role to a glyph and/or vector shape; when the request
+//! names no presentation, the default is a neutral terminal skin. A vector
+//! shape such as `ghost` appears only when the request supplies it.
+//!
+//! This keeps graphics a supplied input, not something the planner claims to
+//! reason out.
+
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresentationStyle {
+    Terminal,
+    VectorSvg,
+}
+
+impl PresentationStyle {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Terminal => "terminal",
+            Self::VectorSvg => "vector-svg",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Role {
+    Actor,
+    Adversary,
+    Collectible,
+    Wall,
+}
+
+impl Role {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Actor => "actor",
+            Self::Adversary => "adversary",
+            Self::Collectible => "collectible",
+            Self::Wall => "wall",
+        }
+    }
+
+    fn parse(token: &str) -> Option<Self> {
+        match token.to_ascii_lowercase().as_str() {
+            "actor" | "player" => Some(Self::Actor),
+            "adversary" | "enemy" => Some(Self::Adversary),
+            "collectible" | "collectible_pellet" | "pellet" => Some(Self::Collectible),
+            "wall" => Some(Self::Wall),
+            _ => None,
+        }
+    }
+}
+
+/// Declared vector shape vocabulary. Shapes are generic drawing primitives;
+/// selecting `Ghost` is an explicit presentation choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VectorShape {
+    Circle,
+    Dot,
+    Ring,
+    Square,
+    Block,
+    Triangle,
+    Diamond,
+    Ghost,
+    Wedge,
+}
+
+impl VectorShape {
+    fn parse(token: &str) -> Option<Self> {
+        match token.to_ascii_lowercase().as_str() {
+            "circle" => Some(Self::Circle),
+            "dot" => Some(Self::Dot),
+            "ring" => Some(Self::Ring),
+            "square" => Some(Self::Square),
+            "block" => Some(Self::Block),
+            "triangle" => Some(Self::Triangle),
+            "diamond" => Some(Self::Diamond),
+            "ghost" => Some(Self::Ghost),
+            "wedge" => Some(Self::Wedge),
+            _ => None,
+        }
+    }
+
+    /// Stable numeric code passed to a declared renderer template.
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Circle => 0,
+            Self::Dot => 1,
+            Self::Ring => 2,
+            Self::Square => 3,
+            Self::Block => 4,
+            Self::Triangle => 5,
+            Self::Diamond => 6,
+            Self::Ghost => 7,
+            Self::Wedge => 8,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntitySkin {
+    pub glyph: char,
+    /// ANSI foreground colour, rendered by the terminal template.
+    pub rgb: (u8, u8, u8),
+    pub fill: String,
+    pub shape: VectorShape,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Presentation {
+    pub style: PresentationStyle,
+    pub skins: BTreeMap<Role, EntitySkin>,
+}
+
+impl Presentation {
+    pub fn terminal() -> Self {
+        let mut skins = BTreeMap::new();
+        for (role, glyph, rgb, fill, shape) in [
+            (
+                Role::Actor,
+                '@',
+                (255, 220, 0),
+                "#ffdc50",
+                VectorShape::Circle,
+            ),
+            (
+                Role::Adversary,
+                'E',
+                (255, 79, 79),
+                "#ff4f4f",
+                VectorShape::Diamond,
+            ),
+            (
+                Role::Collectible,
+                '.',
+                (255, 232, 163),
+                "#ffe8a3",
+                VectorShape::Dot,
+            ),
+            (
+                Role::Wall,
+                '#',
+                (47, 85, 255),
+                "#2f55ff",
+                VectorShape::Block,
+            ),
+        ] {
+            skins.insert(
+                role,
+                EntitySkin {
+                    glyph,
+                    rgb,
+                    fill: fill.to_string(),
+                    shape,
+                },
+            );
+        }
+        Self {
+            style: PresentationStyle::Terminal,
+            skins,
+        }
+    }
+
+    pub fn skin(&self, role: Role) -> &EntitySkin {
+        self.skins
+            .get(&role)
+            .expect("every role has a default skin")
+    }
+
+    pub fn vector() -> Self {
+        let mut presentation = Self::terminal();
+        presentation.style = PresentationStyle::VectorSvg;
+        presentation.skins.insert(
+            Role::Actor,
+            EntitySkin {
+                shape: VectorShape::Circle,
+                ..presentation.skin(Role::Actor).clone()
+            },
+        );
+        presentation.skins.insert(
+            Role::Adversary,
+            EntitySkin {
+                shape: VectorShape::Diamond,
+                ..presentation.skin(Role::Adversary).clone()
+            },
+        );
+        presentation.skins.insert(
+            Role::Collectible,
+            EntitySkin {
+                shape: VectorShape::Dot,
+                ..presentation.skin(Role::Collectible).clone()
+            },
+        );
+        presentation.skins.insert(
+            Role::Wall,
+            EntitySkin {
+                shape: VectorShape::Block,
+                ..presentation.skin(Role::Wall).clone()
+            },
+        );
+        presentation
+    }
+
+    /// Parse a request and an optional explicit `graphics:` field.
+    ///
+    /// Inline syntax: `graphics: vector-svg adversary=ghost actor=wedge`.
+    /// Bare vector cues (`vector sprites`, `svg sprites`) select the style
+    /// only; role shapes still default to neutral primitives.
+    pub fn parse(request: &str, explicit: Option<&str>) -> Result<Self, String> {
+        let mut specs = Vec::new();
+        let lower = request.to_lowercase();
+        let mut from = 0;
+        while let Some(hit) = lower[from..].find("graphics:") {
+            let start = from + hit + "graphics:".len();
+            let clause = request[start..].lines().next().unwrap_or("").trim();
+            if !clause.is_empty() {
+                specs.push(clause.to_string());
+            }
+            from = start;
+        }
+        if let Some(explicit) = explicit
+            && !explicit.trim().is_empty()
+        {
+            specs.push(explicit.trim().to_string());
+        }
+
+        let mut style: Option<PresentationStyle> = None;
+        let mut shapes = BTreeMap::new();
+        for spec in &specs {
+            for token in spec.split(|ch: char| ch.is_whitespace() || ch == ';' || ch == ',') {
+                let token = token.trim();
+                if token.is_empty() {
+                    continue;
+                }
+                if let Some((role, shape)) = token.split_once('=') {
+                    let role = Role::parse(role.trim())
+                        .ok_or_else(|| format!("unsupported presentation role: `{role}`"))?;
+                    let shape = VectorShape::parse(shape.trim())
+                        .ok_or_else(|| format!("unsupported presentation shape: `{shape}`"))?;
+                    shapes.insert(role, shape);
+                    continue;
+                }
+                match token.to_ascii_lowercase().as_str() {
+                    "vector-svg" | "vector" | "svg" => {
+                        set_style(&mut style, PresentationStyle::VectorSvg)?
+                    }
+                    "terminal" | "ascii" | "text" => {
+                        set_style(&mut style, PresentationStyle::Terminal)?
+                    }
+                    other => {
+                        return Err(format!("unsupported presentation token: `{other}`"));
+                    }
+                }
+            }
+        }
+        if style.is_none() {
+            let text_without_specs = planning_text(request);
+            let vector_cue = [
+                "vector-svg",
+                "vector svg",
+                "vector sprites",
+                "vector sprite",
+                "vector graphics",
+                "vector graphic",
+                "svg sprites",
+                "svg sprite",
+            ]
+            .iter()
+            .any(|cue| text_without_specs.contains(cue));
+            if vector_cue {
+                style = Some(PresentationStyle::VectorSvg);
+            }
+        }
+        let style = style.unwrap_or(PresentationStyle::Terminal);
+        if !shapes.is_empty() && style != PresentationStyle::VectorSvg {
+            return Err("a presentation shape needs `vector-svg`".to_string());
+        }
+        let mut presentation = match style {
+            PresentationStyle::Terminal => Presentation::terminal(),
+            PresentationStyle::VectorSvg => Presentation::vector(),
+        };
+        for (role, shape) in shapes {
+            if let Some(skin) = presentation.skins.get_mut(&role) {
+                skin.shape = shape;
+            }
+        }
+        Ok(presentation)
+    }
+}
+
+fn set_style(style: &mut Option<PresentationStyle>, next: PresentationStyle) -> Result<(), String> {
+    match style {
+        Some(current) if *current != next => Err(format!(
+            "conflicting presentation styles: {} and {}",
+            current.label(),
+            next.label()
+        )),
+        _ => {
+            *style = Some(next);
+            Ok(())
+        }
+    }
+}
+
+/// The request's planning text: lowercased, with explicit `graphics:`
+/// directives removed so presentation words never select program forms.
+pub fn planning_text(request: &str) -> String {
+    let lower = request.to_lowercase();
+    let mut out = String::new();
+    let mut rest = lower.as_str();
+    while let Some(hit) = rest.find("graphics:") {
+        out.push_str(&rest[..hit]);
+        let after = &rest[hit + "graphics:".len()..];
+        let end = after.find('\n').unwrap_or(after.len());
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_is_a_neutral_terminal_skin() {
+        let presentation =
+            Presentation::parse("a 20x20 maze with ghosts, pellets", None).expect("presentation");
+        assert_eq!(presentation.style, PresentationStyle::Terminal);
+        assert_eq!(presentation.skin(Role::Actor).glyph, '@');
+        assert_eq!(presentation.skin(Role::Adversary).glyph, 'E');
+        assert_eq!(
+            presentation.skin(Role::Adversary).shape,
+            VectorShape::Diamond
+        );
+    }
+
+    #[test]
+    fn vector_style_alone_does_not_infer_a_ghost_shape() {
+        let presentation =
+            Presentation::parse("a 20x20 maze with ghost sprites, vector sprites", None)
+                .expect("presentation");
+        assert_eq!(presentation.style, PresentationStyle::VectorSvg);
+        assert_eq!(
+            presentation.skin(Role::Adversary).shape,
+            VectorShape::Diamond
+        );
+    }
+
+    #[test]
+    fn shape_is_selected_only_by_an_explicit_graphics_directive() {
+        let presentation = Presentation::parse(
+            "a 20x20 maze with ghosts, pellets, score graphics: vector-svg actor=wedge adversary=ghost",
+            None,
+        )
+        .expect("presentation");
+        assert_eq!(presentation.style, PresentationStyle::VectorSvg);
+        assert_eq!(presentation.skin(Role::Actor).shape, VectorShape::Wedge);
+        assert_eq!(presentation.skin(Role::Adversary).shape, VectorShape::Ghost);
+        assert_eq!(presentation.skin(Role::Collectible).shape, VectorShape::Dot);
+    }
+
+    #[test]
+    fn unknown_presentation_tokens_and_shapes_refuse_by_name() {
+        let error = Presentation::parse("a 20x20 maze graphics: vector-svg adversary=blob", None)
+            .expect_err("shape");
+        assert!(
+            error.contains("unsupported presentation shape: `blob`"),
+            "{error}"
+        );
+        let error = Presentation::parse("a 20x20 maze graphics: sparkle", None).expect_err("token");
+        assert!(
+            error.contains("unsupported presentation token: `sparkle`"),
+            "{error}"
+        );
+        let error = Presentation::parse("a 20x20 maze graphics: terminal adversary=ghost", None)
+            .expect_err("style");
+        assert!(error.contains("needs `vector-svg`"), "{error}");
+    }
+
+    #[test]
+    fn planning_text_drops_graphics_so_shapes_do_not_select_forms() {
+        let text =
+            planning_text("a 20x30 snake with food, score graphics: vector-svg adversary=ghost");
+        assert!(!text.contains("ghost"), "{text}");
+        assert!(text.contains("snake"), "{text}");
+    }
+
+    #[test]
+    fn explicit_graphics_field_behaves_like_an_inline_clause() {
+        let presentation = Presentation::parse(
+            "a 20x20 maze with ghosts",
+            Some("vector-svg; adversary=ghost"),
+        )
+        .expect("presentation");
+        assert_eq!(presentation.style, PresentationStyle::VectorSvg);
+        assert_eq!(presentation.skin(Role::Adversary).shape, VectorShape::Ghost);
+    }
+}

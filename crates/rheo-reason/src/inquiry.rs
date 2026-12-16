@@ -3303,7 +3303,7 @@ mod tests {
             panic!("expected an assembled plan, got {snake:?}");
         };
         assert!(
-            receipt.contains("5 derived, 3 template, 0 missing"),
+            receipt.contains("5 derived, 4 template, 0 missing"),
             "{receipt}"
         );
         assert_eq!(plan.steps.last().expect("assemble").action, "assemble");

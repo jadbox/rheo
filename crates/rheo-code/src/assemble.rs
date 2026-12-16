@@ -663,21 +663,13 @@ pub fn assemble_connect(request: &str) -> Result<GeneratedProgram, String> {
     assemble_board_game(&board, request)
 }
 
-/// The grid-body family is the assembler's first shape./// The components the grid-body assembler knows how to compose.
-const GRID_BODY: &[ComponentKind] = &[
-    ComponentKind::Board,
-    ComponentKind::Motion,
-    ComponentKind::Spawn,
-    ComponentKind::Growth,
-    ComponentKind::Input,
-    ComponentKind::Score,
-    ComponentKind::Render,
-    ComponentKind::Loop,
-];
-
-/// Build the program the plan describes.
+/// Assemble a program from the plan's composed components.
+///
+/// There is one driver: every component supplies its realization (a declared
+/// template, a law's derived function, or auxiliary support templates). There
+/// is no game-family branch; changing the composed concepts changes the
+/// emitted program and nothing here names a product.
 pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    // 1. Every component must be realized.
     for component in &plan.components {
         if let Realization::Missing(reason) = &component.realization {
             return Err(format!(
@@ -686,143 +678,42 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
             ));
         }
     }
-    // The component set selects the family, never the game's name.
-    if realized(plan, ComponentKind::Motion, "ball_motion") {
-        return assemble_paddle(plan, request);
-    }
-    if plan
+    let bindings = bindings_for(plan)?;
+    let has_state = plan
         .components
         .iter()
-        .any(|component| component.kind == ComponentKind::Adversary)
-    {
-        return assemble_maze(plan, request);
-    }
-    if plan
-        .components
-        .iter()
-        .any(|component| component.kind == ComponentKind::Clear)
-    {
-        return assemble_falling(plan, request);
-    }
-    // 2. The grid-body family.
-    for component in &plan.components {
-        if !GRID_BODY.contains(&component.kind) {
-            return Err(format!(
-                "the grid-body assembler does not build `{}`",
-                component.kind.label()
-            ));
-        }
-    }
-    let motion = plan
-        .components
-        .iter()
-        .find(|component| component.kind == ComponentKind::Motion)
-        .ok_or("the plan has no motion component")?;
-    // Two edge laws are declared: wrap (the head re-enters the far side) and
-    // clamp (a move stops at the wall). The law is the plan's; the assembler
-    // binds the name its template calls.
-    let clamping = match &motion.realization {
-        Realization::Derived("conditional chain") => false,
-        Realization::Derived("clamp law") => true,
-        other => {
-            return Err(format!(
-                "the motion `{}` is not a declared edge law",
-                other.label()
-            ));
-        }
-    };
-
-    // 3. The roles every grid-body program binds.
-    let mut bindings = BTreeMap::new();
-    let edge_left = if clamping {
-        "0".to_string()
-    } else {
-        format!("{} - 1", plan.width)
-    };
-    let width = plan.width.to_string();
-    let height = plan.height.to_string();
-    for (hole, value) in [
-        ("state", "game"),
-        ("state_ty", "Game"),
-        ("point", "(i32, i32)"),
-        ("body", "snake"),
-        ("spawn", "food"),
-        ("spawn_fn", "food_at"),
-        ("step", "step"),
-        ("delta", "delta"),
-        ("advance", "advance"),
-        ("score", "score_for"),
-        ("render", "render"),
-        ("wrap", if clamping { "clamp" } else { "wrap" }),
-        ("edge_left", edge_left.as_str()),
-        ("width", width.as_str()),
-        ("height", height.as_str()),
-        ("cx", &format!("{}", plan.width / 2)),
-        ("cy", &format!("{}", plan.height / 2)),
-        ("multiplier", "6364136223846793005"),
-        ("increment", "1442695040888963407"),
-        ("demo_var", "RHEO_DEMO"),
-        ("demo_frames", "3"),
-        ("tick_ms", "120"),
-        ("controls", "wasd/hjkl move, q quits"),
-        ("spawn_glyph", "*"),
-        ("head_glyph", "@"),
-        ("body_glyph", "o"),
-        ("empty_glyph", "."),
-        ("score_step", &plan.score_step.to_string()),
-        ("up", "b'w' | b'k'"),
-        ("down", "b's' | b'j'"),
-        ("left", "b'a' | b'h'"),
-        ("right", "b'd' | b'l'"),
-    ] {
-        bindings.insert(hole, value.to_string());
+        .any(|component| component.kind == ComponentKind::State);
+    if !has_state {
+        return Err("the plan has no state component".to_string());
     }
 
-    // 3. The state shape, then the derived parts from the laws.
-    let mut templated = vec!["grid_state".to_string()];
-    let mut main_source = bind("grid_state", &bindings)?;
-    main_source.push_str("\n\n");
     let mut derived = Vec::new();
-    let edge_sentence = if clamping {
-        // Clamp: a move past an edge stops at it.
-        "returns `0` when `value < 0`; returns `limit - 1` when `value >= limit`; otherwise `value`."
-    } else {
-        "returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
-    };
-    main_source.push_str(&derived_function(
-        edge_sentence,
-        if clamping {
-            "fn clamp(value: i32, limit: i32) -> i32"
-        } else {
-            "fn wrap(value: i32, limit: i32) -> i32"
-        },
-        &mut derived,
-    )?);
-    main_source.push_str(&derived_function(
-        "inserts `head` at the front of `snake`; drops the last `snake` element when `grow` is false.",
-        "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool)",
-        &mut derived,
-    )?);
-    main_source.push_str(&derived_function(
-        &format!("returns `eaten * {}`", plan.score_step),
-        "fn score_for(eaten: i64) -> i64",
-        &mut derived,
-    )?);
-
-    // 4. The effect parts are declared templates.
-    let mut template_source = String::new();
-    for name in [
-        "grid_step",
-        "input_delta",
-        "prng_not_on_entity",
-        "terminal_render",
-        "tick_loop",
-        "grid_contract_tests",
-    ] {
-        let text = bind(name, &bindings)?;
-        templated.push(name.to_string());
-        template_source.push_str(&text);
-        template_source.push_str("\n\n");
+    let mut templated = Vec::new();
+    let mut parts = Vec::new();
+    for component in &plan.components {
+        match &component.realization {
+            Realization::Missing(reason) => {
+                return Err(format!(
+                    "the plan is not buildable: `{}` is missing ({reason})",
+                    component.kind.label()
+                ));
+            }
+            Realization::Template(name) => {
+                emit_template(name, &bindings, &mut templated, &mut parts)?;
+            }
+            Realization::Derived(law) => {
+                let text = derive_law(plan, component, law, &mut derived)?;
+                if let Some(text) = text {
+                    parts.push(text);
+                }
+            }
+        }
+        for support in &component.support {
+            emit_template(support, &bindings, &mut templated, &mut parts)?;
+        }
+    }
+    if templated.is_empty() {
+        return Err("the plan emitted no templates".to_string());
     }
 
     let mut source = format!(
@@ -831,9 +722,7 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
          //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
          use std::io::{{Read, Write}};\n\n"
     );
-    source.push_str(main_source.trim_end());
-    source.push_str("\n\n");
-    source.push_str(template_source.trim_end());
+    source.push_str(parts.join("\n\n").trim_end());
     source.push('\n');
 
     let binary = binary_name(&plan.name);
@@ -854,287 +743,234 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     })
 }
 
-/// Whether the plan realizes `kind` from the named template.
-fn realized(plan: &ProgramPlan, kind: ComponentKind, name: &str) -> bool {
-    plan.components.iter().any(|component| {
-        component.kind == kind
-            && matches!(&component.realization, Realization::Template(template) if *template == name)
-    })
+fn emit_template(
+    name: &str,
+    bindings: &BTreeMap<&'static str, String>,
+    templated: &mut Vec<String>,
+    parts: &mut Vec<String>,
+) -> Result<(), String> {
+    if templated.iter().any(|seen| seen == name) {
+        return Ok(());
+    }
+    let text = bind(name, bindings)?;
+    templated.push(name.to_string());
+    parts.push(text);
+    Ok(())
 }
 
-/// The paddle-ball-brick family: a paddle moved by keys, a ball that moves and
-/// reflects at the edges, bricks removed and scored on contact, and win/loss.
-/// The family is selected by its motion/collision components, never by a game
-/// name.
-fn assemble_paddle(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    for (kind, name) in [
-        (ComponentKind::Motion, "ball_motion"),
-        (ComponentKind::Spawn, "center_spawn"),
-        (ComponentKind::Collision, "brick_collision"),
-        (ComponentKind::Render, "paddle_render"),
-        (ComponentKind::Loop, "paddle_loop"),
-    ] {
-        if !realized(plan, kind, name) {
+/// Emit the derived function a law realization names, if it has a body.
+fn derive_law(
+    plan: &ProgramPlan,
+    component: &rheo_reason::program_plan::ProgramComponent,
+    law: &str,
+    derived: &mut Vec<String>,
+) -> Result<Option<String>, String> {
+    let text = match (component.kind, law) {
+        (_, "literal board size") | (_, "literal dispatch") => return Ok(None),
+        (ComponentKind::Motion, "conditional chain") => derived_function(
+            "returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`.",
+            "fn wrap(value: i32, limit: i32) -> i32",
+            derived,
+        )?,
+        (ComponentKind::Motion, "clamp law") => derived_function(
+            "returns `0` when `value < 0`; returns `limit - 1` when `value >= limit`; otherwise `value`.",
+            "fn clamp(value: i32, limit: i32) -> i32",
+            derived,
+        )?,
+        (ComponentKind::Growth, "state mutation") => derived_function(
+            "inserts `head` at the front of `snake`; drops the last `snake` element when `grow` is false.",
+            "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool)",
+            derived,
+        )?,
+        (ComponentKind::Score, "literal arithmetic") => {
+            let grid = plan.components.iter().any(|component| {
+                component.kind == ComponentKind::State
+                    && component.realization == Realization::Template("grid_state")
+            });
+            let argument = if grid { "eaten" } else { "cleared" };
+            derived_function(
+                &format!("returns `{argument} * {}`", plan.score_step),
+                &format!("fn score_for({argument}: i64) -> i64"),
+                derived,
+            )?
+        }
+        (kind, other) => {
             return Err(format!(
-                "the paddle family needs `{}` from `{name}`",
+                "the `{}` component's derived law `{other}` has no emitter",
                 kind.label()
             ));
         }
-    }
+    };
+    Ok(Some(text))
+}
 
+/// Hole values shared by the declared templates. The set is a naming
+/// vocabulary for template holes; it never selects or omits a form.
+fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, String> {
+    let state = plan
+        .components
+        .iter()
+        .find(|component| component.kind == ComponentKind::State)
+        .ok_or("the plan has no state component")?;
+    let state_template = match &state.realization {
+        Realization::Template(name) => *name,
+        other => {
+            return Err(format!(
+                "the state component is not a declared template: {}",
+                other.label()
+            ));
+        }
+    };
     let mut bindings = BTreeMap::new();
-    for (hole, value) in [
+    let width = plan.width.to_string();
+    let height = plan.height.to_string();
+    let score_step = plan.score_step.to_string();
+    let start_x = plan.start.0.to_string();
+    let start_y = plan.start.1.to_string();
+    let common: Vec<(&'static str, &str)> = vec![
         ("state", "game"),
         ("state_ty", "Game"),
-        ("width", plan.width.to_string().as_str()),
-        ("height", plan.height.to_string().as_str()),
-        ("spawn", "spawn"),
-        ("bricks_fill", "bricks_fill"),
-        ("paddle_move", "paddle_move"),
-        ("step", "step"),
-        ("collide", "collide"),
+        ("width", &width),
+        ("height", &height),
+        ("start_x", &start_x),
+        ("start_y", &start_y),
         ("render", "render"),
         ("score", "score_for"),
+        ("score_step", &score_step),
         ("demo_var", "RHEO_DEMO"),
         ("demo_frames", "3"),
-        ("tick_ms", "120"),
-        ("controls", "arrows or a/d move, q quits"),
-    ] {
-        bindings.insert(hole, value.to_string());
-    }
-
-    let mut derived = Vec::new();
-    let mut source = format!(
-        "//! Generated by rheo from: {request}\n//!\n\
-         //! The value parts are the laws' output; the effects are declared\n\
-         //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
-         use std::io::{{Read, Write}};\n\n"
-    );
-    source.push_str(&bind("ball_state", &bindings)?);
-    source.push_str("\n\n");
-    source.push_str(&derived_function(
-        &format!("returns `cleared * {}`", plan.score_step),
-        "fn score_for(cleared: i64) -> i64",
-        &mut derived,
-    )?);
-
-    let mut templated = vec!["ball_state".to_string()];
-    for name in [
-        "ball_motion",
-        "center_spawn",
-        "brick_collision",
-        "paddle_render",
-        "paddle_loop",
-        "brick_contract_tests",
-    ] {
-        source.push_str(&bind(name, &bindings)?);
-        source.push_str("\n\n");
-        templated.push(name.to_string());
-    }
-
-    let binary = binary_name(&plan.name);
-    let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n"
-    );
-    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            ("src/main.rs".to_string(), source),
-        ],
-        derived,
-        templated,
-        test_plan,
-    })
-}
-
-/// The maze family: walls, pellets, a player, and a chasing adversary. The
-/// level is a declared maze template, so the game is the components.
-fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    for (kind, name) in [
-        (ComponentKind::Motion, "maze_step"),
-        (ComponentKind::Spawn, "scatter_pellets"),
-        (ComponentKind::Collision, "pellet_collect"),
-        (ComponentKind::Adversary, "chase_step"),
-        (ComponentKind::Render, "maze_render"),
-        (ComponentKind::Loop, "maze_loop"),
-    ] {
-        if !realized(plan, kind, name) {
-            return Err(format!(
-                "the maze family needs `{}` from `{name}`",
-                kind.label()
-            ));
-        }
-    }
-
-    let mut bindings = BTreeMap::new();
-    for (hole, value) in [
-        ("state", "game"),
-        ("state_ty", "Game"),
-        ("width", plan.width.to_string().as_str()),
-        ("height", plan.height.to_string().as_str()),
-        ("start_x", plan.start.0.to_string().as_str()),
-        ("start_y", plan.start.1.to_string().as_str()),
-        ("spawn", "scatter"),
-        ("ghosts_start", "ghosts_start"),
-        ("ghost_count", "4"),
-        ("step", "step"),
-        ("chase", "chase"),
-        ("collect", "collect"),
-        ("won", "won"),
-        ("contact", "contact"),
-        ("render", "render"),
-        ("score", "score_for"),
-        ("demo_var", "RHEO_DEMO"),
-        ("demo_frames", "3"),
-        ("tick_ms", "250"),
-        ("controls", "arrows or wasd move, q quits"),
-        ("score_step", plan.score_step.to_string().as_str()),
-    ] {
-        bindings.insert(hole, value.to_string());
-    }
-
-    let mut derived = Vec::new();
-    let mut source = format!(
-        "//! Generated by rheo from: {request}\n//!\n\
-         //! The value parts are the laws' output; the effects are declared\n\
-         //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
-         use std::io::{{Read, Write}};\n\n"
-    );
-    source.push_str(&bind("maze_state", &bindings)?);
-    source.push_str("\n\n");
-    source.push_str(&derived_function(
-        &format!("returns `cleared * {}`", plan.score_step),
-        "fn score_for(cleared: i64) -> i64",
-        &mut derived,
-    )?);
-
-    let mut templated = vec!["maze_state".to_string()];
-    for name in [
-        "maze_walls",
-        "maze_step",
-        "scatter_pellets",
-        "chase_step",
-        "pellet_collect",
-        "adversary_contact",
-        "maze_render",
-        "maze_loop",
-        "maze_contract_tests",
-    ] {
-        source.push_str(&bind(name, &bindings)?);
-        source.push_str("\n\n");
-        templated.push(name.to_string());
-    }
-
-    let binary = binary_name(&plan.name);
-    let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n"
-    );
-    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            ("src/main.rs".to_string(), source),
-        ],
-        derived,
-        templated,
-        test_plan,
-    })
-}
-
-/// The falling-block family: a cell grid, a piece that falls, locks, and
-/// clears full rows. Every part is a declared template or a law.
-fn assemble_falling(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    for (kind, name) in [
-        (ComponentKind::Motion, "gravity_step"),
-        (ComponentKind::Spawn, "piece_spawn"),
-        (ComponentKind::Clear, "line_clear"),
-        (ComponentKind::Render, "falling_render"),
-        (ComponentKind::Loop, "falling_loop"),
-    ] {
-        if !realized(plan, kind, name) {
-            return Err(format!(
-                "the falling family needs `{}` from `{name}`",
-                kind.label()
-            ));
-        }
-    }
-
-    let mut bindings = BTreeMap::new();
-    for (hole, value) in [
-        ("state", "game"),
-        ("state_ty", "Game"),
-        ("width", plan.width.to_string().as_str()),
-        ("height", plan.height.to_string().as_str()),
-        ("kinds", "5"),
         ("multiplier", "6364136223846793005"),
         ("increment", "1442695040888963407"),
-        ("spawn", "spawn"),
-        ("step", "step"),
-        ("lock", "lock"),
-        ("clear", "clear_lines"),
-        ("score", "score_for"),
-        ("render", "render"),
-        ("demo_var", "RHEO_DEMO"),
-        ("demo_frames", "3"),
-        ("tick_ms", "400"),
-        ("controls", "arrows or h/l move, k rotate, j drop, q quits"),
-        ("score_step", plan.score_step.to_string().as_str()),
-    ] {
+    ];
+    for (hole, value) in common {
         bindings.insert(hole, value.to_string());
     }
-
-    let mut derived = Vec::new();
-    let mut source = format!(
-        "//! Generated by rheo from: {request}\n//!\n\
-         //! The value parts are the laws' output; the effects are declared\n\
-         //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
-         use std::io::{{Read, Write}};\n\n"
-    );
-    source.push_str(&bind("falling_state", &bindings)?);
-    source.push_str("\n\n");
-    source.push_str(&derived_function(
-        &format!("returns `cleared * {}`", plan.score_step),
-        "fn score_for(cleared: i64) -> i64",
-        &mut derived,
-    )?);
-
-    let mut templated = vec!["falling_state".to_string()];
-    for name in [
-        "falling_shape",
-        "piece_spawn",
-        "gravity_step",
-        "piece_lock",
-        "line_clear",
-        "falling_render",
-        "falling_loop",
-        "falling_contract_tests",
-    ] {
-        source.push_str(&bind(name, &bindings)?);
-        source.push_str("\n\n");
-        templated.push(name.to_string());
+    match state_template {
+        "maze_state" => {
+            for (hole, value) in [
+                ("spawn", "scatter"),
+                ("ghosts_start", "ghosts_start"),
+                ("ghost_count", "4"),
+                ("step", "step"),
+                ("chase", "chase"),
+                ("collect", "collect"),
+                ("won", "won"),
+                ("contact", "contact"),
+                ("tick_ms", "250"),
+                ("controls", "arrows or wasd move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "grid_state" => {
+            let clamping = plan.components.iter().any(|component| {
+                component.kind == ComponentKind::Motion
+                    && component.realization == Realization::Derived("clamp law")
+            });
+            let edge_left = if clamping {
+                "0".to_string()
+            } else {
+                format!("{} - 1", plan.width)
+            };
+            let cx = (plan.width / 2).to_string();
+            let cy = (plan.height / 2).to_string();
+            let up = "b'w' | b'k'".to_string();
+            let down = "b's' | b'j'".to_string();
+            let left = "b'a' | b'h'".to_string();
+            let right = "b'd' | b'l'".to_string();
+            let grid: Vec<(&'static str, &str)> = vec![
+                ("point", "(i32, i32)"),
+                ("body", "snake"),
+                ("spawn", "food"),
+                ("spawn_fn", "food_at"),
+                ("step", "step"),
+                ("delta", "delta"),
+                ("advance", "advance"),
+                ("wrap", if clamping { "clamp" } else { "wrap" }),
+                ("edge_left", &edge_left),
+                ("cx", &cx),
+                ("cy", &cy),
+                ("tick_ms", "120"),
+                ("controls", "wasd/hjkl move, q quits"),
+                ("spawn_glyph", "*"),
+                ("head_glyph", "@"),
+                ("body_glyph", "o"),
+                ("empty_glyph", "."),
+                ("up", &up),
+                ("down", &down),
+                ("left", &left),
+                ("right", &right),
+            ];
+            for (hole, value) in grid {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "falling_state" => {
+            for (hole, value) in [
+                ("kinds", "5"),
+                ("spawn", "spawn"),
+                ("step", "step"),
+                ("lock", "lock"),
+                ("clear", "clear_lines"),
+                ("tick_ms", "400"),
+                ("controls", "arrows or h/l move, k rotate, j drop, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "ball_state" => {
+            for (hole, value) in [
+                ("spawn", "spawn"),
+                ("bricks_fill", "bricks_fill"),
+                ("paddle_move", "paddle_move"),
+                ("step", "step"),
+                ("collide", "collide"),
+                ("tick_ms", "120"),
+                ("controls", "arrows or a/d move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        other => {
+            return Err(format!("no binding vocabulary for state template `{other}`"));
+        }
     }
-
-    let binary = binary_name(&plan.name);
-    let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n"
-    );
-    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            ("src/main.rs".to_string(), source),
-        ],
-        derived,
-        templated,
-        test_plan,
-    })
+    let presentation = &plan.presentation;
+    let actor = presentation.skin(rheo_reason::presentation::Role::Actor);
+    let adversary = presentation.skin(rheo_reason::presentation::Role::Adversary);
+    let collectible = presentation.skin(rheo_reason::presentation::Role::Collectible);
+    let wall = presentation.skin(rheo_reason::presentation::Role::Wall);
+    let presentation_bindings: Vec<(&'static str, String)> = vec![
+        ("actor_glyph", actor.glyph.to_string()),
+        ("adversary_glyph", adversary.glyph.to_string()),
+        ("collectible_glyph", collectible.glyph.to_string()),
+        ("wall_glyph", wall.glyph.to_string()),
+        ("actor_r", actor.rgb.0.to_string()),
+        ("actor_g", actor.rgb.1.to_string()),
+        ("actor_b", actor.rgb.2.to_string()),
+        ("adversary_r", adversary.rgb.0.to_string()),
+        ("adversary_g", adversary.rgb.1.to_string()),
+        ("adversary_b", adversary.rgb.2.to_string()),
+        ("collectible_r", collectible.rgb.0.to_string()),
+        ("collectible_g", collectible.rgb.1.to_string()),
+        ("collectible_b", collectible.rgb.2.to_string()),
+        ("wall_r", wall.rgb.0.to_string()),
+        ("wall_g", wall.rgb.1.to_string()),
+        ("wall_b", wall.rgb.2.to_string()),
+        ("actor_shape", actor.shape.code().to_string()),
+        ("adversary_shape", adversary.shape.code().to_string()),
+        ("collectible_shape", collectible.shape.code().to_string()),
+        ("wall_shape", wall.shape.code().to_string()),
+        ("actor_fill", actor.fill.clone()),
+        ("adversary_fill", adversary.fill.clone()),
+        ("collectible_fill", collectible.fill.clone()),
+        ("wall_fill", wall.fill.clone()),
+        ("bg_fill", "#070712".to_string()),
+    ];
+    for (hole, value) in presentation_bindings {
+        bindings.insert(hole, value);
+    }
+    Ok(bindings)
 }
 
 /// Bind one template from the plan's role map: only its own holes.
@@ -1229,6 +1065,41 @@ mod tests {
     }
 
     #[test]
+    fn graphics_are_supplied_by_the_presentation_not_the_maze_template() {
+        let terminal = rheo_reason::program_plan::plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows",
+        )
+        .expect("terminal");
+        let terminal_program = assemble(&terminal, "maze").expect("assemble");
+        let terminal_source = terminal_program.file("src/main.rs").expect("main");
+        assert!(!terminal_source.contains("maze_render_vector"));
+        assert!(terminal_source.contains("'E'"), "neutral adversary glyph");
+        assert!(!terminal_source.contains("CLASSIC"), "no canned Pac-Man level");
+        assert!(!terminal_source.contains("#............##............#"));
+
+        let neutral_vector = rheo_reason::program_plan::plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg",
+        )
+        .expect("vector");
+        let neutral_program = assemble(&neutral_vector, "maze").expect("assemble");
+        let neutral_source = neutral_program.file("src/main.rs").expect("main");
+        assert!(
+            neutral_source.contains("const ADVERSARY_SHAPE: u8 = 6;"),
+            "{neutral_source}"
+        );
+        assert!(neutral_program.templated.iter().any(|name| name == "maze_render_vector"));
+
+        let explicit = rheo_reason::program_plan::plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg actor=wedge adversary=ghost",
+        )
+        .expect("vector explicit");
+        let explicit_program = assemble(&explicit, "maze").expect("assemble");
+        let explicit_source = explicit_program.file("src/main.rs").expect("main");
+        assert!(explicit_source.contains("const ACTOR_SHAPE: u8 = 8;"));
+        assert!(explicit_source.contains("const ADVERSARY_SHAPE: u8 = 7;"));
+    }
+
+    #[test]
     fn a_component_outside_the_family_refuses_by_name() {
         let mut plan = snake_plan();
         plan.components.push(ProgramComponent {
@@ -1236,6 +1107,7 @@ mod tests {
             obligation: "a contact".to_string(),
             realization: Realization::Derived("contact"),
             params: Vec::new(),
+            support: Vec::new(),
         });
         let reason = assemble(&plan, "x").expect_err("collision");
         assert!(reason.contains("collision"), "{reason}");

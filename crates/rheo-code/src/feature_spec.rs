@@ -43,6 +43,8 @@ pub struct FeatureSpec {
     pub storage: Option<String>,
     pub commands: Vec<String>,
     pub surface: Option<String>,
+    /// Explicit presentation/style request; never inferred from the claim.
+    pub graphics: Option<String>,
 }
 
 impl FeatureSpec {
@@ -68,6 +70,7 @@ impl FeatureSpec {
             storage: None,
             commands: Vec::new(),
             surface: None,
+            graphics: None,
         }
     }
 
@@ -86,6 +89,7 @@ impl FeatureSpec {
             storage: None,
             commands: Vec::new(),
             surface: None,
+            graphics: None,
         }
     }
 
@@ -103,6 +107,7 @@ impl FeatureSpec {
             storage: None,
             commands: Vec::new(),
             surface: None,
+            graphics: None,
         }
     }
 
@@ -127,6 +132,7 @@ impl FeatureSpec {
             "storage": self.storage,
             "commands": self.commands,
             "surface": self.surface,
+            "graphics": self.graphics,
         })
     }
 }
@@ -169,6 +175,7 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                     storage: None,
                     commands: Vec::new(),
                     surface: None,
+                    graphics: None,
                 });
             } else if let Some(value) = field(part, "inputs:")
                 && let Some(builder) = current.as_mut()
@@ -194,6 +201,10 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                 && let Some(builder) = current.as_mut()
             {
                 builder.surface = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "graphics:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.graphics = Some(value.trim().to_string());
             }
         }
     }
@@ -254,6 +265,7 @@ struct Builder {
     storage: Option<String>,
     commands: Vec<String>,
     surface: Option<String>,
+    graphics: Option<String>,
 }
 
 impl Builder {
@@ -286,6 +298,7 @@ impl Builder {
             row.storage = self.storage;
             row.commands = self.commands;
             row.surface = self.surface;
+            row.graphics = self.graphics;
             return row;
         }
         let mut row = FeatureSpec::defined(
@@ -299,6 +312,7 @@ impl Builder {
         row.storage = self.storage;
         row.commands = self.commands;
         row.surface = self.surface;
+        row.graphics = self.graphics;
         row
     }
 }
@@ -315,7 +329,7 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 
 fn field_count(line: &str) -> usize {
     let lower = line.to_ascii_lowercase();
-    ["feature:", "inputs:", "outputs:", "acceptance:", "storage:", "commands:", "surface:"]
+    ["feature:", "inputs:", "outputs:", "acceptance:", "storage:", "commands:", "surface:", "graphics:"]
         .iter()
         .filter(|key| lower.contains(*key))
         .count()
@@ -342,6 +356,17 @@ fn split_commands(value: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_graphics_field_is_parsed_as_explicit_presentation() {
+        let rows = parse_document(
+            "doc.md",
+            "Feature: a 20x20 maze with ghosts\nInputs: arrows\nOutputs: a game\nAcceptance: it runs\nGraphics: vector-svg; adversary=ghost\n",
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, FeatureStatus::Defined);
+        assert_eq!(rows[0].graphics.as_deref(), Some("vector-svg; adversary=ghost"));
+    }
 
     #[test]
     fn a_complete_block_is_defined_and_cited() {

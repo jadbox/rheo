@@ -10,6 +10,7 @@
 use crate::proposal::Citation;
 use crate::test_plan::{Action, Assertion, Step, TestCase, TestPlan};
 use rheo_reason::form::{self, FormMatch};
+use rheo_reason::presentation::PresentationStyle;
 use rheo_reason::program_plan::ProgramPlan;
 use std::collections::BTreeMap;
 
@@ -52,8 +53,21 @@ fn cited_obligations(matched: &FormMatch<'_>, slots: &[&str]) -> String {
         .join("; ")
 }
 
+fn frame_assertions(plan: &ProgramPlan) -> Vec<Assertion> {
+    match plan.presentation.style {
+        PresentationStyle::Terminal => vec![Assertion::StdoutContains("\x1b[H".to_string())],
+        PresentationStyle::VectorSvg => vec![
+            Assertion::FileExists(FRAME_PATH.to_string()),
+            Assertion::FileNonEmpty(FRAME_PATH.to_string()),
+        ],
+    }
+}
+
+const FRAME_PATH: &str = ".rheo/frames/frame-000.svg";
+
 fn base_observations(plan: &ProgramPlan, matched: &FormMatch<'_>) -> Vec<Assertion> {
-    let mut assertions = vec![Assertion::ExitCode(0), Assertion::StdoutContains("\x1b[H".to_string())];
+    let mut assertions = vec![Assertion::ExitCode(0)];
+    assertions.extend(frame_assertions(plan));
     if matched.form.observation.contains(&"score") {
         assertions.push(Assertion::StdoutContains("\"score\":0".to_string()));
     }
@@ -182,11 +196,11 @@ fn maze_plan(
             };
             let mut assertions = vec![
                 Assertion::ExitCode(0),
-                Assertion::StdoutContains("\x1b[H".to_string()),
                 Assertion::StdoutContains(format!("\"actor\":[{moved_x},{start_y}]")),
                 Assertion::StdoutContains(format!("\"score\":{expected_score}")),
                 Assertion::StdoutContains("\"over\":false".to_string()),
             ];
+            assertions.extend(frame_assertions(plan));
             if matched.form.observation.contains(&"collectibles") {
                 assertions.push(Assertion::StdoutContains("\"collectibles\":".to_string()));
             }
@@ -286,5 +300,19 @@ mod tests {
         }
         let error = plan_for_program(&program, "snake", "request").expect_err("no form");
         assert!(error.contains("no core form matched"), "{error}");
+    }
+
+    #[test]
+    fn vector_presentation_checks_the_declared_frame_observation() {
+        let program = plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg adversary=ghost",
+        )
+        .expect("program plan");
+        let plan = plan_for_program(&program, "maze", "request").expect("plan");
+        assert_eq!(plan.form.as_deref(), Some("maze"));
+        let expect = &plan.cases[0].steps[0].expect;
+        assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::FileExists(path) if path == ".rheo/frames/frame-000.svg")), "{expect:?}");
+        assert!(!expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\x1b[H")), "{expect:?}");
+        assert!(plan.required_capabilities.iter().any(|capability| capability == "file"));
     }
 }

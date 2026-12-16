@@ -58,6 +58,7 @@ pub mod optimize;
 pub mod oracle;
 mod overlay;
 pub mod plan;
+pub mod presentation;
 pub mod program_plan;
 pub mod project_complex;
 pub mod proof;

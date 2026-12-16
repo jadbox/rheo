@@ -5,6 +5,7 @@
 //! product names, or one game's vocabulary. `maze` refines `game_loop`; any
 //! game loop without maze obligations still matches the parent concept.
 
+use crate::presentation::{Presentation, PresentationStyle};
 use crate::program_plan::{ComponentKind, ProgramComponent, ProgramPlan, Realization};
 use std::collections::BTreeMap;
 
@@ -41,7 +42,8 @@ impl<'a> FormMatch<'a> {
     }
 
     pub fn obligation(&self, name: &str) -> Option<&str> {
-        self.slot(name).map(|component| component.obligation.as_str())
+        self.slot(name)
+            .map(|component| component.obligation.as_str())
     }
 }
 
@@ -61,13 +63,41 @@ pub static GAME_LOOP_FORM: FormSpec = FormSpec {
         },
     ],
     optional: &[
-        FormRequirement { slot: "board", kind: ComponentKind::Board, obligation_contains: "" },
-        FormRequirement { slot: "motion", kind: ComponentKind::Motion, obligation_contains: "" },
-        FormRequirement { slot: "spawn", kind: ComponentKind::Spawn, obligation_contains: "" },
-        FormRequirement { slot: "collision", kind: ComponentKind::Collision, obligation_contains: "" },
-        FormRequirement { slot: "adversary", kind: ComponentKind::Adversary, obligation_contains: "" },
-        FormRequirement { slot: "input", kind: ComponentKind::Input, obligation_contains: "" },
-        FormRequirement { slot: "score", kind: ComponentKind::Score, obligation_contains: "" },
+        FormRequirement {
+            slot: "board",
+            kind: ComponentKind::Board,
+            obligation_contains: "",
+        },
+        FormRequirement {
+            slot: "motion",
+            kind: ComponentKind::Motion,
+            obligation_contains: "",
+        },
+        FormRequirement {
+            slot: "spawn",
+            kind: ComponentKind::Spawn,
+            obligation_contains: "",
+        },
+        FormRequirement {
+            slot: "collision",
+            kind: ComponentKind::Collision,
+            obligation_contains: "",
+        },
+        FormRequirement {
+            slot: "adversary",
+            kind: ComponentKind::Adversary,
+            obligation_contains: "",
+        },
+        FormRequirement {
+            slot: "input",
+            kind: ComponentKind::Input,
+            obligation_contains: "",
+        },
+        FormRequirement {
+            slot: "score",
+            kind: ComponentKind::Score,
+            obligation_contains: "",
+        },
     ],
     observation: &["score", "over"],
 };
@@ -176,6 +206,660 @@ fn find_component<'a>(
     })
 }
 
+/// A component a concept contributes to the composed plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConceptComponent {
+    pub kind: ComponentKind,
+    pub obligation: &'static str,
+    pub realization: ConceptRealization,
+    /// Auxiliary templates this contribution needs (helpers, contract tests).
+    pub support: &'static [&'static str],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConceptRealization {
+    Derived(&'static str),
+    Template(&'static str),
+}
+
+/// A composable high-level concept. Selection reads the request's structure;
+/// the concept declares its dependencies, conflicts, and contributions.
+#[derive(Clone, Copy, Debug)]
+pub struct ConceptForm {
+    pub name: &'static str,
+    pub requires: &'static [&'static str],
+    pub conflicts: &'static [&'static str],
+    pub provides: &'static [ConceptComponent],
+}
+
+const fn derived(
+    kind: ComponentKind,
+    obligation: &'static str,
+    law: &'static str,
+) -> ConceptComponent {
+    ConceptComponent {
+        kind,
+        obligation,
+        realization: ConceptRealization::Derived(law),
+        support: &[],
+    }
+}
+
+const fn template(
+    kind: ComponentKind,
+    obligation: &'static str,
+    template: &'static str,
+) -> ConceptComponent {
+    ConceptComponent {
+        kind,
+        obligation,
+        realization: ConceptRealization::Template(template),
+        support: &[],
+    }
+}
+
+const fn with_support(
+    mut component: ConceptComponent,
+    support: &'static [&'static str],
+) -> ConceptComponent {
+    component.support = support;
+    component
+}
+
+const MOTION_CONFLICTS: &[&str] = &[
+    "walled_motion",
+    "falling_motion",
+    "paddle_motion",
+    "wrap_motion",
+    "reflect_gap",
+    "obstacle_gap",
+    "clamp_motion",
+    "motion_gap",
+];
+const SPAWN_CONFLICTS: &[&str] = &[
+    "food_spawn",
+    "piece_spawn",
+    "collectible_field",
+    "ball_spawn",
+];
+const COLLISION_CONFLICTS: &[&str] = &["pickup_score", "brick_break", "collision_gap"];
+const SURFACE_CONFLICTS: &[&str] = &[
+    "maze_surface",
+    "paddle_surface",
+    "falling_surface",
+    "grid_surface",
+];
+
+/// The composable high-level forms. Each provides program components; the
+/// planner composes them instead of choosing a monolithic family.
+pub const CONCEPTS: &[ConceptForm] = &[
+    ConceptForm {
+        name: "grid_board",
+        requires: &[],
+        conflicts: &[],
+        provides: &[derived(
+            ComponentKind::Board,
+            "`0 <= x < {width}` and `0 <= y < {height}`",
+            "literal board size",
+        )],
+    },
+    ConceptForm {
+        name: "chase_adversary",
+        requires: &[],
+        conflicts: &[],
+        provides: &[with_support(
+            template(
+                ComponentKind::Adversary,
+                "an adversary moves one cell per turn",
+                "chase_step",
+            ),
+            &["adversary_contact"],
+        )],
+    },
+    ConceptForm {
+        name: "walled_motion",
+        requires: &["chase_adversary"],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[template(
+            ComponentKind::Motion,
+            "the player moves one cell unless a wall blocks",
+            "maze_step",
+        )],
+    },
+    ConceptForm {
+        name: "falling_motion",
+        requires: &[],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[with_support(
+            template(
+                ComponentKind::Motion,
+                "the piece falls one row per tick until it is blocked",
+                "gravity_step",
+            ),
+            &["piece_lock"],
+        )],
+    },
+    ConceptForm {
+        name: "paddle_motion",
+        requires: &[],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[template(
+            ComponentKind::Motion,
+            "the paddle moves horizontally and the ball reflects at edges and bricks",
+            "ball_motion",
+        )],
+    },
+    ConceptForm {
+        name: "wrap_motion",
+        requires: &[],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[with_support(
+            derived(
+                ComponentKind::Motion,
+                "the head stays on the board after a move",
+                "conditional chain",
+            ),
+            &["grid_step"],
+        )],
+    },
+    ConceptForm {
+        name: "reflect_gap",
+        requires: &[],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[derived(
+            ComponentKind::Motion,
+            "the velocity reflects at an edge",
+            "missing: reflect a velocity at an edge",
+        )],
+    },
+    ConceptForm {
+        name: "obstacle_gap",
+        requires: &[],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[derived(
+            ComponentKind::Motion,
+            "the player moves one cell unless a wall blocks",
+            "missing: an obstacle law: a wall blocks the move",
+        )],
+    },
+    ConceptForm {
+        name: "clamp_motion",
+        requires: &[],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[with_support(
+            derived(
+                ComponentKind::Motion,
+                "the head moves by one cell per turn and stays on the board",
+                "clamp law",
+            ),
+            &["grid_step"],
+        )],
+    },
+    ConceptForm {
+        name: "motion_gap",
+        requires: &[],
+        conflicts: MOTION_CONFLICTS,
+        provides: &[derived(
+            ComponentKind::Motion,
+            "the head moves by one cell per turn",
+            "missing: a declared motion law",
+        )],
+    },
+    ConceptForm {
+        name: "food_spawn",
+        requires: &[],
+        conflicts: SPAWN_CONFLICTS,
+        provides: &[template(
+            ComponentKind::Spawn,
+            "the spawn is on the board and not on an occupied cell",
+            "prng_not_on_entity",
+        )],
+    },
+    ConceptForm {
+        name: "piece_spawn",
+        requires: &[],
+        conflicts: SPAWN_CONFLICTS,
+        provides: &[with_support(
+            template(
+                ComponentKind::Spawn,
+                "a new piece starts at the top in a free column",
+                "piece_spawn",
+            ),
+            &["falling_shape"],
+        )],
+    },
+    ConceptForm {
+        name: "collectible_field",
+        requires: &[],
+        conflicts: SPAWN_CONFLICTS,
+        provides: &[template(
+            ComponentKind::Spawn,
+            "collectibles fill the free cells of the board",
+            "scatter_pellets",
+        )],
+    },
+    ConceptForm {
+        name: "ball_spawn",
+        requires: &[],
+        conflicts: SPAWN_CONFLICTS,
+        provides: &[template(
+            ComponentKind::Spawn,
+            "the ball starts at the center with a velocity",
+            "center_spawn",
+        )],
+    },
+    ConceptForm {
+        name: "growth",
+        requires: &[],
+        conflicts: &[],
+        provides: &[derived(
+            ComponentKind::Growth,
+            "the body gains one cell and the tail is kept",
+            "state mutation",
+        )],
+    },
+    ConceptForm {
+        name: "pickup_score",
+        requires: &["collectible_field"],
+        conflicts: COLLISION_CONFLICTS,
+        provides: &[template(
+            ComponentKind::Collision,
+            "a contact removes the collectible and scores it",
+            "pellet_collect",
+        )],
+    },
+    ConceptForm {
+        name: "brick_break",
+        requires: &[],
+        conflicts: COLLISION_CONFLICTS,
+        provides: &[template(
+            ComponentKind::Collision,
+            "a paddle returns the ball and a brick hit removes the brick and scores",
+            "brick_collision",
+        )],
+    },
+    ConceptForm {
+        name: "collision_gap",
+        requires: &[],
+        conflicts: COLLISION_CONFLICTS,
+        provides: &[derived(
+            ComponentKind::Collision,
+            "a contact changes the velocity or the score",
+            "missing: a contact rule over state",
+        )],
+    },
+    ConceptForm {
+        name: "line_clear",
+        requires: &[],
+        conflicts: &[],
+        provides: &[template(
+            ComponentKind::Clear,
+            "a full row is removed and the rows above shift down",
+            "line_clear",
+        )],
+    },
+    ConceptForm {
+        name: "directional_input",
+        requires: &[],
+        conflicts: &[],
+        provides: &[derived(
+            ComponentKind::Input,
+            "each `{controls}` key maps to one direction, and no immediate reversal",
+            "literal dispatch",
+        )],
+    },
+    ConceptForm {
+        name: "fixed_score",
+        requires: &[],
+        conflicts: &[],
+        provides: &[derived(
+            ComponentKind::Score,
+            "the score increases by a fixed step on an event",
+            "literal arithmetic",
+        )],
+    },
+    ConceptForm {
+        name: "maze_surface",
+        requires: &["chase_adversary", "walled_motion"],
+        conflicts: SURFACE_CONFLICTS,
+        provides: &[
+            with_support(
+                template(
+                    ComponentKind::State,
+                    "the maze state holds the board, actor, collectibles, adversaries and score",
+                    "maze_state",
+                ),
+                &["maze_walls"],
+            ),
+            template(
+                ComponentKind::Render,
+                "every board cell and the hud are written once per turn",
+                "maze_render",
+            ),
+            with_support(
+                template(
+                    ComponentKind::Loop,
+                    "one turn per tick, with input drained before the step",
+                    "maze_loop",
+                ),
+                &["maze_contract_tests"],
+            ),
+        ],
+    },
+    ConceptForm {
+        name: "paddle_surface",
+        requires: &["paddle_motion"],
+        conflicts: SURFACE_CONFLICTS,
+        provides: &[
+            template(
+                ComponentKind::State,
+                "the paddle state holds the board, paddle, ball, bricks and score",
+                "ball_state",
+            ),
+            template(
+                ComponentKind::Render,
+                "every board cell and the hud are written once per turn",
+                "paddle_render",
+            ),
+            with_support(
+                template(
+                    ComponentKind::Loop,
+                    "one turn per tick, with input drained before the step",
+                    "paddle_loop",
+                ),
+                &["brick_contract_tests"],
+            ),
+        ],
+    },
+    ConceptForm {
+        name: "falling_surface",
+        requires: &["falling_motion"],
+        conflicts: SURFACE_CONFLICTS,
+        provides: &[
+            template(
+                ComponentKind::State,
+                "the falling state holds the board, active piece and score",
+                "falling_state",
+            ),
+            template(
+                ComponentKind::Render,
+                "every board cell and the hud are written once per turn",
+                "falling_render",
+            ),
+            with_support(
+                template(
+                    ComponentKind::Loop,
+                    "one turn per tick, with input drained before the step",
+                    "falling_loop",
+                ),
+                &["falling_contract_tests"],
+            ),
+        ],
+    },
+    ConceptForm {
+        name: "grid_surface",
+        requires: &[],
+        conflicts: SURFACE_CONFLICTS,
+        provides: &[
+            template(
+                ComponentKind::State,
+                "the grid state holds the board, body, spawn and score",
+                "grid_state",
+            ),
+            template(
+                ComponentKind::Render,
+                "every board cell and the hud are written once per turn",
+                "terminal_render",
+            ),
+            with_support(
+                template(
+                    ComponentKind::Loop,
+                    "one turn per tick, with input drained before the step",
+                    "tick_loop",
+                ),
+                &["grid_contract_tests", "input_delta"],
+            ),
+        ],
+    },
+];
+
+pub fn concept(name: &str) -> Option<&'static ConceptForm> {
+    CONCEPTS.iter().find(|concept| concept.name == name)
+}
+
+/// Close a concept set under `requires` and refuse conflicts by name.
+pub fn compose_named(selected: &[&str]) -> Result<Vec<&'static ConceptForm>, String> {
+    let mut names: Vec<&'static str> = Vec::new();
+    let mut stack: Vec<&str> = selected.to_vec();
+    while let Some(name) = stack.pop() {
+        if names.contains(&name) {
+            continue;
+        }
+        let form = concept(name).ok_or_else(|| format!("unknown concept form: `{name}`"))?;
+        names.push(form.name);
+        stack.extend(form.requires.iter().copied());
+    }
+    for form in CONCEPTS {
+        if !names.contains(&form.name) {
+            continue;
+        }
+        for conflict in form.conflicts {
+            if *conflict != form.name && names.contains(conflict) {
+                return Err(format!(
+                    "conflicting form concepts: `{}` and `{}`",
+                    form.name, conflict
+                ));
+            }
+        }
+    }
+    Ok(CONCEPTS
+        .iter()
+        .filter(|form| names.contains(&form.name))
+        .collect())
+}
+
+/// Select the high-level concepts from the request's structure. The game's
+/// noun selects nothing; the behavioral cues and the composition do.
+pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
+    let lower = crate::presentation::planning_text(request);
+    let mut selected = vec!["grid_board"];
+    let adversary = ["ghost", "enem", "adversar"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let falling = ["falling", "gravity", "falls", "drops"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let paddle = paddle_game(&lower);
+    let wrap = lower.contains("wrap");
+    let bounce = lower.contains("bounc") || lower.contains("reflect");
+    let obstacle = ["wall", "maze", "obstacle", "block"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let mover = ["snake", "head", "player", "moves", "wasd"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let motion = if adversary {
+        selected.push("chase_adversary");
+        "walled_motion"
+    } else if falling {
+        "falling_motion"
+    } else if paddle {
+        "paddle_motion"
+    } else if wrap {
+        "wrap_motion"
+    } else if bounce {
+        "reflect_gap"
+    } else if obstacle {
+        "obstacle_gap"
+    } else if mover {
+        "clamp_motion"
+    } else {
+        "motion_gap"
+    };
+    selected.push(motion);
+
+    let spawn = if lower.contains("food") {
+        Some("food_spawn")
+    } else if lower.contains("piece") || lower.contains("block") || lower.contains("tetromino") {
+        Some("piece_spawn")
+    } else if lower.contains("pellet") || lower.contains("dot") || lower.contains("coin") {
+        Some("collectible_field")
+    } else if lower.contains("ball") {
+        Some("ball_spawn")
+    } else {
+        None
+    };
+    if let Some(spawn) = spawn {
+        selected.push(spawn);
+    }
+    if ["grow", "tail", "length"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+    {
+        selected.push("growth");
+    }
+    if lower.contains("pellet") || lower.contains("collect") {
+        selected.push("pickup_score");
+    } else if lower.contains("brick") && (lower.contains("paddle") || lower.contains("ball")) {
+        selected.push("brick_break");
+    } else if lower.contains("paddle") || lower.contains("collide") {
+        selected.push("collision_gap");
+    }
+    if ["line clear", "clears lines", "clear lines", "clear full"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+    {
+        selected.push("line_clear");
+    }
+    if has_controls {
+        selected.push("directional_input");
+    }
+    if lower.contains("score") {
+        selected.push("fixed_score");
+    }
+    let surface = if selected.contains(&"paddle_motion") {
+        "paddle_surface"
+    } else if selected.contains(&"chase_adversary") {
+        "maze_surface"
+    } else if selected.contains(&"falling_motion") {
+        "falling_surface"
+    } else {
+        "grid_surface"
+    };
+    selected.push(surface);
+    selected
+}
+
+fn paddle_game(lower: &str) -> bool {
+    lower.contains("paddle") && lower.contains("ball") && lower.contains("brick")
+}
+
+fn kind_order(kind: ComponentKind) -> u8 {
+    match kind {
+        ComponentKind::State => 0,
+        ComponentKind::Board => 1,
+        ComponentKind::Motion => 2,
+        ComponentKind::Spawn => 3,
+        ComponentKind::Growth => 4,
+        ComponentKind::Collision => 5,
+        ComponentKind::Clear => 6,
+        ComponentKind::Adversary => 7,
+        ComponentKind::Input => 8,
+        ComponentKind::Score => 9,
+        ComponentKind::Render => 10,
+        ComponentKind::Loop => 11,
+    }
+}
+
+/// Compose the selected concepts into one plan. This is the planner's
+/// intelligence step: concepts provide components, closure adds missing
+/// requirements, conflicts refuse, and presentation picks the renderer.
+pub fn compose_plan(
+    request: &str,
+    name: &str,
+    width: u32,
+    height: u32,
+    controls: Option<&'static str>,
+    input_families: Vec<&'static str>,
+    presentation: Presentation,
+) -> Result<ProgramPlan, String> {
+    let names = select_concepts(request, controls.is_some());
+    let selected = compose_named(&names)?;
+    let surface = selected
+        .iter()
+        .find(|form| form.name.ends_with("_surface"))
+        .map(|form| form.name)
+        .unwrap_or("grid_surface");
+    if presentation.style == PresentationStyle::VectorSvg && surface != "maze_surface" {
+        return Err(format!(
+            "unsupported presentation: `vector-svg` is not declared for the `{surface}` surface"
+        ));
+    }
+    let has_line_clear = selected.iter().any(|form| form.name == "line_clear");
+    let score_step = if has_line_clear { 100 } else { 10 };
+    let mut components = Vec::new();
+    for form in &selected {
+        for provided in form.provides {
+            let obligation = provided
+                .obligation
+                .replace("{width}", &width.to_string())
+                .replace("{height}", &height.to_string())
+                .replace("{controls}", controls.unwrap_or("none"));
+            let realization = match provided.realization {
+                ConceptRealization::Derived(law) if law.starts_with("missing: ") => {
+                    Realization::Missing(law.trim_start_matches("missing: ").to_string())
+                }
+                ConceptRealization::Derived(law) => Realization::Derived(law),
+                ConceptRealization::Template(template) => {
+                    let template = if template == "maze_render"
+                        && presentation.style == PresentationStyle::VectorSvg
+                    {
+                        "maze_render_vector"
+                    } else {
+                        template
+                    };
+                    match crate::template::get(template) {
+                        Some(declared) => Realization::Template(declared.name),
+                        None => Realization::Missing(format!("template `{template}` not declared")),
+                    }
+                }
+            };
+            let params = match &realization {
+                Realization::Template(template) => crate::template::get(template)
+                    .map(|declared| declared.params.to_vec())
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            components.push(ProgramComponent {
+                kind: provided.kind,
+                obligation,
+                realization,
+                params,
+                support: provided.support.to_vec(),
+            });
+        }
+    }
+    components.sort_by_key(|component| kind_order(component.kind));
+    let start = if selected.iter().any(|form| form.name == "chase_adversary") {
+        ((width / 2) as i32, height as i32 - 2)
+    } else if selected.iter().any(|form| form.name == "falling_motion") {
+        ((width / 2) as i32, 0)
+    } else {
+        ((width / 2) as i32, (height / 2) as i32)
+    };
+    Ok(ProgramPlan {
+        name: name.to_string(),
+        presentation,
+        width,
+        height,
+        controls,
+        input_families,
+        start,
+        score_step,
+        components,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,9 +867,8 @@ mod tests {
 
     #[test]
     fn a_maze_matches_the_maze_form_and_its_game_loop_parent() {
-        let mut plan = plan_program(
-            "a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd",
-        )
+        let mut plan =
+            plan_program("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd")
         .expect("plan");
         plan.name = "frobnicator".to_string();
         let forms = match_forms(&plan);
@@ -198,16 +881,18 @@ mod tests {
             maze.obligation("motion"),
             Some("the player moves one cell unless a wall blocks")
         );
-        assert!(maze.obligation("collectibles").is_some_and(|text| text.contains("collectibles")));
+        assert!(
+            maze.obligation("collectibles")
+                .is_some_and(|text| text.contains("collectibles"))
+        );
         assert!(maze.form.observation.contains(&"actor"));
         assert!(forms[1].slots.contains_key("render"));
     }
 
     #[test]
     fn a_non_maze_game_matches_only_the_loop_form() {
-        let plan = plan_program(
-            "a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls",
-        )
+        let plan =
+            plan_program("a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls")
         .expect("plan");
         let forms = match_forms(&plan);
         assert_eq!(forms.len(), 1);
@@ -217,10 +902,88 @@ mod tests {
     }
 
     #[test]
-    fn form_matching_uses_obligations_not_realization_names() {
-        let mut plan = plan_program(
-            "a 20x20 maze with ghosts, pellets, walls, score, and arrows",
+    fn concepts_compose_from_behavior_and_close_over_requirements() {
+        let names = select_concepts(
+            "a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd",
+            true,
+        );
+        let composed = compose_named(&names).expect("compose");
+        let names: Vec<_> = composed.iter().map(|form| form.name).collect();
+        for expected in [
+            "grid_board",
+            "chase_adversary",
+            "walled_motion",
+            "collectible_field",
+            "pickup_score",
+            "fixed_score",
+            "directional_input",
+            "maze_surface",
+        ] {
+            assert!(names.contains(&expected), "missing {expected}: {names:?}");
+        }
+        let closure = compose_named(&["pickup_score"]).expect("closure");
+        assert!(closure.iter().any(|form| form.name == "collectible_field"));
+        let conflict = compose_named(&["wrap_motion", "paddle_motion"]).expect_err("conflict");
+        assert!(conflict.contains("conflicting form concepts"), "{conflict}");
+    }
+
+    #[test]
+    fn renaming_the_product_keeps_the_same_composed_plan() {
+        let pacman =
+            plan_program("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd")
+                .expect("pacman");
+        let renamed = plan_program(
+            "a 28x31 frobnicator maze with pellets, ghosts, score, arrow keys and wasd",
         )
+        .expect("renamed");
+        assert_eq!(pacman.components, renamed.components);
+        assert_eq!(pacman.presentation, renamed.presentation);
+    }
+
+    #[test]
+    fn vector_presentation_changes_only_the_declared_renderer() {
+        let terminal =
+            plan_program("a 20x20 maze with ghosts, pellets, score, arrows").expect("terminal");
+        let vector = plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg actor=wedge adversary=ghost",
+        )
+        .expect("vector");
+        let realization = |plan: &ProgramPlan, kind: ComponentKind| {
+            plan.components
+                .iter()
+                .find(|component| component.kind == kind)
+                .map(|component| component.realization.clone())
+        };
+        assert_eq!(
+            realization(&terminal, ComponentKind::Render),
+            Some(Realization::Template("maze_render"))
+        );
+        assert_eq!(
+            realization(&vector, ComponentKind::Render),
+            Some(Realization::Template("maze_render_vector"))
+        );
+        assert_eq!(
+            realization(&terminal, ComponentKind::Motion),
+            realization(&vector, ComponentKind::Motion)
+        );
+        assert_eq!(
+            vector
+                .presentation
+                .skin(crate::presentation::Role::Adversary)
+                .shape,
+            crate::presentation::VectorShape::Ghost
+        );
+        let error = plan_program("a 20x20 snake with food, score, wasd graphics: vector-svg")
+            .expect_err("unsupported surface");
+        assert!(
+            error.contains("not declared for the `grid_surface`"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn form_matching_uses_obligations_not_realization_names() {
+        let mut plan = plan_program("a 20x20 maze with ghosts, pellets, walls, score, and arrows")
         .expect("plan");
         for component in &mut plan.components {
             if !matches!(component.realization, Realization::Missing(_)) {

@@ -73,7 +73,11 @@ pub fn generate_feature(feature: &FeatureSpec) -> Generation {
     {
         return gap(feature, "missing storage: sqlite".to_string());
     }
-    let plan = match plan_program(request) {
+    let planning_text = match &feature.graphics {
+        Some(graphics) => format!("{request} graphics: {graphics}"),
+        None => request.to_string(),
+    };
+    let plan = match plan_program(&planning_text) {
         Ok(plan) => plan,
         Err(reason) => return gap(feature, reason),
     };
@@ -275,6 +279,22 @@ mod tests {
         assert!(matches!(change.oracle, Oracle::Command(ref command) if command == "cargo test --quiet"));
         assert!(!generation.derived.is_empty());
         assert!(!generation.templated.is_empty());
+    }
+
+    #[test]
+    fn a_graphics_field_selects_the_declared_vector_renderer() {
+        let mut feature = feature("a 20x20 maze with ghosts, pellets, score, and arrows");
+        feature.graphics = Some("vector-svg; actor=wedge; adversary=ghost".to_string());
+        let generation = generate_feature(&feature);
+        assert!(generation.ready(), "{generation:?}");
+        assert!(generation.templated.iter().any(|name| name == "maze_render_vector"));
+        let source = generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        assert!(source.contains("const ADVERSARY_SHAPE: u8 = 7;"), "{source}");
     }
 
     #[test]

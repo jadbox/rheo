@@ -90,13 +90,48 @@ source outside Rheo; a generated project is hand-edited; replay disagrees with
 the recorded stable projection.
 
 
-**Vector Pac-Man review (2026-12-16).** The maze renderer gained an optional
-vector SVG mode (`RHEO_VECTOR_DIR`): rounded blue maze wall cells, circular
-pellets/power pellets, a mouth-vector yellow actor rotated by direction, four
-colored ghost bodies with eyes, and a vector score HUD; terminal ASCII remains
-the default for existing tests. The maze loop gained timed key scripts
-(`RHEO_KEY_SCRIPT=frame:key,...`) and now actually calls the declared
-`contact` rule each tick, fixing a gameplay bug where ghost collision never
-ended the game. A 48-frame/8s, 6 fps vector demo with `a/w/d/s` turns reached
-`score 480` alive, with the actor moving across the maze and ghosts tracking;
-frames were rasterized from the generated game's own SVGs.
+**Correction: vector renderer was a hand-authored template (2026-12-16).**
+The earlier vector Pac-Man review put a complete ghost/Pac-Man SVG scene and
+the canonical 28x31 level inside templates. That showed Rheo selecting an
+authored renderer, not deriving graphics. It is withdrawn as an intelligence
+claim.
+
+**Form composition and explicit presentation (2026-12-16).**
+
+- `rheo_reason::form::CONCEPTS` are composable high-level concepts
+  (`grid_board`, motion/spawn/collision/adversary/input/score variants, and a
+  surface). `select_concepts` reads behavior from the request; `compose_named`
+  closes over `requires` and refuses `conflicts` by name (`conflicting form
+  concepts: ...`). Renaming the product keeps the composed component plan
+  identical.
+- `assemble` has one component-driven driver; there is no `assemble_maze` /
+  `assemble_paddle` family branch. Each component's realization supplies its
+  template, derived law, or support templates. A missing or uncomposed
+  component refuses by name.
+- Presentation is explicit input, not inferred from the game: `Graphics:`
+  feature field or inline `graphics:` directive
+  (`vector-svg actor=wedge adversary=ghost`). Default is a neutral terminal
+  skin (`@`, `E`, `.`, `#`); vector defaults are neutral primitives (circle,
+  diamond, dot, block). The generic `draw_shape` vocabulary supports shapes
+  only when the presentation selects them; `ghost` appears only from
+  `adversary=ghost`. Shapes on a non-vector surface or unknown tokens refuse by
+  name. Presentation text is stripped before form selection, so a shape token
+  cannot inject an adversary concept.
+- The canned Pac-Man level is removed from `maze_walls`; mazes are generated
+  from the board dimensions. Terminal and vector renderers read the
+  presentation skins; power-pellet coordinates and Pac-Man colors are gone.
+  Vector tests observe `.rheo/frames/frame-000.svg` (file capability) rather
+  than an ANSI frame home.
+- `maze_loop` retains timed key scripts (`RHEO_KEY_SCRIPT=frame:key,...`) and
+  calls the declared `contact` rule each tick.
+
+Evidence: `rheo-reason` lib 773 pass (`form::` 6, `presentation::` 6,
+`program_plan::` 5, `template::` 5); `rheo-code` lib 115 pass; CLI
+`build`/`generate` pass. Fresh dogfood `tmpagents/pacman-form-vector` was
+written only by
+`rheo ask 'build a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd graphics: vector-svg actor=wedge adversary=ghost into ...'`:
+3/3 matched, report `.rheo/reports/5a1460b6ab4825a1.json`, generated source
+records `ACTOR_SHAPE = 8` (wedge) and `ADVERSARY_SHAPE = 7` (explicit ghost);
+a neutral `vector-svg` request records `ADVERSARY_SHAPE = 6` (diamond). The
+scripted vector run ended at frame 20 with `game over: score 140`, proving
+contact ends the game.

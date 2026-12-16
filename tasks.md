@@ -85,6 +85,17 @@
   *Falsifier:* generated project hand-edited; no input-driven test; loop exceeds
   3 iterations; final report lacks observed/matched details.
 
+- [x] **T10 — Form composition and explicit presentation.**
+  Replace planner if-chain and family assembly with composable high-level
+  concepts (`requires` closure, named conflicts); assembly iterates plan
+  components only; presentation (`graphics:` field/directive) supplies role
+  shapes/glyphs, defaults neutral, strips directives before form selection,
+  and refuses unsupported vector surfaces. Remove the canned Pac-Man level and
+  hardcoded Pac-Man scenes; vector plan observes SVG frame files.
+  *Falsifier:* renaming the product changes components; a ghost shape appears
+  without an explicit presentation; a presentation token selects a game form;
+  a template still embeds the classic maze or Pac-Man colors.
+
 ## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
@@ -112,3 +123,18 @@
   Pac-Man-specific presentation assertion remains. Snake build gets form
   `game_loop` (1 matched). Static template tests (`rheo-reason template::` 5
   pass). Clippy clean for `rheo-reason`, `rheo-code`, `rheo-host`, `rheo-cli`.
+
+
+### Form composition and presentation (2026-12-16)
+
+- `rheo-reason` lib 773 pass (`form::` 6, `presentation::` 6,
+  `program_plan::` 5, `template::` 5); `rheo-code` lib 115 pass; `rheo-cli`
+  `build` 9 pass, `generate` 7 pass; `pacman_corpus` integration passes.
+- Fresh vector dogfood `tmpagents/pacman-form-vector` built only by `rheo ask
+  build ... graphics: vector-svg actor=wedge adversary=ghost into ...`:
+  3/3 matched, report `.rheo/reports/5a1460b6ab4825a1.json`; generated source
+  has `ACTOR_SHAPE = 8`, `ADVERSARY_SHAPE = 7`; neutral vector defaults to
+  `ADVERSARY_SHAPE = 6`; terminal default uses `@`/`E`/`.`/`#` and contains no
+  vector code or classic level. Scripted run ended `game over: score 140` at
+  frame 20 (contact works). The prior hand-authored vector template claim is
+  withdrawn in decision 0224.
