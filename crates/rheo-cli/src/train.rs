@@ -573,8 +573,10 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 );
                 for (scheme, support) in model.support_by_scheme() {
                     println!(
-                        "  {scheme}: shapes={} support={} sources={} bindings={}",
+                        "  {scheme}: shapes={} supported={} single_source={} support={} sources={} bindings={}",
                         support.get("shapes").copied().unwrap_or(0),
+                        support.get("supported_shapes").copied().unwrap_or(0),
+                        support.get("single_source_shapes").copied().unwrap_or(0),
                         support.get("provenance").copied().unwrap_or(0),
                         support.get("sources").copied().unwrap_or(0),
                         support.get("surface_bindings").copied().unwrap_or(0)
@@ -593,12 +595,17 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 );
             } else {
                 println!("model {} (parent {:?})", model.model_id, model.parent_id);
-                for shape in &model.shapes {
+                for shape in model.ranked_shapes() {
+                    let rank = match model.shape_support(shape) {
+                        rheo_host::model::ShapeSupport::Supported => "supported",
+                        rheo_host::model::ShapeSupport::SingleSource => "single-source",
+                    };
                     println!(
-                        "  {} [{}] {} source(s)",
+                        "  {} [{}] [{}] {} source(s)",
                         shape.id,
                         shape.scheme,
-                        shape.provenance.len()
+                        rank,
+                        model.shape_sources(shape)
                     );
                     if shape.scheme == "construction" {
                         println!(

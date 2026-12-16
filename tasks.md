@@ -421,8 +421,12 @@ use by retrieval/domain exploration.
   cues, bindings, and support. Local library retrain: 82 shapes, 1347 surface
   bindings, 238 sections, 502 KB; domain model 13 active domains; `model
   verify` passes.
-- [ ] 13.4 Add held-out/support admission or ranking gates for new shapes
-  (single-source noisy shapes stay witnessed but rank below supported ones).
+- [x] 13.4 Added support ranking gate: `ShapeSupport` (`Supported` >=2 distinct
+  sources vs `SingleSource`), `shape_sources`, `ranked_shapes`, and
+  supported/single-source counts in `support_by_scheme`; `model show` orders
+  supported shapes first and tags rank, while `model stats` reports the split.
+  Fixtures cover manual ranking and cross-source conditional merge vs
+  single-source rule; all shapes remain witnessed.
 - [ ] 13.5 Generalize repeated prose/rule/conditional patterns via LGG and
   emit `generalizes`/`specializes`/`contradicts`/`revises` edges beyond code
   construction/usage.

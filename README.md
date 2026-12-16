@@ -299,7 +299,8 @@ boundary:
   flow back as domain-neutral shape records/provenance while the shape model
   stays free of domain names/kinds/laws. One declarative shape-schema table
   owns slots/cues, surface bindings carry cues with source hashes, and `model
-  stats` reports support by scheme. Manifest/report partitions explain
+  stats` reports support by scheme with supported shapes ranked ahead of
+  single-source witnesses. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 

@@ -1218,3 +1218,14 @@ distinct sources, bindings, and section forms; `rheo model stats` exposes it.
 238 sections, 502 KB; domain model 13 active domains; `model verify` passes.
 Held-out/support ranking, generalized relation edges, and retrieval/domain
 usefulness wiring remain open in tasks §13.
+
+
+### 12.30 Shape support ranking gate
+
+Shapes are ranked by witnessed support without discarding single-source
+witnesses: `ShapeSupport::Supported` requires at least two distinct provenance
+sources, otherwise `SingleSource`. `ShapeModel::ranked_shapes` orders supported
+shapes before single-source ones; `support_by_scheme` reports `supported_shapes`
+and `single_source_shapes`, and `model show`/`stats` expose the rank. Fixtures
+verify multi-source conditional support merges and outranks a single-source
+rule; all witnessed shapes remain in the model.

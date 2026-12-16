@@ -65,6 +65,14 @@ pub struct ShapeProvenance {
     pub locator: String,
 }
 
+pub const SUPPORTED_SHAPE_SOURCES: usize = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ShapeSupport {
+    SingleSource,
+    Supported,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ShapeModel {
     pub semantics: String,
@@ -216,9 +224,43 @@ impl ShapeModel {
         counts
     }
 
+    pub fn shape_sources(&self, shape: &ShapeRecord) -> usize {
+        shape
+            .provenance
+            .iter()
+            .map(|provenance| provenance.source.as_str())
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+
+    pub fn shape_support(&self, shape: &ShapeRecord) -> ShapeSupport {
+        if self.shape_sources(shape) >= SUPPORTED_SHAPE_SOURCES {
+            ShapeSupport::Supported
+        } else {
+            ShapeSupport::SingleSource
+        }
+    }
+
+    /// Supported shapes (at least two distinct sources) rank before
+    /// single-source witnesses; ties break deterministically by provenance
+    /// count and shape id. All witnessed shapes remain in the model.
+    pub fn ranked_shapes(&self) -> Vec<&ShapeRecord> {
+        let mut shapes: Vec<&ShapeRecord> = self.shapes.iter().collect();
+        shapes.sort_by(|left, right| {
+            right
+                .provenance
+                .len()
+                .cmp(&left.provenance.len())
+                .then_with(|| self.shape_sources(right).cmp(&self.shape_sources(left)))
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        shapes
+    }
+
     /// Per-scheme support summary: shapes, provenance witnesses, distinct
-    /// sources, surface bindings, and section forms. Useful shapes have
-    /// witnessed support, not just a scheme name.
+    /// sources, supported/single-source rankings, surface bindings, and
+    /// section forms. Useful shapes have witnessed support, not just a scheme
+    /// name.
     pub fn support_by_scheme(&self) -> BTreeMap<String, BTreeMap<String, usize>> {
         let mut out: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
         let mut add = |scheme: &str, key: &str, value: usize| {
@@ -238,6 +280,11 @@ impl ShapeModel {
                 .map(|provenance| provenance.source.as_str())
                 .collect();
             add(&shape.scheme, "sources", sources.len());
+            if sources.len() >= SUPPORTED_SHAPE_SOURCES {
+                add(&shape.scheme, "supported_shapes", 1);
+            } else {
+                add(&shape.scheme, "single_source_shapes", 1);
+            }
         }
         let scheme_of: BTreeMap<&str, &str> = self
             .shapes
@@ -2772,6 +2819,106 @@ mod tests {
         let support = model.support_by_scheme();
         assert!(support["conditional"]["surface_bindings"] >= 1, "{support:?}");
         assert!(support["conditional"]["sources"] >= 1, "{support:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn support_ranking_puts_multi_source_shapes_before_single_source_witnesses() {
+        let mut model = ShapeModel::empty();
+        let make = |scheme: &str, sources: &[&str]| {
+            let provenance = sources
+                .iter()
+                .map(|source| ShapeProvenance {
+                    source: (*source).to_string(),
+                    source_hash: "hash".to_string(),
+                    kind: "doc".to_string(),
+                    locator: "line:1".to_string(),
+                })
+                .collect();
+            let mut shape = ShapeRecord::new(
+                scheme,
+                BTreeMap::new(),
+                json!({"form": scheme}),
+                provenance,
+            );
+            shape.id = shape.compute_id();
+            shape
+        };
+        let shared = make("claim", &["a:one", "b:two"]);
+        let single = make("contrast", &["c:three"]);
+        model.upsert(shared);
+        model.upsert(single);
+        model.normalize();
+        model.model_id = model.compute_id();
+        model.verify().unwrap();
+        let shared_shape = model
+            .shapes
+            .iter()
+            .find(|shape| shape.scheme == "claim")
+            .expect("claim shape");
+        assert_eq!(model.shape_support(shared_shape), ShapeSupport::Supported);
+        let ranked = model.ranked_shapes();
+        assert_eq!(ranked[0].scheme, "claim");
+        assert_eq!(ranked[1].scheme, "contrast");
+        let support = model.support_by_scheme();
+        assert_eq!(support["claim"]["supported_shapes"], 1);
+        assert_eq!(support["contrast"]["single_source_shapes"], 1);
+        assert_eq!(support["claim"]["sources"], 2);
+    }
+
+    #[test]
+    fn repeated_conditional_across_sources_merges_support() {
+        let dir = scratch("support-merge");
+        let model_dir = dir.join("models");
+        let one = dir.join("one.md");
+        let two = dir.join("two.md");
+        let shared = "If the sky is dark, then the ground is wet.\n";
+        let extra = "If it rains, then the street is wet.\nRule: lawful(?x) :- kind(?x, group).\n";
+        fs::write(&one, shared).unwrap();
+        fs::write(&two, format!("{shared}{extra}")).unwrap();
+        let inputs = vec![
+            TrainInput {
+                key: "doc:one".to_string(),
+                path: one,
+                kind: "doc".to_string(),
+                content: Ok(shared.to_string()),
+            },
+            TrainInput {
+                key: "doc:two".to_string(),
+                path: two,
+                kind: "doc".to_string(),
+                content: Ok(format!("{shared}{extra}")),
+            },
+        ];
+        train_inputs(&model_dir, inputs).unwrap();
+        let model = load(&model_dir).unwrap().unwrap();
+        model.verify().unwrap();
+        let conditional = model
+            .shapes
+            .iter()
+            .find(|shape| shape.scheme == "conditional")
+            .expect("conditional shape");
+        assert!(model.shape_sources(conditional) >= 2);
+        assert_eq!(model.shape_support(conditional), ShapeSupport::Supported);
+        let rule = model
+            .shapes
+            .iter()
+            .find(|shape| shape.scheme == "rule")
+            .expect("rule shape");
+        assert_eq!(model.shape_support(rule), ShapeSupport::SingleSource);
+        let support = model.support_by_scheme();
+        assert!(support["conditional"]["supported_shapes"] >= 1);
+        assert_eq!(support["rule"]["single_source_shapes"], 1);
+        let ranked = model.ranked_shapes();
+        let conditional_at = ranked
+            .iter()
+            .position(|shape| shape.scheme == "conditional")
+            .expect("ranked conditional");
+        let rule_at = ranked
+            .iter()
+            .position(|shape| shape.scheme == "rule")
+            .expect("ranked rule");
+        assert!(conditional_at < rule_at, "conditional should outrank single-source rule");
         let _ = fs::remove_dir_all(&dir);
     }
 
