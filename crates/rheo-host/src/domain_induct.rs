@@ -1764,6 +1764,11 @@ fn theory_block_identifier(
     identifier_from_text(lines[content_start - 1])
 }
 
+struct TheorySource<'a> {
+    outline: &'a crate::doc_outline::Outline,
+    shape_sections: &'a [crate::learn::SectionRecord],
+}
+
 fn extract_outline_theory_book(
     head: String,
     route: SchemaRoute,
@@ -1771,9 +1776,10 @@ fn extract_outline_theory_book(
     hash: &str,
     license: String,
     source_kind: &str,
-    outline: &crate::doc_outline::Outline,
-    shape_sections: &[crate::learn::SectionRecord],
+    source: TheorySource<'_>,
 ) -> BookExtraction {
+    let outline = source.outline;
+    let shape_sections = source.shape_sections;
     let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     let schema = route.name;
     let mut builder = Builder::new(
@@ -1981,8 +1987,10 @@ pub fn ingest_book_with_proposals_and_shape(
             hash,
             license,
             source_kind,
-            &outline,
-            shape_sections,
+            TheorySource {
+                outline: &outline,
+                shape_sections,
+            },
         ),
         _ => return None,
     };
