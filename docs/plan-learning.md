@@ -1392,3 +1392,17 @@ family LGG to skip already-generalized parents prevents further growth),
 domain 13 active domains; repeated cached run skipped all 29/36 sources with
 unchanged ledger id. Full model-id fold and removal of legacy side fields remain
 open.
+
+
+### 12.40 User-testing pass (prose, code, ledger)
+
+Scratch CLI trial on two theory books + one Rust file exposed a duplicate
+extraction path: structured books also ran prose `extract_guided`, adding a
+refused `domain` candidate per source and inflating candidate counts. Fixed by
+making structured ingestion authoritative and calling `extract_guided` only as
+a fallback when no structured book is returned; regression test asserts 2
+sources -> 2 candidates, 0 refused. Ledger tamper check rejects with
+`ledger_id hash mismatch`. Open findings recorded in tasks.md: domain answers
+shadowed by nonempty library, bare `ask` positional parser with empty library,
+partial ledger recovery leaving shape manifest event refs dangling, and code
+shape/check-output noise (operation shapes with no surface cues/sections).

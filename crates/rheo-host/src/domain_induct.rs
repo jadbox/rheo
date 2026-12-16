@@ -3589,6 +3589,8 @@ mod tests {
         let models = dir.join("models");
         let report = train_book(&dir, &models, "zcalc.txt", &text);
         assert_eq!(report.auto_admitted, 1, "{report:?}");
+        assert_eq!(report.auto_candidates, 1, "{report:?}");
+        assert_eq!(report.refused, 0, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
         let domain = model

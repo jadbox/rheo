@@ -211,8 +211,13 @@ training reports stop being separate truth stores.
   domain training emit one `Observe` per processed source; shape-hint
   ablations reuse the baseline extraction and run only the off counterfactual;
   repeated library run skipped all 29/36 sources with unchanged ledger id
-  `ledger_ff783901ce560f44`. Remaining: remove the `extract_guided` duplicate
-  extraction path and reuse recorded observations for off-counterfactuals.
+  `ledger_ff783901ce560f44`. User testing exposed a duplicate extraction path:
+  structured books also ran prose `extract_guided` and produced an extra refused
+  `domain` candidate. Structured ingestion is now authoritative and prose/
+  section fallback runs only when no structured book is returned; alpha/beta
+  fixture is 2 candidates (1 promoted, 1 covered_by, 0 refused). Remaining:
+  reuse recorded observations for off-counterfactuals instead of one
+  counterfactual extraction.
 - [~] 3.5 Pure fold and replay. `verify_domain_projection`/
   `verify_shape_projection` replay observations, exchanges, and conflict
   receipts against manifests/models; `model verify` enforces them and fresh
@@ -231,6 +236,43 @@ reordering, or editing an event leaves the derived model unchanged or passes
 replay; replay needs source prose rather than spans/events; a subsystem writes
 model state without a ledger event; cache skips source processing without a
 ledger witness; or ledger events store prose.
+
+## User-testing findings (2026-12-15)
+
+Tested CLI prose/code flows against the local library and a scratch model dir
+(two theory books + one Rust file):
+
+- **Fixed — duplicate extraction/noise candidate.** Shape-guided structured
+  books were also extracted by `extract_guided`, creating a refused `domain`
+  candidate per source and inflating candidate counts (e.g. alpha.md reported
+  candidates=2 with one refused `domain`; beta likewise). Structured ingest is
+  now tried first, with `extract_guided` as fallback only when it returns None.
+  Regression fixture asserts 2 sources -> 2 candidates, 0 refused. Scratch CLI
+  now reports analyzed=2, promoted=1, covered_by=1, refused=0.
+- **Open — learned domain answers shadowed by library.** With books present,
+  `domain_answer::maybe_answer` returns `None`, so `rheo ask "what is Clifford
+  algebra?"` answers from a library book instead of the trained domain model;
+  model-derived answers only surface with an empty library. Needs an explicit
+  `--model-only` route (product decision) rather than silently changing library
+  priority.
+- **Open — bare `ask` positional parser with empty library.** `rheo ask --json
+  "what is Zrel?"` with no books and no model match fails with "`ask` requires
+  a question" because the first positional is always parsed as a document.
+  Sentence-like single positionals should route as questions.
+- **Open — partial ledger recovery.** Deleting `learning-ledger.rheom` and
+  running only `train domains` recreates domain observations but leaves shape
+  manifest `ledger_event` ids dangling; `model verify` fails until shape
+  training runs again. Needs an explicit ledger rebuild/repair or stale-row
+  invalidation path.
+- **Open — code shape/application noise.** Training shapes on one Rust file
+  produced 3 operation-effect shapes, 0 sections, 0 surface bindings; `check
+  <file>:<fn>` then prints every file line's `operation shape ... unknown
+  (0 witnesses)` after the correct `append_once ... exact` line. Improve code
+  form/surface extraction and narrow model diagnostics to the selected body.
+- **Verified good.** Tampered ledger fails `model verify` with exit 3
+  (`ledger_id hash mismatch`); code `explain`/`audit`/`summarize` work; cached
+  library rerun leaves ledger id unchanged; scratch training verifies clean and
+  model answers include source digests without prose.
 
 ## Guardrails
 

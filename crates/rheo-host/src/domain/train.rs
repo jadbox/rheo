@@ -274,8 +274,8 @@ pub fn train_domains_with_seeds_progress(
         let mut observe_held_out_blocks = 0usize;
         let mut observe_held_out_matched = 0usize;
         let mut guided_shape_sections: Vec<learn::SectionRecord> = Vec::new();
-        let (mut extractions, guided_sections) =
-            extract_guided(&input.key, &input.kind, &content, &hash, shape_model.as_ref())?;
+        let mut extractions: Vec<Result<ExtractedSource, String>> = Vec::new();
+        let guided_sections: usize;
         if input.kind != "blessed" {
             let proposal_path = input
                 .path
@@ -315,6 +315,10 @@ pub fn train_domains_with_seeds_progress(
                 &shape_sections,
             ) {
                 structured_surface = true;
+                guided_sections = shape_sections
+                    .iter()
+                    .filter(|section| section.has_domain_form())
+                    .count();
                 extractions.push(Ok(ExtractedSource {
                     candidate: Some(book.candidate),
                     expectations: Vec::new(),
@@ -322,7 +326,27 @@ pub fn train_domains_with_seeds_progress(
                     evidence: Some(book.evidence),
                     contributions: book.contributions,
                 }));
+            } else {
+                let (guided, sections) = extract_guided(
+                    &input.key,
+                    &input.kind,
+                    &content,
+                    &hash,
+                    shape_model.as_ref(),
+                )?;
+                extractions = guided;
+                guided_sections = sections;
             }
+        } else {
+            let (blessed, sections) = extract_guided(
+                &input.key,
+                &input.kind,
+                &content,
+                &hash,
+                shape_model.as_ref(),
+            )?;
+            extractions = blessed;
+            guided_sections = sections;
         }
         if guided_sections > 0 {
             report.guided_sources += 1;
