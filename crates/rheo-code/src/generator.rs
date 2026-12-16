@@ -73,10 +73,13 @@ pub fn generate_feature(feature: &FeatureSpec) -> Generation {
     {
         return gap(feature, "missing storage: sqlite".to_string());
     }
-    let planning_text = match &feature.graphics {
-        Some(graphics) => format!("{request} graphics: {graphics}"),
-        None => request.to_string(),
-    };
+    let mut planning_text = request.to_string();
+    if let Some(graphics) = &feature.graphics {
+        planning_text.push_str(&format!(" graphics: {graphics}"));
+    }
+    if let Some(level) = &feature.level {
+        planning_text.push_str(&format!(" level: {level}"));
+    }
     let plan = match plan_program(&planning_text) {
         Ok(plan) => plan,
         Err(reason) => return gap(feature, reason),
@@ -279,6 +282,26 @@ mod tests {
         assert!(matches!(change.oracle, Oracle::Command(ref command) if command == "cargo test --quiet"));
         assert!(!generation.derived.is_empty());
         assert!(!generation.templated.is_empty());
+    }
+
+    #[test]
+    fn a_level_field_supplies_the_rendered_layout() {
+        let mut feature = feature("a 6x4 maze with ghosts, pellets, score, and arrows");
+        feature.level = Some("######|#@...#|#.#.E#|######".to_string());
+        let generation = generate_feature(&feature);
+        assert!(generation.ready(), "{generation:?}");
+        let source = generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        assert!(source.contains("// Spatial form: declared_level"), "{source}");
+        assert!(
+            source.contains("const ACTOR_START: (i32, i32) = (1, 1);"),
+            "{source}"
+        );
+        assert!(source.contains("const LAYOUT: [&str; 4]"), "{source}");
     }
 
     #[test]

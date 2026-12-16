@@ -115,6 +115,8 @@ pub struct EntitySkin {
 pub struct Presentation {
     pub style: PresentationStyle,
     pub skins: BTreeMap<Role, EntitySkin>,
+    /// State-selected terminal glyphs (`actor.right=>`), supplied explicitly.
+    pub glyph_variants: BTreeMap<(Role, String), char>,
 }
 
 impl Presentation {
@@ -163,6 +165,7 @@ impl Presentation {
         Self {
             style: PresentationStyle::Terminal,
             skins,
+            glyph_variants: BTreeMap::new(),
         }
     }
 
@@ -170,6 +173,30 @@ impl Presentation {
         self.skins
             .get(&role)
             .expect("every role has a default skin")
+    }
+
+    /// The explicit glyph for a role state, or the role's base glyph.
+    pub fn glyph_for(&self, role: Role, state: &str) -> char {
+        self.glyph_variants
+            .get(&(role, state.to_ascii_lowercase()))
+            .copied()
+            .unwrap_or(self.skin(role).glyph)
+    }
+
+    /// Refuse a state glyph no composed kinetic form can render.
+    pub fn check_states(&self, surface: &str) -> Result<(), String> {
+        for (role, state) in self.glyph_variants.keys() {
+            let supported = surface == "maze_surface"
+                && *role == Role::Actor
+                && matches!(state.as_str(), "up" | "down" | "left" | "right");
+            if !supported {
+                return Err(format!(
+                    "presentation state `{}.{state}` has no kinetic form in `{surface}`",
+                    role.label()
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn vector() -> Self {
@@ -212,17 +239,7 @@ impl Presentation {
     /// Bare vector cues (`vector sprites`, `svg sprites`) select the style
     /// only; role shapes still default to neutral primitives.
     pub fn parse(request: &str, explicit: Option<&str>) -> Result<Self, String> {
-        let mut specs = Vec::new();
-        let lower = request.to_lowercase();
-        let mut from = 0;
-        while let Some(hit) = lower[from..].find("graphics:") {
-            let start = from + hit + "graphics:".len();
-            let clause = request[start..].lines().next().unwrap_or("").trim();
-            if !clause.is_empty() {
-                specs.push(clause.to_string());
-            }
-            from = start;
-        }
+        let mut specs = crate::directives::clauses(request, "graphics:");
         if let Some(explicit) = explicit
             && !explicit.trim().is_empty()
         {
@@ -232,6 +249,7 @@ impl Presentation {
         let mut style: Option<PresentationStyle> = None;
         let mut shapes = BTreeMap::new();
         let mut glyphs = BTreeMap::new();
+        let mut variants = BTreeMap::new();
         for spec in &specs {
             for token in spec.split(|ch: char| ch.is_whitespace() || ch == ';' || ch == ',') {
                 let token = token.trim();
@@ -239,9 +257,21 @@ impl Presentation {
                     continue;
                 }
                 if let Some((role, value)) = token.split_once('=') {
-                    let role = Role::parse(role.trim())
+                    let role = role.trim();
+                    let (role, state) = match role.split_once('.') {
+                        Some((role, state)) => (role, Some(state.trim().to_ascii_lowercase())),
+                        None => (role, None),
+                    };
+                    let role = Role::parse(role)
                         .ok_or_else(|| format!("unsupported presentation role: `{role}`"))?;
                     let value = value.trim();
+                    if let Some(state) = state {
+                        let glyph = parse_glyph(value).ok_or_else(|| {
+                            format!("unsupported presentation state glyph: `{value}`")
+                        })?;
+                        variants.insert((role, state), glyph);
+                        continue;
+                    }
                     if let Some(shape) = VectorShape::parse(value) {
                         shapes.insert(role, shape);
                     } else if let Some(glyph) = parse_glyph(value) {
@@ -286,7 +316,7 @@ impl Presentation {
         if !shapes.is_empty() && style != PresentationStyle::VectorSvg {
             return Err("a presentation shape needs `vector-svg`".to_string());
         }
-        if !glyphs.is_empty() && style != PresentationStyle::Terminal {
+        if (!glyphs.is_empty() || !variants.is_empty()) && style != PresentationStyle::Terminal {
             return Err("a presentation glyph needs `terminal`".to_string());
         }
         let mut presentation = match style {
@@ -303,6 +333,7 @@ impl Presentation {
                 skin.glyph = glyph;
             }
         }
+        presentation.glyph_variants = variants;
         Ok(presentation)
     }
 }
@@ -333,20 +364,10 @@ fn parse_glyph(value: &str) -> Option<char> {
     Some(glyph)
 }
 
-/// The request's planning text: lowercased, with explicit `graphics:`
-/// directives removed so presentation words never select program forms.
+/// The request's planning text: lowercased, with explicit directives
+/// removed so presentation words never select program forms.
 pub fn planning_text(request: &str) -> String {
-    let lower = request.to_lowercase();
-    let mut out = String::new();
-    let mut rest = lower.as_str();
-    while let Some(hit) = rest.find("graphics:") {
-        out.push_str(&rest[..hit]);
-        let after = &rest[hit + "graphics:".len()..];
-        let end = after.find('\n').unwrap_or(after.len());
-        rest = &after[end..];
-    }
-    out.push_str(rest);
-    out
+    crate::directives::planning_text(request)
 }
 
 #[cfg(test)]
@@ -435,6 +456,37 @@ mod tests {
         )
         .expect_err("glyph on vector");
         assert!(error.contains("glyph needs `terminal`"), "{error}");
+    }
+
+    #[test]
+    fn state_selected_glyphs_are_parsed_and_default_to_the_base_skin() {
+        let presentation = Presentation::parse(
+            "a 20x20 maze with ghosts graphics: terminal actor=C actor.right=> actor.left=< adversary=M",
+            None,
+        )
+        .expect("presentation");
+        assert_eq!(presentation.glyph_for(Role::Actor, "left"), '<');
+        assert_eq!(presentation.glyph_for(Role::Actor, "right"), '>');
+        assert_eq!(presentation.glyph_for(Role::Actor, "up"), 'C');
+        assert_eq!(presentation.glyph_for(Role::Adversary, "chase"), 'M');
+    }
+
+    #[test]
+    fn a_state_glyph_without_a_kinetic_form_refuses_by_name() {
+        let ok = Presentation::parse(
+            "a 20x20 maze with ghosts graphics: terminal actor.right=>",
+            None,
+        )
+        .expect("presentation");
+        assert!(ok.check_states("maze_surface").is_ok());
+        let unsupported = Presentation::parse(
+            "a 20x20 maze with ghosts graphics: terminal adversary.frightened=W",
+            None,
+        )
+        .expect("presentation");
+        let error = unsupported.check_states("maze_surface").expect_err("no kinetic form");
+        assert!(error.contains("adversary.frightened"), "{error}");
+        assert!(error.contains("no kinetic form"), "{error}");
     }
 
     #[test]

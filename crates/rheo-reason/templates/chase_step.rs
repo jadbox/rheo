@@ -1,9 +1,10 @@
 fn {ghosts_start}({state}: &mut {state_ty}, count: i32) {
     {state}.ghosts.clear();
     for i in 0..count {
+        let seed = GHOST_STARTS[(i as usize) % GHOST_STARTS.len()];
         {state}
             .ghosts
-            .push(nearest_free({state}, {state}.width / 2, 2 + i * 3));
+            .push(nearest_free({state}, seed.0, seed.1));
     }
 }
 

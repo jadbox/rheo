@@ -141,3 +141,37 @@ contact ends the game. Character ASCII dogfood
 `rheo ask 'build ... graphics: terminal actor=C adversary=M collectible=. wall=# into ...'`:
 3/3 matched, report `.rheo/reports/f0bc6213f8a8430c.json`,
 `C`/`M`/`.`/`#` rendered with no vector template.
+
+
+**Spatial forms and state-selected glyphs (2026-12-16).**
+
+- `rheo-reason::spatial` adds the spatial layer below behavior forms.
+  `SpatialFormSpec` + `Layout` carry obligations, normalized rows, actor and
+  adversary starts, portal row, symmetry, enclosure metadata. `pillar_maze`
+  is the closed generic grid; `portal_maze` generates mirror-symmetric
+  corridors, a central gated enclosure, wrapping side portals, and connected
+  free cells. Every generated or declared layout is validated by name; invalid
+  forms refuse (`spatial form ...: ...`). `ProgramPlan.spatial` carries the
+  layout and supplies `ProgramPlan.start`.
+- Explicit input is first-class: `Level:` feature field or inline
+  `level:` directive (`######|#@...#|#.#.E#|######`, `@` actor, `E`
+  adversary, `#` wall). `spatial:` selects `portal`/`pillar` explicitly;
+  structural cues (`tunnel`, `portal`, `wrap`, `symmetric`, `ghost house`,
+  `arcade`) select `portal_maze`. Spatial directives on non-maze surfaces and
+  conflicting `level:` + `spatial:` directives refuse by name.
+- Templates consume spatial constants instead of owning geometry:
+  `LAYOUT`, `ACTOR_START`, `GHOST_STARTS`, `PORTAL_ROW`, `LAYOUT_SYMMETRIC`.
+  `maze_step` wraps at `PORTAL_ROW`; `chase_step` starts adversaries from the
+  layout; `maze_contract_tests` checks border/portal/symmetry/wrap. No canned
+  level remains in templates.
+- `Presentation` accepts explicit state-selected terminal glyphs
+  (`actor.up=^ actor.down=v actor.left=< actor.right=>`) and refuses states
+  with no kinetic form (`presentation state ... has no kinetic form`).
+  Adversary modes/power collectibles are named as T15, not silently accepted.
+- Test plans cite spatial obligations (`<spatial-form:portal_maze>`); the
+  ASCII portal dogfood (`tmpagents/pacman-ascii-portal`, built only by Rheo)
+  matched 3/3, report `.rheo/reports/3ce85b9c0ca25c66.json`, and rendered a
+  mirror-symmetric maze with central gated house, `M` ghosts inside, open
+  portal row at `y=19`, and heading glyphs (`>` after moving right).
+- Evidence: `rheo-reason` spatial 5, presentation 9, form 7, directives 2,
+  template 5; `rheo-code` lib 119; `pacman_corpus` and CLI build/generate pass.

@@ -133,7 +133,14 @@ fn maze_plan(
             &["motion", "collectibles", "collect", "adversary", "score"],
         ),
     );
-    let citations = vec![frame_citation, behavior_citation];
+    let mut citations = vec![frame_citation, behavior_citation];
+    if let Some(spatial) = &plan.spatial {
+        citations.push(Citation::new(
+            format!("<spatial-form:{}>", spatial.form),
+            1,
+            spatial.obligations.join("; "),
+        ));
+    }
 
     let (start_x, start_y) = plan.start;
     let mut render_assertions = base_observations(plan, matched);
@@ -288,6 +295,26 @@ mod tests {
         assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\"score\":0")));
         assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\"over\":false")));
         assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "trace {")));
+    }
+
+    #[test]
+    fn portal_spatial_form_is_cited_and_declared_levels_are_observed() {
+        let program = plan_program(
+            "a 28x31 maze with pellets, ghosts, score, arrows and tunnels",
+        )
+        .expect("program plan");
+        assert_eq!(program.spatial.as_ref().map(|spatial| spatial.form), Some("portal_maze"));
+        let plan = plan_for_program(&program, "maze", "request").expect("plan");
+        assert!(plan.acceptance.iter().any(|citation| {
+            citation.file.display().to_string().contains("spatial-form:portal_maze")
+                && citation.sentence.contains("portal cells wrap")
+        }), "{:?}", plan.acceptance);
+        let declared = plan_program(
+            "a 6x4 maze with ghosts, pellets, score, arrows level: ######|#@...#|#.#.E#|######",
+        )
+        .expect("declared");
+        assert_eq!(declared.spatial.as_ref().map(|spatial| spatial.form), Some("declared_level"));
+        assert_eq!(declared.start, (1, 1));
     }
 
     #[test]

@@ -45,6 +45,8 @@ pub struct FeatureSpec {
     pub surface: Option<String>,
     /// Explicit presentation/style request; never inferred from the claim.
     pub graphics: Option<String>,
+    /// Explicit level rows joined by `|` (`@` actor, `E` adversary, `#` wall).
+    pub level: Option<String>,
 }
 
 impl FeatureSpec {
@@ -71,6 +73,7 @@ impl FeatureSpec {
             commands: Vec::new(),
             surface: None,
             graphics: None,
+            level: None,
         }
     }
 
@@ -90,6 +93,7 @@ impl FeatureSpec {
             commands: Vec::new(),
             surface: None,
             graphics: None,
+            level: None,
         }
     }
 
@@ -108,6 +112,7 @@ impl FeatureSpec {
             commands: Vec::new(),
             surface: None,
             graphics: None,
+            level: None,
         }
     }
 
@@ -133,6 +138,7 @@ impl FeatureSpec {
             "commands": self.commands,
             "surface": self.surface,
             "graphics": self.graphics,
+            "level": self.level,
         })
     }
 }
@@ -176,6 +182,7 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                     commands: Vec::new(),
                     surface: None,
                     graphics: None,
+                    level: None,
                 });
             } else if let Some(value) = field(part, "inputs:")
                 && let Some(builder) = current.as_mut()
@@ -205,6 +212,10 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                 && let Some(builder) = current.as_mut()
             {
                 builder.graphics = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "level:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.level = Some(value.trim().to_string());
             }
         }
     }
@@ -266,6 +277,7 @@ struct Builder {
     commands: Vec<String>,
     surface: Option<String>,
     graphics: Option<String>,
+    level: Option<String>,
 }
 
 impl Builder {
@@ -299,6 +311,7 @@ impl Builder {
             row.commands = self.commands;
             row.surface = self.surface;
             row.graphics = self.graphics;
+            row.level = self.level;
             return row;
         }
         let mut row = FeatureSpec::defined(
@@ -313,6 +326,7 @@ impl Builder {
         row.commands = self.commands;
         row.surface = self.surface;
         row.graphics = self.graphics;
+        row.level = self.level;
         row
     }
 }
@@ -329,7 +343,7 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 
 fn field_count(line: &str) -> usize {
     let lower = line.to_ascii_lowercase();
-    ["feature:", "inputs:", "outputs:", "acceptance:", "storage:", "commands:", "surface:", "graphics:"]
+    ["feature:", "inputs:", "outputs:", "acceptance:", "storage:", "commands:", "surface:", "graphics:", "level:"]
         .iter()
         .filter(|key| lower.contains(*key))
         .count()
@@ -366,6 +380,17 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, FeatureStatus::Defined);
         assert_eq!(rows[0].graphics.as_deref(), Some("vector-svg; adversary=ghost"));
+    }
+
+    #[test]
+    fn a_level_field_is_parsed_as_explicit_layout() {
+        let rows = parse_document(
+            "doc.md",
+            "Feature: a 6x4 maze with ghosts\nInputs: arrows\nOutputs: a game\nAcceptance: it runs\nLevel: ######|#@...#|#.#.E#|######\n",
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, FeatureStatus::Defined);
+        assert_eq!(rows[0].level.as_deref(), Some("######|#@...#|#.#.E#|######"));
     }
 
     #[test]

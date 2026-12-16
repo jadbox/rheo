@@ -12,6 +12,7 @@
 //! the high-level form concepts in [`crate::form`].
 
 use crate::presentation::Presentation;
+use crate::spatial::Layout;
 
 /// A whole-program plan: the components and the obligation each discharges.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +20,8 @@ pub struct ProgramPlan {
     pub name: String,
     /// Explicit visual vocabulary supplied by the request.
     pub presentation: Presentation,
+    /// Spatial form and its concrete layout for board/world programs.
+    pub spatial: Option<Layout>,
     /// The request's grid, once parsed.
     pub width: u32,
     pub height: u32,

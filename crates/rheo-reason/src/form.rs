@@ -795,6 +795,18 @@ pub fn compose_plan(
             "unsupported presentation: `vector-svg` is not declared for the `{surface}` surface"
         ));
     }
+    presentation.check_states(surface)?;
+    let has_spatial_directive = !crate::directives::clauses(request, "spatial:").is_empty()
+        || !crate::directives::clauses(request, "level:").is_empty();
+    let spatial = if surface == "maze_surface" {
+        Some(crate::spatial::plan_for(request, width, height)?)
+    } else if has_spatial_directive {
+        return Err(format!(
+            "a spatial form needs a maze surface; the request composed `{surface}`"
+        ));
+    } else {
+        None
+    };
     let has_line_clear = selected.iter().any(|form| form.name == "line_clear");
     let score_step = if has_line_clear { 100 } else { 10 };
     let mut components = Vec::new();
@@ -840,7 +852,9 @@ pub fn compose_plan(
         }
     }
     components.sort_by_key(|component| kind_order(component.kind));
-    let start = if selected.iter().any(|form| form.name == "chase_adversary") {
+    let start = if let Some(layout) = &spatial {
+        layout.actor_start
+    } else if selected.iter().any(|form| form.name == "chase_adversary") {
         ((width / 2) as i32, height as i32 - 2)
     } else if selected.iter().any(|form| form.name == "falling_motion") {
         ((width / 2) as i32, 0)
@@ -850,6 +864,7 @@ pub fn compose_plan(
     Ok(ProgramPlan {
         name: name.to_string(),
         presentation,
+        spatial,
         width,
         height,
         controls,
@@ -979,6 +994,35 @@ mod tests {
             error.contains("not declared for the `grid_surface`"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn spatial_forms_are_selected_and_unknown_kinetic_states_refuse() {
+        let portal = plan_program("a 28x31 maze with ghosts, pellets, score, arrows tunnels")
+            .expect("portal plan");
+        assert_eq!(
+            portal.spatial.as_ref().map(|layout| layout.form),
+            Some("portal_maze")
+        );
+        let declared = plan_program(
+            "a 6x4 maze with ghosts, pellets, score arrows level: ######|#@...#|#.#.E#|######",
+        )
+        .expect("declared");
+        assert_eq!(
+            declared.spatial.as_ref().map(|layout| layout.form),
+            Some("declared_level")
+        );
+        assert_eq!(declared.start, (1, 1));
+        let error = plan_program(
+            "a 20x20 maze with ghosts graphics: terminal adversary.frightened=W",
+        )
+        .expect_err("kinetic gap");
+        assert!(error.contains("no kinetic form"), "{error}");
+        let error = plan_program(
+            "a 20x30 snake with food, score, wasd level: ######|#@...#|#.#.E#|######",
+        )
+        .expect_err("wrong surface");
+        assert!(error.contains("needs a maze surface"), "{error}");
     }
 
     #[test]

@@ -245,7 +245,7 @@ pub const TEMPLATES: &[Template] = &[
         name: "maze_step",
         effect: EffectKind::Turn,
         params: &["step", "state", "state_ty"],
-        fields: &["player", "dir"],
+        fields: &["player", "dir", "width"],
         source: include_str!("../templates/maze_step.rs"),
     },
     Template {
@@ -285,6 +285,10 @@ pub const TEMPLATES: &[Template] = &[
             "state_ty",
             "controls",
             "actor_glyph",
+            "actor_up_glyph",
+            "actor_down_glyph",
+            "actor_left_glyph",
+            "actor_right_glyph",
             "adversary_glyph",
             "collectible_glyph",
             "wall_glyph",
@@ -301,7 +305,7 @@ pub const TEMPLATES: &[Template] = &[
             "wall_g",
             "wall_b",
         ],
-        fields: &["width", "height", "walls", "player", "ghosts", "pellets", "score"],
+        fields: &["width", "height", "walls", "player", "ghosts", "pellets", "score", "dir"],
         source: include_str!("../templates/maze_render.rs"),
     },
     Template {
@@ -370,7 +374,7 @@ pub const TEMPLATES: &[Template] = &[
             "score",
         ],
         fields: &[
-            "player", "dir", "width", "height", "pellets", "score", "ghosts", "over",
+            "player", "dir", "width", "height", "pellets", "score", "ghosts", "over", "walls",
         ],
         source: include_str!("../templates/maze_contract_tests.rs"),
     },

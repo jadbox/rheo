@@ -98,6 +98,57 @@
   without an explicit presentation; a presentation token selects a game form;
   a template still embeds the classic maze or Pac-Man colors.
 
+- [x] **T11 — Spatial form vocabulary and explicit level (`rheo-reason::spatial`).**
+  Define `SpatialFormSpec`/`Layout` with obligations, normalized rows, actor
+  and adversary starts, portal row, symmetry, enclosure metadata. Generate
+  `pillar_maze` and `portal_maze` (symmetric corridors, central gated enclosure,
+  wrapping side portals, connected free cells); validate every invariant by
+  name. Parse explicit `level:`/`Level:` rows (`@` actor, `E` adversary, `#`
+  wall, `|` row separator) with dimension/border/start/connectivity validation.
+  `ProgramPlan.spatial` carries the resolved layout and actor start.
+  *Falsifier:* a canned level array remains in a template; an invalid layout
+  or wrong grid shape matches; a portal maze lacks symmetry/gate/connectivity.
+
+- [x] **T12 — Component-driven spatial emission and state-selected glyphs.**
+  Emit layout constants (`LAYOUT`, `ACTOR_START`, `GHOST_STARTS`, `PORTAL_ROW`,
+  `LAYOUT_SYMMETRIC`) from the spatial form; templates consume them instead of
+  generating geometry. `maze_step` wraps at the portal row, `chase_step` reads
+  spatial adversary starts, `maze_contract_tests` checks border/symmetry/wrap.
+  Extend `Presentation` with explicit `role.state=glyph` variants and render
+  actor heading glyphs (`actor.up=^ actor.right=> ...`); states with no kinetic
+  form refuse by name.
+  *Falsifier:* a template still owns the layout algorithm; actor glyph ignores
+  direction; an unmodeled state variant is silently accepted.
+
+- [x] **T13 — Spatial layer in form composition and test citations.**
+  Select the spatial form from explicit `spatial:` or structural cues
+  (`tunnel`/`portal`/`wrap`/`symmetric`/`ghost house`/`arcade`) alongside
+  behavior concepts; reject spatial inputs on non-maze surfaces and conflicting
+  `level:`/`spatial:` directives. Cite spatial obligations in the `maze` test
+  plan (`<spatial-form:...>`), and keep the generated layout constants in the
+  source evidence chain.
+  *Falsifier:* `wrap tunnels` silently falls back to a closed pillar maze; a
+  level directive on snake succeeds; spatial obligations are absent from the
+  test plan.
+
+- [x] **T14 — ASCII Pac-Man spatial dogfood.**
+  Build with Rheo only into `tmpagents/pacman-ascii-portal` using
+  `with wrap tunnels`, `actor=C`, direction glyphs, `adversary=M`,
+  `collectible=.`, `wall=#`; capture the frame and test report. The frame must
+  show a mirror-symmetric maze, central gated enclosure with adversaries
+  inside, portal row, heading glyph, and matched input cases.
+  *Falsifier:* project hand-edited; no symmetry/gate/portal in frame; test plan
+  fails; actor glyph never changes.
+
+- [ ] **T15 — Kinetic modes and rare collectibles.**
+  Add form concepts for power collectibles and adversary mode transitions
+  (`chase`/`scatter`/`frightened`/`eaten`/`home`), with state-selected glyphs
+  and contract tests; `collectible.power` and `adversary.frightened` become
+  renderable states rather than named refusals.
+  *Falsifier:* power collectible is only a glyph with no state transition; a
+  frightened ghost is still lethal or indistinguishable; a mode variant is
+  parsed but never rendered.
+
 ## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
@@ -147,3 +198,18 @@
   3/3 matched, report `.rheo/reports/f0bc6213f8a8430c.json`; rendered frame has
   `C` actor, `M` adversaries, `.` pellets, `#` walls, procedural maze (no
   classic level, no vector template).
+
+
+### Spatial forms and state glyphs (2026-12-16)
+
+- `rheo-reason::spatial` tests 5 pass (pillar closure/connectivity, portal
+  symmetry/gate/portals, selection and refusal, declared-level validation,
+  constant source); `directives::` 2, `presentation::` 9, `form::` 7; template
+  checks 5. `rheo-code` lib 119 pass; `pacman_corpus` and CLI
+  `build`/`generate` pass after spatial template wiring.
+- ASCII portal dogfood `tmpagents/pacman-ascii-portal` built only by `rheo ask
+  build ... with wrap tunnels graphics: terminal actor=C actor.up=^ actor.down=v actor.left=< actor.right=> adversary=M collectible=. wall=# into ...`:
+  3/3 matched, report `.rheo/reports/3ce85b9c0ca25c66.json`; frame has
+  mirror-symmetric blocks, central enclosure with gate and `M` adversaries
+  inside, open portal row at y=19, procedural `LAYOUT` constant, and actor
+  heading glyphs; no canned level and no vector template.

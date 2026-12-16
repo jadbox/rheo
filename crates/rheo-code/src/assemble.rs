@@ -11,6 +11,7 @@
 //! and a tick loop. Snake is an instance; Tetris and Pac-Man need new
 //! components, not a new path.
 
+use rheo_reason::presentation::Role;
 use rheo_reason::program_plan::{ComponentKind, ProgramPlan, Realization};
 use std::collections::BTreeMap;
 
@@ -690,6 +691,9 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     let mut derived = Vec::new();
     let mut templated = Vec::new();
     let mut parts = Vec::new();
+    if let Some(spatial) = &plan.spatial {
+        parts.push(rheo_reason::spatial::layout_source(spatial));
+    }
     for component in &plan.components {
         match &component.realization {
             Realization::Missing(reason) => {
@@ -936,12 +940,16 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
         }
     }
     let presentation = &plan.presentation;
-    let actor = presentation.skin(rheo_reason::presentation::Role::Actor);
-    let adversary = presentation.skin(rheo_reason::presentation::Role::Adversary);
-    let collectible = presentation.skin(rheo_reason::presentation::Role::Collectible);
-    let wall = presentation.skin(rheo_reason::presentation::Role::Wall);
+    let actor = presentation.skin(Role::Actor);
+    let adversary = presentation.skin(Role::Adversary);
+    let collectible = presentation.skin(Role::Collectible);
+    let wall = presentation.skin(Role::Wall);
     let presentation_bindings: Vec<(&'static str, String)> = vec![
         ("actor_glyph", actor.glyph.to_string()),
+        ("actor_up_glyph", presentation.glyph_for(Role::Actor, "up").to_string()),
+        ("actor_down_glyph", presentation.glyph_for(Role::Actor, "down").to_string()),
+        ("actor_left_glyph", presentation.glyph_for(Role::Actor, "left").to_string()),
+        ("actor_right_glyph", presentation.glyph_for(Role::Actor, "right").to_string()),
         ("adversary_glyph", adversary.glyph.to_string()),
         ("collectible_glyph", collectible.glyph.to_string()),
         ("wall_glyph", wall.glyph.to_string()),
@@ -1097,6 +1105,24 @@ mod tests {
         let explicit_source = explicit_program.file("src/main.rs").expect("main");
         assert!(explicit_source.contains("const ACTOR_SHAPE: u8 = 8;"));
         assert!(explicit_source.contains("const ADVERSARY_SHAPE: u8 = 7;"));
+    }
+
+    #[test]
+    fn spatial_constants_and_direction_glyphs_drive_the_maze() {
+        let plan = rheo_reason::program_plan::plan_program(
+            "a 28x31 maze with pellets, ghosts, score, arrows and wasd tunnels graphics: terminal actor=C actor.right=> adversary=M collectible=. wall=#",
+        )
+        .expect("portal plan");
+        assert_eq!(plan.spatial.as_ref().map(|spatial| spatial.form), Some("portal_maze"));
+        let program = assemble(&plan, "maze").expect("assemble");
+        let source = program.file("src/main.rs").expect("main");
+        assert!(source.contains("const LAYOUT: [&str; 31]"));
+        assert!(source.contains("const GHOST_STARTS: [(i32, i32); 4]"));
+        assert!(source.contains("const PORTAL_ROW: i32 ="));
+        assert!(source.contains("(1, 0) => '>',"), "{source}");
+        assert!(source.contains("PORTAL_ROW && game.dir.0 != 0"));
+        assert!(source.contains("GHOST_STARTS[(i as usize)"));
+        assert!(!source.contains("Pac-Man"));
     }
 
     #[test]

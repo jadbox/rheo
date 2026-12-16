@@ -7,7 +7,7 @@ mod contract {
             width: {width},
             height: {height},
             walls: maze({width}, {height}),
-            player: ({width} / 2, {height} - 2),
+            player: ACTOR_START,
             dir: (0, 0),
             pellets: Vec::new(),
             ghosts: Vec::new(),
@@ -26,8 +26,23 @@ mod contract {
             assert!(!walkable(&game, x, game.height - 1));
         }
         for y in 0..game.height {
+            if y == PORTAL_ROW {
+                assert!(walkable(&game, 0, y));
+                assert!(walkable(&game, game.width - 1, y));
+                continue;
+            }
             assert!(!walkable(&game, 0, y));
             assert!(!walkable(&game, game.width - 1, y));
+        }
+        if LAYOUT_SYMMETRIC {
+            for y in 0..game.height {
+                for x in 0..game.width {
+                    assert_eq!(
+                        game.walls[(y * game.width + x) as usize],
+                        game.walls[(y * game.width + game.width - 1 - x) as usize]
+                    );
+                }
+            }
         }
     }
 
@@ -66,6 +81,16 @@ mod contract {
             } else {
                 assert_eq!(game.player, start);
             }
+        }
+        if PORTAL_ROW >= 0 {
+            game.player = (0, PORTAL_ROW);
+            game.dir = (-1, 0);
+            {step}(&mut game);
+            assert_eq!(game.player, (game.width - 1, PORTAL_ROW));
+            game.player = (game.width - 1, PORTAL_ROW);
+            game.dir = (1, 0);
+            {step}(&mut game);
+            assert_eq!(game.player, (0, PORTAL_ROW));
         }
     }
 

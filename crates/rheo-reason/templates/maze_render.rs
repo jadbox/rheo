@@ -1,13 +1,20 @@
 fn {render}({state}: &{state_ty}) {
     let mut out = String::with_capacity(({state}.width * {state}.height) as usize * 20 + 128);
     out.push_str("\x1b[H");
+    let actor_glyph = match {state}.dir {
+        (0, -1) => '{actor_up_glyph}',
+        (0, 1) => '{actor_down_glyph}',
+        (-1, 0) => '{actor_left_glyph}',
+        (1, 0) => '{actor_right_glyph}',
+        _ => '{actor_glyph}',
+    };
     for y in 0..{state}.height {
         for x in 0..{state}.width {
             let at = (x, y);
             let (color, ch) = if {state}.walls[(y * {state}.width + x) as usize] != 0 {
                 ("\x1b[38;2;{wall_r};{wall_g};{wall_b}m", '{wall_glyph}')
             } else if {state}.player == at {
-                ("\x1b[1;38;2;{actor_r};{actor_g};{actor_b}m", '{actor_glyph}')
+                ("\x1b[1;38;2;{actor_r};{actor_g};{actor_b}m", actor_glyph)
             } else if {state}.ghosts.iter().any(|ghost| *ghost == at) {
                 ("\x1b[38;2;{adversary_r};{adversary_g};{adversary_b}m", '{adversary_glyph}')
             } else if {state}.pellets.iter().any(|pellet| *pellet == at) {
