@@ -35,7 +35,7 @@
   ledger remain the reference until this list re-measures them; no claim in
   this list inherits an unverified number.
 
-## 1. Make the prose reader answer ordinary questions — BIG WIN 1 `[ ]`
+## 1. Make the prose reader answer ordinary questions — BIG WIN 1 `[~]`
 
 **Requirement.** Add a lexicon/pack-driven clause-frame layer over the
 existing relation/clause IR so attached notes and library prose answer
@@ -49,32 +49,48 @@ similarity/stemming fallback.
 about an attached note currently fail even when the document states the fact
 directly, while stricter query registers already work.
 
+**Landed (2026-12-16).** `crates/rheo-read/tests/fixtures/natural/questions.tsv`
+is a 17-row prompt bank over note/contradiction/state-change fixtures and repo
+prose. Reader test `natural_questions` measures **15 answered-with-support, 1
+clean consistency check, 1 named refusal** (baseline before frames: 8 answered;
+event-role, value, and property rows missed). The same bank passes CLI+MCP
+(`natural_questions_match_across_cli_and_mcp`) and OpenAI service
+(`natural_questions_answer_through_the_openai_service`). `query::frames`
+projects admitted claims/events into clause frames with subject, predicate,
+object, sentence/proof span, page, and year; ordinary `what does ...`,
+`what ... like`, state/property, and weight questions resolve with WordNet
+inflections only. CLI autocorrect no longer rewrites valid WordNet content
+words (`store`, `weight`); measurement adds metric mass/length units and
+`what does X weigh?`. The service lets consistency questions reach the reader
+instead of compaction. Polarity/negative frames, cross-document frame
+contradiction, and attribute-specific `what <color> is X?` frames remain open.
+
 **Slices.**
 
-- [ ] **1.1 Natural-question baseline and prompt bank.** Add a fixture prompt
+- [x] **1.1 Natural-question baseline and prompt bank.** Add a fixture prompt
   bank over attached notes and library prose covering all target frames
   (definition, event role, property/value/state, yes/no, temporal `as-of`,
   multi-document contradiction), with per-question expected answer or named
   refusal cause. Record the denominator: answered-with-support and each
   refusal cause per frame; run the same bank through CLI, MCP, and the OpenAI
   service. Fix the numeric acceptance target before implementation.
-- [ ] **1.2 Clause frames from the existing IR.** Project typed clause frames
+- [~] **1.2 Clause frames from the existing IR.** Project typed clause frames
   (subject/predicate/roles, property/value/state, polarity, interval, spans,
   provenance) from the existing clause/relation IR. One parser projection, no
   parallel grammar; a frame without a source span is not constructed.
-- [ ] **1.3 Question-shape routing and named misses.** Map WH, auxiliary, and
+- [~] **1.3 Question-shape routing and named misses.** Map WH, auxiliary, and
   polar question shapes onto frames, including `what does <subject> <verb>?`
   with inflection resolved through declared lexicon/WordNet entries (not
   stemming or similarity). `What does the liver store?` resolves to subject
   `liver`, predicate `store`, and the attested sentence span. An unresolved
   subject, predicate, or frame returns the named missing link instead of a
   passage-list guess.
-- [ ] **1.4 Temporal and cross-document contradiction.** Carry intervals and
+- [~] **1.4 Temporal and cross-document contradiction.** Carry intervals and
   `--as-of` through frame lookup; state change is a transition, not a
   contradiction. Multi-document contradiction requires a shared predicate,
   cites both spans/sources, and stays `Unknown` when the support is incomplete;
   never last-writer-wins.
-- [ ] **1.5 Surface parity and gate.** CLI `ask`, MCP `ask`, and the OpenAI
+- [x] **1.5 Surface parity and gate.** CLI `ask`, MCP `ask`, and the OpenAI
   service document sessions return the same status, answer projection, and
   support spans from the same reader result; no adapter-only frame logic.
   JSON envelopes stay shared; every test is measured against the 1.1 bank.

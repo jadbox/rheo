@@ -6902,6 +6902,11 @@ impl Server {
         system_program: Option<&str>,
         documents: &[Document],
     ) -> Option<Result<SimplifyOutcome, String>> {
+        // A document-level consistency question is a reader query, not a
+        // compaction request, even though both registers mention contradictions.
+        if rheo_read::query::is_consistency_question(prompt) {
+            return None;
+        }
         let intent = rheo_simplify::classify_intent(prompt);
         if !matches!(
             intent,

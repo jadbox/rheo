@@ -6,6 +6,7 @@
 
 pub mod clause;
 pub mod consistency;
+pub mod frames;
 pub mod measurement;
 pub mod multidoc;
 pub mod numeric;
@@ -296,6 +297,7 @@ pub fn reply_with_plugins(
     }
     let tokens = tokenize(&lower);
     let shape = classify(&lower, &tokens);
+    let frame_reply = frames::reply(&text, graph, wordnet);
     let yes_no_shape = matches!(shape, Shape::YesNo);
     // A deictic who-question (`Who wrote this?`) asks about the document
     // itself, which the ledger does not index as content: no fallback.
@@ -305,38 +307,42 @@ pub fn reply_with_plugins(
             .last()
             .is_some_and(|word| matches!(word, "this" | "that" | "it"));
     let bundle = crate::chain::FactBundle::from_graph(graph, document);
-    let reply_result = match shape {
-        Shape::YesNo => match copula_contrast(&text, &lower, document, Some(&bundle)) {
-            Some(reply) => Ok(reply),
-            None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
-                Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => {
-                    Ok(does_counter_fold(question, &lower, document)
-                        .or_else(|| possession_chain(question, &lower, document, Some(&bundle)))
-                        .or_else(|| negative_chain(question, document, Some(&bundle)))
-                        .unwrap_or(reply))
-                }
-                other => other,
+    let reply_result = if let Some(reply) = frame_reply {
+        Ok(reply)
+    } else {
+        match shape {
+            Shape::YesNo => match copula_contrast(&text, &lower, document, Some(&bundle)) {
+                Some(reply) => Ok(reply),
+                None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
+                    Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => {
+                        Ok(does_counter_fold(question, &lower, document)
+                            .or_else(|| possession_chain(question, &lower, document, Some(&bundle)))
+                            .or_else(|| negative_chain(question, document, Some(&bundle)))
+                            .unwrap_or(reply))
+                    }
+                    other => other,
+                },
             },
-        },
-        Shape::First => first(&text, index, graph, wordnet),
-        Shape::Entity => who_is(&text, index, graph, wordnet, document),
-        Shape::About => {
-            if let Some(term) = what_noun_are(&lower) {
-                about_term(&text, &term, index, document, &answer_scope, wordnet)
-            } else {
-                about(&text, index, document)
+            Shape::First => first(&text, index, graph, wordnet),
+            Shape::Entity => who_is(&text, index, graph, wordnet, document),
+            Shape::About => {
+                if let Some(term) = what_noun_are(&lower) {
+                    about_term(&text, &term, index, document, &answer_scope, wordnet)
+                } else {
+                    about(&text, index, document)
+                }
             }
-        }
-        Shape::Definition => {
-            let verdict = what_is(&text, index, graph);
-            let verdict = if let (Some(document), Some(field)) = (document, field.as_ref()) {
-                add_definition_candidate(verdict, &text, document, field)
-            } else {
-                verdict
-            };
-            if matches!(verdict, Verdict::Unknown(_))
-                && let Some(document) = document
-                && let Some(reply) = definition_passages(&text, document, Some(wordnet)) {
+            Shape::Definition => {
+                let verdict = what_is(&text, index, graph);
+                let verdict = if let (Some(document), Some(field)) = (document, field.as_ref()) {
+                    add_definition_candidate(verdict, &text, document, field)
+                } else {
+                    verdict
+                };
+                if matches!(verdict, Verdict::Unknown(_))
+                    && let Some(document) = document
+                    && let Some(reply) = definition_passages(&text, document, Some(wordnet))
+                {
                     return Ok(reply.at(answer_scope));
                 }
                 // A mention is not a definition: a document that never
@@ -344,33 +350,34 @@ pub fn reply_with_plugins(
                 // not with a passage list that reads as if it answered. A
                 // definition keeps its passages as evidence beside the
                 // definition (rule 354), never instead of it.
-            let mut reply = Reply::new(&text, verdict);
-            if matches!(reply.verdict, Verdict::Known(_)) {
-                reply.notes.push("mentions, not a definition".to_string());
-            }
-            Ok(reply)
-        }
-        Shape::Threshold | Shape::Aggregate => aggregate(&text, index, graph, wordnet),
-        Shape::HowTo => Ok(how_to(
-            question,
-            focus,
-            &text,
-            document,
-            &answer_scope,
-            wordnet,
-        )),
-        Shape::Intersection => {
-            // `what does <subject> <verb>?` binds the question's subject to
-            // the document's named subject and cites the clauses where the
-            // predicate holds. A co-occurrence is a passage, not a definition.
-            if let Some(reply) = predicate_reply(&text, &lower, graph) {
+                let mut reply = Reply::new(&text, verdict);
+                if matches!(reply.verdict, Verdict::Known(_)) {
+                    reply.notes.push("mentions, not a definition".to_string());
+                }
                 Ok(reply)
-            } else {
-                intersection(&text, index, graph, wordnet)
             }
+            Shape::Threshold | Shape::Aggregate => aggregate(&text, index, graph, wordnet),
+            Shape::HowTo => Ok(how_to(
+                question,
+                focus,
+                &text,
+                document,
+                &answer_scope,
+                wordnet,
+            )),
+            Shape::Intersection => {
+                // Ordinary clause-frame questions (`what does <subject> <verb>?`,
+                // `what does <subject> do?`) read the admitted claim frames first.
+                // A co-occurrence is a passage, not a definition.
+                if let Some(reply) = predicate_reply(&text, &lower, graph) {
+                    Ok(reply)
+                } else {
+                    intersection(&text, index, graph, wordnet)
+                }
+            }
+            Shape::Comparison => term_comparison(&text, &lower, document, field.as_ref()),
+            Shape::ProfileMatch => profile_match(question, graph, document),
         }
-        Shape::Comparison => term_comparison(&text, &lower, document, field.as_ref()),
-        Shape::ProfileMatch => profile_match(question, graph, document),
     };
     // A typed route that cannot attest its kind (an `Err` from the clause
     // grammar, or an `Unknown` verdict naming the missing kind) falls back

@@ -2867,3 +2867,76 @@ fn the_service_reports_the_prose_cut_ledger() {
     assert!(content.contains("prose cuts: 1 document"), "{content}");
     assert!(content.contains("remove p2 [duplicate]"), "{content}");
 }
+
+#[test]
+fn natural_questions_answer_through_the_openai_service() {
+    let reader = root().join("target/debug/rheo");
+    if !reader.is_file() {
+        eprintln!("skip: build -p rheo-cli first");
+        return;
+    }
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "natural-questions",
+        &["--reader", "notes.txt"],
+        &[
+            ("RHEO_READ_BIN", reader.to_str().expect("reader path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons path")),
+        ],
+    );
+    wait_for_health(&service);
+    let fixtures = root().join("crates/rheo-read/tests/fixtures/natural");
+    let bank = fs::read_to_string(fixtures.join("questions.tsv")).expect("prompt bank");
+    let flat = |text: &str| {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let mut checked = 0usize;
+    for (index, line) in bank
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .enumerate()
+    {
+        let fields: Vec<&str> = line.split('\t').collect();
+        assert_eq!(fields.len(), 5, "bank row: {line}");
+        let (frame, document, question, expect, contains) =
+            (fields[0], fields[1], fields[2], fields[3], fields[4]);
+        let path = match document.strip_prefix("repo:") {
+            Some(relative) => root().join(relative),
+            None => fixtures.join(document),
+        };
+        let text = fs::read_to_string(&path).expect("document");
+        let data = base64(text.as_bytes());
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("note.md");
+        let body = json!({
+            "model": "rheo",
+            "user": format!("natural-{index}"),
+            "messages": [{"role":"user","content":[
+                {"type":"input_file","filename":name,"file_data":format!("data:text/markdown;base64,{data}")},
+                {"type":"text","text": question}
+            ]}]
+        });
+        let (status, answer) = service.request("POST", "/v1/chat/completions", Some(body));
+        assert_eq!(status, 200, "{frame}: {answer}");
+        let content = chat_text(&answer);
+        match expect {
+            "answer" | "check" => assert!(
+                flat(content).contains(&flat(contains)),
+                "{frame}: `{question}` missing `{contains}`: {content}"
+            ),
+            "unknown" | "refused" => assert!(
+                flat(content).contains(&flat(contains)),
+                "{frame}: `{question}` missing refusal `{contains}`: {content}"
+            ),
+            other => panic!("{frame}: unknown expect `{other}`"),
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 17);
+    service.stop();
+}

@@ -5278,8 +5278,15 @@ fn autocorrect_questions(options: &mut Options) {
     if vocabulary.is_empty() {
         return;
     }
+    let wordnet = find_lexicons().and_then(|(dir, _)| {
+        rheo_read::wordnet::WordNet::load_cached(
+            &dir,
+            Some(&rheo_read::wordnet::shared_cache_dir()),
+        )
+        .ok()
+    });
     for question in &mut options.questions {
-        let (corrected, corrections) = autocorrect(question, &vocabulary);
+        let (corrected, corrections) = autocorrect(question, &vocabulary, wordnet.as_ref());
         if !corrections.is_empty() {
             for (from, to) in corrections {
                 eprintln!("autocorrect: `{from}` -> `{to}`");
@@ -5350,7 +5357,11 @@ fn correction_candidates(question: &str) -> Vec<String> {
     candidates
 }
 
-fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(String, String)>) {
+fn autocorrect(
+    question: &str,
+    vocabulary: &BTreeSet<String>,
+    wordnet: Option<&rheo_read::wordnet::WordNet>,
+) -> (String, Vec<(String, String)>) {
     let mut out = String::with_capacity(question.len());
     let mut corrections = Vec::new();
     let chars: Vec<(usize, char)> = question.char_indices().collect();
@@ -5384,6 +5395,7 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
             && length >= 5
             && !rheo_simplify::is_protected_intent_word(&lower)
             && !vocabulary.contains(&lower)
+            && !wordnet.is_some_and(|wordnet| wordnet.is_content(&lower))
             && let Some(replacement) = closest(&lower, vocabulary)
         {
             out.push_str(&replacement);

@@ -73,6 +73,15 @@ pub fn parse(question: &str) -> Option<Query> {
             .strip_prefix("is ")
             .or_else(|| rest.strip_prefix("are "))?;
         (rest, dimension)
+    } else if let Some(rest) = text
+        .strip_prefix("what does ")
+        .and_then(|rest| rest.strip_suffix(" weigh"))
+        .or_else(|| {
+            text.strip_prefix("how much does ")
+                .and_then(|rest| rest.strip_suffix(" weigh"))
+        })
+    {
+        (rest, Dimension::Heavy)
     } else {
         let rest = text
             .strip_prefix("what is the ")
@@ -236,18 +245,26 @@ fn unit_word(word: &str) -> Option<String> {
         "inch" | "inches" | "in" => "inches".to_string(),
         "foot" | "feet" | "ft" => "feet".to_string(),
         "yard" | "yards" | "yd" => "yards".to_string(),
+        "meter" | "meters" | "metre" | "metres" | "m" => "meters".to_string(),
         "pound" | "pounds" | "lb" | "lbs" => "pounds".to_string(),
         "ounce" | "ounces" | "oz" => "ounces".to_string(),
+        "kilogram" | "kilograms" | "kg" => "kilograms".to_string(),
+        "gram" | "grams" | "g" => "grams".to_string(),
+        "milligram" | "milligrams" | "mg" => "milligrams".to_string(),
+        "tonne" | "tonnes" | "ton" | "tons" | "t" => "tonnes".to_string(),
         _ => return None,
     })
 }
 
 fn is_length(unit: &str) -> bool {
-    matches!(unit, "inches" | "feet" | "yards")
+    matches!(unit, "inches" | "feet" | "yards" | "meters")
 }
 
 fn is_mass(unit: &str) -> bool {
-    matches!(unit, "pounds" | "ounces")
+    matches!(
+        unit,
+        "pounds" | "ounces" | "kilograms" | "grams" | "milligrams" | "tonnes"
+    )
 }
 
 fn near_dimension(sentence: &str, at: usize, dimension: Dimension) -> bool {
@@ -299,6 +316,20 @@ mod tests {
         );
         assert!(parse("How long did Paul live?").is_none());
         assert!(parse("Who saw Alia?").is_none());
+        assert_eq!(
+            parse("What does the liver weigh?"),
+            Some(Query {
+                subject: "liver".to_string(),
+                dimension: Dimension::Heavy
+            })
+        );
+        assert_eq!(
+            parse("What is the weight of the liver?"),
+            Some(Query {
+                subject: "liver".to_string(),
+                dimension: Dimension::Heavy
+            })
+        );
     }
 
     #[test]
@@ -308,6 +339,16 @@ mod tests {
         let found = find(document, &query).unwrap();
         assert_eq!(found.value, "42");
         assert_eq!(found.unit, "inches");
+        assert_eq!(found.page, 1);
+    }
+
+    #[test]
+    fn finds_a_metric_mass_with_a_unit() {
+        let document = "The liver weighs 1.5 kg.";
+        let query = parse("What is the weight of the liver?").unwrap();
+        let found = find(document, &query).unwrap();
+        assert_eq!(found.value, "1.5");
+        assert_eq!(found.unit, "kilograms");
         assert_eq!(found.page, 1);
     }
 
