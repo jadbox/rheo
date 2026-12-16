@@ -81,9 +81,10 @@ be validated against the whole library before admission.
 - [~] 1.5 Readers/report wiring. `model domains --json` now includes `terms`
   and summary `terms`/`term_conflicts`; claim fingerprints, support
   histograms, and `model stats` wiring remain open.
-- [ ] 1.6 Fixtures and library measure. Prove alias unification, two-book
-  support, conflict quarantine, covered_by overlap, retraction inheritance, and
-  deterministic replay; measure on the 29-book library.
+- [~] 1.6 Fixtures and library measure. Alias unification, 1,280-term library
+  ledger (21 kind conflicts, 35 multi-source terms), and stale-manifest
+  reanalysis/replay preservation are covered; two-book support, conflict
+  quarantine, evidence-overlap covered_by, and retraction fixtures remain open.
 
 **Falsifier.** The same canonical fact is learned twice under different names;
 a spelling variant changes identity; a conflict picks a last writer; a

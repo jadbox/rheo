@@ -1258,3 +1258,9 @@ source keys, and distinct-source support. `normalize` rebuilds the ledger,
 exposes `terms`/`term_conflicts`. `domain-extractor/v28`. Shape-slot linkage,
 claim fingerprints, conflict receipts, and evidence-overlap covered_by remain
 open slices of §1.
+
+
+Stale-manifest reanalysis now preserves existing auto domains when their
+candidate id is unchanged, fixing a replay failure when the extractor version
+advances over an existing domain model. Fixture covers reanalysis and keeps the
+domain active.

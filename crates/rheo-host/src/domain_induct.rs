@@ -3881,6 +3881,26 @@ mod tests {
     }
 
     #[test]
+    fn stale_manifest_reanalysis_keeps_existing_auto_domain_and_promotions() {
+        let dir = scratch("replay-cache");
+        let models = dir.join("models");
+        let text = markdown_book();
+        let first = train_book(&dir, &models, "zorch.md", &text);
+        assert_eq!(first.auto_admitted, 1, "{first:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        let mut manifest = crate::domain::load_domain_manifest(&models).unwrap().unwrap();
+        manifest.extractor = "stale-extractor".to_string();
+        crate::domain::save_domain_model(&models, &model, &manifest).unwrap();
+        let second = train_book(&dir, &models, "zorch.md", &text);
+        assert_eq!(second.domains_total, 1, "{second:?}");
+        let after = load_domain_model(&models).unwrap().unwrap();
+        after.verify().unwrap();
+        assert!(after.domains.iter().any(|domain| domain.name == "zorch"));
+        assert!(!after.retracted.iter().any(|r| r.domain_id == after.domains[0].id));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn proposals_require_span_replay_and_are_hypothesized_until_admitted() {
         let text = markdown_book();
         let dir = scratch("proposals");

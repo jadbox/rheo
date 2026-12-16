@@ -333,6 +333,16 @@ pub fn train_domains_with_seeds_progress(
                 if existing.provenance.len() != before {
                     dirty = true;
                 }
+                let promoted_name = (existing.status == "promoted").then(|| existing.name.clone());
+                if let Some(name) = promoted_name {
+                    if model.domains.iter().any(|domain| {
+                        !model.is_retracted(&domain.id)
+                            && domain.name == name
+                            && auto_domain_from_source(&model, domain, &input.key)
+                    }) {
+                        active_auto_names.insert(name);
+                    }
+                }
                 continue;
             }
             let auto_evidence = candidate
