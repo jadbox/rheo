@@ -156,12 +156,15 @@
   evading role is still lethal; a mode variant is parsed but never rendered;
   an adversary stays inside its enclosure; BFS/paths omit portal edges.
 
-- [ ] **T16 — Spatial form induction/solver beyond hand-authored generators.**
-  Move `portal_maze`/`pillar_maze` from fixed algorithms to constraint-based
-  spatial forms: state invariants (symmetry, enclosure/gate, portals,
-  connectivity, start placement) once and solve layouts for varying grids, or
-  induce the invariants from a corpus of layouts. Keep `level:` explicit input
-  as the exact fallback.
+- [x] **T16 — Composed spatial atoms and independent invariant checks.**
+  Split spatial forms into small composable atoms (`closed_boundary`,
+  `mirror_axis`, `wall_lattice`, `central_enclosure`, `portal_edge`,
+  `start_anchors`, `connected_free`) with parameters (`Lattice`, `Enclosure`)
+  and a staged composition solver. `pillar_maze`/`portal_maze` are named
+  compositions; a new wall style or grid size is a composition/parameter
+  change, not a new branch. Each atom has an independent `validate_atom`
+  check and tests mutate one invariant at a time (symmetry, connectivity, gate,
+  portal, boundary, anchors). Explicit `level:` remains the exact fallback.
   *Falsifier:* a new grid size or wall style needs a new hand-written branch;
   an invariant cannot be checked independently of its generator.
 
@@ -259,3 +262,9 @@
   by 20, opens the window, and renders all adversaries as `W` (`evade`);
   contract tests pass the trapped-adversary and mode-transition falsifiers.
   `pacman_corpus` body count updated 17→18 for the BFS helper.
+
+- Spatial atom solver: `rheo-reason::spatial` 7 pass, including a new striped
+  wall style solved through `SpatialComposition` with no new branch, and
+  independent mutation checks for symmetry, connectivity, gate. Existing
+  `pillar_maze`/`portal_maze` layouts keep their forms/constants; citations
+  carry the atom list (`// Spatial atoms: ...`).

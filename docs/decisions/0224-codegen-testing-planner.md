@@ -214,3 +214,17 @@ contact ends the game. Character ASCII dogfood
   window; contract tests cover pursue/evade/return transitions and the
   trapped-adversary falsifier. T16 records the next layer: replacing the
   hand-authored spatial generators with induced/solved spatial forms.
+
+
+**Spatial atom composition (2026-12-16).** `rheo-reason::spatial` now decomposes
+layout knowledge into small forms: `closed_boundary`, `mirror_axis`,
+`wall_lattice(Lattice)`, `central_enclosure(Enclosure)`, `portal_edge`,
+`start_anchors`, `connected_free`. `SpatialComposition` lists atoms; `solve`
+applies them by stage (boundary -> lattice -> enclosure -> portal -> anchors)
+then validates every atom independently through `validate_atom` (mutating one
+invariant fails only that check). `pillar_maze`/`portal_maze` are named
+compositions over the same solver, so a new wall style or board size is a
+parameter/composition change, not a new generator branch. `Layout.atoms` keeps
+the provenance; `layout_source` records `// Spatial atoms: ...`. Explicit
+`level:` remains the exact fallback. Tests: spatial 7 pass including a new
+`striped_court` lattice composition and per-atom mutation checks.
