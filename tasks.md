@@ -90,8 +90,10 @@
   concepts (`requires` closure, named conflicts); assembly iterates plan
   components only; presentation (`graphics:` field/directive) supplies role
   shapes/glyphs, defaults neutral, strips directives before form selection,
-  and refuses unsupported vector surfaces. Remove the canned Pac-Man level and
-  hardcoded Pac-Man scenes; vector plan observes SVG frame files.
+  and refuses unsupported vector surfaces; terminal glyphs are supplied
+  explicitly (`actor=C adversary=M collectible=. wall=#`). Remove the canned
+  Pac-Man level and hardcoded Pac-Man scenes; vector plan observes SVG frame
+  files.
   *Falsifier:* renaming the product changes components; a ghost shape appears
   without an explicit presentation; a presentation token selects a game form;
   a template still embeds the classic maze or Pac-Man colors.
@@ -138,3 +140,10 @@
   vector code or classic level. Scripted run ended `game over: score 140` at
   frame 20 (contact works). The prior hand-authored vector template claim is
   withdrawn in decision 0224.
+
+- Character ASCII dogfood `tmpagents/pacman-ascii` built only by `rheo ask
+  'build a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd
+  graphics: terminal actor=C adversary=M collectible=. wall=# into ...'`:
+  3/3 matched, report `.rheo/reports/f0bc6213f8a8430c.json`; rendered frame has
+  `C` actor, `M` adversaries, `.` pellets, `#` walls, procedural maze (no
+  classic level, no vector template).

@@ -114,9 +114,11 @@ claim.
   skin (`@`, `E`, `.`, `#`); vector defaults are neutral primitives (circle,
   diamond, dot, block). The generic `draw_shape` vocabulary supports shapes
   only when the presentation selects them; `ghost` appears only from
-  `adversary=ghost`. Shapes on a non-vector surface or unknown tokens refuse by
-  name. Presentation text is stripped before form selection, so a shape token
-  cannot inject an adversary concept.
+  `adversary=ghost`. Terminal glyphs are also explicit
+  (`graphics: terminal actor=C adversary=M collectible=. wall=#`); a vector
+  shape needs `vector-svg`, a glyph needs `terminal`, and unknown tokens refuse
+  by name. Presentation text is stripped before form selection, so a shape
+  token cannot inject an adversary concept.
 - The canned Pac-Man level is removed from `maze_walls`; mazes are generated
   from the board dimensions. Terminal and vector renderers read the
   presentation skins; power-pellet coordinates and Pac-Man colors are gone.
@@ -134,4 +136,8 @@ written only by
 records `ACTOR_SHAPE = 8` (wedge) and `ADVERSARY_SHAPE = 7` (explicit ghost);
 a neutral `vector-svg` request records `ADVERSARY_SHAPE = 6` (diamond). The
 scripted vector run ended at frame 20 with `game over: score 140`, proving
-contact ends the game.
+contact ends the game. Character ASCII dogfood
+`tmpagents/pacman-ascii` built only by
+`rheo ask 'build ... graphics: terminal actor=C adversary=M collectible=. wall=# into ...'`:
+3/3 matched, report `.rheo/reports/f0bc6213f8a8430c.json`,
+`C`/`M`/`.`/`#` rendered with no vector template.
