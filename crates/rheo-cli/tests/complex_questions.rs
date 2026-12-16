@@ -223,3 +223,36 @@ fn complex_questions_match_across_cli_and_mcp() {
         );
     }
 }
+
+
+#[test]
+fn car_wash_choice_routes_before_deduction_and_ignores_distance() {
+    let repo = root();
+    for question in [
+        "I want to wash my car. The car wash is 50 meters away. Should I walk or drive?",
+        "I want to wash my car. The car wash is 50 meters (or 100 feet) away. Should I walk or drive?",
+        "I want to wash my car. The car wash is 50 meters (or 100 feet) away. Should walk or drive?",
+        "I want to wash my car. The car wash is 100 feet away. Should I walk or drive?",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .current_dir(&repo)
+            .args(["ask", question, "--json"])
+            .output()
+            .expect("cli ask");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let value: Value = serde_json::from_str(stdout.trim())
+            .unwrap_or_else(|error| panic!("car wash bad json: {error}: {stdout}"));
+        assert_eq!(value["status"], "ok", "{question}: {value}");
+        let detail = value["rows"][0]["detail"].as_str().unwrap_or_default();
+        assert!(
+            detail.to_lowercase().contains("drive is the only candidate"),
+            "{question}: {value}"
+        );
+        assert!(
+            value["rows"][0]["pack"]
+                .as_str()
+                .is_some_and(|pack| pack.starts_with("motion@")),
+            "{question}: {value}"
+        );
+    }
+}

@@ -75,7 +75,9 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     let lowered = common.prompt.trim().to_lowercase();
     // A prompt-only logic riddle is an inquiry, not a specification request:
     // its `that` clauses are propositions, never document names.
-    if rheo_reason::logic_question::parse_logic_question(&common.prompt).is_some() {
+    if rheo_reason::logic_question::parse_logic_question(&common.prompt).is_some()
+        || rheo_reason::inquiry::parse_choice_question(&common.prompt).is_some()
+    {
         return Ok(None);
     }
     if lowered.starts_with("build ")

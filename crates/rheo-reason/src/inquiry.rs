@@ -383,10 +383,13 @@ pub fn parse_choice_question(text: &str) -> Option<ChoiceQuestion> {
     })?;
     let choice_segment = segments
         .iter()
-        .find(|segment| segment.contains("should i "))?;
-    let after = choice_segment
-        .split_once("should i ")?
-        .1
+        .find(|segment| segment.contains("should "))?;
+    let after = choice_segment.split_once("should ")?.1.trim();
+    let after = after
+        .strip_prefix("i ")
+        .or_else(|| after.strip_prefix("we "))
+        .or_else(|| after.strip_prefix("you "))
+        .unwrap_or(after)
         .trim()
         .trim_start_matches("use ");
     let (first, second) = after.split_once(" or ")?;
@@ -2218,6 +2221,7 @@ mod tests {
         for text in [
             "I want to wash my car. The car wash is 50 meters away. Should I walk or drive?",
             "I want to wash my car. The car wash is 5 kilometers away. Should I walk or drive?",
+            "I want to wash my car. The car wash is 50 meters (or 100 feet) away. Should walk or drive?",
         ] {
             let question = parse_choice_question(text).expect("choice form");
             assert_eq!(question.goal_phrase, "wash my car");

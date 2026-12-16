@@ -863,6 +863,11 @@ fn parse_knights(text: &str) -> Option<LogicQuestion> {
 
 /// Read a prompt-only logic riddle into its engine projection.
 pub fn parse_logic_question(text: &str) -> Option<LogicQuestion> {
+    // A practical choice ("Should I walk or drive?") is a choice inquiry, not
+    // a deductive riddle: do not capture it as a `holds(...)` proposition.
+    if crate::inquiry::parse_choice_question(text).is_some() {
+        return None;
+    }
     let lower = text.to_ascii_lowercase();
     if (lower.contains(" says ") || lower.contains(" knight") || lower.contains(" knave"))
         && let Some(question) = parse_knights(text)

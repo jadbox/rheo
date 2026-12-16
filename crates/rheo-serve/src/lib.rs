@@ -5274,6 +5274,7 @@ fn apply_soft_facts(
         // soft facts to strip out of the turn.
         let preserve_prompt = rheo_reason::logic_question::parse_logic_question(&prompt_head)
             .is_some()
+            || rheo_reason::inquiry::parse_choice_question(&prompt_head).is_some()
             || !matches!(
                 plugin_linalg::answer(&prompt_head),
                 plugin_linalg::Answer::NotLinearAlgebra

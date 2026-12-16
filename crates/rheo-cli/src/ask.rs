@@ -2356,6 +2356,22 @@ pub(crate) fn find_pack_file(name: &str) -> Option<std::path::PathBuf> {
 /// Returns None (fall through) when the pack binds neither the goal nor any
 /// option, so unrelated prompts still reach the library.
 fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuestion) -> Option<u8> {
+    answer_choice_at(question, options.json, envelope_target(options))
+}
+
+/// Prompt-only choice inquiries (`I want to wash my car... Should I walk or
+/// drive?`) are answered before any document/library resolution, through the
+/// same motion pack and projection as `answer_choice`.
+pub(crate) fn answer_choice_prompt(text: &str, json: bool) -> Option<u8> {
+    let question = rheo_reason::inquiry::parse_choice_question(text)?;
+    answer_choice_at(&question, json, Path::new("."))
+}
+
+fn answer_choice_at(
+    question: &rheo_reason::inquiry::ChoiceQuestion,
+    json: bool,
+    target: &Path,
+) -> Option<u8> {
     use rheo_reason::inquiry::{ChoiceOutcome, Disconnect};
     let pack_path = find_pack_file("motion.rhl")?;
     let text = std::fs::read_to_string(&pack_path).ok()?;
@@ -2373,7 +2389,7 @@ fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuest
     let explain = outcome.explain();
     match outcome {
         ChoiceOutcome::Admissible { .. } => {
-            if options.json {
+            if json {
                 let row = plugin_api::Json::object(vec![
                     ("label", plugin_api::Json::string("answer")),
                     ("detail", plugin_api::Json::string(explain)),
@@ -2384,7 +2400,7 @@ fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuest
                 ]);
                 let envelope =
                     rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
-                emit_envelope(&envelope, options);
+                crate::json_out::print_envelope(&envelope, target);
             } else {
                 println!("{explain}");
                 println!("basis: pack {}@{:016x}", pack.name, pack.hash);
@@ -2404,7 +2420,7 @@ fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuest
                 ),
                 other => rheo_effect::Next::question(other.explain()),
             };
-            if options.json {
+            if json {
                 let envelope = rheo_effect::Envelope::refused(
                     None,
                     rheo_effect::Basis::None,
@@ -2412,7 +2428,7 @@ fn answer_choice(options: &Options, question: &rheo_reason::inquiry::ChoiceQuest
                     &explain,
                     next,
                 );
-                emit_envelope(&envelope, options);
+                crate::json_out::print_envelope(&envelope, target);
             } else {
                 println!("{explain}");
             }

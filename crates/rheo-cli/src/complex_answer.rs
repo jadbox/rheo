@@ -180,6 +180,9 @@ fn original(question: &LogicQuestion) -> &str {
 /// Answer a bare prompt-only logic riddle, returning `None` to let the normal
 /// document/library route handle it.
 pub(crate) fn answer_prompt(question: &str, json: bool) -> Option<u8> {
+    if let Some(code) = crate::ask::answer_choice_prompt(question, json) {
+        return Some(code);
+    }
     let parsed = parse_logic_question(question)?;
     answer_question(&parsed, json)
 }

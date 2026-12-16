@@ -3219,6 +3219,11 @@ fn complex_questions_answer_through_the_openai_service() {
             "do not settle",
         ),
         (
+            "I want to wash my car. The car wash is 50 meters (or 100 feet) away. Should walk or drive?",
+            "answer",
+            "drive is the only candidate",
+        ),
+        (
             "Exactly one of Alice and Bob is a knight. Alice says Bob is a knave. Bob says Alice and Bob are the same kind. Who is a knight?",
             "answer",
             "Alice is a knight",

@@ -281,10 +281,12 @@ bound in `rheo-reason::logic_question`: deductive prompts compile to facts over
 `corpora/packs/logic.rhl`; ordering prompts use the new `corpora/packs/order.rhl`
 transitivity pack; knights/knaves prompts enumerate finite truth assignments
 (<=8 entities) and check every assertion/speaker type. The CLI routes
-prompt-only complex questions before library/document/spec resolution; the
-service preserves a recognised complex prompt from soft-fact stripping and
-delegates logic riddles through the same CLI projection; MCP uses the same ask
-path.
+prompt-only complex questions before library/document/spec resolution; a
+choice inquiry such as the car-wash prompt routes through the existing motion
+pack before deduction and accepts `Should I/we/you ... or ...` or bare
+`Should ... or ...`; the service preserves a recognised complex prompt from
+soft-fact stripping and delegates logic riddles through the same CLI projection;
+MCP uses the same ask path.
 
 **Bank.** `crates/rheo-cli/tests/fixtures/complex/questions.tsv` (dev 31:
 21 answered, 5 unknown, 5 refused) + `questions_holdout.tsv` (holdout 20: 16
