@@ -11,8 +11,9 @@ value	note.md	What does the liver weigh?	answer	1.5 kilograms
 property	note.md	What is the liver like?	answer	is brown
 attribute	attributes.md	What color is the liver?	answer	brown
 attribute_of	attributes.md	What is the color of the liver?	answer	brown
-property_refusal	note.md	What color is the liver?	unknown	no attested property
-property_refusal	note.md	What is the color of the liver?	unknown	no attested property
+attribute_from_value	note.md	What color is the liver?	answer	brown
+attribute_from_value_of	note.md	What is the color of the liver?	answer	brown
+attribute_refusal	note.md	What shape is the liver?	unknown	no attested property
 yes_no	note.md	Is the liver brown?	answer	asserts
 yes_no	note.md	Is the kidney brown?	answer	denies
 negative_yes_no	note.md	Is the liver not brown?	answer	denies
@@ -24,3 +25,14 @@ contradiction	contradiction.md	Does this document have contradictions?	answer	co
 state_change	state_change.md	Is this document logical?	check	no explicit contradiction
 library	repo:README.md	what does rheo read?	answer	reads a document
 library	repo:docs/decisions/0121-local-service.md	what does serve stop send?	answer	sigterm
+reverse_lookup	note.md	Which organ stores glycogen?	answer	liver
+reverse_lookup	note.md	Which organ filters blood?	answer	kidney
+reverse_refusal	note.md	Which organ stores fat?	unknown	no attested `organ`
+do_to	note.md	What does the kidney do to blood?	answer	filters blood
+do_to_refusal	note.md	What does the liver do to urine?	unknown	no attested clause
+temporal_property	state_change.md	What is the liver like in 2020?	answer	healthy
+temporal_property	state_change.md	What is the liver like in 2024?	answer	damaged
+temporal_property_refusal	state_change.md	What is the liver like in 2022?	unknown	no attested clause
+alias_subject	note.md	What does the hepatic store?	answer	glycogen
+reverse_kind_dev	note.md	Which gland stores glycogen?	answer	liver
+reverse_temporal_refusal	note.md	Which organ stores glycogen in 2020?	unknown	no attested `organ`

@@ -4,6 +4,7 @@
 //! object, polarity, interval, span)`. The ordinary question surface reads
 //! these frames; it does not parse the source a second time.
 
+use crate::frame_pack::FramePack;
 use crate::graph::{ClaimRow, EventRow, GraphReport};
 use crate::query::reply::{Reply, Row, Verdict};
 use crate::wordnet::WordNet;
@@ -31,11 +32,20 @@ pub(crate) fn reply(
     document: Option<&str>,
 ) -> Option<Reply> {
     let parsed = parse_question(question, wordnet)?;
+    let pack = FramePack::declared();
     let frames = project_with_document(graph, document, wordnet);
     let matched: Vec<&ClauseFrame> = frames
         .iter()
         .filter(|frame| frame.polarity == parsed.polarity)
-        .filter(|frame| subject_matches(&frame.subject, &parsed.subject))
+        .filter(|frame| {
+            parsed.answer_subject || subject_matches(&frame.subject, &parsed.subject)
+        })
+        .filter(|frame| {
+            parsed
+                .reverse_kind
+                .as_deref()
+                .is_none_or(|kind| pack.member_of_kind(&frame.subject, kind))
+        })
         .filter(|frame| {
             parsed
                 .predicate
@@ -46,7 +56,7 @@ pub(crate) fn reply(
             parsed
                 .attribute
                 .as_deref()
-                .is_none_or(|attribute| frame_attribute_matches(frame, attribute))
+                .is_none_or(|attribute| frame_attribute_matches(frame, attribute, pack))
         })
         .filter(|frame| {
             parsed
@@ -58,6 +68,32 @@ pub(crate) fn reply(
         .filter(|frame| !parsed.properties_only || is_property_frame(frame))
         .collect();
     if matched.is_empty() {
+        if let Some(kind) = parsed.reverse_kind.as_deref() {
+            if !pack.kind_is_declared(kind) {
+                return Some(Reply::unknown(
+                    question,
+                    format!("no declared kind `{kind}` in the frame lexicon"),
+                ));
+            }
+            let predicate = parsed
+                .predicate
+                .as_deref()
+                .map(|predicate| format!(" with predicate `{predicate}`"))
+                .unwrap_or_default();
+            let object = parsed
+                .object
+                .as_deref()
+                .map(|object| format!(" and object `{object}`"))
+                .unwrap_or_default();
+            let year = parsed
+                .year
+                .map(|year| format!(" in {year}"))
+                .unwrap_or_default();
+            return Some(Reply::unknown(
+                question,
+                format!("no attested `{kind}`{predicate}{object}{year}"),
+            ));
+        }
         if let Some(attribute) = parsed.attribute.as_deref() {
             let available: Vec<String> = frames
                 .iter()
@@ -114,7 +150,11 @@ pub(crate) fn reply(
     let mut rows: Vec<Row> = matched
         .iter()
         .map(|frame| Row {
-            label: row_label(frame, parsed.predicate.is_some()),
+            label: if parsed.answer_subject {
+                frame.subject.clone()
+            } else {
+                row_label(frame, parsed.predicate.is_some())
+            },
             page: frame.page,
             sentence: crate::ledger::clean(&frame.sentence),
             proof: Some(frame.id.clone()),
@@ -125,9 +165,14 @@ pub(crate) fn reply(
             .cmp(&right.page)
             .then_with(|| left.label.cmp(&right.label))
     });
-    let term = parsed.subject.clone();
+    let term = parsed
+        .reverse_kind
+        .clone()
+        .unwrap_or_else(|| parsed.subject.clone());
     let mut reply = Reply::new(question, Verdict::Passages { term, rows });
-    reply.notes.push(if !parsed.polarity {
+    reply.notes.push(if parsed.answer_subject {
+        "reverse lookup: subject cites the admitted sentence".to_string()
+    } else if !parsed.polarity {
         "negative clause: polarity and role cite the admitted sentence".to_string()
     } else if parsed.predicate.is_some() {
         "event clause: predicate and role cite the admitted sentence".to_string()
@@ -159,6 +204,8 @@ struct ParsedQuestion {
     year: Option<u32>,
     polarity: bool,
     properties_only: bool,
+    reverse_kind: Option<String>,
+    answer_subject: bool,
 }
 
 fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
@@ -167,12 +214,77 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
         .trim_end_matches(['?', '.', '!'])
         .trim()
         .to_lowercase();
-    let rest = if let Some(rest) = lower
-        .strip_prefix("what does ")
-        .or_else(|| lower.strip_prefix("what do "))
-        .or_else(|| lower.strip_prefix("what did "))
+    let (lower, year_suffix) = split_year_suffix(&lower);
+    let base = |subject: String, predicate: Option<String>, attribute: Option<String>, object: Option<String>, properties_only: bool| {
+        ParsedQuestion {
+            subject,
+            predicate,
+            attribute,
+            object,
+            year: year_suffix,
+            polarity: true,
+            properties_only,
+            reverse_kind: None,
+            answer_subject: false,
+        }
+    };
+    // `Which <kind> <verb> <object>?` is a reverse subject lookup over frames.
+    if let Some(rest) = lower.strip_prefix("which ") {
+        let words: Vec<String> = rest
+            .split_whitespace()
+            .map(|word| {
+                word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                    .to_string()
+            })
+            .filter(|word| !word.is_empty())
+            .collect();
+        if words.len() < 3 {
+            return None;
+        }
+        let kind = normalize_subject(&words[0]);
+        let predicate = wordnet.inflected_lemma(&words[1]);
+        let object = normalize_subject(&words[2..].join(" "));
+        if kind.is_empty() || predicate.is_empty() || object.is_empty() {
+            return None;
+        }
+        return Some(ParsedQuestion {
+            subject: String::new(),
+            predicate: Some(predicate),
+            attribute: None,
+            object: Some(object),
+            year: year_suffix,
+            polarity: true,
+            properties_only: false,
+            reverse_kind: Some(kind),
+            answer_subject: true,
+        });
+    }
+    let wh_prefix = ["what does ", "what do ", "what did "]
+        .iter()
+        .find_map(|prefix| lower.strip_prefix(prefix));
+    if let Some(rest) = wh_prefix
+        && let Some((subject, object)) = rest.split_once(" do to ")
     {
-        rest
+        let subject = normalize_subject(subject);
+        let object = normalize_subject(object);
+        if !subject.is_empty() && !object.is_empty() {
+            return Some(ParsedQuestion {
+                subject,
+                predicate: None,
+                attribute: None,
+                object: Some(object),
+                year: year_suffix,
+                polarity: true,
+                properties_only: false,
+                reverse_kind: None,
+                answer_subject: false,
+            });
+        }
+    }
+    let rest_owned: String;
+    let rest = if let Some(rest) = wh_prefix {
+        rest_owned = rest.to_string();
+        rest_owned.as_str()
     } else if let Some(rest) = lower
         .strip_prefix("what is the state of ")
         .or_else(|| lower.strip_prefix("what is the condition of "))
@@ -181,40 +293,17 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
         .or_else(|| lower.strip_prefix("what are the attributes of "))
     {
         let subject = normalize_subject(rest);
-        return (!subject.is_empty()).then_some(ParsedQuestion {
-            subject,
-            predicate: None,
-            attribute: None,
-            object: None,
-            year: None,
-            polarity: true,
-            properties_only: true,
-        });
+        return (!subject.is_empty()).then(|| base(subject, None, None, None, true));
     } else if let Some(rest) = lower.strip_prefix("what is ") {
         if let Some(tail) = rest.strip_suffix(" like") {
             let subject = normalize_subject(tail);
-            return (!subject.is_empty()).then_some(ParsedQuestion {
-                subject,
-                predicate: None,
-                attribute: None,
-                object: None,
-                year: None,
-                polarity: true,
-                properties_only: true,
-            });
+            return (!subject.is_empty()).then(|| base(subject, None, None, None, true));
         }
         if let Some((attribute, subject)) = rest.split_once(" of ") {
             let attribute = normalize_subject(attribute);
             let subject = normalize_subject(subject);
-            return (!attribute.is_empty() && !subject.is_empty()).then_some(ParsedQuestion {
-                subject,
-                predicate: None,
-                attribute: Some(attribute),
-                object: None,
-                year: None,
-                polarity: true,
-                properties_only: true,
-            });
+            return (!attribute.is_empty() && !subject.is_empty())
+                .then(|| base(subject, None, Some(attribute), None, true));
         }
         return None;
     } else {
@@ -225,15 +314,7 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
         if attribute.is_empty() || subject.is_empty() {
             return None;
         }
-        return Some(ParsedQuestion {
-            subject,
-            predicate: None,
-            attribute: Some(attribute),
-            object: None,
-            year: None,
-            polarity: true,
-            properties_only: true,
-        });
+        return Some(base(subject, None, Some(attribute), None, true));
     };
     let mut words: Vec<String> = rest
         .split_whitespace()
@@ -243,19 +324,6 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
         })
         .filter(|word| !word.is_empty())
         .collect();
-    let mut year = None;
-    if words.len() >= 2
-        && words
-            .last()
-            .is_some_and(|word| word.len() == 4 && word.chars().all(|ch| ch.is_ascii_digit()))
-        && let Ok(value) = words[words.len() - 1].parse::<u32>()
-    {
-        year = Some(value);
-        words.pop();
-        if words.last().is_some_and(|word| word == "in") {
-            words.pop();
-        }
-    }
     let mut polarity = true;
     words.retain(|word| {
         if matches!(word.as_str(), "not" | "never" | "n't") {
@@ -278,10 +346,32 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
         predicate,
         attribute: None,
         object: None,
-        year,
+        year: year_suffix,
         polarity,
         properties_only: false,
+        reverse_kind: None,
+        answer_subject: false,
     })
+}
+
+/// Peel a trailing `[in] YYYY` year from a question surface.
+fn split_year_suffix(text: &str) -> (String, Option<u32>) {
+    let mut words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
+    let mut year = None;
+    if words.len() >= 2
+        && words
+            .last()
+            .is_some_and(|word| word.len() == 4 && word.chars().all(|ch| ch.is_ascii_digit()))
+        && let Ok(value) = words[words.len() - 1].parse::<u32>()
+        && (1900..=2100).contains(&value)
+    {
+        year = Some(value);
+        words.pop();
+        if words.last().is_some_and(|word| word == "in") {
+            words.pop();
+        }
+    }
+    (words.join(" "), year)
 }
 
 fn normalize_phrase(text: &str) -> String {
@@ -306,14 +396,18 @@ fn normalize_subject(text: &str) -> String {
 }
 
 fn subject_matches(frame_subject: &str, question_subject: &str) -> bool {
-    let frame = normalize_phrase(frame_subject);
-    let wanted = normalize_phrase(question_subject);
+    let pack = FramePack::declared();
+    let frame = pack.canonical(&normalize_phrase(frame_subject));
+    let wanted = pack.canonical(&normalize_phrase(question_subject));
+    if frame.is_empty() || wanted.is_empty() {
+        return false;
+    }
     frame == wanted
         || format!(" {frame} ").contains(&format!(" {wanted} "))
         || format!(" {wanted} ").contains(&format!(" {frame} "))
 }
 
-fn frame_attribute_matches(frame: &ClauseFrame, attribute: &str) -> bool {
+fn frame_attribute_matches(frame: &ClauseFrame, attribute: &str, pack: &FramePack) -> bool {
     let attribute = normalize_phrase(attribute);
     if attribute.is_empty() {
         return false;
@@ -325,17 +419,40 @@ fn frame_attribute_matches(frame: &ClauseFrame, attribute: &str) -> bool {
     {
         return true;
     }
-    normalize_phrase(&frame.raw_object)
+    if pack.attribute_of_predicate(&frame.predicate) == Some(attribute.as_str()) {
+        return true;
+    }
+    let raw_object = normalize_phrase(&frame.raw_object);
+    let object = normalize_phrase(&frame.object);
+    let raw_verb = normalize_phrase(&frame.raw_verb);
+    let first = raw_object.split_whitespace().next().unwrap_or("");
+    if pack.value_has_attribute(&raw_object, &attribute)
+        || pack.value_has_attribute(&object, &attribute)
+        || pack.value_has_attribute(first, &attribute)
+    {
+        return true;
+    }
+    // A value clause parsed with the adjective inside the verb (`is green in
+    // 2021` -> verb `is green`, object `in 2021`) maps each declared token.
+    raw_object
         .split_whitespace()
-        .any(|word| word == attribute)
-        || normalize_phrase(&frame.raw_verb)
-            .split_whitespace()
-            .any(|word| word == attribute)
+        .chain(raw_verb.split_whitespace())
+        .any(|word| {
+            word == attribute || pack.value_has_attribute(word, &attribute)
+        })
 }
 
 fn object_matches(frame: &ClauseFrame, object: &str) -> bool {
-    normalize_phrase(&frame.raw_object) == normalize_phrase(object)
-        || normalize_phrase(&frame.object) == normalize_phrase(object)
+    let pack = FramePack::declared();
+    let wanted = pack.canonical(&normalize_phrase(object));
+    if wanted.is_empty() {
+        return false;
+    }
+    [&frame.raw_object, &frame.object].iter().any(|candidate| {
+        let frame = pack.canonical(&normalize_phrase(candidate));
+        frame == wanted
+            || format!(" {frame} ").contains(&format!(" {wanted} "))
+    })
 }
 
 fn is_property_frame(frame: &ClauseFrame) -> bool {
@@ -480,23 +597,23 @@ pub(crate) fn project_document(text: &str, wordnet: &WordNet) -> Vec<ClauseFrame
 }
 
 fn frame_from_event(event: &EventRow, wordnet: &WordNet) -> ClauseFrame {
-    let subject = event
-        .roles
-        .get("agent")
-        .or_else(|| event.roles.get("subject"))
-        .or_else(|| event.roles.get("patient"))
-        .map(|value| normalize_phrase(value))
-        .unwrap_or_default();
-    let object = event
+    let pack = FramePack::declared();
+    let canonical_roles: Vec<(String, String)> = event
         .roles
         .iter()
+        .map(|(role, value)| (pack.role(role), normalize_phrase(value)))
+        .collect();
+    let subject = canonical_roles
+        .iter()
+        .find(|(role, _)| matches!(role.as_str(), "agent" | "patient"))
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default();
+    let object = canonical_roles
+        .iter()
         .find(|(role, value)| {
-            !matches!(
-                role.as_str(),
-                "agent" | "subject" | "frame" | "voice" | "tier"
-            ) && normalize_phrase(value) != subject
+            !matches!(role.as_str(), "agent" | "frame" | "voice" | "tier") && *value != subject
         })
-        .map(|(_, value)| normalize_phrase(value))
+        .map(|(_, value)| value.clone())
         .unwrap_or_default();
     ClauseFrame {
         id: event.id.clone(),
@@ -659,6 +776,23 @@ mod tests {
                 .any(|frame| frame.subject == "liver" && !frame.polarity),
             "{frames:?}"
         );
+    }
+
+    #[test]
+    fn frame_pack_maps_copular_value_to_attribute() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wn");
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/natural/holdout.md")).expect("holdout");
+        let index = crate::index::build(&text, None);
+        let graph = crate::graph::build(&text, &index, &wordnet);
+        let reply = reply("What color is the liver?", &graph, &wordnet, Some(&text)).expect("reply");
+        assert_eq!(reply.outcome(), crate::query::Outcome::Answered, "{reply}");
+        assert!(reply.to_string().contains("is green"), "{}", reply);
     }
 
     #[test]

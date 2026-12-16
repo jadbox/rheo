@@ -15,6 +15,7 @@ pub mod discourse;
 pub mod domain;
 pub mod exclusive;
 pub mod field;
+pub mod frame_pack;
 pub mod functions;
 pub mod graph;
 pub mod index;

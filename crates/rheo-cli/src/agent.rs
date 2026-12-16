@@ -524,21 +524,19 @@ fn run_plan(
     // Capture the plan's precondition (before bytes) and workspace snapshot so
     // an edit run records the same `change-plan/v1` receipt as ChangePlan.
     let mut initial_files: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
-    for step in &steps {
-        if let Some(edit) = step.as_edit() {
-            for file in &edit.files {
-                let full = if file.path.is_absolute() {
-                    file.path.clone()
-                } else {
-                    root.join(&file.path)
-                };
-                let relative = full
-                    .strip_prefix(root)
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|_| file.path.clone());
-                let before = std::fs::read_to_string(&full).ok();
-                initial_files.entry(relative).or_insert(before);
-            }
+    for edit in steps.iter().flat_map(|step| step.edit_steps()) {
+        for file in &edit.files {
+            let full = if file.path.is_absolute() {
+                file.path.clone()
+            } else {
+                root.join(&file.path)
+            };
+            let relative = full
+                .strip_prefix(root)
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|_| file.path.clone());
+            let before = std::fs::read_to_string(&full).ok();
+            initial_files.entry(relative).or_insert(before);
         }
     }
     let snapshot_before = rheo_host::session::ProjectSession::open(root)
@@ -637,10 +635,37 @@ fn run_plan(
     }
 
     let session = crate::undo::session_id(request.session.as_deref());
+    let pure_edits = !steps.is_empty()
+        && steps.iter().all(|step| !step.edit_steps().is_empty())
+        && steps.iter().all(|step| step.command().is_none())
+        && request.test.is_none();
+    if pure_edits {
+        let (execution, verification, behavior, receipt_path) = run_change_plan_edits(
+            request,
+            root,
+            &steps,
+            verifier,
+            &plan_id,
+            &session,
+            &snapshot_before,
+            &initial_files,
+        )?;
+        return report_execution(
+            request,
+            root,
+            &steps,
+            &plan_id,
+            execution,
+            verification,
+            behavior,
+            receipt_path,
+            &snapshot_before,
+        );
+    }
     let mut paths = BTreeSet::new();
     let mut opaque = false;
     for step in &steps {
-        if let Some(edit) = step.as_edit() {
+        for edit in step.edit_steps() {
             for file in &edit.files {
                 paths.insert(file.path.clone());
             }
@@ -899,6 +924,247 @@ fn run_plan(
         }
     }
 
+    report_execution(
+        request,
+        root,
+        &steps,
+        &plan_id,
+        execution,
+        verification,
+        behavior,
+        receipt_path,
+        &snapshot_before,
+    )
+}
+
+
+type ChangeEditPlan = (Vec<rheo_code::proposal::Change>, Vec<(PathBuf, usize)>);
+type EditRunResult = (Execution, VerifyOutcome, Option<BehaviorOutcome>, Option<PathBuf>);
+
+fn planned_edit_rows(
+    root: &Path,
+    steps: &[Box<dyn StepKind>],
+    request: &Request,
+) -> Result<ChangeEditPlan, String> {
+    let mut by_file: BTreeMap<PathBuf, Vec<plugin_api::TextEdit>> = BTreeMap::new();
+    for edit in steps.iter().flat_map(|step| step.edit_steps()) {
+        for file in &edit.files {
+            if file.edits.is_empty() {
+                continue;
+            }
+            let candidate = if file.path.is_absolute() {
+                file.path.clone()
+            } else {
+                root.join(&file.path)
+            };
+            let path = candidate
+                .canonicalize()
+                .map_err(|error| format!("{}: {error}", candidate.display()))?;
+            if !path.starts_with(root) {
+                return Err(format!(
+                    "edit path `{}` escapes the workspace root",
+                    path.display()
+                ));
+            }
+            by_file.entry(path).or_default().extend(file.edits.clone());
+        }
+    }
+    if by_file.is_empty() {
+        return Err("no edits to apply".to_string());
+    }
+    let explanation = rheo_rust::request_loop(&request.prompt)
+        .ok()
+        .map(|(_, _, explanation)| explanation)
+        .filter(|explanation| !explanation.trim().is_empty())
+        .unwrap_or_else(|| request.prompt.clone());
+    let mut rows = Vec::new();
+    let mut edits = Vec::new();
+    for (path, file_edits) in &by_file {
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| format!("{} is outside {}", path.display(), root.display()))?
+            .to_path_buf();
+        let before = std::fs::read_to_string(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let first_line = file_edits
+            .iter()
+            .map(|edit| edit.range.start.line as usize + 1)
+            .min()
+            .unwrap_or(1);
+        let after = plugin_api::apply_edits(&before, file_edits)?;
+        let language = rheo_code::code_reader::language_of(path);
+        let before_names = rheo_code::code_reader::function_names(language, &before);
+        let added_name = rheo_code::code_reader::function_names(language, &after)
+            .into_iter()
+            .find(|name| !before_names.contains(name));
+        let code_sentence = added_name
+            .as_deref()
+            .and_then(|name| rheo_code::code_reader::explain(language, &after, name).ok())
+            .filter(|sentence| !sentence.trim().is_empty())
+            .unwrap_or_else(|| explanation.clone());
+        let diff = rheo_host::docdrift::unified_diff(&relative, &before, &after);
+        rows.push(
+            rheo_code::proposal::Change::new(
+                rheo_code::proposal::Kind::Update,
+                rheo_code::proposal::Citation::new(relative.clone(), 1, explanation.clone()),
+                rheo_code::proposal::Citation::new(relative.clone(), first_line, code_sentence),
+                diff,
+                rheo_code::proposal::ProposalBasis::Observed,
+                Default::default(),
+                rheo_code::proposal::Oracle::Command("cargo test".to_string()),
+            )
+            .with_files(vec![rheo_code::proposal::FileChange {
+                path: relative,
+                before: Some(before),
+                after: Some(after),
+            }]),
+        );
+        edits.push((path.clone(), file_edits.len()));
+    }
+    Ok((rows, edits))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_change_plan_edits(
+    request: &Request,
+    root: &Path,
+    steps: &[Box<dyn StepKind>],
+    verifier: Option<&dyn Verifier>,
+    plan_id: &str,
+    session: &str,
+    snapshot_before: &str,
+    initial_files: &BTreeMap<PathBuf, Option<String>>,
+) -> Result<EditRunResult, String> {
+    let (rows, edits) = planned_edit_rows(root, steps, request)?;
+    let mut plan = crate::plan::ChangePlan::new(rows);
+    plan.plan_id = plan_id.to_string();
+    let expected = plan.plan_hash.clone();
+    let auto_command = if crate_has_tests(&verify_root(request, root)) {
+        Some("cargo test --lib --tests".to_string())
+    } else if let Some(command) = ts_test_command(&verify_root(request, root)) {
+        Some(command)
+    } else if py_has_tests(&verify_root(request, root)) {
+        Some("python3 -m unittest discover".to_string())
+    } else {
+        None
+    };
+    let mut execution = Execution {
+        verified: true,
+        edits,
+        ..Execution::default()
+    };
+    let mut verification = VerifyOutcome::skipped();
+    let mut behavior: Option<BehaviorOutcome> = None;
+    let mut ran = false;
+    let result = crate::plan::apply(
+        &plan,
+        root,
+        Some(session),
+        Some(&expected),
+        &BTreeSet::new(),
+        |_change| {
+            if ran {
+                return Ok(());
+            }
+            ran = true;
+            if request.verify
+                && steps.iter().any(|step| step.needs_verification())
+                && let Some(verifier) = verifier
+            {
+                let verify_root = verify_root(request, root);
+                match verify_and_repair(request, &verify_root, verifier) {
+                    Ok(outcome) => {
+                        let failed = !outcome.ok;
+                        verification = outcome;
+                        if failed {
+                            execution.verified = false;
+                            execution.exit = 1;
+                            return Err("the edit did not verify".to_string());
+                        }
+                    }
+                    Err(error) => {
+                        execution.verified = false;
+                        execution.exit = 1;
+                        verification = VerifyOutcome::error(error.clone());
+                        return Err(error);
+                    }
+                }
+            }
+            if request.verify
+                && execution.verified
+                && let Some(command) = request.test.as_deref().or(auto_command.as_deref())
+            {
+                let mut host = CliHost::new(root, request.sandbox);
+                match host.run_command(command) {
+                    Ok(output) => {
+                        let combined =
+                            format!("{}{}", output.stdout, output.stderr).to_lowercase();
+                        let empty = suite_is_empty(&combined);
+                        let ok = output.exit == 0 || empty;
+                        let outcome = BehaviorOutcome {
+                            command: command.to_string(),
+                            exit: output.exit,
+                            stdout: output.stdout,
+                            stderr: output.stderr,
+                            ok,
+                            empty,
+                        };
+                        behavior = Some(outcome);
+                        if !ok {
+                            execution.verified = false;
+                            execution.exit = output.exit.max(1);
+                            return Err(format!("{command} failed (exit {})", output.exit));
+                        }
+                    }
+                    Err(error) => {
+                        execution.verified = false;
+                        execution.exit = 1;
+                        behavior = Some(BehaviorOutcome {
+                            command: command.to_string(),
+                            exit: 1,
+                            stdout: String::new(),
+                            stderr: error.clone(),
+                            ok: false,
+                            empty: false,
+                        });
+                        return Err(error);
+                    }
+                }
+            }
+            Ok(())
+        },
+    );
+    let _ = (snapshot_before, initial_files);
+    match result {
+        Ok(applied) => Ok((execution, verification, behavior, Some(applied.receipt))),
+        Err(refusal) => {
+            execution.verified = false;
+            execution.exit = 1;
+            let receipt = refusal
+                .detail
+                .split_once("(receipt ")
+                .and_then(|(_, rest)| rest.strip_suffix(')'))
+                .map(PathBuf::from);
+            if execution.stderr.trim().is_empty() {
+                append_output(&mut execution.stderr, &refusal.detail);
+            }
+            Ok((execution, verification, behavior, receipt))
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn report_execution(
+    request: &Request,
+    root: &Path,
+    steps: &[Box<dyn StepKind>],
+    plan_id: &str,
+    execution: Execution,
+    verification: VerifyOutcome,
+    behavior: Option<BehaviorOutcome>,
+    receipt_path: Option<PathBuf>,
+    snapshot_before: &str,
+) -> Result<Option<ExitCode>, String> {
     if request.json {
         let checks: Vec<Json> = execution
             .checks
@@ -920,9 +1186,6 @@ fn run_plan(
                 ])
             })
             .collect();
-        // One envelope, as every answer: `rows[0]` is the mutation's answer,
-        // the plan's steps are the witnesses that produced it. A refused
-        // mutation is one failure row and the reason (0179).
         let first = execution
             .edits
             .first()
@@ -943,7 +1206,7 @@ fn run_plan(
             ("detail", Json::string(&detail)),
             ("verified", Json::bool(execution.verified)),
             ("exit", Json::number(execution.exit)),
-            ("plan_id", Json::string(&plan_id)),
+            ("plan_id", Json::string(plan_id)),
             ("root", Json::string(root.display().to_string())),
             ("sandbox", Json::string(request.sandbox.label())),
             ("stdout", Json::string(&execution.stdout)),
@@ -965,7 +1228,7 @@ fn run_plan(
                     .map(|path| Json::string(path.display().to_string()))
                     .unwrap_or(Json::Null),
             ),
-            ("snapshot_before", Json::string(&snapshot_before)),
+            ("snapshot_before", Json::string(snapshot_before)),
         ]);
         let mut rows = Vec::new();
         if execution.verified {
@@ -992,9 +1255,6 @@ fn run_plan(
             },
             None => rheo_effect::Basis::None,
         };
-        // The envelope's JSON is the plugin type; this module builds the
-        // reason JSON. One boundary, the same converter the profile answer
-        // uses.
         let rows: Vec<plugin_api::Json> = rows.iter().map(ask::plugin_json).collect();
         let mut envelope = rheo_effect::Envelope::rows(first, source, rows);
         envelope.reason_code = if execution.verified {
@@ -1039,7 +1299,6 @@ fn run_plan(
             );
         }
     }
-
     Ok(Some(if execution.verified {
         ExitCode::SUCCESS
     } else {

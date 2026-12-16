@@ -189,6 +189,72 @@ oracle mutates a file; the receipt disagrees with file bytes or spans; a
 surface uses a different writer/plan; code→contract explanation lacks spans;
 or an unsupported request receives a guessed patch.
 
+## 3. Next level: lexicon closure and compiler-grade provenance `[~]`
+
+**Requirement.** Lift both wins one level without adding a second engine or
+writer: prose frames gain a declared attribute/role lexicon, reverse lookup,
+sentence-level temporal lookup, alias-aware cross-document conflicts, and a
+holdout bank; change transactions lose the remaining second executor, verify
+historical receipts by touched-file lineage instead of whole-workspace
+snapshots, carry the `Spec`/`Effect` contract digest and declaration spans,
+and dogfood a real source change.
+
+**Landed (2026-12-16, dogfood pending in 3.6).** `corpora/packs/frames.tsv` is
+the declared frame lexicon (`brown -> color`, `weigh -> weight`, role aliases,
+`hepatic -> liver`, `organ` memberships) loaded through `frame_pack.rs`; no
+similarity fallback. Natural bank now has **60 rows**: dev 37 (29 answered, 1
+checked, 7 named refusals) and holdout 23 (18 answered, 1 checked, 4 refusals),
+reported per frame in `natural_questions` and run through CLI/MCP/OpenAI
+service. Reverse kind lookup, `what does X do to Y`, sentence-year lookup on
+properties/attributes, alias subject lookup, and alias-aware cross-document
+contradiction (both spans cited) are live. Agent edit plans now write through
+`ChangePlan` with verification in its oracle callback; `change-plan/v1`
+receipts verify historical touched-file digests, carry `parent_plan_hash`
+lineage, `contract_digest`, row `contract` projections, and
+`declaration_spans`. Extended bank adds update/generate/delete-refusal/
+optimize/doc-code diff rows to CLI plus MCP optimize and service update rows.
+
+**Slices.**
+
+- [x] **3.1 Declared attribute and role lexicon.** Add a declared lexicon pack
+  for adjective→attribute and verb→role/value mappings (`brown → color`,
+  `weigh → weight`, active/passive role aliases) used by clause frames with no
+  similarity fallback. `What color is the liver?` answers from `The liver is
+  brown.`; missing mappings refuse by name. Falsifier: an answer uses a word
+  outside the declared pack.
+- [x] **3.2 Reverse lookup and sentence-level temporal frames.** Answer
+  `Which <kind> <verb> <object>?` / `What does <subject> do to <object>?`
+  from frames, and evaluate `in <year>` on sentences. State change across
+  years stays a transition; missing subject/object/year links refuse. Falsifier:
+  reverse lookup ignores subject or year bounds.
+- [x] **3.3 Alias-aware cross-document contradiction and holdout bank.** Reuse
+  declared aliases/synonyms only (no similarity) for cross-document predicate
+  identity, cite both documents, and keep incomplete support `Unknown`. Split
+  the natural bank into dev and holdout rows and report answered, checked, and
+  refusal causes per frame for both. Falsifier: holdout changes verdict by
+  surface or a contradiction cites one side.
+- [x] **3.4 One change-plan applier for every mutation.** Route agent edit
+  plans and `update function` writes through `ChangePlan` as the applier, not
+  a backup service used after the fact; approval/sandbox stays orchestration.
+  Falsifier: a mutation path can write without a `change-plan/v1` receipt.
+- [x] **3.5 Historical receipt lineage and contract digest.** Verify a receipt
+  by its own touched-file digests and parent `plan_hash` chain, not by equality
+  to the current whole-workspace snapshot, so sequential changes keep earlier
+  receipts verifiable. Include the `Spec`/`Effect` contract digest and
+  declaration spans in the receipt. Falsifier: one later unrelated write makes
+  an earlier valid receipt unverifiable, or a receipt omits its contract.
+- [~] **3.6 Extended request bank and real source dogfood.** Extend the fixed
+  Rust bank with update, generate, delete-refusal, optimize, and doc↔code diff
+  rows across CLI, MCP, and service; apply one real source/test change through
+  the transaction and retain its receipt. Falsifier: a surface differs on
+  status/receipt or a hand-edited artifact counts as a pass.
+
+**Gate.** Dev+holdout natural banks report per-frame precision and refusal
+causes with zero unsupported upgrades; reverse/temporal/alias rows cite spans;
+every mutation path emits a verifiable `change-plan/v1` receipt; sequential
+receipts remain verifiable after later writes; the extended Rust bank passes
+CLI, MCP, and service with one real source dogfood receipt.
+
 ## Guardrails
 
 - `models/*.rheom` and derived book gold stay out of git (`/models/`,

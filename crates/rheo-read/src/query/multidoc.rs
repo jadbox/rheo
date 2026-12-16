@@ -889,12 +889,15 @@ fn contradiction_witness(document: &str, frame: &super::frames::ClauseFrame) -> 
 }
 
 fn frames_conflict(left: &super::frames::ClauseFrame, right: &super::frames::ClauseFrame) -> bool {
+    let pack = crate::frame_pack::FramePack::declared();
     let norm = |text: &str| {
-        text.to_lowercase()
+        let folded = text
+            .to_lowercase()
             .split(|ch: char| !ch.is_alphanumeric())
             .filter(|word| !word.is_empty())
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        pack.canonical(&folded)
     };
     if norm(&left.subject) != norm(&right.subject) || left.year != right.year {
         return false;

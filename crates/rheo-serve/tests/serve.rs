@@ -1879,6 +1879,57 @@ fn a_codegen_request_previews_and_applies_with_the_service_root() {
 }
 
 #[test]
+fn the_extended_change_bank_updates_on_the_openai_service() {
+    let service = Service::start("change-update");
+    wait_for_health(&service);
+    let root = service.root.clone();
+    fs::create_dir_all(root.join("src")).expect("src dir");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"serve_change_update\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let lib = root.join("src/lib.rs");
+    fs::write(
+        &lib,
+        "pub fn total(values: &[i64]) -> i64 {\n    values.iter().copied().product()\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() { assert_eq!(total(&[2, 3, 4]), 9); }\n}\n",
+    )
+    .expect("lib");
+    let (status, answer) = service.request_timeout(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo",
+            "user": "change-update",
+            "messages": [{"role":"user","content":"update function total in src/lib.rs to return the sum of xs and overwrite"}]
+        })),
+        Duration::from_secs(120),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = chat_text(&answer);
+    assert!(content.contains("updated"), "{content}");
+    assert!(
+        fs::read_to_string(&lib).expect("lib").contains("values.iter().copied().sum()"),
+        "{content}"
+    );
+    let dir = root.join(".rheo/plans/default");
+    let mut receipts: Vec<_> = fs::read_dir(&dir)
+        .expect("receipt dir")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    receipts.sort();
+    let receipt = receipts.last().expect("plan receipt");
+    let record: Value =
+        serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("json");
+    assert_eq!(record["status"], "applied", "{record}");
+    assert_eq!(record["fresh_oracle"], true, "{record}");
+    assert!(record["contract_digest"].is_string(), "{record}");
+    service.stop();
+}
+
+#[test]
 fn the_fixed_change_request_bank_matches_on_the_openai_service() {
     let service = Service::start("change-bank");
     wait_for_health(&service);
@@ -3056,7 +3107,11 @@ fn natural_questions_answer_through_the_openai_service() {
     );
     wait_for_health(&service);
     let fixtures = root().join("crates/rheo-read/tests/fixtures/natural");
-    let bank = fs::read_to_string(fixtures.join("questions.tsv")).expect("prompt bank");
+    let bank: String = ["questions.tsv", "questions_holdout.tsv"]
+        .iter()
+        .map(|file| fs::read_to_string(fixtures.join(file)).expect("prompt bank"))
+        .collect::<Vec<_>>()
+        .join("\n");
     let flat = |text: &str| {
         text.split_whitespace()
             .collect::<Vec<_>>()
@@ -3107,6 +3162,6 @@ fn natural_questions_answer_through_the_openai_service() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 25);
+    assert_eq!(checked, 60);
     service.stop();
 }

@@ -159,6 +159,45 @@ fn cross_document_contradiction_cites_both_sources() {
 }
 
 #[test]
+fn cross_document_contradiction_uses_declared_aliases() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let liver = "=== page 1 ===\nThe liver is brown.\n";
+    let hepatic = "=== page 1 ===\nThe hepatic is not brown.\n";
+    let built = [
+        build("liver.md", liver, &roster, &wordnet),
+        build("hepatic.md", hepatic, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "Do the documents contradict?",
+        &docs,
+        Quantifier::Any,
+        "two notes",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "answer", "{reply}");
+    let text = reply.to_string();
+    assert!(text.contains("yes: cross-document contradiction"), "{text}");
+    assert!(text.contains("liver.md p1"), "{text}");
+    assert!(text.contains("hepatic.md p1"), "{text}");
+}
+
+#[test]
 fn cross_document_state_change_is_not_a_contradiction() {
     let Some(wordnet_dir) = wordnet_dir() else {
         eprintln!("skip: WordNet not found");

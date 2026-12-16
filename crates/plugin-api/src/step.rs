@@ -74,6 +74,12 @@ pub trait StepKind: Send + Sync + fmt::Debug {
     fn as_edit(&self) -> Option<&crate::EditStep> {
         None
     }
+
+    /// The edit steps this step carries: one for `EditStep`, all of them for
+    /// `BatchEdit`, empty otherwise.
+    fn edit_steps(&self) -> Vec<&crate::EditStep> {
+        self.as_edit().into_iter().collect()
+    }
 }
 
 pub type Plan = Vec<Box<dyn StepKind>>;

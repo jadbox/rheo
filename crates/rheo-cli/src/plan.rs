@@ -179,7 +179,85 @@ fn files_json(change: &Change) -> Vec<Value> {
         .collect()
 }
 
+fn contract_for_citations(
+    spec: &rheo_code::proposal::Citation,
+    code: &rheo_code::proposal::Citation,
+) -> (String, Value) {
+    let candidates = [("spec", spec), ("code", code)];
+    let mut projected = None;
+    let mut refusal = None;
+    for (label, citation) in candidates {
+        match rheo_reason::spec::project_prose(label, &citation.sentence) {
+            Ok(spec) => {
+                projected = Some(spec);
+                break;
+            }
+            Err(reason) => {
+                refusal.get_or_insert(reason);
+            }
+        }
+    }
+    let (status, digest_input, effects) = match &projected {
+        Some(spec) => {
+            let effects: Vec<Value> = spec
+                .effects
+                .iter()
+                .map(|effect| {
+                    json!({
+                        "kind": effect.kind,
+                        "span": {
+                            "source": effect.span.source,
+                            "line": effect.span.line,
+                        },
+                    })
+                })
+                .collect();
+            ("projected", spec.key(), effects)
+        }
+        None => (
+            "refused",
+            format!(
+                "claim:{}|{}|{}",
+                spec.sentence, code.sentence, refusal.as_deref().unwrap_or_default()
+            ),
+            Vec::new(),
+        ),
+    };
+    let digest = hash_text(&digest_input);
+    write_contract_json(digest, status, spec, code, effects, refusal)
+}
+
+fn write_contract_json(
+    digest: String,
+    status: &str,
+    spec: &rheo_code::proposal::Citation,
+    code: &rheo_code::proposal::Citation,
+    effects: Vec<Value>,
+    refusal: Option<String>,
+) -> (String, Value) {
+    (
+        digest.clone(),
+        json!({
+            "status": status,
+            "digest": digest,
+            "spec_span": {
+                "file": spec.file.display().to_string(),
+                "line": spec.line,
+                "sentence": spec.sentence,
+            },
+            "code_span": {
+                "file": code.file.display().to_string(),
+                "line": code.line,
+                "sentence": code.sentence,
+            },
+            "effects": effects,
+            "reason": refusal,
+        }),
+    )
+}
+
 fn row_json(change: &Change) -> Value {
+    let (contract_digest, contract) = contract_for_citations(&change.spec, &change.code);
     json!({
         "row_hash": row_key(change),
         "id": change.id,
@@ -194,11 +272,47 @@ fn row_json(change: &Change) -> Value {
             "line": change.code.line,
             "sentence": change.code.sentence,
         },
+        "contract_digest": contract_digest,
+        "contract": contract,
         "diff": change.diff,
         "basis": change.basis.label(),
         "oracle": change.oracle.label(),
         "files": files_json(change),
     })
+}
+
+/// The latest earlier receipt's plan hash in this session, for lineage.
+fn previous_plan_hash(dir: &Path, current_plan_id: &str) -> Option<String> {
+    let mut entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension().is_some_and(|ext| ext == "json")
+                && path.file_stem().and_then(|stem| stem.to_str()) != Some(current_plan_id)
+        })
+        .map(|path| {
+            (
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                path,
+            )
+        })
+        .collect();
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+    for (_, path) in entries.into_iter().rev() {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        if let Some(hash) = value.get("plan_hash").and_then(Value::as_str) {
+            return Some(hash.to_string());
+        }
+    }
+    None
 }
 
 fn touched_paths(rows: &[Change]) -> Vec<PathBuf> {
@@ -548,7 +662,7 @@ fn apply_inner(
         return Err(error);
     }
 
-    let mut recorded_witness: Option<Witness> = None;
+    let recorded_witness: Option<Witness>;
     let snapshot_after;
     if let Some((spec, _)) = witness_spec {
         let after_session = ProjectSession::open(&root)
@@ -602,6 +716,15 @@ fn apply_inner(
         if let Some(reason) = oracle_error {
             let _ = backup.restore(&root);
             backup.discard();
+            let witness = closure_witness(
+                &root,
+                plan,
+                "restored",
+                &snapshot_before,
+                &snapshot_before,
+                &initial,
+                Some(&reason),
+            );
             let receipt = write_receipt(
                 &root,
                 plan,
@@ -612,7 +735,7 @@ fn apply_inner(
                 &backup_dir,
                 &snapshot_before,
                 &snapshot_before,
-                None,
+                Some(&witness),
             )
             .ok();
             return Err(Refusal::new(
@@ -629,6 +752,16 @@ fn apply_inner(
         let after_session = ProjectSession::open(&root)
             .map_err(|error| Refusal::new("session", error))?;
         snapshot_after = after_session.snapshot_id().to_string();
+        let witness = closure_witness(
+            &root,
+            plan,
+            "applied",
+            &snapshot_before,
+            &snapshot_after,
+            &initial,
+            None,
+        );
+        recorded_witness = Some(witness);
     }
 
     backup
@@ -803,6 +936,93 @@ pub(crate) fn resolve_file(file: &str) -> Result<(PathBuf, PathBuf), String> {
     Ok((root, relative))
 }
 
+fn closure_witness(
+    root: &Path,
+    plan: &ChangePlan,
+    status: &str,
+    snapshot_before: &str,
+    snapshot_after: &str,
+    initial: &BTreeMap<PathBuf, DiskState>,
+    reason: Option<&str>,
+) -> Witness {
+    let paths: Vec<String> = touched_paths(&plan.rows)
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    let oracle_command = plan
+        .rows
+        .iter()
+        .find_map(|row| match &row.oracle {
+            Oracle::Command(command) => Some(command.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "postconditions".to_string());
+    let spec = OracleSpec::shell(
+        "change-plan",
+        "crate",
+        oracle_command,
+        paths.clone(),
+        rheo_host::witness::BaselinePolicy::Strict,
+        rheo_host::witness::RedRequirement::NotRequired,
+    );
+    let before_digests: BTreeMap<String, String> = touched_paths(&plan.rows)
+        .into_iter()
+        .map(|path| {
+            let key = path.display().to_string();
+            let digest = initial
+                .get(&path)
+                .filter(|state| state.existed)
+                .map(|state| rheo_host::session::content_digest(state.text.as_bytes()))
+                .unwrap_or_else(|| "-".to_string());
+            (key, digest)
+        })
+        .collect();
+    let after_digests: BTreeMap<String, String> = touched_paths(&plan.rows)
+        .into_iter()
+        .map(|path| {
+            let key = path.display().to_string();
+            let digest = fs::read_to_string(root.join(&path))
+                .map(|text| rheo_host::session::content_digest(text.as_bytes()))
+                .unwrap_or_else(|_| "-".to_string());
+            (key, digest)
+        })
+        .collect();
+    let passed = status == "applied";
+    Witness {
+        spec_digest: spec.digest(),
+        spec,
+        snapshot_before: snapshot_before.to_string(),
+        snapshot_after: snapshot_after.to_string(),
+        scope: "crate".to_string(),
+        baseline: rheo_host::witness::BaselinePolicy::Strict,
+        baseline_failures: Vec::new(),
+        after_failures: Vec::new(),
+        paths,
+        before_digests,
+        after_digests,
+        red_before: rheo_host::witness::RedBefore::NotRequired,
+        red_compile: false,
+        red_stderr_tail: String::new(),
+        outcome: if passed {
+            rheo_host::witness::WitnessOutcome::Passed
+        } else {
+            rheo_host::witness::WitnessOutcome::Failed
+        },
+        exit_code: Some(if passed { 0 } else { 1 }),
+        stdout_digest: rheo_host::session::content_digest(b""),
+        stderr_digest: reason
+            .map(|text| rheo_host::session::content_digest(text.as_bytes()))
+            .unwrap_or_else(|| rheo_host::session::content_digest(b"")),
+        stdout_tail: String::new(),
+        stderr_tail: reason.unwrap_or("").to_string(),
+        summary: if passed {
+            "passed".to_string()
+        } else {
+            reason.unwrap_or("oracle failed").to_string()
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_receipt(
     root: &Path,
@@ -847,6 +1067,23 @@ fn write_receipt(
         }
     }
     let rows: Vec<Value> = plan.rows.iter().map(row_json).collect();
+    let contract_digests: Vec<String> = rows
+        .iter()
+        .filter_map(|row| row.get("contract_digest").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect();
+    let contract_digest = hash_text(&contract_digests.join("\n"));
+    let declaration_spans: Vec<Value> = plan
+        .rows
+        .iter()
+        .map(|row| {
+            json!({
+                "spec": {"file": row.spec.file.display().to_string(), "line": row.spec.line},
+                "code": {"file": row.code.file.display().to_string(), "line": row.code.line},
+            })
+        })
+        .collect();
+    let parent_plan_hash = previous_plan_hash(&dir, &plan.plan_id);
     let preconditions: Vec<Value> = files
         .iter()
         .map(|file| {
@@ -877,6 +1114,9 @@ fn write_receipt(
         "status": status,
         "root": root.display().to_string(),
         "rows": rows,
+        "contract_digest": contract_digest,
+        "declaration_spans": declaration_spans,
+        "parent_plan_hash": parent_plan_hash,
         "files": files,
         "preconditions": preconditions,
         "postconditions": postconditions,
@@ -1112,15 +1352,17 @@ fn verify_receipt_value(
                 )
             })
             .collect::<Vec<_>>();
+        let spec_sentence = spec.get("sentence").and_then(Value::as_str).unwrap_or("");
+        let code_sentence = code.get("sentence").and_then(Value::as_str).unwrap_or("");
         let key = row_key_parts(
             kind,
             row.get("id").and_then(Value::as_str).unwrap_or(""),
             spec.get("file").and_then(Value::as_str).unwrap_or(""),
             spec.get("line").and_then(Value::as_u64).unwrap_or(0) as usize,
-            spec.get("sentence").and_then(Value::as_str).unwrap_or(""),
+            spec_sentence,
             code.get("file").and_then(Value::as_str).unwrap_or(""),
             code.get("line").and_then(Value::as_u64).unwrap_or(0) as usize,
-            code.get("sentence").and_then(Value::as_str).unwrap_or(""),
+            code_sentence,
             basis,
             row.get("oracle").and_then(Value::as_str).unwrap_or(""),
             &files,
@@ -1129,6 +1371,23 @@ fn verify_receipt_value(
         if recorded_row != key {
             return Err(format!(
                 "change-plan receipt: row `{}` hash mismatch",
+                row.get("id").and_then(Value::as_str).unwrap_or("?")
+            ));
+        }
+        let spec_citation = rheo_code::proposal::Citation::new(
+            spec.get("file").and_then(Value::as_str).unwrap_or(""),
+            spec.get("line").and_then(Value::as_u64).unwrap_or(0) as usize,
+            spec_sentence,
+        );
+        let code_citation = rheo_code::proposal::Citation::new(
+            code.get("file").and_then(Value::as_str).unwrap_or(""),
+            code.get("line").and_then(Value::as_u64).unwrap_or(0) as usize,
+            code_sentence,
+        );
+        let (expected_contract, _) = contract_for_citations(&spec_citation, &code_citation);
+        if row.get("contract_digest").and_then(Value::as_str) != Some(expected_contract.as_str()) {
+            return Err(format!(
+                "change-plan receipt: row `{}` contract digest mismatch",
                 row.get("id").and_then(Value::as_str).unwrap_or("?")
             ));
         }
@@ -1193,18 +1452,62 @@ fn verify_receipt_value(
     {
         return Err("change-plan receipt: restored receipt records no oracle run".to_string());
     }
+    if let Some(recorded_contract) = value.get("contract_digest").and_then(Value::as_str) {
+        let mut row_digests = Vec::new();
+        for row in rows {
+            if let Some(digest) = row.get("contract_digest").and_then(Value::as_str) {
+                row_digests.push(digest.to_string());
+            }
+        }
+        let expected_contract = hash_text(&row_digests.join("\n"));
+        if recorded_contract != expected_contract {
+            return Err("change-plan receipt: contract digest mismatch".to_string());
+        }
+    } else {
+        return Err("change-plan receipt: missing contract_digest".to_string());
+    }
+    let session_name = value
+        .get("session")
+        .and_then(Value::as_str)
+        .unwrap_or("default");
     let session = ProjectSession::open(&root)
         .map_err(|error| format!("change-plan receipt: session: {error}"))?;
-    if let Some(snapshot_after) = value.get("snapshot_after").and_then(Value::as_str) {
-        if snapshot_after != session.snapshot_id() {
-            return Err(format!(
-                "change-plan receipt: snapshot {} does not match current {}",
-                snapshot_after,
-                session.snapshot_id()
-            ));
-        }
-    } else if status == "applied" {
+    if value.get("snapshot_after").and_then(Value::as_str).is_none() && status == "applied" {
         return Err("change-plan receipt: missing snapshot_after".to_string());
+    }
+    let mut parent = value
+        .get("parent_plan_hash")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let mut seen_parents = std::collections::BTreeSet::new();
+    let plan_dir = root.join(".rheo/plans").join(session_name);
+    while let Some(parent_hash) = parent {
+        if !seen_parents.insert(parent_hash.clone()) {
+            return Err("change-plan receipt: parent plan cycle".to_string());
+        }
+        let found = fs::read_dir(&plan_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|path| {
+                let text = fs::read_to_string(&path).ok()?;
+                let value: Value = serde_json::from_str(&text).ok()?;
+                (value.get("plan_hash").and_then(Value::as_str) == Some(parent_hash.as_str()))
+                    .then_some(value)
+            })
+            .next();
+        let Some(parent_value) = found else {
+            return Err(format!(
+                "change-plan receipt: parent plan `{parent_hash}` not found"
+            ));
+        };
+        parent = parent_value
+            .get("parent_plan_hash")
+            .and_then(Value::as_str)
+            .map(str::to_string);
     }
     let recorded_witness = match value.get("witness") {
         Some(Value::Null) | None => None,

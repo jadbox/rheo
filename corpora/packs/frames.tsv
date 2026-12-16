@@ -1,0 +1,39 @@
+# kind	left	right
+# Attribute value -> attribute name (declared, never inferred).
+attribute	brown	color
+attribute	red	color
+attribute	green	color
+attribute	blue	color
+attribute	black	color
+attribute	white	color
+attribute	grey	color
+attribute	gray	color
+attribute	yellow	color
+attribute	orange	color
+attribute	purple	color
+attribute	pink	color
+attribute	healthy	state
+attribute	damaged	state
+attribute	alive	state
+attribute	dead	state
+attribute	open	state
+attribute	closed	state
+attribute	large	size
+attribute	small	size
+# Predicate lemma -> attribute name.
+predicate	weigh	weight
+predicate	weighs	weight
+# Event role aliases (canonical roles: agent, patient, theme).
+role	agent	agent
+role	subject	agent
+role	actor	agent
+role	doer	agent
+role	patient	patient
+role	object	patient
+role	theme	patient
+# Declared term aliases and kinds (canonical term on the right).
+alias	hepatic	liver
+alias	renal	kidney
+kind	organ	liver
+kind	organ	kidney
+kind	gland	liver

@@ -1,0 +1,24 @@
+# holdout frame	document	question	expect	contains
+definition_h	note.md	What is the liver?	answer	large gland
+event_h	holdout.md	What does the liver store?	answer	protein
+event_h	holdout.md	What does the kidney filter?	answer	urine
+reverse_h	holdout.md	Which organ stores protein?	answer	liver
+reverse_kind_h	holdout.md	Which gland stores protein?	answer	liver
+reverse_refusal_h	holdout.md	Which organ pumps oxygen?	unknown	no attested `organ`
+do_to_h	holdout.md	What does the kidney do to urine?	answer	filters urine
+attribute_h	holdout.md	What color is the liver?	answer	green
+attribute_of_h	holdout.md	What is the color of the liver?	answer	green
+attribute_refusal_h	holdout.md	What shape is the liver?	unknown	no attested property
+value_h	holdout.md	What is the weight of the liver?	answer	2.5 kilograms
+yes_no_h	holdout.md	Is the liver green in 2021?	answer	asserts
+yes_no_h	holdout.md	Is the kidney green?	answer	denies
+negative_event_refusal_h	holdout.md	What does the liver not store?	unknown	with negative polarity
+temporal_h	holdout.md	What is the liver like in 2021?	answer	healthy
+temporal_h	holdout.md	What is the liver like in 2024?	answer	damaged
+temporal_property_refusal_h	holdout.md	What is the liver like in 2022?	unknown	no attested clause
+alias_h	holdout.md	What does the hepatic store?	answer	protein
+contradiction_h	contradiction.md	Does this document have contradictions?	answer	contradicts
+state_change_h	state_change.md	Is this document logical?	check	no explicit contradiction
+library_h	repo:README.md	what does rheo read?	answer	reads a document
+attribute_year_h	holdout.md	What color is the liver in 2021?	answer	green
+do_to_protein_h	holdout.md	What does the liver do to protein?	answer	stores protein

@@ -26,20 +26,25 @@ fn fixtures() -> PathBuf {
 }
 
 fn load_bank() -> Vec<Row> {
-    fs::read_to_string(fixtures().join("questions.tsv"))
-        .expect("prompt bank")
-        .lines()
-        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
-        .map(|line| {
-            let fields: Vec<&str> = line.split('\t').collect();
-            assert_eq!(fields.len(), 5, "bank row: {line}");
-            Row {
-                frame: fields[0].to_string(),
-                document: fields[1].to_string(),
-                question: fields[2].to_string(),
-                expect: fields[3].to_string(),
-                contains: fields[4].to_string(),
-            }
+    ["questions.tsv", "questions_holdout.tsv"]
+        .iter()
+        .flat_map(|file| {
+            fs::read_to_string(fixtures().join(file))
+                .expect("prompt bank")
+                .lines()
+                .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+                .map(|line| {
+                    let fields: Vec<&str> = line.split('\t').collect();
+                    assert_eq!(fields.len(), 5, "bank row: {line}");
+                    Row {
+                        frame: fields[0].to_string(),
+                        document: fields[1].to_string(),
+                        question: fields[2].to_string(),
+                        expect: fields[3].to_string(),
+                        contains: fields[4].to_string(),
+                    }
+                })
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -61,7 +66,7 @@ fn flat(text: &str) -> String {
 #[test]
 fn natural_questions_match_across_cli_and_mcp() {
     let rows = load_bank();
-    assert!(rows.len() >= 15);
+    assert!(rows.len() >= 50);
     let repo = root();
 
     // CLI surface: one JSON envelope per row.
@@ -121,6 +126,23 @@ fn natural_questions_match_across_cli_and_mcp() {
     assert!(detail.contains("cross-document contradiction"), "{value}");
     assert!(detail.contains("note.md p1"), "{value}");
     assert!(detail.contains("contradiction.md p1"), "{value}");
+
+    // The same contradiction through declared pack aliases (`hepatic`->`liver`).
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(&repo)
+        .args([
+            "ask",
+            "do @crates/rheo-read/tests/fixtures/natural/note.md and @crates/rheo-read/tests/fixtures/natural/hepatic.md contradict each other?",
+            "--json",
+        ])
+        .output()
+        .expect("cli alias scope ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: Value = serde_json::from_str(stdout.trim()).expect("alias scope json");
+    let detail = value["rows"][0]["detail"].as_str().unwrap_or("");
+    assert!(value["status"] == "ok", "{value}");
+    assert!(detail.contains("cross-document contradiction"), "{value}");
+    assert!(detail.contains("hepatic.md p1"), "{value}");
 
     // MCP surface: the same bank through one stdio server.
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))

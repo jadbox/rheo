@@ -275,6 +275,10 @@ impl StepKind for BatchEdit {
     fn as_edit(&self) -> Option<&EditStep> {
         None
     }
+
+    fn edit_steps(&self) -> Vec<&EditStep> {
+        self.steps.iter().collect()
+    }
 }
 
 /// Merge all edits in a plan into one batch at the first edit position. The
