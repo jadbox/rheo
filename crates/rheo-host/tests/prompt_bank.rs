@@ -130,6 +130,50 @@ fn literature_pass_rows_still_select() {
     assert_eq!(request.subject, vec!["parrot", "grocer"]);
 }
 
+#[test]
+fn bun_json_prompts_plan_a_json_response() {
+    for prompt in [
+        "make a program in Bun that serves JSON",
+        "make a program in Bun that uses Bun.serve to return JSON",
+    ] {
+        let steps = match plan(prompt) {
+            Ok(steps) => steps,
+            Err(error) if error.contains("no source document") => {
+                missing("the Bun book");
+                continue;
+            }
+            Err(error) => panic!("{prompt}: {error}"),
+        };
+        let all = steps
+            .iter()
+            .map(|step| step.command.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(all.contains("Bun.serve"), "{prompt}: {all}");
+        assert!(all.contains("JSON.stringify"), "{prompt}: {all}");
+        assert!(all.contains("application/json"), "{prompt}: {all}");
+    }
+}
+
+#[test]
+fn a_table_page_uses_the_book_that_attests_table_markup() {
+    match plan("make an HTML page with a table") {
+        Ok(steps) => {
+            let all = steps
+                .iter()
+                .map(|step| step.command.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(all.contains("<table"), "{all}");
+            assert!(all.contains("</table>"), "{all}");
+        }
+        Err(error) if error.contains("no source document") || error.contains("no code example") => {
+            missing("an HTML5 book with table markup");
+        }
+        Err(error) => panic!("{error}"),
+    }
+}
+
 fn has_rust_analyzer() -> bool {
     std::process::Command::new("rust-analyzer")
         .arg("--version")

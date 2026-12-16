@@ -454,10 +454,20 @@ and `rheo ask "audit <app>"` pass. Full evidence and proposal:
     API (`server.js`): `/health`, `/api/items`, `/api/items/:id`,
     `POST /api/echo`, JSON 404/400. Verified live on Bun 1.4.4 with curl
     (JSON content-type/body and status codes).
-- [ ] **Remaining gaps.** The Bun JSON prompt still selects the labelled
-  `server.js` listing and can substitute literal output, but not synthesize
-  the book's `JSON.stringify` + `Content-Type` response pattern; complete app
-  code was therefore written through the literal named-file gate. The HTML5
-  book extraction truncates some long attributes and contains no `<table>`
-  markup excerpt, so table requests fall back to an unrelated markup region;
-  fresh HTML was likewise written through the literal gate.
+- [x] **Bun JSON response composition.** `plugin-bash` extracts unlabelled,
+  colon-introduced code snippets with balanced delimiters (`Bun.serve({ … })`)
+  and the document's dominant source extension, so "serves JSON" selects the
+  book's `JSON.stringify` + `Content-Type: application/json` server and
+  "return JSON" substitutes the message literal. Tests:
+  `plugin-bash::tests::unlabelled_json_server_snippet_is_attested`,
+  `prompt_bank::bun_json_prompts_plan_a_json_response`.
+- [x] **HTML markup selection and clipped extraction.** A predominantly
+  markup corpus keeps only markup regions; clipped PDF lines with unclosed
+  tags/attribute quotes are skipped; a requested markup object (`table`) with
+  no attested region refuses instead of falling back to `html`; and
+  `Host::plan` tries every library book whose name attests a request word
+  (HTML5 Cookbook refuses a table, Pocket Reference supplies `<table>`).
+  Tests:
+  `plugin-bash::tests::{clipped_markup_attribute_lines_are_not_emitted,markup_object_without_an_attested_region_refuses,attested_table_markup_is_selected}`,
+  `prompt_bank::a_table_page_uses_the_book_that_attests_table_markup`.
+  Exact multi-route app files remain written through the named-file gate.

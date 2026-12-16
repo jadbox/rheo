@@ -45,14 +45,41 @@ impl Host {
         if !plugin_bash::recognizes(&cleaned) {
             return Err("not a recognized bash action".to_string());
         }
-        // A code request cites its book. The CLI resolves the basis document
-        // in `agent.rs`; the service goes through here, so resolve it too.
-        let source = self.basis_source(&cleaned);
+        // A code request cites its book. Try every library book whose name
+        // attests a content word; an unrelated first hit (another HTML book)
+        // must not shadow the book whose listing matches the requested object.
+        let resources = self.basis_resources(&cleaned);
+        if resources.is_empty() {
+            return self.plan_with_source(&cleaned, None);
+        }
+        let mut last_error = None;
+        for resource in resources {
+            let Ok(document) = self.read_resource(&resource.uri) else {
+                continue;
+            };
+            let source = plugin_bash::Source::new(&resource.name, &document.text);
+            match self.plan_with_source(&cleaned, Some(source)) {
+                Ok(report) => return Ok(report),
+                Err(error) if error.contains("no code example") => last_error = Some(error),
+                Err(error) => return Err(error),
+            }
+        }
+        match last_error {
+            Some(error) => Err(error),
+            None => self.plan_with_source(&cleaned, None),
+        }
+    }
+
+    fn plan_with_source(
+        &self,
+        cleaned: &str,
+        source: Option<plugin_bash::Source>,
+    ) -> Result<PlanReport, String> {
         let pages = source.as_ref().map(|source| source.pages()).unwrap_or(&[]);
         let root = self.root().to_path_buf();
         let mut derivation = Vec::new();
         let steps = plugin_bash::plan_with_derivation(
-            &cleaned,
+            cleaned,
             self.root(),
             pages,
             &|command, modifier| {
@@ -84,12 +111,41 @@ impl Host {
             certificate,
         })
     }
+
+    /// Library resources whose names attest a content word from the request,
+    /// in token order and without duplicates.
+    fn basis_resources(&self, prompt: &str) -> Vec<crate::Resource> {
+        if !plugin_bash::needs_evidence(prompt) || !self.library_enabled() {
+            return Vec::new();
+        }
+        let tokens = content_tokens(prompt);
+        if tokens.is_empty() {
+            return Vec::new();
+        }
+        let Ok(library) = self.library_resources() else {
+            return Vec::new();
+        };
+        let mut out: Vec<crate::Resource> = Vec::new();
+        for token in &tokens {
+            for resource in &library {
+                let name = resource.name.to_ascii_lowercase();
+                let matched = name
+                    .split(|ch: char| !ch.is_alphanumeric())
+                    .any(|word| same_word(word, token));
+                if matched && !out.iter().any(|known| known.uri == resource.uri) {
+                    out.push(resource.clone());
+                }
+            }
+        }
+        out
+    }
 }
 
 impl Host {
     /// A code-example request cites a book. Resolve the basis document from the
     /// global library and load it (PDF extraction included) into one `Source`:
     /// the pages and the hash every projection shares.
+    #[cfg(test)]
     fn basis_source(&self, prompt: &str) -> Option<plugin_bash::Source> {
         if !plugin_bash::needs_evidence(prompt) || !self.library_enabled() {
             return None;
@@ -101,6 +157,7 @@ impl Host {
 
     /// The library document whose name carries a strong content word from the
     /// prompt. A capitalized short token (`Go`, `Bun`) counts as content.
+    #[cfg(test)]
     fn resolve_basis(&self, prompt: &str) -> Option<crate::Resource> {
         let tokens = content_tokens(prompt);
         if tokens.is_empty() {

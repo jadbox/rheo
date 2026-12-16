@@ -798,8 +798,18 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // Parse the document once; every score below runs over the same listings.
     let mut corpus = listings(pages);
     corpus.extend(markup_regions(pages, &corpus));
+    corpus.extend(code_regions(pages, &corpus));
     if corpus.is_empty() {
         return None;
+    }
+    // A markup book's corpus is predominantly markup fragments; stray prose
+    // labels parsed from page captions are not candidates for a markup page.
+    let markup_count = corpus
+        .iter()
+        .filter(|listing| is_markup(&listing.example.code))
+        .count();
+    if markup_count > 0 && markup_count * 2 >= corpus.len() {
+        corpus.retain(|listing| is_markup(&listing.example.code));
     }
     // A markup book's listings are markup fragments: the format word
     // (`HTML page`) names the kind, not a token every fragment's tags carry.
@@ -909,8 +919,16 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
                 } else {
                     &tokens
                 };
-                scan_with_behavior(program_corpus, lookup, &behavior, |_| true)
-                    .or_else(|| scan(program_corpus, &tokens, |_| true, true))?
+                let behavior_match =
+                    scan_with_behavior(program_corpus, lookup, &behavior, |_| true);
+                match behavior_match {
+                    Some(found) => found,
+                    // In a markup book, a requested object (`form`, `table`)
+                    // that no region attests is a refusal, not a fallback to an
+                    // unrelated region that merely mentions `html`.
+                    None if all_markup && !behavior.is_empty() => return None,
+                    None => scan(program_corpus, &tokens, |_| true, true)?,
+                }
             };
             (selected, None)
         }
@@ -966,7 +984,7 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // template (`make an HTML page`). The source decides: if the request's
     // words score higher in a markup listing than in the chosen code listing,
     // the markup is the deliverable, not a program that emits it.
-    if !program_listing.named {
+    if !program_listing.named && !program_listing.file.contains('.') {
         program_listing.file = format!("{}.{}", program_listing.file, format_word(&program));
     }
     // A patch the book elides (`// --snip-`, no entry point) needs its earlier
@@ -1100,7 +1118,7 @@ fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
         .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
         .collect();
     let furniture = page_furniture(pages);
-    let existing_code: std::collections::BTreeSet<String> = existing
+    let mut existing_code: std::collections::BTreeSet<String> = existing
         .iter()
         .map(|listing| listing.example.code.join("\n"))
         .collect();
@@ -1122,7 +1140,7 @@ fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
             if text.is_empty() || furniture.contains(text) {
                 continue;
             }
-            if !text.starts_with('<') || !text.contains('>') {
+            if !text.starts_with('<') || !complete_markup_line(text) {
                 continue;
             }
             let (opens, closes) = tag_balance(text, &root);
@@ -1140,9 +1158,13 @@ fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
             continue;
         }
         let joined = code.join("\n");
-        if existing_code.contains(&joined) {
+        if existing_code
+            .iter()
+            .any(|existing| existing.contains(&joined))
+        {
             continue;
         }
+        existing_code.insert(joined.clone());
         let section = nearest_heading(&lines, index, &furniture).map(str::to_string);
         out.push(Listing {
             example: CodeExample {
@@ -1161,6 +1183,197 @@ fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
     out
 }
 
+/// Unlabelled, delimited code snippets introduced by a colon (
+/// `Here is an example of sending a JSON response:`). A region starts at a
+/// code-shaped line that opens a delimiter block and ends when the block
+/// closes. Snippets are file-less like markup regions; the document's dominant
+/// source extension supplies the suffix.
+fn code_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
+    let Some(extension) = dominant_extension(existing) else {
+        return Vec::new();
+    };
+    let lines: Vec<(usize, &str)> = pages
+        .iter()
+        .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
+        .collect();
+    let furniture = page_furniture(pages);
+    let mut seen: std::collections::BTreeSet<String> = existing
+        .iter()
+        .map(|listing| listing.example.code.join("\n"))
+        .collect();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let line = lines[index].1.trim();
+        if line.is_empty()
+            || line.starts_with('<')
+            || line.starts_with("//")
+            || line.starts_with("/*")
+            || line.starts_with('#')
+            || line.starts_with("$ ")
+            || furniture.contains(line)
+            || listing_label(line).is_some()
+            || section_heading(line)
+            || title_heading(line)
+            || is_prose_line(line)
+            || delimiter_delta(line) <= 0
+            || !introduces_code(&lines, index, &furniture)
+        {
+            index += 1;
+            continue;
+        }
+        let start_index = index;
+        let mut code: Vec<String> = Vec::new();
+        let mut depth = 0isize;
+        let mut closed = false;
+        let mut end = index + 1;
+        let limit = (index + 80).min(lines.len());
+        for (at, line) in lines.iter().enumerate().take(limit).skip(index) {
+            let text = line.1.trim();
+            if text.is_empty()
+                || furniture.contains(text)
+                || text.chars().all(|ch| ch.is_ascii_digit())
+                || text.starts_with("revision ")
+                || text.starts_with("SECTION ")
+                || text.starts_with('\u{a9}')
+            {
+                end = at + 1;
+                continue;
+            }
+            if at > index
+                && (section_heading(text)
+                    || title_heading(text)
+                    || text.starts_with("Listing ")
+                    || text.starts_with("Figure ")
+                    || text.starts_with("Note ")
+                    || text.starts_with("$ ")
+                    || is_prose_line(text))
+            {
+                break;
+            }
+            depth += delimiter_delta(text);
+            code.push(text.to_string());
+            end = at + 1;
+            if depth <= 0 {
+                closed = true;
+                break;
+            }
+            if code.len() >= 40 {
+                break;
+            }
+        }
+        index = end.max(index + 1);
+        if !closed || code.len() < 3 || !looks_like_code(&code) {
+            continue;
+        }
+        let joined = code.join("\n");
+        if !seen.insert(joined.clone()) {
+            continue;
+        }
+        let section = nearest_heading(&lines, start_index, &furniture).map(str::to_string);
+        let file = format!(
+            "{}.{}",
+            slug(section.as_deref().unwrap_or("snippet")),
+            extension
+        );
+        out.push(Listing {
+            example: CodeExample {
+                file,
+                code,
+                commands: Vec::new(),
+                page: lines[start_index].0,
+                quote: section
+                    .clone()
+                    .unwrap_or_else(|| "code snippet".to_string()),
+                named: false,
+            },
+            code_words: words(&joined),
+            heading_words: heading_context_words(&lines, start_index, &furniture),
+            section,
+        });
+    }
+    out
+}
+
+/// The most common source extension among a document's named listings.
+fn dominant_extension(existing: &[Listing]) -> Option<String> {
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for listing in existing {
+        let leaf = listing
+            .example
+            .file
+            .rsplit('/')
+            .next()
+            .unwrap_or(&listing.example.file);
+        let Some((_, extension)) = leaf.rsplit_once('.') else {
+            continue;
+        };
+        if (1..=5).contains(&extension.len())
+            && extension.chars().all(|ch| ch.is_ascii_alphanumeric())
+        {
+            *counts.entry(extension.to_ascii_lowercase()).or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+        .map(|(extension, _)| extension)
+}
+
+/// Whether the nearest preceding line introduces a snippet with a colon.
+fn introduces_code(
+    lines: &[(usize, &str)],
+    index: usize,
+    furniture: &std::collections::BTreeSet<String>,
+) -> bool {
+    for at in (0..index).rev() {
+        let text = lines[at].1.trim();
+        if text.is_empty() || furniture.contains(text) || text.chars().all(|ch| ch.is_ascii_digit())
+        {
+            continue;
+        }
+        if section_heading(text) || title_heading(text) {
+            return false;
+        }
+        let lower = text.to_ascii_lowercase();
+        let cue = ["example", "following", "below", "code"]
+            .iter()
+            .any(|word| lower.contains(word));
+        return (text.ends_with(':') || code_intro(text)) && cue;
+    }
+    false
+}
+
+/// Net delimiter depth of one code line, ignoring quoted strings and comments.
+fn delimiter_delta(line: &str) -> isize {
+    let chars: Vec<char> = line.chars().collect();
+    let mut delta = 0isize;
+    let mut quote: Option<char> = None;
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        if let Some(open) = quote {
+            if ch == '\\' {
+                at += 2;
+                continue;
+            }
+            if ch == open {
+                quote = None;
+            }
+        } else if ch == '/' && chars.get(at + 1) == Some(&'/') {
+            break;
+        } else if matches!(ch, '\'' | '"' | '`') {
+            quote = Some(ch);
+        } else if matches!(ch, '{' | '(' | '[') {
+            delta += 1;
+        } else if matches!(ch, '}' | ')' | ']') {
+            delta -= 1;
+        }
+        at += 1;
+    }
+    delta
+}
+
 /// Block-level markup roots: a region opens at one of these and closes at its
 /// matching close tag. Inline and void tags never delimit a standalone
 /// template.
@@ -1168,6 +1381,32 @@ const BLOCK_ROOTS: &[&str] = &[
     "html", "body", "main", "header", "footer", "nav", "section", "article", "aside", "div",
     "form", "fieldset", "table", "ul", "ol", "dl", "details", "dialog", "figure", "template",
 ];
+
+/// Whether a markup line is complete: every tag closes and double-quoted
+/// attribute values are balanced. Extracted PDF lines can be horizontally
+/// clipped (`pattern="[0-9]{`); a clipped line is not emitted as markup.
+fn complete_markup_line(text: &str) -> bool {
+    let Some(gt) = text.rfind('>') else {
+        return false;
+    };
+    if text.rfind('<').is_some_and(|lt| lt > gt) {
+        return false;
+    }
+    let mut quote = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            quote = !quote;
+        }
+    }
+    !quote
+}
 
 /// How many opening and closing tags named `root` a markup line carries.
 /// Self-closing tags carry no depth.
@@ -1946,24 +2185,7 @@ fn contains_word(words: &std::collections::BTreeSet<String>, token: &str) -> boo
     {
         return true;
     }
-    if words.contains(&plural) {
-        return true;
-    }
-    // A compound source word ends with the request's noun (`tryfile` /
-    // `file`, `thisfile` / `file`). A stem (`serve` for `server`) must not
-    // match: only the source word may be longer.
-    if token.len() >= 4 {
-        let forms = [Some(token), singular.as_deref()];
-        for form in forms.iter().flatten().filter(|form| form.len() >= 4) {
-            if words
-                .iter()
-                .any(|word| word.len() > form.len() && word.ends_with(form))
-            {
-                return true;
-            }
-        }
-    }
-    false
+    words.contains(&plural)
 }
 
 /// A light loop verb (`loops over files`) names the construct, not the example;
@@ -2454,6 +2676,9 @@ fn heading_context_words(
     let mut out = std::collections::BTreeSet::new();
     let mut count = 0usize;
     for at in (0..index).rev() {
+        if index.saturating_sub(at) > 300 {
+            break;
+        }
         let line = lines[at].1.trim();
         if furniture.contains(line) {
             continue;
@@ -4863,5 +5088,91 @@ mod tests {
         let code = wrapper.example.code.join("\n");
         assert!(code.contains("</form>"), "{code}");
         assert!(code.contains("</html>"), "{code}");
+    }
+
+    #[test]
+    fn unlabelled_json_server_snippet_is_attested() {
+        let root = PathBuf::from("/tmp/rheo-json-snippet-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Create a new file named index.js:\ntouch index.js\n\nconst server = Bun.serve({\nport: 3000,\nfetch(req) {\nreturn new Response(\"Hello from Bun\");\n},\n});\n$ bun server.js\n\nHere is an example of sending a JSON response:\nBun.serve({\nfetch(request) {\nreturn new Response(\nJSON.stringify({ message: \"Welcome\" }),\n{ headers: { \"Content-Type\": \"application/json\" } }\n);\n},\nport: 3000,\n});\n".to_string(),
+        }];
+        let steps = plan(
+            "make a program in Bun that serves JSON",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("JSON.stringify"), "{command}");
+        assert!(command.contains("application/json"), "{command}");
+        assert!(!command.contains("cat > index.js"), "{command}");
+        assert!(command.contains("Bun.serve"), "{command}");
+
+        let steps = plan(
+            "make a program in Bun that uses Bun.serve to return JSON",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("JSON.stringify"), "{command}");
+        assert!(command.contains("application/json"), "{command}");
+        assert!(
+            command.contains("JSON.stringify({ message: \"JSON\" })"),
+            "{command}"
+        );
+    }
+
+    #[test]
+    fn clipped_markup_attribute_lines_are_not_emitted() {
+        let root = PathBuf::from("/tmp/rheo-clipped-markup-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Require a Form Field\n<form>\n<fieldset>\n<legend>Login</legend>\n<p><label>Name <input type=\"text\" name=\"name\" required></label></p>\n<p><label>Phone <input type=\"tel\" name=\"phone\" required pattern=\"[0-9]{\n</fieldset>\n<p><button type=\"submit\">Submit</button></p>\n</form>\n".to_string(),
+        }];
+        let steps = plan(
+            "make an HTML page with a form that submits a name",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("<form>"), "{command}");
+        assert!(command.contains("</form>"), "{command}");
+        assert!(!command.contains("pattern="), "{command}");
+    }
+
+    #[test]
+    fn markup_object_without_an_attested_region_refuses() {
+        let root = PathBuf::from("/tmp/rheo-missing-markup-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "A Page\n<html>\n<body>\n<form>\n<label>Name <input name=\"name\"></label>\n</form>\n</body>\n</html>\n".to_string(),
+        }];
+        let error = plan("make an HTML page with a table", &root, &pages, &|_, _| {
+            None
+        })
+        .expect_err("no table is attested");
+        assert!(error.contains("no code example"), "{error}");
+    }
+
+    #[test]
+    fn attested_table_markup_is_selected() {
+        let root = PathBuf::from("/tmp/rheo-table-markup-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Tables\n<table>\n<tr>\n<td>cell</td>\n</tr>\n</table>\n".to_string(),
+        }];
+        let steps = plan("make an HTML page with a table", &root, &pages, &|_, _| {
+            None
+        })
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("<table>"), "{command}");
+        assert!(command.contains("</table>"), "{command}");
     }
 }
