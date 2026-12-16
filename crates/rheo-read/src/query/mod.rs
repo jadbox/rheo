@@ -1072,6 +1072,36 @@ pub fn calculation_reply(question: &str) -> Option<Reply> {
     }
 }
 
+/// An exact linear-algebra answer, when the question is direct algebra or a
+/// declared linear word problem. `None` falls through; a malformed or
+/// inconsistent prompt returns a named refusal.
+pub fn linalg_reply(question: &str) -> Option<Reply> {
+    match plugin_linalg::answer(question) {
+        plugin_linalg::Answer::NotLinearAlgebra => None,
+        plugin_linalg::Answer::Solved(solved) => {
+            let mut reply = Reply::new(
+                question,
+                Verdict::Calculated {
+                    expression: solved.expression,
+                    exact: solved.result,
+                    proof: solved.proof,
+                },
+            );
+            reply
+                .notes
+                .push("linear algebra: computed, not observed".to_string());
+            if !solved.spans.is_empty() {
+                reply
+                    .notes
+                    .push(format!("spans: {}", solved.spans.join(", ")));
+            }
+            Some(reply)
+        }
+        plugin_linalg::Answer::Unknown(reason) => Some(Reply::unknown(question, reason)),
+        plugin_linalg::Answer::Refused(reason) => Some(Reply::refused(question, reason)),
+    }
+}
+
 /// A measurement question, when the document states a number with a unit.
 /// `None` falls through; a measurement question with no span is `Unknown`.
 pub fn measurement_reply(question: &str, document: Option<&str>) -> Option<Reply> {

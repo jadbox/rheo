@@ -217,6 +217,80 @@ impl CliRegistry {
     }
 }
 
+/// Exact linear algebra and bounded linear word problems (`plugin-linalg`).
+pub(crate) struct LinalgPlugin;
+
+impl Plugin for LinalgPlugin {
+    fn name(&self) -> &'static str {
+        "linalg"
+    }
+}
+
+impl PrePlugin for LinalgPlugin {
+    type Answer = PreOutput;
+
+    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
+        match plugin_linalg::answer(ctx.question) {
+            plugin_linalg::Answer::NotLinearAlgebra => None,
+            plugin_linalg::Answer::Solved(solved) => {
+                let values: Vec<Json> = solved
+                    .values
+                    .iter()
+                    .map(|(name, value)| {
+                        Json::object(vec![
+                            ("name", Json::string(name)),
+                            ("value", Json::string(value)),
+                        ])
+                    })
+                    .collect();
+                let spans: Vec<Json> = solved.spans.iter().map(Json::string).collect();
+                let mut lines = vec![solved.result.clone(), solved.proof.clone()];
+                if !solved.spans.is_empty() {
+                    lines.push(format!("spans: {}", solved.spans.join(", ")));
+                }
+                Some(PreOutput {
+                    text: lines.join("\n"),
+                    json: Json::object(vec![
+                        ("status", Json::string("answer")),
+                        ("kind", Json::string("linear_algebra")),
+                        ("plugin", Json::string("linalg")),
+                        ("operation", Json::string(solved.kind)),
+                        ("expression", Json::string(&solved.expression)),
+                        ("result", Json::string(&solved.result)),
+                        ("proof", Json::string(&solved.proof)),
+                        ("values", Json::array(values)),
+                        ("spans", Json::array(spans)),
+                    ])
+                    .render(),
+                    exit: 0,
+                })
+            }
+            plugin_linalg::Answer::Unknown(reason) => Some(PreOutput {
+                text: format!("unknown: {reason}"),
+                json: Json::object(vec![
+                    ("status", Json::string("unknown")),
+                    ("kind", Json::string("linear_algebra")),
+                    ("plugin", Json::string("linalg")),
+                    ("reason", Json::string(&reason)),
+                ])
+                .render(),
+                exit: 1,
+            }),
+            plugin_linalg::Answer::Refused(reason) => Some(PreOutput {
+                text: format!("refused: {reason}"),
+                json: Json::object(vec![
+                    ("status", Json::string("refused")),
+                    ("kind", Json::string("linear_algebra")),
+                    ("plugin", Json::string("linalg")),
+                    ("reason", Json::string(&reason)),
+                ])
+                .render(),
+                exit: 1,
+            }),
+        }
+    }
+}
+
 /// Basic prompt/response math: exact arithmetic and unit conversion.
 pub(crate) struct CalcPlugin;
 

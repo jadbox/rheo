@@ -17,6 +17,7 @@ rheo-math = { path = "../rheo-math" }
 plugin-api = { path = "../plugin-api" }
 plugin-calc = { path = "../plugin-calc" }
 plugin-lp = { path = "../plugin-lp" }
+plugin-linalg = { path = "../plugin-linalg" }
 rheo-effect = { path = "../rheo-effect" }
 regex = "1"
 serde_json = "1"

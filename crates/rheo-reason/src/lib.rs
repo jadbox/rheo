@@ -47,6 +47,7 @@ pub mod feature;
 pub mod fold;
 pub mod inquiry;
 mod join;
+pub mod logic_question;
 pub mod json;
 pub mod law_pack;
 pub mod license;

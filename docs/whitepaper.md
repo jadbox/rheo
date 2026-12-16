@@ -1036,6 +1036,18 @@ gold lives under `tests/golds/untracked/`; both are git-ignored. The
 `scripts/install-lexicons.sh`/`scripts/install-golds.sh` create the ignored
 links. A book-derived corpus is never committed.
 
+**Complex questions and logic riddles.** A prompt-only complex question is an
+inquiry over declared semantics, not a library guess. Exact linear algebra and
+bounded linear word-problem templates run through `plugin-linalg` over
+`rheo-math::linalg` (rational RREF/determinant/rank/inverse/product/solve;
+unique, underdetermined, inconsistent, singular, and non-linear are distinct
+outcomes); deductive prompts compile to facts over `logic.rhl`, ordering
+prompts to the transitive `order.rhl`, and knights/knaves prompts enumerate
+finite truth assignments (at most 8 entities). Every accepted answer cites its
+prompt clauses; an unproved inference or out-of-fragment riddle is `Unknown` or
+a named disconnect. The CLI, MCP, and service preserve the full prompt and
+share the same projection (decision 0222).
+
 ## 11. Surfaces and the envelope
 
 **One contract, four surfaces.** The CLI is the composition root; `rheo-read`

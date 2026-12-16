@@ -7,6 +7,7 @@
 //! provenance.
 
 pub mod exact;
+pub mod linalg;
 pub mod units;
 
 #[cfg(feature = "lp")]

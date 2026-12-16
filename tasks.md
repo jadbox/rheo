@@ -258,6 +258,55 @@ every mutation path emits a verifiable `change-plan/v1` receipt; sequential
 receipts remain verifiable after later writes; the extended Rust bank passes
 CLI, MCP, and service with one real source dogfood receipt.
 
+## 4. Complex questions and logic riddles with exact linear algebra — BIG WIN 4 `[x]`
+
+**Requirement.** A prompt-only complex question or logic riddle must be bound
+to exact semantics before any library/document guess: linear systems, matrices,
+and linear word problems through one shared linear-algebra plug-in over exact
+rationals; deductive, ordering, and knights/knaves riddles through the one
+inquiry engine and declared packs; every solved answer cites its prompt clauses
+and every unsupported/malformed case is `Unknown` or a named refusal. No LLM in
+the answer path, no parallel reasoner, and CLI/MCP/service parity.
+
+**Landed (2026-12-16).** `rheo-math::linalg` adds exact rational matrix
+parse/format, RREF, determinant, rank, inverse, transpose, product, and
+`solve` (`Unique`, `Underdetermined`, `Inconsistent`) over a declared 8x8
+bound. `plugin-linalg` is the neutral `linalg` pre-plugin over `rheo-math`:
+direct systems/material operations plus closed linear word-problem templates
+(cost total+difference, sum/difference, consecutive integers, age
+relation+total), each premise cited as a prompt span and each unique solution
+verified by substitution. It is registered after `calc`/`math-lp` in the CLI
+and wired into `rheo-read` (`linalg_reply`) and the OpenAI service. Riddles are
+bound in `rheo-reason::logic_question`: deductive prompts compile to facts over
+`corpora/packs/logic.rhl`; ordering prompts use the new `corpora/packs/order.rhl`
+transitivity pack; knights/knaves prompts enumerate finite truth assignments
+(<=8 entities) and check every assertion/speaker type. The CLI routes
+prompt-only complex questions before library/document/spec resolution; the
+service preserves a recognised complex prompt from soft-fact stripping and
+delegates logic riddles through the same CLI projection; MCP uses the same ask
+path.
+
+**Bank.** `crates/rheo-cli/tests/fixtures/complex/questions.tsv` (dev 31:
+21 answered, 5 unknown, 5 refused) + `questions_holdout.tsv` (holdout 20: 16
+answered, 3 unknown, 1 refused) = **51 rows** across linalg, word, deduction,
+ordering, knights/knaves, and calculator non-applicability. All 51 pass CLI
+JSON and MCP `ask`; linear/word rows assert `plugin: linalg` and
+`kind: linear_algebra`; answered complex rows assert nonempty prompt spans.
+`rheo-read` linalg gate: 3 passed; service complex gate: 9 representative rows
+across all families passed. Unit gates: `rheo-math` 5, `plugin-linalg` 5,
+`logic_question` 6.
+
+**Gate.** CLI/MCP/service answer the same bank rows with cited spans; linear
+and word rows are routed through `plugin-linalg`; refusals name the cause
+(underdetermined, inconsistent, singular, non-linear, dimension mismatch,
+missing premise, divergence, contradiction); normal document/calculation
+questions still route to their own surfaces.
+
+**Falsifier.** Any answer lacks a prompt span, a linear word problem bypasses
+`plugin-linalg`, a fallacy/unproved riddle is answered yes, a singular or
+inconsistent system returns a number, a normal question is captured by the
+math/riddle route, or a surface differs on status/answer.
+
 ## Guardrails
 
 - `models/*.rheom` and derived book gold stay out of git (`/models/`,

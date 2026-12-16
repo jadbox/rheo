@@ -2492,6 +2492,22 @@ impl Server {
             Ok(None) => {}
             Err(reason) => return Some(Err(reason)),
         }
+        match plugin_linalg::answer(user) {
+            plugin_linalg::Answer::Solved(solved) => {
+                let mut lines = vec![solved.result, solved.proof];
+                if !solved.spans.is_empty() {
+                    lines.push(format!("spans: {}", solved.spans.join(", ")));
+                }
+                return Some(Ok(lines.join("\n")));
+            }
+            plugin_linalg::Answer::Unknown(reason) => {
+                return Some(Err(format!("unknown: {reason}")));
+            }
+            plugin_linalg::Answer::Refused(reason) => {
+                return Some(Err(format!("refused: {reason}")));
+            }
+            plugin_linalg::Answer::NotLinearAlgebra => {}
+        }
         let text = user.trim();
         let lower = text.to_ascii_lowercase();
         for verb in [
@@ -3692,7 +3708,8 @@ impl Server {
             || inquiry::parse_attribution_question(user).is_some()
             || inquiry::parse_choice_question(user).is_some()
             || inquiry::parse_circle_question(user).is_some()
-            || inquiry::parse_river_question(user).is_some();
+            || inquiry::parse_river_question(user).is_some()
+            || rheo_reason::logic_question::parse_logic_question(user).is_some();
         if !recognised {
             return None;
         }
@@ -5252,11 +5269,24 @@ fn apply_soft_facts(
         };
         // Soft facts belong to the prompt, never to an attached document.
         let prompt_head = prompt_text(content);
+        // A prompt-only complex question/riddle is a self-contained prompt:
+        // its declarative premises are premises of the question, not session
+        // soft facts to strip out of the turn.
+        let preserve_prompt = rheo_reason::logic_question::parse_logic_question(&prompt_head)
+            .is_some()
+            || !matches!(
+                plugin_linalg::answer(&prompt_head),
+                plugin_linalg::Answer::NotLinearAlgebra
+            );
         let (remaining, found_seed) = rheo_host::soft::extract_seed(&prompt_head);
         if let Some(found) = found_seed {
             seed = Some(found);
         }
-        let (remaining, found, mut asserted) = extract_soft_all(&remaining);
+        let (remaining, found, mut asserted) = if preserve_prompt {
+            (prompt_head.clone(), Vec::new(), Vec::new())
+        } else {
+            extract_soft_all(&remaining)
+        };
         // The declared citation is the turn that carries the assertion.
         for assertion in &mut asserted {
             assertion.turn = index + 1;

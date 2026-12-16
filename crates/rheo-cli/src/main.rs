@@ -17,6 +17,7 @@ mod ask;
 mod clarify_cmd;
 mod cmd_help;
 mod code_prompts;
+mod complex_answer;
 mod content_gate;
 mod core;
 mod crawl;

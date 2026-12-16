@@ -1325,6 +1325,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = pre_resolve(args)? {
         return Ok(code);
     }
+    if let Some(code) = crate::complex_answer::maybe_answer(args)? {
+        return Ok(code);
+    }
     if let Some(code) = crate::domain_answer::maybe_answer(args)? {
         return Ok(code);
     }
@@ -2316,7 +2319,7 @@ fn answer_essence(options: &Options, phrase: &str) -> Option<u8> {
     Some(0)
 }
 
-fn find_pack_file(name: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn find_pack_file(name: &str) -> Option<std::path::PathBuf> {
     let mut starts: Vec<std::path::PathBuf> = Vec::new();
     if let Some(dir) = std::env::var_os("RHEO_PACKS") {
         let root = std::path::PathBuf::from(dir);
@@ -2753,6 +2756,12 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
     if options.library_implicit
         && asks_how_to(options.question())
         && let Some(code) = answer_library_howto(options)?
+    {
+        return Ok(code);
+    }
+    // Prompt-only logic riddles are inquiries, not document questions.
+    if options.library_entry.is_some()
+        && let Some(code) = crate::complex_answer::answer_prompt(options.question(), options.json)
     {
         return Ok(code);
     }

@@ -1,0 +1,32 @@
+# family	question	expect	contains
+linalg_system	Solve the system: x + y = 5, x - y = 1. What is x?	answer	x = 3
+linalg_system_y	Solve the system: 2x + 3y = 12, x - y = 1. What is y?	answer	y = 2
+linalg_determinant	What is the determinant of [[1, 2], [3, 4]]?	answer	-2
+linalg_inverse	What is the inverse of [[2, 0], [0, 4]]?	answer	[[0.5, 0], [0, 0.25]]
+linalg_product	Multiply [[1, 2], [3, 4]] by [[5, 6], [7, 8]]	answer	[[19, 22], [43, 50]]
+linalg_rank	What is the rank of [[1, 2], [2, 4]]?	answer	1
+linalg_transpose	What is the transpose of [[1, 2], [3, 4]]?	answer	[[1, 3], [2, 4]]
+linalg_underdetermined	Solve the system: x + y = 5	unknown	underdetermined
+linalg_inconsistent	Solve the system: x + y = 5, x + y = 6	refused	inconsistent
+linalg_singular	What is the inverse of [[1, 2], [2, 4]]?	refused	singular
+linalg_nonlinear	Solve the system: x * y = 6, x + y = 5	refused	not linear
+word_cost	A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much does the ball cost?	answer	ball = 0.05
+word_cost_notebook	A notebook and a pen cost 3.50 in total. The notebook costs 2.00 more than the pen. How much does the pen cost?	answer	pen = 0.75
+word_sum_diff	The sum of two numbers is 20 and their difference is 4. What is the larger number?	answer	larger = 12
+word_consecutive	Three consecutive integers sum to 24. What is the largest?	answer	largest = 9
+word_age	Alice is 3 years older than Bob. Together they are 21. How old is Alice?	answer	alice = 12
+logic_chain	Socrates is a man. Every man is a mortal. Does it follow that Socrates is a mortal?	answer	yes:
+logic_missing	Socrates is a man. Does it follow that Socrates is a mortal?	unknown	do not settle
+logic_modus	If the tank is full, the pump is off. The tank is full. Does it follow that the pump is off?	answer	yes:
+logic_fallacy	If the tank is full, the pump is off. The pump is off. Does it follow that the tank is full?	unknown	do not settle
+logic_inheritance	An eagle is a bird. Birds have feathers. Does it follow that an eagle has feathers?	answer	yes:
+logic_universal	If all bloops are razzies and all razzies are lazzies, are all bloops lazzies?	answer	yes:
+order_tallest	Alice is taller than Bob. Bob is taller than Carol. Who is tallest?	answer	Alice is the tallest
+order_compare	Alice is taller than Bob. Bob is taller than Carol. Is Alice taller than Carol?	answer	yes:
+order_incomparable	Alice is taller than Bob. Carol is taller than Dave. Who is tallest?	unknown	do not settle
+order_cycle	Alice is taller than Bob. Bob is taller than Alice. Who is tallest?	refused	contradicts
+knights_unique	Exactly one of Alice and Bob is a knight. Alice says Bob is a knave. Bob says Alice and Bob are the same kind. Who is a knight?	answer	Alice is a knight
+knights_role	Exactly one of Alice and Bob is a knight. Alice says Bob is a knave. Bob says Alice and Bob are the same kind. Is Alice a knight?	answer	yes:
+knights_divergence	Alice says Bob is a knight. Who is a knight?	unknown	several possible
+knights_contradiction	Alice says Alice is a knave. Who is a knight?	refused	No admitted world survives
+non_applicable_calc	What is 2 + 2?	answer	= 4

@@ -1,0 +1,14 @@
+# domain-pack order
+# hash 84dfedc854a5f776
+sort entity.
+pred is_a(entity, entity).
+pred associative(entity).
+pred commutative(entity).
+pred idempotent(entity).
+pred kind(entity, entity).
+pred key(entity).
+pred partition(entity, entity).
+pred inherits(entity, entity).
+pred binds(entity, entity).
+pred greater(entity, entity).
+rule @src("pack:order:1") greater(?x, ?z) :- greater(?x, ?y), greater(?y, ?z).

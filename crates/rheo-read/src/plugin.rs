@@ -10,7 +10,7 @@ pub use plugin_api::{
     PrePlugin, RefinePlugin,
 };
 
-use crate::query::{Reply, calculation_reply, optimize_reply};
+use crate::query::{Reply, calculation_reply, linalg_reply, optimize_reply};
 use plugin_formalities::{FormalitiesPlugin, formality_only, formality_reply};
 
 /// A courtesy is not a claim. A leading one is stripped before routing; a
@@ -154,7 +154,9 @@ impl PrePlugin for MathLpPlugin {
     type Answer = Reply;
 
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<Reply> {
-        optimize_reply(ctx.question, ctx.document).or_else(|| calculation_reply(ctx.question))
+        optimize_reply(ctx.question, ctx.document)
+            .or_else(|| calculation_reply(ctx.question))
+            .or_else(|| linalg_reply(ctx.question))
     }
 }
 

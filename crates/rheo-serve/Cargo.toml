@@ -18,6 +18,7 @@ rheo-code = { path = "../rheo-code" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-calc = { path = "../plugin-calc" }
 plugin-lp = { path = "../plugin-lp" }
+plugin-linalg = { path = "../plugin-linalg" }
 rheo-probability = { path = "../rheo-probability" }
 personality-plugin = { path = "../personality-plugin" }
 rheo-build = { path = "../rheo-build" }

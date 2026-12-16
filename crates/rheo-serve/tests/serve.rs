@@ -1909,7 +1909,9 @@ fn the_extended_change_bank_updates_on_the_openai_service() {
     let content = chat_text(&answer);
     assert!(content.contains("updated"), "{content}");
     assert!(
-        fs::read_to_string(&lib).expect("lib").contains("values.iter().copied().sum()"),
+        fs::read_to_string(&lib)
+            .expect("lib")
+            .contains("values.iter().copied().sum()"),
         "{content}"
     );
     let dir = root.join(".rheo/plans/default");
@@ -3163,5 +3165,77 @@ fn natural_questions_answer_through_the_openai_service() {
         checked += 1;
     }
     assert_eq!(checked, 60);
+    service.stop();
+}
+
+#[test]
+fn complex_questions_answer_through_the_openai_service() {
+    let rheo = root().join("target/debug/rheo");
+    if !rheo.is_file() {
+        eprintln!("skip: build -p rheo-cli first");
+        return;
+    }
+    let service = Service::start_args_env(
+        "complex-questions",
+        &[],
+        &[("RHEO_BIN", rheo.to_str().expect("rheo path"))],
+    );
+    wait_for_health(&service);
+    let rows = [
+        (
+            "Solve the system: x + y = 5, x - y = 1. What is x?",
+            "answer",
+            "x = 3",
+        ),
+        (
+            "A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much does the ball cost?",
+            "answer",
+            "ball = 0.05",
+        ),
+        ("Solve the system: x + y = 5", "refused", "underdetermined"),
+        (
+            "Alice is 3 years older than Bob. Together they are 21. How old is Alice?",
+            "answer",
+            "alice = 12",
+        ),
+        (
+            "Socrates is a man. Every man is a mortal. Does it follow that Socrates is a mortal?",
+            "answer",
+            "yes:",
+        ),
+        (
+            "If the tank is full, the pump is off. The pump is off. Does it follow that the tank is full?",
+            "refused",
+            "do not settle",
+        ),
+        (
+            "Alice is taller than Bob. Bob is taller than Carol. Who is tallest?",
+            "answer",
+            "Alice is the tallest",
+        ),
+        (
+            "Alice is taller than Bob. Carol is taller than Dave. Who is tallest?",
+            "refused",
+            "do not settle",
+        ),
+        (
+            "Exactly one of Alice and Bob is a knight. Alice says Bob is a knave. Bob says Alice and Bob are the same kind. Who is a knight?",
+            "answer",
+            "Alice is a knight",
+        ),
+        (
+            "Alice says Bob is a knight. Who is a knight?",
+            "refused",
+            "several possible",
+        ),
+    ];
+    for (question, _, contains) in rows {
+        let answer = chat_with_tools(&service, json!([]), question);
+        let content = chat_text(&answer);
+        assert!(
+            content.to_lowercase().contains(&contains.to_lowercase()),
+            "`{question}` missing `{contains}`: {content}"
+        );
+    }
     service.stop();
 }

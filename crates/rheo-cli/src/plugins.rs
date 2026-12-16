@@ -4,7 +4,7 @@
 //! `registry.register(...)` line and rebuild to disable a built-in plugin.
 
 use crate::plugin_host::{
-    AgentPlugin, BuildPlugin, CalcPlugin, CliRegistry, LspPlugin, MathLpPlugin,
+    AgentPlugin, BuildPlugin, CalcPlugin, CliRegistry, LinalgPlugin, LspPlugin, MathLpPlugin,
 };
 use crate::repair::CargoVerifier;
 use personality_plugin::PersonalityPlugin;
@@ -14,7 +14,7 @@ use world_plugin::WorldPlugin;
 
 pub(crate) fn register(registry: &mut CliRegistry) {
     // Capabilities are registered separately. Name order follows first
-    // registration: probability, calc, math-lp, lsp, agent. Action precedence
+    // registration: probability, calc, math-lp, linalg, lsp, agent. Action precedence
     // is lsp then agent; the fallback and help capabilities are the agent's.
     // A profile, clock, dice, or probability question is answered before any
     // document ledger.
@@ -24,6 +24,7 @@ pub(crate) fn register(registry: &mut CliRegistry) {
     registry.register_pre(Box::new(ProbabilityPlugin));
     registry.register_pre(Box::new(CalcPlugin));
     registry.register_pre(Box::new(MathLpPlugin));
+    registry.register_pre(Box::new(LinalgPlugin));
     registry.register_action(Box::new(LspPlugin::auto()));
     registry.register_action(Box::new(BuildPlugin));
     registry.register_fallback(Box::new(AgentPlugin));

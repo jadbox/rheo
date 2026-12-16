@@ -458,6 +458,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-linalg"
+version = "0.1.0"
+dependencies = [
+ "rheo-math",
+]
+
+[[package]]
 name = "plugin-lp"
 version = "0.1.0"
 dependencies = [
@@ -581,6 +588,7 @@ dependencies = [
  "plugin-bash",
  "plugin-calc",
  "plugin-formalities",
+ "plugin-linalg",
  "plugin-lp",
  "plugin-lsp",
  "rheo-build",
@@ -714,6 +722,7 @@ dependencies = [
  "plugin-api",
  "plugin-calc",
  "plugin-formalities",
+ "plugin-linalg",
  "plugin-lp",
  "regex",
  "rheo-effect",
@@ -768,6 +777,7 @@ dependencies = [
  "personality-plugin",
  "plugin-bash",
  "plugin-calc",
+ "plugin-linalg",
  "plugin-lp",
  "rheo-build",
  "rheo-code",

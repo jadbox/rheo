@@ -65,8 +65,10 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo ask book.pdf "how many summarize events"
 ./target/release/rheo ask book.pdf --overview
 
-# Exact arithmetic, LP, and seeded probability.
+# Exact arithmetic, LP, linear algebra, logic riddles, and seeded probability.
 ./target/release/rheo ask "What is 12% of 80?"
+./target/release/rheo ask "Solve the system: x + y = 5, x - y = 1. What is x?"
+./target/release/rheo ask "Socrates is a man. Every man is a mortal. Does it follow that Socrates is a mortal?"
 ./target/release/rheo ask "2d6: sum 7"
 
 # Code: explain, audit, check, and gate a rewrite.
