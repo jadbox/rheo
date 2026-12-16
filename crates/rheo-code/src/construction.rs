@@ -151,6 +151,7 @@ pub fn generate_game_loop(
             "game_loop_tests".to_string(),
             "game_loop_demo".to_string(),
         ],
+        test_plan: None,
     })
 }
 

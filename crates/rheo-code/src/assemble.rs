@@ -15,13 +15,18 @@ use rheo_reason::program_plan::{ComponentKind, ProgramPlan, Realization};
 use std::collections::BTreeMap;
 
 /// A generated program: its files, and the provenance of each part.
-#[derive(Debug, Clone, PartialEq, Eq)]
+use crate::proposal::Citation;
+use crate::test_plan::{Action, Assertion, Step, TestCase, TestPlan};
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct GeneratedProgram {
     pub files: Vec<(String, String)>,
     /// Parts discharged by a named law.
     pub derived: Vec<String>,
     /// Parts discharged by a declared template.
     pub templated: Vec<String>,
+    /// A deterministic behavior plan; execution lives in `rheo-host`.
+    pub test_plan: Option<TestPlan>,
 }
 
 impl GeneratedProgram {
@@ -75,6 +80,7 @@ pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
         ],
         derived: vec!["predicate".to_string()],
         templated: vec!["lines_main".to_string(), "lines_test".to_string()],
+        test_plan: None,
     })
 }
 
@@ -127,6 +133,7 @@ pub fn assemble_task_list(request: &str) -> Result<GeneratedProgram, String> {
             "task_main".to_string(),
             "task_test".to_string(),
         ],
+        test_plan: None,
     })
 }
 
@@ -184,6 +191,7 @@ pub fn assemble_word_count(request: &str) -> Result<GeneratedProgram, String> {
         ],
         derived: vec!["unit".to_string()],
         templated: vec!["words_main".to_string(), "words_test".to_string()],
+        test_plan: None,
     })
 }
 
@@ -232,6 +240,7 @@ pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
         ],
         derived: Vec::new(),
         templated: vec!["counts_main".to_string(), "counts_test".to_string()],
+        test_plan: None,
     })
 }
 
@@ -367,6 +376,7 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
         ],
         derived,
         templated: vec!["marks_ts_test".to_string()],
+        test_plan: None,
     })
 }
 
@@ -544,6 +554,7 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
         ],
         derived,
         templated: vec![board.main.to_string(), board.test.to_string()],
+        test_plan: None,
     })
 }
 
@@ -840,6 +851,7 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
         ],
         derived,
         templated,
+        test_plan: None,
     })
 }
 
@@ -934,6 +946,7 @@ fn assemble_paddle(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram
         ],
         derived,
         templated,
+        test_plan: None,
     })
 }
 
@@ -1019,6 +1032,7 @@ fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, 
          [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
          [workspace]\n"
     );
+    let test_plan = Some(maze_plan(plan, &binary, request));
     Ok(GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
@@ -1026,7 +1040,86 @@ fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, 
         ],
         derived,
         templated,
+        test_plan,
     })
+}
+
+fn maze_plan(plan: &ProgramPlan, binary: &str, request: &str) -> TestPlan {
+    let process = |stdin: Option<&str>| {
+        let mut env = BTreeMap::new();
+        env.insert("RHEO_FRAMES".to_string(), "1".to_string());
+        env.insert("RHEO_TRACE".to_string(), "1".to_string());
+        Action::Process {
+            argv: vec!["{binary}".to_string()],
+            stdin: stdin.map(str::to_string),
+            env,
+            cwd: None,
+            timeout_ms: None,
+        }
+    };
+    let citation = Citation::new("<assembled>", 1, request.to_string());
+    let acceptance = vec![citation];
+    let start_x = plan.width / 2;
+    let start_y = plan.height - 2;
+    let moved_x = start_x + 1;
+    let render_case = TestCase::new(
+        "render-pacman-hud",
+        "renders a colored Pac-Man maze, ghosts, player and HUD",
+        0,
+        vec![Step::new(
+            process(None),
+            vec![
+                Assertion::ExitCode(0),
+                Assertion::StdoutContains("\x1b[38;2;33;33;246m#".to_string()),
+                Assertion::StdoutContains("\x1b[1;38;2;255;220;0mC".to_string()),
+                Assertion::StdoutContains("\x1b[38;2;255;0;0mM".to_string()),
+                Assertion::StdoutContains("\x1b[38;2;255;255;180m.".to_string()),
+                Assertion::StdoutContains("SCORE 0000".to_string()),
+                Assertion::StdoutContains(format!(
+                    "\"player\":[{start_x},{start_y}]"
+                )),
+            ],
+        )],
+    );
+    let move_case = |id: &str, name: &str, input: &str| {
+        TestCase::new(
+            id,
+            name,
+            0,
+            vec![Step::new(
+                process(Some(input)),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains(format!(
+                        "\"player\":[{moved_x},{start_y}]"
+                    )),
+                    Assertion::StdoutContains("\"score\":10".to_string()),
+                    Assertion::StdoutContains("SCORE 0010".to_string()),
+                    Assertion::StdoutContains("\x1b[1;38;2;255;220;0mC".to_string()),
+                ],
+            )],
+        )
+    };
+    let cases = vec![
+        render_case,
+        move_case(
+            "arrow-right-moves-player",
+            "right arrow moves Pac-Man and collects a pellet",
+            "\x1b[C",
+        ),
+        move_case(
+            "wasd-right-moves-player",
+            "wasd right moves Pac-Man and collects a pellet",
+            "d",
+        ),
+    ];
+    TestPlan::new(
+        plan.name.clone(),
+        acceptance,
+        vec!["process".to_string()],
+        format!("target/debug/{binary}"),
+        cases,
+    )
 }
 
 /// The falling-block family: a cell grid, a piece that falls, locks, and
@@ -1115,6 +1208,7 @@ fn assemble_falling(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgra
         ],
         derived,
         templated,
+        test_plan: None,
     })
 }
 
@@ -1345,6 +1439,7 @@ mod tests {{
         ],
         derived: vec!["neighbours".to_string(), "counts".to_string()],
         templated: Vec::new(),
+        test_plan: None,
     })
 }
 
@@ -1544,6 +1639,7 @@ mod tests {{
         ],
         derived: vec!["retry".to_string()],
         templated: Vec::new(),
+        test_plan: None,
     })
 }
 

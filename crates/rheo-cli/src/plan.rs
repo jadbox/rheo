@@ -445,6 +445,7 @@ where
         frozen,
         Some(&mut closure),
         None,
+        None,
     )
 }
 
@@ -466,11 +467,41 @@ pub(crate) fn apply_with_witness(
         frozen,
         None,
         Some((spec, baseline_failures)),
+        None,
+    )
+}
+
+type PostCheck<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+/// The same write gate plus a deterministic post-check run on the after-tree
+/// before the plan is committed. A failure restores the backup and records a
+/// restored receipt; used by the codegen test planner.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_with_witness_and_check(
+    plan: &ChangePlan,
+    root: &Path,
+    session: Option<&str>,
+    expected_hash: Option<&str>,
+    frozen: &BTreeSet<PathBuf>,
+    spec: &OracleSpec,
+    baseline_failures: Option<&[String]>,
+    check: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<PlanApplied, Refusal> {
+    apply_inner(
+        plan,
+        root,
+        session,
+        expected_hash,
+        frozen,
+        None,
+        Some((spec, baseline_failures)),
+        Some(check),
     )
 }
 
 type OracleClosure<'a> = &'a mut dyn FnMut(&Change) -> Result<(), String>;
 
+#[allow(clippy::too_many_arguments)]
 fn apply_inner(
     plan: &ChangePlan,
     root: &Path,
@@ -479,6 +510,7 @@ fn apply_inner(
     frozen: &BTreeSet<PathBuf>,
     mut oracle: Option<OracleClosure<'_>>,
     witness_spec: Option<(&OracleSpec, Option<&[String]>)>,
+    post_check: Option<PostCheck<'_>>,
 ) -> Result<PlanApplied, Refusal> {
     if plan.rows.is_empty() {
         return Err(Refusal::new("no_edits", "the change plan has no rows"));
@@ -762,6 +794,36 @@ fn apply_inner(
             None,
         );
         recorded_witness = Some(witness);
+    }
+
+    if let Some(check) = post_check
+        && let Err(reason) = check(&root)
+    {
+        let _ = backup.restore(&root);
+        backup.discard();
+        let receipt = write_receipt(
+            &root,
+            plan,
+            &session,
+            "restored",
+            &initial,
+            Some(&reason),
+            &backup_dir,
+            &snapshot_before,
+            &snapshot_before,
+            recorded_witness.as_ref(),
+        )
+        .ok();
+        return Err(Refusal::new(
+            "oracle",
+            format!(
+                "{reason}; reverted plan {}{}",
+                plan.plan_id,
+                receipt
+                    .map(|path| format!(" (receipt {})", path.display()))
+                    .unwrap_or_default()
+            ),
+        ));
     }
 
     backup
@@ -1508,6 +1570,58 @@ fn verify_receipt_value(
             .get("parent_plan_hash")
             .and_then(Value::as_str)
             .map(str::to_string);
+    }
+    if let Some(recorded_digest) = value.get("test_report_digest").and_then(Value::as_str) {
+        let report_path = value
+            .get("test_report_path")
+            .and_then(Value::as_str)
+            .ok_or("change-plan receipt: test_report_digest without test_report_path")?;
+        let report_path = PathBuf::from(report_path);
+        let report_path = if report_path.is_absolute() {
+            report_path
+        } else {
+            root.join(report_path)
+        };
+        let report_text = fs::read_to_string(&report_path).map_err(|error| {
+            format!(
+                "change-plan receipt: test report {}: {error}",
+                report_path.display()
+            )
+        })?;
+        let report: Value = serde_json::from_str(&report_text)
+            .map_err(|error| format!("change-plan receipt: test report JSON: {error}"))?;
+        if report.get("digest").and_then(Value::as_str) != Some(recorded_digest) {
+            return Err("change-plan receipt: test report digest mismatch".to_string());
+        }
+        if status == "applied"
+            && report.get("outcome").and_then(Value::as_str) != Some("matched")
+        {
+            return Err("change-plan receipt: applied test report did not match".to_string());
+        }
+        if let Some(plan_digest) = value.get("test_plan_digest").and_then(Value::as_str) {
+            if report.get("plan_id").and_then(Value::as_str) != Some(plan_digest) {
+                return Err("change-plan receipt: test report plan digest mismatch".to_string());
+            }
+            let plan_value = value
+                .get("test_plan")
+                .ok_or("change-plan receipt: test_plan_digest without test_plan")?;
+            let plan = rheo_code::test_plan::plan_from_json(plan_value)
+                .map_err(|error| format!("change-plan receipt: test plan: {error}"))?;
+            if plan.id() != plan_digest {
+                return Err("change-plan receipt: test plan digest mismatch".to_string());
+            }
+            if replay && status == "applied" {
+                let runner = rheo_host::test_runner::TestRunner::new(&root);
+                let replayed = runner
+                    .run(&plan)
+                    .map_err(|error| format!("change-plan receipt: test replay: {error}"))?;
+                if replayed.stable_digest() != recorded_digest {
+                    return Err(
+                        "change-plan receipt: replayed test report digest mismatch".to_string(),
+                    );
+                }
+            }
+        }
     }
     let recorded_witness = match value.get("witness") {
         Some(Value::Null) | None => None,

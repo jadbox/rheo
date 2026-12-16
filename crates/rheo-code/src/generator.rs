@@ -8,6 +8,7 @@
 //! oracle. A feature with no backend is a named gap, not a template guess.
 
 use crate::assemble::{GeneratedProgram, assemble};
+use crate::test_plan::TestPlan;
 use crate::feature_spec::{FeatureSpec, FeatureStatus};
 use crate::proposal::{
     Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
@@ -19,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// One feature's deterministic generation result.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Generation {
     pub feature_id: String,
     pub changes: Vec<Change>,
@@ -28,6 +29,8 @@ pub struct Generation {
     pub templated: Vec<String>,
     /// Why no code was proposed; `None` for a ready generation.
     pub gap: Option<String>,
+    /// Deterministic behavior plan, when the backend provides one.
+    pub test_plan: Option<TestPlan>,
 }
 
 impl Generation {
@@ -52,6 +55,27 @@ pub fn generate_feature(feature: &FeatureSpec) -> Generation {
     let request = feature.claim.trim();
     if request.is_empty() {
         return gap(feature, "feature claim is empty".to_string());
+    }
+    if feature
+        .storage
+        .as_deref()
+        .is_some_and(|storage| storage.to_ascii_lowercase().contains("sqlite"))
+    {
+        return match crate::sqlite_kv::generate_and_plan(feature) {
+            Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if let Some(storage) = &feature.storage {
+        return gap(feature, format!("unsupported storage: {storage}"));
+    }
+    if !feature.commands.is_empty()
+        || feature
+            .surface
+            .as_deref()
+            .is_some_and(|surface| surface.eq_ignore_ascii_case("cli"))
+    {
+        return gap(feature, "missing storage: sqlite".to_string());
     }
     let plan = match plan_program(request) {
         Ok(plan) => plan,
@@ -108,6 +132,7 @@ fn changes_from_program(
         derived: program.derived.clone(),
         templated: program.templated.clone(),
         gap: None,
+        test_plan: program.test_plan.clone(),
     }
 }
 
@@ -118,6 +143,7 @@ fn gap(feature: &FeatureSpec, reason: impl Into<String>) -> Generation {
         derived: Vec::new(),
         templated: Vec::new(),
         gap: Some(reason.into()),
+        test_plan: None,
     }
 }
 
@@ -381,6 +407,7 @@ mod tests {
             derived: Vec::new(),
             templated: Vec::new(),
             gap: None,
+            test_plan: None,
         }
     }
 
@@ -469,6 +496,7 @@ mod tests {
             derived: Vec::new(),
             templated: Vec::new(),
             gap: None,
+            test_plan: None,
         };
         let root = std::env::temp_dir().join(format!(
             "rheo-generation-escape-{}",

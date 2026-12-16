@@ -183,7 +183,9 @@ fn a_pacman_is_built_from_one_description() {
     assert!(ok, "{stdout}");
     assert!(stdout.contains("1 derived, 10 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
-    assert!(stdout.contains("demo: 3 frames"), "{stdout}");
+    assert!(stdout.contains("test plan: 3 cases"), "{stdout}");
+    assert!(stdout.contains("summary: 3 matched"), "{stdout}");
+    assert!(stdout.contains("iterations: 1/3"), "{stdout}");
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     for part in [

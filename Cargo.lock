@@ -649,6 +649,7 @@ dependencies = [
 name = "rheo-host"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "plugin-bash",
  "plugin-lsp",
  "regex",

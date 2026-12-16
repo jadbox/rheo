@@ -823,6 +823,24 @@ remain aliases; `undo`, `verify`, and read-only `gate` share the same
 envelope and status vocabulary. CLI and MCP previews of the same operation
 carry the same `plan_hash`.
 
+**The testing planner is codegen's per-case oracle projection.** A codegen
+backend may attach a deterministic `TestPlan` (`rheo-code::test_plan`) of
+typed actions and assertions to its `GeneratedProgram`. One runner
+(`rheo-host::test_runner`) executes process/shell/http/display drivers and
+text/file/sqlite/frame/OCR observers in isolated case directories and emits a
+`test-report/v1` of matched/mismatch/refused observations; missing tools refuse
+before write and a skipped assertion is not a pass. OCR reuses the PDF
+Tesseract helper (`scripts/ocr-image.sh` + `rheo-host::ocr`) and the existing
+OCR normalization for HUD text. The whole report is previewed before write,
+stored under `.rheo/reports/<plan_id>.json`, and pinned by digest in the
+`change-plan/v1` receipt so `receipt --verify --replay` re-runs the plan and
+compares the stable projection. A failed pass may re-emit templates through
+the same writer and re-run, capped at three iterations. A generated SQLite KV
+CLI matched its three derived cases and replayed from its receipt; a rendered
+Pac-Man probe matched render/input/pellet cases after fixing a piped-input race
+in the loop template. These are bounded authored capabilities, not general
+prose-to-program synthesis.
+
 **Game-codegen denominator and boundary.** The authored positive corpus has two
 deterministic families. A Pacman feature document with 8 explicit `FeatureSpec`
 rows (1 whole-program row selecting the maze family; the other 7 rows kept as

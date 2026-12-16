@@ -1,6 +1,6 @@
 # Testing planner for Rheo codegen
 
-Status: planning draft, 2026-12-16. No implementation yet.
+Status: first slice implemented, 2026-12-16 (see docs/decisions/0224-codegen-testing-planner.md).
 
 ## Goal
 

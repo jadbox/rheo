@@ -39,6 +39,10 @@ pub struct FeatureSpec {
     pub status: FeatureStatus,
     /// Why the row is not `Defined`; `None` for `Defined`.
     pub reason: Option<String>,
+    /// Optional declared capability fields; absent means a gap, not a guess.
+    pub storage: Option<String>,
+    pub commands: Vec<String>,
+    pub surface: Option<String>,
 }
 
 impl FeatureSpec {
@@ -61,6 +65,9 @@ impl FeatureSpec {
             acceptance,
             status: FeatureStatus::Defined,
             reason: None,
+            storage: None,
+            commands: Vec::new(),
+            surface: None,
         }
     }
 
@@ -76,6 +83,9 @@ impl FeatureSpec {
             acceptance: Vec::new(),
             status: FeatureStatus::Ambiguous,
             reason: Some(reason.to_string()),
+            storage: None,
+            commands: Vec::new(),
+            surface: None,
         }
     }
 
@@ -90,6 +100,9 @@ impl FeatureSpec {
             acceptance: Vec::new(),
             status: FeatureStatus::Missing,
             reason: Some(reason.to_string()),
+            storage: None,
+            commands: Vec::new(),
+            surface: None,
         }
     }
 
@@ -111,6 +124,9 @@ impl FeatureSpec {
             "acceptance": self.acceptance,
             "status": self.status.label(),
             "reason": self.reason,
+            "storage": self.storage,
+            "commands": self.commands,
+            "surface": self.surface,
         })
     }
 }
@@ -150,6 +166,9 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                     inputs: Vec::new(),
                     outputs: Vec::new(),
                     acceptance: Vec::new(),
+                    storage: None,
+                    commands: Vec::new(),
+                    surface: None,
                 });
             } else if let Some(value) = field(part, "inputs:")
                 && let Some(builder) = current.as_mut()
@@ -163,6 +182,18 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                 && let Some(builder) = current.as_mut()
             {
                 builder.acceptance.extend(split_items(value));
+            } else if let Some(value) = field(part, "storage:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.storage = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "commands:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.commands.extend(split_commands(value));
+            } else if let Some(value) = field(part, "surface:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.surface = Some(value.trim().to_string());
             }
         }
     }
@@ -220,6 +251,9 @@ struct Builder {
     inputs: Vec<String>,
     outputs: Vec<String>,
     acceptance: Vec<String>,
+    storage: Option<String>,
+    commands: Vec<String>,
+    surface: Option<String>,
 }
 
 impl Builder {
@@ -249,16 +283,23 @@ impl Builder {
             row.inputs = self.inputs;
             row.outputs = self.outputs;
             row.acceptance = self.acceptance;
+            row.storage = self.storage;
+            row.commands = self.commands;
+            row.surface = self.surface;
             return row;
         }
-        FeatureSpec::defined(
+        let mut row = FeatureSpec::defined(
             source,
             self.line,
             &self.claim,
             self.inputs,
             self.outputs,
             self.acceptance,
-        )
+        );
+        row.storage = self.storage;
+        row.commands = self.commands;
+        row.surface = self.surface;
+        row
     }
 }
 
@@ -274,7 +315,7 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 
 fn field_count(line: &str) -> usize {
     let lower = line.to_ascii_lowercase();
-    ["feature:", "inputs:", "outputs:", "acceptance:"]
+    ["feature:", "inputs:", "outputs:", "acceptance:", "storage:", "commands:", "surface:"]
         .iter()
         .filter(|key| lower.contains(*key))
         .count()
@@ -283,6 +324,15 @@ fn field_count(line: &str) -> usize {
 fn split_items(value: &str) -> Vec<String> {
     value
         .split(';')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn split_commands(value: &str) -> Vec<String> {
+    value
+        .split(',')
         .map(str::trim)
         .filter(|item| !item.is_empty())
         .map(str::to_string)

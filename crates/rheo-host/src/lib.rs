@@ -23,6 +23,7 @@ pub mod ledger;
 mod help;
 pub mod improve;
 pub mod model;
+pub mod ocr;
 mod plan;
 mod program;
 mod query;
@@ -33,6 +34,7 @@ pub mod session;
 pub mod soft;
 pub mod surface;
 pub mod telos;
+pub mod test_runner;
 pub mod trace;
 #[cfg(feature = "test-support")]
 pub mod test_support;

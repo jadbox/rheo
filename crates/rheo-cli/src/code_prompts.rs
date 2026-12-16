@@ -3264,13 +3264,8 @@ pub(crate) fn maybe_build(
     Ok(None)
 }
 
-/// Assemble one sentence into a program under `dir`, then verify it with
-/// the target's own tests and demo. Shared by `build … into <dir>` and
-/// the `create/make …` form (current directory).
-fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> {
-    // The sentence selects the family. A ranked frequency is its own
-    // mechanism; a sentence with no grid may still be a line-stream CLI;
-    // anything else refuses.
+/// Select and assemble the deterministic program family for one request.
+fn assemble_request_program(request: &str) -> Result<(rheo_code::assemble::GeneratedProgram, bool), String> {
     let typescript = rheo_code::assemble::is_marks_ts(request);
     let program = if typescript {
         rheo_code::assemble::assemble_marks_ts(request)?
@@ -3300,6 +3295,17 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
             Err(reason) => return Err(reason),
         }
     };
+    Ok((program, typescript))
+}
+
+/// Assemble one sentence into a program under `dir`, then verify it with
+/// the target's own tests and demo. Shared by `build … into <dir>` and
+/// the `create/make …` form (current directory).
+fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> {
+    // The sentence selects the family. A ranked frequency is its own
+    // mechanism; a sentence with no grid may still be a line-stream CLI;
+    // anything else refuses.
+    let (program, typescript) = assemble_request_program(request)?;
     let plan_name = "cli";
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     for (path, source) in &program.files {
@@ -3352,6 +3358,60 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
         .collect::<Vec<_>>()
         .join("; ");
     println!("{passed}");
+    if let Some(test_plan) = &program.test_plan {
+        let runner = rheo_host::test_runner::TestRunner::new(dir);
+        let max_iterations = std::env::var("RHEO_TEST_ITERATIONS")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(3)
+            .clamp(1, 3);
+        let outcome = rheo_host::test_runner::run_test_loop(
+            &runner,
+            test_plan,
+            max_iterations,
+            |report| {
+                // A failed pass resumes the codegen loop: re-emit from the
+                // current declared templates and write only differing files
+                // through this same Rheo writer.
+                let (revised, _) = assemble_request_program(request)?;
+                let mut changed = false;
+                for (path, source) in &revised.files {
+                    let target = dir.join(path);
+                    let existing = std::fs::read_to_string(&target).unwrap_or_default();
+                    if existing != *source {
+                        if let Some(parent) = target.parent() {
+                            std::fs::create_dir_all(parent)
+                                .map_err(|error| format!("{}: {error}", parent.display()))?;
+                        }
+                        std::fs::write(&target, source)
+                            .map_err(|error| format!("{}: {error}", target.display()))?;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    println!("revision after failed pass: templates re-emitted");
+                } else {
+                    eprintln!("revision found no template delta; keeping failure report");
+                    let _ = report;
+                }
+                Ok(changed)
+            },
+        )
+        .map_err(|error| format!("test plan: {error}"))?;
+        print!("{}", outcome.report.render_text());
+        println!(
+            "iterations: {}/{}",
+            outcome.iterations, max_iterations
+        );
+        println!("test report: {}", outcome.report_path.display());
+        if outcome.report.status() != rheo_code::test_plan::CaseStatus::Matched {
+            return Err(format!(
+                "the generated program did not match its test plan:\n{}",
+                outcome.report.render_text()
+            ));
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     // A TypeScript crate is a library: its node tests are the demonstration.
     if typescript {
         println!("node --test: ok");

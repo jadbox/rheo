@@ -340,12 +340,7 @@ PY
         ;;
     tesseract | easyocr)
         command -v pdftoppm >/dev/null || die "pdftoppm is missing: sudo pacman -S poppler"
-        if [[ $engine == tesseract ]]; then
-            command -v tesseract >/dev/null ||
-                die "tesseract is missing: sudo pacman -S tesseract tesseract-data-eng"
-            tesseract --list-langs 2>/dev/null | grep -qx "$lang" ||
-                die "tesseract language '$lang' is missing (tesseract-data-$lang)"
-        else
+        if [[ $engine == easyocr ]]; then
             command -v python3 >/dev/null || die "python3 is required for EasyOCR"
             python3 -c 'import easyocr' 2>/dev/null ||
                 die "easyocr is not installed: pip install easyocr"
@@ -359,6 +354,9 @@ PY
         shopt -u nullglob
         ((${#images[@]})) || die "pdftoppm produced no pages"
         if [[ $engine == tesseract ]]; then
+            script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+            ocr_script="$script_dir/ocr-image.sh"
+            [[ -f $ocr_script ]] || die "ocr-image.sh is missing beside pdf-to-text.sh (expected $ocr_script)"
             : >"$output"
             total=${#images[@]}
             done_pages=0
@@ -373,8 +371,7 @@ PY
                     ((done_pages % progress_every == 0 || done_pages == total)); then
                     printf '\rextracting page %d/%d' "$done_pages" "$total" >&2
                 fi
-                if ! tesseract "$img" "${page_txt%.txt}" -l "$lang" --psm "$psm" \
-                    -c preserve_interword_spaces=1 2>"$work/tesseract.err"; then
+                if ! bash "$ocr_script" --lang "$lang" --psm "$psm" "$img" >"$page_txt" 2>"$work/tesseract.err"; then
                     cat "$work/tesseract.err" >&2
                     die "tesseract failed on page $number"
                 fi

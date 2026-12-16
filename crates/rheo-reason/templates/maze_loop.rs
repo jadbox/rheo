@@ -1,23 +1,39 @@
 fn main() {
     let demo = std::env::var_os("{demo_var}").is_some();
+    let frame_limit = std::env::var("RHEO_FRAMES")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(if demo { {demo_frames} } else { u32::MAX });
+    let trace = std::env::var_os("RHEO_TRACE").is_some();
     let _raw = RawMode::new(!demo);
     if !demo {
         print!("\x1b[?25l");
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut byte = [0u8; 1];
-        loop {
-            match std::io::stdin().read(&mut byte) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    if tx.send(byte[0]).is_err() {
-                        break;
+    if std::env::var_os("RHEO_FRAMES").is_some() {
+        // Scripted/test input is read before the first tick so piped keys are
+        // deterministic rather than racing the reader thread.
+        let mut scripted = Vec::new();
+        let _ = std::io::stdin().read_to_end(&mut scripted);
+        for byte in scripted {
+            let _ = tx.send(byte);
+        }
+        drop(tx);
+    } else {
+        std::thread::spawn(move || {
+            let mut byte = [0u8; 1];
+            loop {
+                match std::io::stdin().read(&mut byte) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if tx.send(byte[0]).is_err() {
+                            break;
+                        }
                     }
                 }
             }
-        }
-    });
+        });
+    }
 
     let mut {state} = {state_ty} {
         width: {width},
@@ -72,6 +88,18 @@ fn main() {
         {collect}(&mut {state});
         {render}(&{state});
         frames += 1;
+        if trace {
+            println!(
+                "trace {{\"player\":[{},{}],\"score\":{},\"pellets\":{},\"over\":{},\"ghosts\":{}}}",
+                {state}.player.0,
+                {state}.player.1,
+                {state}.score,
+                {state}.pellets.len(),
+                {state}.over,
+                {state}.ghosts.len()
+            );
+            let _ = std::io::stdout().flush();
+        }
         if {state}.over {
             println!("game over: score {}", {state}.score);
             break;
@@ -80,8 +108,10 @@ fn main() {
             println!("you win: score {}", {state}.score);
             break;
         }
-        if demo && frames >= {demo_frames} {
-            println!("demo: {demo_frames} frames");
+        if frames >= frame_limit {
+            if demo {
+                println!("demo: {demo_frames} frames");
+            }
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis({tick_ms}));
@@ -97,6 +127,8 @@ impl RawMode {
         if active {
             let _ = std::process::Command::new("stty")
                 .args(["raw", "-echo"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
                 .status();
         }
         Self { active }
@@ -106,7 +138,11 @@ impl RawMode {
 impl Drop for RawMode {
     fn drop(&mut self) {
         if self.active {
-            let _ = std::process::Command::new("stty").arg("sane").status();
+            let _ = std::process::Command::new("stty")
+                .arg("sane")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
             print!("\x1b[?25h");
             let _ = std::io::stdout().flush();
         }

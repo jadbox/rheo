@@ -284,3 +284,36 @@ fn generate_refuses_a_missing_document_and_no_input() {
     assert!(stderr.contains("needs a document"), "{stderr}");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn generate_sqlite_cli_writes_a_test_report_and_replays_from_receipt() {
+    let root = scratch("sqlite-kv");
+    let prompt = "Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KEY; delete KEY; list; Outputs: values on stdout; KV rows in a local sqlite file; Acceptance: write then read returns the written value in a new process; Acceptance: delete then read refuses with a non-zero exit; Acceptance: the written row is present when the sqlite file is queried directly; Storage: sqlite; Commands: write, read, delete, list; Surface: cli";
+    let output = Command::new(binary())
+        .args(["generate", "--prompt", prompt, "--root"])
+        .arg(&root)
+        .args(["--write", "--json"])
+        .output()
+        .expect("rheo generate");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "stderr: {stderr}");
+    let value = json(&output);
+    assert_eq!(value["status"], "written", "{value}");
+    assert_eq!(value["test_plan"]["cases"].as_array().expect("cases").len(), 3, "{value}");
+    assert_eq!(value["test_report"]["outcome"], "matched", "{value}");
+    assert_eq!(value["test_report"]["summary"]["matched"], 3, "{value}");
+    let report_path = value["test_report_path"].as_str().expect("report path");
+    assert!(Path::new(report_path).is_file(), "{report_path}");
+    assert!(root.join("src/db.rs").is_file());
+    assert!(root.join("src/main.rs").is_file());
+    let receipt = value["receipt"]["receipt"].as_str().expect("receipt path");
+    let verified = Command::new(binary())
+        .args(["receipt", "--verify", receipt, "--replay", "--json"])
+        .output()
+        .expect("receipt verify");
+    let text = String::from_utf8_lossy(&verified.stdout).into_owned()
+        + &String::from_utf8_lossy(&verified.stderr);
+    assert!(verified.status.success(), "{text}");
+    assert!(text.contains("\"status\": \"verified\""), "{text}");
+    let _ = fs::remove_dir_all(&root);
+}

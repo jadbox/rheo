@@ -305,7 +305,7 @@ pub const TEMPLATES: &[Template] = &[
             "demo_frames",
             "tick_ms",
         ],
-        fields: &["player", "dir", "over", "score"],
+        fields: &["player", "dir", "over", "score", "pellets", "ghosts"],
         source: include_str!("../templates/maze_loop.rs"),
     },
     Template {
