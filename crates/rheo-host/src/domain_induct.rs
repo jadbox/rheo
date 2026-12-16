@@ -3925,6 +3925,15 @@ mod tests {
         bad.id = bad.compute_id();
         tampered.model_id = tampered.compute_id();
         assert!(tampered.verify().is_err());
+        let mut retracted = after.clone();
+        retracted.retract(&target.id, "fixture retraction").unwrap();
+        retracted.normalize();
+        retracted.model_id = retracted.compute_id();
+        for plan in &mut retracted.plans {
+            plan.model_id = retracted.model_id.clone();
+        }
+        retracted.verify().unwrap();
+        assert!(retracted.active_contributions().is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

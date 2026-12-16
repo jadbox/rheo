@@ -2,7 +2,7 @@
 //! and domain models. Events are text-free; both models and reports are
 //! projections over this chain.
 
-use crate::domain::ConflictReceipt;
+use crate::domain::{ConflictReceipt, Retraction};
 use crate::explore::{
     Ablation, ExchangeRecord, Hypothesis, HypothesisDecision,
 };
@@ -43,6 +43,7 @@ pub enum LearningEvent {
     Conflict { receipt: ConflictReceipt },
     Exchange { record: ExchangeRecord },
     Ablation { ablation: Ablation },
+    Retract { retraction: Retraction },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +206,7 @@ impl LearningLedger {
                 LearningEvent::Conflict { .. } => "conflict",
                 LearningEvent::Exchange { .. } => "exchange",
                 LearningEvent::Ablation { .. } => "ablation",
+                LearningEvent::Retract { .. } => "retract",
             };
             *counts.entry(kind.to_string()).or_default() += 1;
         }
@@ -291,6 +293,15 @@ impl LearningLedger {
                 ));
             }
         }
+        let retractions = self.retractions();
+        for retraction in &model.retracted {
+            if !retractions.contains(retraction) {
+                return Err(format!(
+                    "learning ledger: domain retraction `{}` is absent from ledger",
+                    retraction.domain_id
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -325,6 +336,20 @@ impl LearningLedger {
             }
         }
         Ok(())
+    }
+
+    pub fn retractions(&self) -> Vec<Retraction> {
+        let mut out: Vec<Retraction> = self
+            .events
+            .iter()
+            .filter_map(|record| match &record.event {
+                LearningEvent::Retract { retraction } => Some(retraction.clone()),
+                _ => None,
+            })
+            .collect();
+        out.sort();
+        out.dedup();
+        out
     }
 
     pub fn ablate(&self) -> Vec<Ablation> {
@@ -504,6 +529,14 @@ fn verify_event(event: &LearningEvent) -> Result<(), String> {
                 || ablation.verdict.trim().is_empty()
             {
                 return Err("learning ledger: malformed ablation event".to_string());
+            }
+        }
+        LearningEvent::Retract { retraction } => {
+            if retraction.domain_id.trim().is_empty()
+                || retraction.reason.trim().is_empty()
+                || retraction.receipt_id.trim().is_empty()
+            {
+                return Err("learning ledger: malformed retract event".to_string());
             }
         }
     }

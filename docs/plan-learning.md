@@ -1454,3 +1454,16 @@ All four open findings are resolved:
 Fixtures cover model-only shadowing, parser routing, stale manifest repair,
 and code operation surface cues. Clean local model remains 13 domains / 111
 shapes / ledger 347 events with `model verify` passing.
+
+
+### 12.43 Continued user testing: retraction verification and ledger events
+
+Retracting a domain that had an evidence-overlap `covered_by` contribution
+failed `model verify`: `evidence_overlap` recomputed target claims through the
+active ledger, which excluded the newly retracted target. Target claim entries
+now come directly from the target domain/evidence, so the historical witness
+still verifies after retraction; active contributions remain filtered. Manual
+retraction now also appends a `Retract` ledger event (`model ledger` exposes
+`retractions`), and `verify_domain_projection` checks retractions alongside
+exchanges/observations/conflicts. Scratch CLI retract passes `model verify`
+with 37 ledger events (`retract: 1`).

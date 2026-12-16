@@ -1270,6 +1270,40 @@ fn candidate_claim_entries(
     entries
 }
 
+fn domain_claim_entries(
+    domain: &DomainRecord,
+    evidence: Option<&AdmissionEvidence>,
+) -> Vec<(String, String)> {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for law in &domain.laws {
+        let tokens = lex_formula(&law.formula);
+        let kind = formula_kind(&law.kind, &tokens);
+        let (template, _) = normalize_claim_formula(&law.formula);
+        if !template.is_empty() {
+            entries.push((kind, template));
+        }
+    }
+    for fact in &domain.facts {
+        if !fact.pred.trim().is_empty() {
+            entries.push(("claim".to_string(), ground_template(&fact.pred, &fact.args)));
+        }
+    }
+    if let Some(evidence) = evidence {
+        for unit in &evidence.units {
+            let Some(kind) = claim_unit_kind(&unit.kind) else {
+                continue;
+            };
+            let name = normalize_id(&unit.name);
+            if !name.is_empty() {
+                entries.push((kind.to_string(), format!("{kind}({name})")));
+            }
+        }
+    }
+    entries.sort();
+    entries.dedup();
+    entries
+}
+
 const MIN_OVERLAP_SHARED_TERMS: usize = 3;
 const MIN_OVERLAP_SHARED_CLAIMS: usize = 2;
 const MIN_OVERLAP_BPS: u32 = 5_000;
@@ -1341,15 +1375,14 @@ pub(crate) fn evidence_overlap(
         candidate_claim_entries(candidate, Some(evidence))
             .into_iter()
             .collect();
-    let target_claims: BTreeSet<(String, String)> = build_claim_ledger(
-        &model.domains,
-        &model.retracted,
-        &model.evidence,
-    )
-    .into_iter()
-    .filter(|fingerprint| fingerprint.domains.contains(&target.id))
-    .map(|fingerprint| (fingerprint.kind, fingerprint.template))
-    .collect();
+    let target_evidence = target
+        .admission
+        .as_deref()
+        .and_then(|id| model.evidence.get(id));
+    let target_claims: BTreeSet<(String, String)> =
+        domain_claim_entries(target, target_evidence)
+            .into_iter()
+            .collect();
     let claims_shared = candidate_claims.intersection(&target_claims).count();
     let claims_union = candidate_claims.union(&target_claims).count();
     EvidenceOverlap {
@@ -3805,8 +3838,21 @@ pub fn retract_domain(dir: &Path, domain_id: &str, reason: &str) -> Result<Domai
         plan.model_id = new_id.clone();
     }
     model.verify()?;
+    let mut ledger = crate::ledger::load(dir)?.unwrap_or_default();
+    crate::ledger::repair_domain_projection(dir, &mut ledger)?;
+    if let Some(retraction) = model
+        .retracted
+        .iter()
+        .find(|retraction| retraction.domain_id == domain_id)
+    {
+        ledger.append_once(crate::ledger::LearningEvent::Retract {
+            retraction: retraction.clone(),
+        });
+    }
     let mut manifest = load_domain_manifest(dir)?.unwrap_or_default();
     manifest.model_id = new_id.clone();
+    manifest.exchanges = ledger.exchanges(Some("domain-model"));
+    crate::ledger::save(dir, &ledger)?;
     save_domain_model(dir, &model, &manifest)?;
     Ok(model)
 }
@@ -4533,6 +4579,16 @@ mod tests {
         assert_eq!(after.parent_id.as_deref(), Some(before.model_id.as_str()));
         assert!(after.is_retracted(&domain_id));
         after.verify().unwrap();
+        let ledger = crate::ledger::load(&models).unwrap().unwrap();
+        ledger.verify().unwrap();
+        assert!(ledger
+            .retractions()
+            .iter()
+            .any(|retraction| retraction.domain_id == domain_id));
+        let manifest = crate::domain::load_domain_manifest(&models)
+            .unwrap()
+            .unwrap();
+        ledger.verify_domain_projection(&after, &manifest).unwrap();
         assert!(matches!(
             after.answer_question("what is sky?"),
             DomainAnswer::Unmatched

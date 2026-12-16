@@ -282,10 +282,18 @@ Tested CLI prose/code flows against the local library and a scratch model dir
   `fn`, `func`, `def`, `function`, and code extraction attaches cues from the
   declaration line. Scratch code model now records operation surface bindings;
   named check prints only the selected body's shape line.
+- **Fixed — retraction of an evidence-overlap target failed verify.**
+  `model retract <domain>` on a model with a `covered_by` witness of kind
+  `evidence_overlap` failed because overlap recomputation excluded the now
+  retracted target. `evidence_overlap` now derives target claims directly from
+  the target domain/evidence, and retraction appends a `Retract` ledger event;
+  `verify_domain_projection` checks retractions too. Fixture and scratch CLI
+  retract now pass `model verify` (ledger gains `retract: 1`).
 - **Verified good.** Tampered ledger fails `model verify` with exit 3
   (`ledger_id hash mismatch`); code `explain`/`audit`/`summarize` work; cached
   library rerun leaves ledger id unchanged; scratch training verifies clean and
-  model answers include source digests without prose.
+  model answers include source digests without prose; `--model-only` human/JSON
+  and named-check narrowing work.
 
 ## Guardrails
 

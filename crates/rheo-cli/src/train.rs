@@ -1149,6 +1149,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "conflict_receipts": ledger.conflict_receipts(),
                         "observations": ledger.observations(None),
                         "ablations": ledger.ablate(),
+                        "retractions": ledger.retractions(),
                         "event_log": ledger.events,
                         "model": rheo_host::ledger::ledger_path(&dir).display().to_string(),
                     }))
