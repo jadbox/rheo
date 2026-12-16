@@ -521,6 +521,29 @@ fn run_plan(
         return Err(reason);
     }
     let plan_id = crate::undo::plan_id();
+    // Capture the plan's precondition (before bytes) and workspace snapshot so
+    // an edit run records the same `change-plan/v1` receipt as ChangePlan.
+    let mut initial_files: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
+    for step in &steps {
+        if let Some(edit) = step.as_edit() {
+            for file in &edit.files {
+                let full = if file.path.is_absolute() {
+                    file.path.clone()
+                } else {
+                    root.join(&file.path)
+                };
+                let relative = full
+                    .strip_prefix(root)
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|_| file.path.clone());
+                let before = std::fs::read_to_string(&full).ok();
+                initial_files.entry(relative).or_insert(before);
+            }
+        }
+    }
+    let snapshot_before = rheo_host::session::ProjectSession::open(root)
+        .map(|session| session.snapshot_id().to_string())
+        .unwrap_or_default();
 
     let read_only = !steps.is_empty() && steps.iter().all(|step| step.is_read_only());
     let needs_sandbox = steps.iter().any(|step| step.command().is_some())
@@ -704,7 +727,9 @@ fn run_plan(
                     // pre-edit files are restored here.
                     if let Some(backup) = &backup {
                         backup.restore(root)?;
-                        println!("reverted: the edit did not verify");
+                        if !request.json {
+                            println!("reverted: the edit did not verify");
+                        }
                     }
                 }
                 verification = outcome;
@@ -785,12 +810,93 @@ fn run_plan(
         && let Some(backup) = &backup
     {
         backup.restore(root)?;
-        println!("reverted: the edit broke existing tests");
+        if !request.json {
+            println!("reverted: the edit broke existing tests");
+        }
         execution.verified = false;
         execution.exit = 1;
     }
     if let Some(backup) = &mut backup {
         backup.finish(root)?;
+    }
+
+    let mut receipt_path: Option<PathBuf> = None;
+    if !initial_files.is_empty() {
+        let status = if execution.verified { "applied" } else { "restored" };
+        let snapshot_after = rheo_host::session::ProjectSession::open(root)
+            .map(|session| session.snapshot_id().to_string())
+            .unwrap_or_default();
+        let oracle_command = request
+            .test
+            .clone()
+            .or(auto_command.clone())
+            .unwrap_or_else(|| "cargo check".to_string());
+        let oracle_error = if execution.verified {
+            None
+        } else if !execution.stderr.trim().is_empty() {
+            Some(execution.stderr.trim().to_string())
+        } else if let Some(behavior) = &behavior
+            && !behavior.ok
+        {
+            Some(format!("{} failed (exit {})", behavior.command, behavior.exit))
+        } else {
+            Some(format!("the plan did not verify (exit {})", execution.exit))
+        };
+        let mut rows = Vec::new();
+        for (relative, before) in &initial_files {
+            let full = root.join(relative);
+            let after = std::fs::read_to_string(&full).ok();
+            let kind = if before.is_some() {
+                rheo_code::proposal::Kind::Update
+            } else {
+                rheo_code::proposal::Kind::Generate
+            };
+            let diff = rheo_host::docdrift::unified_diff(
+                relative,
+                before.as_deref().unwrap_or(""),
+                after.as_deref().unwrap_or(""),
+            );
+            rows.push(
+                rheo_code::proposal::Change::new(
+                    kind,
+                    rheo_code::proposal::Citation::new(
+                        relative.clone(),
+                        1,
+                        request.prompt.clone(),
+                    ),
+                    rheo_code::proposal::Citation::new(
+                        relative.clone(),
+                        1,
+                        format!("agent edit {}", relative.display()),
+                    ),
+                    diff,
+                    rheo_code::proposal::ProposalBasis::Observed,
+                    Default::default(),
+                    rheo_code::proposal::Oracle::Command(oracle_command.clone()),
+                )
+                .with_files(vec![rheo_code::proposal::FileChange {
+                    path: relative.clone(),
+                    before: before.clone(),
+                    after,
+                }]),
+            );
+        }
+        let undo_dir = root.join(".rheo/undo").join(&session).join(&plan_id);
+        if let Ok(path) = crate::plan::record_edit_receipt(
+            root,
+            &session,
+            &plan_id,
+            rows,
+            status,
+            &oracle_command,
+            oracle_error.as_deref(),
+            &initial_files,
+            &snapshot_before,
+            &snapshot_after,
+            &undo_dir,
+        ) {
+            receipt_path = Some(path);
+        }
     }
 
     if request.json {
@@ -824,7 +930,13 @@ fn run_plan(
         let detail = match (&first, execution.verified) {
             (Some(path), true) => format!("applied {path}"),
             (None, true) => "applied the plan".to_string(),
-            (_, false) => format!("the plan did not verify (exit {})", execution.exit),
+            (_, false) => {
+                let base = format!("the plan did not verify (exit {})", execution.exit);
+                receipt_path
+                    .as_ref()
+                    .map(|receipt| format!("{base}; receipt {}", receipt.display()))
+                    .unwrap_or(base)
+            }
         };
         let answer = Json::object(vec![
             ("label", Json::string("answer")),
@@ -846,6 +958,14 @@ fn run_plan(
                     .map(BehaviorOutcome::json)
                     .unwrap_or_else(|| Json::object(vec![("status", Json::string("skipped"))])),
             ),
+            (
+                "receipt",
+                receipt_path
+                    .as_ref()
+                    .map(|path| Json::string(path.display().to_string()))
+                    .unwrap_or(Json::Null),
+            ),
+            ("snapshot_before", Json::string(&snapshot_before)),
         ]);
         let mut rows = Vec::new();
         if execution.verified {
@@ -906,6 +1026,9 @@ fn run_plan(
         verification.print();
         if let Some(behavior) = &behavior {
             behavior.print();
+        }
+        if let Some(receipt) = &receipt_path {
+            println!("receipt: {}", receipt.display());
         }
         println!("exit: {}", execution.exit);
         for check in &execution.checks {

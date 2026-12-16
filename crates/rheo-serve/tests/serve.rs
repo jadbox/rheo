@@ -1861,14 +1861,184 @@ fn a_codegen_request_previews_and_applies_with_the_service_root() {
         applied.contains("wrote") || applied.contains("applied"),
         "{applied}"
     );
+    let lib_text = fs::read_to_string(&lib).unwrap();
     let module = service.root.join("src").join("total.rs");
-    let source =
-        fs::read_to_string(&lib).unwrap() + &fs::read_to_string(&module).unwrap_or_default();
+    let (relative, source) = if lib_text.contains("pub fn total") {
+        ("src/lib.rs", lib_text)
+    } else {
+        (
+            "src/total.rs",
+            fs::read_to_string(&module).expect("generated total module"),
+        )
+    };
     assert!(source.contains("pub fn total"), "{source}");
     assert!(source.contains("total_tests"), "{source}");
     // The generated body re-reads exactly: the other half of the certificate.
-    let checked = ask("check src/total.rs:total", Duration::from_secs(30));
+    let checked = ask(&format!("check {relative}:total"), Duration::from_secs(30));
     assert!(checked.contains("exact"), "{checked}");
+}
+
+#[test]
+fn the_fixed_change_request_bank_matches_on_the_openai_service() {
+    let service = Service::start("change-bank");
+    wait_for_health(&service);
+    let root = service.root.clone();
+    fs::create_dir_all(root.join("src")).expect("src dir");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"serve_change_bank\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let lib = root.join("src/lib.rs");
+    let filter = root.join("src/filter.rs");
+    fs::write(
+        &lib,
+        r#"pub struct Note {
+    pub title: String,
+    pub body: String,
+    pub pinned: bool,
+}
+
+pub mod filter;
+
+pub fn total(values: &[i64]) -> i64 {
+    values.iter().copied().sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sums() {
+        assert_eq!(total(&[2, 3, 4]), 9);
+    }
+}
+"#,
+    )
+    .expect("lib");
+    fs::write(
+        &filter,
+        "use crate::Note;\n\npub fn titles(notes: &[Note]) -> Vec<String> {\n    notes.iter().map(|note| note.title.clone()).collect()\n}\n",
+    )
+    .expect("filter");
+    let ask = |content: &str, timeout: Duration| -> String {
+        let (status, answer) = service.request_timeout(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo",
+                "user": "change-bank",
+                "messages": [{"role": "user", "content": content}]
+            })),
+            timeout,
+        );
+        assert_eq!(status, 200, "{answer}");
+        chat_text(&answer).to_string()
+    };
+    let receipts = || -> Vec<Value> {
+        let dir = root.join(".rheo/plans/default");
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<_> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        paths.sort();
+        paths
+            .into_iter()
+            .map(|path| {
+                serde_json::from_str(&fs::read_to_string(path).expect("receipt"))
+                    .expect("receipt json")
+            })
+            .collect()
+    };
+
+    // Preview/no-op: generates code, writes nothing, asks for --yes.
+    let prompt = "add a function named total_negative(items: &[i64]) -> i64 that keeps each item in items when item < 0 and maps each item to item * 2 and returns the sum of them to src/lib.rs";
+    let before = fs::read_to_string(&lib).expect("lib before");
+    let preview = ask(prompt, Duration::from_secs(30));
+    assert!(preview.contains("pub fn total_negative"), "{preview}");
+    assert!(preview.contains("next: --yes"), "{preview}");
+    assert_eq!(fs::read_to_string(&lib).expect("lib after preview"), before);
+    assert!(receipts().is_empty(), "preview wrote a receipt");
+
+    // Successful patch: fresh oracle receipt and reverse declaration span.
+    let applied = ask(&format!("{prompt} and overwrite"), Duration::from_secs(120));
+    assert!(
+        applied.contains("wrote") || applied.contains("applied"),
+        "{applied}"
+    );
+    let after = fs::read_to_string(&lib).expect("lib after write");
+    let module = root.join("src/total_negative.rs");
+    let added = fs::read_to_string(&module).unwrap_or(after.clone());
+    assert!(
+        added.contains("pub fn total_negative(items: &[i64]) -> i64")
+            || after.contains("pub fn total_negative(items: &[i64]) -> i64"),
+        "{after}\n{added}"
+    );
+    let added_line = added
+        .lines()
+        .position(|line| line.contains("pub fn total_negative"))
+        .map(|index| index + 1)
+        .expect("added function line");
+    let all = receipts();
+    assert_eq!(all.len(), 1, "{all:?}");
+    let applied_receipt = &all[0];
+    assert_eq!(applied_receipt["status"], "applied", "{applied_receipt}");
+    assert_eq!(applied_receipt["fresh_oracle"], true, "{applied_receipt}");
+    assert_eq!(applied_receipt["oracle_passed"], true, "{applied_receipt}");
+    assert_eq!(
+        applied_receipt["witness"]["outcome"], "passed",
+        "{applied_receipt}"
+    );
+    assert!(
+        applied_receipt["postconditions"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()),
+        "{applied_receipt}"
+    );
+    let explain_target = if module.is_file() {
+        "audit src/total_negative.rs"
+    } else {
+        "audit src/lib.rs"
+    };
+    let explain = ask(explain_target, Duration::from_secs(30));
+    assert!(explain.contains("total_negative"), "{explain}");
+    assert!(explain.contains(&format!("line {added_line}")), "{explain}");
+
+    // Red oracle: restored byte-identical with a fresh-oracle failure receipt.
+    let filter_before = fs::read(&filter).expect("filter before");
+    let red = ask(
+        "add a function named flags(notes: &[Note]) -> Vec<String> that maps each note in notes to note.pinned to src/filter.rs and overwrite",
+        Duration::from_secs(120),
+    );
+    assert!(red.contains("refused:"), "{red}");
+    assert!(red.contains("receipt"), "{red}");
+    assert_eq!(fs::read(&filter).expect("filter restored"), filter_before);
+    let all = receipts();
+    assert_eq!(all.len(), 2, "{all:?}");
+    let restored = all.last().expect("restored receipt");
+    assert_eq!(restored["status"], "restored", "{restored}");
+    assert_eq!(restored["fresh_oracle"], true, "{restored}");
+    assert_eq!(restored["oracle_passed"], false, "{restored}");
+    assert!(
+        restored["oracle_error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty()),
+        "{restored}"
+    );
+
+    // Ambiguous request: refused by name, no write, no new receipt.
+    let ambiguous = ask(
+        "add a function named pinned(notes: &[Note]) -> Vec<Note> that keeps each note in notes when note.pinned to src/filter.rs and overwrite",
+        Duration::from_secs(30),
+    );
+    assert!(ambiguous.contains("cloned"), "{ambiguous}");
+    assert_eq!(fs::read(&filter).expect("filter unchanged"), filter_before);
+    assert_eq!(receipts().len(), 2, "ambiguous request wrote a receipt");
+    service.stop();
 }
 
 #[test]

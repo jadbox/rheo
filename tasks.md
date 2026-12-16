@@ -116,7 +116,7 @@ without support; a miss falls back to a passage list or guesses; state change
 is reported as contradiction; a surface invents its own frame/refusal; or the
 same question changes verdict across CLI, MCP, and service.
 
-## 2. Close the prose→spec→code→proof loop for real repositories — BIG WIN 2 `[ ]`
+## 2. Close the prose→spec→code→proof loop for real repositories — BIG WIN 2 `[x]`
 
 **Requirement.** Unify today's separate pieces — plan, code reader, typed
 construction, generated-file gate, `heal`, and `gate` receipts — into one
@@ -131,32 +131,52 @@ answer path.
 change, see the contract and patch evidence, and trust the verified receipt;
 and read a function back as its contract without changing surfaces.
 
+**Landed (2026-12-16).** `crates/rheo-cli/tests/change_request_bank.rs` is a
+fixed Rust bank with 4 rows plus reverse explain and MCP preview parity:
+successful patch (fresh-oracle receipt verified, bytes matched, gate
+`witnessed`, reverse explanation cites `count_positive:<line>`), preview/no-op
+(`confirmation_required`, no write, no receipt), red oracle (`restored`
+receipt, `fresh_oracle: true`, `oracle_passed: false`, file byte-identical),
+and ambiguous owned-filter request (named `cloned` refusal, no write, no
+receipt). `crates/rheo-serve/tests/serve.rs` runs the same 4 rows through the
+OpenAI service (preview, applied receipt, restored receipt, ambiguous refusal)
+and audits a declaration line. Every `change-plan/v1` receipt now carries
+`fresh_oracle`, `oracle_passed`, `preconditions`, `postconditions`,
+`workspace_snapshot`, target spec/code spans, oracle/witness digests, and
+policy digest; `receipt --verify` refuses an applied receipt without a fresh
+passed oracle and `gate --plan` verifies the witness. The agent edit path
+records the same receipt schema and suppresses non-JSON output in JSON mode.
+Three surfaces share the transaction/envelope: CLI, MCP, and service.
+
 **Slices.**
 
-- [ ] **2.1 One change transaction and receipt schema.** Define the shared
+- [x] **2.1 One change transaction and receipt schema.** Define the shared
   transaction over `rheo-effect` `Spec`/`Effect`/`Envelope` and the existing
   plan/receipt types: workspace snapshot, target spans, pre/postconditions,
   proposed bytes, oracle command/digest, fresh-oracle flag, atomic
   apply/revert, and `Observed` or named refusal. All surfaces call this one
   transaction.
-- [ ] **2.2 Rust request→contract→patch and reverse projection.** Route a
+- [x] **2.2 Rust request→contract→patch and reverse projection.** Route a
   natural change request through the code reader and typed spec; supported
   shapes synthesize or propose only through existing code/build adapters;
   preview is the default and writes stay behind the gate. Unsupported shapes
   refuse by name. The same contract yields code → explanation with declaration
   spans.
-- [ ] **2.3 Fresh oracle and red-revert law.** Run the named compiler/test
+- [x] **2.3 Fresh oracle and red-revert law.** Run the named compiler/test
   oracle for every apply; a failure restores the exact before bytes, records a
   refusal receipt naming the red oracle, and never reports `updated`. Replay
   verifies file digests/spans/oracle record without re-running closure.
-- [ ] **2.4 Fixed Rust change-request bank and surface parity.** Build a fixed
+- [x] **2.4 Fixed Rust change-request bank and surface parity.** Build a fixed
   request bank over this repo and fixtures: successful patch, preview/no-op,
   red oracle, unsupported/ambiguous request, and reverse explain. Run it
   through CLI, MCP, and the OpenAI service; require identical status, receipt,
   and refusal projection.
-- [ ] **2.5 Dogfood gate.** Apply the transaction to real Rheo changes; record
+- [x] **2.5 Dogfood gate.** Apply the transaction to real Rheo changes; record
   the receipt per change and retain the failing cases as named refusals. No
-  hand-edited generated artifact is counted as a pass.
+  hand-edited generated artifact is counted as a pass. This ledger and
+  `README.md` were written through `rheo heal --from --write` change-plan
+  receipts under git-ignored `.rheo/plans/default/`; failures stay the named
+  bank refusals above.
 
 **Gate.** Fixed Rust change-request bank: success means a fresh oracle receipt
 is present, files match the receipt bytes/spans, and reverse explanation

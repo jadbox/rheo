@@ -573,13 +573,15 @@ one is refused by name, never smoothed over.
   `receipt --verify --replay` re-executes the witness; `gate --plan` refuses a
   missing, failed, stale, or tampered witness.
 - **One change transaction for every mutation.** `optimize`, `heal`,
-  `generate`, content/structured writes, and the typed `change` operation emit
-  a `ChangePlan` with a deterministic `plan_hash`, cited rows, before/after
-  hashes, one `.rheo/undo` snapshot, one oracle pass, restore-on-red, and a
-  `change-plan/v1` receipt under `.rheo/plans`. `receipt --verify` checks the
-  plan hash and current after-images; `gate --plan` accepts a verified applied
-  plan as a witness; `undo` restores the mixed plan byte-for-byte. Deletion
-  still requires versioned-clean source; preview is the default.
+  `generate`, content/structured writes, the typed `change` operation, and
+  agent edit plans emit a `ChangePlan` with a deterministic `plan_hash`, cited
+  rows, before/after hashes, pre/postconditions, workspace snapshots, one
+  `.rheo/undo` snapshot, one fresh oracle pass (`fresh_oracle`/`oracle_passed`),
+  restore-on-red, and a `change-plan/v1` receipt under `.rheo/plans`.
+  `receipt --verify` checks the plan hash, fresh-oracle flag, witness, and
+  current after-images; `gate --plan` accepts a verified applied plan as a
+  witness; `undo` restores the mixed plan byte-for-byte. Deletion still
+  requires versioned-clean source; preview is the default.
 - **API reuse is compiler-verified, not prose-guessed.** A candidate with only
   documentation overlap is not admitted, an uninstalled crate cannot be
   selected, a compatible project utility is preferred, and ambiguous or absent

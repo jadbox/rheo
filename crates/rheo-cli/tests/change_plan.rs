@@ -107,6 +107,22 @@ fn generate_preview_hash_receipt_verify_and_gate_witness() {
 
     let mut receipt_json: Value =
         serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("receipt json");
+    assert_eq!(receipt_json["fresh_oracle"], true, "{receipt_json}");
+    assert_eq!(receipt_json["oracle_passed"], true, "{receipt_json}");
+    assert!(
+        receipt_json["preconditions"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()),
+        "{receipt_json}"
+    );
+    assert!(
+        receipt_json["postconditions"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()),
+        "{receipt_json}"
+    );
+    assert!(receipt_json["rows"][0]["spec"]["line"].as_u64().is_some());
+    assert!(receipt_json["rows"][0]["code"]["line"].as_u64().is_some());
     let witness = receipt_json.get("witness").cloned().expect("witness");
     receipt_json["witness"] = Value::Null;
     fs::write(

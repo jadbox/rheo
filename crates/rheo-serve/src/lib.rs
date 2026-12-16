@@ -4033,9 +4033,9 @@ impl Server {
         if !codegen {
             return None;
         }
-        let apply = ["--yes", "overwrite", "and save", "apply the change"]
-            .iter()
-            .any(|word| lower.contains(word));
+        let apply = wants_write(text)
+            || ["apply the change"].iter().any(|word| lower.contains(word));
+        let prompt = strip_write_suffix(text);
         let binary = rheo_binary()?;
         let mut command = std::process::Command::new(binary);
         command
@@ -4044,7 +4044,7 @@ impl Server {
             .arg("--root")
             .arg(self.host.root())
             .args(["--json", "-p"])
-            .arg(text);
+            .arg(&prompt);
         if apply {
             command.arg("--yes");
         }

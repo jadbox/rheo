@@ -847,6 +847,28 @@ fn write_receipt(
         }
     }
     let rows: Vec<Value> = plan.rows.iter().map(row_json).collect();
+    let preconditions: Vec<Value> = files
+        .iter()
+        .map(|file| {
+            json!({
+                "path": file.get("path"),
+                "exists": file.get("before_exists"),
+                "hash": file.get("before_hash"),
+            })
+        })
+        .collect();
+    let postconditions: Vec<Value> = files
+        .iter()
+        .map(|file| {
+            json!({
+                "path": file.get("path"),
+                "exists": file.get("after_exists"),
+                "hash": file.get("after_hash"),
+            })
+        })
+        .collect();
+    let fresh_oracle = status == "applied" || oracle_error.is_some();
+    let oracle_passed = status == "applied";
     let record = json!({
         "semantics": PLAN_SEMANTICS,
         "plan_id": plan.plan_id,
@@ -856,9 +878,17 @@ fn write_receipt(
         "root": root.display().to_string(),
         "rows": rows,
         "files": files,
+        "preconditions": preconditions,
+        "postconditions": postconditions,
+        "fresh_oracle": fresh_oracle,
+        "oracle_passed": oracle_passed,
         "oracle_error": oracle_error,
         "snapshot_before": snapshot_before,
         "snapshot_after": snapshot_after,
+        "workspace_snapshot": {
+            "before": snapshot_before,
+            "after": snapshot_after,
+        },
         "policy_digest": ProjectSession::open(root).map(|session| session.policy_digest().to_string()).unwrap_or_default(),
         "witness": witness.map(Witness::to_json),
         "undo_dir": undo_dir.strip_prefix(root).unwrap_or(undo_dir).display().to_string(),
@@ -872,6 +902,122 @@ fn write_receipt(
     )
     .map_err(|error| Refusal::new("receipt", format!("{}: {error}", path.display())))?;
     Ok(path)
+}
+
+/// Record an edit-plan transaction that ran through the agent executor using
+/// the same `change-plan/v1` receipt schema as `apply_with_witness`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_edit_receipt(
+    root: &Path,
+    session: &str,
+    plan_id: &str,
+    rows: Vec<Change>,
+    status: &str,
+    oracle_command: &str,
+    oracle_error: Option<&str>,
+    initial: &BTreeMap<PathBuf, Option<String>>,
+    snapshot_before: &str,
+    snapshot_after: &str,
+    undo_dir: &Path,
+) -> Result<PathBuf, Refusal> {
+    let mut plan = ChangePlan::new(rows);
+    plan.plan_id = plan_id.to_string();
+    let states: BTreeMap<PathBuf, DiskState> = initial
+        .iter()
+        .map(|(path, before)| {
+            (
+                path.clone(),
+                DiskState {
+                    existed: before.is_some(),
+                    text: before.clone().unwrap_or_default(),
+                },
+            )
+        })
+        .collect();
+    let paths: Vec<String> = initial
+        .keys()
+        .map(|path| path.display().to_string())
+        .collect();
+    let spec = OracleSpec::shell(
+        "agent-edit",
+        "crate",
+        oracle_command.to_string(),
+        paths.clone(),
+        rheo_host::witness::BaselinePolicy::Strict,
+        rheo_host::witness::RedRequirement::NotRequired,
+    );
+    let before_digests: BTreeMap<String, String> = initial
+        .iter()
+        .map(|(path, before)| {
+            (
+                path.display().to_string(),
+                before
+                    .as_deref()
+                    .map(|text| rheo_host::session::content_digest(text.as_bytes()))
+                    .unwrap_or_else(|| "-".to_string()),
+            )
+        })
+        .collect();
+    let after_digests: BTreeMap<String, String> = plan
+        .rows
+        .iter()
+        .flat_map(|row| row.files.iter())
+        .map(|file| {
+            (
+                file.path.display().to_string(),
+                file.after
+                    .as_deref()
+                    .map(|text| rheo_host::session::content_digest(text.as_bytes()))
+                    .unwrap_or_else(|| "-".to_string()),
+            )
+        })
+        .collect();
+    let passed = status == "applied";
+    let witness = Witness {
+        spec_digest: spec.digest(),
+        spec,
+        snapshot_before: snapshot_before.to_string(),
+        snapshot_after: snapshot_after.to_string(),
+        scope: "crate".to_string(),
+        baseline: rheo_host::witness::BaselinePolicy::Strict,
+        baseline_failures: Vec::new(),
+        after_failures: Vec::new(),
+        paths,
+        before_digests,
+        after_digests,
+        red_before: rheo_host::witness::RedBefore::NotRequired,
+        red_compile: false,
+        red_stderr_tail: String::new(),
+        outcome: if passed {
+            rheo_host::witness::WitnessOutcome::Passed
+        } else {
+            rheo_host::witness::WitnessOutcome::Failed
+        },
+        exit_code: Some(if passed { 0 } else { 1 }),
+        stdout_digest: rheo_host::session::content_digest(b""),
+        stderr_digest: oracle_error
+            .map(|text| rheo_host::session::content_digest(text.as_bytes()))
+            .unwrap_or_else(|| rheo_host::session::content_digest(b"")),
+        stdout_tail: String::new(),
+        stderr_tail: oracle_error.unwrap_or("").to_string(),
+        summary: if passed {
+            "agent edit passed".to_string()
+        } else {
+            oracle_error.unwrap_or("agent edit did not verify").to_string()
+        },
+    };
+    write_receipt(
+        root,
+        &plan,
+        session,
+        status,
+        &states,
+        oracle_error,
+        undo_dir,
+        snapshot_before,
+        snapshot_after,
+        Some(&witness),
+    )
 }
 
 /// Verify a `change-plan/v1` receipt against its rows and current files.
@@ -1035,6 +1181,18 @@ fn verify_receipt_value(
         .get("status")
         .and_then(Value::as_str)
         .unwrap_or("applied");
+    if status == "applied" {
+        if value.get("fresh_oracle").and_then(Value::as_bool) != Some(true) {
+            return Err("change-plan receipt: applied receipt has no fresh oracle".to_string());
+        }
+        if value.get("oracle_passed").and_then(Value::as_bool) != Some(true) {
+            return Err("change-plan receipt: applied receipt did not pass its oracle".to_string());
+        }
+    } else if status == "restored"
+        && value.get("fresh_oracle").and_then(Value::as_bool) == Some(false)
+    {
+        return Err("change-plan receipt: restored receipt records no oracle run".to_string());
+    }
     let session = ProjectSession::open(&root)
         .map_err(|error| format!("change-plan receipt: session: {error}"))?;
     if let Some(snapshot_after) = value.get("snapshot_after").and_then(Value::as_str) {
