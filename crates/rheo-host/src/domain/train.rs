@@ -334,14 +334,14 @@ pub fn train_domains_with_seeds_progress(
                     dirty = true;
                 }
                 let promoted_name = (existing.status == "promoted").then(|| existing.name.clone());
-                if let Some(name) = promoted_name {
-                    if model.domains.iter().any(|domain| {
+                if let Some(name) = promoted_name
+                    && model.domains.iter().any(|domain| {
                         !model.is_retracted(&domain.id)
                             && domain.name == name
                             && auto_domain_from_source(&model, domain, &input.key)
-                    }) {
-                        active_auto_names.insert(name);
-                    }
+                    })
+                {
+                    active_auto_names.insert(name);
                 }
                 continue;
             }
