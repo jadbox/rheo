@@ -294,8 +294,10 @@ boundary:
   `invokes_command`/`uses_term`/`example_instance`/`implements_contract`
   contributions feed active domains without polluting target packs. Explicit
   theory claims emit `asserted_claim` rules alongside the anchored
-  `uses_component` fallback. Manifest/report partitions explain each source
-  as admitted, covered_by, quarantined, refused, or no structured surface.
+  `uses_component` fallback; shape-model section forms guide theory claim
+  exploration (`shape_forms` evidence), while the shape model stays
+  domain-neutral. Manifest/report partitions explain each source as admitted,
+  covered_by, quarantined, refused, or no structured surface.
 
 - **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
   blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,

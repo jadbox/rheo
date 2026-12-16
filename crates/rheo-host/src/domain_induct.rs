@@ -1215,7 +1215,11 @@ fn schema_supported(
     }
 }
 
-fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Option<Detection> {
+fn detect_schema(
+    outline: &crate::doc_outline::Outline,
+    lines: &[&str],
+    shape_sections: &[crate::learn::SectionRecord],
+) -> Option<Detection> {
     let recipes = outline.recipes.len().min(u32::MAX as usize) as u32;
     let counts = structural_counts(outline, lines);
     let markdown_book =
@@ -1227,6 +1231,11 @@ fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Optio
         return None;
     }
     let vocabulary = crate::schema::detect_vocabulary(lines);
+    let shape_forms: u32 = shape_sections
+        .iter()
+        .flat_map(|section| section.forms.values())
+        .fold(0usize, |sum, count| sum.saturating_add(*count))
+        .min(u32::MAX as usize) as u32;
     let mut titles: Vec<String> = outline
         .markdown_headings
         .iter()
@@ -1320,6 +1329,9 @@ fn detect_schema(outline: &crate::doc_outline::Outline, lines: &[&str]) -> Optio
         }
         if block_cues > 0 {
             components.insert("theory_block_cues".to_string(), block_cues);
+        }
+        if shape_forms > 0 {
+            components.insert("shape_forms".to_string(), shape_forms);
         }
         if !cues.is_empty() {
             components.insert("vocabulary_cues".to_string(), cues.len() as u32);
@@ -1718,7 +1730,7 @@ fn theory_concept_kind(schema: &str, block_kind: &str) -> &'static str {
     let preferred: &[&str] = match block_kind {
         "definition" => &["type", "structure", "law", "component"],
         "axiom" | "rule" => &["law", "proposition", "structure", "component"],
-        "theorem" | "lemma" | "proposition" | "corollary" => {
+        "theorem" | "lemma" | "proposition" | "corollary" | "conditional" | "equation" => {
             &["proposition", "law", "structure", "component", "type"]
         }
         "section" => &["law", "structure", "proposition", "type"],
@@ -1760,6 +1772,7 @@ fn extract_outline_theory_book(
     license: String,
     source_kind: &str,
     outline: &crate::doc_outline::Outline,
+    shape_sections: &[crate::learn::SectionRecord],
 ) -> BookExtraction {
     let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     let schema = route.name;
@@ -1870,6 +1883,51 @@ fn extract_outline_theory_book(
         builder.normative_blocks += 1;
         builder.normative_sections.insert(section);
     }
+    let block_lines: BTreeSet<usize> = outline
+        .theory_blocks
+        .iter()
+        .flat_map(|block| block.line..=block.end_line.max(block.line))
+        .collect();
+    let mut form_claims: BTreeSet<String> = BTreeSet::new();
+    for shape_section in shape_sections {
+        let start = shape_section.start_line.max(1);
+        let end = shape_section.end_line.min(lines.len());
+        if start > end {
+            continue;
+        }
+        for line_no in start..=end {
+            if block_lines.contains(&line_no) {
+                continue;
+            }
+            let raw = lines[line_no - 1];
+            let Some(form) = crate::learn::line_form_kind(raw) else {
+                continue;
+            };
+            if !matches!(form, "conditional" | "rule" | "law") {
+                continue;
+            }
+            let name = identifier_from_text(raw);
+            if name.is_empty() || name.len() > 96 || reserved_term(&name) || !form_claims.insert(name.clone()) {
+                continue;
+            }
+            let kind = theory_concept_kind(schema, form);
+            if builder
+                .concepts
+                .get(&name)
+                .is_some_and(|existing| existing.kind != kind)
+            {
+                continue;
+            }
+            let section = section_for(line_no);
+            builder.add_concept(&name, kind);
+            builder.add_relation("has_component", &head_name, &name);
+            builder.add_relation("asserts", &head_name, &name);
+            builder.add_unit_span(form, &name, kind, &section, line_no, line_no);
+            builder.claims += 1;
+            builder.normative_blocks += 1;
+            builder.normative_sections.insert(section);
+        }
+    }
     builder.finish(&lines)
 }
 
@@ -1880,6 +1938,17 @@ pub fn ingest_book_with_proposals(
     source_kind: &str,
     proposals: Option<&Path>,
 ) -> Option<BookExtraction> {
+    ingest_book_with_proposals_and_shape(text, key, hash, source_kind, proposals, &[])
+}
+
+pub fn ingest_book_with_proposals_and_shape(
+    text: &str,
+    key: &str,
+    hash: &str,
+    source_kind: &str,
+    proposals: Option<&Path>,
+    shape_sections: &[crate::learn::SectionRecord],
+) -> Option<BookExtraction> {
     let raw = crate::learn::normalize_text(text);
     let raw_lines: Vec<&str> = raw.lines().collect();
     let outline = crate::doc_outline::outline(text);
@@ -1889,7 +1958,7 @@ pub fn ingest_book_with_proposals(
     }
     let license = license_hint(&outline.lines.join("\n"));
     let head = derive_head(key, &raw, &raw_lines);
-    let detection = detect_schema(&outline, &lines)?;
+    let detection = detect_schema(&outline, &lines, shape_sections)?;
     let route = route_schema(&detection.schema)?;
     let builder = match detection.schema.as_str() {
         "markup" if outline.recipes.len() >= MIN_MARKUP_RECIPES => {
@@ -1906,7 +1975,14 @@ pub fn ingest_book_with_proposals(
         }
         "shell" => extract_shell_book(head, route, key, hash, license, &lines, source_kind),
         "logic" | "mathematics" | "law" | "system" => extract_outline_theory_book(
-            head, route, key, hash, license, source_kind, &outline,
+            head,
+            route,
+            key,
+            hash,
+            license,
+            source_kind,
+            &outline,
+            shape_sections,
         ),
         _ => return None,
     };
@@ -3700,6 +3776,77 @@ mod tests {
         assert!(retracted.active_contributions().is_empty());
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
+    fn shape_section_forms_guide_theory_claim_extraction() {
+        let text = [
+            "Zcalc",
+            "",
+            "1.1 Functions",
+            "",
+            "A function maps each input to an output in this reference.",
+            "Definition",
+            "A function maps each input to one output.",
+            "",
+            "Theorem 1.1: Composition",
+            "Composition combines functions.",
+            "",
+            "Rule: Vertical Line Test",
+            "If a function is continuous, then its graph is connected.",
+            "",
+            "1.2 Limits",
+            "",
+            "A limit describes the value a function approaches.",
+            "Definition",
+            "A limit describes the value a function approaches.",
+            "",
+            "Theorem 1.2: Limit Sum",
+            "Limits preserve sums.",
+            "",
+            "Rule: Limit Quotient",
+            "If a limit exists, then its quotient is defined.",
+            "",
+        ]
+        .join("\n");
+        let lines: Vec<&str> = text.lines().collect();
+        let section = crate::learn::SectionRecord {
+            source: "library:zhint.txt".to_string(),
+            source_hash: "hash-zhint".to_string(),
+            kind: "library".to_string(),
+            start_line: 1,
+            end_line: lines.len(),
+            forms: BTreeMap::from([("conditional".to_string(), 2)]),
+        };
+        let plain =
+            ingest_book(&text, "library:zhint.txt", "hash-zhint", "library").unwrap();
+        let guided = ingest_book_with_proposals_and_shape(
+            &text,
+            "library:zhint.txt",
+            "hash-zhint",
+            "library",
+            None,
+            &[section],
+        )
+        .unwrap();
+        assert_eq!(guided.evidence.schema, "mathematics", "{:?}", guided.evidence);
+        assert!(guided.evidence.admitted, "{:?}", guided.evidence.cause);
+        assert!(guided.evidence.claims > plain.evidence.claims, "{:?}", guided.evidence);
+        assert!(guided
+            .evidence
+            .units
+            .iter()
+            .any(|unit| unit.kind == "conditional"));
+        assert_eq!(
+            guided.evidence.schema_projections[0]
+                .components
+                .get("shape_forms"),
+            Some(&2),
+            "{:?}",
+            guided.evidence.schema_projections
+        );
+        assert_eq!(guided.evidence.replay_matched, guided.evidence.replay_checked);
+        assert_eq!(guided.evidence.held_out_recall_bps, 10_000);
     }
 
     #[test]

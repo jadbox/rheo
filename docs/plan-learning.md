@@ -1165,3 +1165,23 @@ uses_term, 5 covered_by; 53 added + 5 covered_by), 188 candidates, 14
 expectations, 20 plans, 2.8 MB domain model, 280 KB / 67 shapes / 221 sections
 shape model; per-book 6 admitted, 5 covered_by, 18 no_structured_surface;
 `model verify` passes; training ~19 s.
+
+
+### 12.27 Shared form and domain exploration (v27)
+
+The shape/form learner and domain learner now share exploration in training.
+Domain training filters `ShapeModel.sections` by source key and content hash
+and passes matching form hints into `ingest_book_with_proposals_and_shape`.
+Schema projections record `shape_forms`, and theory extraction scans
+shape-marked conditional/rule/law spans not already in theory blocks into
+text-free claim units with exact line spans and `asserts` relations. The shape
+model remains domain-neutral; hints never admit a domain alone and target packs
+are unchanged.
+
+Library v27 (`domain-extractor/v27`): 36 analyzed, 13 active domains, 11 auto
+candidates / 6 admitted / 5 covered_by / 0 auto-quarantined, held-out 677/694,
+58 contributions (26 invokes_command, 27 uses_term, 5 covered_by), 188
+candidates, 14 expectations, 20 plans, 2.8 MB domain model; OpenLogic claims
+5 -> 55 (shape_forms 69, held-out 72/77, precision 10000, recall 9350 bps);
+Calculus claims 161 -> 178 (shape_forms 262, held-out 95/95, 10000 bps);
+`model verify` passes; training ~18 s.

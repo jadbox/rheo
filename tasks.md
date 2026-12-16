@@ -340,6 +340,38 @@ a source with no structured surface so the per-book denominator is accurate.
 **Falsifier.** A novel/poetry source is reported as a failed structured domain;
 a refusal cause is lost; or a structured candidate is mislabelled prose-only.
 
+## 11. Shared form and domain exploration in training — `[x]`
+
+**Requirement.** Make the form/shape learner and the domain learner share
+exploration in one training pipeline: the shape model's text-free section/form
+hints guide structured domain induction, and domain evidence records the form
+hints it consumed. Keep the shape model domain-neutral and keep all domain
+gates unchanged.
+
+**Slices.**
+
+- [x] 11.1 Added `ingest_book_with_proposals_and_shape`; domain training
+  selects shape-model sections matching the source key and content hash and
+  passes them into structured induction (empty hints elsewhere, so standalone
+  domain training is unchanged).
+- [x] 11.2 Schema projections record `shape_forms` counts from matching shape
+  sections; theory extraction scans shape-marked conditional/rule/law spans not
+  already covered by a theory block, emitting text-free claim units with exact
+  line spans and `asserts` relations.
+- [x] 11.3 Shared training validation stays intact: only explicit claims and
+  existing gates admit; shape hints never admit alone or enter target packs.
+  Library v27 (`domain-extractor/v27`): 36 analyzed, 13 active domains, 11 auto
+  candidates / 6 admitted / 5 covered_by / 0 auto-quarantined, held-out
+  677/694, 58 contributions, 188 candidates, 14 expectations, 20 plans, 2.8 MB
+  domain model; OpenLogic claims 5 -> 55 with shape_forms 69, held-out
+  72/77 (precision 10000, recall 9350 bps); Calculus claims 161 -> 178 with
+  shape_forms 262, held-out 95/95 at 10000 bps; `model verify` passes;
+  training ~18 s.
+
+**Falsifier.** Shape hints admit a domain without explicit claims/gates; form
+evidence stores source prose; shape sections bypass the shared cache/source
+hash match; or form guidance changes a target pack.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and `models/domain-model.rheom` stay out of git

@@ -219,12 +219,26 @@ pub fn train_domains_with_seeds_progress(
             let proposals = proposal_path
                 .as_deref()
                 .filter(|path| path.is_file());
-            if let Some(book) = crate::domain_induct::ingest_book_with_proposals(
+            let shape_sections: Vec<_> = shape_model
+                .as_ref()
+                .map(|model| {
+                    model
+                        .sections
+                        .iter()
+                        .filter(|section| {
+                            section.source == input.key && section.source_hash == hash
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(book) = crate::domain_induct::ingest_book_with_proposals_and_shape(
                 &content,
                 &input.key,
                 &hash,
                 &input.kind,
                 proposals,
+                &shape_sections,
             ) {
                 structured_surface = true;
                 extractions.push(Ok(ExtractedSource {
