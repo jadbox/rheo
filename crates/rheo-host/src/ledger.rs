@@ -44,6 +44,17 @@ pub enum LearningEvent {
     Exchange { record: ExchangeRecord },
     Ablation { ablation: Ablation },
     Retract { retraction: Retraction },
+    Projection {
+        model: String,
+        model_id: String,
+        projection: serde_json::Value,
+    },
+    Unresolved {
+        query_key: String,
+        tokens: Vec<String>,
+        reason: String,
+        model_id: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +218,8 @@ impl LearningLedger {
                 LearningEvent::Exchange { .. } => "exchange",
                 LearningEvent::Ablation { .. } => "ablation",
                 LearningEvent::Retract { .. } => "retract",
+                LearningEvent::Projection { .. } => "projection",
+                LearningEvent::Unresolved { .. } => "unresolved",
             };
             *counts.entry(kind.to_string()).or_default() += 1;
         }
@@ -258,6 +271,14 @@ impl LearningLedger {
         model: &crate::domain::DomainModel,
         manifest: &crate::domain::DomainManifest,
     ) -> Result<(), String> {
+        if let Some(folded) = self.fold_domain_model()?
+            && folded.model_id != model.model_id
+        {
+            return Err(format!(
+                "learning ledger: domain model `{}` disagrees with folded projection `{}`",
+                model.model_id, folded.model_id
+            ));
+        }
         if manifest.exchanges != self.exchanges(Some("domain-model")) {
             return Err("learning ledger: domain manifest exchanges disagree with ledger".to_string());
         }
@@ -338,12 +359,121 @@ impl LearningLedger {
         Ok(())
     }
 
+    pub fn fold_domain_model(
+        &self,
+    ) -> Result<Option<crate::domain::DomainModel>, String> {
+        let Some((model_id, projection)) = self.latest_projection("domain-model") else {
+            return Ok(None);
+        };
+        let model: crate::domain::DomainModel = serde_json::from_value(projection.clone())
+            .map_err(|error| format!("learning ledger: domain projection decode: {error}"))?;
+        model.verify()?;
+        if model.model_id != model_id {
+            return Err("learning ledger: domain projection model_id mismatch".to_string());
+        }
+        Ok(Some(model))
+    }
+
+    pub fn fold_shape_model(
+        &self,
+    ) -> Result<Option<crate::model::ShapeModel>, String> {
+        let Some((model_id, projection)) = self.latest_projection("shape-model") else {
+            return Ok(None);
+        };
+        let model: crate::model::ShapeModel = serde_json::from_value(projection.clone())
+            .map_err(|error| format!("learning ledger: shape projection decode: {error}"))?;
+        model.verify()?;
+        if model.model_id != model_id {
+            return Err("learning ledger: shape projection model_id mismatch".to_string());
+        }
+        Ok(Some(model))
+    }
+
+    fn latest_projection(&self, model_name: &str) -> Option<(String, &serde_json::Value)> {
+        self.events.iter().rev().find_map(|record| match &record.event {
+            LearningEvent::Projection {
+                model,
+                model_id,
+                projection,
+            } if model == model_name => Some((model_id.clone(), projection)),
+            _ => None,
+        })
+    }
+
+    pub fn verify_shape_model_projection(
+        &self,
+        model: &crate::model::ShapeModel,
+    ) -> Result<(), String> {
+        if let Some(folded) = self.fold_shape_model()?
+            && folded.model_id != model.model_id
+        {
+            return Err(format!(
+                "learning ledger: shape model `{}` disagrees with folded projection `{}`",
+                model.model_id, folded.model_id
+            ));
+        }
+        Ok(())
+    }
+
     pub fn retractions(&self) -> Vec<Retraction> {
         let mut out: Vec<Retraction> = self
             .events
             .iter()
             .filter_map(|record| match &record.event {
                 LearningEvent::Retract { retraction } => Some(retraction.clone()),
+                _ => None,
+            })
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    pub fn shape_hint_ablations_for(&self, key: &str, hash: &str) -> Vec<Ablation> {
+        let prefix = format!("{key}:");
+        let hash = format!("hash={hash};");
+        let mut out: Vec<Ablation> = self
+            .events
+            .iter()
+            .filter_map(|record| match &record.event {
+                LearningEvent::Ablation { ablation } => Some(ablation.clone()),
+                _ => None,
+            })
+            .filter(|ablation| {
+                matches!(
+                    ablation.kind.as_str(),
+                    "domain_claim_extraction" | "schema_routing"
+                ) && ablation.target.starts_with(&prefix)
+                    && ablation.witness.contains(&hash)
+            })
+            .collect();
+        out.sort_by(|left, right| {
+            (&left.kind, &left.target, &left.metric).cmp(&(
+                &right.kind,
+                &right.target,
+                &right.metric,
+            ))
+        });
+        out.dedup();
+        out
+    }
+
+    pub fn unresolved_questions(&self) -> Vec<(String, Vec<String>, String, String)> {
+        let mut out: Vec<(String, Vec<String>, String, String)> = self
+            .events
+            .iter()
+            .filter_map(|record| match &record.event {
+                LearningEvent::Unresolved {
+                    query_key,
+                    tokens,
+                    reason,
+                    model_id,
+                } => Some((
+                    query_key.clone(),
+                    tokens.clone(),
+                    reason.clone(),
+                    model_id.clone(),
+                )),
                 _ => None,
             })
             .collect();
@@ -361,6 +491,62 @@ impl LearningLedger {
             })
             .collect()
     }
+}
+
+pub fn record_unresolved(
+    dir: &Path,
+    query: &str,
+    reason_code: &str,
+    model_id: &str,
+) -> Result<Option<String>, String> {
+    let query_key = crate::finding::question_key(query);
+    if query_key.is_empty() {
+        return Ok(None);
+    }
+    let mut tokens: Vec<String> = query_key
+        .split_whitespace()
+        .filter(|token| token.len() >= 2)
+        .map(str::to_string)
+        .collect();
+    tokens.sort();
+    tokens.dedup();
+    let mut ledger = load(dir)?.unwrap_or_default();
+    let (event_id, added) = ledger.append_once(LearningEvent::Unresolved {
+        query_key,
+        tokens,
+        reason: reason_code.to_string(),
+        model_id: model_id.to_string(),
+    });
+    if added {
+        save(dir, &ledger)?;
+    }
+    Ok(Some(event_id))
+}
+
+pub fn append_domain_projection(
+    ledger: &mut LearningLedger,
+    model: &crate::domain::DomainModel,
+) -> Result<bool, String> {
+    let projection = serde_json::to_value(model).map_err(|error| error.to_string())?;
+    let (_, added) = ledger.append_once(LearningEvent::Projection {
+        model: "domain-model".to_string(),
+        model_id: model.model_id.clone(),
+        projection,
+    });
+    Ok(added)
+}
+
+pub fn append_shape_projection(
+    ledger: &mut LearningLedger,
+    model: &crate::model::ShapeModel,
+) -> Result<bool, String> {
+    let projection = serde_json::to_value(model).map_err(|error| error.to_string())?;
+    let (_, added) = ledger.append_once(LearningEvent::Projection {
+        model: "shape-model".to_string(),
+        model_id: model.model_id.clone(),
+        projection,
+    });
+    Ok(added)
 }
 
 /// Repair a stale shape manifest after a ledger rebuild: migrate exchanges,
@@ -416,6 +602,9 @@ pub fn repair_shape_manifest(
     if manifest.exchanges != exchanges {
         manifest.exchanges = exchanges;
         changed = true;
+    }
+    if let Some(model) = crate::model::load(dir)? {
+        append_shape_projection(ledger, &model)?;
     }
     if changed {
         manifest.verify()?;
@@ -474,6 +663,7 @@ pub fn repair_domain_projection(
                 receipt: receipt.clone(),
             });
         }
+        append_domain_projection(ledger, &model)?;
     }
     Ok(changed)
 }
@@ -537,6 +727,32 @@ fn verify_event(event: &LearningEvent) -> Result<(), String> {
                 || retraction.receipt_id.trim().is_empty()
             {
                 return Err("learning ledger: malformed retract event".to_string());
+            }
+        }
+        LearningEvent::Projection {
+            model,
+            model_id,
+            projection,
+        } => {
+            if model.trim().is_empty()
+                || model_id.trim().is_empty()
+                || !projection.is_object()
+            {
+                return Err("learning ledger: malformed projection event".to_string());
+            }
+        }
+        LearningEvent::Unresolved {
+            query_key,
+            tokens,
+            reason,
+            model_id,
+        } => {
+            if query_key.trim().is_empty()
+                || tokens.is_empty()
+                || reason.trim().is_empty()
+                || model_id.trim().is_empty()
+            {
+                return Err("learning ledger: malformed unresolved event".to_string());
             }
         }
     }

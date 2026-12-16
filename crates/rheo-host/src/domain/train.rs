@@ -483,19 +483,24 @@ pub fn train_domains_with_seeds_progress(
                 && !guided_shape_sections.is_empty()
                 && extracted.evidence.as_ref().is_some_and(|evidence| evidence.admitted)
             {
-                let ablation = baseline_evidence
-                    .as_ref()
-                    .map(|baseline| {
-                        crate::explore::ablate_shape_hints_from_baseline(
-                            &content,
-                            &input.key,
-                            &hash,
-                            &input.kind,
-                            &guided_shape_sections,
-                            baseline,
-                        )
-                    })
-                    .unwrap_or_default();
+                let recorded = ledger.shape_hint_ablations_for(&input.key, &hash);
+                let ablation = if !recorded.is_empty() {
+                    recorded
+                } else {
+                    baseline_evidence
+                        .as_ref()
+                        .map(|baseline| {
+                            crate::explore::ablate_shape_hints_from_baseline(
+                                &content,
+                                &input.key,
+                                &hash,
+                                &input.kind,
+                                &guided_shape_sections,
+                                baseline,
+                            )
+                        })
+                        .unwrap_or_default()
+                };
                 exploration.ablations.extend(ablation);
                 if let Some(shape) = &shape_model {
                     let forms_total: usize = guided_shape_sections
@@ -1162,6 +1167,12 @@ pub fn train_domains_with_seeds_progress(
         dirty = true;
     }
     exploration.exchanges = ledger.exchanges(Some("domain-model"));
+    exploration
+        .curiosity
+        .extend(crate::explore::finding_curiosity(&model));
+    exploration
+        .curiosity
+        .extend(crate::explore::unresolved_curiosity(&ledger));
     report.exploration = exploration;
     if dirty || !dir.join(DOMAIN_FILE).exists() {
         model.normalize();
@@ -1202,8 +1213,11 @@ pub fn train_domains_with_seeds_progress(
             plans: plan_ids,
         });
         manifest.exchanges = ledger.exchanges(Some("domain-model"));
+        crate::ledger::append_domain_projection(&mut ledger, &model)?;
         crate::ledger::save(dir, &ledger)?;
         save_domain_model(dir, &model, &manifest)?;
+    } else if crate::ledger::append_domain_projection(&mut ledger, &model)? {
+        crate::ledger::save(dir, &ledger)?;
     }
     report.model_id = model.model_id.clone();
     report.parent_id = model.parent_id.clone();

@@ -1467,3 +1467,35 @@ retraction now also appends a `Retract` ledger event (`model ledger` exposes
 `retractions`), and `verify_domain_projection` checks retractions alongside
 exchanges/observations/conflicts. Scratch CLI retract passes `model verify`
 with 37 ledger events (`retract: 1`).
+
+
+### 12.44 Unified finding graph (tasks §4.1–4.6)
+
+`rheo_host::finding::Finding` projects 1,542 canonical findings over the local
+domain model: 1,280 term findings, 248 claim findings, 14 rule findings;
+1,521 admitted and 21 conflicted; 2,094 exact spans. `DomainModel::findings`/
+`lookup_findings` resolve canonical phrases/aliases; `model findings [QUERY]`
+and `match_source_shapes` style code projection (`model findings --code FILE`)
+expose them. `attach_library_spans` attaches one exact library line span per
+document with source hash and recomputed support; `discover_shape_finding`
+routes supported forms with strong cues only; `form_efficacy` ranks forms
+(useful/router_only/witness_only) and `form_passes_pareto` gates admission.
+`ask` policy flags (`--model-only`, `--library-only`, default) use the finding
+resolver for model answers, return finding/contract answers for non-term
+findings, refuse conflicts (`finding_conflict`), attach library spans, and
+record unresolved model queries as text-free `Unresolved` ledger events.
+Fixtures cover query resolution, library spans, policy shadowing, shape
+discovery, code findings, form efficacy, and unresolved capture.
+
+### 12.45 Library trial and simplification (tasks §4.7)
+
+Trial on 29 library docs plus repo code: top-1 canonical query
+`what is Clifford algebra?` resolves to term `clifford_algebra` with 1 model
+span; `what is a function?` exposes a conflict finding; unknown
+`what is missingtermxyz?` refuses `model_unmatched` and records unresolved
+event; code findings for `ledger.rs` = 34 (31 operation contracts, 3 documented
+contracts, all admitted). Ablations: form efficacy 1 useful (claim), 12
+router_only, 4 witness_only; 21 conflicted terms refused; model-only answers
+~0.7–2.4 s vs library ~2.9–3.2 s; sizes shape 0.67 MB, domain 3.38 MB, ledger
+5.36 MB. Duplicate extraction and separate projection/report surfaces were
+removed or folded; all tasks §1–§4 are complete.

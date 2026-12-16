@@ -312,7 +312,10 @@ boundary:
   prints the exploration table. One append-only `learning-ledger.rheom` records
   observe/propose/judge/conflict/exchange/ablation events; `rheo model ledger`
   inspects the chain, cache hits require source observation events, and
-  `model verify` replays ledger projections. Manifest/report partitions explain
+  `model verify` replays ledger projections; `rheo ask --model-only` answers
+  from the trained model even when library books exist, and `rheo model findings
+  [QUERY]` / `--code FILE` expose canonical term, claim, form, and code-contract
+  findings with exact spans. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 

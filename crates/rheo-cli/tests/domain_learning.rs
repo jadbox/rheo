@@ -294,6 +294,35 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         .values()
         .any(|count| count.as_u64().unwrap_or(0) > 0), "{ledger_json}");
     assert!(ledger_json["event_log"].is_array(), "{ledger_json}");
+    let findings_run = run(
+        &["model", "findings", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[],
+    );
+    assert!(findings_run.status.success());
+    let findings_json = json(&findings_run);
+    assert!(!findings_json["findings"].as_array().unwrap().is_empty(), "{findings_json}");
+    assert!(findings_json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|finding| finding["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("finding_"))), "{findings_json}");
+    let lookup = run(
+        &[
+            "model",
+            "findings",
+            "what is Clifford algebra?",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(lookup.status.success());
+    let lookup_json = json(&lookup);
+    assert_eq!(lookup_json["findings"][0]["form"], "term", "{lookup_json}");
+    assert_eq!(lookup_json["findings"][0]["key"], "clifford_algebra", "{lookup_json}");
 
     // A nonempty library shadows the trained model unless --model-only is explicit.
     let shadow_library = root.join("shadow-library");
@@ -322,6 +351,22 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     assert_eq!(forced_json["basis"], "model", "{forced_json}");
     assert_eq!(forced_json["model_id"], forced_json["answer"]["model_id"], "{forced_json}");
     assert!(forced_json["model_id"].as_str().unwrap().starts_with("domain_model_"), "{forced_json}");
+    assert_eq!(forced_json["finding"]["form"], "term", "{forced_json}");
+    assert_eq!(forced_json["finding"]["key"], "clifford_algebra", "{forced_json}");
+    assert!(forced_json["finding"]["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|span| span["source"]
+            .as_str()
+            .is_some_and(|source| source.contains("shadow.md"))), "{forced_json}");
+    let library_only = run(
+        &["ask", "--library-only", "--json", "what is Clifford algebra?"],
+        &shadow_envs,
+    );
+    assert!(library_only.status.success());
+    let library_only_json = json(&library_only);
+    assert_ne!(library_only_json["basis"], "model", "{library_only_json}");
     let refused = run(
         &["ask", "--model-only", "--json", "what is absent?"],
         &shadow_envs,
@@ -329,6 +374,16 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     assert_eq!(refused.status.code(), Some(1));
     let refused_json = json(&refused);
     assert_eq!(refused_json["reason_code"], "model_unmatched", "{refused_json}");
+    let ledger_after = run(
+        &["model", "ledger", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[],
+    );
+    let ledger_after_json = json(&ledger_after);
+    assert!(ledger_after_json["unresolved_questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row[0] == "absent"), "{ledger_after_json}");
 
     // Bare ask question without a library or model match is a question, not a source.
     let unmatched = run(&["ask", "--json", "what is Zrel?"], &envs);

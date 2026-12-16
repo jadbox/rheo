@@ -881,6 +881,7 @@ pub fn evaluate_hypotheses(
 
 fn shape_hint_ablations(
     key: &str,
+    hash: &str,
     on: &AdmissionEvidence,
     off: &AdmissionEvidence,
 ) -> Vec<Ablation> {
@@ -904,7 +905,7 @@ fn shape_hint_ablations(
             "regressed".to_string()
         },
         witness: format!(
-            "claims={claims_on}/{claims_off};off_claims={claims_off};held_out={}/{}",
+            "hash={hash};claims={claims_on}/{claims_off};off_claims={claims_off};held_out={}/{}",
             on.held_out_matched, on.held_out_blocks
         ),
     });
@@ -940,7 +941,7 @@ fn shape_hint_ablations(
             "neutral_witnessed".to_string()
         },
         witness: format!(
-            "schemas={}/{};scores={}/{}",
+            "hash={hash};schemas={}/{};scores={}/{}",
             on.schema, off.schema, on_score, off_score
         ),
     });
@@ -976,7 +977,7 @@ pub fn ablate_shape_hints(
     let (Some(on), Some(off)) = (on, off) else {
         return Vec::new();
     };
-    shape_hint_ablations(key, &on.evidence, &off.evidence)
+    shape_hint_ablations(key, hash, &on.evidence, &off.evidence)
 }
 
 pub fn ablate_shape_hints_from_baseline(
@@ -1000,7 +1001,7 @@ pub fn ablate_shape_hints_from_baseline(
     ) else {
         return Vec::new();
     };
-    shape_hint_ablations(key, baseline, &off.evidence)
+    shape_hint_ablations(key, hash, baseline, &off.evidence)
 }
 
 pub fn ablate_proof_derivations(domain_model: &DomainModel) -> Vec<Ablation> {
@@ -1251,6 +1252,71 @@ pub fn route_extraction_hypotheses(
         });
         (extraction, decisions, ablations)
     }
+}
+
+/// Low-support and contested findings are curiosity regions: they invite
+/// readers/forms/claims, but never answer without spans.
+pub fn finding_curiosity(model: &DomainModel) -> Vec<CuriosityScore> {
+    let mut out = Vec::new();
+    for finding in model.findings() {
+        let (score, reason) = if finding.status == "conflict" {
+            (8, "finding_conflict".to_string())
+        } else if finding.support <= 1 {
+            (3, "low_support_finding".to_string())
+        } else {
+            continue;
+        };
+        let mut components = BTreeMap::new();
+        components.insert(reason.clone(), score);
+        out.push(CuriosityScore {
+            source: format!("finding:{}", finding.id),
+            score,
+            components,
+            reasons: vec![format!("{reason}:{}", finding.key)],
+            sections: Vec::new(),
+            forms_total: 0,
+            has_domain: true,
+        });
+    }
+    out.sort_by(|left, right| {
+        right
+            .score
+            .cmp(&left.score)
+            .then_with(|| left.source.cmp(&right.source))
+    });
+    out
+}
+
+/// Unmatched/refused questions are curiosity regions for the next learning
+/// round; only normalized keys and tokens are recorded, never prose.
+pub fn unresolved_curiosity(ledger: &crate::ledger::LearningLedger) -> Vec<CuriosityScore> {
+    let mut counts: BTreeMap<String, (Vec<String>, String, usize)> = BTreeMap::new();
+    for (query_key, tokens, reason, _model_id) in ledger.unresolved_questions() {
+        let entry = counts
+            .entry(query_key)
+            .or_insert_with(|| (tokens, reason, 0));
+        entry.2 += 1;
+    }
+    counts
+        .into_iter()
+        .map(|(query_key, (tokens, reason, count))| {
+            let score = (5 + count.min(4) as u32).min(9);
+            let mut components = BTreeMap::new();
+            components.insert("unresolved_question".to_string(), score);
+            CuriosityScore {
+                source: format!("question:{query_key}"),
+                score,
+                components,
+                reasons: vec![format!(
+                    "unresolved_question:{reason};tokens={}",
+                    tokens.join("+")
+                )],
+                sections: Vec::new(),
+                forms_total: 0,
+                has_domain: false,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

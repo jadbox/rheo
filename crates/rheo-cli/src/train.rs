@@ -518,9 +518,31 @@ fn print_report(label: &str, report: &TrainReport) {
     println!("manifest: {}", report.manifest_path.display());
 }
 
+fn report_shape_model(dir: &Path) -> Result<Option<rheo_host::model::ShapeModel>, String> {
+    if let Some(ledger) = rheo_host::ledger::load(dir)?
+        && let Some(model) = ledger.fold_shape_model()?
+    {
+        return Ok(Some(model));
+    }
+    model::load(dir)
+}
+
+fn report_domain_model(
+    dir: &Path,
+) -> Result<Option<rheo_host::domain::DomainModel>, String> {
+    if let Some(ledger) = rheo_host::ledger::load(dir)?
+        && let Some(model) = ledger.fold_domain_model()?
+    {
+        return Ok(Some(model));
+    }
+    rheo_host::domain::load_domain_model(dir)
+}
+
 pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
     let mut action: Option<String> = None;
     let mut retract_id: Option<String> = None;
+    let mut finding_query: Option<String> = None;
+    let mut code_path: Option<PathBuf> = None;
     let mut reason: Option<String> = None;
     let mut model_dir: Option<PathBuf> = None;
     let mut json_out = false;
@@ -529,16 +551,18 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model verify|stats|show|construction|domains|ledger|retract <domain_id> [--reason TEXT] [--model-dir DIR] [--json]\n\
+                    "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id> [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
                      Inspect the local learned shape model (`shape-model.rheom`), domain\n\
                      model (`domain-model.rheom`), and append-only learning ledger\n\
                      (`learning-ledger.rheom`). Default model dir: ./models (or\n\
                      $RHEO_MODEL_DIR). `construction` lists loop skeletons; `domains` lists\n\
                      promoted theories, quarantined candidates, expectations, and plans;\n\
-                     `ledger` lists content-addressed observe/propose/judge/conflict/exchange/\n\
-                     ablation events. `retract` appends a retraction receipt so a false-\n\
-                     positive domain stays in history but no longer answers."
+                     `findings` projects canonical term/claim findings with exact spans and\n\
+                     resolves an optional QUERY; `ledger` lists content-addressed\n\
+                     observe/propose/judge/conflict/exchange/ablation/retract events.\n\
+                     `retract` appends a retraction receipt so a false-positive domain stays\n\
+                     in history but no longer answers."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -547,6 +571,13 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     .get(index + 1)
                     .ok_or_else(|| "`--model-dir` requires a directory".to_string())?;
                 model_dir = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--code" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--code` requires a file path".to_string())?;
+                code_path = Some(PathBuf::from(value));
                 index += 2;
             }
             "--reason" => {
@@ -568,9 +599,11 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     action = Some(other.to_string());
                 } else if action.as_deref() == Some("retract") && retract_id.is_none() {
                     retract_id = Some(other.to_string());
+                } else if action.as_deref() == Some("findings") && finding_query.is_none() {
+                    finding_query = Some(other.to_string());
                 } else {
                     return Err(
-                        "model accepts one action: verify, stats, show, construction, domains, ledger, or retract <domain_id>"
+                        "model accepts one action: verify, stats, show, construction, domains, findings [QUERY], ledger, or retract <domain_id>"
                             .to_string(),
                     );
                 }
@@ -579,7 +612,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let action = action.ok_or(
-        "usage: rheo model verify|stats|show|construction|domains|ledger|retract <domain_id> [--model-dir DIR] [--json]",
+        "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id> [--model-dir DIR] [--json]",
     )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
@@ -627,6 +660,9 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     && let Some(shape_manifest) = model::load_manifest(&dir)?
                 {
                     ledger.verify_shape_projection(&shape_manifest)?;
+                }
+                if let Some(shape) = &shape {
+                    ledger.verify_shape_model_projection(shape)?;
                 }
             }
             if json_out {
@@ -691,8 +727,8 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "stats" => {
-            let model = model::load(&dir)?;
-            let domain_model = rheo_host::domain::load_domain_model(&dir)?;
+            let model = report_shape_model(&dir)?;
+            let domain_model = report_domain_model(&dir)?;
             if model.is_none() && domain_model.is_none() {
                 return Err(format!("no shape or domain model at {}", dir.display()));
             }
@@ -928,7 +964,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "domains" => {
-            let domain_model = rheo_host::domain::load_domain_model(&dir)?.ok_or_else(|| {
+            let domain_model = report_domain_model(&dir)?.ok_or_else(|| {
                 format!(
                     "no domain model at {}",
                     rheo_host::domain::domain_paths(&dir).0.display()
@@ -1133,6 +1169,92 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        "findings" => {
+            if let Some(path) = &code_path {
+                let text = std::fs::read_to_string(path)
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                let findings = rheo_host::finding::code_findings(path, &text);
+                if json_out {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "status": "ok",
+                            "path": path.display().to_string(),
+                            "findings": findings,
+                        }))
+                        .map_err(|error| error.to_string())?
+                    );
+                } else if findings.is_empty() {
+                    println!("no code findings in {}", path.display());
+                } else {
+                    for finding in &findings {
+                        println!(
+                            "{} [{}] {} {} {} spans={}",
+                            finding.id,
+                            finding.form,
+                            finding.key,
+                            finding.status,
+                            finding.tier,
+                            finding.spans.len()
+                        );
+                    }
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let domain_model = report_domain_model(&dir)?.ok_or_else(|| {
+                format!(
+                    "no domain model at {}",
+                    rheo_host::domain::domain_paths(&dir).0.display()
+                )
+            })?;
+            let findings: Vec<_> = match &finding_query {
+                Some(query) => domain_model.lookup_findings(query),
+                None => domain_model.findings(),
+            };
+            let forms = report_shape_model(&dir)
+                .ok()
+                .flatten()
+                .map(|shape| domain_model.form_efficacy(&shape))
+                .unwrap_or_default();
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "model_id": domain_model.model_id,
+                        "query": finding_query,
+                        "findings": findings,
+                        "forms": forms,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else if findings.is_empty() {
+                match &finding_query {
+                    Some(query) => println!("no finding matched `{query}`"),
+                    None => println!("no findings in {}", domain_model.model_id),
+                }
+            } else {
+                for finding in &findings {
+                    println!(
+                        "{} [{}] {} support={} tier={} status={} spans={}",
+                        finding.id,
+                        finding.form,
+                        finding.key,
+                        finding.support,
+                        finding.tier,
+                        finding.status,
+                        finding.spans.len()
+                    );
+                    if let Some(span) = finding.spans.first() {
+                        println!(
+                            "  witness {} {} {}",
+                            span.source, span.locator, span.source_hash
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         "ledger" => {
             let ledger = rheo_host::ledger::load(&dir)?.unwrap_or_default();
             if json_out {
@@ -1150,6 +1272,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "observations": ledger.observations(None),
                         "ablations": ledger.ablate(),
                         "retractions": ledger.retractions(),
+                        "unresolved_questions": ledger.unresolved_questions(),
                         "event_log": ledger.events,
                         "model": rheo_host::ledger::ledger_path(&dir).display().to_string(),
                     }))
@@ -1209,7 +1332,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!(
-            "model: unknown action `{other}`; use verify, stats, show, construction, domains, ledger, or retract"
+            "model: unknown action `{other}`; use verify, stats, show, construction, domains, findings, ledger, or retract"
         )),
     }
 }

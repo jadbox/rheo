@@ -1004,6 +1004,8 @@ them; repeated family shapes generalize with witnessed
 `generalizes`/`specializes` edges and supported cues feed form retrieval;
 `--model-only` exposes trained domain answers beside a nonempty library;
 retractions are append-only ledger events verified against the domain model;
+canonical findings unify terms, claims, forms, and code contracts over exact
+spans, and library documents attach evidence to the same finding ids;
 canonical term and claim/rule fingerprint ledgers aggregate distinct-source
 support with exact source spans across active domains, and conflicts become
 named receipts (never silent overwrites), duplicate sources resolve to verified

@@ -3593,6 +3593,56 @@ mod tests {
         assert_eq!(report.refused, 0, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
+        let findings = model.findings();
+        assert!(findings.iter().all(|finding| finding.id.starts_with("finding_")));
+        assert!(findings.iter().all(|finding| !finding.spans.is_empty()));
+        let function = model
+            .lookup_findings("what is a function?")
+            .into_iter()
+            .next()
+            .expect("function finding");
+        assert_eq!(function.form, "term");
+        assert_eq!(function.key, "function");
+        assert!(!function.spans.is_empty());
+        assert!(findings
+            .iter()
+            .any(|finding| finding.form == "claim" && finding.key.starts_with("claim(")));
+        assert!(model.lookup_findings("what is absent?").is_empty());
+        let mut shape_model = crate::model::ShapeModel::empty();
+        for (scheme, sources) in [
+            ("claim", vec!["doc:a", "doc:b"]),
+            ("operation", vec!["doc:a"]),
+        ] {
+            let provenance = sources
+                .into_iter()
+                .map(|source| crate::model::ShapeProvenance {
+                    source: source.to_string(),
+                    source_hash: "hash".to_string(),
+                    kind: "doc".to_string(),
+                    locator: "line:1".to_string(),
+                })
+                .collect();
+            let mut shape = crate::model::ShapeRecord::new(
+                scheme,
+                BTreeMap::new(),
+                serde_json::json!({"form": scheme}),
+                provenance,
+            );
+            shape.id = shape.compute_id();
+            shape_model.upsert(shape);
+        }
+        shape_model.normalize();
+        shape_model.model_id = shape_model.compute_id();
+        let efficacy = model.form_efficacy(&shape_model);
+        assert_eq!(efficacy[0].scheme, "claim", "{efficacy:?}");
+        assert_eq!(efficacy[0].verdict, "useful", "{efficacy:?}");
+        assert!(crate::finding::form_passes_pareto(&efficacy[0]));
+        let operation = efficacy
+            .iter()
+            .find(|form| form.scheme == "operation")
+            .expect("operation form");
+        assert_eq!(operation.verdict, "witness_only", "{efficacy:?}");
+        assert!(!crate::finding::form_passes_pareto(operation));
         let domain = model
             .domains
             .iter()
@@ -3848,6 +3898,14 @@ mod tests {
         first_ledger
             .verify_domain_projection(&first, &first_manifest)
             .unwrap();
+        assert_eq!(
+            first_ledger
+                .fold_domain_model()
+                .unwrap()
+                .expect("folded domain model")
+                .model_id,
+            first.model_id
+        );
         let mut bad_manifest = first_manifest.clone();
         if let Some(row) = bad_manifest.sources.values_mut().next() {
             row.ledger_event = Some("event_missing".to_string());

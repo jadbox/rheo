@@ -975,7 +975,7 @@ fn strip_atom_polarity(atom: &str) -> Option<(String, bool)> {
     Some((format!("{base}{suffix}"), negated))
 }
 
-fn term_spans(
+pub(crate) fn term_spans(
     domains: &[DomainRecord],
     retracted: &[Retraction],
     evidence_map: &BTreeMap<String, AdmissionEvidence>,
@@ -3852,6 +3852,7 @@ pub fn retract_domain(dir: &Path, domain_id: &str, reason: &str) -> Result<Domai
     let mut manifest = load_domain_manifest(dir)?.unwrap_or_default();
     manifest.model_id = new_id.clone();
     manifest.exchanges = ledger.exchanges(Some("domain-model"));
+    crate::ledger::append_domain_projection(&mut ledger, &model)?;
     crate::ledger::save(dir, &ledger)?;
     save_domain_model(dir, &model, &manifest)?;
     Ok(model)

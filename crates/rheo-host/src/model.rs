@@ -858,8 +858,11 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         });
         manifest.exchanges = ledger.exchanges(Some("shape-model"));
         crate::ledger::repair_domain_projection(model_dir, &mut ledger)?;
+        crate::ledger::append_shape_projection(&mut ledger, &model)?;
         crate::ledger::save(model_dir, &ledger)?;
         save(model_dir, &model, &manifest)?;
+    } else if crate::ledger::append_shape_projection(&mut ledger, &model)? {
+        crate::ledger::save(model_dir, &ledger)?;
     }
     report.model_id = model.model_id;
     report.parent_id = model.parent_id;
@@ -988,6 +991,7 @@ pub fn absorb_domain_forms(
         });
         manifest.exchanges = ledger.exchanges(Some("shape-model"));
         crate::ledger::repair_domain_projection(dir, &mut ledger)?;
+        crate::ledger::append_shape_projection(&mut ledger, &model)?;
         crate::ledger::save(dir, &ledger)?;
         save(dir, &model, &manifest)?;
         return Ok(0);
@@ -1020,6 +1024,7 @@ pub fn absorb_domain_forms(
     });
     manifest.exchanges = ledger.exchanges(Some("shape-model"));
     crate::ledger::repair_domain_projection(dir, &mut ledger)?;
+    crate::ledger::append_shape_projection(&mut ledger, &model)?;
     crate::ledger::save(dir, &ledger)?;
     save(dir, &model, &manifest)?;
     Ok(changed)
@@ -3093,6 +3098,15 @@ mod tests {
             .and_then(|row| row.ledger_event.as_deref())
             .is_some());
         ledger.verify_shape_projection(&manifest).unwrap();
+        ledger.verify_shape_model_projection(&model).unwrap();
+        assert_eq!(
+            ledger
+                .fold_shape_model()
+                .unwrap()
+                .expect("folded shape model")
+                .model_id,
+            model.model_id
+        );
         let text = "If the sky is dark, then the ground is wet.\nRule: lawful(?x) :- kind(?x, group).\nproduct(v, v) = q(v)\n";
         let again = train_inputs(
             &model_dir,

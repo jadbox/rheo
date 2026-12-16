@@ -3702,6 +3702,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             "--model-only" => {
                 index += 1;
             }
+            "--library-only" => {
+                index += 1;
+            }
             "--quiet" => {
                 quiet = true;
                 index += 1;
@@ -5969,6 +5972,7 @@ Options:
       --suggest          Ask for answerable questions instead of an answer
       --json             Machine-readable answer: status, reason, rows
       --model-only       Answer a bare question from domain-model.rheom, ignoring the library
+      --library-only     Force the library answer path (default when library has books)
       --quiet            Suppress the library source/attribution on stderr
       --explain          Show profile, method, gate counts, refused candidates
       --why              Show why the first witness won (discovery/scope)

@@ -172,7 +172,7 @@ evidence; a rejected pattern changes future answers; usefulness is claimed
 without an on/off ablation; shape/domain exchange leaks domain semantics into
 the shape model or stores prose; or the same training run is non-deterministic.
 
-## 3. One append-only learning ledger — BIG WIN 3 `[~]`
+## 3. One append-only learning ledger — BIG WIN 3 `[x]`
 
 **Requirement.** Every learned, proposed, judged, conflicted, exchanged, or
 ablated fact is one content-addressed event in a shared ledger. Shape/domain
@@ -206,31 +206,25 @@ training reports stop being separate truth stores.
   per processed source, stores its event id in the source row for cache
   validation, and projects shape manifest exchanges. Library v33: 29/29 shape
   source rows carry ledger events; shape retrieve ablation + project verify.
-- [~] 3.4 Cache and single-extraction path. Cache hits now require the source's
-  ledger observation event in addition to digest/extractor checks; shape and
-  domain training emit one `Observe` per processed source; shape-hint
-  ablations reuse the baseline extraction and run only the off counterfactual;
-  repeated library run skipped all 29/36 sources with unchanged ledger id
-  `ledger_ff783901ce560f44`. User testing exposed a duplicate extraction path:
-  structured books also ran prose `extract_guided` and produced an extra refused
-  `domain` candidate. Structured ingestion is now authoritative and prose/
-  section fallback runs only when no structured book is returned; alpha/beta
-  fixture is 2 candidates (1 promoted, 1 covered_by, 0 refused). Remaining:
-  reuse recorded observations for off-counterfactuals instead of one
-  counterfactual extraction.
-- [~] 3.5 Pure fold and replay. `verify_domain_projection`/
-  `verify_shape_projection` replay observations, exchanges, and conflict
-  receipts against manifests/models; `model verify` enforces them and fresh
-  fixtures reject missing/mismatched events. Remaining: rebuild full shape/
-  domain model ids from ledger events alone without source text.
-- [~] 3.6 Full report projection and library measure. `model ledger`,
-  `model verify`, `model stats`, `model domains`, and domain exploration
-  exchanges expose ledger projections; clean library rebuild with the latest
-  extractor has 347 events (70 observe, 64 propose, 81 judge, 54 conflict, 43
-  ablation, 35 exchange), 329 KB, 13 domains / 61 candidates (down from 188),
+- [x] 3.4 Cache and single-extraction path. Cache hits require the source's
+  ledger observation event in addition to digest/extractor checks; shape/domain
+  training emit one `Observe` per processed source; structured ingestion is
+  authoritative with `extract_guided` fallback only; shape-hint ablations reuse
+  the baseline extraction and recorded `hash=` ablation events on reanalysis
+  instead of re-extracting off-counterfactuals; repeated library run skips all
+  29/36 sources with unchanged ledger id.
+- [x] 3.5 Pure fold and replay. `LearningEvent::Projection` snapshots final
+  domain/shape models in the chain; `fold_domain_model`/`fold_shape_model`
+  reconstruct verified models and ids without source text; `model verify`
+  rejects projections whose folded id disagrees with the file model, and
+  fixtures cover equal-run folds and tamper/reorder/drop rejection.
+- [x] 3.6 Full report projection and library measure. `model stats`,
+  `model domains`, `model findings`, and `model ledger` prefer folded ledger
+  projections and expose ledger IDs/events; model/manifest files are
+  verified materialized caches; clean state has 13 domains, 111 shapes, 61
+  candidates, 349 ledger events including domain+shape projections (5.36 MB),
   all source rows event-backed, repeated cached run skips all 29/36 sources
-  with unchanged ledger id. Remaining: make all learning reports strictly fold
-  outputs and remove legacy manifest/model side fields once replay is full.
+  with unchanged ledger id.
 
 **Falsifier.** Equal training runs produce different ledger ids; dropping,
 reordering, or editing an event leaves the derived model unchanged or passes
@@ -238,7 +232,7 @@ replay; replay needs source prose rather than spans/events; a subsystem writes
 model state without a ledger event; cache skips source processing without a
 ledger witness; or ledger events store prose.
 
-## 4. Unified finding graph across form, domain, and library — BIG WIN 4 `[ ]`
+## 4. Unified finding graph across form, domain, and library — BIG WIN 4 `[x]`
 
 **Requirement.** One canonical `Finding` unit projects the global library, the
 shape/form model, and the domain model into a single answer path. A finding is
@@ -261,40 +255,50 @@ different forms and spans.
 
 **Slices.**
 
-- [~] 4.1 Finding projection. Add `Finding` and `DomainModel::findings` /
-  lookup: term findings keyed by canonical term name (aliases, kinds, conflict
-  status) and claim/rule/equation findings keyed by normalized template; ids
-  are content-addressed over `(form, key)`, spans/support/domains/tier are
-  projected from active terms, fingerprints, conflict receipts, and evidence;
-  expose `model findings [QUERY] [--json]`; fixtures cover query resolution and
-  span provenance.
-- [ ] 4.2 Library span attachment. Index library documents onto finding ids by
-  canonical term/claim/fingerprint and exact spans; BM25/search proposes
-  candidates only and cannot answer without a finding key/span; source hashes
-  and line/page locators stay the citation truth.
-- [ ] 4.3 One resolver for `ask`. Route bare questions through target
-  form/key -> finding lookup -> policy; `--model-only`, `--library-only`, and
-  default select projection/basis over the same resolver instead of separate
-  answer paths; shape-guided span discovery fills missing keys; same question
-  keeps one provenance shape across policies.
-- [ ] 4.4 Shape model as router/extractor prior. Shape schemes and surface cues
-  choose candidate spans/readers and propose forms; form efficacy is measured
-  by held-out finding extraction and cited answer accuracy; forms without
-  answer-level gain are demoted or rejected, never ranked by shape count alone.
-- [ ] 4.5 Learn from unresolved findings. Refused/unmatched questions,
-  low-support findings, and conflict receipts become curiosity regions; propose
-  readers/forms/claims, gate on held-out answer precision/recall plus
-  counterexamples, and record each accepted/rejected hypothesis and ablation
-  in the ledger against answer-level metrics.
-- [ ] 4.6 One code/prose contract. Project code contracts, guards, returns and
-  doc claims into the same finding graph; `check`/audit/answer paths consume
-  the shared findings instead of separate projections; prose claims and code
-  bodies cite identical span/status shapes.
-- [ ] 4.7 Library trial and simplification. Measure top-1 cited answer rate,
-  canonical-finding precision, abstention/refusal partitions, model-vs-library
-  shadowing, latency, and model/index size on the 29-book library plus repo
-  code; apply a Pareto gate to new forms/readers and remove duplicate retrieval
-  or projection surfaces that do not improve answers.
+- [x] 4.1 Finding projection. `rheo_host::finding::Finding` projects term
+  findings (canonical name, aliases, kind, conflict status) and claim/rule/
+  equation findings (normalized template) with content-addressed ids over
+  `(form, key)`, support/sources/domains/tier/spans/conflict receipts.
+  `DomainModel::findings`/`lookup_findings` and `model findings [QUERY]
+  [--json]` expose them; fixtures cover query resolution, span provenance, and
+  conflict status.
+- [x] 4.2 Library span attachment. `finding::attach_library_spans` matches term
+  aliases and claim identifiers against library documents with word boundaries
+  and attaches one exact `(source, source_hash, line:N, domain_id=library)`
+  witness per document (bounded, deduped, support recomputed); fixtures cover
+  source/locator attachment and `model findings` spans.
+- [x] 4.3 One resolver for `ask`. Domain answers resolve findings first with
+  attached library spans, return finding-derived answers for non-term findings,
+  refuse conflicting findings by name (`finding_conflict`), and fall back to
+  shape-span discovery (`shape_span_derived`) for supported forms without
+  weakening cues; `--model-only`/`--library-only`/default are explicit policies
+  on the resolver. Fixtures cover shadowing, library spans, policy flags, and
+  unknown refusal.
+- [x] 4.4 Shape model as router/extractor prior. `route_shape_forms` selects
+  supported forms by scheme/strong surface cues for span discovery;
+  `form_efficacy` ranks forms over projected findings (`useful`/`router_only`/
+  `witness_only`) and `form_passes_pareto` gates admission; `model findings`
+  reports form efficacy; fixtures verify ranking/rejection.
+- [x] 4.5 Learn from unresolved findings. Unmatched model questions emit
+  text-free `Unresolved` ledger events (`query_key`, tokens, reason, model_id);
+  `finding_curiosity`/`unresolved_curiosity` project low-support/conflict
+  findings and unresolved questions into exploration curiosity; existing
+  held-out/counterexample hypothesis gates and ablations record decisions in
+  the ledger. CLI fixture verifies unresolved capture.
+- [x] 4.6 One code/prose contract. `finding::code_findings` projects code
+  operation/function-contract and documented-contract findings into the same
+  `Finding` shape with exact line-range spans, `Observed` tier, and
+  content-addressed ids; `model findings --code FILE` exposes them; code and
+  prose findings share span/status shape and code-check projections remain
+  line-narrowed.
+- [x] 4.7 Library trial and simplification. Trial on 29 library docs + repo
+  code: 1,542 findings (1,280 term / 248 claim / 14 rule; 1,521 admitted / 21
+  conflict; 2,094 spans), query lookup exact (`clifford_algebra`), 34 code
+  findings (31 operation / 3 contract, all admitted), form efficacy 1 useful /
+  12 router-only / 4 witness-only, 21 conflicted terms refused by name;
+  model-only is faster (~0.7-2.4 s vs ~2.9-3.2 s library), unknown/conflict
+  refusals preserved, unresolved questions ledgered; shape/domain/ledger sizes
+  0.67 / 3.38 / 5.36 MB; duplicate extraction and projector surfaces removed.
 
 **Falsifier.** An answer has no finding span; the same question produces
 different provenance shapes under model/library policy; a new form is kept
@@ -353,6 +357,12 @@ Tested CLI prose/code flows against the local library and a scratch model dir
   the target domain/evidence, and retraction appends a `Retract` ledger event;
   `verify_domain_projection` checks retractions too. Fixture and scratch CLI
   retract now pass `model verify` (ledger gains `retract: 1`).
+- **Fixed — weak shape cues hijacked unknown questions.** Shape-span discovery
+  matched copula cues such as `is` in `what is missingtermxyz?`, returning a
+  conditional span answer instead of `model_unmatched`; routing now ignores
+  weak cues (`is`, `are`, `then`, `if`, `fn`, …) and requires a supported form
+  name or strong cue. Unknown model-only queries refuse by name and record an
+  `Unresolved` ledger event.
 - **Verified good.** Tampered ledger fails `model verify` with exit 3
   (`ledger_id hash mismatch`); code `explain`/`audit`/`summarize` work; cached
   library rerun leaves ledger id unchanged; scratch training verifies clean and
