@@ -5965,7 +5965,8 @@ fallback samples up to four frames); a longer clip refuses (trim it first).
 An image or video source with any question is the focused assessment:
 `rheo ask <image.jpg|png> "Analyze this frame for clipping."`.
 `--panels 2` splits an image contact sheet into two equal columns and assesses
-each (more than two refuses); `--roles a,b` labels the two panels left to right.
+each; one or two frames max per request (more than two refuses). `--roles a,b`
+labels the two panels left to right.
 
 Tool calls, plans, and prose edits (JSON in the question):
       {{"tool":"read","arguments":{{"filePath":"a.md"}}}}   execute a local read/grep/glob

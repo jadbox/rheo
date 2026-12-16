@@ -69,11 +69,15 @@ uncertain).
 
 `--panels 2` crops the image into two equal columns with ffmpeg, assesses each
 with a panel-local coordinate instruction, and validates boxes per panel. That
-is the supported experimental form; more than two panels refuses by name. The
-crops are independent: each prompt says the other panel is not visible, so a
-comparison-cued question (`compare`, `comparison`, `versus`, `vs`, `differ`,
-`same`, `match`, `contrast`, `similar`, `both panels`, `which panel`,
-`pairwise`) refuses by name rather than returning two descriptions as a
+is the supported experimental form; **one or two frames max per request** —
+`--panels`, MCP `panels`, or `panels` on `ask` with any value above two refuses
+by name instead of silently dropping the argument. A fast luma grid check
+(`composite_grid`, one ffmpeg decode at longest side 512) also refuses a
+tiled contact sheet/composite with more than two frames when no panel argument
+was supplied. The crops are independent: each prompt says the other panel is
+not visible, so a comparison-cued question (`compare`, `comparison`, `versus`,
+`vs`, `differ`, `same`, `match`, `contrast`, `similar`, `both panels`, `which
+panel`, `pairwise`) refuses by name rather than returning two descriptions as a
 verdict. This is a cue list, not a semantic proof; an unlisted comparison
 question still gets two independent descriptions. The model still often emits
 sheet-sized boxes per panel, so the box check stays essential.

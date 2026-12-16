@@ -411,13 +411,39 @@ fn optional_bool(arguments: &Value, key: &str) -> bool {
     arguments.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn optional_panels(arguments: &Value) -> Option<String> {
-    let panels = arguments.get("panels").and_then(Value::as_u64)?;
-    if (1..=2).contains(&panels) {
-        Some(panels.to_string())
-    } else {
-        None
+fn optional_panels(arguments: &Value) -> Result<Option<String>, String> {
+    const LIMIT: &str = "Rheo image assessment accepts one or two frames max per request";
+    let Some(value) = arguments.get("panels") else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
     }
+    let text = match value {
+        Value::Number(number) => number.as_u64().map(|number| number.to_string()),
+        Value::String(text) => Some(text.trim().to_string()),
+        _ => None,
+    };
+    let Some(text) = text.filter(|text| !text.is_empty()) else {
+        return Err(format!("{LIMIT}: `panels` must be 1, 2, or 2x1; got {value}"));
+    };
+    let normalized = text.to_ascii_lowercase();
+    let (cols, rows) = match normalized.split_once('x') {
+        Some((cols, rows)) => (cols, rows),
+        None => (normalized.as_str(), "1"),
+    };
+    let parse = |part: &str| {
+        part.parse::<usize>()
+            .map_err(|_| format!("{LIMIT}: `panels` got `{text}` (use 1, 2, or 2x1)"))
+    };
+    let cols = parse(cols)?;
+    let rows = parse(rows)?;
+    if cols < 1 || rows != 1 || cols > 2 {
+        return Err(format!(
+            "{LIMIT}: `panels` got `{text}` (use 1, 2, or 2x1)"
+        ));
+    }
+    Ok(Some(text))
 }
 
 fn optional_roles(arguments: &Value) -> Option<String> {
@@ -489,7 +515,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         "ask" => Operation::Ask(AskArgs {
             question: required_text(arguments, "question")?,
             source: optional_text(arguments, "source"),
-            panels: optional_panels(arguments),
+            panels: optional_panels(arguments)?,
             region: optional_text(arguments, "region"),
             roles: optional_roles(arguments),
             root,
@@ -525,7 +551,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         "inspect_media" => Operation::InspectMedia(InspectMediaArgs {
             path: required_text(arguments, "path")?,
             question: optional_text(arguments, "question"),
-            panels: optional_panels(arguments),
+            panels: optional_panels(arguments)?,
             region: optional_text(arguments, "region"),
             roles: optional_roles(arguments),
             root,
@@ -793,14 +819,14 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "inspect_media",
-            description: "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; `panels` splits a two-panel contact sheet and `roles` labels it. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
+            description: "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; one or two frames max per request — `panels` splits a two-panel strip and `roles` labels it, and composite images with more than two frames refuse. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
             read_only: true,
             schema: || {
                 (
                     json!({
                         "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
                         "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
-                        "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "For an image, split a contact sheet into a two-panel strip (1 or 2)."},
+                        "panels": {"type": "integer", "minimum": 1, "maximum": 2, "description": "For an image, split a contact sheet into at most two frames (1 or 2). More than two frames refuses."},
                         "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
                         "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "For a two-panel split, one role per panel left to right."},
                         "root": root_property()
@@ -915,6 +941,32 @@ pub(crate) fn help_lines() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn more_than_two_frames_is_refused_by_name() {
+        for panels in [json!(3), json!(4), json!("2x2"), json!("4x4")] {
+            let error = parse(
+                "inspect_media",
+                &json!({"path": "sheet.png", "panels": panels}),
+            )
+            .expect_err("more than two frames");
+            assert!(
+                error.contains("one or two frames max per request"),
+                "{panels}: {error}"
+            );
+            let ask = parse(
+                "ask",
+                &json!({"question": "assess", "source": "sheet.png", "panels": panels}),
+            )
+            .expect_err("ask panels");
+            assert!(
+                ask.contains("one or two frames max per request"),
+                "{panels}: {ask}"
+            );
+        }
+        assert!(parse("inspect_media", &json!({"path": "strip.png", "panels": 2})).is_ok());
+        assert!(parse("inspect_media", &json!({"path": "strip.png", "panels": "2x1"})).is_ok());
+    }
 
     #[test]
     fn media_aliases_resolve_to_inspect_media() {

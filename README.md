@@ -786,11 +786,13 @@ seconds**. The server decodes the clip at **6 fps** with 1024 image tokens and a
 32k context; the one-shot fallback samples up to four frames. A longer clip
 refuses.
 
-A question with an image is the focus (`assess <path> for clipping`). `--panels
-2` splits a contact sheet into two columns; `--roles a,b` labels them; `--region
-x1,y1,x2,y2` scopes one box. Each crop is assessed on its own; a comparison
-question refuses. Higher panel counts and a region with panels refuse. MCP
-`inspect` is the shortcut.
+A question with an image is the focus (`assess <path> for clipping`). One or
+two frames max per request: `--panels 2` splits a two-column strip; `--roles
+a,b` labels them; `--region x1,y1,x2,y2` scopes one box. Each crop is assessed
+on its own; a comparison question refuses. Higher panel counts refuse, and a
+fast grid check refuses a tiled composite of more than two frames (MCP `panels`
+above two also refuses instead of silently dropping it). MCP `inspect` is the
+shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.

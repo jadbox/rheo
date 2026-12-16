@@ -17,6 +17,9 @@ const DEFAULT_TIMEOUT: u64 = 180;
 /// one-second frames. A longer clip refuses; trim it first.
 const MAX_VIDEO_SECONDS: f64 = 4.0;
 const MAX_VIDEO_FRAMES: usize = 4;
+const MAX_FRAMES_PER_REQUEST: usize = 2;
+const PANEL_LIMIT: &str =
+    "Rheo image assessment accepts one or two frames max per request";
 
 const ROLE: &str = "You are a careful visual scene analyst. Assess this image for a general reader.";
 const VIDEO_ROLE: &str = "You are a careful video analyst. Assess this short clip for a general reader.";
@@ -530,17 +533,18 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
         None => (value.as_str(), "1"),
     };
     let parse = |part: &str| {
-        part.parse::<usize>()
-            .map_err(|_| "`--panels` needs 1, 2, or 2x1".to_string())
+        part.parse::<usize>().map_err(|_| {
+            format!("{PANEL_LIMIT}: `--panels` needs 1, 2, or 2x1 (got `{value}`)")
+        })
     };
     let cols = parse(cols)?;
     let rows = parse(rows)?;
-    // Panel review is experimental and limited to a two-panel strip. The
+    // Panel review is experimental and limited to a two-frame strip. The
     // ordering rule is therefore only left to right.
     if cols < 1 || rows < 1 || cols > 2 || rows > 1 {
-        return Err(
-            "`--panels` is limited to two panels, left to right (use 2 or 2x1)".to_string(),
-        );
+        return Err(format!(
+            "{PANEL_LIMIT}: `--panels` got `{value}` (use 1, 2, or 2x1)"
+        ));
     }
     Ok(Grid { cols, rows })
 }
@@ -657,6 +661,14 @@ fn run(
     let _lease = lease;
     let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
     let dimensions = dimensions(&bytes);
+    if let Some((cols, rows)) = composite_grid(&file, dimensions) {
+        let frames = cols * rows;
+        if frames > MAX_FRAMES_PER_REQUEST {
+            return Err(format!(
+                "image appears to be a composite of multiple frames (at least {frames} detected: {cols}x{rows}); {PANEL_LIMIT} — split it into one- or two-frame images first"
+            ));
+        }
+    }
     if let Some(region) = region {
         if grid.count() > 1 {
             return Err(
@@ -1500,6 +1512,229 @@ fn labelled(content: &str, key: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// Detect a regular tiled contact sheet/composite of more than two frames.
+///
+/// The scan decodes one small luma raster with ffmpeg (longest side 512),
+/// projects column/row boundary differences, and accepts only an equal grid
+/// whose every seam is either a uniform separator band or a strong boundary
+/// discontinuity. It is best-effort and returns `None` when ffmpeg is absent
+/// or the image cannot be decoded.
+fn composite_grid(path: &Path, dimensions: Option<(u32, u32)>) -> Option<(usize, usize)> {
+    let (width, height) = dimensions?;
+    if !command_exists("ffmpeg") || width == 0 || height == 0 {
+        return None;
+    }
+    let longest = width.max(height) as f64;
+    let scale = (512.0 / longest).min(1.0);
+    let scaled_w = ((width as f64 * scale).round() as u32).max(1);
+    let scaled_h = ((height as f64 * scale).round() as u32).max(1);
+    let output = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &format!("scale={scaled_w}:{scaled_h}:flags=bilinear"),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() || output.stdout.len() != (scaled_w * scaled_h * 3) as usize {
+        return None;
+    }
+    detect_composite_grid(scaled_w as usize, scaled_h as usize, &output.stdout)
+}
+
+fn detect_composite_grid(width: usize, height: usize, rgb: &[u8]) -> Option<(usize, usize)> {
+    let pixels = width * height;
+    if pixels == 0 || rgb.len() < pixels * 3 {
+        return None;
+    }
+    let mut luma = vec![0f32; pixels];
+    let mut col_sum = vec![0f64; width];
+    let mut col_sq = vec![0f64; width];
+    let mut row_sum = vec![0f64; height];
+    let mut row_sq = vec![0f64; height];
+    for y in 0..height {
+        for x in 0..width {
+            let i = (y * width + x) * 3;
+            let value = (f32::from(rgb[i]) + f32::from(rgb[i + 1]) + f32::from(rgb[i + 2])) / 3.0;
+            luma[y * width + x] = value;
+            let value = f64::from(value);
+            col_sum[x] += value;
+            col_sq[x] += value * value;
+            row_sum[y] += value;
+            row_sq[y] += value * value;
+        }
+    }
+    let mut dc = vec![0f32; width];
+    let mut dr = vec![0f32; height];
+    for y in 0..height {
+        for x in 1..width {
+            dc[x] += (luma[y * width + x] - luma[y * width + x - 1]).abs();
+        }
+    }
+    if height > 0 {
+        for value in &mut dc {
+            *value /= height as f32;
+        }
+    }
+    for y in 1..height {
+        let mut sum = 0f32;
+        for x in 0..width {
+            sum += (luma[y * width + x] - luma[(y - 1) * width + x]).abs();
+        }
+        dr[y] = sum / width as f32;
+    }
+    if width <= 1 || height <= 1 {
+        return None;
+    }
+    let col_sep: Vec<bool> = (0..width)
+        .map(|x| {
+            let n = height as f64;
+            let mean = col_sum[x] / n;
+            let var = (col_sq[x] / n - mean * mean).max(0.0);
+            var < 4.0 && mean < 8.0
+        })
+        .collect();
+    let row_sep: Vec<bool> = (0..height)
+        .map(|y| {
+            let n = width as f64;
+            let mean = row_sum[y] / n;
+            let var = (row_sq[y] / n - mean * mean).max(0.0);
+            var < 4.0 && mean < 8.0
+        })
+        .collect();
+    let mut scratch = vec![0f32; height.max(width)];
+    let mut dc_med = vec![0f32; width];
+    for x in 1..width {
+        for y in 0..height {
+            scratch[y] = (luma[y * width + x] - luma[y * width + x - 1]).abs();
+        }
+        dc_med[x] = median_f32(&mut scratch[..height]);
+    }
+    let mut dr_med = vec![0f32; height];
+    for y in 1..height {
+        for x in 0..width {
+            scratch[x] = (luma[y * width + x] - luma[(y - 1) * width + x]).abs();
+        }
+        dr_med[y] = median_f32(&mut scratch[..width]);
+    }
+    let med_c = median_f32(&mut dc[1..].to_vec());
+    let med_r = median_f32(&mut dr[1..].to_vec());
+    let thr_c = (med_c * 2.2).max(8.0);
+    let thr_r = (med_r * 2.2).max(8.0);
+    let mut best: Option<(usize, usize)> = None;
+    for cols in 1..=8usize {
+        if cols > 1 && width / cols < 16 {
+            continue;
+        }
+        for rows in 1..=8usize {
+            if rows > 1 && height / rows < 16 {
+                continue;
+            }
+            let frames = cols * rows;
+            if frames <= MAX_FRAMES_PER_REQUEST || frames > 64 {
+                continue;
+            }
+            if let Some((bc, br)) = best
+                && bc * br >= frames
+            {
+                continue;
+            }
+            let ok = (1..cols).all(|i| {
+                let b = width * i / cols;
+                seam_ok(
+                    b,
+                    width,
+                    2,
+                    &dc,
+                    &dc_med,
+                    &col_sep,
+                    thr_c,
+                )
+            }) && (1..rows).all(|j| {
+                let b = height * j / rows;
+                seam_ok(
+                    b,
+                    height,
+                    2,
+                    &dr,
+                    &dr_med,
+                    &row_sep,
+                    thr_r,
+                )
+            });
+            if ok {
+                best = Some((cols, rows));
+            }
+        }
+    }
+    best
+}
+
+fn median_f32(values: &mut [f32]) -> f32 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mid = values.len() / 2;
+    values.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
+    values[mid]
+}
+
+fn seam_ok(
+    boundary: usize,
+    length: usize,
+    radius: usize,
+    profile: &[f32],
+    medians: &[f32],
+    separators: &[bool],
+    threshold: f32,
+) -> bool {
+    if boundary == 0 || boundary >= length {
+        return false;
+    }
+    let lo = boundary.saturating_sub(radius).max(1);
+    let hi = (boundary + radius).min(length - 1);
+    if lo > hi {
+        return false;
+    }
+    let (mut peak, mut at) = (0f32, lo);
+    for (offset, value) in profile[lo..=hi].iter().enumerate() {
+        if *value > peak {
+            peak = *value;
+            at = lo + offset;
+        }
+    }
+    let sep = separators
+        [boundary.saturating_sub(radius + 1)..=(boundary + radius + 1).min(length - 1)]
+        .iter()
+        .any(|value| *value);
+    if sep {
+        return true;
+    }
+    if peak < threshold {
+        return false;
+    }
+    if at >= 1 && medians[at] < 6.0 {
+        return false;
+    }
+    let mut background = Vec::with_capacity(4);
+    for delta in [-8isize, -6, 6, 8] {
+        let k = at as isize + delta;
+        if k >= 1 && (k as usize) < length {
+            background.push(profile[k as usize]);
+        }
+    }
+    let bg = median_f32(&mut background);
+    peak / (bg + 1.0) >= 1.7
+}
+
 /// PNG or JPEG dimensions from the header; a named image with an unreadable
 /// header is still assessed (the model can read it), just without a size line.
 fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -1626,6 +1861,36 @@ mod tests {
         assert!(asks_for_panel_comparison("How do they contrast?"));
         assert!(!asks_for_panel_comparison("Check the door for clipping."));
         assert!(!asks_for_panel_comparison(""));
+    }
+
+    #[test]
+    fn composite_grid_detects_a_2x2_tiles_and_allows_a_2x1_strip() {
+        let (w, h) = (128usize, 64usize);
+        let mut strip = vec![0u8; w * 3 * h];
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 3;
+                let base = if x < 64 { 20 } else { 200 };
+                let value = base + (y as u8 / 4) * 3;
+                strip[i] = value;
+                strip[i + 1] = value;
+                strip[i + 2] = value;
+            }
+        }
+        assert_eq!(detect_composite_grid(w, h, &strip), None);
+        let mut grid = vec![0u8; w * 3 * h];
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 3;
+                let cell = usize::from(x >= 64) + 2 * usize::from(y >= 32);
+                let base = [20u8, 90, 160, 230][cell];
+                let value = base.wrapping_add(((x % 64) as u8 / 3) ^ ((y % 32) as u8 / 2));
+                grid[i] = value;
+                grid[i + 1] = value;
+                grid[i + 2] = value;
+            }
+        }
+        assert_eq!(detect_composite_grid(w, h, &grid), Some((2, 2)));
     }
 
     #[test]

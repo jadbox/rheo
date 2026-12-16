@@ -1302,6 +1302,47 @@ fn rheo_inspect_img_accepts_a_question() {
 }
 
 #[test]
+fn mcp_rejects_more_than_two_composite_frames() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"inspect_media",
+                "arguments":{"path":"sheet.png","panels":4}
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .find(|response: &Value| response["id"] == 2)
+        .expect("response");
+    let message = response["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("one or two frames max per request"),
+        "{response}"
+    );
+}
+
+#[test]
 fn mcp_session_snapshot_refreshes_after_an_external_edit() {
     use std::io::{BufRead, BufReader};
     let root = rheo_host::test_support::temp_crate("rheo-mcp-snapshot", &[]);

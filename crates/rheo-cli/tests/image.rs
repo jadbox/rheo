@@ -377,7 +377,55 @@ fn more_than_two_panels_is_refused() {
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(3), "{panels}: {text}");
-        assert!(text.contains("limited to two panels"), "{panels}: {text}");
+        assert!(
+            text.contains("one or two frames max per request"),
+            "{panels}: {text}"
+        );
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn a_composite_of_more_than_two_frames_is_refused() {
+    let (dir, _image, model, mmproj) = fixture("composite");
+    let panels = dir.join("panels.png");
+    fs::write(&panels, PANELS).expect("panels");
+    let grid = dir.join("grid.png");
+    let tiled = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&panels)
+        .args([
+            "-vf",
+            "tile=2x2",
+            "-frames:v",
+            "1",
+        ])
+        .arg(&grid)
+        .output();
+    match tiled {
+        Ok(output) if output.status.success() => {}
+        _ => {
+            eprintln!("skip: ffmpeg tiling unavailable");
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+    }
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", grid.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(
+        text.contains("one or two frames max per request"),
+        "{text}"
+    );
+    assert!(text.contains("composite"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
