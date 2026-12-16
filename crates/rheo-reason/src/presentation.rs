@@ -231,18 +231,24 @@ impl Presentation {
 
         let mut style: Option<PresentationStyle> = None;
         let mut shapes = BTreeMap::new();
+        let mut glyphs = BTreeMap::new();
         for spec in &specs {
             for token in spec.split(|ch: char| ch.is_whitespace() || ch == ';' || ch == ',') {
                 let token = token.trim();
                 if token.is_empty() {
                     continue;
                 }
-                if let Some((role, shape)) = token.split_once('=') {
+                if let Some((role, value)) = token.split_once('=') {
                     let role = Role::parse(role.trim())
                         .ok_or_else(|| format!("unsupported presentation role: `{role}`"))?;
-                    let shape = VectorShape::parse(shape.trim())
-                        .ok_or_else(|| format!("unsupported presentation shape: `{shape}`"))?;
-                    shapes.insert(role, shape);
+                    let value = value.trim();
+                    if let Some(shape) = VectorShape::parse(value) {
+                        shapes.insert(role, shape);
+                    } else if let Some(glyph) = parse_glyph(value) {
+                        glyphs.insert(role, glyph);
+                    } else {
+                        return Err(format!("unsupported presentation shape: `{value}`"));
+                    }
                     continue;
                 }
                 match token.to_ascii_lowercase().as_str() {
@@ -280,6 +286,9 @@ impl Presentation {
         if !shapes.is_empty() && style != PresentationStyle::VectorSvg {
             return Err("a presentation shape needs `vector-svg`".to_string());
         }
+        if !glyphs.is_empty() && style != PresentationStyle::Terminal {
+            return Err("a presentation glyph needs `terminal`".to_string());
+        }
         let mut presentation = match style {
             PresentationStyle::Terminal => Presentation::terminal(),
             PresentationStyle::VectorSvg => Presentation::vector(),
@@ -287,6 +296,11 @@ impl Presentation {
         for (role, shape) in shapes {
             if let Some(skin) = presentation.skins.get_mut(&role) {
                 skin.shape = shape;
+            }
+        }
+        for (role, glyph) in glyphs {
+            if let Some(skin) = presentation.skins.get_mut(&role) {
+                skin.glyph = glyph;
             }
         }
         Ok(presentation)
@@ -305,6 +319,18 @@ fn set_style(style: &mut Option<PresentationStyle>, next: PresentationStyle) -> 
             Ok(())
         }
     }
+}
+
+fn parse_glyph(value: &str) -> Option<char> {
+    let mut chars = value.chars();
+    let glyph = chars.next()?;
+    if chars.next().is_some() || !glyph.is_ascii_graphic() {
+        return None;
+    }
+    if matches!(glyph, '\'' | '"' | '\\' | '{' | '}' | ';') {
+        return None;
+    }
+    Some(glyph)
 }
 
 /// The request's planning text: lowercased, with explicit `graphics:`
@@ -389,6 +415,26 @@ mod tests {
             planning_text("a 20x30 snake with food, score graphics: vector-svg adversary=ghost");
         assert!(!text.contains("ghost"), "{text}");
         assert!(text.contains("snake"), "{text}");
+    }
+
+    #[test]
+    fn terminal_glyphs_are_supplied_explicitly() {
+        let presentation = Presentation::parse(
+            "a 20x20 maze with ghosts, pellets graphics: terminal actor=C adversary=M collectible=o wall=#",
+            None,
+        )
+        .expect("presentation");
+        assert_eq!(presentation.style, PresentationStyle::Terminal);
+        assert_eq!(presentation.skin(Role::Actor).glyph, 'C');
+        assert_eq!(presentation.skin(Role::Adversary).glyph, 'M');
+        assert_eq!(presentation.skin(Role::Collectible).glyph, 'o');
+        assert_eq!(presentation.skin(Role::Wall).glyph, '#');
+        let error = Presentation::parse(
+            "a 20x20 maze with ghosts graphics: vector-svg actor=C",
+            None,
+        )
+        .expect_err("glyph on vector");
+        assert!(error.contains("glyph needs `terminal`"), "{error}");
     }
 
     #[test]
