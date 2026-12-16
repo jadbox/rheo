@@ -1264,3 +1264,24 @@ Stale-manifest reanalysis now preserves existing auto domains when their
 candidate id is unchanged, fixing a replay failure when the extractor version
 advances over an existing domain model. Fixture covers reanalysis and keeps the
 domain active.
+
+
+### 12.33 Claim/rule fingerprint ledger (v29)
+
+`DomainModel.fingerprints` records explicit claims, rules, and equations from
+active domains: content-addressed identity over `(kind, normalized template,
+canonical slots)`, distinct-source support, source/domain ids, and exact
+`ClaimSpan` source/hash/locator witnesses. Rule/equation formulas normalize
+whitespace and rename variables in first-appearance order (`?x`, `?y`, `?z`,
+...). Explicit claim units map to canonical `claim(name)`, `rule(name)`, and
+`equation(name)` templates; ground facts map to `pred(args)`. `verify` rebuilds
+the ledger and rejects stale/tampered rows. A two-book fixture proves shared
+support and exact spans. `model domains --json` exposes fingerprints and
+summary counts.
+
+Stale-manifest reanalysis now preserves existing satisfaction pointers when
+two same-schema books promote under the shared auto expectation, fixing a
+replay failure exposed by the two-book fixture.
+
+Local v29 library model: 13 active domains, 262 fingerprints (248 claims, 14
+rules, 1 multi-source rule), 286 spans, 1,280 terms.

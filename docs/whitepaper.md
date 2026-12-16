@@ -1002,7 +1002,9 @@ shape records/provenance while the shape model remains free of domain
 semantics; multi-source shapes rank ahead of single-source witnesses without discarding
 them; repeated family shapes generalize with witnessed
 `generalizes`/`specializes` edges and supported cues feed form retrieval;
-per-source training rows record
+canonical term and claim/rule fingerprint ledgers aggregate distinct-source
+support with exact source spans across active domains; per-source training rows
+record
 admitted/covered_by/quarantined/refused or no-structured-surface partitions
 with named causes. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes/claims,

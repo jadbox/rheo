@@ -595,6 +595,7 @@ pub fn train_domains_with_seeds_progress(
                                 .expectations
                                 .iter_mut()
                                 .find(|stored| stored.id == expectation.id)
+                                && stored.satisfied_by.is_none()
                             {
                                 stored.satisfied_by = Some(domain.id.clone());
                             }
@@ -622,6 +623,7 @@ pub fn train_domains_with_seeds_progress(
                                     .expectations
                                     .iter_mut()
                                     .find(|stored| stored.id == extra_expectation.id)
+                                    && stored.satisfied_by.is_none()
                                 {
                                     stored.satisfied_by = Some(domain.id.clone());
                                 }

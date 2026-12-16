@@ -3404,6 +3404,84 @@ mod tests {
     }
 
     #[test]
+    fn claim_fingerprints_merge_two_books_and_keep_exact_spans() {
+        let dir = scratch("fingerprints");
+        let models = dir.join("models");
+        let text = [
+            "Zcalc",
+            "",
+            "1.1 Functions",
+            "",
+            "A function maps each input to an output value in this primer.",
+            "Definition",
+            "A function maps each input to exactly one output.",
+            "",
+            "Theorem 1.1: Function Codomain",
+            "Every function has a codomain containing its output values.",
+            "",
+            "Rule: Vertical Line Test",
+            "A vertical line intersects a function graph at most once.",
+            "",
+            "1.2 Limits",
+            "",
+            "A limit describes the value a function approaches near a point.",
+            "Definition",
+            "A limit describes the value a function approaches near a point.",
+            "",
+            "Theorem 1.2: Limit Sum",
+            "The limit of a sum is the sum of the limits.",
+            "",
+            "Rule: Limit Quotient",
+            "The limit of a quotient is the quotient of limits.",
+            "",
+        ]
+        .join("\n");
+        let report = train_book(&dir, &models, "zcalc-a.txt", &text);
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let before = load_domain_model(&models).unwrap().unwrap();
+        before.verify().unwrap();
+        let claim = before
+            .fingerprints
+            .iter()
+            .find(|fingerprint| fingerprint.kind == "claim"
+                && fingerprint.template.contains("function_codomain"))
+            .expect("function codomain claim fingerprint");
+        assert_eq!(claim.support, 1);
+        assert_eq!(claim.spans.len(), 1);
+        assert!(claim.spans[0].locator.starts_with("line:"));
+        let second = text.replace("Zcalc", "Zrel");
+        let report = train_book(&dir, &models, "zcalc-b.txt", &second);
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let after = load_domain_model(&models).unwrap().unwrap();
+        after.verify().unwrap();
+        let merged = after
+            .fingerprints
+            .iter()
+            .find(|fingerprint| fingerprint.id == claim.id)
+            .expect("merged claim fingerprint");
+        assert_eq!(merged.support, 2);
+        assert_eq!(merged.sources.len(), 2);
+        assert_eq!(merged.spans.len(), 2);
+        assert!(merged
+            .sources
+            .iter()
+            .any(|source| source == "library:zcalc-a.txt"));
+        assert!(merged
+            .sources
+            .iter()
+            .any(|source| source == "library:zcalc-b.txt"));
+        assert!(after
+            .fingerprints
+            .iter()
+            .any(|fingerprint| fingerprint.kind == "rule" && fingerprint.support >= 2));
+        let mut tampered = after.clone();
+        tampered.fingerprints[0].support += 1;
+        tampered.model_id = tampered.compute_id();
+        assert!(tampered.verify().unwrap_err().contains("stale or tampered"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn numbered_headings_alone_do_not_make_a_theory_candidate() {
         let text = [
             "Essays",

@@ -302,7 +302,8 @@ boundary:
   stats` reports support by scheme with supported shapes ranked ahead of
   single-source witnesses; repeated family shapes generalize via LGG with
   witnessed `generalizes`/`specializes` edges, and form retrieval can consume
-  support-ranked shape cues. Manifest/report partitions explain
+  support-ranked shape cues. The domain model carries canonical term and
+  claim/rule fingerprint ledgers with distinct-source support and exact spans. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 

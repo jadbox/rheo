@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v28";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v29";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -571,6 +571,303 @@ fn build_term_ledger(domains: &[DomainRecord], retracted: &[Retraction]) -> Vec<
     terms
 }
 
+/// One exact source span for a canonical claim/rule fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ClaimSpan {
+    pub source: String,
+    pub source_hash: String,
+    pub locator: String,
+    pub domain_id: String,
+}
+
+/// One canonical explicit claim, rule, or equation shared across active
+/// domains. Identity is `(kind, normalized template, slot names)`; support is
+/// the number of distinct sources carrying a matching span.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ClaimFingerprint {
+    pub id: String,
+    pub kind: String,
+    pub template: String,
+    #[serde(default)]
+    pub slots: Vec<String>,
+    pub support: usize,
+    #[serde(default)]
+    pub sources: Vec<String>,
+    #[serde(default)]
+    pub domains: Vec<String>,
+    #[serde(default)]
+    pub spans: Vec<ClaimSpan>,
+}
+
+fn claim_fingerprint_id(kind: &str, template: &str, slots: &[String]) -> String {
+    format!(
+        "fingerprint_{}",
+        short_digest(&canonical_json(&json!({
+            "kind": kind,
+            "template": template,
+            "slots": slots,
+        })))
+    )
+}
+
+fn lex_formula(formula: &str) -> Vec<String> {
+    const TWO_CHAR: &[&str] = &[":-", "->", "<-", ">=", "<=", "!=", "==", "&&", "||"];
+    let chars: Vec<char> = formula.chars().collect();
+    let mut tokens = Vec::new();
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        if ch.is_whitespace() {
+            at += 1;
+            continue;
+        }
+        if at + 1 < chars.len() {
+            let pair: String = chars[at..at + 2].iter().collect();
+            if TWO_CHAR.contains(&pair.as_str()) {
+                tokens.push(pair);
+                at += 2;
+                continue;
+            }
+        }
+        if ch == '?' {
+            let start = at;
+            at += 1;
+            while at < chars.len() && (chars[at].is_ascii_alphanumeric() || chars[at] == '_') {
+                at += 1;
+            }
+            let token: String = chars[start..at].iter().collect();
+            tokens.push(token.to_ascii_lowercase());
+            continue;
+        }
+        if ch.is_ascii_alphabetic() || ch == '_' {
+            let start = at;
+            at += 1;
+            while at < chars.len() && (chars[at].is_ascii_alphanumeric() || chars[at] == '_') {
+                at += 1;
+            }
+            let token: String = chars[start..at].iter().collect();
+            tokens.push(token.to_ascii_lowercase());
+            continue;
+        }
+        if ch.is_ascii_digit() {
+            let start = at;
+            at += 1;
+            while at < chars.len() && (chars[at].is_ascii_digit() || chars[at] == '.') {
+                at += 1;
+            }
+            let token: String = chars[start..at].iter().collect();
+            tokens.push(token);
+            continue;
+        }
+        tokens.push(ch.to_string());
+        at += 1;
+    }
+    tokens
+}
+
+fn canonical_var(index: usize) -> String {
+    match index {
+        0 => "?x".to_string(),
+        1 => "?y".to_string(),
+        2 => "?z".to_string(),
+        other => format!("?v{other}"),
+    }
+}
+
+/// Normalize a rule/equation formula: lowercase tokens, canonical whitespace,
+/// and variables renamed in first-appearance order (`?x`, `?y`, `?z`, ...).
+fn normalize_claim_formula(formula: &str) -> (String, Vec<String>) {
+    let mut tokens = lex_formula(formula);
+    while tokens.last().is_some_and(|token| token == ".") {
+        tokens.pop();
+    }
+    let mut variables: BTreeMap<String, String> = BTreeMap::new();
+    let mut slots = Vec::new();
+    for token in &mut tokens {
+        if token.starts_with('?') && token.len() > 1 && token[1..].chars().any(|ch| ch.is_ascii_alphanumeric()) {
+            if let Some(canonical) = variables.get(token.as_str()) {
+                *token = canonical.clone();
+            } else {
+                let canonical = canonical_var(slots.len());
+                variables.insert(token.clone(), canonical.clone());
+                slots.push(canonical.clone());
+                *token = canonical;
+            }
+        }
+    }
+    let binary = [
+        ":-", "->", "<-", ">=", "<=", "!=", "==", "=", "+", "-", "*", "/", "^", "&&", "||",
+        "<", ">", ":",
+    ];
+    let mut out = String::new();
+    for token in &tokens {
+        if token == "," {
+            while out.ends_with(' ') {
+                out.pop();
+            }
+            out.push_str(", ");
+        } else if token == ")" {
+            while out.ends_with(' ') {
+                out.pop();
+            }
+            out.push(')');
+        } else if token == "(" {
+            out.push('(');
+        } else if binary.contains(&token.as_str()) {
+            while out.ends_with(' ') {
+                out.pop();
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(token);
+            out.push(' ');
+        } else {
+            if !out.is_empty() && !out.ends_with(' ') && !out.ends_with('(') {
+                out.push(' ');
+            }
+            out.push_str(token);
+        }
+    }
+    (out.trim().to_string(), slots)
+}
+
+fn formula_kind(kind: &str, tokens: &[String]) -> String {
+    let kind = normalize_id(kind);
+    if kind == "equation" || tokens.iter().any(|token| token == "=") {
+        "equation".to_string()
+    } else if kind == "claim" || kind == "definition" {
+        kind
+    } else {
+        "rule".to_string()
+    }
+}
+
+fn claim_unit_kind(kind: &str) -> Option<&'static str> {
+    match kind {
+        "rule" | "conditional" => Some("rule"),
+        "equation" => Some("equation"),
+        "claim" | "proposition" | "theorem" | "lemma" | "corollary" | "axiom" => Some("claim"),
+        _ => None,
+    }
+}
+
+fn ground_template(pred: &str, args: &[String]) -> String {
+    let pred = normalize_id(pred);
+    let args: Vec<String> = args.iter().map(|arg| normalize_id(arg)).collect();
+    if args.is_empty() {
+        pred
+    } else {
+        format!("{pred}({})", args.join(", "))
+    }
+}
+
+fn build_claim_ledger(
+    domains: &[DomainRecord],
+    retracted: &[Retraction],
+    evidence_map: &BTreeMap<String, AdmissionEvidence>,
+) -> Vec<ClaimFingerprint> {
+    type Bucket = BTreeSet<ClaimSpan>;
+    let mut grouped: BTreeMap<(String, String, Vec<String>), Bucket> = BTreeMap::new();
+    let retracted_ids: BTreeSet<&str> = retracted
+        .iter()
+        .map(|retraction| retraction.domain_id.as_str())
+        .collect();
+    for domain in domains {
+        if retracted_ids.contains(domain.id.as_str()) {
+            continue;
+        }
+        let provenance_spans: Vec<ClaimSpan> = domain
+            .provenance
+            .iter()
+            .filter(|provenance| !provenance.source.trim().is_empty())
+            .map(|provenance| ClaimSpan {
+                source: provenance.source.clone(),
+                source_hash: provenance.source_hash.clone(),
+                locator: provenance.locator.clone(),
+                domain_id: domain.id.clone(),
+            })
+            .collect();
+        for law in &domain.laws {
+            let tokens = lex_formula(&law.formula);
+            let kind = formula_kind(&law.kind, &tokens);
+            let (template, slots) = normalize_claim_formula(&law.formula);
+            if template.is_empty() {
+                continue;
+            }
+            let bucket = grouped.entry((kind, template, slots)).or_default();
+            bucket.extend(provenance_spans.iter().cloned());
+        }
+        for fact in &domain.facts {
+            if fact.pred.trim().is_empty() {
+                continue;
+            }
+            let template = ground_template(&fact.pred, &fact.args);
+            let bucket = grouped
+                .entry(("claim".to_string(), template, Vec::new()))
+                .or_default();
+            bucket.extend(provenance_spans.iter().cloned());
+        }
+        let Some(evidence) = domain
+            .admission
+            .as_deref()
+            .and_then(|evidence_id| evidence_map.get(evidence_id))
+        else {
+            continue;
+        };
+        for unit in &evidence.units {
+            let Some(kind) = claim_unit_kind(&unit.kind) else {
+                continue;
+            };
+            let name = normalize_id(&unit.name);
+            if name.is_empty() {
+                continue;
+            }
+            let template = format!("{kind}({name})");
+            let bucket = grouped
+                .entry((kind.to_string(), template, Vec::new()))
+                .or_default();
+            bucket.insert(ClaimSpan {
+                source: evidence.source.clone(),
+                source_hash: unit.source_hash.clone(),
+                locator: unit.locator.clone(),
+                domain_id: domain.id.clone(),
+            });
+        }
+    }
+    let mut fingerprints: Vec<ClaimFingerprint> = grouped
+        .into_iter()
+        .map(|((kind, template, slots), spans)| {
+            let spans: Vec<ClaimSpan> = spans.into_iter().collect();
+            let sources: Vec<String> = spans
+                .iter()
+                .map(|span| span.source.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let domains: Vec<String> = spans
+                .iter()
+                .map(|span| span.domain_id.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            ClaimFingerprint {
+                id: claim_fingerprint_id(&kind, &template, &slots),
+                kind,
+                template,
+                slots,
+                support: sources.len(),
+                sources,
+                domains,
+                spans,
+            }
+        })
+        .collect();
+    fingerprints.sort();
+    fingerprints.dedup();
+    fingerprints
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DomainModel {
     pub semantics: String,
@@ -597,6 +894,8 @@ pub struct DomainModel {
     pub contributions: Vec<Contribution>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub terms: Vec<CanonicalTerm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fingerprints: Vec<ClaimFingerprint>,
 }
 
 impl DomainModel {
@@ -615,6 +914,7 @@ impl DomainModel {
             evidence: BTreeMap::new(),
             contributions: Vec::new(),
             terms: Vec::new(),
+            fingerprints: Vec::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -653,6 +953,9 @@ impl DomainModel {
         let mut payload = payload;
         if !self.terms.is_empty() {
             payload["terms"] = json!(self.terms);
+        }
+        if !self.fingerprints.is_empty() {
+            payload["fingerprints"] = json!(self.fingerprints);
         }
         format!("domain_model_{}", short_digest(&canonical_json(&payload)))
     }
@@ -716,6 +1019,7 @@ impl DomainModel {
         self.retracted.sort();
         self.retracted.dedup();
         self.terms = build_term_ledger(&self.domains, &self.retracted);
+        self.fingerprints = build_claim_ledger(&self.domains, &self.retracted, &self.evidence);
     }
 
     pub fn verify(&self) -> Result<(), String> {
@@ -856,6 +1160,35 @@ impl DomainModel {
                     return Err(format!(
                         "domain model: canonical term `{}` is malformed",
                         term.name
+                    ));
+                }
+            }
+        }
+        if !self.fingerprints.is_empty() {
+            let expected = build_claim_ledger(&self.domains, &self.retracted, &self.evidence);
+            if self.fingerprints != expected {
+                return Err("domain model: claim fingerprint ledger is stale or tampered".to_string());
+            }
+            let mut fingerprint_ids = BTreeSet::new();
+            for fingerprint in &self.fingerprints {
+                if fingerprint.id
+                    != claim_fingerprint_id(
+                        &fingerprint.kind,
+                        &fingerprint.template,
+                        &fingerprint.slots,
+                    )
+                    || !fingerprint_ids.insert(fingerprint.id.as_str())
+                    || fingerprint.template.trim().is_empty()
+                    || fingerprint.support != fingerprint.sources.len()
+                    || fingerprint.spans.is_empty()
+                    || fingerprint
+                        .spans
+                        .iter()
+                        .any(|span| !domain_ids.contains(span.domain_id.as_str()))
+                {
+                    return Err(format!(
+                        "domain model: claim fingerprint `{}` is malformed",
+                        fingerprint.template
                     ));
                 }
             }
@@ -3495,6 +3828,21 @@ mod tests {
         ));
         assert!(retract_domain(&models, &domain_id, "again").is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn claim_formula_normalization_canonicalizes_slots_and_spacing() {
+        let (template, slots) =
+            normalize_claim_formula("  Uses( ?Subject ,?Object ) :- HasComponent( ?Subject , ?Object ) . ");
+        assert_eq!(
+            template,
+            "uses(?x, ?y) :- hascomponent(?x, ?y)"
+        );
+        assert_eq!(slots, vec!["?x".to_string(), "?y".to_string()]);
+        let (renamed, renamed_slots) =
+            normalize_claim_formula("uses(?a, ?b) :- hascomponent(?a, ?b).");
+        assert_eq!(template, renamed);
+        assert_eq!(slots, renamed_slots);
     }
 
 }

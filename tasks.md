@@ -67,10 +67,14 @@ be validated against the whole library before admission.
   from active non-retracted domains; verify rejects stale/tampered ledgers;
   `model domains --json` exposes terms and conflict count. Shape slots still
   refer to local labels and will be linked in a later slice.
-- [ ] 1.2 Claim/rule fingerprints. Normalize explicit claims/rules/equations
-  into canonical fingerprints (kind, normalized formula/template, slot names)
-  with distinct-source support and exact line spans; expose support and
-  conflicting spans.
+- [x] 1.2 Claim/rule fingerprints. `DomainModel.fingerprints` stores content-
+  addressed `ClaimFingerprint` rows (kind, normalized formula/template,
+  canonical first-appearance slots, distinct-source support, sources, domain
+  ids, exact `ClaimSpan` source/hash/locator). Rules/equations normalize
+  variables to `?x`/`?y`/`?z` and whitespace; explicit claim units map to
+  `claim(name)` and ground facts to `pred(args)`. Verify replays the ledger;
+  two-book fixture merges support and exact spans. Conflicting spans become
+  named receipts in 1.3.
 - [ ] 1.3 Conflict and consistency receipts. Cross-book kind conflicts, alias
   collisions, and contradictory ground claims/rule conclusions produce named
   receipts; affected candidates/domains quarantine or retract with a witness,
@@ -78,12 +82,14 @@ be validated against the whole library before admission.
 - [ ] 1.4 Evidence-based duplicate/covered_by. Resolve duplicates by shared
   canonical terms/claims and schema family, preserving existing name checks;
   blessed domains remain gold; merge evidence only through verified support.
-- [~] 1.5 Readers/report wiring. `model domains --json` now includes `terms`
-  and summary `terms`/`term_conflicts`; claim fingerprints, support
-  histograms, and `model stats` wiring remain open.
-- [~] 1.6 Fixtures and library measure. Alias unification, 1,280-term library
-  ledger (21 kind conflicts, 35 multi-source terms), and stale-manifest
-  reanalysis/replay preservation are covered; two-book support, conflict
+- [~] 1.5 Readers/report wiring. `model domains --json` now includes `terms`,
+  `fingerprints`, and summary `terms`/`term_conflicts`/`fingerprints`/
+  `multi_source_fingerprints`; support histograms, conflict receipts, and
+  `model stats` wiring remain open.
+- [~] 1.6 Fixtures and library measure. Alias unification, two-book claim/
+  rule support with exact spans, 1,280-term/262-fingerprint library ledger
+  (21 term kind conflicts, 35 multi-source terms, 1 multi-source rule), and
+  stale-manifest reanalysis/replay preservation are covered; conflict
   quarantine, evidence-overlap covered_by, and retraction fixtures remain open.
 
 **Falsifier.** The same canonical fact is learned twice under different names;
