@@ -168,7 +168,18 @@
   *Falsifier:* a new grid size or wall style needs a new hand-written branch;
   an invariant cannot be checked independently of its generator.
 
-## Measurements (2026-12-16)
+- [x] **T17 — Spatial form induction from example layouts.**
+  Add `spatial::induce(examples)` that inspects multiple raw grid layouts and
+  infers a `SpatialComposition`: boundary/portal consistency, shared
+  reflection axes (`Axis::Vertical`/`Horizontal`), central enclosure size,
+  periodic lattice parameters searched over a bounded simple parameter space,
+  connectivity, and anchors. Every inferred atom is independently validated
+  against every training example; mixed evidence (some with portals, some
+  without; inconsistent enclosure) refuses by name. Induced compositions feed
+  the same `solve` path for new grid sizes.
+  *Falsifier:* mixed examples are accepted; an inferred atom fails a training
+  example; induction overfits one example size or requires a new generator
+  branch; axis symmetry is fixed to one orientation.## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
   form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
@@ -268,3 +279,10 @@
   independent mutation checks for symmetry, connectivity, gate. Existing
   `pillar_maze`/`portal_maze` layouts keep their forms/constants; citations
   carry the atom list (`// Spatial atoms: ...`).
+
+- Spatial induction: `rheo-reason::spatial` 9 pass. Inducing from portal
+  20x20 + 28x31 examples recovers boundary/lattice/enclosure/portal/mirror/
+  connectivity/anchors atoms and solves a new 24x24 layout; pillar induction
+  omits portal/enclosure; mixed portal+pillar evidence refuses by name; a
+  horizontal-mirror example learns the `Axis::Horizontal` atom; independent
+  mutation checks cover symmetry, connectivity, and gate failure.

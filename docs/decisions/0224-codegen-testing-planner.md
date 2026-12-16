@@ -228,3 +228,16 @@ parameter/composition change, not a new generator branch. `Layout.atoms` keeps
 the provenance; `layout_source` records `// Spatial atoms: ...`. Explicit
 `level:` remains the exact fallback. Tests: spatial 7 pass including a new
 `striped_court` lattice composition and per-atom mutation checks.
+
+
+**Spatial induction from examples (2026-12-16).** `spatial::induce` reads
+example grid layouts (any dimensions) and infers the same small atoms the
+solver composes: closed boundary/portal consistency, shared reflection axes
+(now `MirrorAxis(Axis::Vertical | Horizontal)`), central enclosure parameters,
+a periodic `Lattice` found by bounded parameter search, connectivity, and
+anchors. Every inferred atom is checked on every training example via the
+independent `validate_atom` path; mixed evidence refuses by name (for example
+portals in some examples only). The result is a `SpatialComposition` accepted
+by `solve` for unseen grid sizes. Tests: spatial 9 pass, including 20x20 +
+28x31 portal induction solving 24x24, pillar induction omitting portal/
+enclosure atoms, mixed-evidence refusal, and horizontal-axis induction.

@@ -91,11 +91,18 @@ impl Default for Enclosure {
     }
 }
 
+/// Reflection axis for the mirror form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Vertical,
+    Horizontal,
+}
+
 /// Small composable spatial forms. Each can be solved and checked alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpatialAtom {
     ClosedBoundary,
-    MirrorAxis,
+    MirrorAxis(Axis),
     WallLattice(Lattice),
     CentralEnclosure(Enclosure),
     PortalEdge,
@@ -107,7 +114,7 @@ impl SpatialAtom {
     pub fn name(self) -> &'static str {
         match self {
             Self::ClosedBoundary => "closed_boundary",
-            Self::MirrorAxis => "mirror_axis",
+            Self::MirrorAxis(_) => "mirror_axis",
             Self::WallLattice(_) => "wall_lattice",
             Self::CentralEnclosure(_) => "central_enclosure",
             Self::PortalEdge => "portal_edge",
@@ -119,7 +126,7 @@ impl SpatialAtom {
     pub fn obligation(self) -> &'static str {
         match self {
             Self::ClosedBoundary => "the border is wall outside portal rows",
-            Self::MirrorAxis => "the board is mirror-symmetric",
+            Self::MirrorAxis(_) => "the board is mirror-symmetric",
             Self::WallLattice(_) => "periodic obstacle blocks leave multi-cell corridors",
             Self::CentralEnclosure(_) => "a central enclosure has one gate",
             Self::PortalEdge => {
@@ -137,7 +144,7 @@ impl SpatialAtom {
             Self::CentralEnclosure(_) => 2,
             Self::PortalEdge => 3,
             Self::StartAnchors => 4,
-            Self::MirrorAxis | Self::ConnectedFree => 5,
+            Self::MirrorAxis(_) | Self::ConnectedFree => 5,
         }
     }
 }
@@ -155,7 +162,7 @@ pub fn pillar_composition() -> SpatialComposition {
         atoms: vec![
             SpatialAtom::ClosedBoundary,
             SpatialAtom::WallLattice(Lattice::default()),
-            SpatialAtom::MirrorAxis,
+            SpatialAtom::MirrorAxis(Axis::Vertical),
             SpatialAtom::ConnectedFree,
             SpatialAtom::StartAnchors,
         ],
@@ -170,7 +177,7 @@ pub fn portal_composition() -> SpatialComposition {
             SpatialAtom::WallLattice(Lattice::default()),
             SpatialAtom::CentralEnclosure(Enclosure::default()),
             SpatialAtom::PortalEdge,
-            SpatialAtom::MirrorAxis,
+            SpatialAtom::MirrorAxis(Axis::Vertical),
             SpatialAtom::ConnectedFree,
             SpatialAtom::StartAnchors,
         ],
@@ -324,7 +331,7 @@ pub fn solve(
                 portal_row = Some(place_portal(&mut rows, w, h, house.as_ref())?);
             }
             SpatialAtom::StartAnchors => {}
-            SpatialAtom::MirrorAxis | SpatialAtom::ConnectedFree => {}
+            SpatialAtom::MirrorAxis(_) | SpatialAtom::ConnectedFree => {}
         }
     }
     let string_rows: Vec<String> = rows
@@ -338,7 +345,7 @@ pub fn solve(
     };
     let special_cells = special_cells_for(&string_rows, actor_start, &ghost_starts)
         .ok_or_else(|| format!("spatial form `{}` has no free cell for a special pickup", composition.name))?;
-    let symmetric = rows_are_symmetric(&string_rows);
+    let symmetric = rows_are_symmetric(&string_rows, Axis::Vertical);
     let obligations: Vec<String> = composition
         .atoms
         .iter()
@@ -412,7 +419,7 @@ fn apply_lattice(
     let mut y = lattice.offset_y as i32;
     while y + lattice.block_h as i32 <= h - 2 {
         let mut x = lattice.offset_x as i32;
-        while x + lattice.block_w as i32 <= w / 2 {
+        while x < w / 2 {
             for dy in 0..lattice.block_h as i32 {
                 for dx in 0..lattice.block_w as i32 {
                     let wx = x + dx;
@@ -554,9 +561,16 @@ fn anchors_in_arena(
     Ok((actor, ghost_starts))
 }
 
-fn rows_are_symmetric(rows: &[String]) -> bool {
-    rows.iter()
-        .all(|row| row.as_bytes().iter().eq(row.as_bytes().iter().rev()))
+fn rows_are_symmetric(rows: &[String], axis: Axis) -> bool {
+    match axis {
+        Axis::Vertical => rows
+            .iter()
+            .all(|row| row.as_bytes().iter().eq(row.as_bytes().iter().rev())),
+        Axis::Horizontal => rows
+            .iter()
+            .zip(rows.iter().rev())
+            .all(|(top, bottom)| top == bottom),
+    }
 }
 
 fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String> {
@@ -651,7 +665,7 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
             ));
         }
     }
-    let symmetric = rows_are_symmetric(&rows);
+    let symmetric = rows_are_symmetric(&rows, Axis::Vertical);
     let mut atoms = vec![
         SpatialAtom::ClosedBoundary,
         SpatialAtom::StartAnchors,
@@ -661,7 +675,10 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
         atoms.insert(1, SpatialAtom::PortalEdge);
     }
     if symmetric {
-        atoms.push(SpatialAtom::MirrorAxis);
+        atoms.push(SpatialAtom::MirrorAxis(Axis::Vertical));
+    }
+    if rows_are_symmetric(&rows, Axis::Horizontal) {
+        atoms.push(SpatialAtom::MirrorAxis(Axis::Horizontal));
     }
     let mut obligations: Vec<String> = DECLARED_LEVEL
         .obligations
@@ -798,7 +815,7 @@ pub fn validate(layout: &Layout) -> Result<(), String> {
             layout.form, layout.width, layout.height
         ));
     }
-    if layout.symmetric != rows_are_symmetric(&layout.rows) {
+    if layout.symmetric != rows_are_symmetric(&layout.rows, Axis::Vertical) {
         return Err(format!(
             "spatial form `{}`: symmetry flag disagrees with the layout",
             layout.form
@@ -854,10 +871,10 @@ pub fn validate_atom(layout: &Layout, atom: SpatialAtom) -> Result<(), String> {
                 }
             }
         }
-        SpatialAtom::MirrorAxis => {
-            if !rows_are_symmetric(&layout.rows) {
+        SpatialAtom::MirrorAxis(axis) => {
+            if !rows_are_symmetric(&layout.rows, axis) {
                 return Err(format!(
-                    "spatial form `{}`: layout is not mirror-symmetric",
+                    "spatial form `{}`: layout is not mirror-symmetric on {axis:?}",
                     layout.form
                 ));
             }
@@ -1126,6 +1143,493 @@ pub fn layout_source(layout: &Layout) -> String {
     )
 }
 
+/// Infer a spatial composition from example layouts.
+///
+/// The inducer searches the same small forms the solver uses: boundary/portal
+/// consistency, reflection axes shared by all examples, a central enclosure
+/// (size inferred), and a periodic lattice (parameters inferred by search).
+/// Every inferred atom is then checked on every training example through the
+/// independent validators. Mixed evidence is a named refusal, never a guess.
+pub fn induce(examples: &[Vec<String>]) -> Result<SpatialComposition, String> {
+    if examples.is_empty() {
+        return Err("spatial induction needs at least one example layout".to_string());
+    }
+    let normalized: Vec<Vec<String>> = examples
+        .iter()
+        .enumerate()
+        .map(|(index, rows)| normalize_example(rows, index))
+        .collect::<Result<_, _>>()?;
+    let dims: Vec<(i32, i32)> = normalized
+        .iter()
+        .map(|rows| (rows[0].len() as i32, rows.len() as i32))
+        .collect();
+    // Boundary and portal consistency.
+    let mut portal_examples = 0usize;
+    for (rows, (w, h)) in normalized.iter().zip(&dims) {
+        for x in 0..*w {
+            if rows[0].as_bytes()[x as usize] != b'#'
+                || rows[(h - 1) as usize].as_bytes()[x as usize] != b'#'
+            {
+                return Err(format!(
+                    "spatial induction: example {rows:?} does not share a closed top/bottom boundary"
+                ));
+            }
+        }
+        let mut portals = Vec::new();
+        for y in 1..h - 1 {
+            let left = rows[y as usize].as_bytes()[0] != b'#';
+            let right = rows[y as usize].as_bytes()[(w - 1) as usize] != b'#';
+            if left != right {
+                return Err(format!(
+                    "spatial induction: example border row {y} opens one side only"
+                ));
+            }
+            if left && right {
+                portals.push(y);
+            }
+        }
+        if portals.len() > 1 {
+            return Err(format!(
+                "spatial induction: example opens {} portal rows; at most one is modelable",
+                portals.len()
+            ));
+        }
+        if portals.len() == 1 {
+            portal_examples += 1;
+        }
+    }
+    let portal = if portal_examples == 0 {
+        false
+    } else if portal_examples == normalized.len() {
+        true
+    } else {
+        return Err(format!(
+            "spatial induction: examples disagree on the portal row ({portal_examples}/{} have one)",
+            normalized.len()
+        ));
+    };
+    // Shared reflection axes.
+    let axes: Vec<Axis> = [Axis::Vertical, Axis::Horizontal]
+        .into_iter()
+        .filter(|axis| {
+            normalized
+                .iter()
+                .all(|rows| rows_are_symmetric(rows, *axis))
+        })
+        .collect();
+    // Enclosure: any candidate matching every example; mixed presence refuses.
+    let enclosure = induce_enclosure(&normalized, &dims)?;
+    // Lattice parameters: search a bounded simple parameter space and require
+    // an exact match on every interior cell outside portal/enclosure zones.
+    let interior_has_walls = normalized.iter().zip(&dims).any(|(rows, (w, h))| {
+        let house = enclosure.and_then(|value| enclosure_house(*w, *h, value).ok());
+        has_unmodeled_wall(rows, *w, *h, portal, house.as_ref())
+    });
+    let lattice = if interior_has_walls {
+        let found = search_lattice(&normalized, &dims, portal, enclosure);
+        Some(found.ok_or_else(|| {
+            "spatial induction: no common wall lattice matches every example".to_string()
+        })?)
+    } else {
+        None
+    };
+    let connected = normalized
+        .iter()
+        .zip(&dims)
+        .all(|(rows, (w, h))| connected_example(rows, *w, *h, portal));
+    let mut atoms = vec![SpatialAtom::ClosedBoundary];
+    if let Some(lattice) = lattice {
+        atoms.push(SpatialAtom::WallLattice(lattice));
+    }
+    if let Some(enclosure) = enclosure {
+        atoms.push(SpatialAtom::CentralEnclosure(enclosure));
+    }
+    if portal {
+        atoms.push(SpatialAtom::PortalEdge);
+    }
+    for axis in axes {
+        atoms.push(SpatialAtom::MirrorAxis(axis));
+    }
+    if connected {
+        atoms.push(SpatialAtom::ConnectedFree);
+    }
+    atoms.push(SpatialAtom::StartAnchors);
+    let composition = SpatialComposition {
+        name: "induced_spatial",
+        atoms,
+    };
+    for (index, (rows, (w, h))) in normalized.iter().zip(&dims).enumerate() {
+        validate_example(rows, *w, *h, &composition).map_err(|reason| {
+            format!("spatial induction: learned form fails example {index}: {reason}")
+        })?;
+    }
+    Ok(composition)
+}
+
+fn normalize_example(rows: &[String], index: usize) -> Result<Vec<String>, String> {
+    if rows.is_empty() {
+        return Err(format!("spatial induction: example {index} has no rows"));
+    }
+    let width = rows[0].len();
+    if width == 0 || rows.iter().any(|row| row.len() != width) {
+        return Err(format!(
+            "spatial induction: example {index} is not a rectangular grid"
+        ));
+    }
+    Ok(rows
+        .iter()
+        .map(|row| {
+            row.chars()
+                .map(|ch| if ch == '#' { '#' } else { '.' })
+                .collect()
+        })
+        .collect())
+}
+
+fn example_matches_enclosure(
+    rows: &[String],
+    w: i32,
+    h: i32,
+    enclosure: Enclosure,
+) -> bool {
+    let Ok(house) = enclosure_house(w, h, enclosure) else {
+        return false;
+    };
+    for y in house.top..=house.bottom {
+        for x in house.left..=house.right {
+            let edge = x == house.left
+                || x == house.right
+                || y == house.top
+                || y == house.bottom;
+            let gate = house.gate.contains(&(x, y));
+            let wall = rows[y as usize].as_bytes()[x as usize] == b'#';
+            if edge && !gate && !wall {
+                return false;
+            }
+            if gate && wall {
+                return false;
+            }
+            if !edge && wall {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn induce_enclosure(
+    examples: &[Vec<String>],
+    dims: &[(i32, i32)],
+) -> Result<Option<Enclosure>, String> {
+    let mut any_candidate_per_example = vec![false; examples.len()];
+    let mut common = Vec::new();
+    for half_width in 1..=8u32 {
+        for half_height in 1..=6u32 {
+            let enclosure = Enclosure {
+                half_width,
+                half_height,
+            };
+            let mut all = true;
+            for (index, ((rows, (w, h)), matched)) in examples
+                .iter()
+                .zip(dims)
+                .zip(any_candidate_per_example.iter_mut())
+                .enumerate()
+            {
+                let fits = example_matches_enclosure(rows, *w, *h, enclosure);
+                if fits {
+                    *matched = true;
+                } else {
+                    all = false;
+                }
+                if index == usize::MAX {
+                    unreachable!();
+                }
+            }
+            if all {
+                common.push(enclosure);
+            }
+        }
+    }
+    if common.is_empty() {
+        if any_candidate_per_example.iter().any(|found| *found)
+            && !any_candidate_per_example.iter().all(|found| *found)
+        {
+            return Err(
+                "spatial induction: examples disagree on whether they have a central enclosure"
+                    .to_string(),
+            );
+        }
+        return Ok(None);
+    }
+    common.sort_by_key(|enclosure| (enclosure.half_width, enclosure.half_height));
+    Ok(common.into_iter().next())
+}
+
+fn has_unmodeled_wall(
+    rows: &[String],
+    w: i32,
+    h: i32,
+    portal: bool,
+    house: Option<&House>,
+) -> bool {
+    let portal_row = if portal { find_portal_row(rows, w, h) } else { None };
+    for y in 1..h - 1 {
+        if Some(y) == portal_row {
+            continue;
+        }
+        for x in 1..w - 1 {
+            if house.is_some_and(|house| {
+                x >= house.left - 1
+                    && x <= house.right + 1
+                    && y >= house.top - 1
+                    && y <= house.bottom + 1
+            }) {
+                continue;
+            }
+            if rows[y as usize].as_bytes()[x as usize] == b'#' {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn find_portal_row(rows: &[String], w: i32, h: i32) -> Option<i32> {
+    (1..h - 1).find(|y| {
+        rows[*y as usize].as_bytes()[0] != b'#'
+            && rows[*y as usize].as_bytes()[(w - 1) as usize] != b'#'
+    })
+}
+
+fn search_lattice(
+    examples: &[Vec<String>],
+    dims: &[(i32, i32)],
+    portal: bool,
+    enclosure: Option<Enclosure>,
+) -> Option<Lattice> {
+    for block_w in 1..=3u32 {
+        for block_h in 1..=3u32 {
+            for pitch_x in block_w..=6u32 {
+                for pitch_y in block_h..=6u32 {
+                    for offset_x in 1..=4u32 {
+                        for offset_y in 1..=4u32 {
+                            let candidate = Lattice {
+                                block_w,
+                                block_h,
+                                pitch_x,
+                                pitch_y,
+                                offset_x,
+                                offset_y,
+                            };
+                            let mut saw_wall = false;
+                            let all_match = examples
+                                .iter()
+                                .zip(dims)
+                                .all(|(rows, (w, h))| {
+                                    let house = enclosure.and_then(|value| {
+                                        enclosure_house(*w, *h, value).ok()
+                                    });
+                                    let portal_row = if portal {
+                                        find_portal_row(rows, *w, *h)
+                                    } else {
+                                        None
+                                    };
+                                    let matched = lattice_matches(
+                                        rows,
+                                        *w,
+                                        *h,
+                                        candidate,
+                                        portal_row,
+                                        house.as_ref(),
+                                    );
+                                    if matched
+                                        && lattice_has_wall(
+                                            *w,
+                                            *h,
+                                            candidate,
+                                            portal_row,
+                                            house.as_ref(),
+                                        )
+                                    {
+                                        saw_wall = true;
+                                    }
+                                    matched
+                                });
+                            if all_match && saw_wall {
+                                return Some(candidate);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn lattice_matches(
+    rows: &[String],
+    w: i32,
+    h: i32,
+    lattice: Lattice,
+    portal_row: Option<i32>,
+    house: Option<&House>,
+) -> bool {
+    for y in 1..h - 1 {
+        if Some(y) == portal_row || house.is_some_and(|house| {
+            y >= house.top - 1 && y <= house.bottom + 1
+        }) {
+            continue;
+        }
+        for x in 1..w - 1 {
+            if house.is_some_and(|house| {
+                x >= house.left - 1 && x <= house.right + 1
+            }) {
+                continue;
+            }
+            let expected = expected_lattice_cell(x, y, w, lattice);
+            let wall = rows[y as usize].as_bytes()[x as usize] == b'#';
+            if expected != wall {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn lattice_has_wall(
+    w: i32,
+    h: i32,
+    lattice: Lattice,
+    portal_row: Option<i32>,
+    house: Option<&House>,
+) -> bool {
+    for y in 1..h - 1 {
+        if Some(y) == portal_row || house.is_some_and(|house| {
+            y >= house.top - 1 && y <= house.bottom + 1
+        }) {
+            continue;
+        }
+        for x in 1..w - 1 {
+            if house.is_some_and(|house| {
+                x >= house.left - 1 && x <= house.right + 1
+            }) {
+                continue;
+            }
+            if expected_lattice_cell(x, y, w, lattice) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn expected_lattice_cell(x: i32, y: i32, w: i32, lattice: Lattice) -> bool {
+    if w % 2 == 1 && x == w / 2 {
+        return false;
+    }
+    let mx = if x < w / 2 { x } else { w - 1 - x };
+    mx > 0 && in_lattice(mx as u32, y as u32, lattice)
+}
+
+fn connected_example(rows: &[String], w: i32, h: i32, portal: bool) -> bool {
+    let portal_row = if portal { find_portal_row(rows, w, h) } else { None };
+    let free: usize = rows
+        .iter()
+        .flat_map(|row| row.bytes())
+        .filter(|byte| *byte != b'#')
+        .count();
+    let Some(start) = rows.iter().enumerate().find_map(|(y, row)| {
+        row.bytes()
+            .position(|byte| byte != b'#')
+            .map(|x| (x as i32, y as i32))
+    }) else {
+        return true;
+    };
+    let mut seen = vec![false; (w * h) as usize];
+    let mut queue = VecDeque::new();
+    queue.push_back(start);
+    seen[(start.1 * w + start.0) as usize] = true;
+    let mut reached = 1usize;
+    while let Some((x, y)) = queue.pop_front() {
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let mut nx = x + dx;
+            let ny = y + dy;
+            if ny < 0 || ny >= h {
+                continue;
+            }
+            if nx < 0 || nx >= w {
+                if portal_row == Some(ny) {
+                    nx = (nx + w) % w;
+                } else {
+                    continue;
+                }
+            }
+            if rows[ny as usize].as_bytes()[nx as usize] != b'#' {
+                let index = (ny * w + nx) as usize;
+                if !seen[index] {
+                    seen[index] = true;
+                    reached += 1;
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+    }
+    reached == free
+}
+
+fn validate_example(
+    rows: &[String],
+    w: i32,
+    h: i32,
+    composition: &SpatialComposition,
+) -> Result<(), String> {
+    let portal_row = if composition
+        .atoms
+        .iter()
+        .any(|atom| matches!(atom, SpatialAtom::PortalEdge))
+    {
+        find_portal_row(rows, w, h)
+    } else {
+        None
+    };
+    let enclosure = composition.atoms.iter().find_map(|atom| match atom {
+        SpatialAtom::CentralEnclosure(enclosure) => Some(*enclosure),
+        _ => None,
+    });
+    let house = match enclosure {
+        Some(enclosure) => Some(enclosure_house(w, h, enclosure)?),
+        None => None,
+    };
+    let (actor_start, ghost_starts) = if let Some(house) = &house {
+        anchors_in_house(rows, w, h, house)?
+    } else {
+        anchors_in_arena(rows, w, h)?
+    };
+    let special_cells = special_cells_for(rows, actor_start, &ghost_starts)
+        .ok_or("no free special cells")?;
+    let layout = Layout {
+        form: composition.name,
+        atoms: composition.atoms.clone(),
+        width: w as u32,
+        height: h as u32,
+        rows: rows.to_vec(),
+        actor_start,
+        ghost_starts,
+        special_cells,
+        portal_row,
+        symmetric: rows_are_symmetric(rows, Axis::Vertical),
+        house,
+        obligations: composition
+            .atoms
+            .iter()
+            .map(|atom| atom.obligation().to_string())
+            .collect(),
+    };
+    validate(&layout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1213,7 +1717,7 @@ mod tests {
                     offset_x: 2,
                     offset_y: 2,
                 }),
-                SpatialAtom::MirrorAxis,
+                SpatialAtom::MirrorAxis(Axis::Vertical),
                 SpatialAtom::ConnectedFree,
                 SpatialAtom::StartAnchors,
             ],
@@ -1234,6 +1738,58 @@ mod tests {
     }
 
     #[test]
+    fn induction_learns_portal_and_pillar_compositions_from_examples() {
+        let p20 = portal_maze(20, 20).expect("portal 20").rows;
+        let p28 = portal_maze(28, 31).expect("portal 31").rows;
+        let learned = induce(&[p20, p28]).expect("induce portal");
+        let names = learned.atoms.iter().map(|atom| atom.name()).collect::<Vec<_>>();
+        assert!(names.contains(&"central_enclosure"), "{names:?}");
+        assert!(names.contains(&"portal_edge"), "{names:?}");
+        assert!(names.contains(&"wall_lattice"), "{names:?}");
+        assert!(names.contains(&"mirror_axis"), "{names:?}");
+        assert!(names.contains(&"connected_free"), "{names:?}");
+        let generated = solve(24, 24, &learned).expect("solve learned 24x24");
+        assert!(validate(&generated).is_ok());
+        assert!(generated.house.is_some());
+        assert!(generated.portal_row.is_some());
+
+        let pillar = pillar_maze(20, 20).expect("pillar").rows;
+        let learned_pillar = induce(&[pillar]).expect("induce pillar");
+        assert!(!learned_pillar
+            .atoms
+            .iter()
+            .any(|atom| matches!(atom, SpatialAtom::PortalEdge)));
+        assert!(!learned_pillar
+            .atoms
+            .iter()
+            .any(|atom| matches!(atom, SpatialAtom::CentralEnclosure(_))));
+        assert!(learned_pillar
+            .atoms
+            .iter()
+            .any(|atom| matches!(atom, SpatialAtom::WallLattice(_))));
+    }
+
+    #[test]
+    fn induction_refuses_mixed_evidence_by_name() {
+        let portal = portal_maze(20, 20).expect("portal").rows;
+        let pillar = pillar_maze(20, 20).expect("pillar").rows;
+        let error = induce(&[portal, pillar]).expect_err("mixed portal");
+        assert!(error.contains("disagree on the portal row"), "{error}");
+        let horizontal = vec![
+            "#######".to_string(),
+            "#.....#".to_string(),
+            "#.#.#.#".to_string(),
+            "#.....#".to_string(),
+            "#######".to_string(),
+        ];
+        let learned = induce(&[horizontal]).expect("induce horizontal");
+        assert!(learned
+            .atoms
+            .iter()
+            .any(|atom| matches!(atom, SpatialAtom::MirrorAxis(Axis::Horizontal))));
+    }
+
+    #[test]
     fn each_atom_validates_independently_of_its_generator() {
         let layout = portal_maze(20, 20).expect("portal");
         for atom in &layout.atoms {
@@ -1246,7 +1802,7 @@ mod tests {
         let mut row = broken.rows[y].chars().collect::<Vec<_>>();
         row[x] = '#';
         broken.rows[y] = row.into_iter().collect();
-        assert!(validate_atom(&broken, SpatialAtom::MirrorAxis).is_err());
+        assert!(validate_atom(&broken, SpatialAtom::MirrorAxis(Axis::Vertical)).is_err());
         // Break connectivity only: isolate the free cell at (1, 1).
         let mut walled = layout.clone();
         for (x, y) in [(2usize, 1usize), (1, 2)] {
