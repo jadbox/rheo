@@ -34,15 +34,25 @@ checks. The design is in `tmpagents/testing-planner.md`.
 
 **Landed.**
 
-- Test planning reads core reasoning, not request keywords. `ProgramPlan` now
-  carries `start` and every declared `input_families`; `test_planner` consumes
-  the same components, obligations, realizations, controls, start cell, and
-  score step as the assembler. A missing render/loop rule or unsupported key
-  family is a named gap. Required capabilities are derived from the plan's
-  actual operations/assertions (`capabilities_for_cases`) so probes cannot
-  drift from steps. Maze/Pacman plans cite component obligations; the final
-  report hashes observations (not just outcomes) and prints a compact observed
-  summary.
+- **Core form concepts (`rheo_reason::form`) replace template/product scenario
+  matching.** `game_loop` is the highest loop form (render once per turn + one
+  turn per tick, slots for board/motion/spawn/collision/adversary/input/score);
+  `maze` refines it with bounded-board, wall-blocked motion, collectible fill,
+  collect+score, adversary, and fixed-score obligations. Forms match component
+  kinds/obligations/realizations only — renaming a template, game, or product
+  keeps the same form; mutating an obligation drops the form. `shape_schema`
+  names the `form` scheme, and each `TestPlan` records its driving form.
+- `ProgramPlan` carries `start` and every declared `input_families`;
+  `test_planner` dispatches on the highest matched form (`maze` else
+  `game_loop`), cites form obligations, and never names a template or Pac-Man.
+  All grid loops emit the form trace protocol (`RHEO_FRAMES`/`RHEO_TRACE`):
+  `game_loop` asserts frame home, `trace {`, score/over; `maze` adds
+  `actor`/`collectibles`/`adversaries` and per-input-family move+collect cases.
+  Non-maze families (snake, tetris) receive the `game_loop` plan; missing form
+  obligations or unsupported key families are named gaps. Required
+  capabilities are derived from actual operations/assertions
+  (`capabilities_for_cases`). The final report hashes observations (not just
+  outcomes) and prints a compact observed summary.
 - SQLite KV CLI backend (`rheo-code::sqlite_kv`) uses one typed
   `KvCapability` parser shared by codegen and test planning (exact
   `Storage: sqlite`, declared command set, required `--db`). Plans cite each
@@ -67,10 +77,11 @@ checks. The design is in `tmpagents/testing-planner.md`.
   fixed to pre-read stdin in `RHEO_FRAMES` scripted mode. Pass 2 via `rheo`:
   3/3 matched, `iterations: 1/3` for the final run (two development passes
   total, under the cap of three). Report:
-  `tmpagents/pacman-final/.rheo/reports/5db5915d0fa9671b.json`. The final
-  prompt declares both arrow and wasd inputs; the plan derives one input case
-  per declared family plus the render/HUD case. The report text now prints a
-  compact observed stdout/trace summary for each step, not only `matched`.
+  `tmpagents/pacman-final/.rheo/reports/ad9c7ec175713e72.json`. The final
+  plan is form `maze` (parent `game_loop`), with the generic trace assertions
+  (`score`/`over`/`actor`/`collectibles`/`adversaries`) and one input case per
+  declared family; no color, glyph, or Pac-Man-specific assertion remains.
+  A snake build gets form `game_loop` and one frame/trace case; both match.
 
 **Falsifier.** A missing tool skips instead of refusing; a mutation still
 matches; report digest includes volatile timings/temp paths; a second runner or

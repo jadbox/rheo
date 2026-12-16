@@ -33,7 +33,8 @@ fn a_snake_is_built_from_one_description() {
     assert!(ok, "{stdout}");
     assert!(stdout.contains("3 derived, 7 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
-    assert!(stdout.contains("demo: 3 frames"), "{stdout}");
+    assert!(stdout.contains("summary: 1 matched"), "{stdout}");
+    assert!(stdout.contains("iterations: 1/3"), "{stdout}");
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     for part in [
@@ -160,7 +161,8 @@ fn a_tetris_is_built_from_one_description() {
     assert!(ok, "{stdout}");
     assert!(stdout.contains("1 derived, 9 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
-    assert!(stdout.contains("demo: 3 frames"), "{stdout}");
+    assert!(stdout.contains("summary: 1 matched"), "{stdout}");
+    assert!(stdout.contains("iterations: 1/3"), "{stdout}");
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     for part in [

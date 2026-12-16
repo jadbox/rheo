@@ -90,12 +90,12 @@ fn main() {
         frames += 1;
         if trace {
             println!(
-                "trace {{\"player\":[{},{}],\"score\":{},\"pellets\":{},\"over\":{},\"ghosts\":{}}}",
+                "trace {{\"score\":{},\"over\":{},\"actor\":[{},{}],\"collectibles\":{},\"adversaries\":{}}}",
+                {state}.score,
+                {state}.over,
                 {state}.player.0,
                 {state}.player.1,
-                {state}.score,
                 {state}.pellets.len(),
-                {state}.over,
                 {state}.ghosts.len()
             );
             let _ = std::io::stdout().flush();

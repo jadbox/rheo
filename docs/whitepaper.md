@@ -833,8 +833,13 @@ before write and a skipped assertion is not a pass. OCR reuses the PDF
 Tesseract helper (`scripts/ocr-image.sh` + `rheo-host::ocr`) and the existing
 OCR normalization for HUD text. The planner consumes the same `ProgramPlan` components, obligations,
 realizations, declared controls, start cell, and score step the assembler
-consumes; required capabilities are inferred from the plan's own steps, and
-every declared CLI command must be covered by a case. The whole report is
+consumes, and selects a scenario from the core form concepts
+(`rheo_reason::form`): `game_loop` for any stateful turn loop and its refinement
+`maze` for bounded-board/wall-blocked/collectible/adversary/score plans. Forms
+match obligations, not template or product names, and select generic trace
+contracts rather than game-specific pixels. Required capabilities are inferred
+from the plan's own steps, and every declared CLI command must be covered by a
+case. The whole report is
 previewed before write, stored under `.rheo/reports/<plan_id>.json`, and pinned
 by digest (including observations) in the `change-plan/v1` receipt so
 `receipt --verify --replay` re-runs the plan and compares the stable

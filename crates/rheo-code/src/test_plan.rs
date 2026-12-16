@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct TestPlan {
     pub feature_id: String,
+    /// Core form (for example `game_loop` or `maze`) that selected the plan.
+    pub form: Option<String>,
     pub acceptance: Vec<Citation>,
     pub required_capabilities: Vec<String>,
     pub target: String,
@@ -153,6 +155,7 @@ impl TestPlan {
     ) -> Self {
         Self {
             feature_id: feature_id.into(),
+            form: None,
             acceptance,
             required_capabilities,
             target: target.into(),
@@ -161,10 +164,16 @@ impl TestPlan {
         }
     }
 
+    pub fn with_form(mut self, form: impl Into<String>) -> Self {
+        self.form = Some(form.into());
+        self
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "schema": "test-plan/v1",
             "feature_id": self.feature_id,
+            "form": self.form,
             "acceptance": self.acceptance.iter().map(citation_json).collect::<Vec<_>>(),
             "required_capabilities": self.required_capabilities,
             "target": self.target,
@@ -419,6 +428,7 @@ pub fn plan_from_json(value: &Value) -> Result<TestPlan, String> {
         .collect::<Result<Vec<_>, String>>()?;
     Ok(TestPlan {
         feature_id,
+        form: value.get("form").and_then(Value::as_str).map(str::to_string),
         acceptance,
         required_capabilities,
         target,

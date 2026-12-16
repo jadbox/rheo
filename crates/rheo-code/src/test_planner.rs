@@ -1,13 +1,16 @@
-//! Component-driven test planning from Rheo's `ProgramPlan` reasoning.
+//! Form-driven test planning from Rheo's core reasoning.
 //!
-//! The planner does not re-parse the request or hardcode a product name. It
-//! reads the same components, obligations, realizations, controls, start cell,
-//! and score step that the assembler consumes, and turns each covered
-//! obligation into a typed case.
+//! The planner matches the plan against the core form concepts in
+//! `rheo_reason::form` (`game_loop`, and its refinement `maze`). It reads only
+//! component obligations, slots, declared controls, start cell, and score
+//! step — never template names, product names, or Pac-Man presentation. The
+//! highest matched form selects the scenario level: a plain loop gets the
+//! loop contract; a maze adds motion/collect/score contracts.
 
 use crate::proposal::Citation;
 use crate::test_plan::{Action, Assertion, Step, TestCase, TestPlan};
-use rheo_reason::program_plan::{ComponentKind, ProgramPlan, Realization};
+use rheo_reason::form::{self, FormMatch};
+use rheo_reason::program_plan::ProgramPlan;
 use std::collections::BTreeMap;
 
 pub fn plan_for_program(
@@ -15,152 +18,160 @@ pub fn plan_for_program(
     binary: &str,
     request: &str,
 ) -> Result<TestPlan, String> {
-    let render = component(plan, ComponentKind::Render)
-        .ok_or("test planner gap: program plan has no render component")?;
-    let loop_component = component(plan, ComponentKind::Loop)
-        .ok_or("test planner gap: program plan has no loop component")?;
-    let render_template = template_name(&render.realization);
-    let loop_template = template_name(&loop_component.realization);
-    match (render_template, loop_template) {
-        (Some("maze_render"), Some("maze_loop")) => maze_plan(plan, binary, request),
-        (render, loop_name) => Err(format!(
-            "test planner gap: no scenario rule for render `{render:?}` / loop `{loop_name:?}`"
-        )),
-    }
-}
-
-fn component(plan: &ProgramPlan, kind: ComponentKind) -> Option<&rheo_reason::program_plan::ProgramComponent> {
-    plan.components.iter().find(|component| component.kind == kind)
-}
-
-fn template_name(realization: &Realization) -> Option<&'static str> {
-    match realization {
-        Realization::Template(name) => Some(*name),
-        _ => None,
-    }
-}
-
-fn maze_plan(plan: &ProgramPlan, binary: &str, request: &str) -> Result<TestPlan, String> {
-    let board = component(plan, ComponentKind::Board)
-        .ok_or("test planner gap: maze plan has no board component")?;
-    let render = component(plan, ComponentKind::Render)
-        .ok_or("test planner gap: maze plan has no render component")?;
-    let loop_component = component(plan, ComponentKind::Loop)
-        .ok_or("test planner gap: maze plan has no loop component")?;
-    let motion = component(plan, ComponentKind::Motion);
-    let input = component(plan, ComponentKind::Input);
-    let spawn = component(plan, ComponentKind::Spawn);
-    let collision = component(plan, ComponentKind::Collision);
-    let score = component(plan, ComponentKind::Score);
-
-    if board.obligation.contains("0 <= x <") && board.obligation.contains("0 <= y <") {
-        // The board obligation is cited by the render/start case below.
-    } else {
+    let Some(matched) = form::highest_form(plan) else {
         return Err(format!(
-            "test planner gap: board obligation is not a bounded grid: {}",
-            board.obligation
+            "test planner gap: no core form matched program `{}` obligations",
+            plan.name
         ));
-    }
-
-    let process = |stdin: Option<&str>| {
-        let mut env = BTreeMap::new();
-        env.insert("RHEO_FRAMES".to_string(), "1".to_string());
-        env.insert("RHEO_TRACE".to_string(), "1".to_string());
-        Action::Process {
-            argv: vec!["{binary}".to_string()],
-            stdin: stdin.map(str::to_string),
-            env,
-            cwd: None,
-            timeout_ms: None,
-        }
     };
+    match matched.form.name {
+        "maze" => maze_plan(plan, &matched, binary, request),
+        "game_loop" => game_loop_plan(plan, &matched, binary, request),
+        other => Err(format!("test planner gap: no scenario rule for form `{other}`")),
+    }
+}
 
-    let (start_x, start_y) = plan.start;
-    let mut citations = Vec::new();
-    let render_citation = Citation::new(
-        "<program-plan>",
+fn process(stdin: Option<&str>) -> Action {
+    let mut env = BTreeMap::new();
+    env.insert("RHEO_FRAMES".to_string(), "1".to_string());
+    env.insert("RHEO_TRACE".to_string(), "1".to_string());
+    Action::Process {
+        argv: vec!["{binary}".to_string()],
+        stdin: stdin.map(str::to_string),
+        env,
+        cwd: None,
+        timeout_ms: None,
+    }
+}
+
+fn cited_obligations(matched: &FormMatch<'_>, slots: &[&str]) -> String {
+    slots
+        .iter()
+        .filter_map(|slot| matched.obligation(slot))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn base_observations(plan: &ProgramPlan, matched: &FormMatch<'_>) -> Vec<Assertion> {
+    let mut assertions = vec![Assertion::ExitCode(0), Assertion::StdoutContains("\x1b[H".to_string())];
+    if matched.form.observation.contains(&"score") {
+        assertions.push(Assertion::StdoutContains("\"score\":0".to_string()));
+    }
+    if matched.form.observation.contains(&"over") {
+        assertions.push(Assertion::StdoutContains("\"over\":false".to_string()));
+    }
+    let _ = plan;
+    assertions
+}
+
+fn game_loop_plan(
+    plan: &ProgramPlan,
+    matched: &FormMatch<'_>,
+    binary: &str,
+    request: &str,
+) -> Result<TestPlan, String> {
+    let citation = Citation::new(
+        "<core-form:game_loop>",
         1,
         format!(
-            "{}; {}; {}",
-            board.obligation, render.obligation, loop_component.obligation
+            "{request}: {}",
+            cited_obligations(matched, &["render", "loop"])
         ),
     );
-    let render_index = citations.len();
-    citations.push(render_citation);
+    let mut assertions = base_observations(plan, matched);
+    assertions.push(Assertion::StdoutContains("trace {".to_string()));
+    let cases = vec![TestCase::new(
+        "loop-render-frame",
+        "game loop renders a frame, advances one turn, and reports trace state",
+        0,
+        vec![Step::new(process(None), assertions)],
+    )];
+    let required_capabilities = crate::test_plan::capabilities_for_cases(&cases);
+    Ok(TestPlan::new(
+        plan.name.clone(),
+        vec![citation],
+        required_capabilities,
+        format!("target/debug/{binary}"),
+        cases,
+    )
+    .with_form("game_loop"))
+}
 
-    let render_case = TestCase::new(
-        "render-pacman-hud",
-        "renders a colored Pac-Man maze, ghosts, player and HUD",
-        render_index,
-        vec![Step::new(
-            process(None),
-            vec![
-                Assertion::ExitCode(0),
-                Assertion::StdoutContains("\x1b[38;2;33;33;246m#".to_string()),
-                Assertion::StdoutContains("\x1b[1;38;2;255;220;0mC".to_string()),
-                Assertion::StdoutContains("\x1b[38;2;255;0;0mM".to_string()),
-                Assertion::StdoutContains("\x1b[38;2;255;255;180m.".to_string()),
-                Assertion::StdoutContains("SCORE 0000".to_string()),
-                Assertion::StdoutContains(format!(
-                    "\"player\":[{start_x},{start_y}]"
-                )),
-            ],
-        )],
+fn maze_plan(
+    plan: &ProgramPlan,
+    matched: &FormMatch<'_>,
+    binary: &str,
+    request: &str,
+) -> Result<TestPlan, String> {
+    let frame_citation = Citation::new(
+        "<core-form:game_loop>",
+        1,
+        format!(
+            "{request}: {}",
+            cited_obligations(matched, &["board", "render", "loop"])
+        ),
     );
+    let behavior_citation = Citation::new(
+        "<core-form:maze>",
+        1,
+        cited_obligations(
+            matched,
+            &["motion", "collectibles", "collect", "adversary", "score"],
+        ),
+    );
+    let citations = vec![frame_citation, behavior_citation];
 
-    let mut cases = vec![render_case];
-    let families = if plan.input_families.is_empty() {
-        plan.controls
-            .map(|control| vec![normalize_family(control)])
-            .unwrap_or_default()
-    } else {
-        plan.input_families
-            .iter()
-            .map(|family| normalize_family(family))
-            .collect()
-    };
-    if input.is_some() {
-        let motion = motion.ok_or("test planner gap: input component without motion")?;
-        if !motion.obligation.contains("moves one cell") {
-            return Err(format!(
-                "test planner gap: motion obligation has no one-cell law: {}",
-                motion.obligation
-            ));
+    let (start_x, start_y) = plan.start;
+    let mut render_assertions = base_observations(plan, matched);
+    render_assertions.push(Assertion::StdoutContains("trace {".to_string()));
+    if matched.form.observation.contains(&"actor") {
+        render_assertions.push(Assertion::StdoutContains(format!(
+            "\"actor\":[{start_x},{start_y}]"
+        )));
+    }
+    if matched.form.observation.contains(&"collectibles") {
+        render_assertions.push(Assertion::StdoutContains("\"collectibles\":".to_string()));
+    }
+    if matched.form.observation.contains(&"adversaries") {
+        render_assertions.push(Assertion::StdoutContains("\"adversaries\":".to_string()));
+    }
+    let mut cases = vec![TestCase::new(
+        "maze-render-state",
+        "maze loop renders a frame and exposes the initial form state",
+        0,
+        vec![Step::new(process(None), render_assertions)],
+    )];
+
+    if matched.has("input") {
+        if !matched.has("motion") {
+            return Err("test planner gap: input slot without a motion slot".to_string());
         }
+        let families = if plan.input_families.is_empty() {
+            plan.controls
+                .map(|control| vec![normalize_family(control)])
+                .unwrap_or_default()
+        } else {
+            plan.input_families
+                .iter()
+                .map(|family| normalize_family(family))
+                .collect()
+        };
         if families.is_empty() {
-            return Err("test planner gap: input component declares no key family".to_string());
+            return Err("test planner gap: input slot declares no key family".to_string());
         }
-        let move_citation = Citation::new(
-            "<program-plan>",
-            1,
-            [
-                input.map(|c| c.obligation.as_str()),
-                Some(motion.obligation.as_str()),
-                Some(render.obligation.as_str()),
-                spawn.map(|c| c.obligation.as_str()),
-                collision.map(|c| c.obligation.as_str()),
-                score.map(|c| c.obligation.as_str()),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join("; "),
-        );
-        let move_index = citations.len();
-        citations.push(move_citation);
-        let moved_x = start_x + 1;
-        let scores = collision.is_some() && score.is_some();
+        let scores = matched.has("collect") && matched.has("score");
         let expected_score = if scores { plan.score_step } else { 0 };
+        let moved_x = start_x + 1;
         for family in families {
             let (id, name, stdin) = match family {
                 "arrows" => (
                     "arrow-right-moves-player",
-                    "right arrow moves Pac-Man and collects a pellet",
+                    "right arrow moves the actor and collects a collectible",
                     "\x1b[C",
                 ),
                 "wasd" => (
                     "wasd-right-moves-player",
-                    "wasd right moves Pac-Man and collects a pellet",
+                    "wasd right moves the actor and collects a collectible",
                     "d",
                 ),
                 other => {
@@ -171,23 +182,22 @@ fn maze_plan(plan: &ProgramPlan, binary: &str, request: &str) -> Result<TestPlan
             };
             let mut assertions = vec![
                 Assertion::ExitCode(0),
-                Assertion::StdoutContains(format!("\"player\":[{moved_x},{start_y}]")),
+                Assertion::StdoutContains("\x1b[H".to_string()),
+                Assertion::StdoutContains(format!("\"actor\":[{moved_x},{start_y}]")),
                 Assertion::StdoutContains(format!("\"score\":{expected_score}")),
-                Assertion::StdoutContains(format!("SCORE {expected_score:04}")),
-                Assertion::StdoutContains("\x1b[1;38;2;255;220;0mC".to_string()),
+                Assertion::StdoutContains("\"over\":false".to_string()),
             ];
-            if spawn.is_some() && collision.is_some() && score.is_some() {
-                assertions.push(Assertion::StdoutContains("\"pellets\":".to_string()));
+            if matched.form.observation.contains(&"collectibles") {
+                assertions.push(Assertion::StdoutContains("\"collectibles\":".to_string()));
             }
             cases.push(TestCase::new(
                 id,
                 name,
-                move_index,
+                1,
                 vec![Step::new(process(Some(stdin)), assertions)],
             ));
         }
     }
-    let _ = request;
     let required_capabilities = crate::test_plan::capabilities_for_cases(&cases);
     Ok(TestPlan::new(
         plan.name.clone(),
@@ -195,7 +205,8 @@ fn maze_plan(plan: &ProgramPlan, binary: &str, request: &str) -> Result<TestPlan
         required_capabilities,
         format!("target/debug/{binary}"),
         cases,
-    ))
+    )
+    .with_form("maze"))
 }
 
 fn normalize_family(family: &str) -> &'static str {
@@ -211,25 +222,26 @@ fn normalize_family(family: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rheo_reason::program_plan::plan_program;
+    use rheo_reason::program_plan::{ComponentKind, plan_program};
 
     #[test]
-    fn plan_uses_program_plan_components_controls_and_start() {
+    fn maze_plan_comes_from_core_forms_not_template_or_pacman_names() {
         let program = plan_program(
             "a 28x31 pacman maze with pellets, ghosts, score, arrow keys",
         )
         .expect("program plan");
-        assert_eq!(program.start, (14, 29));
         let plan = plan_for_program(&program, "pacman", "request").expect("test plan");
+        assert_eq!(plan.form.as_deref(), Some("maze"));
         assert_eq!(plan.cases.len(), 2, "{plan:?}");
-        assert_eq!(plan.cases[0].id, "render-pacman-hud");
+        assert_eq!(plan.cases[0].id, "maze-render-state");
         assert_eq!(plan.cases[1].id, "arrow-right-moves-player");
         assert!(plan.acceptance[0].sentence.contains("every board cell"));
-        assert!(plan.acceptance[1].sentence.contains("maps to one direction"));
-        assert!(plan.cases[1].steps[0]
-            .expect
-            .iter()
-            .any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\"score\":10")));
+        assert!(plan.acceptance[1].sentence.contains("contact removes the collectible"));
+        let json = plan.to_json();
+        let assertions = &json["cases"][1]["steps"][0]["expect"];
+        assert!(assertions.as_array().is_some_and(|rows| rows.iter().any(|row| row["text"] == "\"actor\":[15,29]")), "{json}");
+        assert!(assertions.as_array().is_some_and(|rows| rows.iter().any(|row| row["text"] == "\"score\":10")), "{json}");
+        assert!(!json.to_string().contains("255;220;0"), "planner must not hardcode Pac-Man colors: {json}");
     }
 
     #[test]
@@ -249,9 +261,30 @@ mod tests {
     }
 
     #[test]
-    fn an_uncovered_render_template_is_a_named_gap() {
-        let program = plan_program("a 20x20 snake with food, score, wasd").expect("plan");
-        let error = plan_for_program(&program, "snake", "request").expect_err("no scenario");
-        assert!(error.contains("no scenario rule"), "{error}");
+    fn a_non_maze_loop_gets_the_parent_game_loop_form_plan() {
+        let program = plan_program(
+            "a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls",
+        )
+        .expect("plan");
+        let plan = plan_for_program(&program, "snake", "request").expect("loop plan");
+        assert_eq!(plan.form.as_deref(), Some("game_loop"));
+        assert_eq!(plan.cases.len(), 1);
+        assert_eq!(plan.cases[0].id, "loop-render-frame");
+        let expect = &plan.cases[0].steps[0].expect;
+        assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\"score\":0")));
+        assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\"over\":false")));
+        assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "trace {")));
+    }
+
+    #[test]
+    fn a_plan_without_core_form_obligations_is_a_named_gap() {
+        let mut program = plan_program("a 20x20 snake with food, score, wasd").expect("plan");
+        for component in &mut program.components {
+            if component.kind == ComponentKind::Loop {
+                component.obligation = "renamed".to_string();
+            }
+        }
+        let error = plan_for_program(&program, "snake", "request").expect_err("no form");
+        assert!(error.contains("no core form matched"), "{error}");
     }
 }

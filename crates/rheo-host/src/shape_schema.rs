@@ -10,7 +10,7 @@ pub struct ShapeSpec {
     pub surface_cues: &'static [(&'static str, &'static str)],
 }
 
-pub static SHAPE_SPECS: [ShapeSpec; 22] = [
+pub static SHAPE_SPECS: [ShapeSpec; 23] = [
     ShapeSpec { scheme: "definition", slots: &[("term", "term"), ("definiens", "clause")], surface_cues: &[("term", " is "), ("definiens", " defined as "), ("definiens", " refers to "), ("definiens", " means ")] },
     ShapeSpec { scheme: "conditional", slots: &[("premise", "clause"), ("conclusion", "clause")], surface_cues: &[("premise", "if "), ("conclusion", "then "), ("premise", "when "), ("conclusion", "implies ")] },
     ShapeSpec { scheme: "rule", slots: &[("head", "predicate"), ("body", "clause")], surface_cues: &[("body", ":-"), ("head", "Rule:"), ("head", "rule:")] },
@@ -31,6 +31,7 @@ pub static SHAPE_SPECS: [ShapeSpec; 22] = [
     ShapeSpec { scheme: "component", slots: &[("role", "term")], surface_cues: &[("role", "component"), ("role", "module")] },
     ShapeSpec { scheme: "command", slots: &[("operation", "operation")], surface_cues: &[("operation", "$ "), ("operation", "command")] },
     ShapeSpec { scheme: "construction", slots: &[("state", "term"), ("input", "term"), ("rules", "clause"), ("render", "term"), ("running", "term")], surface_cues: &[] },
+    ShapeSpec { scheme: "form", slots: &[("board", "term"), ("motion", "term"), ("collectibles", "term"), ("adversary", "term"), ("input", "term"), ("score", "term"), ("render", "term"), ("loop", "term")], surface_cues: &[] },
     ShapeSpec { scheme: "change_plan", slots: &[("rows", "change_rows")], surface_cues: &[] },
     ShapeSpec { scheme: "operation", slots: &[("subject", "term"), ("object", "term")], surface_cues: &[("operation", "fn "), ("operation", "func "), ("operation", "def "), ("operation", "function ")] },
 ];
@@ -61,6 +62,7 @@ mod tests {
         assert_eq!(slots("conditional").unwrap().get("premise").map(String::as_str), Some("clause"));
         assert_eq!(slots("rule").unwrap().get("head").map(String::as_str), Some("predicate"));
         assert!(spec("proof").is_some());
+        assert!(slots("form").unwrap().contains_key("adversary"));
         assert!(surface_cues("conditional").iter().any(|(_, cue)| *cue == "then "));
     }
 }

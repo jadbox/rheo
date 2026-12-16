@@ -836,13 +836,13 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     source.push_str(template_source.trim_end());
     source.push('\n');
 
+    let binary = binary_name(&plan.name);
     let cargo = format!(
-        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n",
-        binary_name(&plan.name),
-        binary_name(&plan.name)
+        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
+         [workspace]\n"
     );
+    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
     Ok(GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
@@ -850,7 +850,7 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
         ],
         derived,
         templated,
-        test_plan: None,
+        test_plan,
     })
 }
 
@@ -938,6 +938,7 @@ fn assemble_paddle(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram
          [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
          [workspace]\n"
     );
+    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
     Ok(GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
@@ -945,7 +946,7 @@ fn assemble_paddle(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram
         ],
         derived,
         templated,
-        test_plan: None,
+        test_plan,
     })
 }
 
@@ -1124,6 +1125,7 @@ fn assemble_falling(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgra
          [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
          [workspace]\n"
     );
+    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
     Ok(GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
@@ -1131,7 +1133,7 @@ fn assemble_falling(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgra
         ],
         derived,
         templated,
-        test_plan: None,
+        test_plan,
     })
 }
 

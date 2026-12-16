@@ -87,9 +87,9 @@
 
 ## Measurements (2026-12-16)
 
-- **T1/T3:** `rheo-code` lib 110 tests pass (including
-  `test_planner::` 3 component-obligation cases and `sqlite_kv` command
-  surface coverage); `rheo-host` `ocr::` 2 pass and
+- **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
+  form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
+  coverage); `rheo-reason::form` 3 pass; `rheo-host` `ocr::` 2 pass and
   `test_runner::` 5 pass (process match/mismatch, missing capability refusal,
   HTTP service+curl+JSON, Xvfb/display capture + shared OCR mutant, bounded
   loop).
@@ -103,10 +103,12 @@
   and failed the `SCORE 99` mutant; one plan IR/report schema.
 - **T9:** Final project `tmpagents/pacman-final` written only by
   `rheo ask build ... into ...`: classic 28x31 maze, ANSI blue/yellow/red/cyan
-  render, HUD; report 3 matched (render/HUD + one case per declared input
-  family arrow/wasd), 0 failed, 0 refused; development pass 1 exposed
+  render, HUD; report 3 matched (maze form render/trace + one case per declared
+  input family arrow/wasd), 0 failed, 0 refused; development pass 1 exposed
   piped-input race (score stayed 0), fixed in `maze_loop` template; pass 2
-  matched, bounded under 3 passes. The plan cites the `ProgramPlan` component
-  obligations and reads `ProgramPlan.start`, `input_families`, and `score_step`
-  rather than re-parsing the prompt. Static template tests (`rheo-reason
-  template::` 5 pass). Clippy clean for `rheo-code`, `rheo-host`, `rheo-cli`.
+  matched, bounded under 3 passes. The plan is selected by core forms
+  (`rheo_reason::form`: `maze` > `game_loop`) from component obligations and
+  reads `ProgramPlan.start`, `input_families`, `score_step`; no template or
+  Pac-Man-specific presentation assertion remains. Snake build gets form
+  `game_loop` (1 matched). Static template tests (`rheo-reason template::` 5
+  pass). Clippy clean for `rheo-reason`, `rheo-code`, `rheo-host`, `rheo-cli`.

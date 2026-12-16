@@ -39,6 +39,7 @@ pub mod contract_ts;
 pub mod core_ir;
 pub mod domain_pack;
 pub mod effect;
+pub mod form;
 pub mod egraph;
 pub mod error;
 pub mod evidence;
