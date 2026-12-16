@@ -4712,4 +4712,38 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn blessed_seed_sources_are_processed_before_curiosity_ordered_library() {
+        let dir = scratch("blessed-order");
+        let models = dir.join("models");
+        let file = dir.join("zcalc.md");
+        let text = "Zcalc is an algebraic structure.\nZcalc has a carrier that is a vector space.\nZcalc has a quadratic form.\nRule: structured(?x) :- kind(?x, algebraic_structure).\n";
+        fs::write(&file, text).unwrap();
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains");
+        let catalog = base.join("catalog.json");
+        let mut keys = Vec::new();
+        let report = train_domains_with_seeds_progress(
+            &models,
+            vec![TrainInput {
+                key: "library:zcalc.md".to_string(),
+                path: file,
+                kind: "library".to_string(),
+                content: Ok(text.to_string()),
+            }],
+            None,
+            Some(&catalog),
+            &mut |event| {
+                if let DomainTrainEvent::SourceStarted { key, .. } = event {
+                    keys.push(key);
+                }
+            },
+        )
+        .unwrap();
+        assert!(keys.first().is_some_and(|key| key.starts_with("blessed:")), "{keys:?}");
+        assert_eq!(report.blessed_packs, 7, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

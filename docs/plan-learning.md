@@ -1406,3 +1406,26 @@ sources -> 2 candidates, 0 refused. Ledger tamper check rejects with
 shadowed by nonempty library, bare `ask` positional parser with empty library,
 partial ledger recovery leaving shape manifest event refs dangling, and code
 shape/check-output noise (operation shapes with no surface cues/sections).
+
+
+### 12.41 User-testing fixes and clean rebuild
+
+Second user-testing pass found two ordering/extraction defects:
+
+1. Structured theory books also ran `extract_guided`, adding a refused
+   `domain` candidate per source. Structured ingest is now authoritative and
+   `extract_guided` is fallback only; scratch alpha/beta reports 2 sources ->
+   2 candidates, 0 refused; clean library candidates drop 188 -> 61.
+2. Curiosity ordering ran before blessed seed domains, so `logic` and
+   `constitution` promoted before blessed `formal_logic`/
+   `constitutional_law` existed (15 domains vs 13). Blessed inputs now process
+   first, then curiosity-ordered library inputs; regression test asserts the
+   first SourceStarted is `blessed:`. Clean rebuild returns 13 domains, 6 auto
+   admitted, 5 covered_by.
+
+Clean local state: 13 domains, 111 shapes, 61 candidates, ledger
+`ledger_ec9a87b6776948f5` with 347 events (329 KB), all manifest source rows
+event-backed; repeated cached train library skips 29 shape / 36 domain sources
+with unchanged ledger id. Open findings remain in tasks.md (domain answer
+shadowed by library, bare ask parser with empty library, partial ledger
+recovery, code shape/check noise).

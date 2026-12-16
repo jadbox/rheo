@@ -122,13 +122,25 @@ pub fn train_domains_with_seeds_progress(
     let old_id = existing.as_ref().map(|model| model.model_id.clone());
     let mut model = existing.unwrap_or_else(DomainModel::empty);
     let shape_model = crate::model::load(dir)?;
-    let (curiosity, ordered) = crate::explore::curiosity_order(
-        inputs,
+    let (blessed_inputs, library_inputs): (Vec<_>, Vec<_>) = inputs
+        .into_iter()
+        .partition(|input| input.kind == "blessed");
+    let (blessed_scores, blessed_ordered) = crate::explore::curiosity_order(
+        blessed_inputs,
         shape_model.as_ref(),
         old_model.as_ref(),
         Some(&prior_manifest),
     );
-    inputs = ordered;
+    let (library_scores, library_ordered) = crate::explore::curiosity_order(
+        library_inputs,
+        shape_model.as_ref(),
+        old_model.as_ref(),
+        Some(&prior_manifest),
+    );
+    let mut curiosity = blessed_scores;
+    curiosity.extend(library_scores);
+    inputs = blessed_ordered;
+    inputs.extend(library_ordered);
     let curiosity_scores: BTreeMap<String, u32> = curiosity
         .iter()
         .map(|score| (score.source.clone(), score.score))

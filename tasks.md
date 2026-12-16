@@ -225,11 +225,12 @@ training reports stop being separate truth stores.
   domain model ids from ledger events alone without source text.
 - [~] 3.6 Full report projection and library measure. `model ledger`,
   `model verify`, `model stats`, `model domains`, and domain exploration
-  exchanges expose ledger projections; library trial has 265 events (65
-  observe = 29 shape + 36 domain, 64 propose, 64 judge, 34 ablation, 21
-  conflict, 17 exchange), 207 KB, all source rows event-backed, repeated run
-  idempotent. Remaining: make all learning reports strictly fold outputs and
-  remove legacy manifest/model side fields once replay is full.
+  exchanges expose ledger projections; clean library rebuild with the latest
+  extractor has 347 events (70 observe, 64 propose, 81 judge, 54 conflict, 43
+  ablation, 35 exchange), 329 KB, 13 domains / 61 candidates (down from 188),
+  all source rows event-backed, repeated cached run skips all 29/36 sources
+  with unchanged ledger id. Remaining: make all learning reports strictly fold
+  outputs and remove legacy manifest/model side fields once replay is full.
 
 **Falsifier.** Equal training runs produce different ledger ids; dropping,
 reordering, or editing an event leaves the derived model unchanged or passes
@@ -248,7 +249,15 @@ Tested CLI prose/code flows against the local library and a scratch model dir
   candidates=2 with one refused `domain`; beta likewise). Structured ingest is
   now tried first, with `extract_guided` as fallback only when it returns None.
   Regression fixture asserts 2 sources -> 2 candidates, 0 refused. Scratch CLI
-  now reports analyzed=2, promoted=1, covered_by=1, refused=0.
+  reports analyzed=2, promoted=1, covered_by=1, refused=0; clean library drops
+  188 -> 61 candidates.
+- **Fixed — blessed anchors must precede curiosity ordering.** Curiosity order
+  processed high-curiosity library books before blessed packs, so `logic` and
+  `constitution` promoted instead of linking `covered_by` to blessed
+  `formal_logic`/`constitutional_law`, yielding 15 domains instead of 13.
+  Blessed inputs are now processed first; library inputs remain curiosity
+  ordered. Regression fixture checks the first SourceStarted key is `blessed:`;
+  clean rebuild returns 13 domains and 5 covered_by.
 - **Open — learned domain answers shadowed by library.** With books present,
   `domain_answer::maybe_answer` returns `None`, so `rheo ask "what is Clifford
   algebra?"` answers from a library book instead of the trained domain model;
