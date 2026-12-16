@@ -5,9 +5,9 @@
 > [`docs/archive/tasks-2026-12-15-form-domain-learning.md`](./docs/archive/tasks-2026-12-15-form-domain-learning.md).
 > Design notes remain in [`docs/plan-learning.md`](./docs/plan-learning.md).
 >
-> **Focus: the next two big wins.** Move from per-book extraction heuristics to
-> a shared, evidence-weighted learning substrate and a model-guided exploration
-> loop that only keeps patterns proven useful on held-out evidence.
+> **Focus: one learning ledger.** Both models and every report become
+> projections of one append-only, content-addressed event chain. §1 and §2 are
+> complete; §3 is the next structural move.
 >
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier. A claim is not done because it prints a proposal; it is done when a
@@ -171,6 +171,55 @@ model size.
 evidence; a rejected pattern changes future answers; usefulness is claimed
 without an on/off ablation; shape/domain exchange leaks domain semantics into
 the shape model or stores prose; or the same training run is non-deterministic.
+
+## 3. One append-only learning ledger — BIG WIN 3 `[~]`
+
+**Requirement.** Every learned, proposed, judged, conflicted, exchanged, or
+ablated fact is one content-addressed event in a shared ledger. Shape/domain
+models, manifests, stats, and exploration reports are projections of that
+chain; replay and verification need no source text. No subsystem writes learned
+state through a side channel.
+
+**Why super-intelligent.** One chain replaces several partial replay/cache laws
+and repeated extraction paths. Model diffs become ledger diffs, retractions and
+quarantines become reversible views, cache hits key on event inputs, and
+training reports stop being separate truth stores.
+
+**Slices.**
+
+- [x] 3.1 Shared ledger core. `rheo_host::ledger::LearningLedger` persists
+  `learning-ledger.rheom` atomically; events (`observe`, `propose`, `judge`,
+  `conflict`, `exchange`, `ablation`) are linked by parent ids and hashed into
+  `ledger_id`. `verify` rejects tamper/reorder/drop; `append_once` keeps
+  repeated runs idempotent. Unit fixtures cover chain determinism, tamper
+  detection, idempotence, projections, and round-trip persistence.
+- [x] 3.2 Domain learning writes through the ledger. Domain training emits
+  `Observe` for admitted evidence, `Propose`/`Judge` for hypotheses,
+  `Exchange` for shape hints, `Ablation` for usefulness records, and `Conflict`
+  for receipts; domain manifest exchanges are projected from `Exchange` events;
+  `model ledger --json` and `model verify --json` expose the chain. Fixtures
+  assert equal fresh runs have equal ledger ids/events and tampering fails.
+- [~] 3.3 Shape learning writes through the ledger. `absorb_domain_forms`
+  records `domain-model -> shape-model` `Exchange` events and projects its
+  manifest exchanges from the ledger; shape training observations/admissions
+  still need to move from direct writes into ledger events.
+- [ ] 3.4 Cache and single-extraction path. Key cache validity on input digest +
+  extractor + ledger prefix; emit `Observe` once per source; exploration and
+  ablations consume recorded observations/evidence instead of re-running
+  ingestion. No source is extracted twice for attribution.
+- [ ] 3.5 Pure fold and replay. Rebuild shape/domain projections (or their
+  canonical model ids) from ledger events alone; verify ledger and model ids in
+  one replay pass without source text; reject a ledger whose fold disagrees.
+- [ ] 3.6 Full report projection and library measure. `model stats`,
+  `model domains`, `train` reports, and exploration tables read ledger
+  projections rather than separate structs; library trial records event/support
+  counts, replay determinism, and migration of legacy manifests.
+
+**Falsifier.** Equal training runs produce different ledger ids; dropping,
+reordering, or editing an event leaves the derived model unchanged or passes
+replay; replay needs source prose rather than spans/events; a subsystem writes
+model state without a ledger event; cache skips source processing without a
+ledger witness; or ledger events store prose.
 
 ## Guardrails
 
