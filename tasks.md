@@ -189,7 +189,7 @@ oracle mutates a file; the receipt disagrees with file bytes or spans; a
 surface uses a different writer/plan; code→contract explanation lacks spans;
 or an unsupported request receives a guessed patch.
 
-## 3. Next level: lexicon closure and compiler-grade provenance `[~]`
+## 3. Next level: lexicon closure and compiler-grade provenance `[x]`
 
 **Requirement.** Lift both wins one level without adding a second engine or
 writer: prose frames gain a declared attribute/role lexicon, reverse lookup,
@@ -199,7 +199,7 @@ historical receipts by touched-file lineage instead of whole-workspace
 snapshots, carry the `Spec`/`Effect` contract digest and declaration spans,
 and dogfood a real source change.
 
-**Landed (2026-12-16, dogfood pending in 3.6).** `corpora/packs/frames.tsv` is
+**Landed (2026-12-16).** `corpora/packs/frames.tsv` is
 the declared frame lexicon (`brown -> color`, `weigh -> weight`, role aliases,
 `hepatic -> liver`, `organ` memberships) loaded through `frame_pack.rs`; no
 similarity fallback. Natural bank now has **60 rows**: dev 37 (29 answered, 1
@@ -243,11 +243,14 @@ optimize/doc-code diff rows to CLI plus MCP optimize and service update rows.
   receipts verifiable. Include the `Spec`/`Effect` contract digest and
   declaration spans in the receipt. Falsifier: one later unrelated write makes
   an earlier valid receipt unverifiable, or a receipt omits its contract.
-- [~] **3.6 Extended request bank and real source dogfood.** Extend the fixed
+- [x] **3.6 Extended request bank and real source dogfood.** Extend the fixed
   Rust bank with update, generate, delete-refusal, optimize, and doc↔code diff
   rows across CLI, MCP, and service; apply one real source/test change through
   the transaction and retain its receipt. Falsifier: a surface differs on
-  status/receipt or a hand-edited artifact counts as a pass.
+  status/receipt or a hand-edited artifact counts as a pass. Dogfood landed
+  `crates/rheo-read/tests/frame_pack_pack.rs` through `rheo heal --from
+  --write`: coverage test passed in the isolated worktree, `plan_hash
+  547579baeadc3d26`, fresh-oracle receipt verified.
 
 **Gate.** Dev+holdout natural banks report per-frame precision and refusal
 causes with zero unsupported upgrades; reverse/temporal/alias rows cite spans;

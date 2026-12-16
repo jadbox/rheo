@@ -578,10 +578,12 @@ one is refused by name, never smoothed over.
   rows, before/after hashes, pre/postconditions, workspace snapshots, one
   `.rheo/undo` snapshot, one fresh oracle pass (`fresh_oracle`/`oracle_passed`),
   restore-on-red, and a `change-plan/v1` receipt under `.rheo/plans`.
-  `receipt --verify` checks the plan hash, fresh-oracle flag, witness, and
-  current after-images; `gate --plan` accepts a verified applied plan as a
-  witness; `undo` restores the mixed plan byte-for-byte. Deletion still
-  requires versioned-clean source; preview is the default.
+  `receipt --verify` checks the plan hash, fresh-oracle flag, witness,
+  contract digest, and current touched-file after-images; it verifies
+  historical receipts through `parent_plan_hash` lineage rather than requiring
+  the whole workspace snapshot to match. `gate --plan` accepts a verified
+  applied plan as a witness; `undo` restores the mixed plan byte-for-byte.
+  Deletion still requires versioned-clean source; preview is the default.
 - **API reuse is compiler-verified, not prose-guessed.** A candidate with only
   documentation overlap is not admitted, an uninstalled crate cannot be
   selected, a compatible project utility is preferred, and ambiguous or absent
