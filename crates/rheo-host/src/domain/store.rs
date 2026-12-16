@@ -107,6 +107,8 @@ pub struct DomainManifest {
     pub sources: BTreeMap<String, DomainTrainedSource>,
     #[serde(default)]
     pub last_receipt: Option<DomainReceipt>,
+    #[serde(default)]
+    pub exchanges: Vec<crate::explore::ExchangeRecord>,
 }
 
 impl Default for DomainManifest {
@@ -117,6 +119,7 @@ impl Default for DomainManifest {
             model_id: String::new(),
             sources: BTreeMap::new(),
             last_receipt: None,
+            exchanges: Vec::new(),
         }
     }
 }
@@ -128,6 +131,9 @@ impl DomainManifest {
                 "domain manifest: unsupported version {} (expected {DOMAIN_MANIFEST_VERSION})",
                 self.version
             ));
+        }
+        for exchange in &self.exchanges {
+            exchange.verify()?;
         }
         Ok(())
     }
@@ -161,6 +167,7 @@ pub struct DomainTrainReport {
     pub promoted_ids: Vec<String>,
     pub quarantined_ids: Vec<String>,
     pub ledger: crate::domain::LedgerStats,
+    pub exploration: crate::explore::ExplorationReport,
     pub model_path: PathBuf,
     pub manifest_path: PathBuf,
 }
@@ -196,6 +203,7 @@ impl DomainTrainReport {
             "quarantined_ids": self.quarantined_ids,
             "refused_causes": self.refused_causes,
             "ledger": self.ledger,
+            "exploration": self.exploration,
             "model": self.model_path.display().to_string(),
             "manifest": self.manifest_path.display().to_string(),
         })

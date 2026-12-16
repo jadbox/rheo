@@ -180,6 +180,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 report.ledger.conflict_receipts,
                 report.ledger.covered_by
             );
+            print_exploration(&report);
             println!("manifest: {}", report.manifest_path.display());
         }
         return Ok(ExitCode::SUCCESS);
@@ -287,8 +288,28 @@ fn print_domain_progress(
 ) {
     use rheo_host::domain::DomainTrainEvent;
     match event {
-        DomainTrainEvent::SourceStarted { index, total, key } => {
-            eprintln!("[domains] {index}/{total} processing {key}");
+        DomainTrainEvent::SourceStarted {
+            index,
+            total,
+            key,
+            curiosity,
+        } => {
+            eprintln!("[domains] {index}/{total} processing {key} (curiosity={curiosity})");
+        }
+        DomainTrainEvent::HypothesisDecided {
+            source,
+            kind,
+            name,
+            status,
+            cause,
+        } => {
+            eprintln!(
+                "[explore] {status} {kind} {name} ({source}){}",
+                cause
+                    .as_deref()
+                    .map(|cause| format!(": {cause}"))
+                    .unwrap_or_default()
+            );
         }
         DomainTrainEvent::CandidateSeen { name, kind, schema } => {
             eprintln!("[domains] candidate {name} [{kind}] schema={schema}");
@@ -339,6 +360,96 @@ fn print_domain_progress(
     }
 }
 
+fn print_exploration(report: &rheo_host::domain::DomainTrainReport) {
+    let exploration = &report.exploration;
+    if exploration.curiosity.is_empty()
+        && exploration.hypotheses.is_empty()
+        && exploration.ablations.is_empty()
+        && exploration.exchanges.is_empty()
+    {
+        return;
+    }
+    println!(
+        "  exploration: {} source(s) ordered by curiosity; {} accepted, {} rejected; held-out {}/{}",
+        exploration.curiosity.len(),
+        exploration.accepted,
+        exploration.rejected,
+        exploration.held_out_matched,
+        exploration.held_out_checked
+    );
+    for score in exploration.curiosity.iter().take(8) {
+        println!(
+            "    curiosity {} score={} forms={} reasons={}",
+            score.source,
+            score.score,
+            score.forms_total,
+            if score.reasons.is_empty() {
+                "none".to_string()
+            } else {
+                score.reasons.join(",")
+            }
+        );
+    }
+    if !exploration.hypotheses.is_empty() {
+        println!("    hypotheses:");
+        for decision in &exploration.hypotheses {
+            println!(
+                "      [{}] {} {} {} @ {} {}",
+                decision.status,
+                decision.kind,
+                decision.name,
+                decision.locator,
+                decision.source,
+                decision
+                    .cause
+                    .as_deref()
+                    .map(|cause| format!(" · {cause}"))
+                    .unwrap_or_else(|| format!(" · {}", decision.witness))
+            );
+        }
+    }
+    if !exploration.by_scheme.is_empty() {
+        for (scheme, stats) in &exploration.by_scheme {
+            println!(
+                "    held-out {}: {}/{} precision={}bps recall={}bps sources={}",
+                scheme,
+                stats.held_out_matched,
+                stats.held_out_blocks,
+                stats.precision_bps,
+                stats.recall_bps,
+                stats.sources
+            );
+        }
+    }
+    let useful = exploration
+        .ablations
+        .iter()
+        .filter(|ablation| ablation.verdict == "useful" || ablation.verdict == "changed_schema")
+        .count();
+    println!(
+        "    ablations: {} ({} useful); exchanges: {}",
+        exploration.ablations.len(),
+        useful,
+        exploration.exchanges.len()
+    );
+    for ablation in &exploration.ablations {
+        if ablation.verdict != "useful" && ablation.verdict != "changed_schema" {
+            continue;
+        }
+        println!(
+            "      {} {} {} on={} off={} delta={} [{}] {}",
+            ablation.kind,
+            ablation.target,
+            ablation.metric,
+            ablation.on,
+            ablation.off,
+            ablation.delta,
+            ablation.verdict,
+            ablation.witness
+        );
+    }
+}
+
 fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainReport) {
     println!(
         "trained domains {label}: {} analyzed, {} skipped, {} refused; {} promoted, {} quarantined, {} expectations; {} domain(s) total",
@@ -382,6 +493,7 @@ fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainRepor
         report.ledger.conflict_receipts,
         report.ledger.covered_by
     );
+    print_exploration(report);
     println!("domain manifest: {}", report.manifest_path.display());
 }
 
@@ -792,6 +904,15 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     .filter(|contribution| contribution.relation == "covered_by")
                     .cloned()
                     .collect();
+                let mut exchanges = manifest
+                    .as_ref()
+                    .map(|manifest| manifest.exchanges.clone())
+                    .unwrap_or_default();
+                if let Some(shape_manifest) = rheo_host::model::load_manifest(&dir)? {
+                    exchanges.extend(shape_manifest.exchanges);
+                }
+                exchanges.sort();
+                exchanges.dedup();
                 let conflicts: Vec<_> = domain_model
                     .candidates
                     .iter()
@@ -870,6 +991,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "fingerprints": domain_model.fingerprints,
                         "conflict_receipts": domain_model.conflict_receipts,
                         "ledger": domain_model.ledger_stats(),
+                        "exchanges": exchanges,
                         "covered_by": covered_by,
                         "conflicts": conflicts,
                         "summary": {
@@ -882,6 +1004,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                             "fingerprints": domain_model.fingerprints.len(),
                             "multi_source_fingerprints": domain_model.fingerprints.iter().filter(|fingerprint| fingerprint.support > 1).count(),
                             "conflict_receipts": domain_model.conflict_receipts.len(),
+                            "exchanges": exchanges.len(),
                             "covered_by": covered_by.len(),
                             "conflicts": conflicts.len(),
                         },

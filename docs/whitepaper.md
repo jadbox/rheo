@@ -1005,8 +1005,9 @@ them; repeated family shapes generalize with witnessed
 canonical term and claim/rule fingerprint ledgers aggregate distinct-source
 support with exact source spans across active domains, and conflicts become
 named receipts (never silent overwrites), duplicate sources resolve to verified
-`covered_by` witnesses by name or evidence overlap, and per-source training rows
-record
+`covered_by` witnesses by name or evidence overlap; training is ordered by
+curiosity and admits proposals only through held-out/counterexample gates with
+recorded ablations and two-way model exchanges; per-source training rows record
 admitted/covered_by/quarantined/refused or no-structured-surface partitions
 with named causes. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes/claims,

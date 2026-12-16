@@ -547,6 +547,8 @@ pub struct ShapeManifest {
     pub sources: BTreeMap<String, TrainedSource>,
     #[serde(default)]
     pub last_receipt: Option<ModelReceipt>,
+    #[serde(default)]
+    pub exchanges: Vec<crate::explore::ExchangeRecord>,
 }
 
 impl Default for ShapeManifest {
@@ -557,6 +559,7 @@ impl Default for ShapeManifest {
             model_id: String::new(),
             sources: BTreeMap::new(),
             last_receipt: None,
+            exchanges: Vec::new(),
         }
     }
 }
@@ -568,6 +571,9 @@ impl ShapeManifest {
                 "shape manifest: unsupported version {} (expected {MANIFEST_VERSION})",
                 self.version
             ));
+        }
+        for exchange in &self.exchanges {
+            exchange.verify()?;
         }
         Ok(())
     }
@@ -865,11 +871,14 @@ pub fn absorb_domain_forms(
     let old_id = model.model_id.clone();
     let mut seen: BTreeSet<(String, String, String)> = BTreeSet::new();
     let mut changed = 0usize;
+    let mut absorbed_sources: BTreeSet<String> = BTreeSet::new();
+    let mut form_sources: BTreeSet<String> = BTreeSet::new();
     for evidence in domain.evidence.values().filter(|evidence| evidence.admitted) {
         for unit in &evidence.units {
             let Some(form) = domain_unit_form(&unit.kind) else {
                 continue;
             };
+            form_sources.insert(evidence.source.clone());
             if !seen.insert((
                 form.to_string(),
                 evidence.source.clone(),
@@ -892,10 +901,32 @@ pub fn absorb_domain_forms(
             let (added, merged) = model.upsert(shape);
             if added || merged {
                 changed += 1;
+                absorbed_sources.insert(evidence.source.clone());
             }
         }
     }
     if changed == 0 {
+        if form_sources.is_empty() {
+            return Ok(0);
+        }
+        let record = crate::explore::ExchangeRecord::new(
+            "domain-model",
+            "shape-model",
+            &domain.model_id,
+            "domain_forms_to_shape",
+            "shape_model.domain_forms",
+            0,
+            &format!("absorbed=0;sources={}", form_sources.len()),
+            form_sources.into_iter().collect(),
+            true,
+            true,
+        );
+        if !manifest.exchanges.contains(&record) {
+            manifest.exchanges.push(record);
+            manifest.exchanges.sort();
+            manifest.exchanges.dedup();
+            save(dir, &model, &manifest)?;
+        }
         return Ok(0);
     }
     model.normalize();
@@ -906,6 +937,23 @@ pub fn absorb_domain_forms(
     model.parent_id = Some(old_id);
     model.model_id = new_id.clone();
     manifest.model_id = new_id;
+    manifest.exchanges.push(crate::explore::ExchangeRecord::new(
+        "domain-model",
+        "shape-model",
+        &domain.model_id,
+        "domain_forms_to_shape",
+        "shape_model.domain_forms",
+        changed,
+        &format!(
+            "absorbed={changed};sources={}",
+            absorbed_sources.len()
+        ),
+        absorbed_sources.into_iter().collect(),
+        true,
+        true,
+    ));
+    manifest.exchanges.sort();
+    manifest.exchanges.dedup();
     save(dir, &model, &manifest)?;
     Ok(changed)
 }
@@ -2842,6 +2890,15 @@ mod tests {
         assert!(!text.contains("hash-book") || text.contains("book.txt"));
         assert!(!text.contains("logic"));
         assert!(!text.contains("DomainRecord"));
+        let manifest = load_manifest(&model_dir).unwrap().unwrap();
+        manifest.verify().unwrap();
+        assert!(manifest.exchanges.iter().any(|exchange| {
+            exchange.teacher == "domain-model"
+                && exchange.student == "shape-model"
+                && exchange.kind == "domain_forms_to_shape"
+                && exchange.domain_neutral
+                && exchange.evidence_gated
+        }), "{:?}", manifest.exchanges);
         assert_eq!(absorb_domain_forms(&model_dir, &domain).unwrap(), 0);
         assert_eq!(load(&model_dir).unwrap().unwrap().model_id, updated.model_id);
         let _ = fs::remove_dir_all(&dir);

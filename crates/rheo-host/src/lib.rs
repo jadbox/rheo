@@ -13,6 +13,7 @@ mod documents;
 pub mod domain;
 pub mod domain_induct;
 pub mod doc_outline;
+pub mod explore;
 pub mod schema;
 pub mod shape_schema;
 pub mod form;

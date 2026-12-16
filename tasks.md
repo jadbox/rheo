@@ -108,7 +108,7 @@ a spelling variant changes identity; a conflict picks a last writer; a
 covered_by link has no shared evidence witness; or a canonical ledger entry
 cannot be replayed to its source spans.
 
-## 2. Model-guided active exploration and usefulness loop — BIG WIN 2 `[ ]`
+## 2. Model-guided active exploration and usefulness loop — BIG WIN 2 `[x]`
 
 **Requirement.** Let the shape and domain models drive what training explores
 next, then keep only what improves held-out performance: rank candidate
@@ -125,28 +125,47 @@ model size.
 
 **Slices.**
 
-- [ ] 2.1 Uncertainty/curiosity score. Score each book/section by current
-  model coverage: uncovered forms/schemas, low-support shapes, conflicting
-  claims, high form density without a domain, and unresolved refusals.
-- [ ] 2.2 Hypothesis proposals. From curiosity regions, propose candidate
-  blocks/claims/relations (text-free ids + exact spans) and route them through
-  the existing deterministic extractors/gates; no LLM in the answer path.
-- [ ] 2.3 Held-out and counterexample gate. Evaluate every proposed pattern on
-  held-out sections/sources and known counterexamples; keep only patterns that
-  preserve or improve per-scheme precision/recall; record abstention causes.
-- [ ] 2.4 Usefulness attribution. For each accepted shape/domain/rule, run an
-  ablation with it off vs on (domain claim extraction, schema routing, proof
-  derivations, form retrieval) and record the delta; low-utility artifacts stay
-  witnessed but rank low or quarantine.
-- [ ] 2.5 Curriculum and progress. Order training by curiosity/usefulness,
-  stream per-source exploration decisions, and show the accepted/rejected
-  hypothesis table plus held-out denominator in `train library`.
-- [ ] 2.6 Two-way model exchange. Shape cues/roles rank domain hints; domain
-  canonical forms enrich shape families; record which model taught which and
-  verify both models remain domain-neutral/evidence-gated.
-- [ ] 2.7 Gold fixtures and library trial. Deterministic fixtures for curiosity
-  ordering, held-out rejection, counterexample refusal, and ablation; run on the
-  library and keep only measured gains.
+- [x] 2.1 Curiosity scoring. `explore::curiosity_score` scores each source
+  and its form-bearing sections from uncovered/low-support forms, low-support
+  shapes, high form density without a domain, conflict-receipt spans, and
+  unresolved manifest refusals; `curiosity_order` sorts deterministically by
+  score then source key.
+- [x] 2.2 Hypothesis proposals. `explore::propose_hypotheses` proposes
+  text-free `StructuredUnit` ids from explicit theory blocks and line forms
+  with exact locators; `route_extraction_hypotheses` routes accepted novel
+  units through `apply_structured_units`/admission replay; no LLM in the path.
+- [x] 2.3 Held-out/counterexample gate. `evaluate_hypotheses` checks
+  cross-source/held-out kind->role consistency, replays, and active term
+  counterexamples; acceptance requires admitted extraction with no held-out
+  precision/recall regression; named causes (`held_out_unseen`,
+  `held_out_precision:*`, `counterexample:term_kind*`, admission causes) are
+  recorded and rejected proposals leave extraction unchanged.
+- [x] 2.4 Usefulness attribution. Recorded on/off ablations: domain claim
+  extraction and schema routing with shape hints on/off, rule-conclusion
+  (`uses`/`has_component`) proof derivations, form retrieval from supported
+  cues, and per-hypothesis unit utility. Low-utility hypotheses are rejected
+  and single-source shapes remain witnessed but rank below supported shapes.
+- [x] 2.5 Curriculum/progress. Domain training orders inputs by curiosity
+  score and streams curiosity, hypothesis decisions, and existing progress;
+  `train domains`/`train library` reports include `exploration` (curiosity,
+  hypothesis table, per-scheme held-out precision/recall, ablations,
+  exchanges) and print it in human output.
+- [x] 2.6 Two-way exchange. Shape hints rank domain sections and emit
+  `ExchangeRecord`s (shape-model -> domain-model) persisted in the domain
+  manifest; `absorb_domain_forms` records domain-model -> shape-model
+  exchanges in the shape manifest; both manifests verify records require
+  `domain_neutral && evidence_gated`; `model domains --json` exposes combined
+  exchanges. Shape semantics remain generic and domain models evidence-gated.
+- [x] 2.7 Fixtures and library trial. Fixtures cover curiosity ordering,
+  held-out acceptance/rejection, counterexample refusal with unchanged
+  extraction, useful unit ablation, exchange verification, and deterministic
+  scheme held-out stats. Library v32 trial: 36 ordered sources; 64 hypotheses
+  (12 accepted, 52 rejected: 26 precision 0, 24 unseen, 2 recall 2600 bps);
+  held-out checked 2027/matched 902; 8 shape_hints exchanges; ablations
+  domain_claim_extraction useful 2/neutral 6, schema_routing useful 8,
+  form_retrieval useful 8/witness-only 5, proof_derivation neutral 2; model
+  verify passes (13 domains, 115 shapes, 238 sections, 262 fingerprints, 1280
+  terms, 21 receipts).
 
 **Falsifier.** Exploration admits a pattern without held-out/counterexample
 evidence; a rejected pattern changes future answers; usefulness is claimed

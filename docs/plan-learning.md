@@ -1329,3 +1329,25 @@ receipt fixtures close §1. Local v31 model: 13 domains, 1,280 terms (35
 multi-source, 21 conflicts), 262 fingerprints (1 multi-source, 248 claim, 14
 rule, 286 spans), 21 receipts, 58 active contributions (5 covered_by: 3
 name_exact, 2 name_similar).
+
+
+### 12.37 Model-guided exploration and usefulness loop (v32)
+
+`explore` adds deterministic curiosity scoring over sources and sections,
+curiosity-ordered training, text-free hypothesis proposals from explicit
+blocks/line forms, a held-out/counterexample gate, and named usefulness
+ablations. Novel proposals route through the existing structured extractor and
+are kept only when extraction stays admitted with no held-out precision/recall
+regression; rejected proposals leave extraction unchanged. `DomainTrainReport`
+carries the exploration table plus per-scheme held-out precision/recall, and
+the CLI streams decisions and prints the table. Two-way exchange records
+persist in the domain/shape manifests and `model domains --json` exposes the
+combined ledger.
+
+Local v32 trial: 36 sources ordered; 64 hypotheses, 12 accepted (corroborated
+extracted), 52 rejected (26 held-out precision 0 bps, 24 unseen, 2 recall 2600
+bps); held-out checked 2027/matched 902; 8 shape-hints exchanges; ablations
+domain claim extraction useful 2/neutral 6 (OpenLogic +50, Calculus +17),
+schema routing useful 8, form retrieval useful 8/witness-only 5, proof
+derivation neutral 2; per-scheme held-out: language 200/202, logic 212/227,
+markup 132/132, mathematics 95/95, shell 33/33, law 5/5. `model verify` passes.

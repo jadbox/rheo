@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v31";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v32";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -4188,6 +4188,20 @@ mod tests {
             expectation.origin.starts_with("shape:")
                 && expectation.origin_model_id.as_deref() == Some(shape_model.model_id.as_str())
                 && expectation.satisfied_by.is_some()
+        }));
+        assert!(!report.exploration.curiosity.is_empty());
+        assert!(report.exploration.accepted + report.exploration.rejected
+            >= report.exploration.hypotheses.len());
+        for exchange in &report.exploration.exchanges {
+            exchange.verify().unwrap();
+            assert_eq!(exchange.teacher, "shape-model");
+            assert_eq!(exchange.student, "domain-model");
+        }
+        let domain_manifest =
+            crate::domain::load_domain_manifest(&models).unwrap().unwrap();
+        domain_manifest.verify().unwrap();
+        assert!(report.exploration.ablations.iter().any(|ablation| {
+            ablation.kind == "form_retrieval"
         }));
         let _ = fs::remove_dir_all(&dir);
     }

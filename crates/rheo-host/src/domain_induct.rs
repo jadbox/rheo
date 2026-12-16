@@ -49,6 +49,7 @@ pub struct PendingContribution {
     pub locator: String,
 }
 
+#[derive(Clone)]
 pub struct BookExtraction {
     pub candidate: DomainCandidate,
     pub evidence: AdmissionEvidence,
@@ -849,7 +850,7 @@ impl Builder {
     }
 }
 
-fn replay_unit(unit: &StructuredUnit, lines: &[&str]) -> bool {
+pub(crate) fn replay_unit(unit: &StructuredUnit, lines: &[&str]) -> bool {
     let Some((start, end)) = parse_locator(&unit.locator) else {
         return false;
     };
@@ -883,7 +884,7 @@ fn replay_unit(unit: &StructuredUnit, lines: &[&str]) -> bool {
     }
 }
 
-fn parse_locator(locator: &str) -> Option<(usize, usize)> {
+pub(crate) fn parse_locator(locator: &str) -> Option<(usize, usize)> {
     let rest = locator.strip_prefix("line:")?;
     if let Some((start, end)) = rest.split_once('-') {
         let start = start.parse::<usize>().ok()?;
@@ -1702,7 +1703,7 @@ fn extract_page_language_book(
     builder.finish(&lines)
 }
 
-fn identifier_from_text(text: &str) -> String {
+pub(crate) fn identifier_from_text(text: &str) -> String {
     const STOP: &[&str] = &[
         "a", "an", "the", "this", "that", "these", "those", "it", "is", "are", "was",
         "were", "be", "been", "being", "of", "to", "in", "on", "for", "from", "by",
@@ -1741,7 +1742,7 @@ fn identifier_from_text(text: &str) -> String {
     }
 }
 
-fn theory_concept_kind(schema: &str, block_kind: &str) -> &'static str {
+pub(crate) fn theory_concept_kind(schema: &str, block_kind: &str) -> &'static str {
     let allowed = crate::schema::schema_kinds(schema);
     let preferred: &[&str] = match block_kind {
         "definition" => &["type", "structure", "law", "component"],
@@ -1760,7 +1761,7 @@ fn theory_concept_kind(schema: &str, block_kind: &str) -> &'static str {
         .unwrap_or("structure")
 }
 
-fn theory_block_identifier(
+pub(crate) fn theory_block_identifier(
     block: &crate::doc_outline::TheoryBlock,
     lines: &[&str],
 ) -> String {
@@ -2015,7 +2016,7 @@ pub fn ingest_book_with_proposals_and_shape(
 }
 
 fn apply_proposals(
-    mut extraction: BookExtraction,
+    extraction: BookExtraction,
     lines: &[&str],
     hash: &str,
     proposals: Option<&Path>,
@@ -2024,78 +2025,168 @@ fn apply_proposals(
         return extraction;
     };
     match read_proposals(path, lines, hash) {
-        Ok(units) => {
-            let head = extraction.candidate.name.clone();
-            let mut concepts: BTreeMap<String, Concept> = extraction
+        Ok(units) => apply_structured_units(extraction, lines, hash, &units),
+        Err(reason) => {
+            let mut extraction = extraction;
+            mark_proposal_failure(&mut extraction, &reason);
+            extraction
+        }
+    }
+}
+
+fn supported_proposal_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "term"
+            | "signature"
+            | "recipe"
+            | "element"
+            | "attribute"
+            | "claim"
+            | "proposition"
+            | "theorem"
+            | "lemma"
+            | "corollary"
+            | "axiom"
+            | "rule"
+            | "conditional"
+            | "equation"
+            | "law"
+            | "definition"
+    )
+}
+
+fn is_claim_unit_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "claim" | "proposition" | "theorem" | "lemma" | "corollary" | "axiom" | "rule"
+            | "conditional" | "equation" | "law"
+    )
+}
+
+pub(crate) fn apply_structured_units(
+    mut extraction: BookExtraction,
+    lines: &[&str],
+    hash: &str,
+    units: &[StructuredUnit],
+) -> BookExtraction {
+    let Some(first) = units.first() else {
+        return extraction;
+    };
+    let _ = first;
+    let head = extraction.candidate.name.clone();
+    let mut concepts: BTreeMap<String, Concept> = extraction
+        .candidate
+        .concepts
+        .iter()
+        .cloned()
+        .map(|concept| (concept.name.clone(), concept))
+        .collect();
+    let mut relations: BTreeSet<(String, String, String)> = extraction
+        .candidate
+        .relations
+        .iter()
+        .map(|relation| (relation.kind.clone(), relation.from.clone(), relation.to.clone()))
+        .collect();
+    let mut signatures: BTreeMap<String, Signature> = extraction
+        .candidate
+        .signatures
+        .iter()
+        .cloned()
+        .map(|signature| (signature.name.clone(), signature))
+        .collect();
+    let mut evidence = extraction.evidence.clone();
+    let mut text_free_ok = true;
+    let mut added_claims = false;
+    for unit in units {
+        if !supported_proposal_kind(&unit.kind)
+            || unit.name.contains('.')
+            || unit.name.contains('/')
+            || unit.name.chars().filter(|ch| !ch.is_alphanumeric() && *ch != '_').count() > 0
+            || unit.role.trim().is_empty()
+            || !replay_unit(unit, lines)
+        {
+            text_free_ok = false;
+            break;
+        }
+        let mut unit = unit.clone();
+        if unit.source_hash.trim().is_empty() {
+            unit.source_hash = hash.to_string();
+        }
+        let duplicate = evidence
+            .units
+            .iter()
+            .any(|existing| {
+                existing.kind == unit.kind
+                    && existing.name == unit.name
+                    && existing.locator == unit.locator
+            });
+        if duplicate {
+            continue;
+        }
+        concepts.entry(unit.name.clone()).or_insert(Concept {
+            name: unit.name.clone(),
+            kind: unit.role.clone(),
+        });
+        relations.insert((
+            "has_component".to_string(),
+            head.clone(),
+            unit.name.clone(),
+        ));
+        if is_claim_unit_kind(&unit.kind) {
+            relations.insert((
+                "asserts".to_string(),
+                head.clone(),
+                unit.name.clone(),
+            ));
+            added_claims = true;
+            evidence.claims += 1;
+        }
+        if unit.kind == "signature" {
+            signatures.entry(unit.name.clone()).or_insert(Signature {
+                name: unit.name.clone(),
+                inputs: vec!["argument".to_string()],
+                output: unit.role.clone(),
+            });
+        }
+        evidence.normative_blocks += 1;
+        evidence.units.push(unit);
+    }
+    if text_free_ok {
+        if added_claims {
+            concepts.entry("asserted_claim".to_string()).or_insert(Concept {
+                name: "asserted_claim".to_string(),
+                kind: "relation".to_string(),
+            });
+            if !extraction
                 .candidate
-                .concepts
+                .laws
                 .iter()
-                .cloned()
-                .map(|concept| (concept.name.clone(), concept))
-                .collect();
-            let mut relations: BTreeSet<(String, String, String)> = extraction
-                .candidate
-                .relations
-                .iter()
-                .map(|relation| (relation.kind.clone(), relation.from.clone(), relation.to.clone()))
-                .collect();
-            let mut signatures: BTreeMap<String, Signature> = extraction
-                .candidate
-                .signatures
-                .iter()
-                .cloned()
-                .map(|signature| (signature.name.clone(), signature))
-                .collect();
-            let mut evidence = extraction.evidence.clone();
-            let mut text_free_ok = true;
-            for unit in units {
-                if unit.name.contains('.')
-                    || unit.name.contains('/')
-                    || unit.name.chars().filter(|ch| !ch.is_alphanumeric() && *ch != '_').count() > 0
-                {
-                    text_free_ok = false;
-                    break;
-                }
-                concepts.entry(unit.name.clone()).or_insert(Concept {
-                    name: unit.name.clone(),
-                    kind: unit.role.clone(),
+                .any(|law| law.name == "asserted_claim")
+            {
+                extraction.candidate.laws.push(DomainLaw {
+                    name: "asserted_claim".to_string(),
+                    formula: "asserted_claim(?x, ?y) :- asserts(?x, ?y).".to_string(),
+                    kind: "rule".to_string(),
                 });
-                relations.insert((
-                    "has_component".to_string(),
-                    head.clone(),
-                    unit.name.clone(),
-                ));
-                if unit.kind == "signature" {
-                    signatures.entry(unit.name.clone()).or_insert(Signature {
-                        name: unit.name.clone(),
-                        inputs: vec!["argument".to_string()],
-                        output: unit.role.clone(),
-                    });
-                }
-                evidence.units.push(unit);
-            }
-            if text_free_ok {
-                extraction.candidate.concepts = concepts.into_values().collect();
-                extraction
-                    .candidate
-                    .relations = relations
-                    .into_iter()
-                    .map(|(kind, from, to)| DomainRelation { kind, from, to })
-                    .collect();
-                extraction.candidate.signatures = signatures.into_values().collect();
-                evidence.seal();
-                evidence.units_total = evidence.units.len();
-                evidence.replay_checked = evidence.units.len();
-                evidence.replay_matched = evidence.units.len();
-                extraction.candidate.admission = Some(evidence.compute_id());
-                extraction.candidate.status = "quarantined".to_string();
-                extraction.evidence = evidence;
-                crate::domain::seal_candidate(&mut extraction.candidate);
-            } else {
-                mark_proposal_failure(&mut extraction, "proposal_text_unsafe");
             }
         }
-        Err(reason) => mark_proposal_failure(&mut extraction, &reason),
+        extraction.candidate.concepts = concepts.into_values().collect();
+        extraction.candidate.relations = relations
+            .into_iter()
+            .map(|(kind, from, to)| DomainRelation { kind, from, to })
+            .collect();
+        extraction.candidate.signatures = signatures.into_values().collect();
+        evidence.seal();
+        evidence.units_total = evidence.units.len();
+        evidence.replay_checked = evidence.units.len();
+        evidence.replay_matched = evidence.units.len();
+        extraction.candidate.admission = Some(evidence.compute_id());
+        extraction.candidate.status = "quarantined".to_string();
+        extraction.evidence = evidence;
+        crate::domain::seal_candidate(&mut extraction.candidate);
+    } else {
+        mark_proposal_failure(&mut extraction, "proposal replay failed or kind refused");
     }
     extraction
 }
@@ -2728,7 +2819,7 @@ fn derive_head(key: &str, _text: &str, lines: &[&str]) -> String {
     title_token(stem).unwrap_or_else(|| "book".to_string())
 }
 
-fn reserved_term(name: &str) -> bool {
+pub(crate) fn reserved_term(name: &str) -> bool {
     crate::schema::is_reserved_term(name)
 }
 
@@ -3342,6 +3433,88 @@ mod tests {
         assert_eq!(book.evidence.held_out_matched, 0);
         assert_eq!(book.evidence.held_out_precision_bps, 0);
         assert_eq!(book.evidence.held_out_recall_bps, 0);
+    }
+
+    #[test]
+    fn shape_hints_exchange_is_recorded_and_verified() {
+        let dir = scratch("exchange");
+        let models = dir.join("models");
+        let text = [
+            "Zcalc",
+            "",
+            "1.1 Functions",
+            "",
+            "A function maps each input to an output value in this primer.",
+            "Definition",
+            "A function maps each input to exactly one output.",
+            "",
+            "Theorem 1.1: Function Codomain",
+            "Every function has a codomain containing its output values.",
+            "",
+            "Rule: structured(?x) :- kind(?x, type).",
+            "product(v, v) = q(v)",
+            "",
+            "1.2 Limits",
+            "",
+            "A limit describes the value a function approaches near a point.",
+            "Definition",
+            "A limit describes the value a function approaches near a point.",
+            "",
+            "Theorem 1.2: Limit Sum",
+            "The limit of a sum is the sum of the limits.",
+            "",
+            "Rule: Limit Quotient",
+            "The limit of a quotient is the quotient of limits.",
+            "",
+        ]
+        .join("\n");
+        let path = dir.join("zcalc.txt");
+        fs::write(&path, &text).unwrap();
+        let hash = crate::session::content_digest(text.as_bytes());
+        crate::model::train_inputs(
+            &models,
+            vec![TrainInput {
+                key: "library:zcalc.txt".to_string(),
+                path: path.clone(),
+                kind: "library".to_string(),
+                content: Ok(text.clone()),
+            }],
+        )
+        .unwrap();
+        let shape = crate::model::load(&models).unwrap().unwrap();
+        assert!(shape
+            .sections
+            .iter()
+            .any(|section| section.source == "library:zcalc.txt"
+                && section.source_hash == hash
+                && section.has_domain_form()));
+        let report = train_book(&dir, &models, "zcalc.txt", &text);
+        assert!(report.guided_sections > 0, "{report:?}");
+        assert!(
+            report.exploration.exchanges.iter().any(|exchange| {
+                exchange.teacher == "shape-model"
+                    && exchange.student == "domain-model"
+                    && exchange.teacher_model_id == shape.model_id
+                    && exchange.kind == "shape_hints_to_domain"
+            }),
+            "{:?}",
+            report.exploration
+        );
+        for exchange in &report.exploration.exchanges {
+            exchange.verify().unwrap();
+        }
+        let manifest = crate::domain::load_domain_manifest(&models)
+            .unwrap()
+            .unwrap();
+        manifest.verify().unwrap();
+        assert!(!manifest.exchanges.is_empty());
+        assert!(report
+            .exploration
+            .ablations
+            .iter()
+            .any(|ablation| ablation.kind == "domain_claim_extraction"
+                || ablation.kind == "schema_routing"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

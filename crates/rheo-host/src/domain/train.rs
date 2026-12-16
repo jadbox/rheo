@@ -23,7 +23,19 @@ pub fn train_domains_with_core(
 
 #[derive(Clone, Debug)]
 pub enum DomainTrainEvent {
-    SourceStarted { index: usize, total: usize, key: String },
+    SourceStarted {
+        index: usize,
+        total: usize,
+        key: String,
+        curiosity: u32,
+    },
+    HypothesisDecided {
+        source: String,
+        kind: String,
+        name: String,
+        status: String,
+        cause: Option<String>,
+    },
     CandidateSeen { name: String, kind: String, schema: String },
     AutoAccepted { name: String, kind: String, schema: String },
     CoveredBy { name: String, target: String, schema: String },
@@ -69,6 +81,7 @@ pub fn train_domains_with_seeds_progress(
     }
     let existing = load_domain_model(dir)?;
     let mut manifest = load_domain_manifest(dir)?.unwrap_or_default();
+    let prior_manifest = manifest.clone();
     let cache = learn::TrainCache::new(
         existing.as_ref().map(|model| model.model_id.as_str()),
         &manifest.extractor,
@@ -81,7 +94,26 @@ pub fn train_domains_with_seeds_progress(
     let old_id = existing.as_ref().map(|model| model.model_id.clone());
     let mut model = existing.unwrap_or_else(DomainModel::empty);
     let shape_model = crate::model::load(dir)?;
-    inputs.sort_by(|left, right| left.key.cmp(&right.key));
+    let (curiosity, ordered) = crate::explore::curiosity_order(
+        inputs,
+        shape_model.as_ref(),
+        old_model.as_ref(),
+        Some(&prior_manifest),
+    );
+    inputs = ordered;
+    let curiosity_scores: BTreeMap<String, u32> = curiosity
+        .iter()
+        .map(|score| (score.source.clone(), score.score))
+        .collect();
+    let mut exploration = crate::explore::ExplorationReport {
+        curiosity,
+        ..crate::explore::ExplorationReport::default()
+    };
+    if let Some(shape) = &shape_model {
+        exploration
+            .ablations
+            .extend(crate::explore::ablate_form_retrieval(shape));
+    }
     let mut report = DomainTrainReport {
         model_id: model.model_id.clone(),
         parent_id: model.parent_id.clone(),
@@ -165,6 +197,7 @@ pub fn train_domains_with_seeds_progress(
             index,
             total: total_inputs,
             key: input.key.clone(),
+            curiosity: curiosity_scores.get(&input.key).copied().unwrap_or(0),
         });
         let content = match input.content {
             Ok(text) => text,
@@ -204,6 +237,7 @@ pub fn train_domains_with_seeds_progress(
             continue;
         }
         let mut structured_surface = input.kind == "blessed";
+        let mut guided_shape_sections: Vec<learn::SectionRecord> = Vec::new();
         let (mut extractions, guided_sections) =
             extract_guided(&input.key, &input.kind, &content, &hash, shape_model.as_ref())?;
         if input.kind != "blessed" {
@@ -235,6 +269,7 @@ pub fn train_domains_with_seeds_progress(
             shape_sections.sort_by_key(|section| {
                 std::cmp::Reverse(section.forms.values().sum::<usize>())
             });
+            guided_shape_sections = shape_sections.clone();
             if let Some(book) = crate::domain_induct::ingest_book_with_proposals_and_shape(
                 &content,
                 &input.key,
@@ -282,7 +317,7 @@ pub fn train_domains_with_seeds_progress(
         let mut promoted_here = 0usize;
         let mut quarantined_here = 0usize;
         for extracted_result in extractions {
-            let extracted = match extracted_result {
+            let mut extracted = match extracted_result {
                 Ok(extracted) => extracted,
                 Err(reason) => {
                     report.refused += 1;
@@ -294,6 +329,86 @@ pub fn train_domains_with_seeds_progress(
                 report.refused += 1;
                 *report.refused_causes.entry(cause).or_default() += 1;
                 continue;
+            }
+            let (decisions, hypothesis_ablations) =
+                if extracted.candidate.is_some() && extracted.evidence.is_some() {
+                    let candidate = extracted.candidate.take().unwrap();
+                    let evidence = extracted.evidence.take().unwrap();
+                let book = crate::domain_induct::BookExtraction {
+                    candidate,
+                    evidence,
+                    contributions: std::mem::take(&mut extracted.contributions),
+                };
+                let (book, decisions, ablations) = crate::explore::route_extraction_hypotheses(
+                    book,
+                    &content,
+                    &input.key,
+                    &hash,
+                    Some(&model),
+                );
+                extracted.candidate = Some(book.candidate);
+                extracted.evidence = Some(book.evidence);
+                extracted.contributions = book.contributions;
+                (decisions, ablations)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            for decision in &decisions {
+                on_event(DomainTrainEvent::HypothesisDecided {
+                    source: decision.source.clone(),
+                    kind: decision.kind.clone(),
+                    name: decision.name.clone(),
+                    status: decision.status.clone(),
+                    cause: decision.cause.clone(),
+                });
+            }
+            exploration.hypotheses.extend(decisions);
+            exploration.ablations.extend(hypothesis_ablations);
+            // Usefulness attribution for accepted guided sources: compare
+            // claim extraction and schema-routing evidence with shape hints
+            // on/off, and record the shape-model -> domain-model exchange.
+            if input.kind != "blessed"
+                && !guided_shape_sections.is_empty()
+                && extracted.evidence.as_ref().is_some_and(|evidence| evidence.admitted)
+            {
+                let ablation = crate::explore::ablate_shape_hints(
+                    &content,
+                    &input.key,
+                    &hash,
+                    &input.kind,
+                    &guided_shape_sections,
+                );
+                exploration.ablations.extend(ablation);
+                if let Some(shape) = &shape_model {
+                    let forms_total: usize = guided_shape_sections
+                        .iter()
+                        .flat_map(|section| section.forms.values())
+                        .sum();
+                    let record = crate::explore::ExchangeRecord::new(
+                        "shape-model",
+                        "domain-model",
+                        &shape.model_id,
+                        "shape_hints_to_domain",
+                        "schema_projections.shape_forms",
+                        guided_shape_sections.len(),
+                        &format!(
+                            "source={};hash={};sections={};forms={};claims={}",
+                            input.key,
+                            hash,
+                            guided_shape_sections.len(),
+                            forms_total,
+                            extracted
+                                .evidence
+                                .as_ref()
+                                .map(|evidence| evidence.claims)
+                                .unwrap_or(0)
+                        ),
+                        vec![input.key.clone()],
+                        true,
+                        true,
+                    );
+                    exploration.exchanges.push(record);
+                }
             }
             for contribution in extracted.contributions.clone() {
                 pending_contributions.push((input.key.clone(), hash.clone(), contribution));
@@ -879,8 +994,44 @@ pub fn train_domains_with_seeds_progress(
             witness_digests,
             plans: plan_ids,
         });
+        manifest.exchanges.extend(exploration.exchanges.clone());
+        manifest.exchanges.sort();
+        manifest.exchanges.dedup();
         save_domain_model(dir, &model, &manifest)?;
     }
+    exploration.accepted = exploration
+        .hypotheses
+        .iter()
+        .filter(|decision| decision.status == "accepted")
+        .count();
+    exploration.rejected = exploration
+        .hypotheses
+        .iter()
+        .filter(|decision| decision.status == "rejected")
+        .count();
+    exploration.held_out_checked = exploration
+        .hypotheses
+        .iter()
+        .map(|decision| decision.held_out_checked)
+        .sum();
+    exploration.held_out_matched = exploration
+        .hypotheses
+        .iter()
+        .map(|decision| decision.held_out_matched)
+        .sum();
+    exploration.by_scheme = crate::explore::scheme_held_out(&model);
+    exploration
+        .ablations
+        .extend(crate::explore::ablate_proof_derivations(&model));
+    exploration.ablations.sort_by(|left, right| {
+        (&left.kind, &left.target, &left.metric).cmp(&(
+            &right.kind,
+            &right.target,
+            &right.metric,
+        ))
+    });
+    exploration.ablations.dedup();
+    report.exploration = exploration;
     report.model_id = model.model_id.clone();
     report.parent_id = model.parent_id.clone();
     report.domains_total = model.domains.len();

@@ -74,6 +74,9 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");
     assert!(trained_json["ledger"]["terms"].as_u64().unwrap() > 0, "{trained_json}");
     assert!(trained_json["ledger"]["fingerprint_support"].is_object(), "{trained_json}");
+    assert!(trained_json["exploration"]["curiosity"].is_array(), "{trained_json}");
+    assert!(trained_json["exploration"]["ablations"].is_array(), "{trained_json}");
+    assert!(trained_json["exploration"]["exchanges"].is_array(), "{trained_json}");
     assert_eq!(
         trained_json["refused_causes"]["description_only"], 1,
         "{trained_json}"

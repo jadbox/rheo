@@ -306,7 +306,10 @@ boundary:
   claim/rule fingerprint ledgers with distinct-source support, exact spans, and
   named conflict/consistency receipts; duplicate books resolve to verified
   `covered_by` witnesses by name or evidence overlap; `model stats` publishes
-  ledger support histograms and receipt counts. Manifest/report partitions explain
+  ledger support histograms and receipt counts. Domain training orders sources
+  by curiosity, gates deterministic hypotheses on held-out/counterexample
+  evidence, records usefulness ablations and two-way model exchanges, and
+  prints the exploration table. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 
