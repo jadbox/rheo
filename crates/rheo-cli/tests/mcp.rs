@@ -1513,6 +1513,14 @@ fn media_aliases_refuse_a_missing_absolute_path_instead_of_asking_the_library() 
             text.contains("image not found"),
             "{name} did not route to the vision assessment path: {response}"
         );
+        assert!(
+            text.contains("absolute path does not exist"),
+            "{name} gave a misleading hint for an absolute path: {text}"
+        );
+        assert!(
+            !text.contains("pass --root or an absolute path"),
+            "{name} told an absolute path caller to pass an absolute path: {text}"
+        );
         for wrong in ["library:", "premise", "no attested", "unknown:"] {
             assert!(
                 !text.contains(wrong),

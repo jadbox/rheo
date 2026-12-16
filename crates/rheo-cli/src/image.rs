@@ -623,6 +623,11 @@ fn run(
 ) -> Result<ExitCode, String> {
     let mut file = PathBuf::from(path);
     if !file.is_file() {
+        if file.is_absolute() {
+            return Err(format!(
+                "image not found: {path} (absolute path does not exist)"
+            ));
+        }
         let Some(root) = root else {
             let cwd = std::env::current_dir()
                 .map(|dir| dir.display().to_string())
@@ -634,7 +639,7 @@ fn run(
         let candidate = root.join(path);
         if !candidate.is_file() {
             return Err(format!(
-                "image not found: {path} (or under {})",
+                "image not found: {path} (not under {})",
                 root.display()
             ));
         }
@@ -747,6 +752,11 @@ fn run_video(
     }
     let mut file = PathBuf::from(path);
     if !file.is_file() {
+        if file.is_absolute() {
+            return Err(format!(
+                "video not found: {path} (absolute path does not exist)"
+            ));
+        }
         let Some(root) = root else {
             let cwd = std::env::current_dir()
                 .map(|dir| dir.display().to_string())
@@ -758,7 +768,7 @@ fn run_video(
         let candidate = root.join(path);
         if !candidate.is_file() {
             return Err(format!(
-                "video not found: {path} (or under {})",
+                "video not found: {path} (not under {})",
                 root.display()
             ));
         }
