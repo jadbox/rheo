@@ -1163,6 +1163,9 @@ fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
         .unwrap_or_default();
     assert!(text.contains("frame 1"), "{text}");
     assert!(text.contains("A test video frame."), "{text}");
+    assert!(text.contains("temporal scan:"), "{text}");
+    let seen = std::fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("deterministic temporal evidence"), "{seen}");
     let long = responses
         .iter()
         .find(|response| response["id"] == 3)

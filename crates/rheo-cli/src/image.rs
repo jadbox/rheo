@@ -4,6 +4,7 @@
 //! `llama-mtmd-cli`) describes the image; the text is a hypothesis, never an
 //! attested claim. JPG, PNG, and short MP4/WebM (sampled).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -29,7 +30,7 @@ const VIDEO_SECTIONS: &str = "1. OVERALL: What kind of clip is it (screen record
 
 3. MOTION: Describe what changes over the clip: movement, cuts, scrolling, counters, lighting, or anything that appears, disappears, or transforms. Name the order when you can.
 
-4. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say \"clean\".
+4. ODDITIES: Compare consecutive frames for temporal consistency. Patterned surfaces (tiles, text, brick, floor, ceiling) must slide, scale, or deform coherently with the camera; if a pattern pops, reshuffles, changes shape or color, or flickers between frames, report it as a temporal defect with the region and frame interval even when overall camera motion is smooth. Do not dismiss such changes as intentional style unless they persist smoothly across frames. Report rendering artifacts, broken layout, clipping, holes, tearing, seam artifacts, camera glitches, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say \"clean\".
 
 Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
 
@@ -37,7 +38,7 @@ const SECTIONS: &str = "1. OVERALL: What kind of image is it (screenshot, photog
 
 2. OBJECTS: List every distinct object, person, creature, text block, UI element, or region you can identify. For each, give a short description and an approximate pixel bounding box [x1, y1, x2, y2] when you can.
 
-3. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, missing or duplicated elements, inconsistent lighting or shadows, unreadable or corrupted text, aliasing, impossible geometry, watermarks or logos. If none, say \"clean\" and note incidental overlays.
+3. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, missing or duplicated elements, inconsistent lighting or shadows, unreadable or corrupted text, aliasing, impossible geometry, watermarks or logos. Check patterned surfaces (floor/wall/ceiling tiles, panels, text): colored patches or shapes must follow the surface's perspective and grid; hard-edged patches that cut across the grid, float, overlap seams, or break perspective are likely artifacts, not style. If none, say \"clean\" and note incidental overlays.
 
 Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
 
@@ -331,6 +332,26 @@ fn asks_for_panel_comparison(question: &str) -> bool {
     .any(|cue| lower.contains(cue))
 }
 
+fn review_glitch_intent(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    [
+        "glitch",
+        "artifact",
+        "defect",
+        "review",
+        "quality",
+        "seam",
+        "tearing",
+        "flicker",
+        "popping",
+        "corrupt",
+        "broken",
+        "coherence",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
 fn build_prompt(
     question: &str,
     dimensions: Option<(u32, u32)>,
@@ -387,14 +408,24 @@ fn build_prompt(
             "\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain; cite a location when present.",
         );
     }
+    if review_glitch_intent(question) {
+        prompt.push_str(
+            "\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Do not dismiss odd colored patches, tile misalignment, floating blocks, seams, or clipping as intentional low-poly style merely because the rest of the render is stylized; report them as defects unless they are clearly coherent with the object and perspective. Put the most serious defects under ODDITIES, then end with exactly one line: `VERDICT: critical defects present` (floating/misaligned pattern patches, tile/texture breaks, seams, holes, clipping), `VERDICT: usable with defects` (only minor lighting/aliasing), or `VERDICT: clean`.",
+        );
+    }
     prompt
 }
 
-fn build_video_prompt(question: &str, duration: f64) -> String {
+fn build_video_prompt(question: &str, duration: f64, scan: Option<&TemporalScan>) -> String {
     let mut prompt = String::from(VIDEO_ROLE);
     prompt.push_str(&format!(
         "\n\nThe clip is {duration:.1} seconds; the sampler keeps 6 frames per second.\n\n"
     ));
+    if let Some(scan) = scan {
+        prompt.push_str("Deterministic temporal evidence (computed from every native frame; a pointer to inspect, not a verdict):\n");
+        prompt.push_str(&scan.telemetry());
+        prompt.push_str("\nInspect those regions across consecutive frames for popping, flicker, reshuffling, shape/color change, holes, tearing, or seam artifacts; do not call them intentional style without tracing coherent motion.\n\n");
+    }
     let question = question.trim();
     if !question.is_empty() && !generic_question(question) {
         prompt.push_str("The reviewer asks:\n");
@@ -404,6 +435,9 @@ fn build_video_prompt(question: &str, duration: f64) -> String {
     prompt.push_str(VIDEO_SECTIONS);
     if !question.is_empty() && !generic_question(question) {
         prompt.push_str("\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain.");
+    }
+    if review_glitch_intent(question) {
+        prompt.push_str("\n\nCritical review rule: act as a skeptical defect reviewer. Do not rationalize odd floor/ceiling tile shapes, popping, or reshuffling as intentional low-poly style; compare consecutive frames and report temporal surface defects with frame intervals. End with exactly one line: `VERDICT: critical defects present` (popping/reshuffling/flicker, tile or pattern breaks, holes, tearing, seams), `VERDICT: usable with defects` (only minor aliasing/lighting), or `VERDICT: clean`.");
     }
     prompt
 }
@@ -745,6 +779,304 @@ fn run(
     Ok(ExitCode::SUCCESS)
 }
 
+const TEMPORAL_WIDTH: usize = 160;
+const TEMPORAL_HEIGHT: usize = 90;
+const TEMPORAL_FRAME_BYTES: usize = TEMPORAL_WIDTH * TEMPORAL_HEIGHT * 3;
+const TEMPORAL_GRID: usize = 4;
+const TEMPORAL_LABELS: [[&str; TEMPORAL_GRID]; TEMPORAL_GRID] = [
+    ["top-left", "top-center-left", "top-center-right", "top-right"],
+    ["upper-left", "upper-center-left", "upper-center-right", "upper-right"],
+    ["lower-left", "lower-center-left", "lower-center-right", "lower-right"],
+    ["bottom-left", "bottom-center-left", "bottom-center-right", "bottom-right"],
+];
+
+#[derive(Debug, Clone, PartialEq)]
+struct TemporalRegion {
+    region: &'static str,
+    mean_delta: f64,
+    ratio: f64,
+    peak_delta: f64,
+    peak_from: usize,
+    peak_to: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct TemporalSpike {
+    region: &'static str,
+    from: usize,
+    to: usize,
+    delta: f64,
+    ratio: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct TemporalScan {
+    frames: usize,
+    mean_delta: f64,
+    median_delta: f64,
+    unstable: Vec<TemporalRegion>,
+    spike_transitions: usize,
+    spikes: Vec<TemporalSpike>,
+}
+
+fn round2(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+fn median(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|left, right| left.total_cmp(right));
+    let mid = sorted.len() / 2;
+    if sorted.len().is_multiple_of(2) {
+        (sorted[mid - 1] + sorted[mid]) / 2.0
+    } else {
+        sorted[mid]
+    }
+}
+
+impl TemporalScan {
+    /// Compute a deterministic per-cell temporal-difference scan from raw
+    /// `rgb24` frames at the fixed 160x90 scale. This is pixel telemetry that
+    /// points the reviewer at unstable regions; it is never an attested claim.
+    fn from_rgb(rgb: &[u8]) -> Option<Self> {
+        let frames = rgb.len() / TEMPORAL_FRAME_BYTES;
+        if frames == 0 {
+            return None;
+        }
+        if frames == 1 {
+            return Some(Self {
+                frames,
+                mean_delta: 0.0,
+                median_delta: 0.0,
+                unstable: Vec::new(),
+                spike_transitions: 0,
+                spikes: Vec::new(),
+            });
+        }
+        let transitions = frames - 1;
+        let mut global = Vec::with_capacity(transitions);
+        let mut cell_series: Vec<Vec<f64>> = (0..TEMPORAL_GRID * TEMPORAL_GRID)
+            .map(|_| Vec::with_capacity(transitions))
+            .collect();
+        for transition in 0..transitions {
+            let previous = &rgb[transition * TEMPORAL_FRAME_BYTES..(transition + 1) * TEMPORAL_FRAME_BYTES];
+            let current = &rgb[(transition + 1) * TEMPORAL_FRAME_BYTES..(transition + 2) * TEMPORAL_FRAME_BYTES];
+            let mut total_sum = 0.0f64;
+            let mut cell_sums = [0.0f64; TEMPORAL_GRID * TEMPORAL_GRID];
+            let mut cell_counts = [0usize; TEMPORAL_GRID * TEMPORAL_GRID];
+            for y in 0..TEMPORAL_HEIGHT {
+                let row = y * TEMPORAL_GRID / TEMPORAL_HEIGHT;
+                for x in 0..TEMPORAL_WIDTH {
+                    let col = x * TEMPORAL_GRID / TEMPORAL_WIDTH;
+                    let at = (y * TEMPORAL_WIDTH + x) * 3;
+                    let red = (f64::from(current[at]) - f64::from(previous[at])).abs();
+                    let green = (f64::from(current[at + 1]) - f64::from(previous[at + 1])).abs();
+                    let blue = (f64::from(current[at + 2]) - f64::from(previous[at + 2])).abs();
+                    let delta = (red + green + blue) / 3.0;
+                    let cell = row * TEMPORAL_GRID + col;
+                    cell_sums[cell] += delta;
+                    cell_counts[cell] += 1;
+                    total_sum += delta;
+                }
+            }
+            let pixels = (TEMPORAL_WIDTH * TEMPORAL_HEIGHT) as f64;
+            global.push(total_sum / pixels);
+            for cell in 0..TEMPORAL_GRID * TEMPORAL_GRID {
+                cell_series[cell].push(cell_sums[cell] / cell_counts[cell].max(1) as f64);
+            }
+        }
+        let mean_delta = global.iter().sum::<f64>() / transitions as f64;
+        let median_delta = median(&global);
+        let ratio_denominator = median_delta.max(1.0);
+        let mut unstable: Vec<TemporalRegion> = Vec::new();
+        for (cell, series) in cell_series.iter().enumerate() {
+            let mean = series.iter().sum::<f64>() / series.len() as f64;
+            let ratio = mean / ratio_denominator;
+            if mean >= (median_delta * 1.5).max(4.0) {
+                let mut peak_index = 0usize;
+                for (index, value) in series.iter().enumerate() {
+                    if *value > series[peak_index] {
+                        peak_index = index;
+                    }
+                }
+                let row = cell / TEMPORAL_GRID;
+                let col = cell % TEMPORAL_GRID;
+                unstable.push(TemporalRegion {
+                    region: TEMPORAL_LABELS[row][col],
+                    mean_delta: mean,
+                    ratio,
+                    peak_delta: series[peak_index],
+                    peak_from: peak_index + 1,
+                    peak_to: peak_index + 2,
+                });
+            }
+        }
+        unstable.sort_by(|left, right| right.mean_delta.total_cmp(&left.mean_delta));
+        unstable.truncate(3);
+        let mut spikes_by_transition: BTreeMap<usize, TemporalSpike> = BTreeMap::new();
+        for (cell, series) in cell_series.iter().enumerate() {
+            let row = cell / TEMPORAL_GRID;
+            let col = cell % TEMPORAL_GRID;
+            for (transition, value) in series.iter().enumerate() {
+                let mut others = series.clone();
+                others.remove(transition);
+                let baseline = median(&others);
+                if baseline <= 0.0 {
+                    continue;
+                }
+                let ratio = *value / baseline;
+                if ratio < 1.8 || *value < (median_delta * 1.5).max(8.0) {
+                    continue;
+                }
+                let candidate = TemporalSpike {
+                    region: TEMPORAL_LABELS[row][col],
+                    from: transition + 1,
+                    to: transition + 2,
+                    delta: *value,
+                    ratio,
+                };
+                let replace = match spikes_by_transition.get(&transition) {
+                    Some(existing) => candidate.ratio > existing.ratio,
+                    None => true,
+                };
+                if replace {
+                    spikes_by_transition.insert(transition, candidate);
+                }
+            }
+        }
+        let spike_transitions = spikes_by_transition.len();
+        let mut spikes: Vec<TemporalSpike> = spikes_by_transition.into_values().collect();
+        spikes.sort_by(|left, right| right.ratio.total_cmp(&left.ratio));
+        spikes.truncate(3);
+        Some(Self {
+            frames,
+            mean_delta,
+            median_delta,
+            unstable,
+            spike_transitions,
+            spikes,
+        })
+    }
+
+    fn telemetry(&self) -> String {
+        if self.frames < 2 {
+            return format!(
+                "{} native frame decoded; no frame-to-frame temporal signal.",
+                self.frames
+            );
+        }
+        let mut text = format!(
+            "deterministic temporal scan of all {} native frames: mean frame delta {:.1}/255 (median {:.1}/255).",
+            self.frames, self.mean_delta, self.median_delta
+        );
+        if self.unstable.is_empty() {
+            text.push_str(" No region exceeds 1.5x the median frame delta.");
+        } else {
+            text.push_str(" Most temporally unstable regions: ");
+            let listed: Vec<String> = self
+                .unstable
+                .iter()
+                .map(|region| {
+                    format!(
+                        "{} (mean {:.1}/255, {:.1}x global; peak {:.1} at frames {}->{});",
+                        region.region, region.mean_delta, region.ratio, region.peak_delta,
+                        region.peak_from, region.peak_to
+                    )
+                })
+                .collect();
+            text.push_str(&listed.join(" "));
+        }
+        if self.spike_transitions > 0 {
+            text.push_str(&format!(
+                " Localized per-region jumps above 1.8x that region's median at {} frame transition(s)",
+                self.spike_transitions
+            ));
+            if !self.spikes.is_empty() {
+                let examples: Vec<String> = self
+                    .spikes
+                    .iter()
+                    .map(|spike| {
+                        format!(
+                            "{} at frames {}->{} ({:.1}/255, {:.1}x)",
+                            spike.region, spike.from, spike.to, spike.delta, spike.ratio
+                        )
+                    })
+                    .collect();
+                text.push_str(&format!(": {}", examples.join("; ")));
+            }
+            text.push('.');
+        } else {
+            text.push_str(" No localized region spikes above 1.8x its median.");
+        }
+        text
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "frames": self.frames,
+            "mean_frame_delta": round2(self.mean_delta),
+            "median_frame_delta": round2(self.median_delta),
+            "unstable_regions": self.unstable.iter().map(|region| serde_json::json!({
+                "region": region.region,
+                "mean_delta": round2(region.mean_delta),
+                "ratio": round2(region.ratio),
+                "peak_delta": round2(region.peak_delta),
+                "peak_frames": format!("{}->{}", region.peak_from, region.peak_to),
+            })).collect::<Vec<_>>(),
+            "spike_transitions": self.spike_transitions,
+            "spikes": self.spikes.iter().map(|spike| serde_json::json!({
+                "region": spike.region,
+                "frames": format!("{}->{}", spike.from, spike.to),
+                "delta": round2(spike.delta),
+                "ratio": round2(spike.ratio),
+            })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+fn temporal_scan(file: &Path) -> Result<TemporalScan, String> {
+    let output = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(file)
+        .args([
+            "-an",
+            "-vf",
+            &format!("scale={TEMPORAL_WIDTH}:{TEMPORAL_HEIGHT}:flags=area"),
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .map_err(|error| format!("ffmpeg temporal scan: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail = stderr
+            .lines()
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(format!(
+            "ffmpeg temporal scan failed{}",
+            if tail.is_empty() {
+                String::new()
+            } else {
+                format!(": {tail}")
+            }
+        ));
+    }
+    TemporalScan::from_rgb(&output.stdout)
+        .ok_or_else(|| "ffmpeg produced no frames for the temporal scan".to_string())
+}
+
 /// A short video: probe the duration, sample at most four one-second frames,
 /// and send each frame through the same image assessment. Longer clips refuse
 /// rather than silently truncating.
@@ -797,6 +1129,8 @@ fn run_video(
         ));
     }
 
+    let scan = temporal_scan(&file)?;
+    let telemetry = scan.telemetry();
     let mut lease = None;
     let backend = if server_enabled() {
         let (url, guard) = crate::vision_server::lease()?;
@@ -807,7 +1141,7 @@ fn run_video(
     };
     let _lease = lease;
     if let Backend::Server(url) = &backend {
-        let prompt = build_video_prompt(question, duration);
+        let prompt = build_video_prompt(question, duration, Some(&scan));
         let assessment = request_server_video(url, &file, &prompt, timeout)?;
         if assessment.trim().is_empty() {
             return Err("the vision model returned no text".to_string());
@@ -820,6 +1154,7 @@ fn run_video(
                     "mode": "direct",
                     "fps": 6,
                     "assessment": assessment.trim(),
+                    "temporal_scan": scan.json(),
                     "model": "Gemma-4-12B",
                     "runtime": "llama.cpp",
                     "advisory": true,
@@ -831,6 +1166,7 @@ fn run_video(
             if !question.trim().is_empty() {
                 println!("question: {}", question.trim());
             }
+            println!("temporal scan: {telemetry}");
             println!(
                 "model: Gemma-4-12B via llama.cpp (local; advisory, not attested)"
             );
@@ -911,7 +1247,11 @@ fn run_video(
                 ));
             }
         }
-        let focus = video_frame_question(question, number, frames.len(), duration);
+        let focus = format!(
+            "{}\n\nWhole-clip deterministic temporal evidence (advisory pointer): {}",
+            video_frame_question(question, number, frames.len(), duration),
+            telemetry
+        );
         let (assessment, boxes) = assess_image(
             frame,
             dimensions,
@@ -938,6 +1278,7 @@ fn run_video(
                         "assessment": assessment,
                     })
                 }).collect::<Vec<_>>(),
+                "temporal_scan": scan.json(),
                 "model": "Gemma-4-12B",
                 "runtime": "llama.cpp",
                 "advisory": true,
@@ -949,6 +1290,7 @@ fn run_video(
         if !question.trim().is_empty() {
             println!("question: {}", question.trim());
         }
+        println!("temporal scan: {telemetry}");
         println!(
             "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
         );
@@ -1826,11 +2168,11 @@ mod tests {
 
     #[test]
     fn a_video_prompt_asks_for_motion_without_boxes() {
-        let prompt = build_video_prompt("", 3.0);
+        let prompt = build_video_prompt("", 3.0, None);
         assert!(prompt.contains("6 frames per second"), "{prompt}");
         assert!(prompt.contains("MOTION"), "{prompt}");
         assert!(prompt.contains("omit pixel boxes"), "{prompt}");
-        let focused = build_video_prompt("Is the door closed?", 2.0);
+        let focused = build_video_prompt("Is the door closed?", 2.0, None);
         assert!(focused.contains("Is the door closed?"), "{focused}");
     }
 
@@ -1891,6 +2233,83 @@ mod tests {
             }
         }
         assert_eq!(detect_composite_grid(w, h, &grid), Some((2, 2)));
+    }
+
+    fn synthetic_rgb(frames: usize, bump_transition: Option<usize>) -> Vec<u8> {
+        let mut rgb = vec![0u8; frames * TEMPORAL_FRAME_BYTES];
+        for frame in 0..frames {
+            for y in 0..TEMPORAL_HEIGHT {
+                for x in 0..TEMPORAL_WIDTH {
+                    let mut value = (100 + frame * 4) as u8;
+                    if let Some(transition) = bump_transition
+                        && frame == transition + 1
+                        && y >= TEMPORAL_HEIGHT * 3 / 4
+                        && (TEMPORAL_WIDTH / 4..TEMPORAL_WIDTH / 2).contains(&x)
+                    {
+                        value = value.saturating_add(100);
+                    }
+                    let at = (frame * TEMPORAL_FRAME_BYTES) + (y * TEMPORAL_WIDTH + x) * 3;
+                    rgb[at] = value;
+                    rgb[at + 1] = value;
+                    rgb[at + 2] = value;
+                }
+            }
+        }
+        rgb
+    }
+
+    #[test]
+    fn temporal_scan_flags_a_localized_floor_region_and_its_transition() {
+        let rgb = synthetic_rgb(8, Some(3));
+        let scan = TemporalScan::from_rgb(&rgb).expect("scan");
+        assert_eq!(scan.frames, 8);
+        assert!(
+            scan.unstable
+                .iter()
+                .any(|region| region.region == "bottom-center-left"),
+            "{scan:?}"
+        );
+        assert!(scan.spike_transitions >= 1, "{scan:?}");
+        assert!(
+            scan.spikes
+                .iter()
+                .any(|spike| spike.region == "bottom-center-left" && spike.to == 5),
+            "{scan:?}"
+        );
+        let telemetry = scan.telemetry();
+        assert!(telemetry.contains("8 native frames"), "{telemetry}");
+        assert!(telemetry.contains("bottom-center-left"), "{telemetry}");
+        let prompt = build_video_prompt("Review the clip for glitches.", 2.0, Some(&scan));
+        assert!(
+            prompt.contains("Deterministic temporal evidence"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("bottom-center-left"), "{prompt}");
+        assert!(prompt.contains("Critical review rule"), "{prompt}");
+    }
+
+    #[test]
+    fn temporal_scan_reports_a_static_clip_without_spikes() {
+        let rgb = synthetic_rgb(4, None);
+        let scan = TemporalScan::from_rgb(&rgb).expect("scan");
+        assert_eq!(scan.frames, 4);
+        assert!(scan.unstable.is_empty(), "{scan:?}");
+        assert_eq!(scan.spike_transitions, 0);
+        assert!(
+            scan.telemetry().contains("No localized region spikes"),
+            "{}",
+            scan.telemetry()
+        );
+    }
+
+    #[test]
+    fn a_glitch_review_asks_for_a_critical_verdict_and_flags_pattern_breaks() {
+        let prompt = build_prompt("Review this frame for glitches.", None, None, None, None);
+        assert!(prompt.contains("Critical review rule"), "{prompt}");
+        assert!(prompt.contains("VERDICT:"), "{prompt}");
+        assert!(prompt.contains("patterned surfaces"), "{prompt}");
+        let neutral = build_prompt("Describe this image.", None, None, None, None);
+        assert!(!neutral.contains("Critical review rule"), "{neutral}");
     }
 
     #[test]

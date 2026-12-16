@@ -309,6 +309,39 @@ questions still route to their own surfaces.
 inconsistent system returns a number, a normal question is captured by the
 math/riddle route, or a surface differs on status/answer.
 
+## 5. Critical video and still glitch review — temporal evidence `[x]`
+
+**Requirement.** A clip or frame glitch review must inspect every native frame
+for temporal instability, include deterministic pixel telemetry in the model
+review, and stop rationalizing obvious popping/reshuffling floor patterns as
+intentional low-poly style. Image review must be a skeptical defect check with
+an explicit verdict.
+
+**Landed (2026-12-16).** `rheo inspect-media` decodes every native video frame
+at 160x90 RGB, computes a 4x4 temporal-delta grid, persistent unstable cells,
+and localized per-transition spikes, and includes the telemetry in the server
+video prompt and JSON/text output. The fallback per-frame path carries the same
+whole-clip evidence. Image/video review-intent prompts require surface-pattern
+continuity checks and an explicit `VERDICT:` line; generic reviews still get
+the pattern-continuity ODDITIES rule.
+
+**Measured.** On `1000032774.mp4` (2.00s, 24 frames), the scan flags
+bottom-center-left at 19.3/255 (2.4x global, peak frames 3->4),
+bottom-center-right 14.5/255 (1.8x), top-center-left 13.4/255 (1.7x), and 3
+localized spikes. The same generic question that previously said "no visible
+flickers, popping, or tearing ... Usable for showcase" now reports temporal
+floor/ceiling popping with frame intervals and `VERDICT: critical defects
+present`. Still frame `f012.png` reports misaligned/floating floor patches and
+`VERDICT: critical defects present`. Trace raw response check confirmed the
+prior miss on `q2_720_cand.mp4` (`Flicker: Not visible`, `Popping: Not
+visible`). Unit tests: image lib 13 passed, MCP short-video test passed, clippy
+`-D warnings` clean. See decision 0223.
+
+**Falsifier.** A glitchy clip/frame review returns clean despite the scan's
+unstable regions or obvious patterned-surface breaks; telemetry alone yields a
+critical verdict on a static clip; telemetry is missing from prompt/output; or
+review intent lacks a verdict.
+
 ## Guardrails
 
 - `models/*.rheom` and derived book gold stay out of git (`/models/`,
