@@ -1412,6 +1412,90 @@ pub(crate) fn candidate_contradiction(
     None
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LedgerStats {
+    pub terms: usize,
+    pub term_conflicts: usize,
+    pub multi_source_terms: usize,
+    pub term_support: BTreeMap<String, usize>,
+    pub fingerprints: usize,
+    pub fingerprint_spans: usize,
+    pub multi_source_fingerprints: usize,
+    pub fingerprint_support: BTreeMap<String, usize>,
+    pub fingerprint_kinds: BTreeMap<String, usize>,
+    pub active_contributions: usize,
+    pub conflict_receipts: usize,
+    pub receipt_kinds: BTreeMap<String, usize>,
+    pub receipt_actions: BTreeMap<String, usize>,
+    pub covered_by: usize,
+    pub covered_by_witnesses: BTreeMap<String, usize>,
+}
+
+impl DomainModel {
+    pub fn ledger_stats(&self) -> LedgerStats {
+        let mut stats = LedgerStats {
+            terms: self.terms.len(),
+            conflict_receipts: self.conflict_receipts.len(),
+            ..LedgerStats::default()
+        };
+        for term in &self.terms {
+            if term.kind == "conflict" {
+                stats.term_conflicts += 1;
+            }
+            if term.support > 1 {
+                stats.multi_source_terms += 1;
+            }
+            *stats
+                .term_support
+                .entry(term.support.to_string())
+                .or_default() += 1;
+        }
+        for fingerprint in &self.fingerprints {
+            stats.fingerprints += 1;
+            stats.fingerprint_spans += fingerprint.spans.len();
+            if fingerprint.support > 1 {
+                stats.multi_source_fingerprints += 1;
+            }
+            *stats
+                .fingerprint_support
+                .entry(fingerprint.support.to_string())
+                .or_default() += 1;
+            *stats
+                .fingerprint_kinds
+                .entry(fingerprint.kind.clone())
+                .or_default() += 1;
+        }
+        let active_contributions = self.active_contributions();
+        stats.active_contributions = active_contributions.len();
+        for contribution in active_contributions {
+            if contribution.relation != "covered_by" {
+                continue;
+            }
+            stats.covered_by += 1;
+            let witness = match contribution.witness.as_deref() {
+                Some(witness) if witness.starts_with("evidence_overlap:") => "evidence_overlap",
+                Some(witness) => witness,
+                None => "legacy_name",
+            };
+            *stats
+                .covered_by_witnesses
+                .entry(witness.to_string())
+                .or_default() += 1;
+        }
+        for receipt in &self.conflict_receipts {
+            *stats
+                .receipt_kinds
+                .entry(receipt.kind.clone())
+                .or_default() += 1;
+            *stats
+                .receipt_actions
+                .entry(receipt.action.clone())
+                .or_default() += 1;
+        }
+        stats
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DomainModel {
     pub semantics: String,
@@ -4518,13 +4602,41 @@ mod tests {
             claim("rule", "holds(?x) :- base(?x)", "d1"),
             claim("rule", "not_holds(?x) :- base(?x)", "d2"),
         ];
+        let candidate = DomainCandidate {
+            id: "candidate_q".to_string(),
+            name: "conflicted".to_string(),
+            display: "Conflicted".to_string(),
+            kind: "structure".to_string(),
+            concepts: Vec::new(),
+            signatures: Vec::new(),
+            laws: Vec::new(),
+            relations: Vec::new(),
+            facts: Vec::new(),
+            pack_name: None,
+            pack_text: None,
+            pack_hash: None,
+            tier: DOMAIN_TIER_INFERRED.to_string(),
+            scope: DomainScope::Shared,
+            status: "quarantined".to_string(),
+            cause: Some("concept_kind_conflict:alpha:type vs function".to_string()),
+            expectation_id: None,
+            licensed_quotes: Vec::new(),
+            admission: None,
+            provenance: vec![DomainProvenance {
+                source: "book:q".to_string(),
+                source_hash: "hash-q".to_string(),
+                kind: "library".to_string(),
+                locator: "lines:1-9".to_string(),
+                license: String::new(),
+            }],
+        };
         let receipts = build_conflict_receipts(
             &[],
             &[],
             &BTreeMap::new(),
             &terms,
             &fingerprints,
-            &[],
+            &[candidate],
         );
         assert!(receipts.iter().any(|receipt| {
             receipt.kind == "term_kind_conflict"
@@ -4544,6 +4656,12 @@ mod tests {
         assert!(receipts.iter().any(|receipt| {
             receipt.kind == "rule_contradiction"
                 && receipt.subject == "holds(?x) :- base(?x)"
+        }));
+        assert!(receipts.iter().any(|receipt| {
+            receipt.kind == "candidate_conflict"
+                && receipt.subject == "conflicted"
+                && receipt.action == "quarantine"
+                && receipt.candidates == vec!["candidate_q".to_string()]
         }));
     }
 

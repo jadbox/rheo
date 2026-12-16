@@ -170,6 +170,16 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 report.model_path.display(),
                 report.model_id
             );
+            println!(
+                "  ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}) · receipts={} · covered_by={}",
+                report.ledger.terms,
+                report.ledger.multi_source_terms,
+                report.ledger.term_conflicts,
+                report.ledger.fingerprints,
+                report.ledger.multi_source_fingerprints,
+                report.ledger.conflict_receipts,
+                report.ledger.covered_by
+            );
             println!("manifest: {}", report.manifest_path.display());
         }
         return Ok(ExitCode::SUCCESS);
@@ -362,6 +372,16 @@ fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainRepor
         report.model_path.display(),
         report.model_id
     );
+    println!(
+        "  ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}) · receipts={} · covered_by={}",
+        report.ledger.terms,
+        report.ledger.multi_source_terms,
+        report.ledger.term_conflicts,
+        report.ledger.fingerprints,
+        report.ledger.multi_source_fingerprints,
+        report.ledger.conflict_receipts,
+        report.ledger.covered_by
+    );
     println!("domain manifest: {}", report.manifest_path.display());
 }
 
@@ -500,6 +520,10 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "plans": domain_model.as_ref().map(|model| model.plans.len()),
                         "links": domain_model.as_ref().map(|model| model.links.len()),
                         "retracted": domain_model.as_ref().map(|model| model.retracted.len()),
+                        "terms": domain_model.as_ref().map(|model| model.terms.len()),
+                        "fingerprints": domain_model.as_ref().map(|model| model.fingerprints.len()),
+                        "conflict_receipts": domain_model.as_ref().map(|model| model.conflict_receipts.len()),
+                        "contributions": domain_model.as_ref().map(|model| model.contributions.len()),
                         "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
                         "model": model_path.display().to_string(),
                     }))
@@ -529,8 +553,11 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "stats" => {
-            let model = model::load(&dir)?
-                .ok_or_else(|| format!("no shape model at {}", model_path.display()))?;
+            let model = model::load(&dir)?;
+            let domain_model = rheo_host::domain::load_domain_model(&dir)?;
+            if model.is_none() && domain_model.is_none() {
+                return Err(format!("no shape or domain model at {}", dir.display()));
+            }
             let manifest = model::load_manifest(&dir)?;
             let sources = manifest
                 .as_ref()
@@ -540,9 +567,8 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 .as_ref()
                 .and_then(|manifest| manifest.last_receipt.clone());
             if json_out {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
+                let mut payload = if let Some(model) = &model {
+                    serde_json::json!({
                         "status": "ok",
                         "model_id": model.model_id,
                         "parent_id": model.parent_id,
@@ -557,29 +583,76 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "last_receipt": last_receipt,
                         "model": model_path.display().to_string(),
                         "manifest": manifest_path.display().to_string(),
-                    }))
-                    .map_err(|error| error.to_string())?
+                    })
+                } else {
+                    serde_json::json!({
+                        "status": "ok",
+                        "model": model_path.display().to_string(),
+                        "manifest": manifest_path.display().to_string(),
+                    })
+                };
+                if let Some(domain_model) = &domain_model {
+                    payload["domain"] = serde_json::json!({
+                        "model_id": domain_model.model_id,
+                        "parent_id": domain_model.parent_id,
+                        "domains": domain_model.domains.len(),
+                        "active_domains": domain_model.domains.iter().filter(|domain| !domain_model.is_retracted(&domain.id)).count(),
+                        "candidates": domain_model.candidates.len(),
+                        "expectations": domain_model.expectations.len(),
+                        "plans": domain_model.plans.len(),
+                        "links": domain_model.links.len(),
+                        "retracted": domain_model.retracted.len(),
+                        "ledger": domain_model.ledger_stats(),
+                        "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
+                        "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),
+                    });
+                }
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&payload).map_err(|error| error.to_string())?
                 );
             } else {
-                println!("model: {} ({})", model_path.display(), model.model_id);
-                println!(
-                    "shapes: {} · relations: {} · bindings: {} · sections: {} · sources: {} (manifest {})",
-                    model.shapes.len(),
-                    model.relations.len(),
-                    model.surface_bindings.len(),
-                    model.sections.len(),
-                    model.provenance_sources().len(),
-                    sources
-                );
-                for (scheme, support) in model.support_by_scheme() {
+                if let Some(model) = &model {
+                    println!("model: {} ({})", model_path.display(), model.model_id);
                     println!(
-                        "  {scheme}: shapes={} supported={} single_source={} support={} sources={} bindings={}",
-                        support.get("shapes").copied().unwrap_or(0),
-                        support.get("supported_shapes").copied().unwrap_or(0),
-                        support.get("single_source_shapes").copied().unwrap_or(0),
-                        support.get("provenance").copied().unwrap_or(0),
-                        support.get("sources").copied().unwrap_or(0),
-                        support.get("surface_bindings").copied().unwrap_or(0)
+                        "shapes: {} · relations: {} · bindings: {} · sections: {} · sources: {} (manifest {})",
+                        model.shapes.len(),
+                        model.relations.len(),
+                        model.surface_bindings.len(),
+                        model.sections.len(),
+                        model.provenance_sources().len(),
+                        sources
+                    );
+                    for (scheme, support) in model.support_by_scheme() {
+                        println!(
+                            "  {scheme}: shapes={} supported={} single_source={} support={} sources={} bindings={}",
+                            support.get("shapes").copied().unwrap_or(0),
+                            support.get("supported_shapes").copied().unwrap_or(0),
+                            support.get("single_source_shapes").copied().unwrap_or(0),
+                            support.get("provenance").copied().unwrap_or(0),
+                            support.get("sources").copied().unwrap_or(0),
+                            support.get("surface_bindings").copied().unwrap_or(0)
+                        );
+                    }
+                }
+                if let Some(domain_model) = &domain_model {
+                    let stats = domain_model.ledger_stats();
+                    println!(
+                        "domain model: {} ({})",
+                        rheo_host::domain::domain_paths(&dir).0.display(),
+                        domain_model.model_id
+                    );
+                    println!(
+                        "domain ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}, spans={}) · receipts={} · covered_by={} · contributions={}",
+                        stats.terms,
+                        stats.multi_source_terms,
+                        stats.term_conflicts,
+                        stats.fingerprints,
+                        stats.multi_source_fingerprints,
+                        stats.fingerprint_spans,
+                        stats.conflict_receipts,
+                        stats.covered_by,
+                        stats.active_contributions
                     );
                 }
             }
@@ -796,6 +869,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "terms": domain_model.terms,
                         "fingerprints": domain_model.fingerprints,
                         "conflict_receipts": domain_model.conflict_receipts,
+                        "ledger": domain_model.ledger_stats(),
                         "covered_by": covered_by,
                         "conflicts": conflicts,
                         "summary": {
@@ -822,6 +896,17 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     "domain model: {} ({})",
                     domain_model.model_id,
                     domain_model.domains.len()
+                );
+                let ledger = domain_model.ledger_stats();
+                println!(
+                    "  ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}) · receipts={} · covered_by={}",
+                    ledger.terms,
+                    ledger.multi_source_terms,
+                    ledger.term_conflicts,
+                    ledger.fingerprints,
+                    ledger.multi_source_fingerprints,
+                    ledger.conflict_receipts,
+                    ledger.covered_by
                 );
                 for domain in &domain_model.domains {
                     println!(

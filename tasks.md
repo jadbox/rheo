@@ -46,7 +46,7 @@
      but do not drive hypothesis exploration, curriculum, usefulness ablation,
      or retraction of low-value patterns.
 
-## 1. Shared canonical evidence ledger across books — BIG WIN 1 `[ ]`
+## 1. Shared canonical evidence ledger across books — BIG WIN 1 `[x]`
 
 **Requirement.** Make every learned term, relation, claim/rule, and shape
 contribution land in one canonical, content-addressed evidence graph. Identity is
@@ -91,15 +91,17 @@ be validated against the whole library before admission.
   evidence overlap and evidence locator support, blessed targets stay untouched,
   and evidence merges only through admitted candidate evidence. Dissimilar-name
   duplicate fixture proves `covered_by` without overwriting the target.
-- [~] 1.5 Readers/report wiring. `model domains --json` includes `terms`,
-  `fingerprints`, `conflict_receipts`, and summary `terms`/`term_conflicts`/
-  `fingerprints`/`multi_source_fingerprints`/`conflict_receipts`; support
-  histograms and `model stats` wiring remain open.
-- [~] 1.6 Fixtures and library measure. Alias unification, two-book claim/
-  rule support, kind/alias/contradiction receipt fixtures, candidate-conflict
-  refusal + receipt, evidence-overlap `covered_by` (dissimilar names + tamper
-  rejection), retraction inheritance, and 1,280-term/262-fingerprint/21-receipt
-  library ledger are covered; remaining failure-path fixtures stay open.
+- [x] 1.5 Readers/report wiring. `DomainModel::ledger_stats` publishes term/
+  fingerprint support histograms, kinds, receipt kinds/actions, and
+  `covered_by` witness partitions. `model domains --json` includes the ledger
+  plus raw terms/fingerprints/receipts; `model verify --json` reports ledger
+  counts; `model stats` (JSON/text, shape-only or domain-only) includes domain
+  ledger stats; `train domains`/`train library` reports include `ledger`.
+- [x] 1.6 Fixtures and library measure. Alias unification, two-book claim/
+  rule support, kind/alias/contradiction receipts, candidate-conflict
+  refusal/quarantine receipts, evidence-overlap `covered_by` (dissimilar names
+  + tamper rejection), retraction inheritance, fresh-dir deterministic replay,
+  and 1,280-term/262-fingerprint/21-receipt library ledger are covered.
 
 **Falsifier.** The same canonical fact is learned twice under different names;
 a spelling variant changes identity; a conflict picks a last writer; a

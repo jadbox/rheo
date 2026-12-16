@@ -160,6 +160,7 @@ pub struct DomainTrainReport {
     pub quarantined_causes: BTreeMap<String, usize>,
     pub promoted_ids: Vec<String>,
     pub quarantined_ids: Vec<String>,
+    pub ledger: crate::domain::LedgerStats,
     pub model_path: PathBuf,
     pub manifest_path: PathBuf,
 }
@@ -194,6 +195,7 @@ impl DomainTrainReport {
             "promoted_ids": self.promoted_ids,
             "quarantined_ids": self.quarantined_ids,
             "refused_causes": self.refused_causes,
+            "ledger": self.ledger,
             "model": self.model_path.display().to_string(),
             "manifest": self.manifest_path.display().to_string(),
         })

@@ -3500,6 +3500,14 @@ mod tests {
             .fingerprints
             .iter()
             .any(|fingerprint| fingerprint.kind == "rule" && fingerprint.support >= 2));
+        let stats = after.ledger_stats();
+        assert!(stats.terms > 0);
+        assert!(stats.fingerprints >= 2);
+        assert!(stats.fingerprint_spans >= 2);
+        assert!(stats.multi_source_fingerprints >= 2, "{stats:?}");
+        assert!(stats.fingerprint_kinds.get("claim").copied().unwrap_or(0) >= 1);
+        assert!(stats.fingerprint_support.get("2").copied().unwrap_or(0) >= 2);
+        assert_eq!(stats.conflict_receipts, after.conflict_receipts.len());
         let mut tampered = after.clone();
         tampered.fingerprints[0].support += 1;
         tampered.model_id = tampered.compute_id();
@@ -3618,6 +3626,28 @@ mod tests {
         ]
         .join("\n");
         assert!(ingest_book(&math, "library:mathprose.txt", "hash-mathprose", "library").is_none());
+    }
+
+    #[test]
+    fn fresh_training_replays_the_same_model_and_ledgers() {
+        let text = markdown_book();
+        let first_dir = scratch("replay-a");
+        let first_models = first_dir.join("models");
+        train_book(&first_dir, &first_models, "zorch.md", &text);
+        let first = load_domain_model(&first_models).unwrap().unwrap();
+        let second_dir = scratch("replay-b");
+        let second_models = second_dir.join("models");
+        train_book(&second_dir, &second_models, "zorch.md", &text);
+        let second = load_domain_model(&second_models).unwrap().unwrap();
+        first.verify().unwrap();
+        second.verify().unwrap();
+        assert_eq!(first.model_id, second.model_id);
+        assert_eq!(first.terms, second.terms);
+        assert_eq!(first.fingerprints, second.fingerprints);
+        assert_eq!(first.conflict_receipts, second.conflict_receipts);
+        assert_eq!(first.contributions, second.contributions);
+        let _ = fs::remove_dir_all(&first_dir);
+        let _ = fs::remove_dir_all(&second_dir);
     }
 
     #[test]

@@ -72,6 +72,8 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     let trained_json = json(&trained);
     assert_eq!(trained_json["analyzed"], 3, "{trained_json}");
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");
+    assert!(trained_json["ledger"]["terms"].as_u64().unwrap() > 0, "{trained_json}");
+    assert!(trained_json["ledger"]["fingerprint_support"].is_object(), "{trained_json}");
     assert_eq!(
         trained_json["refused_causes"]["description_only"], 1,
         "{trained_json}"
@@ -268,6 +270,14 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     assert!(still.status.success());
     let still_json = json(&still);
     assert_eq!(still_json["answer"]["term"], "Clifford algebra");
+    let stats = run(
+        &["model", "stats", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[],
+    );
+    assert!(stats.status.success());
+    let stats_json = json(&stats);
+    assert!(stats_json["domain"]["ledger"]["terms"].as_u64().unwrap() > 0, "{stats_json}");
+    assert!(stats_json["domain"]["ledger"]["covered_by"].as_u64().is_some(), "{stats_json}");
     let _ = fs::remove_dir_all(&root);
 }
 

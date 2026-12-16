@@ -305,7 +305,8 @@ boundary:
   support-ranked shape cues. The domain model carries canonical term and
   claim/rule fingerprint ledgers with distinct-source support, exact spans, and
   named conflict/consistency receipts; duplicate books resolve to verified
-  `covered_by` witnesses by name or evidence overlap. Manifest/report partitions explain
+  `covered_by` witnesses by name or evidence overlap; `model stats` publishes
+  ledger support histograms and receipt counts. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 

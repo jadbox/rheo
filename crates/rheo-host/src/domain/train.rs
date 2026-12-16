@@ -881,9 +881,10 @@ pub fn train_domains_with_seeds_progress(
         });
         save_domain_model(dir, &model, &manifest)?;
     }
-    report.model_id = model.model_id;
-    report.parent_id = model.parent_id;
+    report.model_id = model.model_id.clone();
+    report.parent_id = model.parent_id.clone();
     report.domains_total = model.domains.len();
+    report.ledger = model.ledger_stats();
     Ok(report)
 }
 

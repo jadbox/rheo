@@ -1314,3 +1314,18 @@ link without overwriting gold and tampered witnesses fail. Local v31 library
 model keeps 13 domains, 262 fingerprints, 1,280 terms, 21 receipts, 58
 contributions (5 `covered_by`: 3 exact names, 2 similar names); `model verify`
 passes.
+
+
+### 12.36 Canonical ledger reporting wiring (v31)
+
+`DomainModel::ledger_stats` exposes term/fingerprint support histograms,
+fingerprint kinds/spans, receipt kinds/actions, active contributions, and
+`covered_by` witness partitions. `model domains --json` includes the ledger;
+`model verify --json` reports ledger counts; `model stats` supports shape-only
+or domain-only dirs and publishes `domain.ledger` in JSON plus a ledger line
+in text; `train domains`/`train library` reports include `ledger` and print it
+in human output. Deterministic fresh-dir replay and candidate quarantine
+receipt fixtures close §1. Local v31 model: 13 domains, 1,280 terms (35
+multi-source, 21 conflicts), 262 fingerprints (1 multi-source, 248 claim, 14
+rule, 286 spans), 21 receipts, 58 active contributions (5 covered_by: 3
+name_exact, 2 name_similar).
