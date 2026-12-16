@@ -471,3 +471,23 @@ and `rheo ask "audit <app>"` pass. Full evidence and proposal:
   `plugin-bash::tests::{clipped_markup_attribute_lines_are_not_emitted,markup_object_without_an_attested_region_refuses,attested_table_markup_is_selected}`,
   `prompt_bank::a_table_page_uses_the_book_that_attests_table_markup`.
   Exact multi-route app files remain written through the named-file gate.
+
+
+## User-testing findings (2026-12-16): service reader and catalog comparison
+
+- [x] **Reader always available from the `rheo` build.** The `rheo-read` CLI
+  implementation moved to `rheo_read::cli` with a thin `rheo-read` bin wrapper;
+  `rheo` embeds the same entry and `reader_binary()` resolves to the running
+  `rheo` binary when no explicit `RHEO_READ_BIN`/sibling binary is used.
+  `cargo build -p rheo-cli` therefore builds a service whose prose reader works
+  without a separately built `rheo-read`; `reader_contract` marks subprocess
+  reader calls with `RHEO_READER_MODE=1`. Test:
+  `action_payload::the_rheo_binary_runs_the_embedded_reader_cli`.
+- [x] **Term comparisons fall back to the global catalog after attachments.**
+  A conversation containing an unrelated attachment (e.g. `docs/brainstorming.md`)
+  no longer scopes the liver/kidney comparison to that attachment: the service
+  tries attached documents first, then the configured/global catalog scope;
+  multi-document term comparisons render `passages: <left> / <right>` with both
+  sides' attested definitions and the no-contrast-sentence note. Tests:
+  `serve::a_term_comparison_falls_back_to_the_catalog_after_an_unrelated_attachment`,
+  `rheo-read/tests/scope.rs::a_term_difference_is_not_a_document_comparison`.

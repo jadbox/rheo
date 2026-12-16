@@ -831,6 +831,65 @@ fn no_reader_answers_from_every_library_text_resource() {
 }
 
 #[test]
+fn a_term_comparison_falls_back_to_the_catalog_after_an_unrelated_attachment() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-catalog-{}", std::process::id()));
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    fs::write(
+        &script,
+        "#!/bin/sh\n\
+         case \"$*\" in\n\
+           *--any*) printf 'passages: the liver / the kidney\\n  - liver definition\\n  - kidney definition\\n' ;;\n\
+           *) printf 'unknown: no attested sentence compares `the liver` and `the kidney`\\n'; exit 1 ;;\n\
+         esac\n",
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "term-fallback",
+        &[],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+        ],
+    );
+    fs::create_dir_all(service.root.join("docs")).expect("docs dir");
+    fs::write(
+        service.root.join("docs/brainstorming.md"),
+        "# Brainstorming\nA dialectical method.\n",
+    )
+    .expect("attachment");
+    fs::write(service.library.join("one.md"), "The liver is a gland.\n").expect("one");
+    fs::write(service.library.join("two.md"), "The kidney filters blood.\n").expect("two");
+    wait_for_health(&service);
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [
+                {"role": "user", "content": "@docs/brainstorming.md what is the method?"},
+                {"role": "assistant", "content": "A dialectical method."},
+                {"role": "user", "content": "What is the difference between the liver and the kidney?"}
+            ]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("passages: the liver / the kidney"), "{content}");
+    assert!(content.contains("liver definition"), "{content}");
+    assert!(content.contains("kidney definition"), "{content}");
+    assert!(!content.contains("unknown:"), "{content}");
+
+    let _ = fs::remove_file(&script);
+}
+
+#[test]
 fn a_json_request_passes_the_reader_envelope_through() {
     // The reader is the one writer of the envelope: with `response_format:
     // json_object`, the service asks for `--json` and returns the reader's

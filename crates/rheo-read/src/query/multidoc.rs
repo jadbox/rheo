@@ -648,6 +648,47 @@ impl fmt::Display for ScopeReply {
                     "no: no witness in any of {total} documents (coverage {indexed}/{total})"
                 )
             }
+            // A term comparison with no attested contrast sentence assembles
+            // each side's own attested passage/definition; label the rows as
+            // passages, not as a yes/no witness count.
+            ScopeVerdict::Exists { witnesses }
+                if super::is_term_comparison(&self.question)
+                    && self
+                        .answer_term
+                        .as_deref()
+                        .is_some_and(|term| term.contains(" / ")) =>
+            {
+                let term = self.answer_term.as_deref().unwrap_or("comparison");
+                writeln!(
+                    formatter,
+                    "passages: {term} (coverage {indexed}/{total})"
+                )?;
+                for witness in witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
+                    writeln!(
+                        formatter,
+                        "  - {} p{} — {} [{}]",
+                        display_document(&witness.document),
+                        witness.page,
+                        super::reply::row_text(&witness.sentence),
+                        witness.tier.label()
+                    )?;
+                }
+                if witnesses.len() > MAX_DISPLAY_WITNESSES {
+                    writeln!(
+                        formatter,
+                        "  ... {} more cited",
+                        witnesses.len() - MAX_DISPLAY_WITNESSES
+                    )?;
+                }
+                if let Some((left, right)) = super::comparison_terms(&self.question.to_lowercase()) {
+                    writeln!(formatter)?;
+                    writeln!(
+                        formatter,
+                        "note: no attested sentence compares `{left}` and `{right}`; each side's attested definition or passages, not a definition of the difference"
+                    )?;
+                }
+                Ok(())
+            }
             ScopeVerdict::Exists { witnesses } => {
                 writeln!(
                     formatter,

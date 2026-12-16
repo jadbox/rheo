@@ -5915,6 +5915,10 @@ fn reader_binary() -> Option<std::path::PathBuf> {
         return path.is_file().then_some(path);
     }
     let exe = std::env::current_exe().ok()?;
+    // `rheo` embeds `rheo_read::cli`; no separate binary is required.
+    if exe.file_name().and_then(|name| name.to_str()) == Some("rheo") {
+        return Some(exe);
+    }
     let mut dir = exe.parent();
     while let Some(parent) = dir {
         let candidate = parent.join("rheo-read");

@@ -6,6 +6,7 @@
 
 pub mod ask_ledger;
 pub mod branch;
+pub mod cli;
 pub mod chain;
 pub mod closure;
 pub mod contracts;

@@ -141,3 +141,15 @@ fn book_search_cli_is_not_a_spec_document_or_line_counter() {
     assert!(!stderr.contains("needs a predicate"), "{stdout}{stderr}");
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn the_rheo_binary_runs_the_embedded_reader_cli() {
+    let output = Command::new(binary())
+        .env("RHEO_READER_MODE", "1")
+        .arg("--help")
+        .output()
+        .expect("rheo reader mode");
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("rheo-read"), "{text}");
+}

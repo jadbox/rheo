@@ -1333,7 +1333,7 @@ impl fmt::Display for Verdict {
 /// A quoted row sentence, cut at a word boundary past the cap so a long
 /// entry does not become a wall in the transcript. The row's full text
 /// stays in the JSON projection.
-fn row_text(sentence: &str) -> String {
+pub(super) fn row_text(sentence: &str) -> String {
     const MAX_ROW_CHARS: usize = 320;
     if sentence.chars().count() <= MAX_ROW_CHARS {
         return sentence.to_string();

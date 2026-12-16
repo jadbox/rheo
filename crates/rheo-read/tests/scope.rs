@@ -492,8 +492,10 @@ fn a_term_difference_is_not_a_document_comparison() {
         &wordnet,
     );
     let text = sided.to_string();
+    assert!(text.contains("passages: the liver / the kidney"), "{text}");
     assert!(text.contains("large gland"), "{text}");
     assert!(text.contains("filters blood"), "{text}");
+    assert!(text.contains("no attested sentence compares"), "{text}");
     assert!(!text.starts_with("comparison:"), "{text}");
 
     // A genuine document comparison over a wide scope names two documents

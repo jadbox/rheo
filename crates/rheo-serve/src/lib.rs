@@ -339,14 +339,21 @@ fn default_pdf_script() -> PathBuf {
     PathBuf::from("scripts/pdf-to-text.sh")
 }
 
-/// The reader binary the CLI uses: `RHEO_READ_BIN`, or a `rheo-read` sibling
-/// found by walking up from this executable.
+/// The reader binary the CLI uses: `RHEO_READ_BIN`, a `rheo-read` sibling, or
+/// the `rheo` CLI itself (which embeds the same reader CLI and switches to it
+/// under `RHEO_READER_MODE`). The last fallback guarantees a service built
+/// with `cargo build -p rheo-cli` always has a reader available.
 fn reader_binary() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("RHEO_READ_BIN") {
         let path = PathBuf::from(path);
         return path.is_file().then_some(path);
     }
     let exe = std::env::current_exe().ok()?;
+    // The `rheo` binary embeds the same reader CLI; prefer it so the service
+    // and reader versions cannot drift when only `rheo-cli` was built.
+    if exe.file_name().and_then(|name| name.to_str()) == Some("rheo") {
+        return Some(exe);
+    }
     let mut dir = exe.parent();
     while let Some(parent) = dir {
         let candidate = parent.join("rheo-read");
@@ -355,7 +362,7 @@ fn reader_binary() -> Option<PathBuf> {
         }
         dir = parent.parent();
     }
-    None
+    rheo_binary()
 }
 
 /// The profile binary: `RHEO_BIN`, or a `rheo` sibling found by walking up
@@ -2071,6 +2078,16 @@ impl Server {
             }
             return Ok(Intent::Direct(self.with_documents(value, documents)));
         }
+        // A term comparison asks for two subjects' attested content. If the
+        // conversation has an attached document that does not attest both
+        // sides, fall back to the configured/global catalog scope rather than
+        // letting the attachment suppress the library answer.
+        if target.is_none()
+            && routes_as_term_comparison(question)
+            && let Some(intent) = self.term_comparison_answer(question, documents, json)
+        {
+            return Ok(intent);
+        }
         // A document with no reader is a resource the client reads, not prose
         // the engine reads: report it as the boundary. An action request is
         // built or refused below by its own path; a resource note must never
@@ -2169,9 +2186,8 @@ impl Server {
                 }
             });
         }
-        // A term comparison or profile match over the configured scope
-        // would fold every book; the ranked library entry answers it as
-        // one document.
+        // A profile match over the configured scope would fold every book;
+        // the ranked library entry answers it as one document.
         if documents.is_empty()
             && target.is_none()
             && let Some(scope) = self.term_comparison_scope(question)
@@ -6105,6 +6121,17 @@ fn routes_as_term_comparison(question: &str) -> bool {
 
 /// The reader's wire envelope as the chat answer: the rows' details are the
 /// rendered answer, and the source entry (or target) is the citation.
+/// Whether a reader answer reports that the scoped text attests nothing.
+fn reader_unattested(answer: &str) -> bool {
+    let trimmed = answer.trim_start();
+    trimmed.starts_with("unknown:")
+        || trimmed.starts_with("refused:")
+        || trimmed.contains("\"status\":\"unknown\"")
+        || trimmed.contains("\"status\": \"unknown\"")
+        || trimmed.contains("\"status\":\"refused\"")
+        || trimmed.contains("\"status\": \"refused\"")
+}
+
 fn reader_envelope_view(value: &Value) -> (String, Vec<String>) {
     let mut lines = Vec::new();
     let mut cites = Vec::new();
@@ -6516,6 +6543,80 @@ impl Server {
             })
     }
 
+    /// Answer a term comparison from attached documents first, then from the
+    /// configured/global catalog scope when the attachment does not attest both
+    /// terms. A conversational attachment must not shadow the global catalog.
+    fn term_comparison_answer(
+        &self,
+        question: &str,
+        documents: &[Document],
+        json: bool,
+    ) -> Option<Intent> {
+        let mut attached_unknown = None;
+        if !documents.is_empty()
+            && let Ok(paths) = self.upload_paths(documents)
+            && !paths.is_empty()
+        {
+            match self.reader_answer_paths(&paths, question, documents, json, None) {
+                Ok(answer) if !reader_unattested(&answer) => {
+                    return Some(self.comparison_intent(answer, json, None));
+                }
+                Ok(answer) => attached_unknown = Some(answer),
+                Err(_) => {}
+            }
+        }
+        let catalog_paths = if let Some(reader) = self.reader.as_deref() {
+            self.reader_paths(reader).ok()
+        } else if self.host.library_enabled() {
+            Some(self.library_text_paths().unwrap_or_default())
+        } else {
+            None
+        };
+        if let Some(paths) = catalog_paths
+            && !paths.is_empty()
+        {
+            match self.reader_answer_paths(&paths, question, &[], json, None) {
+                Ok(answer) if !reader_unattested(&answer) => {
+                    return Some(self.comparison_intent(answer, json, None));
+                }
+                Ok(_) | Err(_) => {}
+            }
+        }
+        attached_unknown.map(|answer| self.comparison_intent(answer, json, None))
+    }
+
+    fn comparison_intent(
+        &self,
+        answer: String,
+        json: bool,
+        library: Option<&LibraryScope>,
+    ) -> Intent {
+        if json {
+            let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
+            let (text, cites) = reader_envelope_view(&value);
+            let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
+                "supported"
+            } else {
+                "refused"
+            };
+            let source = value.get("source").cloned().unwrap_or(Value::Null);
+            return Intent::Direct(json!({
+                "status": status,
+                "kind": "comparison",
+                "answer": text,
+                "cites": cites,
+                "source": source,
+            }));
+        }
+        match library {
+            Some(scope) => Intent::Observed(format!(
+                "source: library {}\n{answer}",
+                scope.entry
+            )),
+            None => Intent::Observed(answer),
+        }
+    }
+
     /// The reader's own pack proof for one declared claim against the session
     /// documents and an optional library entry. The service does not
     /// re-implement the contradiction: it asks the reader for the pack receipt.
@@ -6553,6 +6654,7 @@ impl Server {
         let _guard = self.reader_lock.lock().ok()?;
         let mut command = Command::new(reader);
         command
+            .env("RHEO_READER_MODE", "1")
             .arg("--pack")
             .arg("--declare")
             .arg(&declare)

@@ -876,6 +876,7 @@ pub const ENVELOPE_KEYS: [&str; 7] = [
 /// the unknown flag, which `stale_reader` turns into a named refusal.
 pub fn reader_contract(command: &mut std::process::Command) {
     command
+        .env("RHEO_READER_MODE", "1")
         .arg("--contract-version")
         .arg(ENVELOPE_CONTRACT.to_string());
 }
