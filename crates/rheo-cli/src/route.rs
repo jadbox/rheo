@@ -51,9 +51,9 @@ pub(crate) fn missing_bare_path(args: &[String]) -> Option<String> {
             Some((head, tail))
                 if !head.is_empty()
                     && !tail.is_empty()
-                    && tail
-                        .chars()
-                        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '#' | '$' | '.')) =>
+                    && tail.chars().all(|ch| {
+                        ch.is_ascii_alphanumeric() || matches!(ch, '_' | '#' | '$' | '.')
+                    }) =>
             {
                 head
             }
@@ -73,8 +73,20 @@ pub(crate) fn missing_bare_path(args: &[String]) -> Option<String> {
             .is_some_and(|extension| {
                 matches!(
                     extension,
-                    "md" | "txt" | "pdf" | "json" | "yaml" | "yml" | "toml" | "rs"
-                        | "ts" | "tsx" | "py" | "go" | "html" | "rhl" | "rheom"
+                    "md" | "txt"
+                        | "pdf"
+                        | "json"
+                        | "yaml"
+                        | "yml"
+                        | "toml"
+                        | "rs"
+                        | "ts"
+                        | "tsx"
+                        | "py"
+                        | "go"
+                        | "html"
+                        | "rhl"
+                        | "rheom"
                 )
             });
         (absolute || known).then(|| bare.to_string())
@@ -604,7 +616,10 @@ pub(crate) fn classify(prompt: &str) -> Request {
     // A contextual how-to (`How do I make a file...`) is still an action.
     // Strip the question wrapper before asking the planners.
     let routed = crate::plugin_host::clean_action_prompt(&prompt);
-    if rheo_build::recognizes(&routed) {
+    // The typed construction grammar owns only sentences it can parse into a
+    // goal; a page/form request it merely recognizes still reaches the book
+    // planner, which attests the markup.
+    if rheo_build::claims(&routed) {
         return Request::Construct { prompt };
     }
     // A named file is an object the file planner writes literally; the
@@ -612,17 +627,28 @@ pub(crate) fn classify(prompt: &str) -> Request {
     if plugin_bash::writes_named_file(&routed) {
         return Request::Action { prompt };
     }
-    // An authoring verb owns its sentence even when no goal matches: the
-    // construction grammar must refuse by name, never fall to the library or
-    // to a shell command (a TS sum request once became an executed Bun
-    // hello-world). `ask` answers the named refusal in the one envelope.
-    if authors_code(&routed) {
-        return Request::Construct { prompt };
-    }
     // A how-to about a command is a question the help inspector answers,
     // not an action to execute (`how do I list files … by date modified?`).
     if plugin_bash::how_to_command(&prompt).is_some() {
         return Request::Question { prompt };
+    }
+    // A `make/create/write a …` sentence may be an attested book example;
+    // the shell planner resolves it and refuses by name when no listing
+    // matches. Stronger authoring verbs (`build a react login form`) stay with
+    // the construction grammar so an unrelated book never writes them.
+    let first = routed
+        .split(|ch: char| !ch.is_alphanumeric())
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(first.as_str(), "make" | "create" | "write") && plugin_bash::recognizes(&routed) {
+        return Request::Action { prompt };
+    }
+    // An authoring verb owns its sentence even when no goal matches: the
+    // construction grammar must refuse by name, never fall to the library or
+    // to a shell command. `ask` answers the named refusal in the one envelope.
+    if authors_code(&routed) {
+        return Request::Construct { prompt };
     }
     if plugin_bash::recognizes(&routed) || plugin_lsp::detects(&routed) {
         return Request::Action { prompt };
@@ -803,7 +829,12 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(dir.join("a.py"), "").expect("file");
         let root = dir.to_str().unwrap().to_string();
-        let args = |parts: &[&str]| parts.iter().map(|part| part.to_string()).collect::<Vec<_>>();
+        let args = |parts: &[&str]| {
+            parts
+                .iter()
+                .map(|part| part.to_string())
+                .collect::<Vec<_>>()
+        };
         // A URL and a glob are patterns, not paths.
         assert_eq!(
             super::missing_bare_path(&args(&["tool", "download", "https://example.com/a.html"])),
@@ -954,5 +985,26 @@ mod tests {
             rheo_serve::shared_intent(&prompt)
         );
         assert_eq!(classify(&prompt).intent(), rheo_effect::Intent::Question);
+    }
+
+    #[test]
+    fn book_example_requests_route_to_the_action_planner() {
+        for prompt in [
+            "make a web server in Rust",
+            "make an HTML page with a form that submits a name",
+            "make an HTML page with a table",
+            "make a program in Bun that serves JSON",
+            "make a program in Rust that reads a file and prints each line",
+        ] {
+            assert_eq!(
+                classify(prompt).intent(),
+                rheo_effect::Intent::Action,
+                "{prompt}"
+            );
+        }
+        assert_eq!(
+            classify("make an HTML list with items cat, dog").intent(),
+            rheo_effect::Intent::Construct
+        );
     }
 }

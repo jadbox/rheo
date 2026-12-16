@@ -2538,6 +2538,19 @@ fn is_cli_request(request: &str) -> bool {
         .any(|cue| lower.contains(cue))
 }
 
+/// Whether a CLI request is the line-stream counting family, not any CLI
+/// phrase (`create a CLI that searches a file` is a book example request).
+fn is_line_stream_cli_request(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    is_cli_request(request)
+        && lower.contains("line")
+        && (lower.contains("count")
+            || lower.contains("non-empty")
+            || lower.contains("nonempty")
+            || lower.contains("empty")
+            || lower.contains("predicate"))
+}
+
 /// Parse `update|change|modify [the] function <name> in <file> to
 /// <mechanism>` into its parts, on whitespace tokens (paths with spaces
 /// stay with the `rheo update` subcommand form).
@@ -3227,7 +3240,7 @@ pub(crate) fn maybe_build(
     if let Some(rest) = create_rest {
         let request = trimmed[trimmed.len() - rest.len()..].trim();
         let claimable = rheo_reason::program_plan::plan_program(request).is_ok()
-            || is_cli_request(request)
+            || is_line_stream_cli_request(request)
             || rheo_code::assemble::is_marks_ts(request)
             || rheo_code::assemble::is_connect(request)
             || rheo_code::assemble::is_marks(request)
@@ -3281,7 +3294,7 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
             // A request that names a terminal program, in the words a person
             // uses ("command line", "CLI"), is a line-stream program, not a
             // grid. The cue is about how the request speaks, not one word.
-            Err(reason) if reason.contains("grid") && is_cli_request(request) => {
+            Err(reason) if reason.contains("grid") && is_line_stream_cli_request(request) => {
                 rheo_code::assemble::assemble_lines(request)?
             }
             Err(reason) => return Err(reason),
@@ -4591,6 +4604,19 @@ mod tests {
             summary("`f` returns `self.lines.is_empty()`."),
             Ok("a call".to_string())
         );
+    }
+
+    #[test]
+    fn only_line_stream_cli_requests_take_the_lines_family() {
+        assert!(super::is_line_stream_cli_request(
+            "create a cli that counts non-empty lines"
+        ));
+        assert!(super::is_line_stream_cli_request(
+            "create a CLI that counts empty lines"
+        ));
+        assert!(!super::is_line_stream_cli_request(
+            "create a CLI that searches a file for a query"
+        ));
     }
 }
 

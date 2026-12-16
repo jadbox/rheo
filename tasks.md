@@ -421,3 +421,43 @@ and `rheo ask "audit <app>"` pass. Full evidence and proposal:
   abstains; every answer carries span/source support.
 - Auto-discovered examples stay witnesses; only explicitly normative source
   statements become rules. License is provenance only.
+
+## User-testing findings (2026-12-16): generator routing and fresh apps
+
+- [x] **Book-example prompts reach the attested planner.** `route::classify`
+  keeps `make/create/write` sentences with the shell/code-example planner;
+  `rheo-build` only claims sentences its grammar parses; `maybe_spec` yields
+  to action sentences (no more `no document named 'a'` on "create a CLI that
+  searches a file for a query"); `maybe_build` claims only the line-stream
+  CLI family when a line predicate/count is named. Regression tests:
+  `route::tests::{the_golden_route_table_is_stable,book_example_requests_route_to_the_action_planner}`,
+  `code_prompts::tests::only_line_stream_cli_requests_take_the_lines_family`,
+  `action_payload::book_search_cli_is_not_a_spec_document_or_line_counter`.
+- [x] **Unnumbered headings and listing context.** `plugin-bash` recognizes
+  title-case headings (with running-header filtering), tightens numbered
+  headings, and keeps an outline word context so a subsection listing inherits
+  its chapter's artifact words (`web server` finds the Rust server listing).
+  Behavior matching uses inflected words (`serves` matches `Bun.serve`), and
+  markup regions track balanced block roots across page breaks. Tests:
+  `plugin-bash::tests::{title_headings_scope_unnumbered_rust_server_listings,inflected_behavior_selects_the_serve_listing,markup_block_preserves_nested_tags_across_a_page_break}`.
+  Local prompt bank `cargo test -p rheo-host --test prompt_bank` is green
+  (3/3), including web server, HTML form, shell loop, and Go/Rust examples.
+- [x] **Fresh apps written only through Rheo's named-file gate.**
+  - `tmpagent/user-testing-2026-12-16/rust-grep` — std-only minigrep CLI
+    (`--ignore-case`, numbered hits, usage/missing-file errors). Verified with
+    `cargo test` (4 passed), `cargo clippy --all-targets -- -D warnings`, and
+    manual query/ignore-case/missing-file runs.
+  - `tmpagent/user-testing-2026-12-16/html5-form` — two linked HTML5 pages
+    (`index.html`, `confirmation.html`) with form/labels/input types, table,
+    details, nav, and CSS. Verified with Python HTMLParser structure checks.
+  - `tmpagent/user-testing-2026-12-16/bun-json-server` — `Bun.serve` JSON
+    API (`server.js`): `/health`, `/api/items`, `/api/items/:id`,
+    `POST /api/echo`, JSON 404/400. Verified live on Bun 1.4.4 with curl
+    (JSON content-type/body and status codes).
+- [ ] **Remaining gaps.** The Bun JSON prompt still selects the labelled
+  `server.js` listing and can substitute literal output, but not synthesize
+  the book's `JSON.stringify` + `Content-Type` response pattern; complete app
+  code was therefore written through the literal named-file gate. The HTML5
+  book extraction truncates some long attributes and contains no `<table>`
+  markup excerpt, so table requests fall back to an unrelated markup region;
+  fresh HTML was likewise written through the literal gate.

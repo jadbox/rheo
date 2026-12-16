@@ -112,3 +112,32 @@ fn create_program_honors_root_when_cwd_is_a_crate() {
     assert!(base.join("generated/src/main.rs").is_file(), "{stdout}");
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn book_search_cli_is_not_a_spec_document_or_line_counter() {
+    let base = scratch("cli-route");
+    let relative = base
+        .strip_prefix(workspace())
+        .expect("under workspace")
+        .to_string_lossy()
+        .to_string();
+    let output = run(
+        &workspace(),
+        &relative,
+        false,
+        "create a CLI that searches a file for a query",
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stdout.contains("no document named `a`"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stdout.contains("needs a predicate"), "{stdout}{stderr}");
+    assert!(
+        !stderr.contains("no document named `a`"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stderr.contains("needs a predicate"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&base);
+}

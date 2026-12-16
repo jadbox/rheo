@@ -186,7 +186,7 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
         candidates.push((None, path.clone()));
     } else if plugin_bash::needs_evidence(&crate::plugin_host::clean_action_prompt(&request.prompt))
         && crate::library::has_books()
-        && !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&request.prompt))
+        && !rheo_build::claims(&crate::plugin_host::clean_action_prompt(&request.prompt))
     {
         for (label, path) in crate::library::resolve_basis_candidates(&request.prompt, request.top)?
         {
