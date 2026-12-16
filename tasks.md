@@ -238,6 +238,70 @@ replay; replay needs source prose rather than spans/events; a subsystem writes
 model state without a ledger event; cache skips source processing without a
 ledger witness; or ledger events store prose.
 
+## 4. Unified finding graph across form, domain, and library — BIG WIN 4 `[ ]`
+
+**Requirement.** One canonical `Finding` unit projects the global library, the
+shape/form model, and the domain model into a single answer path. A finding is
+`(form, key, spans, support, tier, status)`: `form` names the structural shape
+or scheme (term, claim, rule, equation, definition, proof, function contract,
+construction …), `key` is the canonical term/claim fingerprint/structural
+signature, spans are exact ledger witnesses, and support/status are derived
+from distinct sources, held-out evidence, conflicts, and retractions. Library
+search becomes discovery of candidate findings, shape cues route extraction to
+candidate spans, and the domain model consolidates canonical keys; none owns a
+second answer path.
+
+**Why super-intelligent.** The library stops being a bag of documents to
+search and the learned models stop being side artifacts. Every query resolves
+to findings backed by the same spans, every learned form is judged by whether
+it improves finding extraction or cited answer accuracy, and unresolved
+questions become the next learning curriculum. Prose and code share one
+finding shape: a document claim and a code contract are the same object with
+different forms and spans.
+
+**Slices.**
+
+- [~] 4.1 Finding projection. Add `Finding` and `DomainModel::findings` /
+  lookup: term findings keyed by canonical term name (aliases, kinds, conflict
+  status) and claim/rule/equation findings keyed by normalized template; ids
+  are content-addressed over `(form, key)`, spans/support/domains/tier are
+  projected from active terms, fingerprints, conflict receipts, and evidence;
+  expose `model findings [QUERY] [--json]`; fixtures cover query resolution and
+  span provenance.
+- [ ] 4.2 Library span attachment. Index library documents onto finding ids by
+  canonical term/claim/fingerprint and exact spans; BM25/search proposes
+  candidates only and cannot answer without a finding key/span; source hashes
+  and line/page locators stay the citation truth.
+- [ ] 4.3 One resolver for `ask`. Route bare questions through target
+  form/key -> finding lookup -> policy; `--model-only`, `--library-only`, and
+  default select projection/basis over the same resolver instead of separate
+  answer paths; shape-guided span discovery fills missing keys; same question
+  keeps one provenance shape across policies.
+- [ ] 4.4 Shape model as router/extractor prior. Shape schemes and surface cues
+  choose candidate spans/readers and propose forms; form efficacy is measured
+  by held-out finding extraction and cited answer accuracy; forms without
+  answer-level gain are demoted or rejected, never ranked by shape count alone.
+- [ ] 4.5 Learn from unresolved findings. Refused/unmatched questions,
+  low-support findings, and conflict receipts become curiosity regions; propose
+  readers/forms/claims, gate on held-out answer precision/recall plus
+  counterexamples, and record each accepted/rejected hypothesis and ablation
+  in the ledger against answer-level metrics.
+- [ ] 4.6 One code/prose contract. Project code contracts, guards, returns and
+  doc claims into the same finding graph; `check`/audit/answer paths consume
+  the shared findings instead of separate projections; prose claims and code
+  bodies cite identical span/status shapes.
+- [ ] 4.7 Library trial and simplification. Measure top-1 cited answer rate,
+  canonical-finding precision, abstention/refusal partitions, model-vs-library
+  shadowing, latency, and model/index size on the 29-book library plus repo
+  code; apply a Pareto gate to new forms/readers and remove duplicate retrieval
+  or projection surfaces that do not improve answers.
+
+**Falsifier.** An answer has no finding span; the same question produces
+different provenance shapes under model/library policy; a new form is kept
+without held-out answer-level gain; unresolved questions do not enter the
+curriculum; a second retrieval/answer authority remains; or prose enters the
+ledger/models.
+
 ## User-testing findings (2026-12-15)
 
 Tested CLI prose/code flows against the local library and a scratch model dir
