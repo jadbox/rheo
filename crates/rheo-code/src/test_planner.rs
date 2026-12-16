@@ -141,6 +141,13 @@ fn maze_plan(
             spatial.obligations.join("; "),
         ));
     }
+    if let Some(kinetic) = &plan.kinetic {
+        citations.push(Citation::new(
+            format!("<kinetic-form:{}>", kinetic.forms.join("+")),
+            1,
+            kinetic.obligations.join("; "),
+        ));
+    }
 
     let (start_x, start_y) = plan.start;
     let mut render_assertions = base_observations(plan, matched);
@@ -308,6 +315,10 @@ mod tests {
         assert!(plan.acceptance.iter().any(|citation| {
             citation.file.display().to_string().contains("spatial-form:portal_maze")
                 && citation.sentence.contains("portal cells wrap")
+        }), "{:?}", plan.acceptance);
+        assert!(plan.acceptance.iter().any(|citation| {
+            citation.file.display().to_string().contains("kinetic-form:")
+                && citation.sentence.contains("contact effect depends")
         }), "{:?}", plan.acceptance);
         let declared = plan_program(
             "a 6x4 maze with ghosts, pellets, score, arrows level: ######|#@...#|#.#.E#|######",

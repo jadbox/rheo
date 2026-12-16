@@ -175,3 +175,42 @@ contact ends the game. Character ASCII dogfood
   portal row at `y=19`, and heading glyphs (`>` after moving right).
 - Evidence: `rheo-reason` spatial 5, presentation 9, form 7, directives 2,
   template 5; `rheo-code` lib 119; `pacman_corpus` and CLI build/generate pass.
+
+
+**Kinetic forms, pathfinding, and trapped-adversary falsifier (2026-12-16).**
+
+- `rheo-reason::kinetic` is the general kinetic layer. Forms declare role state
+  machines and obligations without product vocabulary:
+  `directional_role` (heading states), `sparse_pickup` (a spatial landmark
+  holds a rare pickup; collecting opens a timed state window), and
+  `role_mode_machine` (`pursue`/`evade`/`return`, window expiry, mode-dependent
+  contact). `Presentation::check_states` consults these declarations; unknown
+  states refuse by name. `ProgramPlan.kinetic` and test-plan citations carry
+  the obligations.
+- `spatial::Layout` carries `special_cells` (spatial landmarks) instead of
+  game-specific power coordinates; `layout_source` exports `SPECIAL_CELLS` and
+  house bounds. The runtime state is generic: `special`, `modes`,
+  `mode_window`, with `WINDOW_TICKS`, `MODE_PURSUE`, `MODE_EVADE`,
+  `MODE_RETURN`.
+- `chase_step` is BFS over free cells including portal edges. `pursue` moves
+  along shortest distance, `evade` maximizes distance, `return` paths to the
+  spatial home start; ghosts start from `GHOST_STARTS` and leave the enclosure
+  through the gate. `pellet_collect` consumes `special`, scores double, opens
+  `mode_window` and switches pursuing roles to `evade`; `adversary_contact`
+  marks an evading role `return` and scores instead of game over, ignores
+  returning roles, and ends the game on pursuing contact. `maze_render` picks
+  glyphs by role state (`actor.<heading>`, `adversary.pursue/evade/return`,
+  `collectible.special`).
+- Contract tests (9 functions) now include the trapped-adversary falsifier:
+  an adversary must leave `HOUSE_LEFT..HOUSE_BOTTOM` within 128 ticks.
+  Falsifiers: a mode variant parsed but unused; an evading role still lethal;
+  an adversary stays inside the enclosure; portal edges omitted from BFS.
+- Evidence: `rheo-reason` kinetic 1, spatial 5, presentation 9, form 7,
+  template 5; `rheo-code` lib 119; `pacman_corpus` (updated body count 18 for
+  the BFS helper), CLI build/generate pass. Kinetic ASCII dogfood
+  `tmpagents/pacman-ascii-kinetic` matched 3/3 report
+  `.rheo/reports/1556c9172c6e9c4f.json`: BFS pursuit exits the enclosure,
+  special pickup `o` scores +20 and renders `W` evade glyphs for the timed
+  window; contract tests cover pursue/evade/return transitions and the
+  trapped-adversary falsifier. T16 records the next layer: replacing the
+  hand-authored spatial generators with induced/solved spatial forms.

@@ -61,7 +61,10 @@ fn main() {
         player: ({start_x}, {start_y}),
         dir: (0, 0),
         pellets: Vec::new(),
+        special: Vec::new(),
         ghosts: Vec::new(),
+        modes: Vec::new(),
+        mode_window: 0,
         score: 0,
         over: false,
     };
@@ -126,7 +129,7 @@ fn main() {
                 {state}.over,
                 {state}.player.0,
                 {state}.player.1,
-                {state}.pellets.len(),
+                {state}.pellets.len() + {state}.special.len(),
                 {state}.ghosts.len()
             );
             let _ = std::io::stdout().flush();

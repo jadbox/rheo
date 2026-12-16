@@ -186,10 +186,7 @@ impl Presentation {
     /// Refuse a state glyph no composed kinetic form can render.
     pub fn check_states(&self, surface: &str) -> Result<(), String> {
         for (role, state) in self.glyph_variants.keys() {
-            let supported = surface == "maze_surface"
-                && *role == Role::Actor
-                && matches!(state.as_str(), "up" | "down" | "left" | "right");
-            if !supported {
+            if !crate::kinetic::supports_state(surface, role.label(), state) {
                 return Err(format!(
                     "presentation state `{}.{state}` has no kinetic form in `{surface}`",
                     role.label()
@@ -474,7 +471,7 @@ mod tests {
     #[test]
     fn a_state_glyph_without_a_kinetic_form_refuses_by_name() {
         let ok = Presentation::parse(
-            "a 20x20 maze with ghosts graphics: terminal actor.right=>",
+            "a 20x20 maze with ghosts graphics: terminal actor.right=> adversary.evade=W collectible.special=o",
             None,
         )
         .expect("presentation");

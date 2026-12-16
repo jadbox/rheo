@@ -140,14 +140,30 @@
   *Falsifier:* project hand-edited; no symmetry/gate/portal in frame; test plan
   fails; actor glyph never changes.
 
-- [ ] **T15 — Kinetic modes and rare collectibles.**
-  Add form concepts for power collectibles and adversary mode transitions
-  (`chase`/`scatter`/`frightened`/`eaten`/`home`), with state-selected glyphs
-  and contract tests; `collectible.power` and `adversary.frightened` become
-  renderable states rather than named refusals.
-  *Falsifier:* power collectible is only a glyph with no state transition; a
-  frightened ghost is still lethal or indistinguishable; a mode variant is
-  parsed but never rendered.
+- [x] **T15 — Kinetic forms: sparse pickups and role mode machines.**
+  Add the general kinetic layer (`rheo-reason::kinetic`) with highest-level
+  role state machines: `directional_role` (heading states), `sparse_pickup`
+  (spatial landmark holds a rare pickup; timed state window), and
+  `role_mode_machine` (`pursue`/`evade`/`return`, window expiry, mode-dependent
+  contact). Presentation states are learned from these declarations; sparse
+  pickup and modes use state-selected glyphs. Generated behavior:
+  BFS shortest-path pursuit (portals included) so adversaries leave the
+  enclosure; power pickup opens `mode_window`; `evade` contact marks the role
+  `return` and scores instead of ending; `return` roles path home and resume
+  `pursue`. Contract tests cover all transitions and a trapped-adversary
+  falsifier; test plan cites kinetic obligations.
+  *Falsifier:* a sparse pickup is only a glyph with no state transition; an
+  evading role is still lethal; a mode variant is parsed but never rendered;
+  an adversary stays inside its enclosure; BFS/paths omit portal edges.
+
+- [ ] **T16 — Spatial form induction/solver beyond hand-authored generators.**
+  Move `portal_maze`/`pillar_maze` from fixed algorithms to constraint-based
+  spatial forms: state invariants (symmetry, enclosure/gate, portals,
+  connectivity, start placement) once and solve layouts for varying grids, or
+  induce the invariants from a corpus of layouts. Keep `level:` explicit input
+  as the exact fallback.
+  *Falsifier:* a new grid size or wall style needs a new hand-written branch;
+  an invariant cannot be checked independently of its generator.
 
 ## Measurements (2026-12-16)
 
@@ -213,3 +229,33 @@
   mirror-symmetric blocks, central enclosure with gate and `M` adversaries
   inside, open portal row at y=19, procedural `LAYOUT` constant, and actor
   heading glyphs; no canned level and no vector template.
+
+
+### Kinetic forms, ghost release and pathfinding (2026-12-16)
+
+- Formal `rheo-reason::kinetic` layer added: forms declare role states and
+  obligations; presentation `check_states` is driven by those declarations,
+  not a surface-hardcoded match. `ProgramPlan.kinetic` carries the resolved
+  forms and `test_planner` cites `<kinetic-form:directional_role+sparse_pickup+role_mode_machine>`.
+- Templates: `chase_step` now computes BFS distances over the spatial layout
+  including portal edges; `pursue` moves along shortest path, `evade` flees
+  (max distance), `return` paths to the spatial home start; `ghosts_start`
+  resets modes; `pellet_collect` handles spatial `SPECIAL_CELLS` and opens a
+  timed `mode_window`; `adversary_contact` consumes `evade` roles when contact
+  occurs and ignores `return` roles; `maze_render` selects glyphs by actor
+  heading, adversary mode, and special collectible; trace `collectibles`
+  counts common + special fields.
+- Contract tests: spatial `SPECIAL_CELLS` free/disjoint; special collect scores
+  and enters `MODE_EVADE`; `evade` contact consumes and scores; `return`
+  contact is harmless; ghost-exit falsifier fails if an adversary stays inside
+  `HOUSE_LEFT/TOP/RIGHT/BOTTOM`; portal wrap contract remains.
+- New dogfood (T15) and measurements recorded after template/CLI verification.
+
+- Kinetic dogfood `tmpagents/pacman-ascii-kinetic` built only by `rheo ask`
+  with sparse pickup `collectible.special=o` and mode glyphs
+  `adversary.pursue=M adversary.evade=W adversary.return=X`: 3/3 matched,
+  report `.rheo/reports/1556c9172c6e9c4f.json`. Scripted run shows BFS
+  pursuit leaving the enclosure through the gate; collecting `o` raises score
+  by 20, opens the window, and renders all adversaries as `W` (`evade`);
+  contract tests pass the trapped-adversary and mode-transition falsifiers.
+  `pacman_corpus` body count updated 17→18 for the BFS helper.

@@ -67,6 +67,7 @@ pub struct Layout {
     pub rows: Vec<String>,
     pub actor_start: (i32, i32),
     pub ghost_starts: Vec<(i32, i32)>,
+    pub special_cells: Vec<(i32, i32)>,
     pub portal_row: Option<i32>,
     pub symmetric: bool,
     pub house: Option<House>,
@@ -197,6 +198,8 @@ pub fn pillar_maze(width: u32, height: u32) -> Result<Layout, String> {
             .ok_or("pillar_maze has no free cell for an adversary")?;
         ghost_starts.push(seed);
     }
+    let special_cells = special_cells_for(&string_rows, actor_start, &ghost_starts)
+        .ok_or("pillar_maze has no free cell for a special collectible")?;
     let layout = Layout {
         form: PILLAR_MAZE.name,
         width,
@@ -204,6 +207,7 @@ pub fn pillar_maze(width: u32, height: u32) -> Result<Layout, String> {
         rows: string_rows,
         actor_start,
         ghost_starts,
+        special_cells,
         portal_row: None,
         symmetric: true,
         house: None,
@@ -319,6 +323,8 @@ pub fn portal_maze(width: u32, height: u32) -> Result<Layout, String> {
         .iter()
         .map(|row| String::from_utf8(row.clone()).expect("ascii"))
         .collect();
+    let special_cells = special_cells_for(&string_rows, actor_start, &ghost_starts)
+        .ok_or("portal_maze has no free cell for a special collectible")?;
     let layout = Layout {
         form: PORTAL_MAZE.name,
         width,
@@ -326,6 +332,7 @@ pub fn portal_maze(width: u32, height: u32) -> Result<Layout, String> {
         rows: string_rows,
         actor_start,
         ghost_starts,
+        special_cells,
         portal_row: Some(portal_y),
         symmetric: true,
         house: Some(House {
@@ -356,6 +363,7 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
     let mut rows = Vec::new();
     let mut actor_mark = None;
     let mut ghost_marks = Vec::new();
+    let mut special_cells = Vec::new();
     for (y, row) in raw_rows.iter().enumerate() {
         let chars: Vec<char> = row.chars().collect();
         if chars.len() != width as usize {
@@ -377,6 +385,8 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
                     actor_mark = Some((x as i32, y as i32));
                 } else if ch == 'E' {
                     ghost_marks.push((x as i32, y as i32));
+                } else if ch == 'o' || ch == 'O' {
+                    special_cells.push((x as i32, y as i32));
                 }
                 '.'
             };
@@ -455,6 +465,7 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
         rows,
         actor_start,
         ghost_starts: ghosts,
+        special_cells,
         portal_row,
         symmetric,
         house: None,
@@ -462,6 +473,55 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
     };
     validate(&layout)?;
     Ok(layout)
+}
+
+fn special_cells_for(
+    rows: &[String],
+    actor: (i32, i32),
+    ghosts: &[(i32, i32)],
+) -> Option<Vec<(i32, i32)>> {
+    let width = rows.first().map(|row| row.len() as i32)?;
+    let height = rows.len() as i32;
+    let mut cells: Vec<(i32, i32)> = Vec::new();
+    for candidate in [
+        (2, 2),
+        (width - 3, 2),
+        (2, height - 3),
+        (width - 3, height - 3),
+    ] {
+        if candidate.0 > 0
+            && candidate.1 > 0
+            && candidate.0 < width - 1
+            && candidate.1 < height - 1
+            && rows[candidate.1 as usize].as_bytes()[candidate.0 as usize] != b'#'
+            && candidate != actor
+            && !ghosts.contains(&candidate)
+            && !cells.contains(&candidate)
+        {
+            cells.push(candidate);
+        }
+    }
+    while cells.len() < 4 {
+        let mut found = None;
+        for y in 0..height {
+            for x in 0..width {
+                let at = (x, y);
+                if rows[y as usize].as_bytes()[x as usize] != b'#'
+                    && at != actor
+                    && !ghosts.contains(&at)
+                    && !cells.contains(&at)
+                {
+                    found = Some(at);
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        cells.push(found?);
+    }
+    Some(cells)
 }
 
 fn nearest_unoccupied(
@@ -538,6 +598,21 @@ pub fn validate(layout: &Layout) -> Result<(), String> {
     {
         return Err(format!(
             "spatial form `{}`: an adversary start is not a free cell",
+            layout.form
+        ));
+    }
+    if layout
+        .special_cells
+        .iter()
+        .any(|(x, y)| !layout.is_free(*x, *y))
+        || layout
+            .special_cells
+            .iter()
+            .enumerate()
+            .any(|(index, cell)| layout.special_cells[..index].contains(cell))
+    {
+        return Err(format!(
+            "spatial form `{}`: a special collectible is not on a unique free cell",
             layout.form
         ));
     }
@@ -679,20 +754,35 @@ pub fn layout_source(layout: &Layout) -> String {
         .map(|(x, y)| format!("({x}, {y})"))
         .collect::<Vec<_>>()
         .join(", ");
+    let power = layout
+        .special_cells
+        .iter()
+        .map(|(x, y)| format!("({x}, {y})"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let obligations = layout
         .obligations
         .iter()
         .map(|text| format!("// - {text}"))
         .collect::<Vec<_>>()
         .join("\n");
+    let house = layout
+        .house
+        .as_ref()
+        .map(|house| (house.left, house.top, house.right, house.bottom))
+        .unwrap_or((-1, -1, -1, -1));
     format!(
-        "// Spatial form: {}\n{obligations}\nconst LAYOUT: [&str; {}] = [\n{rows}\n];\nconst ACTOR_START: (i32, i32) = ({}, {});\nconst GHOST_STARTS: [(i32, i32); 4] = [{ghosts}];\nconst PORTAL_ROW: i32 = {};\nconst LAYOUT_SYMMETRIC: bool = {};",
+        "// Spatial form: {}\n{obligations}\nconst LAYOUT: [&str; {}] = [\n{rows}\n];\nconst ACTOR_START: (i32, i32) = ({}, {});\nconst GHOST_STARTS: [(i32, i32); 4] = [{ghosts}];\nconst SPECIAL_CELLS: &[(i32, i32)] = &[{power}];\nconst PORTAL_ROW: i32 = {};\nconst LAYOUT_SYMMETRIC: bool = {};\nconst HOUSE_LEFT: i32 = {};\nconst HOUSE_TOP: i32 = {};\nconst HOUSE_RIGHT: i32 = {};\nconst HOUSE_BOTTOM: i32 = {};",
         layout.form,
         layout.rows.len(),
         layout.actor_start.0,
         layout.actor_start.1,
         layout.portal_row.unwrap_or(-1),
         layout.symmetric,
+        house.0,
+        house.1,
+        house.2,
+        house.3,
     )
 }
 
@@ -763,6 +853,7 @@ mod tests {
         assert!(source.contains("const GHOST_STARTS: [(i32, i32); 4]"));
         assert!(source.contains("const PORTAL_ROW: i32 = 13;"));
         assert!(source.contains("const LAYOUT_SYMMETRIC: bool = true;"));
+        assert!(source.contains("const SPECIAL_CELLS: &[(i32, i32)] = &["));
         assert!(source.contains("// Spatial form: portal_maze"));
     }
 }

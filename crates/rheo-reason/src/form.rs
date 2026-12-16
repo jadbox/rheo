@@ -795,6 +795,7 @@ pub fn compose_plan(
             "unsupported presentation: `vector-svg` is not declared for the `{surface}` surface"
         ));
     }
+    let kinetic = crate::kinetic::plan_for_surface(surface);
     presentation.check_states(surface)?;
     let has_spatial_directive = !crate::directives::clauses(request, "spatial:").is_empty()
         || !crate::directives::clauses(request, "level:").is_empty();
@@ -865,6 +866,7 @@ pub fn compose_plan(
         name: name.to_string(),
         presentation,
         spatial,
+        kinetic,
         width,
         height,
         controls,

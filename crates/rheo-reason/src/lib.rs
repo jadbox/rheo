@@ -51,6 +51,7 @@ pub mod inquiry;
 mod join;
 pub mod logic_question;
 pub mod json;
+pub mod kinetic;
 pub mod law_pack;
 pub mod license;
 pub mod line;

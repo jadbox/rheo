@@ -33,7 +33,7 @@ fn {render}({state}: &{state_ty}) {
             }
         }
     }
-    for pellet in &{state}.pellets {
+    for pellet in {state}.pellets.iter().chain({state}.special.iter()) {
         draw_shape(&mut svg, COLLECTIBLE_SHAPE, cx(pellet.0), cy(pellet.1), cell, "{collectible_fill}", None);
     }
     for ghost in &{state}.ghosts {

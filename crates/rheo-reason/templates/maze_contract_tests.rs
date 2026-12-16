@@ -10,7 +10,10 @@ mod contract {
             player: ACTOR_START,
             dir: (0, 0),
             pellets: Vec::new(),
+            special: Vec::new(),
             ghosts: Vec::new(),
+            modes: Vec::new(),
+            mode_window: 0,
             score: 0,
             over: false,
         };
@@ -63,6 +66,12 @@ mod contract {
                 .all(|(x, y)| walkable(&game, *x, *y))
         );
         assert!(!game.pellets.contains(&game.player));
+        assert!(
+            game.special.iter().all(|(x, y)| walkable(&game, *x, *y)),
+            "special pickups must be on free cells"
+        );
+        assert!(game.special.iter().all(|cell| !game.pellets.contains(cell)));
+        assert!(!game.special.contains(&game.player));
     }
 
     #[test]
@@ -103,14 +112,42 @@ mod contract {
         {collect}(&mut game);
         assert_eq!(game.pellets.len(), before - 1);
         assert_eq!(game.score, {score}(1));
+        if !game.special.is_empty() {
+            let mut again = open_game();
+            {spawn}(&mut again);
+            again.ghosts.push((1, 1));
+            again.modes.push(MODE_PURSUE);
+            again.player = again.special[0];
+            let before = again.special.len();
+            {collect}(&mut again);
+            assert_eq!(again.special.len(), before - 1);
+            assert_eq!(again.score, {score}(2));
+            assert_eq!(again.mode_window, WINDOW_TICKS);
+            assert_eq!(again.modes[0], MODE_EVADE);
+        }
     }
 
     #[test]
     fn a_ghost_on_the_player_ends_the_game() {
         let mut game = open_game();
         game.ghosts.push(game.player);
+        game.modes.push(MODE_PURSUE);
         {contact}(&mut game);
         assert!(game.over);
+        let mut evade = open_game();
+        evade.ghosts.push(evade.player);
+        evade.modes.push(MODE_EVADE);
+        evade.mode_window = 10;
+        {contact}(&mut evade);
+        assert!(!evade.over);
+        assert_eq!(evade.modes[0], MODE_RETURN);
+        assert_eq!(evade.score, {score}(2));
+        let mut warn = open_game();
+        warn.ghosts.push((1, 1));
+        warn.modes.push(MODE_RETURN);
+        warn.player = (1, 1);
+        {contact}(&mut warn);
+        assert!(!warn.over);
     }
 
     #[test]
@@ -119,6 +156,7 @@ mod contract {
         {spawn}(&mut game);
         assert!(!{won}(&game));
         game.pellets = vec![game.player];
+        game.special.clear();
         {collect}(&mut game);
         assert!({won}(&game));
     }
@@ -133,5 +171,19 @@ mod contract {
         {chase}(&mut game);
         let after = game.ghosts[0];
         assert!(distance(after) <= distance(before));
+        if HOUSE_LEFT >= 0 {
+            let mut exit_game = open_game();
+            {ghosts_start}(&mut exit_game, 1);
+            let mut left = false;
+            for _ in 0..128 {
+                {chase}(&mut exit_game);
+                let (gx, gy) = exit_game.ghosts[0];
+                if gx <= HOUSE_LEFT || gx >= HOUSE_RIGHT || gy <= HOUSE_TOP || gy >= HOUSE_BOTTOM {
+                    left = true;
+                    break;
+                }
+            }
+            assert!(left, "adversary stayed inside its enclosure");
+        }
     }
 }

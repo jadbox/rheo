@@ -11,6 +11,7 @@
 //! the same components; the name is only a label. Components are composed from
 //! the high-level form concepts in [`crate::form`].
 
+use crate::kinetic::KineticPlan;
 use crate::presentation::Presentation;
 use crate::spatial::Layout;
 
@@ -22,6 +23,8 @@ pub struct ProgramPlan {
     pub presentation: Presentation,
     /// Spatial form and its concrete layout for board/world programs.
     pub spatial: Option<Layout>,
+    /// Kinetic state-machine forms that make role states renderable.
+    pub kinetic: Option<KineticPlan>,
     /// The request's grid, once parsed.
     pub width: u32,
     pub height: u32,

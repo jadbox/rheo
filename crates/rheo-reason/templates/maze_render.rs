@@ -15,8 +15,16 @@ fn {render}({state}: &{state_ty}) {
                 ("\x1b[38;2;{wall_r};{wall_g};{wall_b}m", '{wall_glyph}')
             } else if {state}.player == at {
                 ("\x1b[1;38;2;{actor_r};{actor_g};{actor_b}m", actor_glyph)
-            } else if {state}.ghosts.iter().any(|ghost| *ghost == at) {
-                ("\x1b[38;2;{adversary_r};{adversary_g};{adversary_b}m", '{adversary_glyph}')
+            } else if let Some(index) = {state}.ghosts.iter().position(|ghost| *ghost == at) {
+                let mode = {state}.modes.get(index).copied().unwrap_or(MODE_PURSUE);
+                let glyph = match mode {
+                    MODE_EVADE => '{adversary_evade_glyph}',
+                    MODE_RETURN => '{adversary_return_glyph}',
+                    _ => '{adversary_pursue_glyph}',
+                };
+                ("\x1b[38;2;{adversary_r};{adversary_g};{adversary_b}m", glyph)
+            } else if {state}.special.iter().any(|cell| *cell == at) {
+                ("\x1b[38;2;{collectible_r};{collectible_g};{collectible_b}m", '{collectible_special_glyph}')
             } else if {state}.pellets.iter().any(|pellet| *pellet == at) {
                 ("\x1b[38;2;{collectible_r};{collectible_g};{collectible_b}m", '{collectible_glyph}')
             } else {
