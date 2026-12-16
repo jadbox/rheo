@@ -3699,6 +3699,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 suggest = true;
                 index += 1;
             }
+            "--model-only" => {
+                index += 1;
+            }
             "--quiet" => {
                 quiet = true;
                 index += 1;
@@ -3804,7 +3807,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         && !Path::new(first).is_dir()
         && !glob_like(first)
         && crate::library::scope_paths(first).is_err()
-        && crate::library::has_books()
+        && (crate::library::has_books() || first.split_whitespace().count() > 1)
     {
         let shifted = document.take().expect("document");
         words.insert(0, shifted);
@@ -5965,6 +5968,7 @@ Options:
       --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --suggest          Ask for answerable questions instead of an answer
       --json             Machine-readable answer: status, reason, rows
+      --model-only       Answer a bare question from domain-model.rheom, ignoring the library
       --quiet            Suppress the library source/attribution on stderr
       --explain          Show profile, method, gate counts, refused candidates
       --why              Show why the first witness won (discovery/scope)

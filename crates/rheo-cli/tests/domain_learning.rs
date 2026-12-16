@@ -281,12 +281,12 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     let stats_json = json(&stats);
     assert!(stats_json["domain"]["ledger"]["terms"].as_u64().unwrap() > 0, "{stats_json}");
     assert!(stats_json["domain"]["ledger"]["covered_by"].as_u64().is_some(), "{stats_json}");
-    let ledger = run(
+    let ledger_run = run(
         &["model", "ledger", "--model-dir", models.to_str().unwrap(), "--json"],
         &[],
     );
-    assert!(ledger.status.success());
-    let ledger_json = json(&ledger);
+    assert!(ledger_run.status.success());
+    let ledger_json = json(&ledger_run);
     assert!(ledger_json["events"].as_u64().unwrap() > 0, "{ledger_json}");
     assert!(ledger_json["kinds"]
         .as_object()
@@ -294,6 +294,52 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         .values()
         .any(|count| count.as_u64().unwrap_or(0) > 0), "{ledger_json}");
     assert!(ledger_json["event_log"].is_array(), "{ledger_json}");
+
+    // A nonempty library shadows the trained model unless --model-only is explicit.
+    let shadow_library = root.join("shadow-library");
+    fs::create_dir_all(&shadow_library).unwrap();
+    fs::write(
+        shadow_library.join("shadow.md"),
+        "# Shadow\nClifford algebra is a library shadow quote.\n",
+    )
+    .unwrap();
+    let shadow_envs = [
+        ("RHEO_MODEL_DIR", models.as_path()),
+        ("RHEO_LIBRARY_DIR", shadow_library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+    let shadowed = run(&["ask", "--json", "what is Clifford algebra?"], &shadow_envs);
+    assert!(shadowed.status.success(), "{}", String::from_utf8_lossy(&shadowed.stderr));
+    let shadowed_json = json(&shadowed);
+    assert_ne!(shadowed_json["basis"], "model", "{shadowed_json}");
+    let forced = run(
+        &["ask", "--model-only", "--json", "what is Clifford algebra?"],
+        &shadow_envs,
+    );
+    assert!(forced.status.success(), "{}", String::from_utf8_lossy(&forced.stderr));
+    let forced_json = json(&forced);
+    assert_eq!(forced_json["basis"], "model", "{forced_json}");
+    assert_eq!(forced_json["model_id"], forced_json["answer"]["model_id"], "{forced_json}");
+    assert!(forced_json["model_id"].as_str().unwrap().starts_with("domain_model_"), "{forced_json}");
+    let refused = run(
+        &["ask", "--model-only", "--json", "what is absent?"],
+        &shadow_envs,
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    let refused_json = json(&refused);
+    assert_eq!(refused_json["reason_code"], "model_unmatched", "{refused_json}");
+
+    // Bare ask question without a library or model match is a question, not a source.
+    let unmatched = run(&["ask", "--json", "what is Zrel?"], &envs);
+    assert!(!unmatched.status.success());
+    let unmatched_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&unmatched.stdout),
+        String::from_utf8_lossy(&unmatched.stderr)
+    );
+    assert!(!unmatched_text.contains("`ask` requires a question"), "{unmatched_text}");
+    assert!(unmatched_text.contains("no source named"), "{unmatched_text}");
     let _ = fs::remove_dir_all(&root);
 }
 

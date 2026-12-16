@@ -1262,6 +1262,7 @@ Ask options (debugging essentials):
       --constants FILE   Rust source for a cross-domain join
       --map FILE         `term<TAB>SYMBOL` map for the join
       --json             Machine-readable answer: status, reason, rows
+      --model-only       Answer a bare question from domain-model.rheom, ignoring the library
       --seed N           Fix the seed for a roll (dice or coin prompts)
       --explain          Show profile, method, gate counts, refused candidates
       --why              Show why the first witness won

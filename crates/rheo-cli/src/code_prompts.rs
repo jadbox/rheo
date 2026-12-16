@@ -294,13 +294,26 @@ fn cut_certificate_path(path: &Path, json: bool) -> Result<ExitCode, String> {
     })
 }
 
+fn locator_line(locator: &str) -> Option<usize> {
+    locator
+        .strip_prefix("line:")
+        .and_then(|rest| rest.split('-').next())
+        .and_then(|line| line.parse::<usize>().ok())
+}
+
 fn model_source_projection(
     file: &Path,
+    lines: Option<(usize, usize)>,
 ) -> Option<(String, Vec<rheo_host::model::SourceShapeMatch>)> {
     let dir = rheo_host::model::model_dir(None).ok()?;
     let model = rheo_host::model::load(&dir).ok()??;
     let source = fs::read_to_string(file).ok()?;
-    let matches = rheo_host::model::match_source_shapes(file, &source, &model).ok()?;
+    let mut matches = rheo_host::model::match_source_shapes(file, &source, &model).ok()?;
+    if let Some((start, end)) = lines {
+        matches.retain(|item| {
+            locator_line(&item.locator).is_some_and(|line| start <= line && line <= end)
+        });
+    }
     if matches.is_empty() {
         return None;
     }
@@ -359,7 +372,7 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
         return Ok(ExitCode::SUCCESS);
     };
     let code = check_exit(&report);
-    let projection = model_source_projection(file);
+    let projection = model_source_projection(file, None);
     if json {
         let label = file.display().to_string();
         let mut envelope = check_envelope(path, &[(label, report)]);
@@ -587,7 +600,10 @@ pub(crate) fn check_named(
     } else {
         check_exit(&narrowed)
     };
-    let projection = model_source_projection(file);
+    let projection = model_source_projection(
+        file,
+        rheo_code::code_reader::function_line_range(language, &source, &printed),
+    );
     if json {
         let mut envelope = check_named_envelope(&target, &narrowed, contract.as_deref());
         if let Some((model_id, matches)) = &projection {

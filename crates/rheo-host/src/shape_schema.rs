@@ -32,7 +32,7 @@ pub static SHAPE_SPECS: [ShapeSpec; 22] = [
     ShapeSpec { scheme: "command", slots: &[("operation", "operation")], surface_cues: &[("operation", "$ "), ("operation", "command")] },
     ShapeSpec { scheme: "construction", slots: &[("state", "term"), ("input", "term"), ("rules", "clause"), ("render", "term"), ("running", "term")], surface_cues: &[] },
     ShapeSpec { scheme: "change_plan", slots: &[("rows", "change_rows")], surface_cues: &[] },
-    ShapeSpec { scheme: "operation", slots: &[("subject", "term"), ("object", "term")], surface_cues: &[("operation", "fn "), ("operation", "func ")] },
+    ShapeSpec { scheme: "operation", slots: &[("subject", "term"), ("object", "term")], surface_cues: &[("operation", "fn "), ("operation", "func "), ("operation", "def "), ("operation", "function ")] },
 ];
 
 pub fn spec(scheme: &str) -> Option<&'static ShapeSpec> {

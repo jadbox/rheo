@@ -1429,3 +1429,28 @@ event-backed; repeated cached train library skips 29 shape / 36 domain sources
 with unchanged ledger id. Open findings remain in tasks.md (domain answer
 shadowed by library, bare ask parser with empty library, partial ledger
 recovery, code shape/check noise).
+
+
+### 12.42 Resolving user-testing findings
+
+All four open findings are resolved:
+
+- `--model-only` on `ask` routes a bare question to `domain-model.rheom` even
+  with a nonempty library; unmatched keeps a named `model_unmatched` refusal
+  and a source path is refused. Library priority is unchanged without the flag.
+- Bare `ask` sentence-like positionals route as questions even with an empty
+  library (`no source named`, not `ask requires a question`).
+- `ledger::repair_shape_manifest` reconstructs shape observations from manifest
+  rows and re-projects exchanges; `ledger::repair_domain_projection` migrates
+  domain exchanges, clears stale domain event ids for re-observation, and
+  appends conflict receipts. Domain training repairs shape projections and
+  shape training/absorption repairs domain projections; ledger-deletion
+  recovery works from either side.
+- `rheo_code::code_reader::function_line_range` narrows named-check model
+  matches to the selected body; code operation shapes attach declaration
+  surface cues (`fn`/`func`/`def`/`function`) and code model stats record the
+  bindings. Named check prints only the selected function's operation line.
+
+Fixtures cover model-only shadowing, parser routing, stale manifest repair,
+and code operation surface cues. Clean local model remains 13 domains / 111
+shapes / ledger 347 events with `model verify` passing.

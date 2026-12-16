@@ -258,26 +258,30 @@ Tested CLI prose/code flows against the local library and a scratch model dir
   Blessed inputs are now processed first; library inputs remain curiosity
   ordered. Regression fixture checks the first SourceStarted key is `blessed:`;
   clean rebuild returns 13 domains and 5 covered_by.
-- **Open — learned domain answers shadowed by library.** With books present,
-  `domain_answer::maybe_answer` returns `None`, so `rheo ask "what is Clifford
-  algebra?"` answers from a library book instead of the trained domain model;
-  model-derived answers only surface with an empty library. Needs an explicit
-  `--model-only` route (product decision) rather than silently changing library
-  priority.
-- **Open — bare `ask` positional parser with empty library.** `rheo ask --json
-  "what is Zrel?"` with no books and no model match fails with "`ask` requires
-  a question" because the first positional is always parsed as a document.
-  Sentence-like single positionals should route as questions.
-- **Open — partial ledger recovery.** Deleting `learning-ledger.rheom` and
-  running only `train domains` recreates domain observations but leaves shape
-  manifest `ledger_event` ids dangling; `model verify` fails until shape
-  training runs again. Needs an explicit ledger rebuild/repair or stale-row
-  invalidation path.
-- **Open — code shape/application noise.** Training shapes on one Rust file
-  produced 3 operation-effect shapes, 0 sections, 0 surface bindings; `check
-  <file>:<fn>` then prints every file line's `operation shape ... unknown
-  (0 witnesses)` after the correct `append_once ... exact` line. Improve code
-  form/surface extraction and narrow model diagnostics to the selected body.
+- **Fixed — learned domain answers shadowed by library.** `rheo ask
+  --model-only [--json]` now answers a bare question from `domain-model.rheom`
+  even when library books exist; unmatched model queries return a named
+  `model_unmatched` refusal (exit 1), and `--model-only` with a source path is
+  refused. Fixture proves library-shadowed question still answers from library
+  without the flag and from the model with it.
+- **Fixed — bare `ask` positional parser with empty library.** Sentence-like
+  single positionals now route as questions instead of becoming document names;
+  `rheo ask --json "what is Zrel?"` with an empty library reports
+  `no source named` rather than "`ask` requires a question".
+- **Fixed — partial ledger recovery.** `ledger::repair_shape_manifest`
+  reconstructs missing shape observation events from manifest rows and
+  re-projects exchanges; `ledger::repair_domain_projection` migrates domain
+  exchanges, clears stale domain source event ids for re-observation, and
+  appends current conflict receipts. Domain training repairs shape projections;
+  shape training/absorption repairs domain projections. Fixture covers a stale
+  row on each side; both domain-only and shape-only recovery after ledger
+  deletion pass `model verify`.
+- **Fixed — code shape/application noise.** `function_line_range` in
+  `rheo-code` powers line-narrowed model matches for `check <file>:<fn>`
+  (file check still lists all lines); `operation` surface cues now include
+  `fn`, `func`, `def`, `function`, and code extraction attaches cues from the
+  declaration line. Scratch code model now records operation surface bindings;
+  named check prints only the selected body's shape line.
 - **Verified good.** Tampered ledger fails `model verify` with exit 3
   (`ledger_id hash mismatch`); code `explain`/`audit`/`summarize` work; cached
   library rerun leaves ledger id unchanged; scratch training verifies clean and

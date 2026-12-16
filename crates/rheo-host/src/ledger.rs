@@ -338,6 +338,121 @@ impl LearningLedger {
     }
 }
 
+/// Repair a stale shape manifest after a ledger rebuild: migrate exchanges,
+/// emit observations from manifest rows when their event ids are missing, and
+/// project exchanges back from the chain.
+pub fn repair_shape_manifest(
+    dir: &Path,
+    ledger: &mut LearningLedger,
+) -> Result<bool, String> {
+    let Some(mut manifest) = crate::model::load_manifest(dir)? else {
+        return Ok(false);
+    };
+    let mut changed = false;
+    for record in &manifest.exchanges {
+        ledger.append_once(LearningEvent::Exchange {
+            record: record.clone(),
+        });
+    }
+    for (key, row) in &mut manifest.sources {
+        let valid = row.ledger_event.as_deref().is_some_and(|event_id| {
+            ledger.events.iter().any(|record| {
+                record.id == event_id
+                    && matches!(
+                        &record.event,
+                        LearningEvent::Observe { observe }
+                            if observe.model == "shape-model"
+                                && observe.source == *key
+                                && observe.source_hash == row.hash
+                    )
+            })
+        });
+        if valid {
+            continue;
+        }
+        let observe = ObserveEvent {
+            model: "shape-model".to_string(),
+            schema: "shape".to_string(),
+            source: key.clone(),
+            source_hash: row.hash.clone(),
+            evidence: format!("shape_source:{}", row.hash),
+            units: row.shapes,
+            claims: 0,
+            references: 0,
+            held_out_blocks: 0,
+            held_out_matched: 0,
+            admitted: true,
+        };
+        let (event_id, _) = ledger.append_once(LearningEvent::Observe { observe });
+        row.ledger_event = Some(event_id);
+        changed = true;
+    }
+    let exchanges = ledger.exchanges(Some("shape-model"));
+    if manifest.exchanges != exchanges {
+        manifest.exchanges = exchanges;
+        changed = true;
+    }
+    if changed {
+        manifest.verify()?;
+        let body = json_body(&manifest)?;
+        learn::atomic_save(dir, crate::model::MANIFEST_FILE, &body)?;
+    }
+    Ok(changed)
+}
+
+/// Repair stale domain projections after a ledger rebuild: migrate exchanges,
+/// clear stale source event ids so the next domain training re-observes them,
+/// re-project exchanges, and ensure current conflict receipts are in the chain.
+pub fn repair_domain_projection(
+    dir: &Path,
+    ledger: &mut LearningLedger,
+) -> Result<bool, String> {
+    let mut changed = false;
+    if let Some(mut manifest) = crate::domain::load_domain_manifest(dir)? {
+        for record in &manifest.exchanges {
+            ledger.append_once(LearningEvent::Exchange {
+                record: record.clone(),
+            });
+        }
+        for (key, row) in &mut manifest.sources {
+            if let Some(event_id) = row.ledger_event.as_deref() {
+                let valid = ledger.events.iter().any(|record| {
+                    record.id == event_id
+                        && matches!(
+                            &record.event,
+                            LearningEvent::Observe { observe }
+                                if observe.model == "domain-model"
+                                    && observe.source == *key
+                                    && observe.source_hash == row.hash
+                        )
+                });
+                if !valid {
+                    row.ledger_event = None;
+                    changed = true;
+                }
+            }
+        }
+        let exchanges = ledger.exchanges(Some("domain-model"));
+        if manifest.exchanges != exchanges {
+            manifest.exchanges = exchanges;
+            changed = true;
+        }
+        if changed {
+            manifest.verify()?;
+            let body = json_body(&manifest)?;
+            learn::atomic_save(dir, crate::domain::DOMAIN_MANIFEST_FILE, &body)?;
+        }
+    }
+    if let Some(model) = crate::domain::load_domain_model(dir)? {
+        for receipt in &model.conflict_receipts {
+            ledger.append_once(LearningEvent::Conflict {
+                receipt: receipt.clone(),
+            });
+        }
+    }
+    Ok(changed)
+}
+
 fn verify_event(event: &LearningEvent) -> Result<(), String> {
     match event {
         LearningEvent::Observe { observe } => {
@@ -507,4 +622,76 @@ mod tests {
         assert!(load(&dir).unwrap().is_none());
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn repair_rebuilds_shape_observation_and_clears_stale_domain_rows() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-ledger-repair-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let model = crate::model::ShapeModel::empty();
+        let mut manifest = crate::model::ShapeManifest::default();
+        manifest.sources.insert(
+            "doc:one".to_string(),
+            crate::model::TrainedSource {
+                path: "one.md".to_string(),
+                hash: "hash-one".to_string(),
+                kind: "doc".to_string(),
+                extractor: crate::model::MODEL_EXTRACTOR.to_string(),
+                shapes: 2,
+                ledger_event: Some("event_missing".to_string()),
+            },
+        );
+        crate::model::save(&dir, &model, &manifest).unwrap();
+        let mut domain_manifest = crate::domain::DomainManifest::default();
+        domain_manifest.sources.insert(
+            "doc:domain".to_string(),
+            crate::domain::DomainTrainedSource {
+                path: "domain.md".to_string(),
+                hash: "hash-domain".to_string(),
+                kind: "library".to_string(),
+                extractor: crate::domain::DOMAIN_EXTRACTOR.to_string(),
+                candidates: 1,
+                promoted: 1,
+                quarantined: 0,
+                refused: 0,
+                refused_causes: Default::default(),
+                auto_admitted: 1,
+                auto_quarantined: 0,
+                auto_retracted: 0,
+                covered_by: 0,
+                quarantine_causes: Default::default(),
+                status: "admitted".to_string(),
+                held_out_checked: 1,
+                held_out_matched: 1,
+                ledger_event: Some("event_missing".to_string()),
+            },
+        );
+        let body = json_body(&domain_manifest).unwrap();
+        learn::atomic_save(&dir, crate::domain::DOMAIN_MANIFEST_FILE, &body).unwrap();
+        let mut ledger = LearningLedger::default();
+        repair_shape_manifest(&dir, &mut ledger).unwrap();
+        repair_domain_projection(&dir, &mut ledger).unwrap();
+        ledger.verify().unwrap();
+        let repaired_shape = crate::model::load_manifest(&dir).unwrap().unwrap();
+        repaired_shape.verify().unwrap();
+        ledger.verify_shape_projection(&repaired_shape).unwrap();
+        assert!(repaired_shape.sources["doc:one"].ledger_event.is_some());
+        assert_eq!(
+            ledger
+                .observations(Some("shape-model"))
+                .iter()
+                .filter(|observe| observe.source == "doc:one")
+                .count(),
+            1
+        );
+        let repaired_domain = crate::domain::load_domain_manifest(&dir).unwrap().unwrap();
+        repaired_domain.verify().unwrap();
+        assert!(repaired_domain.sources["doc:domain"].ledger_event.is_none());
+        ledger
+            .verify_domain_projection(&crate::domain::DomainModel::empty(), &repaired_domain)
+            .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

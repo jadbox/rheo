@@ -1182,6 +1182,7 @@ pub fn train_domains_with_seeds_progress(
                 receipt: receipt.clone(),
             });
         }
+        crate::ledger::repair_shape_manifest(dir, &mut ledger)?;
         manifest.model_id = new_id.clone();
         report.promoted_ids.sort();
         report.promoted_ids.dedup();

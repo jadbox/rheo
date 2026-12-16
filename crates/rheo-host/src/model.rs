@@ -857,6 +857,7 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             refused_causes: report.refused_causes.clone(),
         });
         manifest.exchanges = ledger.exchanges(Some("shape-model"));
+        crate::ledger::repair_domain_projection(model_dir, &mut ledger)?;
         crate::ledger::save(model_dir, &ledger)?;
         save(model_dir, &model, &manifest)?;
     }
@@ -982,25 +983,13 @@ pub fn absorb_domain_forms(
             true,
             true,
         );
-        if ledger
-            .append_once(crate::ledger::LearningEvent::Exchange {
-                record: record.clone(),
-            })
-            .1
-        {
-            ledger_dirty = true;
-        }
-        if !manifest.exchanges.contains(&record) {
-            manifest.exchanges.push(record);
-            manifest.exchanges.sort();
-            manifest.exchanges.dedup();
-            ledger_dirty = true;
-        }
-        if ledger_dirty {
-            manifest.exchanges = ledger.exchanges(Some("shape-model"));
-            crate::ledger::save(dir, &ledger)?;
-            save(dir, &model, &manifest)?;
-        }
+        ledger.append_once(crate::ledger::LearningEvent::Exchange {
+            record,
+        });
+        manifest.exchanges = ledger.exchanges(Some("shape-model"));
+        crate::ledger::repair_domain_projection(dir, &mut ledger)?;
+        crate::ledger::save(dir, &ledger)?;
+        save(dir, &model, &manifest)?;
         return Ok(0);
     }
     model.normalize();
@@ -1026,24 +1015,12 @@ pub fn absorb_domain_forms(
         true,
         true,
     );
-    if ledger
-        .append_once(crate::ledger::LearningEvent::Exchange {
-            record: record.clone(),
-        })
-        .1
-    {
-        ledger_dirty = true;
-    }
-    if !manifest.exchanges.contains(&record) {
-        manifest.exchanges.push(record);
-        manifest.exchanges.sort();
-        manifest.exchanges.dedup();
-        ledger_dirty = true;
-    }
+    ledger.append_once(crate::ledger::LearningEvent::Exchange {
+        record,
+    });
     manifest.exchanges = ledger.exchanges(Some("shape-model"));
-    if ledger_dirty {
-        crate::ledger::save(dir, &ledger)?;
-    }
+    crate::ledger::repair_domain_projection(dir, &mut ledger)?;
+    crate::ledger::save(dir, &ledger)?;
     save(dir, &model, &manifest)?;
     Ok(changed)
 }
@@ -2268,12 +2245,18 @@ fn extract_code(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
             Ok(sentence) => match rheo_reason::spec::project_prose("shape", &sentence) {
                 Ok(spec) if !spec.effects.is_empty() => {
                     let (pattern, slots) = effect_pattern(&spec);
-                    drafts.push(ShapeDraft::simple(
+                    let mut draft = ShapeDraft::simple(
                         "operation",
                         slots,
                         pattern,
                         format!("line:{line}"),
-                    ));
+                    );
+                    let declaration = text
+                        .lines()
+                        .nth(line.saturating_sub(1))
+                        .unwrap_or("");
+                    attach_surface_cues(&mut draft, "operation", declaration);
+                    drafts.push(draft);
                 }
                 _ => refusals += 1,
             },
@@ -3012,6 +2995,42 @@ mod tests {
             ledger_id
         );
         assert_eq!(load(&model_dir).unwrap().unwrap().model_id, updated.model_id);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn code_operation_shapes_carry_declaration_surface_cues() {
+        let dir = scratch("code-cues");
+        let model_dir = dir.join("models");
+        let doc = dir.join("sample.rs");
+        let text = "/// Adds two numbers.\npub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\n/// Checks positivity.\npub fn positive(value: i32) -> bool {\n    value > 0\n}\n";
+        fs::write(&doc, text).unwrap();
+        train_inputs(
+            &model_dir,
+            vec![TrainInput {
+                key: "dir:sample.rs".to_string(),
+                path: doc,
+                kind: "code".to_string(),
+                content: Ok(text.to_string()),
+            }],
+        )
+        .unwrap();
+        let model = load(&model_dir).unwrap().unwrap();
+        model.verify().unwrap();
+        let operation_ids: BTreeSet<&str> = model
+            .shapes
+            .iter()
+            .filter(|shape| shape.scheme == "operation")
+            .map(|shape| shape.id.as_str())
+            .collect();
+        assert!(!operation_ids.is_empty());
+        assert!(model.surface_bindings.iter().any(|binding| {
+            binding
+                .get("shape")
+                .and_then(Value::as_str)
+                .is_some_and(|id| operation_ids.contains(id))
+                && binding.get("surface").and_then(Value::as_str) == Some("fn")
+        }));
         let _ = fs::remove_dir_all(&dir);
     }
 
