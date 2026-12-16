@@ -133,6 +133,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
             catalog.as_deref(),
             &mut |event| print_domain_progress(&event, &mut accepted),
         )?;
+        let _ = absorb_domain_forms(&dir, &mut None)?;
         if json_out {
             println!(
                 "{}",
@@ -182,7 +183,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 "global library is empty; add documents with `rheo add <file|folder>`".to_string(),
             );
         }
-        let report = model::train_inputs(&dir, inputs)?;
+        let mut report = model::train_inputs(&dir, inputs)?;
         let domain_inputs = rheo_host::domain::library_inputs()?;
         if !domain_inputs.is_empty() {
             let core = core_path.clone().or_else(|| {
@@ -203,6 +204,8 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 catalog.as_deref(),
                 &mut |event| print_domain_progress(&event, &mut accepted),
             )?);
+            let mut shape_report = Some(&mut report);
+            let _ = absorb_domain_forms(&dir, &mut shape_report)?;
         }
         ("library".to_string(), report)
     } else if target == "usage" {
@@ -249,6 +252,23 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn absorb_domain_forms(dir: &Path, shape_report: &mut Option<&mut model::TrainReport>) -> Result<usize, String> {
+    let Some(domain_model) = rheo_host::domain::load_domain_model(dir)? else {
+        return Ok(0);
+    };
+    let absorbed = rheo_host::model::absorb_domain_forms(dir, &domain_model)?;
+    if absorbed > 0
+        && let Some(updated) = rheo_host::model::load(dir)?
+        && let Some(report) = shape_report.as_deref_mut()
+    {
+        report.model_id = updated.model_id.clone();
+        report.parent_id = updated.parent_id.clone();
+        report.shapes_total = updated.shapes.len();
+        report.domain_forms_absorbed = absorbed;
+    }
+    Ok(absorbed)
 }
 
 fn print_domain_progress(

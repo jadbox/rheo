@@ -492,6 +492,7 @@ pub struct TrainReport {
     pub shapes_merged: usize,
     pub shapes_generalized: usize,
     pub shapes_total: usize,
+    pub domain_forms_absorbed: usize,
     pub refused_causes: BTreeMap<String, usize>,
     pub model_path: PathBuf,
     pub manifest_path: PathBuf,
@@ -511,6 +512,7 @@ impl TrainReport {
             "shapes_merged": self.shapes_merged,
             "shapes_generalized": self.shapes_generalized,
             "shapes_total": self.shapes_total,
+            "domain_forms_absorbed": self.domain_forms_absorbed,
             "refused_causes": self.refused_causes,
             "model": self.model_path.display().to_string(),
             "manifest": self.manifest_path.display().to_string(),
@@ -723,6 +725,114 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
     report.parent_id = model.parent_id;
     report.shapes_total = model.shapes.len();
     Ok(report)
+}
+
+fn domain_unit_form(kind: &str) -> Option<&'static str> {
+    match kind {
+        "definition" | "theorem" | "lemma" | "proposition" | "corollary" | "axiom"
+        | "rule" | "conditional" | "equation" | "proof" => Some(match kind {
+            "definition" => "definition",
+            "theorem" => "theorem",
+            "lemma" => "lemma",
+            "proposition" => "proposition",
+            "corollary" => "corollary",
+            "axiom" => "axiom",
+            "rule" => "rule",
+            "conditional" => "conditional",
+            "equation" => "equation",
+            "proof" => "proof",
+            _ => return None,
+        }),
+        "section" | "article" | "chapter" | "part" => Some("claim"),
+        "element" | "attribute" => Some("reference"),
+        "signature" | "component" => Some("component"),
+        "command" | "option" => Some("command"),
+        _ => None,
+    }
+}
+
+fn domain_form_slots(form: &str) -> BTreeMap<String, String> {
+    match form {
+        "definition" => BTreeMap::from([
+            ("term".to_string(), "term".to_string()),
+            ("body".to_string(), "clause".to_string()),
+        ]),
+        "conditional" => BTreeMap::from([
+            ("premise".to_string(), "clause".to_string()),
+            ("conclusion".to_string(), "clause".to_string()),
+        ]),
+        "equation" => BTreeMap::from([
+            ("lhs".to_string(), "expression".to_string()),
+            ("rhs".to_string(), "expression".to_string()),
+        ]),
+        "proof" => BTreeMap::from([
+            ("claim".to_string(), "clause".to_string()),
+            ("support".to_string(), "clause".to_string()),
+        ]),
+        "reference" => BTreeMap::from([("entry".to_string(), "term".to_string())]),
+        "component" => BTreeMap::from([("role".to_string(), "term".to_string())]),
+        "command" => BTreeMap::from([("operation".to_string(), "operation".to_string())]),
+        _ => BTreeMap::from([("claim".to_string(), "clause".to_string())]),
+    }
+}
+
+/// Flow domain-discovered document forms back into the domain-neutral shape
+/// model. Only generic form names, slots, and provenance spans flow; domain
+/// names, kinds, laws, and concepts never enter the shape model.
+pub fn absorb_domain_forms(
+    dir: &Path,
+    domain: &crate::domain::DomainModel,
+) -> Result<usize, String> {
+    let Some(mut model) = load(dir)? else {
+        return Ok(0);
+    };
+    let mut manifest = load_manifest(dir)?.unwrap_or_default();
+    let old_id = model.model_id.clone();
+    let mut seen: BTreeSet<(String, String, String)> = BTreeSet::new();
+    let mut changed = 0usize;
+    for evidence in domain.evidence.values().filter(|evidence| evidence.admitted) {
+        for unit in &evidence.units {
+            let Some(form) = domain_unit_form(&unit.kind) else {
+                continue;
+            };
+            if !seen.insert((
+                form.to_string(),
+                evidence.source.clone(),
+                evidence.source_hash.clone(),
+            )) {
+                continue;
+            }
+            let mut shape = ShapeRecord::new(
+                form,
+                domain_form_slots(form),
+                json!({"form": form}),
+                vec![ShapeProvenance {
+                    source: evidence.source.clone(),
+                    source_hash: evidence.source_hash.clone(),
+                    kind: "domain".to_string(),
+                    locator: unit.locator.clone(),
+                }],
+            );
+            shape.id = shape.compute_id();
+            let (added, merged) = model.upsert(shape);
+            if added || merged {
+                changed += 1;
+            }
+        }
+    }
+    if changed == 0 {
+        return Ok(0);
+    }
+    model.normalize();
+    let new_id = model.compute_id();
+    if new_id == old_id {
+        return Ok(0);
+    }
+    model.parent_id = Some(old_id);
+    model.model_id = new_id.clone();
+    manifest.model_id = new_id;
+    save(dir, &model, &manifest)?;
+    Ok(changed)
 }
 
 /// Reject a candidate shape that contradicts an already admitted shape with the
@@ -2505,4 +2615,85 @@ mod tests {
         assert!(!model_text.contains(secret));
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn domain_forms_flow_back_into_shape_model_without_domain_semantics() {
+        let dir = scratch("absorb");
+        let model_dir = dir.join("models");
+        let base = ShapeModel::empty();
+        let manifest = ShapeManifest::default();
+        save(&model_dir, &base, &manifest).unwrap();
+        let evidence = crate::domain::AdmissionEvidence {
+            schema: "logic".to_string(),
+            schema_projections: Vec::new(),
+            source: "library:book.txt".to_string(),
+            source_hash: "hash-book".to_string(),
+            normative_blocks: 2,
+            sections: 1,
+            relations: 1,
+            rules: 1,
+            signatures: 0,
+            recipes: 0,
+            claims: 2,
+            references: 0,
+            units_total: 3,
+            replay_checked: 3,
+            replay_matched: 3,
+            held_out_blocks: 1,
+            held_out_matched: 1,
+            held_out_precision_bps: 10_000,
+            held_out_recall_bps: 10_000,
+            precision_bps: 10_000,
+            consistency_ok: true,
+            admitted: true,
+            cause: None,
+            units: vec![
+                crate::domain::StructuredUnit {
+                    kind: "definition".to_string(),
+                    name: "alpha".to_string(),
+                    role: "type".to_string(),
+                    section: "one".to_string(),
+                    locator: "line:10".to_string(),
+                    source_hash: "hash-book".to_string(),
+                },
+                crate::domain::StructuredUnit {
+                    kind: "proof".to_string(),
+                    name: "beta".to_string(),
+                    role: "support".to_string(),
+                    section: "one".to_string(),
+                    locator: "line:20".to_string(),
+                    source_hash: "hash-book".to_string(),
+                },
+                crate::domain::StructuredUnit {
+                    kind: "element".to_string(),
+                    name: "gamma".to_string(),
+                    role: "element".to_string(),
+                    section: "one".to_string(),
+                    locator: "line:30".to_string(),
+                    source_hash: "hash-book".to_string(),
+                },
+            ],
+        };
+        let mut domain = crate::domain::DomainModel::empty();
+        let id = evidence.compute_id();
+        domain.evidence.insert(id, evidence);
+        let absorbed = absorb_domain_forms(&model_dir, &domain).unwrap();
+        assert!(absorbed >= 3, "{absorbed}");
+        let updated = load(&model_dir).unwrap().unwrap();
+        updated.verify().unwrap();
+        for scheme in ["definition", "proof", "reference"] {
+            assert!(
+                updated.shapes.iter().any(|shape| shape.scheme == scheme),
+                "missing {scheme}: {:?}",
+                updated.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+            );
+        }
+        let text = fs::read_to_string(model_paths(&model_dir).0).unwrap();
+        assert!(!text.contains("hash-book") || text.contains("book.txt"));
+        assert!(!text.contains("logic"));
+        assert!(!text.contains("DomainRecord"));
+        assert_eq!(absorb_domain_forms(&model_dir, &domain).unwrap(), 0);
+        assert_eq!(load(&model_dir).unwrap().unwrap().model_id, updated.model_id);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

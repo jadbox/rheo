@@ -1185,3 +1185,22 @@ candidates, 14 expectations, 20 plans, 2.8 MB domain model; OpenLogic claims
 5 -> 55 (shape_forms 69, held-out 72/77, precision 10000, recall 9350 bps);
 Calculus claims 161 -> 178 (shape_forms 262, held-out 95/95, 10000 bps);
 `model verify` passes; training ~18 s.
+
+
+### 12.28 Two-way form/domain evidence flow
+
+`rheo_host::model::absorb_domain_forms` flows domain-discovered generic forms
+back into the domain-neutral shape model: admitted evidence units map to
+generic form shapes (`definition`, `theorem`, `lemma`, `proposition`,
+`corollary`, `axiom`, `rule`, `conditional`, `equation`, `proof`, `claim`,
+`reference`, `component`, `command`) with slots, `{"form": ...}` patterns, and
+source/hash/line provenance. No domain names, kinds, concepts, or laws enter the
+shape model. Absorption normalizes append-only, advances parent/model ids,
+updates the shape manifest, is idempotent, and is called by `train domains` and
+`train library`; shape train reports include `domain_forms_absorbed`.
+
+Local library result: shape model 67 -> 79 shapes (17 generic schemes, 221
+sections, 290 KB); domain model unchanged at 13 active domains, 11 auto
+candidates / 6 admitted / 5 covered_by, 677/694 held-out, 58 contributions,
+2.8 MB; `model verify` passes. Tests: model 12, domain_induct 21, doc_outline 4,
+CLI domain_learning 10, CLI train 10; clippy clean.

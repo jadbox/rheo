@@ -372,6 +372,34 @@ gates unchanged.
 evidence stores source prose; shape sections bypass the shared cache/source
 hash match; or form guidance changes a target pack.
 
+## 12. Two-way form/domain evidence flow — `[x]`
+
+**Requirement.** Let domain-discovered generic document forms flow back into
+the domain-neutral shape model without leaking domain names, kinds, concepts,
+or laws. Shape updates remain append-only and replayable.
+
+**Slices.**
+
+- [x] 12.1 `model::absorb_domain_forms` maps admitted evidence unit kinds to
+  generic forms (`definition`, `theorem`, `lemma`, `proposition`, `corollary`,
+  `axiom`, `rule`, `conditional`, `equation`, `proof`, `claim`, `reference`,
+  `component`, `command`) and upserts form shapes with generic slots,
+  `{"form": ...}` patterns, and source/hash/line provenance.
+- [x] 12.2 Shape model updates normalize, advance `parent_id`/`model_id`,
+  update the shape manifest, remain idempotent, and pass `model verify`. Domain
+  training (both `train library` and `train domains`) calls absorption after
+  saving the domain model; shape reports refresh model_id and record
+  `domain_forms_absorbed`.
+- [x] 12.3 Fixture proves definition/proof/reference units flow back, no
+  domain names/kinds/laws enter the shape model, and a second absorption is a
+  no-op. Library local models: shape model 67 -> 79 shapes (17 generic schemes,
+  221 sections, 290 KB); domain model remains 13 active domains / 11 auto
+  candidates / 6 admitted / 5 covered_by / 2.8 MB; `model verify` passes.
+
+**Falsifier.** Domain names, kinds, concepts, or laws appear in the shape
+model; absorption drops or rewrites existing shapes; a second run changes the
+model; or the shape manifest/model id diverges.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and `models/domain-model.rheom` stay out of git

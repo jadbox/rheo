@@ -996,8 +996,10 @@ contributions without overwriting gold theory; scoped `uses_term`,
 `example_instance`, and `implements_contract` links carry cross-domain evidence
 without entering target packs, and explicit theory claims emit an
 `asserted_claim` rule alongside the anchored `uses_component` fallback.
-Shape-model sections guide domain claim exploration (`shape_forms` evidence)
-while the shape model remains domain-neutral; per-source training rows record
+Shape-model sections guide domain claim exploration (`shape_forms` evidence),
+and domain-discovered generic forms flow back as append-only domain-neutral
+shape records/provenance while the shape model remains free of domain
+semantics; per-source training rows record
 admitted/covered_by/quarantined/refused or no-structured-surface partitions
 with named causes. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes/claims,
