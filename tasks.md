@@ -347,7 +347,10 @@ block, wrong-perspective tile grid + black bar — were reported with
 flicker, black cutout + patches) were caught with scan/verdict critical; a
 clean 3-second pan baseline stayed clean despite scan highlighting coherent tree
 motion. Prompt checks now explicitly name hard-edged patches, black cutouts as
-holes, straight cuts as tearing/seams, and verdict consistency.
+holes, straight cuts as tearing/seams, and verdict consistency. Scene-content
+validation across five Perplexity-sourced screenshots covered **43/43 expected
+visible elements**, with detailed OVERALL/OBJECTS sections retained even for
+vibe-only and defect-only questions (unit test locks the section contract).
 
 **Falsifier.** A glitchy clip/frame review returns clean despite the scan's
 unstable regions or obvious patterned-surface breaks; telemetry alone yields a

@@ -116,3 +116,20 @@ directional shadows); the GTA VI sunset reads as cinematic, painterly,
 warm monochrome golden-hour silhouettes with a peaceful/melancholic nostalgia
 vibe; the corridor frame reads as low-poly, cool-toned, flat-lit, slightly
 surreal low-fidelity geometry evoking early-2000s 3D or modern lo-fi.
+
+
+**Scene-content coverage (2026-12-16).** Detailed scene descriptions remain
+mandatory: `1. OVERALL` and `2. OBJECTS` precede `VISUAL LANGUAGE / VIBE` and
+`ODDITIES` in both image and video prompts, and OBJECTS must be filled even
+when the question asks only about vibe or defects. Prompt text now demands a
+visible-only inventory with relative positions and counts where countable, and
+forbids inferring objects from genre expectations. Validation on the five
+Perplexity-sourced screenshots (GTA VI Vice City 15, GTA VI Jason and Lucia 16,
+Elite Dangerous Asp Explorer, Tomb Raider Cappadocia, No Man's Sky alien hive)
+covered **43/43 expected visible elements (100%)** with no omitted major
+region; object location/placement matched the visible composition (e.g. three
+deer right, two green pedestal windows plus unlit right pedestal, black
+tentacled creature left + blue creature center). Vibe-only and defect-only
+prompts still emitted the full OBJECTS list. A unit test locks the section
+contract. Residual slips are minor: the speedboat is sometimes called a small
+yacht, and docked boats can include an unconfirmed "sailboat" guess.

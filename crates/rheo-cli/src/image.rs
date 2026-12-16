@@ -26,7 +26,7 @@ const ROLE: &str = "You are a careful visual scene analyst. Assess this image fo
 const VIDEO_ROLE: &str = "You are a careful video analyst. Assess this short clip for a general reader.";
 const VIDEO_SECTIONS: &str = "1. OVERALL: What kind of clip is it (screen recording, camera footage, render, animation)? Describe the setting, composition, and visual impression in 2-4 sentences.
 
-2. OBJECTS: List every distinct object, person, creature, text block, UI element, or region you can identify. Give a short description; omit pixel boxes, because the frames move.
+2. OBJECTS: List every clearly visible object, person, creature, text block, UI element, or region. Give a short visible-only description, relative position (left/right/foreground/background), and count when countable; omit pixel boxes, because the frames move. Always include this inventory even when the question asks only about motion, style, or defects.
 
 3. MOTION: Describe what changes over the clip: movement, cuts, scrolling, counters, lighting, or anything that appears, disappears, or transforms. Name the order when you can.
 
@@ -34,17 +34,17 @@ const VIDEO_SECTIONS: &str = "1. OVERALL: What kind of clip is it (screen record
 
 5. ODDITIES: Compare consecutive frames for temporal consistency. Patterned surfaces (tiles, text, brick, floor, ceiling) must slide, scale, or deform coherently with the camera; if a pattern pops, reshuffles, changes shape or color, or flickers between frames, report it as a temporal defect with the region and frame interval even when overall camera motion is smooth. Do not dismiss such changes as intentional style unless they persist smoothly across frames. Report rendering artifacts, broken layout, clipping, holes, tearing, seam artifacts, camera glitches, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say \"clean\".
 
-Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
+Be concrete and describe only what is visibly present. Do not infer objects from genre expectations; mark any uncertain identification as uncertain. Do not transcribe long text; summarize it.";
 
 const SECTIONS: &str = "1. OVERALL: What kind of image is it (screenshot, photograph, 3D render, UI capture, document)? Describe the setting, composition, and the overall visual impression in 2-4 sentences.
 
-2. OBJECTS: List every distinct object, person, creature, text block, UI element, or region you can identify. For each, give a short description and an approximate pixel bounding box [x1, y1, x2, y2] when you can.
+2. OBJECTS: List every clearly visible object, person, creature, text block, UI element, or region. For each, give a short visible-only description, relative position (left/right/foreground/background), and count when countable, plus an approximate pixel bounding box [x1, y1, x2, y2] when you can. Always include this inventory even when the question asks only about style or defects.
 
 3. VISUAL LANGUAGE / VIBE: In 2-4 tight sentences, name the image's visual language: genre or period, dominant palette, lighting and shadow behavior, materials and geometry, emotional atmosphere, and — when visible — the production constraints/era it evokes (e.g. low-poly geometry, tiled low-resolution textures, flat lighting, limited palette, aliasing or dithering, 1990s software/real-time rendering versus modern cinematic rendering). Give a compact phrase for the overall vibe and anchor every stylistic term in visible cues; use \"evokes/looks like\" for comparisons and never invent an engine, franchise, or title unless it is visible.
 
 4. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, missing or duplicated elements, inconsistent lighting or shadows, unreadable or corrupted text, aliasing, impossible geometry, watermarks or logos. Check patterned surfaces (floor/wall/ceiling tiles, panels, text): colored patches or shapes must follow the surface's perspective and grid; hard-edged patches that cut across the grid, float, overlap seams, or break perspective are likely artifacts, not style. If none, say \"clean\" and note incidental overlays.
 
-Be concrete and do not invent detail. Mark uncertain identifications as uncertain. Do not transcribe long text; summarize it.";
+Be concrete and describe only what is visibly present. Do not infer objects from genre expectations; mark any uncertain identification as uncertain. Do not transcribe long text; summarize it.";
 
 /// `rheo ask "assess image.jpg"`, `rheo ask image.png "inspect this"`, and
 /// `rheo ask image.png "<any question>"`. A source image turns the question
@@ -2318,6 +2318,29 @@ mod tests {
         assert!(prompt.contains("Do not use any other verdict wording"), "{prompt}");
         let neutral = build_prompt("Describe this image.", None, None, None, None);
         assert!(!neutral.contains("Critical review rule"), "{neutral}");
+    }
+
+    #[test]
+    fn scene_contents_are_always_requested_alongside_vibe_and_glitches() {
+        for prompt in [
+            build_prompt("What is the visual vibe?", Some((640, 360)), None, None, None),
+            build_prompt("Review this frame for glitches.", None, None, None, None),
+        ] {
+            for section in ["1. OVERALL", "2. OBJECTS", "3. VISUAL LANGUAGE / VIBE", "4. ODDITIES"] {
+                assert!(prompt.contains(section), "missing {section}: {prompt}");
+            }
+            assert!(prompt.contains("clearly visible object"), "{prompt}");
+            assert!(prompt.contains("relative position"), "{prompt}");
+            assert!(prompt.contains("Do not infer objects"), "{prompt}");
+            assert!(prompt.contains("Always include this inventory"), "{prompt}");
+        }
+        let video = build_video_prompt("What is the visual vibe?", 3.0, None);
+        for section in ["1. OVERALL", "2. OBJECTS", "3. MOTION", "4. VISUAL LANGUAGE / VIBE", "5. ODDITIES"] {
+            assert!(video.contains(section), "missing {section}: {video}");
+        }
+        assert!(video.contains("clearly visible object"), "{video}");
+        assert!(video.contains("Do not infer objects"), "{video}");
+        assert!(video.contains("Always include this inventory"), "{video}");
     }
 
     #[test]
