@@ -1002,6 +1002,7 @@ shape records/provenance while the shape model remains free of domain
 semantics; multi-source shapes rank ahead of single-source witnesses without discarding
 them; repeated family shapes generalize with witnessed
 `generalizes`/`specializes` edges and supported cues feed form retrieval;
+`--model-only` exposes trained domain answers beside a nonempty library;
 canonical term and claim/rule fingerprint ledgers aggregate distinct-source
 support with exact source spans across active domains, and conflicts become
 named receipts (never silent overwrites), duplicate sources resolve to verified
