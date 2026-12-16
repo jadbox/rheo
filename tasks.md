@@ -385,16 +385,19 @@ and `rheo ask "audit <app>"` pass. Full evidence and proposal:
   containing `match `, `for `, or `cli` were misrouted to spec/program build;
   `write a file named` hit `write <path>:<fn>`. Falsifier: payload tokens
   change the target path or select a non-action route.
-- [ ] **R2 CLI construction family.** Add a guide-backed `CliPlan` (command
-  table, args, effects: print/file-metadata/exit/help, single dispatch+usage
-  source) through `FeatureSpec`/`ChangeSet`, and stop treating every `cli`
-  prompt as a line-filter program (`a lines cli needs a predicate`). Falsifier:
-  renamed binary/command breaks generation, help disagrees with dispatch, or
-  an unsupported effect is guessed.
-- [ ] **R3 Hermetic dogfood fixture.** Cover the write route end-to-end
-  (hello, metadata vs `stat`, `--help`, missing file, audit) with preview/write
-  gates and no direct filesystem shortcut in the test. Falsifier: test passes
-  without the CLI route or skips silently.
+- [ ] **R2 Learn program forms from corpus listings and prose.** Reject a
+  typed `CliPlan`/per-genre branch. Lift labeled Rust book code listings
+  (guessing game, `minigrep`, web server) into the code-adapter/`CoreIR`
+  shape path, generalize operation/construction slots via LGG with held-out
+  gates, and pair prose spans with code shapes to learn typed Rust domain
+  laws (`env::args`, `env::var`, file read, stderr, listener/pool) instead of
+  heading `has_component` edges. Falsifier: new genre needs a new hardcoded
+  type/enum, `model construction` stays empty after book training, or learned
+  forms/laws lack spans or held-out transfer.
+- [ ] **R3 Hermetic dogfood fixture.** Cover the write route and learned-form
+  generation end-to-end (hello, metadata vs `stat`, `--help`, missing file,
+  audit) with preview/write gates and no direct filesystem shortcut. Falsifier:
+  test passes without the CLI route or skips silently.
 
 ## Guardrails
 
