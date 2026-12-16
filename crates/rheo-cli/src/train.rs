@@ -793,6 +793,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "retracted": domain_model.retracted,
                         "evidence": domain_model.evidence,
                         "contributions": domain_model.contributions,
+                        "terms": domain_model.terms,
                         "covered_by": covered_by,
                         "conflicts": conflicts,
                         "summary": {
@@ -800,6 +801,8 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                             "active_domains": domain_model.domains.iter().filter(|domain| !domain_model.is_retracted(&domain.id)).count(),
                             "sources": sources.len(),
                             "contributions": domain_model.contributions.len(),
+                            "terms": domain_model.terms.len(),
+                            "term_conflicts": domain_model.terms.iter().filter(|term| term.kind == "conflict").count(),
                             "covered_by": covered_by.len(),
                             "conflicts": conflicts.len(),
                         },

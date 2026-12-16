@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v27";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v28";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -447,6 +447,130 @@ impl Contribution {
     }
 }
 
+/// One canonical term shared across active domains/books. Identity is the
+/// canonical name; aliases collect observed spelling variants, and `kinds`
+/// retains every kind/domain witness so kind conflicts are explicit.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CanonicalTerm {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub domains: Vec<String>,
+    #[serde(default)]
+    pub sources: Vec<String>,
+    #[serde(default)]
+    pub support: usize,
+    #[serde(default)]
+    pub kinds: BTreeMap<String, Vec<String>>,
+}
+
+fn canonical_term_id(name: &str) -> String {
+    format!(
+        "term_{}",
+        short_digest(&canonical_json(&json!({"name": name})))
+    )
+}
+
+fn singular_term_alias(name: &str) -> Option<String> {
+    if let Some(base) = name.strip_suffix("ies")
+        && base.len() >= 2
+    {
+        return Some(format!("{base}y"));
+    }
+    if name.len() >= 4
+        && name.ends_with('s')
+        && !name.ends_with("ss")
+        && !name.ends_with("us")
+        && !name.ends_with("is")
+        && !name.ends_with("ics")
+    {
+        return Some(name[..name.len() - 1].to_string());
+    }
+    None
+}
+
+fn build_term_ledger(domains: &[DomainRecord], retracted: &[Retraction]) -> Vec<CanonicalTerm> {
+    let retracted_ids: BTreeSet<&str> = retracted
+        .iter()
+        .map(|retraction| retraction.domain_id.as_str())
+        .collect();
+    let active: Vec<&DomainRecord> = domains
+        .iter()
+        .filter(|domain| !retracted_ids.contains(domain.id.as_str()))
+        .collect();
+    let mut observed: BTreeSet<String> = BTreeSet::new();
+    for domain in &active {
+        for concept in &domain.concepts {
+            observed.insert(concept.name.clone());
+        }
+    }
+    type TermBucket = (
+        BTreeSet<String>,
+        BTreeSet<String>,
+        BTreeSet<String>,
+    );
+    let mut grouped: BTreeMap<String, BTreeMap<String, TermBucket>> = BTreeMap::new();
+    for domain in &active {
+        let sources: BTreeSet<String> = domain
+            .provenance
+            .iter()
+            .map(|provenance| provenance.source.clone())
+            .filter(|source| !source.is_empty())
+            .collect();
+        for concept in &domain.concepts {
+            let canonical = singular_term_alias(&concept.name)
+                .filter(|singular| observed.contains(singular))
+                .unwrap_or_else(|| concept.name.clone());
+            let entry = grouped
+                .entry(canonical.clone())
+                .or_default()
+                .entry(concept.kind.clone())
+                .or_default();
+            entry.0.insert(concept.name.clone());
+            entry.0.insert(canonical);
+            entry.1.insert(domain.id.clone());
+            entry.2.extend(sources.iter().cloned());
+        }
+    }
+    let mut terms = Vec::new();
+    for (name, by_kind) in grouped {
+        let mut aliases: BTreeSet<String> = BTreeSet::new();
+        let mut domains_set: BTreeSet<String> = BTreeSet::new();
+        let mut sources_set: BTreeSet<String> = BTreeSet::new();
+        let mut kinds: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (kind, (names, domain_ids, sources)) in by_kind {
+            aliases.extend(names);
+            domains_set.extend(domain_ids.iter().cloned());
+            sources_set.extend(sources.iter().cloned());
+            let mut ids: Vec<String> = domain_ids.into_iter().collect();
+            ids.sort();
+            kinds.insert(kind, ids);
+        }
+        aliases.remove(&name);
+        let kind = if kinds.len() == 1 {
+            kinds.keys().next().cloned().unwrap_or_default()
+        } else {
+            "conflict".to_string()
+        };
+        let support = sources_set.len();
+        terms.push(CanonicalTerm {
+            id: canonical_term_id(&name),
+            name,
+            kind,
+            aliases: aliases.into_iter().collect(),
+            domains: domains_set.into_iter().collect(),
+            sources: sources_set.into_iter().collect(),
+            support,
+            kinds,
+        });
+    }
+    terms.sort();
+    terms
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DomainModel {
     pub semantics: String,
@@ -471,6 +595,8 @@ pub struct DomainModel {
     pub evidence: BTreeMap<String, AdmissionEvidence>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contributions: Vec<Contribution>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terms: Vec<CanonicalTerm>,
 }
 
 impl DomainModel {
@@ -488,6 +614,7 @@ impl DomainModel {
             retracted: Vec::new(),
             evidence: BTreeMap::new(),
             contributions: Vec::new(),
+            terms: Vec::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -523,6 +650,10 @@ impl DomainModel {
             "evidence": self.evidence,
             "contributions": self.contributions,
         });
+        let mut payload = payload;
+        if !self.terms.is_empty() {
+            payload["terms"] = json!(self.terms);
+        }
         format!("domain_model_{}", short_digest(&canonical_json(&payload)))
     }
 
@@ -584,6 +715,7 @@ impl DomainModel {
         self.links.dedup();
         self.retracted.sort();
         self.retracted.dedup();
+        self.terms = build_term_ledger(&self.domains, &self.retracted);
     }
 
     pub fn verify(&self) -> Result<(), String> {
@@ -702,6 +834,30 @@ impl DomainModel {
                 return Err(format!(
                     "domain model: evidence `{evidence_id}` is malformed"
                 ));
+            }
+        }
+        if !self.terms.is_empty() {
+            let expected_terms = build_term_ledger(&self.domains, &self.retracted);
+            if self.terms != expected_terms {
+                return Err("domain model: canonical term ledger is stale or tampered".to_string());
+            }
+            let mut term_ids = BTreeSet::new();
+            for term in &self.terms {
+                if term.id != canonical_term_id(&term.name)
+                    || !term_ids.insert(term.id.as_str())
+                    || term.name.trim().is_empty()
+                    || term.kind.trim().is_empty()
+                    || term.support != term.sources.len()
+                    || term
+                        .domains
+                        .iter()
+                        .any(|domain| !domain_ids.contains(domain.as_str()))
+                {
+                    return Err(format!(
+                        "domain model: canonical term `{}` is malformed",
+                        term.name
+                    ));
+                }
             }
         }
         let mut candidate_ids = BTreeSet::new();

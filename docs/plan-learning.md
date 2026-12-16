@@ -1246,3 +1246,15 @@ off (OpenLogic 5 -> 55, Calculus 161 -> 178 in v27).
 Local shape model (`shape-extractor/v7`): 115 shapes, 1,347 surface bindings,
 247 relations (115 binds_surface, 66 generalizes, 66 specializes), 238
 sections, 652 KB; domain model 13 active domains; `model verify` passes.
+
+
+### 12.32 Canonical term ledger slice (v28)
+
+`DomainModel.terms` now stores content-addressed canonical terms built from
+active non-retracted domains: canonical name/id, observed singular/plural
+aliases, kind (or `conflict` with explicit kind->domain map), domain ids,
+source keys, and distinct-source support. `normalize` rebuilds the ledger,
+`verify` rejects stale/tampered or malformed entries, and `model domains --json`
+exposes `terms`/`term_conflicts`. `domain-extractor/v28`. Shape-slot linkage,
+claim fingerprints, conflict receipts, and evidence-overlap covered_by remain
+open slices of §1.

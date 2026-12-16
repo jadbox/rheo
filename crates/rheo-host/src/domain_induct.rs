@@ -3581,6 +3581,7 @@ mod tests {
         assert_eq!(after.active_contributions().len(), 1);
         let mut retracted = after.clone();
         retracted.retract(&target.id, "fixture retraction").unwrap();
+        retracted.normalize();
         retracted.model_id = retracted.compute_id();
         for plan in &mut retracted.plans {
             plan.model_id = retracted.model_id.clone();
@@ -3855,6 +3856,28 @@ mod tests {
         );
         assert_eq!(guided.evidence.replay_matched, guided.evidence.replay_checked);
         assert_eq!(guided.evidence.held_out_recall_bps, 10_000);
+    }
+
+    #[test]
+    fn canonical_term_ledger_unifies_observed_aliases_with_sources() {
+        let dir = scratch("term-ledger");
+        let models = dir.join("models");
+        let text = markdown_book();
+        let report = train_book(&dir, &models, "zorch.md", &text);
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let model = load_domain_model(&models).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(!model.terms.is_empty());
+        let function = model
+            .terms
+            .iter()
+            .find(|term| term.name == "function")
+            .expect("canonical function term");
+        assert!(function.aliases.iter().any(|alias| alias == "functions"), "{:?}", function);
+        assert_eq!(function.kind, "function");
+        assert_eq!(function.support, function.sources.len());
+        assert!(!function.sources.is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

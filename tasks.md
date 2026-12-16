@@ -61,9 +61,12 @@ be validated against the whole library before admission.
 
 **Slices.**
 
-- [ ] 1.1 Canonical term ledger. One shared `TermLedger` owns canonical names,
-  kinds, aliases, and source provenance. Domains, contributions, and shape
-  slots refer to canonical ids instead of re-declaring spelling variants.
+- [x] 1.1 Canonical term ledger slice. `DomainModel.terms` stores content-
+  addressed `CanonicalTerm` rows (canonical name/id, unique kind or `conflict`,
+  observed aliases, domain ids, source keys, support, kind/domain map) built
+  from active non-retracted domains; verify rejects stale/tampered ledgers;
+  `model domains --json` exposes terms and conflict count. Shape slots still
+  refer to local labels and will be linked in a later slice.
 - [ ] 1.2 Claim/rule fingerprints. Normalize explicit claims/rules/equations
   into canonical fingerprints (kind, normalized formula/template, slot names)
   with distinct-source support and exact line spans; expose support and
@@ -75,9 +78,9 @@ be validated against the whole library before admission.
 - [ ] 1.4 Evidence-based duplicate/covered_by. Resolve duplicates by shared
   canonical terms/claims and schema family, preserving existing name checks;
   blessed domains remain gold; merge evidence only through verified support.
-- [ ] 1.5 Readers and report wiring. `model domains --json`, `model stats`, and
-  training reports expose canonical term/claim counts, support distributions,
-  conflict receipts, and covered_by links; `model verify` replays them.
+- [~] 1.5 Readers/report wiring. `model domains --json` now includes `terms`
+  and summary `terms`/`term_conflicts`; claim fingerprints, support
+  histograms, and `model stats` wiring remain open.
 - [ ] 1.6 Fixtures and library measure. Prove alias unification, two-book
   support, conflict quarantine, covered_by overlap, retraction inheritance, and
   deterministic replay; measure on the 29-book library.
