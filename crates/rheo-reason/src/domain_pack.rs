@@ -127,6 +127,27 @@ pub struct PackParts<'a> {
 /// engine cannot test is a named refusal.
 pub const LAW_PROPERTIES: [&str; 3] = ["associative", "commutative", "idempotent"];
 
+/// The built-in relation vocabulary every compiled pack declares. One table:
+/// the compiler writes it and learners must not redefine a term with this
+/// name under a conflicting kind.
+pub const BUILTIN_RELATIONS: [(&str, usize); 9] = [
+    ("is_a", 2),
+    ("associative", 1),
+    ("commutative", 1),
+    ("idempotent", 1),
+    ("kind", 2),
+    ("key", 1),
+    ("partition", 2),
+    ("inherits", 2),
+    ("binds", 2),
+];
+
+pub fn is_builtin_relation(name: &str) -> bool {
+    BUILTIN_RELATIONS
+        .iter()
+        .any(|(relation, _)| *relation == name)
+}
+
 /// A content-addressed domain theory: a canonical body and its FNV-1a hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainPack {
@@ -581,6 +602,79 @@ impl DomainPack {
             knowledge.answer(&query),
             crate::Answer::Proven { .. }
         )
+    }
+
+    /// Every ground fact in the packed body as `(predicate, args)`.
+    pub fn fact_rows(&self) -> Vec<(String, Vec<String>)> {
+        let mut out = Vec::new();
+        for line in self.body.lines() {
+            let Some(rest) = line.strip_prefix("fact @src(") else {
+                continue;
+            };
+            let Some(close) = rest.find(") ") else {
+                continue;
+            };
+            let after = &rest[close + 2..];
+            let after = after.strip_suffix('.').unwrap_or(after);
+            let Some(open) = after.find('(') else {
+                continue;
+            };
+            let Some(end) = after.rfind(')') else {
+                continue;
+            };
+            if end < open {
+                continue;
+            }
+            let pred = after[..open].trim().to_string();
+            let args = after[open + 1..end]
+                .split(',')
+                .map(|arg| {
+                    let arg = arg.trim();
+                    arg.strip_prefix('"')
+                        .and_then(|arg| arg.strip_suffix('"'))
+                        .unwrap_or(arg)
+                        .to_string()
+                })
+                .collect();
+            out.push((pred, args));
+        }
+        out
+    }
+
+    /// Rules in the packed body as `(span, formula)`.
+    pub fn rules(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for line in self.body.lines() {
+            let Some(rest) = line.strip_prefix("rule @src(\"") else {
+                continue;
+            };
+            let Some(close) = rest.find("\") ") else {
+                continue;
+            };
+            let span = rest[..close].to_string();
+            let formula = rest[close + 3..]
+                .trim()
+                .trim_end_matches('.')
+                .to_string();
+            if !formula.is_empty() {
+                out.push((span, formula));
+            }
+        }
+        out
+    }
+
+    /// The typed role expectations an authored core pack declares:
+    /// `(host_kind, role, expected_kind)` from `expects/3` facts.
+    pub fn role_expectations(&self) -> Vec<(String, String, String)> {
+        self.facts("expects")
+            .into_iter()
+            .filter_map(|args| match args.as_slice() {
+                [host, role, expected] => {
+                    Some((host.clone(), role.clone(), expected.clone()))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// The pack's term for a prose name, case-insensitive and punctuation-free.

@@ -12,10 +12,10 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
+use plugin_api::unquote;
 /// Neutral plugin protocol types, re-exported so the bash planner's public
 /// signature does not change.
 pub use plugin_api::{Basis, HelpLookup, Page, SandboxPolicy, Source};
-use plugin_api::unquote;
 
 #[derive(Debug, Clone)]
 pub enum Check {
@@ -350,8 +350,8 @@ struct CodeExample {
 fn code_tokens(text: &str) -> Vec<String> {
     const STOP: &[&str] = &[
         "the", "and", "for", "with", "that", "this", "from", "into", "make", "create", "write",
-        "file", "program", "how", "do", "does", "did", "can", "use", "using", "a", "an", "to",
-        "in", "on", "of",
+        "file", "page", "program", "how", "do", "does", "did", "can", "use", "using", "a", "an",
+        "to", "in", "on", "of",
     ];
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
@@ -798,15 +798,35 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // Parse the document once; every score below runs over the same listings.
     let mut corpus = listings(pages);
     corpus.extend(markup_regions(pages, &corpus));
+    corpus.extend(code_regions(pages, &corpus));
     if corpus.is_empty() {
         return None;
     }
+    // A markup book's corpus is predominantly markup fragments; stray prose
+    // labels parsed from page captions are not candidates for a markup page.
+    let markup_count = corpus
+        .iter()
+        .filter(|listing| is_markup(&listing.example.code))
+        .count();
+    if markup_count > 0 && markup_count * 2 >= corpus.len() {
+        corpus.retain(|listing| is_markup(&listing.example.code));
+    }
+    // A markup book's listings are markup fragments: the format word
+    // (`HTML page`) names the kind, not a token every fragment's tags carry.
+    let all_markup = corpus
+        .iter()
+        .all(|listing| is_markup(&listing.example.code));
     // The deliverable is the request's most specifically attested construction,
     // so a nested part (`function bob()`) or the language name cannot outrank
     // the program itself. When the request names a multi-word artifact, a
     // single incidental word in a heading (`game` in `guessing_game`) is not
     // an attestation: require at least two artifact words in the same listing.
     let phrases = artifact_phrases(&program);
+    // The behavior clause (`that reads a file …`) refines a generic
+    // deliverable (`a program`). It never overrides a specific artifact, and a
+    // nested part's words are excluded: the part is appended, not the whole.
+    let format_phrase = format_clause(prompt);
+    let behavior = behavior_tokens(prompt, &phrases);
     // "hello world output" names a tutorial genre, not a specific artifact;
     // the document's canonical opening example may answer it. Any other
     // multi-word artifact needs at least two matching words in the listing.
@@ -818,15 +838,27 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     let eligible_program: Option<Vec<Listing>> = match &tokens {
         Some(tokens) if !tokens.is_empty() => {
             let required = if tokens.len() >= 2 { 2 } else { 1 };
-            let filtered: Vec<Listing> = corpus
-                .iter()
-                .filter(|listing| artifact_matches(listing, tokens) >= required)
-                .cloned()
-                .collect();
-            if filtered.is_empty() {
+            let filtered: Vec<Listing> = if all_markup {
+                corpus.clone()
+            } else {
+                corpus
+                    .iter()
+                    .filter(|listing| artifact_matches(listing, tokens) >= required)
+                    .cloned()
+                    .collect()
+            };
+            // When no listing attests the artifact words, a behavior clause
+            // may still select by its own words; with no behavior the request
+            // is unrelated and refuses rather than falling back to the first
+            // listing.
+            if filtered.is_empty() && behavior.is_empty() {
                 return None;
             }
-            Some(filtered)
+            Some(if filtered.is_empty() {
+                corpus.clone()
+            } else {
+                filtered
+            })
         }
         _ => None,
     };
@@ -835,11 +867,6 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // A name on the deliverable itself (`make a function called bob()`) binds
     // the chosen listing; a name on a nested definition is a part, below.
     let name = deliverable_name(&phrases);
-    // The behavior clause (`that reads a file …`) refines a generic
-    // deliverable (`a program`). It never overrides a specific artifact, and a
-    // nested part's words are excluded: the part is appended, not the whole.
-    let format_phrase = format_clause(prompt);
-    let behavior = behavior_tokens(prompt, &phrases);
     // The template is a markup listing, identified by its own content rather
     // than a caption, so the code body is scored without the heading.
     let format_listing: Option<CodeExample> = format_phrase.as_deref().and_then(|phrase| {
@@ -853,23 +880,55 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // the artifact kind; when no listing cites the template, degrade to a single
     // component.
     let (mut program_listing, format_listing) = match (tokens, format_listing) {
-        (Some(tokens), Some(format)) => match scan(
-            program_corpus,
-            &tokens,
-            |example| references_file(&example.code, &format.file),
-            true,
-        ) {
-            Some(program) => (program, Some(format)),
-            None => (scan(program_corpus, &tokens, |_| true, true)?, None),
-        },
+        (Some(tokens), Some(format)) => {
+            // The program is the listing that cites the template's file. A
+            // subsection heading may not repeat the chapter's artifact words,
+            // so the reference link is tried across the whole document before
+            // falling back to an unlinked program.
+            let linked = scan(
+                program_corpus,
+                &tokens,
+                |example| references_file(&example.code, &format.file),
+                true,
+            )
+            .or_else(|| {
+                corpus
+                    .iter()
+                    .find(|listing| {
+                        references_file(&listing.example.code, &format.file)
+                            && !is_fragment(&listing.example)
+                    })
+                    .map(|listing| listing.example.clone())
+            });
+            match linked {
+                Some(program) => (program, Some(format)),
+                None => (scan(program_corpus, &tokens, |_| true, true)?, None),
+            }
+        }
         (Some(tokens), None) => {
             // An explicit name is the strongest artifact: do not let the
             // behavior clause replace the listing whose symbol carries it.
             let selected = if name.is_some() {
                 scan(program_corpus, &tokens, |_| true, true)?
             } else {
-                scan_with_behavior(program_corpus, &tokens, &behavior, |_| true)
-                    .or_else(|| scan(program_corpus, &tokens, |_| true, true))?
+                // In a markup book every listing is already markup; the
+                // request's object words (`form`, `table`) select the region,
+                // not the wrapper's literal `<html>` token.
+                let lookup: &[String] = if all_markup && !behavior.is_empty() {
+                    &[]
+                } else {
+                    &tokens
+                };
+                let behavior_match =
+                    scan_with_behavior(program_corpus, lookup, &behavior, |_| true);
+                match behavior_match {
+                    Some(found) => found,
+                    // In a markup book, a requested object (`form`, `table`)
+                    // that no region attests is a refusal, not a fallback to an
+                    // unrelated region that merely mentions `html`.
+                    None if all_markup && !behavior.is_empty() => return None,
+                    None => scan(program_corpus, &tokens, |_| true, true)?,
+                }
             };
             (selected, None)
         }
@@ -910,7 +969,11 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
                     .collect(),
                 None => Vec::new(),
             };
-            let candidates: &[Listing] = if satisfying.is_empty() { pool } else { &satisfying };
+            let candidates: &[Listing] = if satisfying.is_empty() {
+                pool
+            } else {
+                &satisfying
+            };
             let found = scan_with_behavior(candidates, &[], &behavior, |_| true)
                 .or_else(|| scan(candidates, &[], |_| true, true))
                 .unwrap_or_else(|| corpus.first().expect("a non-empty corpus").example.clone());
@@ -921,7 +984,7 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // template (`make an HTML page`). The source decides: if the request's
     // words score higher in a markup listing than in the chosen code listing,
     // the markup is the deliverable, not a program that emits it.
-    if !program_listing.named {
+    if !program_listing.named && !program_listing.file.contains('.') {
         program_listing.file = format!("{}.{}", program_listing.file, format_word(&program));
     }
     // A patch the book elides (`// --snip-`, no entry point) needs its earlier
@@ -1055,7 +1118,86 @@ fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
         .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
         .collect();
     let furniture = page_furniture(pages);
-    let existing_code: std::collections::BTreeSet<String> = existing
+    let mut existing_code: std::collections::BTreeSet<String> = existing
+        .iter()
+        .map(|listing| listing.example.code.join("\n"))
+        .collect();
+    let mut out = Vec::new();
+    for (index, _) in lines.iter().enumerate() {
+        let line = lines[index].1.trim();
+        let Some(root) = opening_tag(line) else {
+            continue;
+        };
+        if !BLOCK_ROOTS.contains(&root.as_str()) {
+            continue;
+        }
+        let mut code: Vec<String> = Vec::new();
+        let mut depth: isize = 0;
+        let mut closed = false;
+        let limit = (index + 120).min(lines.len());
+        for (_, raw) in &lines[index..limit] {
+            let text = raw.trim();
+            if text.is_empty() || furniture.contains(text) {
+                continue;
+            }
+            if !text.starts_with('<') || !complete_markup_line(text) {
+                continue;
+            }
+            let (opens, closes) = tag_balance(text, &root);
+            depth += opens as isize - closes as isize;
+            code.push(text.to_string());
+            if depth <= 0 {
+                closed = true;
+                break;
+            }
+            if code.len() >= 60 {
+                break;
+            }
+        }
+        if !closed || code.len() < 2 {
+            continue;
+        }
+        let joined = code.join("\n");
+        if existing_code
+            .iter()
+            .any(|existing| existing.contains(&joined))
+        {
+            continue;
+        }
+        existing_code.insert(joined.clone());
+        let section = nearest_heading(&lines, index, &furniture).map(str::to_string);
+        out.push(Listing {
+            example: CodeExample {
+                file: slug(section.as_deref().unwrap_or("page")),
+                code,
+                commands: Vec::new(),
+                page: lines[index].0,
+                quote: section.clone().unwrap_or_else(|| "markup".to_string()),
+                named: false,
+            },
+            code_words: words(&joined),
+            heading_words: heading_context_words(&lines, index, &furniture),
+            section,
+        });
+    }
+    out
+}
+
+/// Unlabelled, delimited code snippets introduced by a colon (
+/// `Here is an example of sending a JSON response:`). A region starts at a
+/// code-shaped line that opens a delimiter block and ends when the block
+/// closes. Snippets are file-less like markup regions; the document's dominant
+/// source extension supplies the suffix.
+fn code_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
+    let Some(extension) = dominant_extension(existing) else {
+        return Vec::new();
+    };
+    let lines: Vec<(usize, &str)> = pages
+        .iter()
+        .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
+        .collect();
+    let furniture = page_furniture(pages);
+    let mut seen: std::collections::BTreeSet<String> = existing
         .iter()
         .map(|listing| listing.example.code.join("\n"))
         .collect();
@@ -1063,49 +1205,241 @@ fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
     let mut index = 0usize;
     while index < lines.len() {
         let line = lines[index].1.trim();
-        let Some(name) = opening_tag(line) else {
+        if line.is_empty()
+            || line.starts_with('<')
+            || line.starts_with("//")
+            || line.starts_with("/*")
+            || line.starts_with('#')
+            || line.starts_with("$ ")
+            || furniture.contains(line)
+            || listing_label(line).is_some()
+            || section_heading(line)
+            || title_heading(line)
+            || is_prose_line(line)
+            || delimiter_delta(line) <= 0
+            || !introduces_code(&lines, index, &furniture)
+        {
             index += 1;
             continue;
-        };
-        let close = format!("</{name}>");
+        }
+        let start_index = index;
         let mut code: Vec<String> = Vec::new();
-        let mut next = index;
+        let mut depth = 0isize;
         let mut closed = false;
-        while next < lines.len() && code.len() < 120 {
-            let text = lines[next].1.trim();
-            if text.contains('<') && text.contains('>') {
-                if !furniture.contains(text) {
-                    code.push(text.to_string());
-                }
-                if text.contains(&close) {
-                    closed = true;
-                    break;
-                }
+        let mut end = index + 1;
+        let limit = (index + 80).min(lines.len());
+        for (at, line) in lines.iter().enumerate().take(limit).skip(index) {
+            let text = line.1.trim();
+            if text.is_empty()
+                || furniture.contains(text)
+                || text.chars().all(|ch| ch.is_ascii_digit())
+                || text.starts_with("revision ")
+                || text.starts_with("SECTION ")
+                || text.starts_with('\u{a9}')
+            {
+                end = at + 1;
+                continue;
             }
-            next += 1;
-        }
-        if closed && code.len() >= 2 {
-            let joined = code.join("\n");
-            if !existing_code.contains(&joined) {
-        let section = nearest_heading(&lines, index).map(str::to_string);
-                out.push(Listing {
-                    example: CodeExample {
-                        file: slug(section.as_deref().unwrap_or("page")),
-                        code,
-                        commands: Vec::new(),
-                        page: lines[index].0,
-                        quote: section.clone().unwrap_or_else(|| "markup".to_string()),
-                        named: false,
-                    },
-                    code_words: words(&joined),
-                    heading_words: section.as_deref().map(words).unwrap_or_default(),
-                    section,
-                });
+            if at > index
+                && (section_heading(text)
+                    || title_heading(text)
+                    || text.starts_with("Listing ")
+                    || text.starts_with("Figure ")
+                    || text.starts_with("Note ")
+                    || text.starts_with("$ ")
+                    || is_prose_line(text))
+            {
+                break;
+            }
+            depth += delimiter_delta(text);
+            code.push(text.to_string());
+            end = at + 1;
+            if depth <= 0 {
+                closed = true;
+                break;
+            }
+            if code.len() >= 40 {
+                break;
             }
         }
-        index += 1;
+        index = end.max(index + 1);
+        if !closed || code.len() < 3 || !looks_like_code(&code) {
+            continue;
+        }
+        let joined = code.join("\n");
+        if !seen.insert(joined.clone()) {
+            continue;
+        }
+        let section = nearest_heading(&lines, start_index, &furniture).map(str::to_string);
+        let file = format!(
+            "{}.{}",
+            slug(section.as_deref().unwrap_or("snippet")),
+            extension
+        );
+        out.push(Listing {
+            example: CodeExample {
+                file,
+                code,
+                commands: Vec::new(),
+                page: lines[start_index].0,
+                quote: section
+                    .clone()
+                    .unwrap_or_else(|| "code snippet".to_string()),
+                named: false,
+            },
+            code_words: words(&joined),
+            heading_words: heading_context_words(&lines, start_index, &furniture),
+            section,
+        });
     }
     out
+}
+
+/// The most common source extension among a document's named listings.
+fn dominant_extension(existing: &[Listing]) -> Option<String> {
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for listing in existing {
+        let leaf = listing
+            .example
+            .file
+            .rsplit('/')
+            .next()
+            .unwrap_or(&listing.example.file);
+        let Some((_, extension)) = leaf.rsplit_once('.') else {
+            continue;
+        };
+        if (1..=5).contains(&extension.len())
+            && extension.chars().all(|ch| ch.is_ascii_alphanumeric())
+        {
+            *counts.entry(extension.to_ascii_lowercase()).or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+        .map(|(extension, _)| extension)
+}
+
+/// Whether the nearest preceding line introduces a snippet with a colon.
+fn introduces_code(
+    lines: &[(usize, &str)],
+    index: usize,
+    furniture: &std::collections::BTreeSet<String>,
+) -> bool {
+    for at in (0..index).rev() {
+        let text = lines[at].1.trim();
+        if text.is_empty() || furniture.contains(text) || text.chars().all(|ch| ch.is_ascii_digit())
+        {
+            continue;
+        }
+        if section_heading(text) || title_heading(text) {
+            return false;
+        }
+        let lower = text.to_ascii_lowercase();
+        let cue = ["example", "following", "below", "code"]
+            .iter()
+            .any(|word| lower.contains(word));
+        return (text.ends_with(':') || code_intro(text)) && cue;
+    }
+    false
+}
+
+/// Net delimiter depth of one code line, ignoring quoted strings and comments.
+fn delimiter_delta(line: &str) -> isize {
+    let chars: Vec<char> = line.chars().collect();
+    let mut delta = 0isize;
+    let mut quote: Option<char> = None;
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        if let Some(open) = quote {
+            if ch == '\\' {
+                at += 2;
+                continue;
+            }
+            if ch == open {
+                quote = None;
+            }
+        } else if ch == '/' && chars.get(at + 1) == Some(&'/') {
+            break;
+        } else if matches!(ch, '\'' | '"' | '`') {
+            quote = Some(ch);
+        } else if matches!(ch, '{' | '(' | '[') {
+            delta += 1;
+        } else if matches!(ch, '}' | ')' | ']') {
+            delta -= 1;
+        }
+        at += 1;
+    }
+    delta
+}
+
+/// Block-level markup roots: a region opens at one of these and closes at its
+/// matching close tag. Inline and void tags never delimit a standalone
+/// template.
+const BLOCK_ROOTS: &[&str] = &[
+    "html", "body", "main", "header", "footer", "nav", "section", "article", "aside", "div",
+    "form", "fieldset", "table", "ul", "ol", "dl", "details", "dialog", "figure", "template",
+];
+
+/// Whether a markup line is complete: every tag closes and double-quoted
+/// attribute values are balanced. Extracted PDF lines can be horizontally
+/// clipped (`pattern="[0-9]{`); a clipped line is not emitted as markup.
+fn complete_markup_line(text: &str) -> bool {
+    let Some(gt) = text.rfind('>') else {
+        return false;
+    };
+    if text.rfind('<').is_some_and(|lt| lt > gt) {
+        return false;
+    }
+    let mut quote = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            quote = !quote;
+        }
+    }
+    !quote
+}
+
+/// How many opening and closing tags named `root` a markup line carries.
+/// Self-closing tags carry no depth.
+fn tag_balance(line: &str, root: &str) -> (usize, usize) {
+    let open = format!("<{root}");
+    let mut opens = 0usize;
+    let mut closes = 0usize;
+    let lower = line.to_ascii_lowercase();
+    let mut rest = lower.as_str();
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        if let Some(after) = rest.strip_prefix('/') {
+            if after.starts_with(root)
+                && after[root.len()..]
+                    .starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/')
+            {
+                closes += 1;
+            }
+            continue;
+        }
+        if rest.starts_with(&open[1..])
+            && rest[root.len()..].starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        {
+            let tail = &rest[root.len()..];
+            if let Some(gt) = tail.find('>') {
+                let before = &tail[..gt];
+                if !before.trim_end().ends_with('/') {
+                    opens += 1;
+                }
+            }
+        }
+    }
+    (opens, closes)
 }
 
 /// The first opening tag name on a line (`<form>` -> `form`); a closing tag or
@@ -1378,7 +1712,10 @@ fn resume_listing(
         // the Go book's listings are named by their `gopl.io/…` label, and
         // their continuation is decided by the opener alone.
         let left_section = section.is_some_and(|section| {
-            nearest_heading(lines, at).map(str::to_string).as_deref() != Some(section)
+            nearest_heading(lines, at, furniture)
+                .map(str::to_string)
+                .as_deref()
+                != Some(section)
         });
         if left_section
             || listing_label(line).is_some()
@@ -1457,7 +1794,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             }
             break;
         }
-        let section = nearest_heading(&lines, index).map(str::to_string);
+        let section = nearest_heading(&lines, index, &furniture).map(str::to_string);
         let mut code: Vec<String> = Vec::new();
         next = start;
         while next < lines.len() && code.len() < 60 {
@@ -1476,6 +1813,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                     if text.is_empty()
                         || furniture.contains(text)
                         || section_heading(text)
+                        || title_heading(text)
                         || text.starts_with("revision ")
                         || text.starts_with("SECTION ")
                         || text.starts_with('\u{a9}')
@@ -1489,13 +1827,12 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 // A Go file continues after its completed `import ( … )`
                 // block with a top-level declaration; an open brace is not
                 // the only continuation.
-                let continues = ahead < lines.len()
-                    && {
-                        let head = lines[ahead].1.trim_start();
-                        head.starts_with("func ")
-                            || head.starts_with("type ")
-                            || head.starts_with("package ")
-                    };
+                let continues = ahead < lines.len() && {
+                    let head = lines[ahead].1.trim_start();
+                    head.starts_with("func ")
+                        || head.starts_with("type ")
+                        || head.starts_with("package ")
+                };
                 let open = code.last().is_some_and(|line| opens_block(line))
                     || (continues && code.last().is_some_and(|line| line.trim() == ")"));
                 // On the same page, only a top-level declaration after the
@@ -1513,12 +1850,17 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             }
             // A page's running header is not code.
             if next > start && page != lines[next - 1].0 {
-                if furniture.contains(line) || line.chars().all(|c| c.is_ascii_digit()) {
+                if furniture.contains(line)
+                    || line.chars().all(|c| c.is_ascii_digit())
+                    || (title_heading(line) && !section_heading(line))
+                {
                     next += 1;
                     continue;
                 }
                 if section.as_deref()
-                    != nearest_heading(&lines, next).map(str::to_string).as_deref()
+                    != nearest_heading(&lines, next, &furniture)
+                        .map(str::to_string)
+                        .as_deref()
                 {
                     break;
                 }
@@ -1528,6 +1870,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 || line.starts_with("Note ")
                 || line.starts_with("$ ")
                 || section_heading(line)
+                || title_heading(line)
                 || listing_label(line).is_some()
             {
                 break;
@@ -1582,7 +1925,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             .and_then(|command| file_from_command(command))
             .unwrap_or_else(|| label.clone());
         let code_words = words(&code.join(" "));
-        let heading_words = section.as_deref().map(words).unwrap_or_default();
+        let heading_words = heading_context_words(&lines, index, &furniture);
         out.push(Listing {
             example: CodeExample {
                 file,
@@ -1606,7 +1949,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
 /// or the format clause are excluded: those are resolved by their own law.
 fn behavior_tokens(prompt: &str, artifacts: &[(usize, String)]) -> Vec<String> {
     let lower = prompt.to_ascii_lowercase();
-    let Some(start) = [" that ", " which "]
+    let Some(start) = [" that ", " which ", " with ", " containing "]
         .iter()
         .filter_map(|marker| lower.find(marker).map(|at| at + marker.len()))
         .min()
@@ -1755,8 +2098,8 @@ fn scan_with_behavior(
             .iter()
             .zip(&weights)
             .map(|(token, weight)| {
-                let code = listing.code_words.contains(token) as usize;
-                let heading = listing.heading_words.contains(token) as usize;
+                let code = contains_word(&listing.code_words, token) as usize;
+                let heading = contains_word(&listing.heading_words, token) as usize;
                 weight * (2 * code + heading)
             })
             .sum();
@@ -1804,7 +2147,8 @@ fn artifact_matches(listing: &Listing, tokens: &[String]) -> usize {
     tokens
         .iter()
         .filter(|token| {
-            contains_word(&listing.code_words, token) || contains_word(&listing.heading_words, token)
+            contains_word(&listing.code_words, token)
+                || contains_word(&listing.heading_words, token)
         })
         .count()
 }
@@ -1841,24 +2185,7 @@ fn contains_word(words: &std::collections::BTreeSet<String>, token: &str) -> boo
     {
         return true;
     }
-    if words.contains(&plural) {
-        return true;
-    }
-    // A compound source word ends with the request's noun (`tryfile` /
-    // `file`, `thisfile` / `file`). A stem (`serve` for `server`) must not
-    // match: only the source word may be longer.
-    if token.len() >= 4 {
-        let forms = [Some(token), singular.as_deref()];
-        for form in forms.iter().flatten().filter(|form| form.len() >= 4) {
-            if words
-                .iter()
-                .any(|word| word.len() > form.len() && word.ends_with(form))
-            {
-                return true;
-            }
-        }
-    }
-    false
+    words.contains(&plural)
 }
 
 /// A light loop verb (`loops over files`) names the construct, not the example;
@@ -1891,7 +2218,6 @@ fn singular(word: &str) -> Option<String> {
     }
     None
 }
-
 
 fn scan_scored(
     corpus: &[Listing],
@@ -2205,19 +2531,167 @@ fn section_heading(line: &str) -> bool {
     let Some(title) = parts.next() else {
         return false;
     };
-    !title.trim().is_empty()
-        && number.chars().any(|c| c.is_ascii_digit())
-        && number.chars().all(|c| c.is_ascii_digit() || c == '.')
+    let title = title.trim();
+    let digits: String = number.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    let dots = number.chars().filter(|ch| *ch == '.').count();
+    // A numbered section has at least two numeric components (`1.2.` or
+    // `2.2.4`), a short capitalized title, and no prose punctuation; a list
+    // marker or a wrapped sentence numeral is not a heading.
+    number.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
+        && !digits.is_empty()
+        && dots >= 2
+        && title.chars().next().is_some_and(char::is_uppercase)
+        && title.split_whitespace().count() <= 10
+        && title.len() <= 80
+        && !title
+            .chars()
+            .any(|ch| matches!(ch, '(' | ')' | ';' | '?' | '!'))
 }
 
-/// The nearest section heading before `index`. Numbered section headings
-/// partition a document, so the nearest preceding one is exactly the section
-/// that contains the listing — no window bound is needed, and none is correct.
-fn nearest_heading<'a>(lines: &[(usize, &'a str)], index: usize) -> Option<&'a str> {
-    (0..index)
+/// A title-case prose heading from a book whose extracted text drops chapter
+/// and section numbers (`Building a Single-Threaded Web Server`). The shape is
+/// short, capitalized words with no code punctuation.
+fn title_heading(line: &str) -> bool {
+    let text = line.trim();
+    if text.len() < 4 || text.len() > 80 {
+        return false;
+    }
+    if text.chars().any(|ch| {
+        matches!(
+            ch,
+            '=' | '('
+                | ')'
+                | '{'
+                | '}'
+                | '['
+                | ']'
+                | '<'
+                | '>'
+                | '|'
+                | '$'
+                | ';'
+                | ':'
+                | '?'
+                | '!'
+                | '/'
+                | '\\'
+                | '#'
+                | '"'
+                | '\''
+                | '.'
+                | ','
+        )
+    }) {
+        return false;
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if !(2..=8).contains(&words.len()) {
+        return false;
+    }
+    let mut significant = 0usize;
+    for (index, word) in words.iter().enumerate() {
+        if word.chars().all(|ch| ch.is_ascii_digit()) {
+            return false;
+        }
+        let pieces: Vec<&str> = word.split('-').filter(|piece| !piece.is_empty()).collect();
+        if pieces.is_empty() {
+            return false;
+        }
+        for piece in pieces {
+            let Some(first) = piece.chars().next() else {
+                return false;
+            };
+            if !first.is_alphabetic() {
+                return false;
+            }
+            if first.is_uppercase() {
+                significant += 1;
+            } else {
+                let lower = word.to_ascii_lowercase();
+                const SMALL: &[&str] = &[
+                    "a", "an", "the", "and", "or", "of", "for", "to", "in", "on", "with", "from",
+                    "by", "as", "at", "is", "are", "be", "not", "but",
+                ];
+                if index == 0 || !SMALL.contains(&lower.as_str()) {
+                    return false;
+                }
+            }
+        }
+    }
+    significant >= 2
+}
+
+fn nearest_heading<'a>(
+    lines: &[(usize, &'a str)],
+    index: usize,
+    furniture: &std::collections::BTreeSet<String>,
+) -> Option<&'a str> {
+    for at in (0..index).rev() {
+        let line = lines[at].1.trim();
+        if furniture.contains(line) {
+            continue;
+        }
+        if section_heading(line) {
+            return Some(lines[at].1);
+        }
+        if title_heading(line) && !running_header(lines, at) {
+            return Some(lines[at].1);
+        }
+    }
+    None
+}
+
+/// A title at the top of a page immediately followed by copyright, revision,
+/// or page-runner marks is the book's running header, not a section.
+fn running_header(lines: &[(usize, &str)], at: usize) -> bool {
+    let page = lines[at].0;
+    let leading = lines[..at]
+        .iter()
         .rev()
-        .find(|j| section_heading(lines[*j].1))
-        .map(|j| lines[j].1)
+        .take_while(|(number, _)| *number == page)
+        .count();
+    if leading >= 3 {
+        return false;
+    }
+    lines[at + 1..]
+        .iter()
+        .take_while(|(number, _)| *number == page)
+        .take(5)
+        .any(|(_, line)| {
+            let line = line.trim();
+            line.starts_with('\u{a9}')
+                || line.starts_with("revision ")
+                || line.starts_with("SECTION ")
+        })
+}
+
+/// The words of the nearest outline headings (section and its ancestors) that
+/// scope a listing. A subsection (`Listening to the TCP Connection`) inherits
+/// its chapter's artifact words (`Building a Single-Threaded Web Server`).
+fn heading_context_words(
+    lines: &[(usize, &str)],
+    index: usize,
+    furniture: &std::collections::BTreeSet<String>,
+) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut count = 0usize;
+    for at in (0..index).rev() {
+        if index.saturating_sub(at) > 300 {
+            break;
+        }
+        let line = lines[at].1.trim();
+        if furniture.contains(line) {
+            continue;
+        }
+        if section_heading(line) || (title_heading(line) && !running_header(lines, at)) {
+            out.extend(words(line));
+            count += 1;
+            if count >= 5 {
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// A listing label names a source file in one of the document's conventions:
@@ -2308,6 +2782,7 @@ fn path_token(text: &str) -> Option<String> {
 
 fn is_path_token(token: &str) -> bool {
     if token.is_empty()
+        || token.starts_with('.')
         || token.contains('(')
         || token.contains('=')
         || token.contains('"')
@@ -2777,7 +3252,10 @@ fn compile_clause(
             Some(text) if !text.contains('\n') => {
                 format!("printf '%s\\n' {} {op} {quoted}", shell_quote_single(text))
             }
-            Some(text) => format!("cat {op} {quoted} <<'EOF'\n{text}\nEOF"),
+            Some(text) => {
+                let tail = if text.ends_with('\n') { "" } else { "\n" };
+                format!("cat {op} {quoted} <<'EOF'\n{text}{tail}EOF")
+            }
             None => format!("touch {quoted}"),
         };
         *last_file = Some(rel.clone());
@@ -3297,7 +3775,6 @@ fn rfind_outside_quotes(text: &str, pattern: &str) -> Option<usize> {
     found
 }
 
-
 /// Escape sed BRE metacharacters and the `|` delimiter in the pattern.
 fn escape_sed_pattern(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -3398,7 +3875,6 @@ fn strip_location_tail(payload: String) -> String {
     payload
 }
 
-
 fn clean_name_token(raw: &str) -> Option<String> {
     let token = unquote(raw.split_whitespace().next()?);
     (!token.is_empty()).then_some(token)
@@ -3413,7 +3889,11 @@ fn safe_rel_path(raw: &str, root: &Path, cwd: &Path) -> Result<PathBuf, String> 
     let path = if path.is_absolute() {
         match path.strip_prefix(root) {
             Ok(rel) => rel,
-            Err(_) => return Err(format!("path `{raw}` is absolute and outside the root; refused")),
+            Err(_) => {
+                return Err(format!(
+                    "path `{raw}` is absolute and outside the root; refused"
+                ));
+            }
         }
     } else {
         path
@@ -3755,23 +4235,16 @@ mod tests {
                 text: "Filename: src/main.rs\nfn main() {\nprintln!(\"Hello, world!\");\n}\n$ rustc main.rs\n$ ./main\n".to_string(),
             },
         ];
-        let steps = plan(
-            "make a hello world rust file",
-            &root,
-            &pages,
-            &|_, _| None,
-        )
-        .expect("plan");
+        let steps =
+            plan("make a hello world rust file", &root, &pages, &|_, _| None).expect("plan");
         assert!(steps[0].command.contains("main.rs"), "{:?}", steps[0]);
         assert!(
-            !steps.iter().any(|step| step.command.contains("guessing_game")),
+            !steps
+                .iter()
+                .any(|step| step.command.contains("guessing_game")),
             "{steps:?}"
         );
-        assert!(
-            !steps[0].command.contains("As you saw"),
-            "{:?}",
-            steps[0]
-        );
+        assert!(!steps[0].command.contains("As you saw"), "{:?}", steps[0]);
     }
 
     #[test]
@@ -4560,5 +5033,146 @@ mod tests {
         } else {
             assert!(require_sandbox(SandboxPolicy::Bwrap).is_err());
         }
+    }
+
+    #[test]
+    fn title_headings_scope_unnumbered_rust_server_listings() {
+        let root = PathBuf::from("/tmp/rheo-title-heading-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Building a Single-Threaded Web Server\n\nListening to the TCP Connection\nFilename: src/main.rs\n\nuse std::net::TcpListener;\nfn main() {\nlet listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\n}\n".to_string(),
+        }];
+        let steps = plan("make a web server in Rust", &root, &pages, &|_, _| None).expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("cat > src/main.rs"), "{command}");
+        assert!(command.contains("TcpListener"), "{command}");
+    }
+
+    #[test]
+    fn inflected_behavior_selects_the_serve_listing() {
+        let root = PathBuf::from("/tmp/rheo-behavior-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Create a new file named index.js:\ntouch index.js\n\nconsole.log(\"Hello, Bun!\");\n\nCreate a new file named server.js:\ntouch server.js\n\nconst server = Bun.serve({\nport: 3000,\nfetch(req) {\nreturn new Response(\"Hello from Bun\");\n},\n});\n$ bun server.js\n\n".to_string(),
+        }];
+        let steps = plan(
+            "make a program in Bun that serves JSON",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("cat > server.js"), "{command}");
+        assert!(command.contains("Bun.serve"), "{command}");
+    }
+
+    #[test]
+    fn markup_block_preserves_nested_tags_across_a_page_break() {
+        let pages = vec![
+            Page {
+                number: 104,
+                text: "<html>\n<head>\n<title>Form</title>\n</head>\n<body>\n<form>\n".to_string(),
+            },
+            Page {
+                number: 105,
+                text: "<fieldset>\n<legend>Info</legend>\n<input type=\"text\" name=\"name\">\n</fieldset>\n</form>\n</body>\n</html>\n".to_string(),
+            },
+        ];
+        let existing = listings(&pages);
+        let regions = markup_regions(&pages, &existing);
+        let wrapper = regions
+            .iter()
+            .find(|listing| listing.example.code.join("\n").contains("<html>"))
+            .expect("html region");
+        let code = wrapper.example.code.join("\n");
+        assert!(code.contains("</form>"), "{code}");
+        assert!(code.contains("</html>"), "{code}");
+    }
+
+    #[test]
+    fn unlabelled_json_server_snippet_is_attested() {
+        let root = PathBuf::from("/tmp/rheo-json-snippet-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Create a new file named index.js:\ntouch index.js\n\nconst server = Bun.serve({\nport: 3000,\nfetch(req) {\nreturn new Response(\"Hello from Bun\");\n},\n});\n$ bun server.js\n\nHere is an example of sending a JSON response:\nBun.serve({\nfetch(request) {\nreturn new Response(\nJSON.stringify({ message: \"Welcome\" }),\n{ headers: { \"Content-Type\": \"application/json\" } }\n);\n},\nport: 3000,\n});\n".to_string(),
+        }];
+        let steps = plan(
+            "make a program in Bun that serves JSON",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("JSON.stringify"), "{command}");
+        assert!(command.contains("application/json"), "{command}");
+        assert!(!command.contains("cat > index.js"), "{command}");
+        assert!(command.contains("Bun.serve"), "{command}");
+
+        let steps = plan(
+            "make a program in Bun that uses Bun.serve to return JSON",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("JSON.stringify"), "{command}");
+        assert!(command.contains("application/json"), "{command}");
+        assert!(
+            command.contains("JSON.stringify({ message: \"JSON\" })"),
+            "{command}"
+        );
+    }
+
+    #[test]
+    fn clipped_markup_attribute_lines_are_not_emitted() {
+        let root = PathBuf::from("/tmp/rheo-clipped-markup-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Require a Form Field\n<form>\n<fieldset>\n<legend>Login</legend>\n<p><label>Name <input type=\"text\" name=\"name\" required></label></p>\n<p><label>Phone <input type=\"tel\" name=\"phone\" required pattern=\"[0-9]{\n</fieldset>\n<p><button type=\"submit\">Submit</button></p>\n</form>\n".to_string(),
+        }];
+        let steps = plan(
+            "make an HTML page with a form that submits a name",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("<form>"), "{command}");
+        assert!(command.contains("</form>"), "{command}");
+        assert!(!command.contains("pattern="), "{command}");
+    }
+
+    #[test]
+    fn markup_object_without_an_attested_region_refuses() {
+        let root = PathBuf::from("/tmp/rheo-missing-markup-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "A Page\n<html>\n<body>\n<form>\n<label>Name <input name=\"name\"></label>\n</form>\n</body>\n</html>\n".to_string(),
+        }];
+        let error = plan("make an HTML page with a table", &root, &pages, &|_, _| {
+            None
+        })
+        .expect_err("no table is attested");
+        assert!(error.contains("no code example"), "{error}");
+    }
+
+    #[test]
+    fn attested_table_markup_is_selected() {
+        let root = PathBuf::from("/tmp/rheo-table-markup-test");
+        let pages = vec![Page {
+            number: 1,
+            text: "Tables\n<table>\n<tr>\n<td>cell</td>\n</tr>\n</table>\n".to_string(),
+        }];
+        let steps = plan("make an HTML page with a table", &root, &pages, &|_, _| {
+            None
+        })
+        .expect("plan");
+        let command = &steps[0].command;
+        assert!(command.contains("<table>"), "{command}");
+        assert!(command.contains("</table>"), "{command}");
     }
 }

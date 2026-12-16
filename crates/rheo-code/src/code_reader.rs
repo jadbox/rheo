@@ -735,6 +735,39 @@ pub fn function_line(language: Language, source: &str, name: &str) -> Option<usi
     Some(source[..start].bytes().filter(|byte| *byte == b'\n').count() + 1)
 }
 
+/// The 1-based inclusive line span of `name`'s body slice.
+pub fn function_line_range(
+    language: Language,
+    source: &str,
+    name: &str,
+) -> Option<(usize, usize)> {
+    let (start, end) = match language {
+        Language::Rust => {
+            let slice = rheo_reason::adapter::function_slice(source, name)?;
+            let start = source.find(slice)?;
+            (start, start + slice.len())
+        }
+        Language::TypeScript => rheo_ts::function_range(source, name)?,
+        Language::Python => rheo_py::function_range(source, name)?,
+        Language::Wgsl => {
+            let slice = rheo_wgsl::function_slice(source, name)?;
+            let start = source.find(slice)?;
+            (start, start + slice.len())
+        }
+    };
+    if start >= source.len() || end <= start {
+        return None;
+    }
+    let line_at = |offset: usize| {
+        source[..offset.min(source.len())]
+            .bytes()
+            .filter(|byte| *byte == b'\n')
+            .count()
+            + 1
+    };
+    Some((line_at(start), line_at(end.saturating_sub(1))))
+}
+
 /// The documented contract text, when the adapter has a doc reader.
 pub fn documented_contract(language: Language, source: &str, name: &str) -> Option<String> {
     match language {

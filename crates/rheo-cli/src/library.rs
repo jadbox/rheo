@@ -513,13 +513,79 @@ pub(crate) struct LibraryPassage {
 /// Content terms of a query, with the question/plan boilerplate removed.
 pub(crate) fn query_terms(text: &str) -> Vec<String> {
     const STOP: &[&str] = &[
-        "the", "and", "for", "with", "that", "this", "from", "into", "are", "was", "were", "has",
-        "have", "had", "not", "but", "can", "will", "its", "their", "them", "then", "than", "when",
-        "where", "which", "while", "onto", "upon", "over", "under", "about", "also", "all", "any",
-        "each", "every", "it", "is", "of", "to", "in", "on", "at", "as", "by", "or", "if", "be",
-        "do", "does", "how", "what", "why", "who", "use", "using", "make", "makes", "build",
-        "building", "built", "plan", "plans", "needs", "need", "missing", "declared", "buildable",
-        "two", "one", "a", "an",
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "into",
+        "are",
+        "was",
+        "were",
+        "has",
+        "have",
+        "had",
+        "not",
+        "but",
+        "can",
+        "will",
+        "its",
+        "their",
+        "them",
+        "then",
+        "than",
+        "when",
+        "where",
+        "which",
+        "while",
+        "onto",
+        "upon",
+        "over",
+        "under",
+        "about",
+        "also",
+        "all",
+        "any",
+        "each",
+        "every",
+        "it",
+        "is",
+        "of",
+        "to",
+        "in",
+        "on",
+        "at",
+        "as",
+        "by",
+        "or",
+        "if",
+        "be",
+        "do",
+        "does",
+        "how",
+        "what",
+        "why",
+        "who",
+        "use",
+        "using",
+        "make",
+        "makes",
+        "build",
+        "building",
+        "built",
+        "plan",
+        "plans",
+        "needs",
+        "need",
+        "missing",
+        "declared",
+        "buildable",
+        "two",
+        "one",
+        "a",
+        "an",
     ];
     let mut seen = std::collections::BTreeSet::new();
     text.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
@@ -563,9 +629,7 @@ fn best_passage(
                     continue;
                 }
                 for term in terms {
-                    if !matched.iter().any(|known| known == term)
-                        && word_matches(term, &lower)
-                    {
+                    if !matched.iter().any(|known| known == term) && word_matches(term, &lower) {
                         matched.push(term.clone());
                     }
                 }
@@ -730,11 +794,7 @@ pub(crate) fn resolve_basis_candidates(
                         .to_ascii_lowercase()
                         .split(|ch: char| !ch.is_alphanumeric())
                         .any(|word| basis_word(word, token));
-                    if words
-                        && !candidates
-                            .iter()
-                            .any(|(_, path)| path == &doc.text_path)
-                    {
+                    if words && !candidates.iter().any(|(_, path)| path == &doc.text_path) {
                         candidates.push((doc.relpath.clone(), doc.text_path.clone()));
                     }
                 }
@@ -810,14 +870,125 @@ pub(crate) fn resolve_for_question(
     cache_dir: Option<&str>,
     verbose: bool,
     quiet: bool,
-) -> Result<(String, String), String> {
+) -> Result<(String, String, Option<String>), String> {
     convert_missing_folder_pdfs(cache_dir);
-    let outcome = lib::resolve_question(&retrieval_hint(question), top)?;
+    let mut outcome = lib::resolve_question(&retrieval_hint(question), top)?;
+    let model_id = reorder_candidates_by_shape(&mut outcome, question);
+    if let Some(model_id) = &model_id
+        && !quiet
+    {
+        eprintln!("model: {model_id}");
+    }
     print_candidates(&outcome, verbose, quiet);
     Ok((
         outcome.winner_path.display().to_string(),
         outcome.winner_relpath,
+        model_id,
     ))
+}
+
+/// The discourse shape a question asks for, when the model can distinguish it.
+fn question_scheme(question: &str) -> Option<&'static str> {
+    let lower = question.trim().to_ascii_lowercase();
+    if lower.starts_with("compare ")
+        || lower.contains("difference between")
+        || lower.contains(" differ from ")
+        || lower.starts_with("how does ") && lower.contains(" differ ")
+    {
+        return Some("contrast");
+    }
+    if lower.starts_with("why ") || lower.starts_with("why does ") {
+        return Some("argument");
+    }
+    if lower.starts_with("what example ") || lower.starts_with("give an example of ") {
+        return Some("example");
+    }
+    if lower.starts_with("what is ")
+        || lower.starts_with("what are ")
+        || lower.starts_with("define ")
+        || lower.starts_with("who is ")
+    {
+        return Some("definition");
+    }
+    None
+}
+
+/// Model-assisted proposal: among BM25 candidates, prefer documents whose
+/// learned provenance contains a shape matching the question's form. The model
+/// never rewrites the answer or supplies a citation; it only reorders existing
+/// library candidates, and only when the chosen model version is valid.
+fn reorder_candidates_by_shape(outcome: &mut lib::AskOutcome, question: &str) -> Option<String> {
+    let scheme = question_scheme(question)?;
+    let dir = rheo_host::model::model_dir(None).ok()?;
+    let model = rheo_host::model::load(&dir).ok()??;
+    let mut matching: BTreeMap<String, usize> = BTreeMap::new();
+    let mut total: BTreeMap<String, usize> = BTreeMap::new();
+    for shape in &model.shapes {
+        for item in &shape.provenance {
+            let Some(source) = item.source.strip_prefix("library:") else {
+                continue;
+            };
+            *total.entry(source.to_string()).or_default() += 1;
+            if shape.scheme == scheme {
+                *matching.entry(source.to_string()).or_default() += 1;
+            }
+        }
+    }
+    if matching.is_empty() {
+        return None;
+    }
+    let score = |relpath: &str| -> f64 {
+        let matched = matching.get(relpath).copied().unwrap_or(0) as f64;
+        let all = total.get(relpath).copied().unwrap_or(0).max(1) as f64;
+        matched / all
+    };
+    let original_order = outcome.candidates.clone();
+    let top_ratio = original_order
+        .first()
+        .map(|(relpath, _)| score(relpath))
+        .unwrap_or(0.0);
+    let mut candidates = original_order.clone();
+    candidates.sort_by(|left, right| {
+        score(&right.0)
+            .partial_cmp(&score(&left.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let first = candidates.first()?.clone();
+    let changed = outcome
+        .candidates
+        .first()
+        .is_none_or(|(relpath, _)| relpath != &first.0);
+    let candidate_ratio = score(&first.0);
+    if shape_reorder_is_worthwhile(changed, candidate_ratio, top_ratio) {
+        outcome.candidates = candidates;
+        let ledger = lib::ledger::load_default().ok();
+        let path = ledger
+            .as_ref()
+            .and_then(|ledger| ledger.records.get(&first.0))
+            .map(|record| PathBuf::from(&record.abs_path))
+            .filter(|path| path.is_file())
+            .or_else(|| {
+                let direct = lib::library_dir().join(&first.0);
+                direct.is_file().then_some(direct)
+            })?;
+        outcome.winner_path = path;
+        outcome.winner_relpath = first.0.clone();
+    } else {
+        outcome.candidates = original_order;
+    }
+    Some(model.model_id)
+}
+
+/// Shape form is a weak prior, not a verdict. A reorder must clear both an
+/// absolute form ratio and a meaningful improvement over BM25's winner, so a
+/// thin shape-mix difference cannot turn an attested answer into an unknown on
+/// a near-tie.
+fn shape_reorder_is_worthwhile(changed: bool, candidate_ratio: f64, top_ratio: f64) -> bool {
+    const MIN_SHAPE_RATIO: f64 = 0.5;
+    const MIN_RATIO_IMPROVEMENT: f64 = 0.15;
+    changed
+        && candidate_ratio >= MIN_SHAPE_RATIO
+        && candidate_ratio >= top_ratio + MIN_RATIO_IMPROVEMENT
 }
 
 /// Rank the documents directly inside an explicit folder (`ask <folder> "q"`).
@@ -850,7 +1021,7 @@ pub(crate) fn resolve_folder(
 
 /// Convert new or stale PDFs in every linked folder before a library query.
 /// Only missing extractions run; `add --refresh` is the explicit reconvert.
-fn convert_missing_folder_pdfs(cache_dir: Option<&str>) {
+pub(crate) fn convert_missing_folder_pdfs(cache_dir: Option<&str>) {
     let Ok(entries) = lib::enumerate() else {
         return;
     };
@@ -1079,6 +1250,14 @@ mod tests {
             .is_none(),
             "two incidental words without the requirement must not cite"
         );
+    }
+
+    #[test]
+    fn a_thin_shape_ratio_difference_does_not_override_bm25() {
+        assert!(!shape_reorder_is_worthwhile(true, 0.25, 0.142));
+        assert!(!shape_reorder_is_worthwhile(true, 0.40, 0.10));
+        assert!(shape_reorder_is_worthwhile(true, 1.0, 0.333));
+        assert!(!shape_reorder_is_worthwhile(false, 1.0, 0.0));
     }
 
     #[test]

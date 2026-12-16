@@ -7,6 +7,7 @@
 
 pub mod assemble;
 pub mod code_reader;
+pub mod construction;
 pub mod feature_spec;
 pub mod generator;
 pub mod heal;

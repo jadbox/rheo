@@ -294,6 +294,69 @@ fn cut_certificate_path(path: &Path, json: bool) -> Result<ExitCode, String> {
     })
 }
 
+fn locator_line(locator: &str) -> Option<usize> {
+    locator
+        .strip_prefix("line:")
+        .and_then(|rest| rest.split('-').next())
+        .and_then(|line| line.parse::<usize>().ok())
+}
+
+fn model_source_projection(
+    file: &Path,
+    lines: Option<(usize, usize)>,
+) -> Option<(String, Vec<rheo_host::model::SourceShapeMatch>)> {
+    let dir = rheo_host::model::model_dir(None).ok()?;
+    let model = rheo_host::model::load(&dir).ok()??;
+    let source = fs::read_to_string(file).ok()?;
+    let mut matches = rheo_host::model::match_source_shapes(file, &source, &model).ok()?;
+    if let Some((start, end)) = lines {
+        matches.retain(|item| {
+            locator_line(&item.locator).is_some_and(|line| start <= line && line <= end)
+        });
+    }
+    if matches.is_empty() {
+        return None;
+    }
+    Some((model.model_id, matches))
+}
+
+fn append_model_matches(
+    envelope: &mut rheo_effect::Envelope,
+    matches: &[rheo_host::model::SourceShapeMatch],
+) {
+    if let rheo_effect::Body::Rows(rows) = &mut envelope.body {
+        for item in matches {
+            let status = if item.known { "known" } else { "unknown" };
+            rows.push(rheo_effect::row(
+                format!("shape {}", item.locator),
+                format!(
+                    "{} {} {} ({} witness{})",
+                    item.scheme,
+                    item.shape_id,
+                    status,
+                    item.witnesses,
+                    if item.witnesses == 1 { "" } else { "es" }
+                ),
+            ));
+        }
+    }
+}
+
+fn print_model_matches(model_id: &str, matches: &[rheo_host::model::SourceShapeMatch]) {
+    println!("model: {model_id}");
+    for item in matches {
+        let status = if item.known { "known" } else { "unknown" };
+        println!(
+            "  shape {} {} {} ({} witness{})",
+            item.locator,
+            item.scheme,
+            status,
+            item.witnesses,
+            if item.witnesses == 1 { "" } else { "es" }
+        );
+    }
+}
+
 /// `check <path>`: the read-only report, printed or as one envelope.
 pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode, String> {
     let file = Path::new(path);
@@ -309,11 +372,21 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
         return Ok(ExitCode::SUCCESS);
     };
     let code = check_exit(&report);
+    let projection = model_source_projection(file, None);
     if json {
         let label = file.display().to_string();
-        crate::json_out::print_envelope(&check_envelope(path, &[(label, report)]), Path::new(path));
+        let mut envelope = check_envelope(path, &[(label, report)]);
+        if let Some((model_id, matches)) = &projection {
+            append_model_matches(&mut envelope, matches);
+            crate::json_out::print_envelope_with_model(&envelope, Path::new(path), Some(model_id));
+        } else {
+            crate::json_out::print_envelope(&envelope, Path::new(path));
+        }
     } else {
         print_check(&file.display().to_string(), &report);
+        if let Some((model_id, matches)) = &projection {
+            print_model_matches(model_id, matches);
+        }
     }
     Ok(code)
 }
@@ -527,13 +600,27 @@ pub(crate) fn check_named(
     } else {
         check_exit(&narrowed)
     };
+    let projection = model_source_projection(
+        file,
+        rheo_code::code_reader::function_line_range(language, &source, &printed),
+    );
     if json {
-        crate::json_out::print_envelope(
-            &check_named_envelope(&target, &narrowed, contract.as_deref()),
-            Path::new(&target),
-        );
+        let mut envelope = check_named_envelope(&target, &narrowed, contract.as_deref());
+        if let Some((model_id, matches)) = &projection {
+            append_model_matches(&mut envelope, matches);
+            crate::json_out::print_envelope_with_model(
+                &envelope,
+                Path::new(&target),
+                Some(model_id),
+            );
+        } else {
+            crate::json_out::print_envelope(&envelope, Path::new(&target));
+        }
     } else {
         print_check_named(&label, &narrowed, contract.as_deref());
+        if let Some((model_id, matches)) = &projection {
+            print_model_matches(model_id, matches);
+        }
     }
     Ok(code)
 }
@@ -2451,6 +2538,19 @@ fn is_cli_request(request: &str) -> bool {
         .any(|cue| lower.contains(cue))
 }
 
+/// Whether a CLI request is the line-stream counting family, not any CLI
+/// phrase (`create a CLI that searches a file` is a book example request).
+fn is_line_stream_cli_request(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    is_cli_request(request)
+        && lower.contains("line")
+        && (lower.contains("count")
+            || lower.contains("non-empty")
+            || lower.contains("nonempty")
+            || lower.contains("empty")
+            || lower.contains("predicate"))
+}
+
 /// Parse `update|change|modify [the] function <name> in <file> to
 /// <mechanism>` into its parts, on whitespace tokens (paths with spaces
 /// stay with the `rheo update` subcommand form).
@@ -3104,7 +3204,15 @@ pub(crate) fn maybe_remove_impact(
 
 /// `build <feature sentence> into <dir>`: assemble the plan, write the files,
 /// then verify with the target crate's tests and its demo.
-pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
+pub(crate) fn maybe_build(
+    prompt: &str,
+    root: Option<&std::path::Path>,
+) -> Result<Option<ExitCode>, String> {
+    // A literal named-file action owns its payload; code words inside the
+    // payload (`cli`, `for`, `match`) must not select a program build.
+    if plugin_bash::writes_named_file(prompt) {
+        return Ok(None);
+    }
     let trimmed = prompt.trim();
     let lower = trimmed.to_lowercase();
     if let Some(rest) = lower.strip_prefix("build ") {
@@ -3132,7 +3240,7 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     if let Some(rest) = create_rest {
         let request = trimmed[trimmed.len() - rest.len()..].trim();
         let claimable = rheo_reason::program_plan::plan_program(request).is_ok()
-            || is_cli_request(request)
+            || is_line_stream_cli_request(request)
             || rheo_code::assemble::is_marks_ts(request)
             || rheo_code::assemble::is_connect(request)
             || rheo_code::assemble::is_marks(request)
@@ -3144,7 +3252,7 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         if !claimable {
             return Ok(None);
         }
-        let dir = std::path::Path::new(".");
+        let dir = root.unwrap_or_else(|| std::path::Path::new("."));
         if dir.join("Cargo.toml").exists() {
             return Err(format!(
                 "refused: `{}` already holds a crate; build into a fresh directory: `build <sentence> into <dir>`",
@@ -3186,7 +3294,7 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
             // A request that names a terminal program, in the words a person
             // uses ("command line", "CLI"), is a line-stream program, not a
             // grid. The cue is about how the request speaks, not one word.
-            Err(reason) if reason.contains("grid") && is_cli_request(request) => {
+            Err(reason) if reason.contains("grid") && is_line_stream_cli_request(request) => {
                 rheo_code::assemble::assemble_lines(request)?
             }
             Err(reason) => return Err(reason),
@@ -3413,7 +3521,18 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
     let source = common
         .as_ref()
         .and_then(|common| common.positionals.first().cloned());
-    let rest = common.map(|common| common.rest).unwrap_or_default();
+    let rest = common
+        .as_ref()
+        .map(|common| common.rest.clone())
+        .unwrap_or_default();
+    // A literal named-file action is the shell planner's, including the
+    // `write a file named ...` alias that would otherwise hit the code
+    // `write <path>:<fn>` verb below.
+    if let Some(common) = &common
+        && plugin_bash::writes_named_file(&common.prompt)
+    {
+        return Ok(None);
+    }
     // `--write` / `--yes` before the prompt means apply, not preview.
     let write = args
         .iter()
@@ -4485,6 +4604,19 @@ mod tests {
             summary("`f` returns `self.lines.is_empty()`."),
             Ok("a call".to_string())
         );
+    }
+
+    #[test]
+    fn only_line_stream_cli_requests_take_the_lines_family() {
+        assert!(super::is_line_stream_cli_request(
+            "create a cli that counts non-empty lines"
+        ));
+        assert!(super::is_line_stream_cli_request(
+            "create a CLI that counts empty lines"
+        ));
+        assert!(!super::is_line_stream_cli_request(
+            "create a CLI that searches a file for a query"
+        ));
     }
 }
 

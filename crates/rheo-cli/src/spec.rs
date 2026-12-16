@@ -56,6 +56,18 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(common) = route::parse_common(&filtered)? else {
         return Ok(None);
     };
+    // A literal named-file action owns its payload. Scanning the payload for
+    // spec cues (`match `, `for `, `using `) would turn Rust code into a
+    // missing-document refusal before the action planner sees it.
+    if plugin_bash::writes_named_file(&common.prompt) {
+        return Ok(None);
+    }
+    // An authoring/action sentence (`create a CLI that searches a file for a
+    // query`) belongs to the action planner; a stray `for a ...` is not a
+    // spec-document name.
+    if plugin_bash::recognizes(&common.prompt) || rheo_build::recognizes(&common.prompt) {
+        return Ok(None);
+    }
     // `build <sentence> into <dir>` is the program builder's, not a spec
     // prompt: its trailing directory is a target, never a spec root.
     // The same holds for `update|change|modify function …`, which the
@@ -184,14 +196,9 @@ pub(crate) fn maybe_spec(args: &[String]) -> Result<Option<ExitCode>, String> {
                 let rows = selected.into_iter().cloned().collect::<Vec<_>>();
                 let plan = crate::plan::ChangePlan::new(rows);
                 let expected = plan.plan_hash.clone();
-                crate::plan::apply(
-                    &plan,
-                    &root,
-                    None,
-                    Some(&expected),
-                    &frozen,
-                    |change| run_oracle(&root, change),
-                )
+                crate::plan::apply(&plan, &root, None, Some(&expected), &frozen, |change| {
+                    run_oracle(&root, change)
+                })
                 .map(|applied| rheo_code::proposal::Applied {
                     changes: applied.rows,
                     files: applied.files,

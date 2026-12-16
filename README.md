@@ -104,6 +104,18 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # Global library: add once, ask by name.
 ./target/release/rheo add book.pdf
 ./target/release/rheo ask books "does any of the books mention gold?"
+
+# Learn a text-free shape model locally (stored under ./models/, git-ignored).
+./target/release/rheo train library            # shape + domain models
+./target/release/rheo train crates/rheo-host
+./target/release/rheo train usage --root .
+./target/release/rheo train domains library    # domain model only
+./target/release/rheo train domains --root docs
+./target/release/rheo model stats
+./target/release/rheo model construction
+./target/release/rheo model domains
+./target/release/rheo model retract <domain_id> --reason "..."
+./target/release/rheo model verify
 ```
 
 Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction, `3`
@@ -192,6 +204,137 @@ boundary:
   is the explicit scope quantifier, not the default. `rheo serve` without
   `--reader` keeps the whole-library scope (decision 0134). The library is the
   domain, not truth.
+- **A learned shape model, not a corpus compression.** `rheo train library`
+  and `rheo train <dir>` write ignored `./models/shape-model.rheom` plus a
+  companion `shape-model.manifest.json` that caches trained file hashes and
+  extractor version. The model stores only normalized schemes, typed slots,
+  relation edges, and provenance digests/locators — no prose, definitions, or
+  code bodies. Unchanged files are skipped by content hash; changed files are
+  re-analyzed and new shapes are merged append-only under a new `parent_id`.
+  Learned shapes are `Inferred` proposals: they can reorder library
+  candidates for the question form (and report the `model_id` on the answer),
+  but proofs, source spans, suites, and `ChangePlan` gates remain the authority.
+  **Construction shapes** (`scheme: construction`) carry a nested role skeleton
+  such as `Seq[Init, Loop(condition, Seq[Input, Logic, Render])]`, typed slots,
+  phase constraints, surface bindings, and witnessed `composes_with`/`generalizes`
+  edges; LGG requires specialization back to both witnesses. The bounded
+  codegen consumer matches `game_loop` against a prompt, refuses a missing role
+  by name, emits a deterministic Rust crate through the existing `ChangePlan`
+  gate, and runs headless tick tests (init once, input changes state, resolve
+  once per tick, render observes post-resolution state). Source documents also
+  learn slotified `rule`/`law`/`equation` form shapes plus a compact line-range
+  section index; domain training uses matching `rule`/`law`/`equation` sections
+  to choose per-section extraction windows without storing source text.
+- **A learned domain model, not copied prose.** `rheo train domains library`
+  or `rheo train domains --root DIR` writes ignored
+  `./models/domain-model.rheom` plus its manifest. A domain is a
+  typed theory with canonical laws/rules compiled through the one `DomainPack`
+  evaluator, source digests/locators, and an `Inferred` or scoped `Declared`
+  tier; no source paragraphs or definitions are stored. Candidates are
+  quarantined with named causes (`no_expectation`, `type_mismatch`,
+  `counterexample`, `no_laws`, `description_only`, `unlicensed_source`, ...)
+  unless they fill a typed expectation from existing domain or construction
+  knowledge; promotion records a `ModelPlan` receipt naming the expectation,
+  witness, and source hash. Model-only `ask` answers synthesize a canonical
+  structural definition labelled `Inferred` with `model_id` and support digests;
+  verbatim quotes refuse `no_licensed_source` without a licensed source.
+  Shape-derived expectations carry the origin shape-model version and promotions
+  record verifiable domain→shape links; `rheo model verify` checks both models
+  and refuses dangling/stale cross-links. Both models share one learning
+  substrate (`rheo_host::learn`) for source collection, PDF mirror resolution,
+  canonical IDs, atomic pair saves, cache checks, and form/section parsing.
+  Domain extraction is deliberately precision-first: books without a
+  coherent canonical rule/equation theory never become active domains. A
+  prose-only book with typed concepts/relations is quarantined as a text-free
+  lexicon (`no_laws`, `lexicon-*` pack) for later law/expectation assembly;
+  bounded natural conditionals (`If/When <copula/has atom>, then <atom>`) and
+  unconditional copula/has sentences become canonical `classified_as` /
+  `has_property` rules and facts. A conditional theory promotes only after an
+  explicit typed expectation (a `requires` relation or construction role) and
+  the `DomainPack` derivation gate; the learned conditional form guides
+  extraction, never supplies a domain expectation by itself. A candidate needs
+  a non-generic domain head and at least one law anchored to that head or a
+  declared concept/kind; generic heads (`entity`, `great_example`, ...) and
+  rule-local examples refuse (`untyped_domain_head`, `unanchored_theory`).
+  `rheo model retract <domain_id>` appends a retraction receipt so a false
+  positive stays in history but no longer answers. Compound, negated, pronoun,
+  or non-copula clauses refuse instead of guessing. Library PDFs train through
+  their fresh text mirrors without storing source prose.
+- **Structured library induction and automated admission.** One shared
+  document outline (`doc_outline`) owns normalized lines, markdown headings,
+  fences, and recipe spans; one declarative schema table (`schema`) owns
+  routes, upper-ontology kinds, role expectations, cue aliases, and allowed
+  kinds. Structured books (recipe `Problem`/`Solution` blocks, page-form shell
+  outlines with `$ ` prompts, page-form technical language declarations,
+  generic markdown headings/bullets/declarations, and numbered page outlines
+  with explicit definition/axiom/theorem/proposition/article/section claim
+  blocks) emit text-free typed units
+  and an `AdmissionEvidence` receipt stored once in the model evidence ledger.
+  Ranked schema projections record structural density, heading cues, and
+  distinct vocabulary cues; the highest supported projection supplies the
+  primary schema and secondary projections remain evidence for cross-domain
+  contributions. The structural router supplies schema expectations
+  (`router:markup`, `router:shell`, `router:language`, ...), so root domains
+  need no authored `expects/3`. Admission requires normative
+  support, typed relations/recipes/signatures, 100% span replay, held-out
+  section precision/recall ≥90% from training-only roles/types, and
+  consistency; failures quarantine by
+  name, stale auto-domains auto-retract with receipts, and license is
+  provenance only. A pure admission-plan function decides auto quarantine,
+  retraction, expectation, and supersession. Optional
+  `<source>.proposals.json` sidecars accept LLM-proposed units only after
+  `line:N` replay and label failures `Hypothesized`. Code regions (fences and
+  page-form code blocks) bound JS/TS declarations so recipe examples and math
+  notation do not route a book as a language. Reference-style markup books
+  extract bare element/attribute entries without recipes; HTML5 Pocket
+  Reference links as `covered_by html5`. Library v25 yields auto domains
+  `html5`, `bash`, `go`, `rust`, `ethics`, and `bun` alongside the blessed
+  branches; `calculus`, `constitution`, `wgsl`, and the HTML5 reference become
+  `covered_by` links without overwriting blessed domains, and scoped
+  `invokes_command`/`uses_term`/`example_instance`/`implements_contract`
+  contributions feed active domains without polluting target packs. Explicit
+  theory claims emit `asserted_claim` rules alongside the anchored
+  `uses_component` fallback; shape-model section forms guide theory claim
+  exploration (`shape_forms` evidence), and domain-discovered generic forms
+  flow back as domain-neutral shape records/provenance while the shape model
+  stays free of domain names/kinds/laws. One declarative shape-schema table
+  owns slots/cues, surface bindings carry cues with source hashes, and `model
+  stats` reports support by scheme with supported shapes ranked ahead of
+  single-source witnesses; repeated family shapes generalize via LGG with
+  witnessed `generalizes`/`specializes` edges, and form retrieval can consume
+  support-ranked shape cues. The domain model carries canonical term and
+  claim/rule fingerprint ledgers with distinct-source support, exact spans, and
+  named conflict/consistency receipts; duplicate books resolve to verified
+  `covered_by` witnesses by name or evidence overlap; `model stats` publishes
+  ledger support histograms and receipt counts. Domain training orders sources
+  by curiosity, gates deterministic hypotheses on held-out/counterexample
+  evidence, records usefulness ablations and two-way model exchanges, and
+  prints the exploration table. One append-only `learning-ledger.rheom` records
+  observe/propose/judge/conflict/exchange/ablation events; `rheo model ledger`
+  inspects the chain, cache hits require source observation events, and
+  `model verify` replays ledger projections; `rheo ask --model-only` answers
+  from the trained model even when library books exist, and `rheo model findings
+  [QUERY]` / `--code FILE` expose canonical term, claim, form, and code-contract
+  findings with exact spans. Manifest/report partitions explain
+  each source as admitted, covered_by, quarantined, refused, or no structured
+  surface.
+
+- **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
+  blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,
+  core rules, and typed `expects/3` role expectations. `domains/catalog.json`
+  declares blessed branches with required license/curator/source/parent
+  metadata and held-out derivations verified at load: formal logic (forall x:
+  Calgary, CC BY 4.0), mathematics, calculus (OpenStax Calculus Volume 1,
+  CC BY 4.0), Clifford algebra, common law (Blackstone, public domain),
+  constitutional law (US Constitution, public domain), and WGSL
+  (`tour-of-wgsl.md`, BSD-3-Clause). Parent packs may declare child role
+  expectations; a pack's own expectation cannot approve its own candidate.
+  `rheo train library` trains shape + domain models and defaults to core +
+  catalog when present (`rheo train domains library` is domain-only;
+  `--core FILE`, `--blessed-catalog FILE`, `$RHEO_DOMAIN_CORE` override).
+  Text normalization (`learn::normalize_text`/`normalize_document` and
+  `ocr_noise_reason`) repairs ligatures/soft hyphens/NBSP/repeated page
+  furniture and skips damaged OCR lines while keeping line citations stable.
 - **One envelope across CLI, service, and MCP.** The same status, rows, cites,
   reason code, and `next` step; an older sibling reader is a `stale_reader`
   refusal, not a silent old-shape answer.
@@ -612,12 +755,25 @@ for cited additive codegen; `inspect_media` assesses an image or short video;
 hash and after-images; `gate --plan` accepts a verified applied plan as the
 read-only witness. Calls execute in-process through one typed dispatcher and
 return `structuredContent` beside text; the pre-rename names (`rheo_ask`,
-`rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases, and
-`RHEO_BIN` is the explicit diagnostic override. A refusal returns
+`rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases,
+`read_image` and `read_screenshot` alias `inspect_media`,
+and `RHEO_BIN` is the explicit diagnostic override. A refusal returns
 `isError: true` and the named reason. After a rebuild,
 `scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,
 `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
 `RHEO_MCP_DIRS`. Set `RHEO_BIN` if the config points elsewhere.
+
+### Trace logs
+
+MCP, CLI, and the OpenAI-compatible service write one JSONL event per request
+to `~/.cache/rheo/trace/trace-YYYY-MM-DD.jsonl` (UTC day). Each row records
+`surface` (`mcp`, `cli`, `openai`, `serve-mcp`), `method`, full `params`, a
+144-character `output_sample`, `output_chars`, `error`, and `ms`. Logging is
+enabled by default; `RHEO_TRACE_LOG=0` disables it, or set `RHEO_TRACE_LOG` to
+a directory to override the location. When the first event of a new UTC day
+is written, earlier `trace-*.jsonl` files are deleted. `rheo logs tail
+[PATTERN] [-f]` reads or follows today's log; `PATTERN` is a substring match
+over the JSONL line.
 
 ### Image and video assessment (advisory)
 

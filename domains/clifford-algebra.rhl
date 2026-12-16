@@ -1,0 +1,35 @@
+# domain-pack clifford-algebra
+# hash 4562ef25788cd43b
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred expects(entity, entity, entity).
+pred kind(entity, entity).
+pred element_of(entity, entity).
+pred vector(entity).
+pred square_law(entity).
+fact @src("authored:clifford:v1") kind(clifford_algebra, algebraic_structure).
+fact @src("authored:clifford:v1") kind(vector_space, algebraic_structure).
+fact @src("authored:clifford:v1") kind(carrier, vector_space).
+fact @src("authored:clifford:v1") kind(quadratic_form, quadratic_form).
+fact @src("authored:clifford:v1") kind(product, operation).
+fact @src("authored:clifford:v1") kind(scalar, field).
+fact @src("authored:clifford:v1") kind(vector, type).
+fact @src("authored:clifford:v1") kind(element_of, relation).
+fact @src("authored:clifford:v1") kind(square_law, property).
+fact @src("authored:clifford:v1") kind(v, entity).
+fact @src("authored:clifford:v1") specializes(clifford_algebra, algebraic_structure).
+fact @src("authored:clifford:v1") has_component(clifford_algebra, carrier).
+fact @src("authored:clifford:v1") has_component(clifford_algebra, quadratic_form).
+fact @src("authored:clifford:v1") has_component(clifford_algebra, product).
+fact @src("authored:clifford:v1") has_component(clifford_algebra, scalar).
+fact @src("authored:clifford:v1") vector(v).
+fact @src("authored:clifford:v1") element_of(v, carrier).
+rule @src("authored:clifford:v1") square_law(?x) :- vector(?x), element_of(?x, carrier).

@@ -1,0 +1,42 @@
+# domain-pack calculus
+# hash 8855e60fa11e8979
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred expects(entity, entity, entity).
+pred kind(entity, entity).
+pred continuous(entity).
+pred differentiable(entity).
+pred integrable_on_closed_interval(entity).
+pred continuous_on_closed_interval(entity).
+pred has_limit(entity).
+fact @src("openstax-calculus:1.1") kind(calculus, structure).
+fact @src("openstax-calculus:1.1") kind(mathematics, structure).
+fact @src("openstax-calculus:1.1") kind(function, type).
+fact @src("openstax-calculus:2.2") kind(limit, operation).
+fact @src("openstax-calculus:3.2") kind(derivative, operation).
+fact @src("openstax-calculus:5.3") kind(integral, operation).
+fact @src("openstax-calculus:2.4") kind(continuous, property).
+fact @src("openstax-calculus:3.2") kind(differentiable, property).
+fact @src("openstax-calculus:5.3") kind(continuous_on_closed_interval, property).
+fact @src("openstax-calculus:5.3") kind(integrable_on_closed_interval, property).
+fact @src("openstax-calculus:2.2") kind(has_limit, property).
+fact @src("openstax-calculus:1.1") kind(sample_function, function).
+fact @src("openstax-calculus:3.2") specializes(calculus, mathematics).
+fact @src("openstax-calculus:1.1") has_component(calculus, function).
+fact @src("openstax-calculus:2.2") has_component(calculus, limit).
+fact @src("openstax-calculus:3.2") has_component(calculus, derivative).
+fact @src("openstax-calculus:5.3") has_component(calculus, integral).
+fact @src("openstax-calculus:3.2") differentiable(sample_function).
+fact @src("openstax-calculus:5.3") continuous_on_closed_interval(sample_function).
+rule @src("openstax-calculus:3.2") continuous(?f) :- differentiable(?f).
+rule @src("openstax-calculus:2.2") has_limit(?f) :- differentiable(?f).
+rule @src("openstax-calculus:5.3") integrable_on_closed_interval(?f) :- continuous_on_closed_interval(?f).
+rule @src("openstax-calculus:1.1") uses(?x, ?y) :- has_component(?x, ?y).

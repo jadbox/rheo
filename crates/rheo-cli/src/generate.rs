@@ -69,6 +69,12 @@ pub(crate) struct GenerationReport {
     pub clarifications: Vec<String>,
     pub refusals: Vec<String>,
     pub receipt: Option<WriteReceipt>,
+    /// Shape model version used for proposal projection, when present.
+    pub model_id: Option<String>,
+    /// Shape proposals for generated/changed code (known/unknown under model).
+    pub model_shapes: Vec<Value>,
+    /// Matched construction-shape plan, when a learned skeleton drove codegen.
+    pub construction: Option<Value>,
 }
 
 impl GenerationReport {
@@ -144,6 +150,9 @@ impl GenerationReport {
             "plan": self.plan,
             "oracle": self.changes.iter().map(|change| change.oracle.label()).collect::<Vec<_>>(),
             "receipt": receipt,
+            "model_id": self.model_id,
+            "shape_proposals": self.model_shapes,
+            "construction": self.construction,
             "clarify": self.clarifications.first(),
             "clarifications": self.clarifications,
             "refusals": self.refusals,
@@ -260,6 +269,38 @@ impl GenerationReport {
         }
         for message in &self.refusals {
             out.push_str(&format!("refusal: {message}\n"));
+        }
+        if let Some(construction) = &self.construction {
+            out.push_str(&format!(
+                "construction: {} shape={} surface={} roles={}\n",
+                construction["name"].as_str().unwrap_or(""),
+                construction["shape_id"].as_str().unwrap_or(""),
+                construction["surface"].as_str().unwrap_or(""),
+                construction["roles"]
+                    .as_array()
+                    .map(|roles| roles
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(","))
+                    .unwrap_or_default()
+            ));
+        }
+        if let Some(model_id) = &self.model_id {
+            out.push_str(&format!("model: {model_id}\n"));
+            for shape in &self.model_shapes {
+                out.push_str(&format!(
+                    "  shape {} {} {} ({})\n",
+                    shape["file"].as_str().unwrap_or(""),
+                    shape["scheme"].as_str().unwrap_or(""),
+                    shape["shape_id"].as_str().unwrap_or(""),
+                    if shape["known"].as_bool().unwrap_or(false) {
+                        "known"
+                    } else {
+                        "unknown"
+                    }
+                ));
+            }
         }
         out
     }
@@ -468,8 +509,57 @@ pub(crate) fn run_generate(
     let mut refusals = Vec::new();
     let mut planned_paths: BTreeSet<PathBuf> = BTreeSet::new();
     let mut library_cache: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let mut construction_plan: Option<Value> = None;
+    let mut construction_mode = false;
 
-    if review
+    match construction_attempt(root, &text, &label) {
+        Ok(Some(attempt)) => {
+            construction_mode = true;
+            construction_plan = Some(attempt.plan);
+            review = attempt.review;
+            plans.push(FeaturePlan {
+                ready: true,
+                gap: None,
+                derived: attempt.generation.derived,
+                templated: attempt.generation.templated,
+                library_checked: false,
+                library: Vec::new(),
+                reused_apis: Vec::new(),
+                imports_added: Vec::new(),
+                custom_lines: 0,
+                custom_lines_saved: 0,
+            });
+            changes.extend(attempt.generation.changes);
+        }
+        Ok(None) => {}
+        Err(reason) => {
+            let gap = reason.clone();
+            refusals.push(reason);
+            let plan = FeaturePlan {
+                ready: false,
+                gap: Some(gap),
+                derived: Vec::new(),
+                templated: Vec::new(),
+                library_checked: false,
+                library: Vec::new(),
+                reused_apis: Vec::new(),
+                imports_added: Vec::new(),
+                custom_lines: 0,
+                custom_lines_saved: 0,
+            };
+            if review.rows.is_empty() {
+                review = review_prompt(root, &text).1;
+            }
+            plans.push(plan);
+            construction_mode = true;
+        }
+    }
+    let _ = construction_mode;
+
+    if construction_mode {
+        // The construction-shape path owns the request; no generic feature
+        // generation runs beside it.
+    } else if review
         .rows
         .iter()
         .any(|row| row.feature.status != FeatureStatus::Defined)
@@ -522,105 +612,127 @@ pub(crate) fn run_generate(
             clarifications,
             refusals,
             receipt: None,
+            model_id: None,
+            model_shapes: Vec::new(),
+            construction: None,
         });
-    }
-
-    for row in &review.rows {
-        if row.status == ReviewStatus::Implemented {
-            plans.push(FeaturePlan {
-                ready: false,
-                gap: None,
-                derived: Vec::new(),
-                templated: Vec::new(),
-                library_checked: false,
-                library: Vec::new(),
-                reused_apis: Vec::new(),
-                imports_added: Vec::new(),
-                custom_lines: 0,
-                custom_lines_saved: 0,
-            });
-            continue;
-        }
-        if row.status == ReviewStatus::Broken
-            && let Some((change, proposal)) = reuse_broken_change(root, row, &row.feature)
-        {
-            let mut conflict = false;
-            for file in &change.files {
-                if planned_paths.contains(&file.path) {
-                    conflict = true;
-                }
-            }
-            if !conflict {
-                for file in &change.files {
-                    planned_paths.insert(file.path.clone());
-                }
-                changes.push(change);
+    } else {
+        for row in &review.rows {
+            if row.status == ReviewStatus::Implemented {
                 plans.push(FeaturePlan {
-                    ready: true,
+                    ready: false,
                     gap: None,
                     derived: Vec::new(),
                     templated: Vec::new(),
                     library_checked: false,
                     library: Vec::new(),
-                    reused_apis: proposal.reused_apis,
-                    imports_added: proposal.imports_added,
-                    custom_lines: proposal.custom_lines,
-                    custom_lines_saved: proposal.custom_lines_saved,
+                    reused_apis: Vec::new(),
+                    imports_added: Vec::new(),
+                    custom_lines: 0,
+                    custom_lines_saved: 0,
                 });
                 continue;
             }
-        }
-        let generation = generate_feature(&row.feature);
-        if !generation.ready() {
-            let gap = generation
-                .gap
-                .clone()
-                .unwrap_or_else(|| "the feature has no deterministic backend".to_string());
-            let (library_checked, library) = if should_lookup_gap(&gap) {
-                passages_for(&row.feature.claim, Some(&gap), 3, &mut library_cache)
-            } else {
-                (false, Vec::new())
-            };
-            plans.push(FeaturePlan {
-                ready: false,
-                gap: Some(gap),
-                derived: generation.derived,
-                templated: generation.templated,
-                library_checked,
-                library,
-                reused_apis: Vec::new(),
-                imports_added: Vec::new(),
-                custom_lines: 0,
-                custom_lines_saved: 0,
-            });
-            continue;
-        }
-        let mut conflict = None;
-        for change in &generation.changes {
-            for file in &change.files {
-                if root.join(&file.path).exists() {
-                    conflict = Some(format!(
-                        "generated target `{}` already exists; codegen never overwrites it",
-                        file.path.display()
-                    ));
-                } else if planned_paths.contains(&file.path) {
-                    conflict = Some(format!(
-                        "generated target `{}` is already planned by another feature",
-                        file.path.display()
-                    ));
+            if row.status == ReviewStatus::Broken
+                && let Some((change, proposal)) = reuse_broken_change(root, row, &row.feature)
+            {
+                let mut conflict = false;
+                for file in &change.files {
+                    if planned_paths.contains(&file.path) {
+                        conflict = true;
+                    }
+                }
+                if !conflict {
+                    for file in &change.files {
+                        planned_paths.insert(file.path.clone());
+                    }
+                    changes.push(change);
+                    plans.push(FeaturePlan {
+                        ready: true,
+                        gap: None,
+                        derived: Vec::new(),
+                        templated: Vec::new(),
+                        library_checked: false,
+                        library: Vec::new(),
+                        reused_apis: proposal.reused_apis,
+                        imports_added: proposal.imports_added,
+                        custom_lines: proposal.custom_lines,
+                        custom_lines_saved: proposal.custom_lines_saved,
+                    });
+                    continue;
                 }
             }
-        }
-        if let Some(gap) = conflict {
-            refusals.push(format!(
-                "{}:{} `{}`: {gap}",
-                row.feature.span.file.display(),
-                row.feature.span.line,
-                row.feature.claim
-            ));
+            let generation = generate_feature(&row.feature);
+            if !generation.ready() {
+                let gap = generation
+                    .gap
+                    .clone()
+                    .unwrap_or_else(|| "the feature has no deterministic backend".to_string());
+                let (library_checked, library) = if should_lookup_gap(&gap) {
+                    passages_for(&row.feature.claim, Some(&gap), 3, &mut library_cache)
+                } else {
+                    (false, Vec::new())
+                };
+                plans.push(FeaturePlan {
+                    ready: false,
+                    gap: Some(gap),
+                    derived: generation.derived,
+                    templated: generation.templated,
+                    library_checked,
+                    library,
+                    reused_apis: Vec::new(),
+                    imports_added: Vec::new(),
+                    custom_lines: 0,
+                    custom_lines_saved: 0,
+                });
+                continue;
+            }
+            let mut conflict = None;
+            for change in &generation.changes {
+                for file in &change.files {
+                    if root.join(&file.path).exists() {
+                        conflict = Some(format!(
+                            "generated target `{}` already exists; codegen never overwrites it",
+                            file.path.display()
+                        ));
+                    } else if planned_paths.contains(&file.path) {
+                        conflict = Some(format!(
+                            "generated target `{}` is already planned by another feature",
+                            file.path.display()
+                        ));
+                    }
+                }
+            }
+            if let Some(gap) = conflict {
+                refusals.push(format!(
+                    "{}:{} `{}`: {gap}",
+                    row.feature.span.file.display(),
+                    row.feature.span.line,
+                    row.feature.claim
+                ));
+                plans.push(FeaturePlan {
+                    ready: false,
+                    gap: Some(gap),
+                    derived: generation.derived,
+                    templated: generation.templated,
+                    library_checked: false,
+                    library: Vec::new(),
+                    reused_apis: Vec::new(),
+                    imports_added: Vec::new(),
+                    custom_lines: 0,
+                    custom_lines_saved: 0,
+                });
+                continue;
+            }
+            for change in &generation.changes {
+                for file in &change.files {
+                    planned_paths.insert(file.path.clone());
+                }
+            }
+            changes.extend(generation.changes);
             plans.push(FeaturePlan {
-                ready: false,
-                gap: Some(gap),
+                ready: true,
+                gap: None,
                 derived: generation.derived,
                 templated: generation.templated,
                 library_checked: false,
@@ -630,26 +742,7 @@ pub(crate) fn run_generate(
                 custom_lines: 0,
                 custom_lines_saved: 0,
             });
-            continue;
         }
-        for change in &generation.changes {
-            for file in &change.files {
-                planned_paths.insert(file.path.clone());
-            }
-        }
-        changes.extend(generation.changes);
-        plans.push(FeaturePlan {
-            ready: true,
-            gap: None,
-            derived: generation.derived,
-            templated: generation.templated,
-            library_checked: false,
-            library: Vec::new(),
-            reused_apis: Vec::new(),
-            imports_added: Vec::new(),
-            custom_lines: 0,
-            custom_lines_saved: 0,
-        });
     }
 
     let status;
@@ -782,6 +875,7 @@ pub(crate) fn run_generate(
         }
     }
 
+    let (model_id, model_shapes) = project_generated_shapes(root, &changes);
     Ok(GenerationReport {
         status,
         source_kind,
@@ -796,7 +890,195 @@ pub(crate) fn run_generate(
         clarifications,
         refusals,
         receipt,
+        model_id,
+        model_shapes,
+        construction: construction_plan,
     })
+}
+
+/// Project generated/changed code shapes against the local model. Proposal
+/// only: the codegen rows, oracle, and ChangePlan gate are unchanged.
+fn project_generated_shapes(root: &Path, changes: &[Change]) -> (Option<String>, Vec<Value>) {
+    let Ok(dir) = rheo_host::model::model_dir(None) else {
+        return (None, Vec::new());
+    };
+    let Ok(Some(model)) = rheo_host::model::load(&dir) else {
+        return (None, Vec::new());
+    };
+    let mut shapes = Vec::new();
+    for change in changes {
+        for file in &change.files {
+            let Some(after) = &file.after else {
+                continue;
+            };
+            let path = root.join(&file.path);
+            let Ok(matches) = rheo_host::model::match_source_shapes(&path, after, &model) else {
+                continue;
+            };
+            for item in matches {
+                shapes.push(json!({
+                    "file": file.path.display().to_string(),
+                    "locator": item.locator,
+                    "scheme": item.scheme,
+                    "shape_id": item.shape_id,
+                    "known": item.known,
+                    "witnesses": item.witnesses,
+                    "relations": item.relations,
+                    "slots": item.slots,
+                }));
+            }
+        }
+    }
+    if shapes.is_empty() {
+        (None, Vec::new())
+    } else {
+        (Some(model.model_id), shapes)
+    }
+}
+
+struct ConstructionAttempt {
+    review: FeatureReviewReport,
+    generation: rheo_code::generator::Generation,
+    plan: Value,
+}
+
+fn construction_attempt(
+    root: &Path,
+    text: &str,
+    source: &str,
+) -> Result<Option<ConstructionAttempt>, String> {
+    let Ok(dir) = rheo_host::model::model_dir(None) else {
+        return Ok(None);
+    };
+    let Ok(Some(model)) = rheo_host::model::load(&dir) else {
+        return Ok(None);
+    };
+    let Some(shape) = model.shapes.iter().find(|shape| {
+        shape.scheme == "construction"
+            && shape.pattern.get("name").and_then(Value::as_str) == Some("game_loop")
+    }) else {
+        return Ok(None);
+    };
+    let bindings: Vec<String> = model
+        .surface_bindings
+        .iter()
+        .filter(|binding| binding.get("shape").and_then(Value::as_str) == Some(shape.id.as_str()))
+        .filter_map(|binding| {
+            binding
+                .get("surface")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    let plan = match rheo_code::construction::match_game_loop_request(
+        text,
+        &shape.id,
+        shape
+            .pattern
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        &shape.slots,
+        &shape.constraints,
+        &bindings,
+    )? {
+        Some(plan) => plan,
+        None => return Ok(None),
+    };
+    let program = rheo_code::construction::generate_game_loop(&plan, text)?;
+    let files: Vec<FileChange> = program
+        .files
+        .iter()
+        .map(|(path, source)| FileChange {
+            path: PathBuf::from(path),
+            before: None,
+            after: Some(source.clone()),
+        })
+        .collect();
+    let first = files
+        .first()
+        .map(|file| file.path.clone())
+        .unwrap_or_else(|| PathBuf::from("src/lib.rs"));
+    let diff = files
+        .iter()
+        .map(|file| format!("new file {}", file.path.display()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let oracle = rheo_code::proposal::Oracle::Command("cargo test --quiet".to_string());
+    let claim = text.lines().next().unwrap_or(text).trim().to_string();
+    let feature = FeatureSpec::defined(
+        source,
+        1,
+        &claim,
+        vec!["controller input".to_string()],
+        vec!["game state".to_string()],
+        vec![
+            "input changes state".to_string(),
+            "resolution runs once per tick".to_string(),
+            "render observes post-resolution state".to_string(),
+        ],
+    );
+    let change = Change::new(
+        Kind::Generate,
+        feature.span.clone(),
+        Citation::new(
+            first,
+            0,
+            format!("generated `{}` construction shape", plan.name),
+        ),
+        diff,
+        ProposalBasis::Inferred,
+        Default::default(),
+        oracle,
+    )
+    .with_files(files);
+    let review = FeatureReviewReport {
+        rows: vec![FeatureReview {
+            feature: feature.clone(),
+            status: ReviewStatus::Missing,
+            code: vec![ReviewCitation {
+                source: change.code.file.clone(),
+                line: change.code.line,
+                detail: change.code.sentence.clone(),
+            }],
+            tests: vec![ReviewCitation {
+                source: PathBuf::from("src/lib.rs"),
+                line: 1,
+                detail: "headless tick tests".to_string(),
+            }],
+            contracts: Vec::new(),
+            reason: None,
+        }],
+        counts: ReviewCounts {
+            features: 1,
+            defined: 1,
+            missing: 1,
+            ..ReviewCounts::default()
+        },
+        view: None,
+    };
+    let generation = rheo_code::generator::Generation {
+        feature_id: feature.id.clone(),
+        changes: vec![change],
+        derived: program.derived,
+        templated: program.templated,
+        gap: None,
+    };
+    let plan_json = json!({
+        "shape_id": plan.shape_id,
+        "name": plan.name,
+        "slots": plan.slots,
+        "constraints": plan.constraints,
+        "roles": plan.roles,
+        "surface": plan.surface,
+        "model_id": model.model_id,
+    });
+    let _ = root;
+    Ok(Some(ConstructionAttempt {
+        review,
+        generation,
+        plan: plan_json,
+    }))
 }
 
 fn resolve_document(root: &Path, candidate: &str) -> Result<Input, String> {

@@ -261,7 +261,7 @@ impl Operation {
                 out
             }
             Self::InspectMedia(args) => {
-                let mut out = vec!["ask".to_string(), args.path.clone()];
+                let mut out = vec!["inspect-media".to_string(), args.path.clone()];
                 if let Some(question) = &args.question {
                     out.push(question.clone());
                 }
@@ -345,6 +345,7 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "optimize" | "simplify" | "condense" => Some("optimize"),
         "summarize" | "summarise" | "overview" => Some("summarize"),
         "ask" => Some("ask"),
+        "inspect-media" | "inspect_media" => Some("inspect-media"),
         "tool" => Some("tool"),
         "audit" => Some("audit"),
         "add" => Some("add"),
@@ -357,6 +358,7 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "generate" => Some("generate"),
         "demo" => Some("demo"),
         "mcp" => Some("mcp"),
+        "logs" => Some("logs"),
         "suggest" => Some("suggest"),
         "clarify" => Some("clarify"),
         "doctor" => Some("doctor"),
@@ -377,9 +379,8 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         "optimize" | "rheo_optimize" => Some("optimize"),
         "summarize" | "summarise" | "rheo_summarize" | "rheo_summarise" => Some("summarize"),
         "generate_code" | "rheo_generate_code" => Some("generate_code"),
-        "inspect_media" | "inspect" | "rheo_inspect_img" | "rheo_inspect_video" => {
-            Some("inspect_media")
-        }
+        "inspect_media" | "inspect" | "rheo_inspect_img" | "rheo_inspect_video"
+        | "read_image" | "read_screenshot" => Some("inspect_media"),
         "undo" | "rheo_undo" => Some("undo"),
         "change" | "rheo_change" => Some("change"),
         "verify" | "rheo_verify" => Some("verify"),
@@ -681,7 +682,8 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         .to_vec();
     let canonical = operation.canonical_name();
     let (result, stdout, stderr) = capture_io(|| match canonical {
-        "ask" | "inspect_media" => crate::ask::ask_command(&args),
+        "ask" => crate::ask::ask_command(&args),
+        "inspect_media" => crate::image::inspect_media_command(&args),
         "edit" => crate::receipt::heal_command(&args),
         "optimize" => crate::optimize::optimize_command(&args),
         "summarize" => crate::summary::summary_command(&args),
@@ -907,4 +909,19 @@ pub(crate) fn help_lines() -> Vec<String> {
             )
         })
         .collect()
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_aliases_resolve_to_inspect_media() {
+        for name in ["inspect_media", "read_image", "read_screenshot"] {
+            assert_eq!(canonical_name(name), Some("inspect_media"), "{name}");
+            let operation = parse(name, &json!({"path": "image.png"})).unwrap();
+            assert_eq!(operation.canonical_name(), "inspect_media", "{name}");
+        }
+    }
 }

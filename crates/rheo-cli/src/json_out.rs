@@ -33,12 +33,27 @@ pub(crate) fn print_compact(mut value: Value, target: &Path) -> Result<(), Strin
 /// Print one `rheo-effect` envelope with the same snapshot pin, keeping the
 /// envelope's compact shape when it is already the right one.
 pub(crate) fn print_envelope(envelope: &rheo_effect::Envelope, target: &Path) {
+    print_envelope_with_model(envelope, target, None);
+}
+
+/// Print one envelope, pinning the session snapshot and the shape model that
+/// contributed a proposal (when any).
+pub(crate) fn print_envelope_with_model(
+    envelope: &rheo_effect::Envelope,
+    target: &Path,
+    model_id: Option<&str>,
+) {
     let rendered = envelope.render();
     let Ok(mut value) = serde_json::from_str::<Value>(&rendered) else {
         println!("{rendered}");
         return;
     };
     pin(&mut value, target);
+    if let Some(model_id) = model_id
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert("model_id".to_string(), serde_json::json!(model_id));
+    }
     match serde_json::to_string(&value) {
         Ok(text) => println!("{text}"),
         Err(_) => println!("{rendered}"),

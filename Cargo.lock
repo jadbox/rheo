@@ -654,6 +654,7 @@ dependencies = [
  "rheo-reason",
  "rheo-rust",
  "rheo-ts",
+ "serde",
  "serde_json",
 ]
 

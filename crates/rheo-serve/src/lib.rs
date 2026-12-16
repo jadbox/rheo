@@ -1164,6 +1164,7 @@ enum Reply {
 
 impl Server {
     fn handle(&self, mut stream: TcpStream) -> Result<(), String> {
+        let started = std::time::Instant::now();
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
         let request = read_request(&mut stream)?;
@@ -1180,6 +1181,30 @@ impl Server {
             );
         }
         let reply = self.route(&request);
+        let params = serde_json::from_slice::<Value>(&request.body).unwrap_or_else(|_| {
+            Value::String(String::from_utf8_lossy(&request.body).into_owned())
+        });
+        let (sample, error) = match &reply {
+            Reply::Json(status, value) => (
+                serde_json::to_string(value).unwrap_or_default(),
+                *status >= 400,
+            ),
+            Reply::Empty(status) => (String::new(), *status >= 400),
+            Reply::Stream(chunks) => (chunks.join("\n"), false),
+        };
+        let surface = if request.path.contains("mcp") {
+            "serve-mcp"
+        } else {
+            "openai"
+        };
+        rheo_host::trace::log(
+            surface,
+            &format!("{} {}", request.method, request.path),
+            &params,
+            &sample,
+            error,
+            started.elapsed().as_millis(),
+        );
         write_reply(&mut stream, reply)
     }
 
@@ -6850,6 +6875,89 @@ mod tests {
                 .is_err()
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn openai_requests_write_full_params_and_output_sample_to_trace() {
+        struct EnvGuard(Option<std::ffi::OsString>);
+        impl Drop for EnvGuard {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(value) => unsafe { std::env::set_var("RHEO_TRACE_LOG", value) },
+                    None => unsafe { std::env::remove_var("RHEO_TRACE_LOG") },
+                }
+            }
+        }
+        let trace = std::env::temp_dir().join(format!("rheo-serve-trace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&trace);
+        fs::create_dir_all(&trace).unwrap();
+        fs::write(trace.join("trace-2000-01-01.jsonl"), "{}\n").unwrap();
+        let _guard = EnvGuard(std::env::var_os("RHEO_TRACE_LOG"));
+        unsafe { std::env::set_var("RHEO_TRACE_LOG", &trace) };
+        let dir = rheo_host::test_support::temp_crate("serve-trace", &[]);
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let worker = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept");
+            service.handle(stream).expect("handle");
+        });
+        let body = r#"{"model":"rheo-llm","messages":"not-an-array","probe":"trace-probe"}"#;
+        let request = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        stream.write_all(request.as_bytes()).expect("write");
+        let mut response = String::new();
+        stream.read_to_string(&mut response).expect("read");
+        assert!(response.contains("400"), "{response}");
+        worker.join().expect("worker");
+        assert!(!trace.join("trace-2000-01-01.jsonl").exists());
+        let daily: Vec<_> = fs::read_dir(&trace)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("trace-") && name.ends_with(".jsonl"))
+            })
+            .collect();
+        assert_eq!(daily.len(), 1, "{daily:?}");
+        let rows: Vec<Value> = fs::read_to_string(&daily[0])
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let row = rows
+            .iter()
+            .find(|row| row["surface"] == "openai")
+            .unwrap_or_else(|| panic!("missing openai trace: {rows:?}"));
+        assert_eq!(row["method"], "POST /v1/chat/completions", "{row:?}");
+        assert_eq!(row["params"]["probe"], "trace-probe", "{row:?}");
+        assert_eq!(row["params"]["messages"], "not-an-array", "{row:?}");
+        let sample = row["output_sample"].as_str().expect("sample");
+        assert!(sample.contains("messages"), "{row:?}");
+        assert!(sample.chars().count() <= 144, "{row:?}");
+        assert_eq!(row["error"], true, "{row:?}");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&trace);
     }
 
     #[test]

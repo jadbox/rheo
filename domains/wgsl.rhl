@@ -1,0 +1,55 @@
+# domain-pack wgsl
+# hash 04e920b7fa6dad19
+sort entity.
+pred is_a(entity, entity).
+pred specializes(entity, entity).
+pred requires(entity, entity).
+pred uses(entity, entity).
+pred has_component(entity, entity).
+pred part_of(entity, entity).
+pred defines(entity, entity).
+pred proves(entity, entity).
+pred derives(entity, entity).
+pred expects(entity, entity, entity).
+pred kind(entity, entity).
+pred annotated(entity, entity).
+pred entry_annotation(entity).
+pred declared_fn(entity).
+pred entry_point(entity).
+pred shader_function(entity).
+pred has_type(entity, entity).
+pred type_resolves(entity, entity).
+fact @src("tour-of-wgsl#functions") kind(wgsl, structure).
+fact @src("tour-of-wgsl#functions") kind(programming_language, structure).
+fact @src("tour-of-wgsl#types") kind(type, type).
+fact @src("tour-of-wgsl#functions") kind(function, type).
+fact @src("tour-of-wgsl#entry-points") kind(entry_point, type).
+fact @src("tour-of-wgsl#types") kind(attribute, type).
+fact @src("tour-of-wgsl#types") kind(pointer, type).
+fact @src("tour-of-wgsl#entry-points") kind(vertex_attribute, attribute).
+fact @src("tour-of-wgsl#entry-points") kind(fragment_attribute, attribute).
+fact @src("tour-of-wgsl#entry-points") kind(compute_attribute, attribute).
+fact @src("tour-of-wgsl#abstract-numerics") kind(abstract_int, type).
+fact @src("tour-of-wgsl#types") kind(i32, type).
+fact @src("tour-of-wgsl#types") kind(expression, type).
+fact @src("tour-of-wgsl#functions") kind(vertex_main, function).
+fact @src("tour-of-wgsl#functions") kind(fragment_main, function).
+fact @src("tour-of-wgsl#types") kind(literal_one, expression).
+fact @src("tour-of-wgsl#functions") specializes(wgsl, programming_language).
+fact @src("tour-of-wgsl#types") has_component(wgsl, type).
+fact @src("tour-of-wgsl#functions") has_component(wgsl, function).
+fact @src("tour-of-wgsl#entry-points") has_component(wgsl, entry_point).
+fact @src("tour-of-wgsl#types") has_component(wgsl, attribute).
+fact @src("tour-of-wgsl#types") has_component(wgsl, pointer).
+fact @src("tour-of-wgsl#entry-points") annotated(vertex_main, vertex_attribute).
+fact @src("tour-of-wgsl#entry-points") annotated(fragment_main, fragment_attribute).
+fact @src("tour-of-wgsl#entry-points") entry_annotation(vertex_attribute).
+fact @src("tour-of-wgsl#entry-points") entry_annotation(fragment_attribute).
+fact @src("tour-of-wgsl#entry-points") entry_annotation(compute_attribute).
+fact @src("tour-of-wgsl#functions") declared_fn(vertex_main).
+fact @src("tour-of-wgsl#functions") declared_fn(fragment_main).
+fact @src("tour-of-wgsl#types") has_type(literal_one, abstract_int).
+rule @src("tour-of-wgsl#entry-points") entry_point(?f) :- annotated(?f, ?a), entry_annotation(?a).
+rule @src("tour-of-wgsl#functions") shader_function(?f) :- declared_fn(?f).
+rule @src("tour-of-wgsl#abstract-numerics") type_resolves(?x, i32) :- has_type(?x, abstract_int).
+rule @src("tour-of-wgsl#functions") uses(?x, ?y) :- has_component(?x, ?y).

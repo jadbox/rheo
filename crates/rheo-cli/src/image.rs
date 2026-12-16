@@ -99,9 +99,11 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
                 )
                 .map(Some);
             }
-            // An existing non-vision file after the verb is a named refusal,
-            // not a prose fall-through: the user asked for an assessment.
-            if Path::new(path).is_file() {
+            // A non-vision file after the verb is a named refusal, not a
+            // prose fall-through: the user asked for an assessment. A
+            // path-like missing target refuses the same way instead of
+            // reaching the document/library reader when a file is absent.
+            if Path::new(path).is_file() || path_like(path) {
                 return Err(format!(
                     "`{}` supports .jpg, .jpeg, .png, .mp4, and .webm; `{path}` is not one",
                     verb.trim()
@@ -110,12 +112,18 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
         }
     }
     // Source-first: the image is a positional; every other positional (or
-    // `-p` prompt) is the focus question. No verb is required.
+    // `-p` prompt) is the focus question. No verb is required. A path-like
+    // media name is a source even when the file is missing, so it gets an
+    // image-not-found refusal instead of falling through to the library.
     let image = args.iter().find(|arg| {
+        if arg.starts_with('-') {
+            return false;
+        }
         let path = unquote_path(arg);
         has_vision_extension(path)
             && (Path::new(path).is_file()
-                || root.as_ref().is_some_and(|root| root.join(path).is_file()))
+                || root.as_ref().is_some_and(|root| root.join(path).is_file())
+                || path_like(path))
     });
     if let Some(image) = image {
         let path = unquote_path(image);
@@ -146,6 +154,82 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
         .map(Some);
     }
     Ok(None)
+}
+
+/// Explicit `inspect_media` routing: the operation is a media assessment no
+/// matter what the path extension or existence is, never a library question.
+pub(crate) fn inspect_media_command(args: &[String]) -> Result<ExitCode, String> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let timeout = timeout_seconds(args);
+    let panels = panels_arg(args)?;
+    let region = region_arg(args)?;
+    let roles = roles_arg(args)?;
+    let root = args
+        .windows(2)
+        .find(|pair| pair[0] == "--root")
+        .map(|pair| PathBuf::from(&pair[1]));
+    let path =
+        first_positional(args).ok_or_else(|| "inspect_media: `path` is required".to_string())?;
+    let path = unquote_path(path).to_string();
+    let question = question_from_args(args, &path);
+    if has_video_extension(&path) {
+        if panels.count() > 1 {
+            return Err("`--panels` is for images; a video is sampled frame by frame".to_string());
+        }
+        if !roles.is_empty() {
+            return Err(
+                "`--roles` is for image panels; a video is sampled frame by frame".to_string(),
+            );
+        }
+        return run_video(&path, root.as_deref(), json, timeout, &question, region);
+    }
+    if !has_image_extension(&path) {
+        return Err(format!(
+            "inspect_media supports .jpg, .jpeg, .png, .mp4, and .webm; `{path}` is not one"
+        ));
+    }
+    run(
+        &path,
+        root.as_deref(),
+        json,
+        timeout,
+        &question,
+        panels,
+        region,
+        &roles,
+    )
+}
+
+/// A path-like token, not prose: no spaces, and either a slash or an
+/// extension marker. Used to refuse a missing media path instead of asking
+/// the library.
+fn path_like(text: &str) -> bool {
+    !text.is_empty()
+        && !text.chars().any(char::is_whitespace)
+        && (text.contains('/') || text.contains('.') || text.starts_with('~'))
+}
+
+fn first_positional(args: &[String]) -> Option<&str> {
+    let mut skip = false;
+    for arg in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        match arg.as_str() {
+            "--root" | "--timeout" | "--panels" | "--region" | "--roles" => {
+                skip = true;
+                continue;
+            }
+            "--json" => continue,
+            _ => {}
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        return Some(arg.as_str());
+    }
+    None
 }
 
 fn unquote_path(text: &str) -> &str {

@@ -863,6 +863,172 @@ whole-library scope (decision 0134). An absent library is a refusal, not a
 guess. The library is the domain, not truth: every answer still carries its
 source span.
 
+**The shape model is derived form, not source text.** `rheo train library`
+  and `rheo train <dir>` learn the `rheo-shape-model/v1` model in the ignored
+  local `./models/shape-model.rheom` (or `$RHEO_MODEL_DIR`) with a companion
+  `shape-model.manifest.json` cache of trained source hashes and extractor
+  version. A shape is a canonical scheme, typed slots, normalized
+  `Spec`/`Effect` or discourse-relation pattern, provenance digest/locator,
+  relation edge, and tier `Inferred`. The model never stores source prose,
+  verbatim definitions, or code bodies; text-free is a parse/invariant check.
+  Each shape gets a structural relation (`binds_surface` to the vocabulary
+  anchor, plus admitted edges), and verification replays shape hashes and
+  relation endpoints. Training is append-only: unchanged files skip by hash,
+  same-shape evidence merges provenance, and a changed model links its
+  `parent_id`. Model-assisted use is proposal-only: a learned question shape
+  may reorder existing library candidates for that form and pin its `model_id`
+  in the answer envelope, but it never supplies a citation, upgrades a tier,
+  or enters codegen/repair without the ordinary proof, source, test, or
+  `ChangePlan` gate. The reorder is guarded: form ratio must be at least 0.5
+  and improve over BM25's winner by at least 0.15, so a thin shape-mix lead
+  cannot turn an attested answer into an `unknown`. `check --json` projects source shapes as `known`/`unknown`
+  with model witnesses and typed slots; `generate` projects generated-code
+  shape/slot proposals with `model_id` without changing the generated rows or
+  the oracle gate. `rheo train usage --root DIR` reads only applied
+  `change-plan/v1` receipts whose witness passed and learns a `change_plan`
+  shape from row kinds/oracle scope/baseline; diffs and command text never
+  enter the model, and restored or unwitnessed receipts are named refusals.
+  **Construction shapes** add a `construction` scheme over the nested
+  `CoreIR`/role skeleton with typed slots, phase constraints, surface-binding
+  tables (manual loop vs event callback), and witnessed relation edges. LGG
+  generalizes loops only when both witnesses specialize back; an incomplete
+  loop or narrative "loop" never admits as `game_loop`. The bounded codegen
+  consumer matches a learned `game_loop` to a request, refuses a missing role
+  by name, emits one deterministic Rust crate through the existing
+  `ChangePlan` gate, and verifies init-once/input/resolve/render tick tests;
+  the measured fixture kills one mutant per phase.
+  Source documents add slotified `rule`/`law`/`equation` form shapes and a
+  bounded section index (`source`, hash, line range, form counts) carrying no
+  prose. Domain extraction reads `rule`/`law`/`equation` sections when the
+  index exists; absent an index it falls back to whole-source extraction. The
+  form index proposes where to look and never promotes a domain by itself.
+
+**The domain model is a scoped theory, not copied prose.** `rheo train domains
+  library` and `rheo train domains --root DIR` write `domain-model.rheom` plus a
+  manifest. A domain candidate must have
+  typed concepts/signatures and a non-tautological law or rule compiled through
+  `DomainPack`; the gate requires a replayable derivation (`lawful` and any
+  extracted rule head) and refuses `no_typed_vocabulary`, `no_laws`,
+  `description_only`, `tautology`, `no_derivation`, or a cross-source
+  `counterexample`; prose-only typed books quarantine as text-free lexicon
+  candidates (`no_laws`, terms/relations only) and incoherent candidates refuse
+  (`no_typed_vocabulary`, `incoherent_theory`, `description_only`) rather than
+  becoming active domains. Quarantine preserves the lexicon for later
+  law/expectation assembly but never answers or promotes it. A bounded natural
+  prose reader lowers single `If/When <copula/has atom>, then <atom>`
+  conditionals into canonical ground `classified_as`/`has_property` rules and
+  unconditional copula/has sentences into ground facts; promotion still
+  requires a `DomainPack` derivation witness and a typed expectation. A
+  candidate must carry a non-generic domain head and at least one law anchored
+  to that head or a declared concept/kind; generic heads and rule-local
+  examples refuse (`untyped_domain_head`, `unanchored_theory`). Learned
+  conditional forms guide extraction only and never create domain expectations
+  by themselves; construction roles and declared `requires` relations supply
+  typed expectations. `rheo model retract` appends a durable retraction receipt
+  that removes a domain from answers while preserving it for replay. Compound,
+  negated, pronominal, and non-copula clauses refuse rather than reconstructing
+  an elided subject or inventing a relation. Library folder PDFs train through their converted text
+  mirrors, while model provenance stores one representative witness per
+  source/shape pair (not every repeated sentence). Candidates promote only when
+  they fill a typed expectation
+  from existing domain or construction-shape knowledge and pass witness/rights
+  gates; the `ModelPlan` receipt names the expectation, witness, and source
+  digest. Unexplained candidates remain quarantined (`no_expectation`,
+  `type_mismatch`). Movie/narrative text stays out of shared domains; explicit
+  fictional rules are scoped `Declared` packs and never answer as shared
+  knowledge. Model-only answers render the canonical structural definition
+  labelled `Inferred` with `model_id` and source digests; a verbatim quote
+  without a licensed source refuses `no_licensed_source`. Domain updates are
+  append-only and replay refuses a version that drops an old domain, theory, or
+  promotion, so an old supported answer survives. Shape-derived expectations
+  record their origin shape ID and shape-model version; promotions that fill a
+  construction-shape role add explicit domain→shape `CrossLink` records. Model
+  verification checks both artifacts and refuses dangling or stale cross-links
+  when a shape model is present. Both models share the `rheo_host::learn`
+  substrate for model dirs, canonical IDs, atomic pair saves, cache checks,
+  shared library/directory source collection with PDF text mirrors, and
+  line-form/section parsing; schemas, verifiers, admission gates, and replay
+  remain separate.
+
+**Blessed core and branch packs are authored data, not untrusted prose.**
+`domains/core.rhl` supplies upper-ontology types, relation vocabulary, core
+rules, and typed `expects/3` expectations. `domains/catalog.json` requires each
+blessed branch pack to name its license, curator, source, parent, and at least
+one `held_out` derivation that the loader replays against the parsed pack;
+library-derived entries also require a source URL, and every parent must exist
+in the catalog. Branches are formal logic (forall x: Calgary, CC BY 4.0),
+mathematics, calculus (OpenStax Calculus Volume 1, CC BY 4.0), Clifford
+algebra, common law (Blackstone, public domain), constitutional law (US
+Constitution, public domain), and WGSL (`tour-of-wgsl.md`, BSD-3-Clause).
+Parent packs may declare `expects/3` roles for child branches; a pack's
+expectations carry that pack's origin and cannot approve the same pack's
+candidate. Blessed packs pass the same anchored-theory, `DomainPack`
+derivation, expectation, verification, and retraction rules as learned domains;
+skill-level external text ingestion remains separate from the canonical facts
+stored in the model. `rheo train library` trains both shape and domain models
+by default (core and catalog when present); raw prose books remain quarantined
+or refused rather than promoted on form alone. OCR normalization and named
+noise-line refusals run before text extraction so corrupted glyphs or page
+furniture do not become axioms.
+
+**Structured books are admitted by measured evidence, not manual review.**
+Format-aware ingestion lowers recipes, page-form outlines/prompts, page-form
+technical language headings/code declarations, generic markdown
+headings/bullets/declarations, and numbered theory outlines with explicit
+definition/axiom/theorem/proposition/proof/article/section blocks and
+reference-style element/attribute entries into text-free typed units with
+source hashes and line spans; explicit theory claims
+are counted separately from recipes/signatures. Shared code-region spans
+(fences and page-form code blocks) bound JS/TS and page-language declarations
+so embedded examples and mathematical notation do not become declarations. Training emits source-index/current-source/auto-accepted
+progress events for library runs; JSON stdout remains clean. A shared document outline owns normalized lines,
+headings, fences, and recipe spans; one declarative schema table owns routes,
+role expectations, cue aliases, allowed kinds, detection vocabulary, and the
+built-in relation vocabulary. A deterministic structural router scores ranked
+schema projections from structural density, normative heading cues, and
+distinct vocabulary cues; the highest structurally supported projection
+supplies schema expectations (`markup`, `language`, `shell`, `logic`,
+`mathematics`, `law`) rather than authored per-domain seeds. Projection scores,
+components, and cues are recorded in the admission evidence receipt; secondary
+projections inform scoped cross-domain contributions. Compatible duplicate
+candidates link to an existing domain as content-addressed `covered_by`
+contributions without overwriting gold theory; scoped `uses_term`,
+`example_instance`, and `implements_contract` links carry cross-domain evidence
+without entering target packs, and explicit theory claims emit an
+`asserted_claim` rule alongside the anchored `uses_component` fallback.
+Shape-model sections guide domain claim exploration (`shape_forms` evidence),
+and domain-discovered generic forms flow back as append-only domain-neutral
+shape records/provenance while the shape model remains free of domain
+semantics; multi-source shapes rank ahead of single-source witnesses without discarding
+them; repeated family shapes generalize with witnessed
+`generalizes`/`specializes` edges and supported cues feed form retrieval;
+`--model-only` exposes trained domain answers beside a nonempty library;
+retractions are append-only ledger events verified against the domain model;
+canonical findings unify terms, claims, forms, and code contracts over exact
+spans, and library documents attach evidence to the same finding ids;
+canonical term and claim/rule fingerprint ledgers aggregate distinct-source
+support with exact source spans across active domains, and conflicts become
+named receipts (never silent overwrites), duplicate sources resolve to verified
+`covered_by` witnesses by name or evidence overlap; training is ordered by
+curiosity and admits proposals only through held-out/counterexample gates with
+recorded ablations and two-way model exchanges; one append-only content-
+addressed learning ledger records the events and exports model/report views
+where wired; cache hits cite source observation events and verify replays
+projection checks (full model-id fold tracked in tasks §3); per-source training rows record
+admitted/covered_by/quarantined/refused or no-structured-surface partitions
+with named causes. Automated admission records `AdmissionEvidence`
+(normative blocks/sections, typed relations/rules/signatures/recipes/claims,
+span replay, held-out section precision/recall from training-only roles/types,
+precision bps, consistency)
+once in a content-addressed model evidence ledger; candidates and domains
+reference the evidence id. A pure admission-plan function decides quarantine,
+retraction, expectation matching, and supersession; replay, held-out, and
+precision floors gate admission, and a failed or stale domain is quarantined or
+automatically retracted with a receipt. Optional `<source>.proposals.json` sidecars accept LLM proposals
+outside the answer path only when each unit replays from its source line;
+failed proposals remain `Hypothesized`. License metadata is provenance, not an
+admission gate, because the model stores normalized logical form only.
+
 **Local derived data.** The public tree ships authored data only. Derived
 lexicons live under the user's config (`RHEO_LEXICON_DIR`), and book-derived
 gold lives under `tests/golds/untracked/`; both are git-ignored. The

@@ -579,6 +579,10 @@ impl ClausePlanner for BuildPlanner<'_> {
         let mut request = match rheo_build::parse_request(clause) {
             Ok(Some(request)) => request,
             Ok(None) => return Claim::NotMine,
+            // A sentence the construction grammar recognizes but cannot parse
+            // (`make an HTML page with a form`) may still be a book example;
+            // let the shell/code planner attempt it before refusing.
+            Err(_error) if plugin_bash::recognizes_clause(clause) => return Claim::NotMine,
             Err(error) => return Claim::Refuse(error),
         };
         if request.source.needs_scope() {

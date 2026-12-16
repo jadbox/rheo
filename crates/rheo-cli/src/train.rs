@@ -1,0 +1,1338 @@
+//! `rheo train library` and `rheo train <dir>`: learn the text-free shape model.
+//!
+//! The model and its file-hash manifest live under `./models/` by default
+//! (override with `--model-dir` or `RHEO_MODEL_DIR`) and are git-ignored. The
+//! training pass is read-only over the source tree and the global library;
+//! already analyzed files are skipped by content hash in the manifest.
+
+use rheo_host::model::{self, TrainReport};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut target: Option<String> = None;
+    let mut model_dir: Option<PathBuf> = None;
+    let mut root = PathBuf::from(".");
+    let mut domain_source: Option<String> = None;
+    let mut core_path: Option<PathBuf> = None;
+    let mut blessed_catalog: Option<PathBuf> = None;
+    let mut json_out = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "usage: rheo train library [--model-dir DIR] [--json]\n\
+                     \x20      rheo train <dir> [--model-dir DIR] [--json]\n\
+                     \x20      rheo train domains [library|DIR] [--model-dir DIR] [--json]\n\
+                     \n\
+                     Learn a text-free shape model (`shape-model.rheom`) and a file-hash\n\
+                     cache (`shape-model.manifest.json`). Default model dir: ./models\n\
+                     (or $RHEO_MODEL_DIR). `library` trains the shape model and the domain\n\
+                     model over the full global library; `<dir>` recursively scans code and\n\
+                     documents. Unchanged files whose hash matches the manifest are skipped;\n\
+                     the source tree is never modified. `usage` learns only from applied plan\n\
+                     receipts with passed witnesses under --root. `--core FILE` and\n\
+                     `--blessed-catalog FILE` seed domain training (library defaults:\n\
+                     ./domains/core.rhl and ./domains/catalog.json)."
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--model-dir" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--model-dir` requires a directory".to_string())?;
+                model_dir = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--core" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--core` requires a file".to_string())?;
+                core_path = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--blessed-catalog" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--blessed-catalog` requires a file".to_string())?;
+                blessed_catalog = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--root" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--root` requires a directory".to_string())?;
+                root = PathBuf::from(value);
+                index += 2;
+            }
+            "--json" => {
+                json_out = true;
+                index += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("train: unknown option `{other}`"));
+            }
+            other => {
+                if target.is_none() {
+                    target = Some(other.to_string());
+                } else if target.as_deref() == Some("domains") && domain_source.is_none() {
+                    domain_source = Some(other.to_string());
+                } else {
+                    return Err("train accepts one target: `library`, `dir`, or `domains [library|dir]`".to_string());
+                }
+                index += 1;
+            }
+        }
+    }
+    let target = target.ok_or("usage: rheo train library | rheo train <dir>")?;
+    let dir = model::model_dir(model_dir.as_deref())?;
+    if target == "domains" {
+        let (label, inputs) = if domain_source.as_deref() == Some("library") {
+            crate::library::convert_missing_folder_pdfs(None);
+            let inputs = rheo_host::domain::library_inputs()?;
+            if inputs.is_empty() {
+                return Err(
+                    "global library is empty; add documents with `rheo add <file|folder>`"
+                        .to_string(),
+                );
+            }
+            ("library".to_string(), inputs)
+        } else {
+            let source_dir = match domain_source.as_deref() {
+                Some(other) if other != "library" => PathBuf::from(other),
+                _ => root.clone(),
+            };
+            let canonical = source_dir
+                .canonicalize()
+                .map_err(|error| format!("{}: {error}", source_dir.display()))?;
+            let inputs = rheo_host::domain::scaffold_domain_inputs(&canonical)?;
+            if inputs.is_empty() {
+                return Err(format!(
+                    "no supported domain sources under {}",
+                    canonical.display()
+                ));
+            }
+            (canonical.display().to_string(), inputs)
+        };
+        let core = core_path.or_else(|| {
+            (domain_source.as_deref() == Some("library"))
+                .then(|| PathBuf::from("domains/core.rhl"))
+                .filter(|path| path.is_file())
+        });
+        let catalog = blessed_catalog.or_else(|| {
+            (domain_source.as_deref() == Some("library"))
+                .then(|| PathBuf::from("domains/catalog.json"))
+                .filter(|path| path.is_file())
+        });
+        let mut accepted = Vec::new();
+        let report = rheo_host::domain::train_domains_with_seeds_progress(
+            &dir,
+            inputs,
+            core.as_deref(),
+            catalog.as_deref(),
+            &mut |event| print_domain_progress(&event, &mut accepted),
+        )?;
+        let _ = absorb_domain_forms(&dir, &mut None)?;
+        if json_out {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report.to_json(&label))
+                    .map_err(|error| error.to_string())?
+            );
+        } else {
+            println!(
+                "trained domains {}: {} analyzed, {} skipped, {} refused; {} promoted, {} quarantined, {} expectations; {} domain(s) total",
+                label,
+                report.analyzed,
+                report.skipped,
+                report.refused,
+                report.promoted,
+                report.quarantined,
+                report.expectations_added,
+                report.domains_total
+            );
+            if report.auto_candidates > 0 {
+                println!(
+                    "  auto: {} admitted, {} quarantined, {} retracted; held-out {}/{}",
+                    report.auto_admitted,
+                    report.auto_quarantined,
+                    report.auto_retracted,
+                    report.held_out_matched,
+                    report.held_out_checked
+                );
+            }
+            for (cause, count) in &report.refused_causes {
+                println!("  refused {count}: {cause}");
+            }
+            println!(
+                "domain model: {} ({})",
+                report.model_path.display(),
+                report.model_id
+            );
+            println!(
+                "  ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}) · receipts={} · covered_by={}",
+                report.ledger.terms,
+                report.ledger.multi_source_terms,
+                report.ledger.term_conflicts,
+                report.ledger.fingerprints,
+                report.ledger.multi_source_fingerprints,
+                report.ledger.conflict_receipts,
+                report.ledger.covered_by
+            );
+            print_exploration(&report);
+            println!("manifest: {}", report.manifest_path.display());
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut domain_report: Option<rheo_host::domain::DomainTrainReport> = None;
+    let (label, report) = if target == "library" {
+        crate::library::convert_missing_folder_pdfs(None);
+        let inputs = model::library_inputs()?;
+        if inputs.is_empty() {
+            return Err(
+                "global library is empty; add documents with `rheo add <file|folder>`".to_string(),
+            );
+        }
+        let mut report = model::train_inputs(&dir, inputs)?;
+        let domain_inputs = rheo_host::domain::library_inputs()?;
+        if !domain_inputs.is_empty() {
+            let core = core_path.clone().or_else(|| {
+                PathBuf::from("domains/core.rhl")
+                    .is_file()
+                    .then(|| PathBuf::from("domains/core.rhl"))
+            });
+            let catalog = blessed_catalog.clone().or_else(|| {
+                PathBuf::from("domains/catalog.json")
+                    .is_file()
+                    .then(|| PathBuf::from("domains/catalog.json"))
+            });
+            let mut accepted = Vec::new();
+            domain_report = Some(rheo_host::domain::train_domains_with_seeds_progress(
+                &dir,
+                domain_inputs,
+                core.as_deref(),
+                catalog.as_deref(),
+                &mut |event| print_domain_progress(&event, &mut accepted),
+            )?);
+            let mut shape_report = Some(&mut report);
+            let _ = absorb_domain_forms(&dir, &mut shape_report)?;
+        }
+        ("library".to_string(), report)
+    } else if target == "usage" {
+        let canonical = root
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", root.display()))?;
+        let inputs = model::usage_inputs(&canonical)?;
+        if inputs.is_empty() {
+            return Err(format!(
+                "no applied plan receipts under {}",
+                canonical.join(".rheo/plans").display()
+            ));
+        }
+        (
+            format!("usage:{}", canonical.display()),
+            model::train_inputs(&dir, inputs)?,
+        )
+    } else {
+        let path = Path::new(&target);
+        if !path.is_dir() {
+            return Err(format!(
+                "`{target}` is not a directory (use `rheo train library` for the global library)"
+            ));
+        }
+        let canonical = path
+            .canonicalize()
+            .map_err(|error| format!("{target}: {error}"))?;
+        let report = model::train_dir(&dir, &canonical)?;
+        (canonical.display().to_string(), report)
+    };
+    if json_out {
+        let mut output = report.to_json(&label);
+        if let Some(domain) = &domain_report {
+            output["domains"] = domain.to_json(&label);
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+        );
+    } else {
+        print_report(&label, &report);
+        if let Some(domain) = &domain_report {
+            print_domain_report(&label, domain);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn absorb_domain_forms(dir: &Path, shape_report: &mut Option<&mut model::TrainReport>) -> Result<usize, String> {
+    let Some(domain_model) = rheo_host::domain::load_domain_model(dir)? else {
+        return Ok(0);
+    };
+    let absorbed = rheo_host::model::absorb_domain_forms(dir, &domain_model)?;
+    if absorbed > 0
+        && let Some(updated) = rheo_host::model::load(dir)?
+        && let Some(report) = shape_report.as_deref_mut()
+    {
+        report.model_id = updated.model_id.clone();
+        report.parent_id = updated.parent_id.clone();
+        report.shapes_total = updated.shapes.len();
+        report.domain_forms_absorbed = absorbed;
+    }
+    Ok(absorbed)
+}
+
+fn print_domain_progress(
+    event: &rheo_host::domain::DomainTrainEvent,
+    accepted: &mut Vec<String>,
+) {
+    use rheo_host::domain::DomainTrainEvent;
+    match event {
+        DomainTrainEvent::SourceStarted {
+            index,
+            total,
+            key,
+            curiosity,
+        } => {
+            eprintln!("[domains] {index}/{total} processing {key} (curiosity={curiosity})");
+        }
+        DomainTrainEvent::HypothesisDecided {
+            source,
+            kind,
+            name,
+            status,
+            cause,
+        } => {
+            eprintln!(
+                "[explore] {status} {kind} {name} ({source}){}",
+                cause
+                    .as_deref()
+                    .map(|cause| format!(": {cause}"))
+                    .unwrap_or_default()
+            );
+        }
+        DomainTrainEvent::CandidateSeen { name, kind, schema } => {
+            eprintln!("[domains] candidate {name} [{kind}] schema={schema}");
+        }
+        DomainTrainEvent::AutoAccepted { name, kind, schema } => {
+            if !accepted.iter().any(|existing| existing == name) {
+                accepted.push(name.clone());
+            }
+            eprintln!("[domains] auto-accepted {name} [{kind}] schema={schema}");
+        }
+        DomainTrainEvent::CoveredBy { name, target, schema } => {
+            eprintln!("[domains] covered_by {name} -> {target} schema={schema}");
+        }
+        DomainTrainEvent::AutoQuarantined { name, cause } => {
+            eprintln!("[domains] auto-quarantined {name}: {cause}");
+        }
+        DomainTrainEvent::SourceFinished {
+            index,
+            total,
+            key,
+            candidates,
+            promoted,
+            covered_by,
+            quarantined,
+            refused,
+            skipped,
+            auto_accepted,
+        } => {
+            if *skipped {
+                eprintln!("[domains] {index}/{total} skipped (cached) {key}");
+            } else {
+                let accepted = accepted
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let accepted = if accepted.is_empty() {
+                    "none".to_string()
+                } else {
+                    accepted
+                };
+                let _ = auto_accepted;
+                eprintln!(
+                    "[domains] {index}/{total} done {key}: candidates={candidates} promoted={promoted} covered_by={covered_by} quarantined={quarantined} refused={refused}; accepted so far: {accepted}"
+                );
+            }
+        }
+    }
+}
+
+fn print_exploration(report: &rheo_host::domain::DomainTrainReport) {
+    let exploration = &report.exploration;
+    if exploration.curiosity.is_empty()
+        && exploration.hypotheses.is_empty()
+        && exploration.ablations.is_empty()
+        && exploration.exchanges.is_empty()
+    {
+        return;
+    }
+    println!(
+        "  exploration: {} source(s) ordered by curiosity; {} accepted, {} rejected; held-out {}/{}",
+        exploration.curiosity.len(),
+        exploration.accepted,
+        exploration.rejected,
+        exploration.held_out_matched,
+        exploration.held_out_checked
+    );
+    for score in exploration.curiosity.iter().take(8) {
+        println!(
+            "    curiosity {} score={} forms={} reasons={}",
+            score.source,
+            score.score,
+            score.forms_total,
+            if score.reasons.is_empty() {
+                "none".to_string()
+            } else {
+                score.reasons.join(",")
+            }
+        );
+    }
+    if !exploration.hypotheses.is_empty() {
+        println!("    hypotheses:");
+        for decision in &exploration.hypotheses {
+            println!(
+                "      [{}] {} {} {} @ {} {}",
+                decision.status,
+                decision.kind,
+                decision.name,
+                decision.locator,
+                decision.source,
+                decision
+                    .cause
+                    .as_deref()
+                    .map(|cause| format!(" · {cause}"))
+                    .unwrap_or_else(|| format!(" · {}", decision.witness))
+            );
+        }
+    }
+    if !exploration.by_scheme.is_empty() {
+        for (scheme, stats) in &exploration.by_scheme {
+            println!(
+                "    held-out {}: {}/{} precision={}bps recall={}bps sources={}",
+                scheme,
+                stats.held_out_matched,
+                stats.held_out_blocks,
+                stats.precision_bps,
+                stats.recall_bps,
+                stats.sources
+            );
+        }
+    }
+    let useful = exploration
+        .ablations
+        .iter()
+        .filter(|ablation| ablation.verdict == "useful" || ablation.verdict == "changed_schema")
+        .count();
+    println!(
+        "    ablations: {} ({} useful); exchanges: {}",
+        exploration.ablations.len(),
+        useful,
+        exploration.exchanges.len()
+    );
+    for ablation in &exploration.ablations {
+        if ablation.verdict != "useful" && ablation.verdict != "changed_schema" {
+            continue;
+        }
+        println!(
+            "      {} {} {} on={} off={} delta={} [{}] {}",
+            ablation.kind,
+            ablation.target,
+            ablation.metric,
+            ablation.on,
+            ablation.off,
+            ablation.delta,
+            ablation.verdict,
+            ablation.witness
+        );
+    }
+}
+
+fn print_domain_report(label: &str, report: &rheo_host::domain::DomainTrainReport) {
+    println!(
+        "trained domains {label}: {} analyzed, {} skipped, {} refused; {} promoted, {} quarantined, {} expectations; {} domain(s) total",
+        report.analyzed,
+        report.skipped,
+        report.refused,
+        report.promoted,
+        report.quarantined,
+        report.expectations_added,
+        report.domains_total
+    );
+    if report.auto_candidates > 0 {
+        println!(
+            "  auto: {} admitted, {} covered_by, {} quarantined, {} retracted; held-out {}/{}",
+            report.auto_admitted,
+            report.covered_by_added,
+            report.auto_quarantined,
+            report.auto_retracted,
+            report.held_out_matched,
+            report.held_out_checked
+        );
+    }
+    for (cause, count) in &report.quarantined_causes {
+        println!("  quarantined {count}: {cause}");
+    }
+    for (cause, count) in &report.refused_causes {
+        println!("  refused {count}: {cause}");
+    }
+    println!(
+        "domain model: {} ({})",
+        report.model_path.display(),
+        report.model_id
+    );
+    println!(
+        "  ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}) · receipts={} · covered_by={}",
+        report.ledger.terms,
+        report.ledger.multi_source_terms,
+        report.ledger.term_conflicts,
+        report.ledger.fingerprints,
+        report.ledger.multi_source_fingerprints,
+        report.ledger.conflict_receipts,
+        report.ledger.covered_by
+    );
+    print_exploration(report);
+    println!("domain manifest: {}", report.manifest_path.display());
+}
+
+fn print_report(label: &str, report: &TrainReport) {
+    println!(
+        "trained {label}: {} analyzed, {} skipped, {} refused; {} new shape(s), {} merged, {} total",
+        report.analyzed,
+        report.skipped,
+        report.refused,
+        report.shapes_added,
+        report.shapes_merged,
+        report.shapes_total
+    );
+    for (cause, count) in &report.refused_causes {
+        println!("  refused {count}: {cause}");
+    }
+    println!(
+        "model: {} ({})",
+        report.model_path.display(),
+        report.model_id
+    );
+    println!("manifest: {}", report.manifest_path.display());
+}
+
+fn report_shape_model(dir: &Path) -> Result<Option<rheo_host::model::ShapeModel>, String> {
+    if let Some(ledger) = rheo_host::ledger::load(dir)?
+        && let Some(model) = ledger.fold_shape_model()?
+    {
+        return Ok(Some(model));
+    }
+    model::load(dir)
+}
+
+fn report_domain_model(
+    dir: &Path,
+) -> Result<Option<rheo_host::domain::DomainModel>, String> {
+    if let Some(ledger) = rheo_host::ledger::load(dir)?
+        && let Some(model) = ledger.fold_domain_model()?
+    {
+        return Ok(Some(model));
+    }
+    rheo_host::domain::load_domain_model(dir)
+}
+
+pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut action: Option<String> = None;
+    let mut retract_id: Option<String> = None;
+    let mut finding_query: Option<String> = None;
+    let mut code_path: Option<PathBuf> = None;
+    let mut reason: Option<String> = None;
+    let mut model_dir: Option<PathBuf> = None;
+    let mut json_out = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id> [--reason TEXT] [--model-dir DIR] [--json]\n\
+                     \n\
+                     Inspect the local learned shape model (`shape-model.rheom`), domain\n\
+                     model (`domain-model.rheom`), and append-only learning ledger\n\
+                     (`learning-ledger.rheom`). Default model dir: ./models (or\n\
+                     $RHEO_MODEL_DIR). `construction` lists loop skeletons; `domains` lists\n\
+                     promoted theories, quarantined candidates, expectations, and plans;\n\
+                     `findings` projects canonical term/claim findings with exact spans and\n\
+                     resolves an optional QUERY; `ledger` lists content-addressed\n\
+                     observe/propose/judge/conflict/exchange/ablation/retract events.\n\
+                     `retract` appends a retraction receipt so a false-positive domain stays\n\
+                     in history but no longer answers."
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--model-dir" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--model-dir` requires a directory".to_string())?;
+                model_dir = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--code" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--code` requires a file path".to_string())?;
+                code_path = Some(PathBuf::from(value));
+                index += 2;
+            }
+            "--reason" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--reason` requires text".to_string())?;
+                reason = Some(value.clone());
+                index += 2;
+            }
+            "--json" => {
+                json_out = true;
+                index += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("model: unknown option `{other}`"));
+            }
+            other => {
+                if action.is_none() {
+                    action = Some(other.to_string());
+                } else if action.as_deref() == Some("retract") && retract_id.is_none() {
+                    retract_id = Some(other.to_string());
+                } else if action.as_deref() == Some("findings") && finding_query.is_none() {
+                    finding_query = Some(other.to_string());
+                } else {
+                    return Err(
+                        "model accepts one action: verify, stats, show, construction, domains, findings [QUERY], ledger, or retract <domain_id>"
+                            .to_string(),
+                    );
+                }
+                index += 1;
+            }
+        }
+    }
+    let action = action.ok_or(
+        "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id> [--model-dir DIR] [--json]",
+    )?;
+    let dir = model::model_dir(model_dir.as_deref())?;
+    let (model_path, manifest_path) = model::model_paths(&dir);
+    match action.as_str() {
+        "verify" => {
+            let shape = model::load(&dir)?;
+            let domain_model = rheo_host::domain::load_domain_model(&dir)?;
+            if shape.is_none() && domain_model.is_none() {
+                return Err(format!("no shape or domain model at {}", dir.display()));
+            }
+            if let Some(model) = &shape {
+                model.verify()?;
+                if let Some(manifest) = model::load_manifest(&dir)? {
+                    manifest.verify()?;
+                    if !manifest.model_id.is_empty() && manifest.model_id != model.model_id {
+                        return Err(format!(
+                            "shape manifest model_id `{}` does not match model `{}`",
+                            manifest.model_id, model.model_id
+                        ));
+                    }
+                }
+            }
+            let ledger = rheo_host::ledger::load(&dir)?;
+            if let Some(domain_model) = &domain_model {
+                domain_model.verify()?;
+                domain_model.verify_links(shape.as_ref())?;
+                if let Some(manifest) = rheo_host::domain::load_domain_manifest(&dir)? {
+                    manifest.verify()?;
+                    if !manifest.model_id.is_empty() && manifest.model_id != domain_model.model_id {
+                        return Err(format!(
+                            "domain manifest model_id `{}` does not match model `{}`",
+                            manifest.model_id, domain_model.model_id
+                        ));
+                    }
+                }
+            }
+            if let Some(ledger) = &ledger {
+                if let Some(domain_model) = &domain_model
+                    && let Some(domain_manifest) =
+                        rheo_host::domain::load_domain_manifest(&dir)?
+                {
+                    ledger.verify_domain_projection(domain_model, &domain_manifest)?;
+                }
+                if shape.is_some()
+                    && let Some(shape_manifest) = model::load_manifest(&dir)?
+                {
+                    ledger.verify_shape_projection(&shape_manifest)?;
+                }
+                if let Some(shape) = &shape {
+                    ledger.verify_shape_model_projection(shape)?;
+                }
+            }
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "model_id": shape.as_ref().map(|model| model.model_id.clone()),
+                        "parent_id": shape.as_ref().and_then(|model| model.parent_id.clone()),
+                        "shapes": shape.as_ref().map(|model| model.shapes.len()),
+                        "relations": shape.as_ref().map(|model| model.relations.len()),
+                        "sections": shape.as_ref().map(|model| model.sections.len()),
+                        "manifest": shape.is_some() && model::load_manifest(&dir)?.is_some(),
+                        "domain_model_id": domain_model.as_ref().map(|model| model.model_id.clone()),
+                        "domain_parent_id": domain_model.as_ref().and_then(|model| model.parent_id.clone()),
+                        "domains": domain_model.as_ref().map(|model| model.domains.len()),
+                        "candidates": domain_model.as_ref().map(|model| model.candidates.len()),
+                        "expectations": domain_model.as_ref().map(|model| model.expectations.len()),
+                        "plans": domain_model.as_ref().map(|model| model.plans.len()),
+                        "links": domain_model.as_ref().map(|model| model.links.len()),
+                        "retracted": domain_model.as_ref().map(|model| model.retracted.len()),
+                        "terms": domain_model.as_ref().map(|model| model.terms.len()),
+                        "fingerprints": domain_model.as_ref().map(|model| model.fingerprints.len()),
+                        "conflict_receipts": domain_model.as_ref().map(|model| model.conflict_receipts.len()),
+                        "contributions": domain_model.as_ref().map(|model| model.contributions.len()),
+                        "ledger_id": ledger.as_ref().map(|ledger| ledger.ledger_id.clone()),
+                        "ledger_events": ledger.as_ref().map(|ledger| ledger.events.len()),
+                        "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
+                        "model": model_path.display().to_string(),
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                if let Some(model) = &shape {
+                    println!(
+                        "verified {} ({} shapes, {} relations, {})",
+                        model_path.display(),
+                        model.shapes.len(),
+                        model.relations.len(),
+                        model.model_id
+                    );
+                }
+                if let Some(domain_model) = &domain_model {
+                    println!(
+                        "verified {} ({} domains, {} candidates, {} expectations, {})",
+                        rheo_host::domain::domain_paths(&dir).0.display(),
+                        domain_model.domains.len(),
+                        domain_model.candidates.len(),
+                        domain_model.expectations.len(),
+                        domain_model.model_id
+                    );
+                }
+                if let Some(ledger) = &ledger {
+                    println!(
+                        "verified {} ({} events, {})",
+                        rheo_host::ledger::ledger_path(&dir).display(),
+                        ledger.events.len(),
+                        ledger.ledger_id
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "stats" => {
+            let model = report_shape_model(&dir)?;
+            let domain_model = report_domain_model(&dir)?;
+            if model.is_none() && domain_model.is_none() {
+                return Err(format!("no shape or domain model at {}", dir.display()));
+            }
+            let manifest = model::load_manifest(&dir)?;
+            let ledger = rheo_host::ledger::load(&dir)?;
+            let sources = manifest
+                .as_ref()
+                .map(|manifest| manifest.sources.len())
+                .unwrap_or(0);
+            let last_receipt = manifest
+                .as_ref()
+                .and_then(|manifest| manifest.last_receipt.clone());
+            if json_out {
+                let mut payload = if let Some(model) = &model {
+                    serde_json::json!({
+                        "status": "ok",
+                        "model_id": model.model_id,
+                        "parent_id": model.parent_id,
+                        "shapes": model.shapes.len(),
+                        "relations": model.relations.len(),
+                        "schemes": model.scheme_counts(),
+                        "support": model.support_by_scheme(),
+                        "surface_bindings": model.surface_bindings.len(),
+                        "sections": model.sections.len(),
+                        "provenance_sources": model.provenance_sources().len(),
+                        "manifest_sources": sources,
+                        "last_receipt": last_receipt,
+                        "model": model_path.display().to_string(),
+                        "manifest": manifest_path.display().to_string(),
+                    })
+                } else {
+                    serde_json::json!({
+                        "status": "ok",
+                        "model": model_path.display().to_string(),
+                        "manifest": manifest_path.display().to_string(),
+                    })
+                };
+                if let Some(ledger) = &ledger {
+                    payload["ledger"] = serde_json::json!({
+                        "ledger_id": ledger.ledger_id,
+                        "events": ledger.events.len(),
+                        "kinds": ledger.event_kinds(),
+                    });
+                }
+                if let Some(domain_model) = &domain_model {
+                    payload["domain"] = serde_json::json!({
+                        "model_id": domain_model.model_id,
+                        "parent_id": domain_model.parent_id,
+                        "domains": domain_model.domains.len(),
+                        "active_domains": domain_model.domains.iter().filter(|domain| !domain_model.is_retracted(&domain.id)).count(),
+                        "candidates": domain_model.candidates.len(),
+                        "expectations": domain_model.expectations.len(),
+                        "plans": domain_model.plans.len(),
+                        "links": domain_model.links.len(),
+                        "retracted": domain_model.retracted.len(),
+                        "ledger": domain_model.ledger_stats(),
+                        "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
+                        "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),
+                    });
+                }
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&payload).map_err(|error| error.to_string())?
+                );
+            } else {
+                if let Some(model) = &model {
+                    println!("model: {} ({})", model_path.display(), model.model_id);
+                    println!(
+                        "shapes: {} · relations: {} · bindings: {} · sections: {} · sources: {} (manifest {})",
+                        model.shapes.len(),
+                        model.relations.len(),
+                        model.surface_bindings.len(),
+                        model.sections.len(),
+                        model.provenance_sources().len(),
+                        sources
+                    );
+                    for (scheme, support) in model.support_by_scheme() {
+                        println!(
+                            "  {scheme}: shapes={} supported={} single_source={} support={} sources={} bindings={}",
+                            support.get("shapes").copied().unwrap_or(0),
+                            support.get("supported_shapes").copied().unwrap_or(0),
+                            support.get("single_source_shapes").copied().unwrap_or(0),
+                            support.get("provenance").copied().unwrap_or(0),
+                            support.get("sources").copied().unwrap_or(0),
+                            support.get("surface_bindings").copied().unwrap_or(0)
+                        );
+                    }
+                }
+                if let Some(ledger) = &ledger {
+                    println!(
+                        "learning ledger: {} ({} events, {})",
+                        rheo_host::ledger::ledger_path(&dir).display(),
+                        ledger.events.len(),
+                        ledger.ledger_id
+                    );
+                }
+                if let Some(domain_model) = &domain_model {
+                    let stats = domain_model.ledger_stats();
+                    println!(
+                        "domain model: {} ({})",
+                        rheo_host::domain::domain_paths(&dir).0.display(),
+                        domain_model.model_id
+                    );
+                    println!(
+                        "domain ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}, spans={}) · receipts={} · covered_by={} · contributions={}",
+                        stats.terms,
+                        stats.multi_source_terms,
+                        stats.term_conflicts,
+                        stats.fingerprints,
+                        stats.multi_source_fingerprints,
+                        stats.fingerprint_spans,
+                        stats.conflict_receipts,
+                        stats.covered_by,
+                        stats.active_contributions
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "show" => {
+            let model = model::load(&dir)?
+                .ok_or_else(|| format!("no shape model at {}", model_path.display()))?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&model).map_err(|error| error.to_string())?
+                );
+            } else {
+                println!("model {} (parent {:?})", model.model_id, model.parent_id);
+                for shape in model.ranked_shapes() {
+                    let rank = match model.shape_support(shape) {
+                        rheo_host::model::ShapeSupport::Supported => "supported",
+                        rheo_host::model::ShapeSupport::SingleSource => "single-source",
+                    };
+                    println!(
+                        "  {} [{}] [{}] {} source(s)",
+                        shape.id,
+                        shape.scheme,
+                        rank,
+                        model.shape_sources(shape)
+                    );
+                    if shape.scheme == "construction" {
+                        println!(
+                            "    name: {} · constraints: {}",
+                            shape.pattern["name"].as_str().unwrap_or("?"),
+                            shape.constraints.join(", ")
+                        );
+                        for (role, ty) in &shape.slots {
+                            println!("    slot {role}: {ty}");
+                        }
+                    }
+                }
+                if !model.surface_bindings.is_empty() {
+                    println!("surface bindings:");
+                    for binding in &model.surface_bindings {
+                        println!(
+                            "  {} {} -> {}",
+                            binding["shape"].as_str().unwrap_or("?"),
+                            binding["role"].as_str().unwrap_or("?"),
+                            binding["surface"].as_str().unwrap_or("?")
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "construction" => {
+            let model = model::load(&dir)?
+                .ok_or_else(|| format!("no shape model at {}", model_path.display()))?;
+            let shapes: Vec<&rheo_host::model::ShapeRecord> = model
+                .shapes
+                .iter()
+                .filter(|shape| shape.scheme == "construction")
+                .collect();
+            if json_out {
+                let rows: Vec<_> = shapes
+                    .iter()
+                    .map(|shape| {
+                        let bindings: Vec<_> = model
+                            .surface_bindings
+                            .iter()
+                            .filter(|binding| binding["shape"].as_str() == Some(shape.id.as_str()))
+                            .cloned()
+                            .collect();
+                        serde_json::json!({
+                            "id": shape.id,
+                            "name": shape.pattern["name"],
+                            "generalized": shape.pattern["generalized"].as_bool().unwrap_or(false),
+                            "slots": shape.slots,
+                            "constraints": shape.constraints,
+                            "pattern": shape.pattern,
+                            "surface_bindings": bindings,
+                            "witnesses": shape.provenance.len(),
+                        })
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "model_id": model.model_id,
+                        "constructions": rows,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else if shapes.is_empty() {
+                println!("no construction shapes in {}", model.model_id);
+            } else {
+                for shape in shapes {
+                    println!(
+                        "{} {} ({})",
+                        shape.id,
+                        shape.pattern["name"].as_str().unwrap_or("?"),
+                        shape.provenance.len()
+                    );
+                    println!("  constraints: {}", shape.constraints.join(", "));
+                    for (role, ty) in &shape.slots {
+                        println!("  slot {role}: {ty}");
+                    }
+                    for binding in model
+                        .surface_bindings
+                        .iter()
+                        .filter(|binding| binding["shape"].as_str() == Some(shape.id.as_str()))
+                    {
+                        println!(
+                            "  surface {} -> {}",
+                            binding["role"].as_str().unwrap_or("?"),
+                            binding["surface"].as_str().unwrap_or("?")
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "domains" => {
+            let domain_model = report_domain_model(&dir)?.ok_or_else(|| {
+                format!(
+                    "no domain model at {}",
+                    rheo_host::domain::domain_paths(&dir).0.display()
+                )
+            })?;
+            let manifest = rheo_host::domain::load_domain_manifest(&dir)?;
+            if json_out {
+                let sources = manifest
+                    .as_ref()
+                    .map(|manifest| manifest.sources.clone())
+                    .unwrap_or_default();
+                let covered_by: Vec<_> = domain_model
+                    .contributions
+                    .iter()
+                    .filter(|contribution| contribution.relation == "covered_by")
+                    .cloned()
+                    .collect();
+                let mut exchanges = manifest
+                    .as_ref()
+                    .map(|manifest| manifest.exchanges.clone())
+                    .unwrap_or_default();
+                if let Some(shape_manifest) = rheo_host::model::load_manifest(&dir)? {
+                    exchanges.extend(shape_manifest.exchanges);
+                }
+                if let Some(ledger) = rheo_host::ledger::load(&dir)? {
+                    exchanges.extend(ledger.exchanges(None));
+                }
+                exchanges.sort();
+                exchanges.dedup();
+                let conflicts: Vec<_> = domain_model
+                    .candidates
+                    .iter()
+                    .filter(|candidate| {
+                        candidate.cause.as_deref().is_some_and(|cause| {
+                            cause.starts_with("counterexample") || cause.contains("conflict")
+                        })
+                    })
+                    .map(|candidate| {
+                        serde_json::json!({
+                            "candidate_id": candidate.id,
+                            "name": candidate.name,
+                            "kind": candidate.kind,
+                            "status": candidate.status,
+                            "cause": candidate.cause,
+                        })
+                    })
+                    .collect();
+                let source_status: Vec<_> = sources
+                    .iter()
+                    .map(|(source, row)| {
+                        serde_json::json!({
+                            "source": source,
+                            "status": row.status,
+                            "candidates": row.candidates,
+                            "promoted": row.promoted,
+                            "covered_by": row.covered_by,
+                            "quarantined": row.quarantined,
+                            "refused": row.refused,
+                            "quarantine_causes": row.quarantine_causes,
+                            "refused_causes": row.refused_causes,
+                            "held_out_checked": row.held_out_checked,
+                            "held_out_matched": row.held_out_matched,
+                        })
+                    })
+                    .collect();
+                let domain_sources: Vec<_> = domain_model
+                    .domains
+                    .iter()
+                    .map(|domain| {
+                        let source = domain
+                            .provenance
+                            .first()
+                            .map(|provenance| provenance.source.clone())
+                            .unwrap_or_default();
+                        let status = sources
+                            .get(&source)
+                            .map(|row| row.status.clone())
+                            .unwrap_or_default();
+                        serde_json::json!({
+                            "domain": domain.name,
+                            "kind": domain.kind,
+                            "source": source,
+                            "source_status": status,
+                        })
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "model_id": domain_model.model_id,
+                        "parent_id": domain_model.parent_id,
+                        "domains": domain_model.domains,
+                        "domain_sources": domain_sources,
+                        "sources": sources,
+                        "source_status": source_status,
+                        "candidates": domain_model.candidates,
+                        "expectations": domain_model.expectations,
+                        "plans": domain_model.plans,
+                        "links": domain_model.links,
+                        "retracted": domain_model.retracted,
+                        "evidence": domain_model.evidence,
+                        "contributions": domain_model.contributions,
+                        "terms": domain_model.terms,
+                        "fingerprints": domain_model.fingerprints,
+                        "conflict_receipts": domain_model.conflict_receipts,
+                        "ledger": domain_model.ledger_stats(),
+                        "exchanges": exchanges,
+                        "covered_by": covered_by,
+                        "conflicts": conflicts,
+                        "summary": {
+                            "domains": domain_model.domains.len(),
+                            "active_domains": domain_model.domains.iter().filter(|domain| !domain_model.is_retracted(&domain.id)).count(),
+                            "sources": sources.len(),
+                            "contributions": domain_model.contributions.len(),
+                            "terms": domain_model.terms.len(),
+                            "term_conflicts": domain_model.terms.iter().filter(|term| term.kind == "conflict").count(),
+                            "fingerprints": domain_model.fingerprints.len(),
+                            "multi_source_fingerprints": domain_model.fingerprints.iter().filter(|fingerprint| fingerprint.support > 1).count(),
+                            "conflict_receipts": domain_model.conflict_receipts.len(),
+                            "exchanges": exchanges.len(),
+                            "covered_by": covered_by.len(),
+                            "conflicts": conflicts.len(),
+                        },
+                        "last_receipt": manifest.as_ref().and_then(|manifest| manifest.last_receipt.clone()),
+                        "model": rheo_host::domain::domain_paths(&dir).0.display().to_string(),
+                        "manifest": rheo_host::domain::domain_paths(&dir).1.display().to_string(),
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "domain model: {} ({})",
+                    domain_model.model_id,
+                    domain_model.domains.len()
+                );
+                let ledger = domain_model.ledger_stats();
+                println!(
+                    "  ledger: terms={} (multi-source={}, conflicts={}) · fingerprints={} (multi-source={}) · receipts={} · covered_by={}",
+                    ledger.terms,
+                    ledger.multi_source_terms,
+                    ledger.term_conflicts,
+                    ledger.fingerprints,
+                    ledger.multi_source_fingerprints,
+                    ledger.conflict_receipts,
+                    ledger.covered_by
+                );
+                for domain in &domain_model.domains {
+                    println!(
+                        "  {} [{}] {} law(s) · {:?} · expectation {}{}",
+                        domain.display,
+                        domain.tier,
+                        domain.laws.len(),
+                        domain.scope,
+                        domain.expectation_id,
+                        if domain_model.is_retracted(&domain.id) {
+                            " · retracted"
+                        } else {
+                            ""
+                        }
+                    );
+                    for relation in &domain.relations {
+                        println!("    {} {} -> {}", relation.kind, relation.from, relation.to);
+                    }
+                    for law in &domain.laws {
+                        println!("    law {}: {}", law.name, law.formula);
+                    }
+                }
+                for candidate in &domain_model.candidates {
+                    println!(
+                        "  candidate {} [{}] {}{}",
+                        candidate.name,
+                        candidate.status,
+                        candidate.cause.as_deref().unwrap_or(""),
+                        if candidate.status == "quarantined" {
+                            " (quarantined)"
+                        } else {
+                            ""
+                        }
+                    );
+                }
+                for expectation in &domain_model.expectations {
+                    println!(
+                        "  expectation {} {} {} -> {} ({})",
+                        expectation.id,
+                        expectation.kind,
+                        expectation.host_kind,
+                        expectation.role,
+                        if expectation.satisfied_by.is_some() {
+                            "satisfied"
+                        } else {
+                            "open"
+                        }
+                    );
+                }
+                for link in &domain_model.links {
+                    println!(
+                        "  link {} -> shape {} ({})",
+                        link.domain_id, link.shape_id, link.witness
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "findings" => {
+            if let Some(path) = &code_path {
+                let text = std::fs::read_to_string(path)
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                let findings = rheo_host::finding::code_findings(path, &text);
+                if json_out {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "status": "ok",
+                            "path": path.display().to_string(),
+                            "findings": findings,
+                        }))
+                        .map_err(|error| error.to_string())?
+                    );
+                } else if findings.is_empty() {
+                    println!("no code findings in {}", path.display());
+                } else {
+                    for finding in &findings {
+                        println!(
+                            "{} [{}] {} {} {} spans={}",
+                            finding.id,
+                            finding.form,
+                            finding.key,
+                            finding.status,
+                            finding.tier,
+                            finding.spans.len()
+                        );
+                    }
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let domain_model = report_domain_model(&dir)?.ok_or_else(|| {
+                format!(
+                    "no domain model at {}",
+                    rheo_host::domain::domain_paths(&dir).0.display()
+                )
+            })?;
+            let findings: Vec<_> = match &finding_query {
+                Some(query) => domain_model.lookup_findings(query),
+                None => domain_model.findings(),
+            };
+            let forms = report_shape_model(&dir)
+                .ok()
+                .flatten()
+                .map(|shape| domain_model.form_efficacy(&shape))
+                .unwrap_or_default();
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "model_id": domain_model.model_id,
+                        "query": finding_query,
+                        "findings": findings,
+                        "forms": forms,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else if findings.is_empty() {
+                match &finding_query {
+                    Some(query) => println!("no finding matched `{query}`"),
+                    None => println!("no findings in {}", domain_model.model_id),
+                }
+            } else {
+                for finding in &findings {
+                    println!(
+                        "{} [{}] {} support={} tier={} status={} spans={}",
+                        finding.id,
+                        finding.form,
+                        finding.key,
+                        finding.support,
+                        finding.tier,
+                        finding.status,
+                        finding.spans.len()
+                    );
+                    if let Some(span) = finding.spans.first() {
+                        println!(
+                            "  witness {} {} {}",
+                            span.source, span.locator, span.source_hash
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "ledger" => {
+            let ledger = rheo_host::ledger::load(&dir)?.unwrap_or_default();
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "ledger_id": ledger.ledger_id,
+                        "semantics": ledger.semantics,
+                        "root": ledger.root,
+                        "events": ledger.events.len(),
+                        "kinds": ledger.event_kinds(),
+                        "exchanges": ledger.exchanges(None),
+                        "conflict_receipts": ledger.conflict_receipts(),
+                        "observations": ledger.observations(None),
+                        "ablations": ledger.ablate(),
+                        "retractions": ledger.retractions(),
+                        "unresolved_questions": ledger.unresolved_questions(),
+                        "event_log": ledger.events,
+                        "model": rheo_host::ledger::ledger_path(&dir).display().to_string(),
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "ledger: {} ({} events) · {}",
+                    rheo_host::ledger::ledger_path(&dir).display(),
+                    ledger.events.len(),
+                    ledger.ledger_id
+                );
+                for (kind, count) in ledger.event_kinds() {
+                    println!("  {kind}: {count}");
+                }
+                for exchange in ledger.exchanges(None) {
+                    println!(
+                        "  exchange {} {} -> {} [{}] ({}): {}",
+                        exchange.id,
+                        exchange.teacher,
+                        exchange.student,
+                        exchange.kind,
+                        exchange.count,
+                        exchange.witness
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "retract" => {
+            let domain_id = retract_id
+                .as_deref()
+                .ok_or("usage: rheo model retract <domain_id> [--reason TEXT]")?;
+            let model = rheo_host::domain::retract_domain(
+                &dir,
+                domain_id,
+                reason.as_deref().unwrap_or("manual_retraction"),
+            )?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "domain_id": domain_id,
+                        "model_id": model.model_id,
+                        "parent_id": model.parent_id,
+                        "retracted": model.retracted,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "retracted {domain_id} in domain model {} (parent {:?})",
+                    model.model_id, model.parent_id
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        other => Err(format!(
+            "model: unknown action `{other}`; use verify, stats, show, construction, domains, findings, ledger, or retract"
+        )),
+    }
+}

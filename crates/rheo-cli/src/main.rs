@@ -17,31 +17,33 @@ mod ask;
 mod clarify_cmd;
 mod cmd_help;
 mod code_prompts;
-mod core;
 mod content_gate;
+mod core;
 mod crawl;
 mod dead_cut;
+mod demo;
+mod diff;
+mod diff_receipt;
 mod docs;
 mod doctor;
+mod domain_answer;
 mod feature_review;
-mod generate;
 mod fix;
 mod gate;
+mod generate;
 mod image;
 mod json_out;
 mod ledger_io;
 mod library;
-mod plugin_host;
-mod policy;
-mod project;
-mod proposal;
-mod demo;
-mod diff;
-mod diff_receipt;
+mod logs;
 mod mcp;
 mod operations;
 mod optimize;
 mod plan;
+mod plugin_host;
+mod policy;
+mod project;
+mod proposal;
 mod receipt;
 mod repair;
 mod repair_ledger;
@@ -50,12 +52,13 @@ mod spec;
 mod summary;
 mod tool;
 mod tool_exec;
+mod train;
 mod vision_server;
 
 mod sarif;
 mod undo;
-mod worktree;
 mod update_cmd;
+mod worktree;
 
 mod plugins;
 
@@ -78,12 +81,169 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    match run() {
-        Ok(code) => code,
-        Err(message) => {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let params = serde_json::json!(args);
+    let method = args.first().map(String::as_str).unwrap_or("rheo");
+    let skip_trace_capture = args.first().is_some_and(|arg| {
+        matches!(arg.as_str(), "mcp" | "logs" | "vision-reaper")
+            || (arg == "serve" && args.get(1).is_some_and(|next| next == "run"))
+    }) || std::env::var("RHEO_TRACE_LOG").ok().as_deref() == Some("0");
+    let started = std::time::Instant::now();
+    if skip_trace_capture {
+        let result = run();
+        let (code, error, message) = match result {
+            Ok(code) => (code, false, String::new()),
+            Err(message) => (ExitCode::from(3), true, message),
+        };
+        if !message.is_empty() {
             eprintln!("rheo: {message}");
-            ExitCode::from(3)
         }
+        rheo_host::trace::log(
+            "cli",
+            method,
+            &params,
+            if error { &message } else { "" },
+            error,
+            started.elapsed().as_millis(),
+        );
+        return code;
+    }
+    let (result, out_path, err_path) = capture_cli_fds(run);
+    let (code, error, message) = match result {
+        Ok(code) => (code, false, String::new()),
+        Err(message) => (ExitCode::from(3), true, message),
+    };
+    replay_file(&out_path, false);
+    replay_file(&err_path, true);
+    if !message.is_empty() {
+        eprintln!("rheo: {message}");
+    }
+    let sample_text = trace_sample(&out_path, &err_path, &message);
+    let _ = std::fs::remove_file(&out_path);
+    let _ = std::fs::remove_file(&err_path);
+    rheo_host::trace::log(
+        "cli",
+        method,
+        &params,
+        &sample_text,
+        error,
+        started.elapsed().as_millis(),
+    );
+    code
+}
+
+fn capture_cli_fds<F>(action: F) -> (Result<ExitCode, String>, PathBuf, PathBuf)
+where
+    F: FnOnce() -> Result<ExitCode, String>,
+{
+    use std::io::Write;
+    use std::os::unix::io::AsRawFd;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir();
+    let out_path = dir.join(format!("rheo-cli-out-{}-{stamp}", std::process::id()));
+    let err_path = dir.join(format!("rheo-cli-err-{}-{stamp}", std::process::id()));
+    let out_file = match std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&out_path)
+    {
+        Ok(file) => file,
+        Err(_) => return (action(), PathBuf::new(), PathBuf::new()),
+    };
+    let err_file = match std::fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&err_path)
+    {
+        Ok(file) => file,
+        Err(_) => {
+            let _ = std::fs::remove_file(&out_path);
+            return (action(), PathBuf::new(), PathBuf::new());
+        }
+    };
+    let out_fd = out_file.as_raw_fd();
+    let err_fd = err_file.as_raw_fd();
+    let saved_out = unsafe { libc::dup(libc::STDOUT_FILENO) };
+    let saved_err = unsafe { libc::dup(libc::STDERR_FILENO) };
+    if saved_out < 0 || saved_err < 0 {
+        if saved_out >= 0 {
+            unsafe { libc::close(saved_out) };
+        }
+        if saved_err >= 0 {
+            unsafe { libc::close(saved_err) };
+        }
+        drop(out_file);
+        drop(err_file);
+        let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&err_path);
+        return (action(), PathBuf::new(), PathBuf::new());
+    }
+    unsafe {
+        libc::dup2(out_fd, libc::STDOUT_FILENO);
+        libc::dup2(err_fd, libc::STDERR_FILENO);
+    }
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(action));
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    unsafe {
+        libc::dup2(saved_out, libc::STDOUT_FILENO);
+        libc::dup2(saved_err, libc::STDERR_FILENO);
+        libc::close(saved_out);
+        libc::close(saved_err);
+    }
+    drop(out_file);
+    drop(err_file);
+    let result = match outcome {
+        Ok(result) => result,
+        Err(_) => Err("operation panicked".to_string()),
+    };
+    (result, out_path, err_path)
+}
+
+fn replay_file(path: &Path, to_stderr: bool) {
+    if path.as_os_str().is_empty() {
+        return;
+    }
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return;
+    };
+    if to_stderr {
+        let mut target = std::io::stderr().lock();
+        let _ = std::io::copy(&mut file, &mut target);
+        let _ = std::io::Write::flush(&mut target);
+    } else {
+        let mut target = std::io::stdout().lock();
+        let _ = std::io::copy(&mut file, &mut target);
+        let _ = std::io::Write::flush(&mut target);
+    }
+}
+
+fn read_sample(path: &Path) -> String {
+    if path.as_os_str().is_empty() {
+        return String::new();
+    }
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let mut buffer = [0u8; 1024];
+    let read = std::io::Read::read(&mut file, &mut buffer).unwrap_or(0);
+    String::from_utf8_lossy(&buffer[..read]).into_owned()
+}
+
+fn trace_sample(out_path: &Path, err_path: &Path, message: &str) -> String {
+    let mut combined = read_sample(out_path);
+    combined.push_str(&read_sample(err_path));
+    if combined.trim().is_empty() {
+        message.to_string()
+    } else {
+        combined
     }
 }
 
@@ -97,10 +257,12 @@ fn run() -> Result<ExitCode, String> {
     // content gate validates the proposal and the suite, so the pre-route
     // missing-path check must not refuse the target it is about to create.
     let creates = args.first().is_some_and(|arg| arg == "heal")
-        && args
-            .iter()
-            .any(|arg| arg == "--from" || arg == "--content");
+        && args.iter().any(|arg| arg == "--from" || arg == "--content");
+    let inspects = args
+        .first()
+        .is_some_and(|arg| matches!(arg.as_str(), "inspect-media" | "inspect_media"));
     if !creates
+        && !inspects
         && let Some(missing) =
             route::missing_at_path(&args).or_else(|| route::missing_bare_path(&args))
     {
@@ -110,9 +272,9 @@ fn run() -> Result<ExitCode, String> {
     if let Some(code) = vision_server::maybe_command(&raw)? {
         return Ok(code);
     }
-    let verb = raw.first().map(|word| {
-        operations::canonical_cli_verb(word).unwrap_or(word.as_str())
-    });
+    let verb = raw
+        .first()
+        .map(|word| operations::canonical_cli_verb(word).unwrap_or(word.as_str()));
     match verb {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => {
@@ -121,6 +283,7 @@ fn run() -> Result<ExitCode, String> {
             }
             return ask::ask_command(&raw[1..]);
         }
+        Some("inspect-media") => return image::inspect_media_command(&raw[1..]),
         Some("tool") => return tool::command(&raw[1..]),
         Some("audit") => {
             return Err(
@@ -140,6 +303,7 @@ fn run() -> Result<ExitCode, String> {
         Some("summarize") => return summary::summary_command(&raw[1..]),
         Some("demo") => return demo::demo_command(&raw[1..]),
         Some("mcp") => return mcp::command(&raw[1..]),
+        Some("logs") => return logs::logs_command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -180,6 +344,8 @@ fn run() -> Result<ExitCode, String> {
                 ExitCode::SUCCESS
             });
         }
+        Some("train") => return train::train_command(&raw[1..]),
+        Some("model") => return train::model_command(&raw[1..]),
         Some("update") => return update_cmd::update_command(&raw[1..]),
         Some("undo") => return undo::undo_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
@@ -1056,20 +1222,25 @@ Library:
   rheo ls [--index] [--json]
   rheo rm <name>
   rheo ledger [add <name>|reindex]
+  rheo train library [--model-dir DIR] [--json]
+  rheo train <dir> [--model-dir DIR] [--json]
+  rheo train usage [--root DIR] [--model-dir DIR] [--json]
+  rheo model verify|stats|show|construction|domains [--model-dir DIR] [--json]
   rheo receipt --ledger <path> [--json]
   rheo receipt --assess <FILE[:FN]> [--prose] [--core] [--goal CLAIM] [--heal] [--json]
   rheo receipt --diff <PATCH|-> [--root DIR] [--base REV] [--scope PATH]... [--strict] [--json]
   rheo heal <FILE:FN> --goal CLAIM [--write] [--json]
   rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]
   rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--json]
-  rheo optimize|simplify|condense <project|dir|file|fn> [--root DIR] [--lossy] [--write] [--json]
-  rheo summarize|overview <document|code> [--json]
+  rheo optimize <project|dir|file|fn> [--root DIR] [--lossy] [--write] [--json]
+  rheo summarize <document|code> [--json]
   rheo generate <document|prompt> [--root DIR] [--write] [--json]
   rheo generate --review <document> [--root DIR] [--json]
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]
   rheo mcp serve                       the stdio MCP server (tools are rheo_*)
+  rheo logs tail [PATTERN] [-f]        read/follow today's trace log
 
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]
@@ -1091,6 +1262,8 @@ Ask options (debugging essentials):
       --constants FILE   Rust source for a cross-domain join
       --map FILE         `term<TAB>SYMBOL` map for the join
       --json             Machine-readable answer: status, reason, rows
+      --model-only       Answer a bare question from domain-model.rheom, ignoring the library
+      --library-only     Force the library answer path (default when library has books)
       --seed N           Fix the seed for a roll (dice or coin prompts)
       --explain          Show profile, method, gate counts, refused candidates
       --why              Show why the first witness won
