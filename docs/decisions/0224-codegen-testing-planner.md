@@ -88,3 +88,15 @@ matches; report digest includes volatile timings/temp paths; a second runner or
 OCR flag table appears; the loop exceeds three passes or rewrites generated
 source outside Rheo; a generated project is hand-edited; replay disagrees with
 the recorded stable projection.
+
+
+**Vector Pac-Man review (2026-12-16).** The maze renderer gained an optional
+vector SVG mode (`RHEO_VECTOR_DIR`): rounded blue maze wall cells, circular
+pellets/power pellets, a mouth-vector yellow actor rotated by direction, four
+colored ghost bodies with eyes, and a vector score HUD; terminal ASCII remains
+the default for existing tests. The maze loop gained timed key scripts
+(`RHEO_KEY_SCRIPT=frame:key,...`) and now actually calls the declared
+`contact` rule each tick, fixing a gameplay bug where ghost collision never
+ended the game. A 48-frame/8s, 6 fps vector demo with `a/w/d/s` turns reached
+`score 480` alive, with the actor moving across the maze and ghosts tracking;
+frames were rasterized from the generated game's own SVGs.

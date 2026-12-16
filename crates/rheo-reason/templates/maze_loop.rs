@@ -5,6 +5,25 @@ fn main() {
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(if demo { {demo_frames} } else { u32::MAX });
     let trace = std::env::var_os("RHEO_TRACE").is_some();
+    let key_script: Vec<(u32, u8)> = std::env::var("RHEO_KEY_SCRIPT")
+        .ok()
+        .map(|spec| {
+            spec.split(',')
+                .filter_map(|entry| {
+                    let (at, key) = entry.trim().split_once(':')?;
+                    let at = at.trim().parse::<u32>().ok()?;
+                    let key = match key.trim().to_ascii_lowercase().as_str() {
+                        "w" | "up" => b'w',
+                        "s" | "down" => b's',
+                        "a" | "left" => b'a',
+                        "d" | "right" => b'd',
+                        _ => return None,
+                    };
+                    Some((at, key))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let _raw = RawMode::new(!demo);
     if !demo {
         print!("\x1b[?25l");
@@ -53,6 +72,17 @@ fn main() {
     let mut escape = 0u8;
 
     loop {
+        for (at, key) in &key_script {
+            if *at == frames {
+                match *key {
+                    b'w' => {state}.dir = (0, -1),
+                    b's' => {state}.dir = (0, 1),
+                    b'a' => {state}.dir = (-1, 0),
+                    b'd' => {state}.dir = (1, 0),
+                    _ => {}
+                }
+            }
+        }
         loop {
             match rx.try_recv() {
                 Ok(b'q') => return,
@@ -85,6 +115,7 @@ fn main() {
         }
         {step}(&mut {state});
         {chase}(&mut {state});
+        {contact}(&mut {state});
         {collect}(&mut {state});
         {render}(&{state});
         frames += 1;

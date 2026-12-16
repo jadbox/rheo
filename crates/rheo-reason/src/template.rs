@@ -281,7 +281,7 @@ pub const TEMPLATES: &[Template] = &[
         effect: EffectKind::Write,
         params: &["render", "state", "state_ty", "controls"],
         fields: &[
-            "width", "height", "walls", "player", "ghosts", "pellets", "score",
+            "width", "height", "walls", "player", "ghosts", "pellets", "score", "dir",
         ],
         source: include_str!("../templates/maze_render.rs"),
     },
@@ -301,6 +301,7 @@ pub const TEMPLATES: &[Template] = &[
             "ghost_count",
             "step",
             "chase",
+            "contact",
             "collect",
             "won",
             "render",
