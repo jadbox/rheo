@@ -1,18 +1,21 @@
 //! Daily trace log shared by MCP, CLI, and OpenAI-compatible service.
 //!
-//! The trace stores full request parameters and a 144-character sample of the
-//! output. It is enabled by default at `~/.cache/rheo/trace/`, rotates daily,
-//! and deletes earlier days before appending today's first event.
-//! `RHEO_TRACE_LOG=0` disables it; any other value is a directory override.
+//! The trace stores full request parameters, a 144-character sample, and a
+//! plain-text sidecar with the full output (`raw_answer_file`). It is enabled
+//! by default at `~/.cache/rheo/trace/`, rotates daily, and deletes earlier
+//! days before appending today's first event. `RHEO_TRACE_LOG=0` disables it;
+//! any other value is a directory override.
 
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SAMPLE_CHARS: usize = 144;
 const DEFAULT_DIR: &str = ".cache/rheo/trace";
+static RAW_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// First `SAMPLE_CHARS` Unicode scalar values of an output.
 pub fn sample(text: &str) -> String {
@@ -74,9 +77,11 @@ pub fn log(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     let secs = now.as_secs();
-    let today = format!("trace-{}.jsonl", day_name(secs));
-    prune_old(&dir, &today);
+    let day = day_name(secs);
+    let today = format!("trace-{day}.jsonl");
+    prune_old(&dir, &today, &day);
     let path = dir.join(&today);
+    let raw_file = write_raw(&dir, &day, output, now);
     let line = json!({
         "ts": secs,
         "ts_ms": secs.saturating_mul(1000).saturating_add(now.subsec_millis() as u64),
@@ -85,6 +90,7 @@ pub fn log(
         "params": params,
         "output_sample": sample(output),
         "output_chars": output.chars().count(),
+        "raw_answer_file": raw_file.map(|path| path.to_string_lossy().into_owned()),
         "error": error,
         "ms": ms,
     })
@@ -95,17 +101,47 @@ pub fn log(
     }
 }
 
-fn prune_old(dir: &Path, today: &str) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if name.starts_with("trace-") && name.ends_with(".jsonl") && name != today {
-            let _ = fs::remove_file(entry.path());
+/// The full output as plain text beside the JSONL metadata; a debugging aid
+/// that keeps the sampled row small and unescaped in the sidecar file.
+fn write_raw(dir: &Path, day: &str, output: &str, now: std::time::Duration) -> Option<PathBuf> {
+    let raw_dir = dir.join("raw");
+    fs::create_dir_all(&raw_dir).ok()?;
+    let seq = RAW_SEQ.fetch_add(1, Ordering::Relaxed);
+    let stamp = now.as_millis();
+    let name = format!("raw-{day}-{stamp}-{}-{seq}.txt", std::process::id());
+    let path = raw_dir.join(name);
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)
+        .ok()?;
+    file.write_all(output.as_bytes()).ok()?;
+    Some(path)
+}
+
+fn prune_old(dir: &Path, today: &str, day: &str) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if name.starts_with("trace-") && name.ends_with(".jsonl") && name != today {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    let raw_dir = dir.join("raw");
+    let keep = format!("raw-{day}-");
+    if let Ok(entries) = fs::read_dir(raw_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if name.starts_with("raw-") && !name.starts_with(&keep) {
+                let _ = fs::remove_file(entry.path());
+            }
         }
     }
 }

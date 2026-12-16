@@ -7786,6 +7786,13 @@ mod tests {
         let sample = row["output_sample"].as_str().expect("sample");
         assert!(sample.contains("messages"), "{row:?}");
         assert!(sample.chars().count() <= 144, "{row:?}");
+        let raw_file = row["raw_answer_file"].as_str().expect("raw answer file");
+        let raw = fs::read_to_string(raw_file).expect("raw answer text");
+        assert!(raw.contains("messages"), "{raw}");
+        assert_eq!(
+            raw.chars().count() as u64,
+            row["output_chars"].as_u64().expect("output chars")
+        );
         assert_eq!(row["error"], true, "{row:?}");
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&trace);

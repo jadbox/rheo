@@ -1448,6 +1448,14 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
     assert!(sample.chars().count() <= 144, "{sample:?}");
     assert!(!sample.is_empty(), "{call:?}");
     assert_eq!(call["error"], false, "{call:?}");
+    let raw_file = call["raw_answer_file"].as_str().expect("raw answer file");
+    let raw = std::fs::read_to_string(raw_file).expect("raw answer text");
+    assert_eq!(
+        raw.chars().count() as u64,
+        call["output_chars"].as_u64().expect("output chars")
+    );
+    assert!(raw.chars().count() > 144, "{raw:?}");
+    assert!(raw.contains('\n'), "raw sidecar keeps unescaped text: {raw:?}");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&root);
 }

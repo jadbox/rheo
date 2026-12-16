@@ -41,11 +41,14 @@ fn daily_log(dir: &Path) -> PathBuf {
 fn cli_trace_logs_full_args_and_output_sample_and_logs_tail_filters() {
     let trace = scratch("cli");
     std::fs::write(trace.join("trace-2000-01-01.jsonl"), "{}\n").unwrap();
+    std::fs::create_dir_all(trace.join("raw")).unwrap();
+    std::fs::write(trace.join("raw/raw-2000-01-01-old.txt"), "old").unwrap();
     let version = run(&["version"], &[("RHEO_TRACE_LOG", &trace)]);
     assert!(version.status.success());
     let stdout = String::from_utf8_lossy(&version.stdout);
     assert!(stdout.contains("rheo"), "{stdout}");
     assert!(!trace.join("trace-2000-01-01.jsonl").exists());
+    assert!(!trace.join("raw/raw-2000-01-01-old.txt").exists());
     let path = daily_log(&trace);
     let rows: Vec<Value> = std::fs::read_to_string(&path)
         .unwrap()
@@ -63,6 +66,13 @@ fn cli_trace_logs_full_args_and_output_sample_and_logs_tail_filters() {
         row["output_sample"]
             .as_str()
             .is_some_and(|s| s.chars().count() <= 144)
+    );
+    let raw_file = row["raw_answer_file"].as_str().expect("raw answer file");
+    let raw = std::fs::read_to_string(raw_file).expect("raw answer text");
+    assert!(raw.contains("rheo"), "{raw}");
+    assert_eq!(
+        raw.chars().count() as u64,
+        row["output_chars"].as_u64().expect("output chars")
     );
 
     let tailed = run(
