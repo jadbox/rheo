@@ -2937,6 +2937,6 @@ fn natural_questions_answer_through_the_openai_service() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 17);
+    assert_eq!(checked, 19);
     service.stop();
 }

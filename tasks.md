@@ -50,12 +50,16 @@ about an attached note currently fail even when the document states the fact
 directly, while stricter query registers already work.
 
 **Landed (2026-12-16).** `crates/rheo-read/tests/fixtures/natural/questions.tsv`
-is a 17-row prompt bank over note/contradiction/state-change fixtures and repo
+is a 19-row prompt bank over note/contradiction/state-change fixtures and repo
 prose. Reader test `natural_questions` measures **15 answered-with-support, 1
-clean consistency check, 1 named refusal** (baseline before frames: 8 answered;
+clean consistency check, 3 named refusals** (baseline before frames: 8 answered;
 event-role, value, and property rows missed). The same bank passes CLI+MCP
 (`natural_questions_match_across_cli_and_mcp`) and OpenAI service
-(`natural_questions_answer_through_the_openai_service`). `query::frames`
+(`natural_questions_answer_through_the_openai_service`). Unresolved attributes
+now name the missing property
+(``no attested property `color` for subject `liver`; attested properties: ...``)
+instead of a generic event-kind refusal.
+`query::frames`
 projects admitted claims/events into clause frames with subject, predicate,
 object, sentence/proof span, page, and year; ordinary `what does ...`,
 `what ... like`, state/property, and weight questions resolve with WordNet

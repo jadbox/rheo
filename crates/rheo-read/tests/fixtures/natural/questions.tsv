@@ -7,6 +7,8 @@ event	note.md	What does the kidney do?	answer	filters blood
 value	note.md	What is the weight of the liver?	answer	1.5 kilograms
 value	note.md	What does the liver weigh?	answer	1.5 kilograms
 property	note.md	What is the liver like?	answer	is brown
+property_refusal	note.md	What color is the liver?	unknown	no attested property
+property_refusal	note.md	What is the color of the liver?	unknown	no attested property
 yes_no	note.md	Is the liver brown?	answer	asserts
 yes_no	note.md	Is the kidney brown?	answer	denies
 state	note.md	Is the liver healthy?	answer	asserts

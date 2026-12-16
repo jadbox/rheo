@@ -34,10 +34,42 @@ pub(crate) fn reply(question: &str, graph: &GraphReport, wordnet: &WordNet) -> O
                 .as_deref()
                 .is_none_or(|predicate| predicate_matches(frame, predicate, wordnet))
         })
+        .filter(|frame| {
+            parsed
+                .attribute
+                .as_deref()
+                .is_none_or(|attribute| frame_attribute_matches(frame, attribute))
+        })
         .filter(|frame| parsed.year.is_none_or(|year| frame.year == Some(year)))
         .filter(|frame| !parsed.properties_only || is_property_frame(frame))
         .collect();
     if matched.is_empty() {
+        if let Some(attribute) = parsed.attribute.as_deref() {
+            let available: Vec<String> = frames
+                .iter()
+                .filter(|frame| subject_matches(&frame.subject, &parsed.subject))
+                .filter(|frame| is_property_frame(frame))
+                .map(|frame| {
+                    if frame.raw_object.is_empty() {
+                        frame.raw_verb.clone()
+                    } else {
+                        format!("{} {}", frame.raw_verb, frame.raw_object)
+                    }
+                })
+                .collect();
+            let suffix = if available.is_empty() {
+                String::new()
+            } else {
+                format!("; attested properties: {}", available.join(", "))
+            };
+            return Some(Reply::unknown(
+                question,
+                format!(
+                    "no attested property `{attribute}` for subject `{}`{suffix}",
+                    parsed.subject
+                ),
+            ));
+        }
         let predicate = parsed
             .predicate
             .as_deref()
@@ -96,6 +128,7 @@ fn row_label(frame: &ClauseFrame, specific: bool) -> String {
 struct ParsedQuestion {
     subject: String,
     predicate: Option<String>,
+    attribute: Option<String>,
     year: Option<u32>,
     properties_only: bool,
 }
@@ -123,17 +156,45 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
         return (!subject.is_empty()).then_some(ParsedQuestion {
             subject,
             predicate: None,
+            attribute: None,
             year: None,
             properties_only: true,
         });
+    } else if let Some(rest) = lower.strip_prefix("what is ") {
+        if let Some(tail) = rest.strip_suffix(" like") {
+            let subject = normalize_subject(tail);
+            return (!subject.is_empty()).then_some(ParsedQuestion {
+                subject,
+                predicate: None,
+                attribute: None,
+                year: None,
+                properties_only: true,
+            });
+        }
+        if let Some((attribute, subject)) = rest.split_once(" of ") {
+            let attribute = normalize_phrase(attribute);
+            let subject = normalize_subject(subject);
+            return (!attribute.is_empty() && !subject.is_empty()).then_some(ParsedQuestion {
+                subject,
+                predicate: None,
+                attribute: Some(attribute),
+                year: None,
+                properties_only: true,
+            });
+        }
+        return None;
     } else {
-        let rest = lower
-            .strip_prefix("what is ")
-            .and_then(|rest| rest.strip_suffix(" like"))?;
-        let subject = normalize_subject(rest);
-        return (!subject.is_empty()).then_some(ParsedQuestion {
+        let rest = lower.strip_prefix("what ")?;
+        let (attribute, subject) = rest.split_once(" is ")?;
+        let attribute = normalize_phrase(attribute);
+        let subject = normalize_subject(subject);
+        if attribute.is_empty() || subject.is_empty() {
+            return None;
+        }
+        return Some(ParsedQuestion {
             subject,
             predicate: None,
+            attribute: Some(attribute),
             year: None,
             properties_only: true,
         });
@@ -170,6 +231,7 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
     (!subject.is_empty()).then_some(ParsedQuestion {
         subject,
         predicate,
+        attribute: None,
         year,
         properties_only: false,
     })
@@ -202,6 +264,17 @@ fn subject_matches(frame_subject: &str, question_subject: &str) -> bool {
     frame == wanted
         || format!(" {frame} ").contains(&format!(" {wanted} "))
         || format!(" {wanted} ").contains(&format!(" {frame} "))
+}
+
+fn frame_attribute_matches(frame: &ClauseFrame, attribute: &str) -> bool {
+    let attribute = normalize_phrase(attribute);
+    !attribute.is_empty()
+        && (normalize_phrase(&frame.raw_object)
+            .split_whitespace()
+            .any(|word| word == attribute)
+            || normalize_phrase(&frame.raw_verb)
+                .split_whitespace()
+                .any(|word| word == attribute))
 }
 
 fn is_property_frame(frame: &ClauseFrame) -> bool {
