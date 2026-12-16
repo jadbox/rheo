@@ -410,7 +410,7 @@ fn build_prompt(
     }
     if review_glitch_intent(question) {
         prompt.push_str(
-            "\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Do not dismiss odd colored patches, tile misalignment, floating blocks, seams, or clipping as intentional low-poly style merely because the rest of the render is stylized; report them as defects unless they are clearly coherent with the object and perspective. Put the most serious defects under ODDITIES, then end with exactly one line: `VERDICT: critical defects present` (floating/misaligned pattern patches, tile/texture breaks, seams, holes, clipping), `VERDICT: usable with defects` (only minor lighting/aliasing), or `VERDICT: clean`.",
+            "\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check: (1) hard-edged flat-color blocks, bars, or patches that float, cut across the surface grid, or do not follow perspective; (2) solid black irregular/rectangular cutouts in a lit scene = holes or missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips = tearing or seams. Do not dismiss these as intentional low-poly/UI style unless they are clearly integral and coherent. Put the most serious defects under ODDITIES. If you report any of (1)-(3), floating/misaligned tiles, clipping, or broken geometry, the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor lighting/aliasing with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.",
         );
     }
     prompt
@@ -437,7 +437,7 @@ fn build_video_prompt(question: &str, duration: f64, scan: Option<&TemporalScan>
         prompt.push_str("\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain.");
     }
     if review_glitch_intent(question) {
-        prompt.push_str("\n\nCritical review rule: act as a skeptical defect reviewer. Do not rationalize odd floor/ceiling tile shapes, popping, or reshuffling as intentional low-poly style; compare consecutive frames and report temporal surface defects with frame intervals. End with exactly one line: `VERDICT: critical defects present` (popping/reshuffling/flicker, tile or pattern breaks, holes, tearing, seams), `VERDICT: usable with defects` (only minor aliasing/lighting), or `VERDICT: clean`.");
+        prompt.push_str("\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check across consecutive frames: (1) hard-edged flat-color blocks/bars/patches that pop, reshuffle, flicker, float, or break the surface grid; (2) solid black irregular/rectangular cutouts in a lit scene = holes/missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips/bands = tearing/seams; (4) clipping or broken geometry. Do not rationalize these as intentional low-poly/UI style. Put the most serious defects under ODDITIES with frame intervals. If you report any of (1)-(4), the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor aliasing/lighting with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.");
     }
     prompt
 }
@@ -2308,6 +2308,8 @@ mod tests {
         assert!(prompt.contains("Critical review rule"), "{prompt}");
         assert!(prompt.contains("VERDICT:"), "{prompt}");
         assert!(prompt.contains("patterned surfaces"), "{prompt}");
+        assert!(prompt.contains("hard-edged"), "{prompt}");
+        assert!(prompt.contains("Do not use any other verdict wording"), "{prompt}");
         let neutral = build_prompt("Describe this image.", None, None, None, None);
         assert!(!neutral.contains("Critical review rule"), "{neutral}");
     }

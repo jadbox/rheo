@@ -56,3 +56,49 @@ floor shapes as intentional low-poly style.
 - A clean/static clip gets a critical verdict from the telemetry alone.
 - The scan reads sampled frames instead of every native frame, or the output
   omits the telemetry/verdict required by review prompts.
+
+
+## Polish validation (2026-12-16)
+
+**Perplexity-sourced scene checks.** Four game screenshots were located through
+Perplexity search with published captions/descriptions: GTA VI Launch Gallery
+`Vice City 15` (boats between viewer and skyline) and `Jason and Lucia 16`
+(foreground tree framing distant city at low sun); *The Single Player*'s Elite
+Dangerous Asp Explorer (blue exhaust toward the ringed/eclipsed planet with the
+Milky Way behind); and Tomb Raider's `Cappadocia` chamber (cavernous room with
+futuristic technology and artifacts). Rheo image descriptions matched the core
+scene in **4/4** cases (coastal marina + boats + skyline; silhouette tree +
+grassy hill + car/figures + hazy skyline; spacecraft + eclipsed body + blue
+engine flares + nebula/stars; cavern chamber + skylight + chains + three
+glowing machines + circular floor). Game/franchise names are metadata, not
+image pixels, so Rheo does not invent them.
+
+**Injected image glitches (4/4 caught).**
+- GTA VI marina: floating flat-color polygons cutting across water/docks ->
+  `critical defects present` (major rendering artifacts, floating geometry,
+  pattern break).
+- GTA VI sunset: ragged black cutout + magenta block -> `critical defects
+  present` (floating black geometry and magenta block).
+- Elite Dangerous: offset horizontal tear band + white/black seam lines +
+  orange block -> `critical defects present` (severe tearing, seams, clipping).
+- Tomb Raider: wrong-perspective colored tile grid + black bar -> after the
+  explicit (1)-(3) check rule, `critical defects present` (artifact bars,
+  tearing/seams).
+
+**3-second clips (36 native frames at 12 fps, 3.00s, 640x360).**
+- Clean sunset pan: temporal scan highlighted the tree area (3.1x global) but
+  the review contextualized it as coherent foliage and kept the clip clean.
+- Tomb Raider tile popping/reshuffling: scan bottom-center 3.7x/3.6x; review
+  `critical defects present`.
+- Elite Dangerous tearing + orange-block flicker: scan 2.7x/2.5x and 33
+  spike transitions; review named horizontal white/black tearing bars and
+  `critical defects present`.
+- GTA VI black cutout + colored patches popping: scan 2.5x/2.3x and 12 spike
+  transitions; review reported black/colored overlays popping and reshuffling,
+  `critical defects present`.
+
+**Prompt polish.** The critical rule now explicitly names (1) hard-edged
+flat-color blocks/bars/patches, (2) solid black cutouts as holes/missing texture,
+(3) straight offset/duplicated cuts as tearing/seams, and (4) clipping/broken
+geometry; reporting any requires `VERDICT: critical defects present`. Clean
+reference screenshots remained `VERDICT: clean`; a clean pan clip stayed clean.

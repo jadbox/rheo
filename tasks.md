@@ -337,6 +337,18 @@ prior miss on `q2_720_cand.mp4` (`Flicker: Not visible`, `Popping: Not
 visible`). Unit tests: image lib 13 passed, MCP short-video test passed, clippy
 `-D warnings` clean. See decision 0223.
 
+**Polish validation (2026-12-16).** Perplexity-sourced screenshots (GTA VI
+Launch Gallery `Vice City 15`/`Jason and Lucia 16`, *The Single Player* Elite
+Dangerous Asp Explorer, Tomb Raider `Cappadocia`) produced scene descriptions
+matching published captions **4/4**. Injected image glitches — floating color
+polygons, black cutout + magenta block, horizontal tear band/seams + orange
+block, wrong-perspective tile grid + black bar — were reported with
+`critical defects present` **4/4**. Three 3-second clips (tile popping, tearing +
+flicker, black cutout + patches) were caught with scan/verdict critical; a
+clean 3-second pan baseline stayed clean despite scan highlighting coherent tree
+motion. Prompt checks now explicitly name hard-edged patches, black cutouts as
+holes, straight cuts as tearing/seams, and verdict consistency.
+
 **Falsifier.** A glitchy clip/frame review returns clean despite the scan's
 unstable regions or obvious patterned-surface breaks; telemetry alone yields a
 critical verdict on a static clip; telemetry is missing from prompt/output; or
