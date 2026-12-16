@@ -112,6 +112,22 @@ pub fn json_body<T: Serialize>(value: &T) -> Result<String, String> {
 
 /// Write two model files atomically: both temp files are written first, then
 /// renamed into place. A serialize/disk failure leaves the old pair intact.
+/// Atomically write one model file via a temp sibling and rename.
+pub fn atomic_save(dir: &Path, name: &str, body: &str) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let path = dir.join(name);
+    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{name}.tmp-{}-{sequence}", std::process::id()));
+    let outcome = (|| -> Result<(), String> {
+        fs::write(&tmp, body).map_err(|error| format!("{}: {error}", tmp.display()))?;
+        fs::rename(&tmp, &path).map_err(|error| format!("{}: {error}", path.display()))
+    })();
+    if outcome.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    outcome
+}
+
 pub fn atomic_save_pair(
     dir: &Path,
     first_name: &str,

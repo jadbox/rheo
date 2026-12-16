@@ -1351,3 +1351,24 @@ domain claim extraction useful 2/neutral 6 (OpenLogic +50, Calculus +17),
 schema routing useful 8, form retrieval useful 8/witness-only 5, proof
 derivation neutral 2; per-scheme held-out: language 200/202, logic 212/227,
 markup 132/132, mathematics 95/95, shell 33/33, law 5/5. `model verify` passes.
+
+
+### 12.38 Shared learning ledger core (§3.1–3.3 slice)
+
+`rheo_host::ledger::LearningLedger` now persists
+`learning-ledger.rheom` atomically with content-addressed events chained by
+parent id. Event kinds are `observe` (evidence summaries), `propose`/`judge`
+(hypotheses), `conflict` (named receipts), `exchange` (two-way teaching), and
+`ablation` (usefulness deltas); `ledger_id` hashes the whole chain. `append_once`
+keeps repeated runs idempotent, and `verify` rejects tampering, reordering, or
+dropping an event. Domain training emits all six kinds where available and
+projects `DomainManifest.exchanges` from `Exchange` events; shape absorption
+emits `domain-model -> shape-model` exchanges and projects its manifest from the
+chain. `model ledger --json`, `model verify --json`, and `model domains --json`
+expose the chain; `learn::atomic_save` provides single-file atomic writes.
+
+Local library migration: 45 ledger events (21 conflicts, 15 ablations, 9
+exchanges), 68 KB, `ledger_id=ledger_0ad61556aee46552`, `model verify` passes.
+Fresh-dir fixture proves equal training runs yield byte-identical ledger
+ids/events and tampering fails. Full fold/replay, cache-on-ledger, and remaining
+shape writes stay open in tasks §3.

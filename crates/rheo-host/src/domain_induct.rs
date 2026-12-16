@@ -3508,6 +3508,13 @@ mod tests {
             .unwrap();
         manifest.verify().unwrap();
         assert!(!manifest.exchanges.is_empty());
+        let ledger = crate::ledger::load(&models).unwrap().unwrap();
+        ledger.verify().unwrap();
+        assert!(ledger
+            .events
+            .iter()
+            .any(|record| matches!(record.event, crate::ledger::LearningEvent::Exchange { .. })));
+        assert_eq!(manifest.exchanges, ledger.exchanges(Some("domain-model")));
         assert!(report
             .exploration
             .ablations
@@ -3819,6 +3826,20 @@ mod tests {
         assert_eq!(first.fingerprints, second.fingerprints);
         assert_eq!(first.conflict_receipts, second.conflict_receipts);
         assert_eq!(first.contributions, second.contributions);
+        let first_ledger = crate::ledger::load(&first_models).unwrap().unwrap();
+        let second_ledger = crate::ledger::load(&second_models).unwrap().unwrap();
+        first_ledger.verify().unwrap();
+        second_ledger.verify().unwrap();
+        assert!(!first_ledger.events.is_empty());
+        assert_eq!(first_ledger.ledger_id, second_ledger.ledger_id);
+        assert_eq!(first_ledger.events, second_ledger.events);
+        assert!(first_ledger.event_kinds().contains_key("observe"));
+        let mut tampered = first_ledger.clone();
+        if let crate::ledger::LearningEvent::Observe { observe } = &mut tampered.events[0].event {
+            observe.source = "tampered".to_string();
+        }
+        tampered.ledger_id = tampered.compute_id();
+        assert!(tampered.verify().is_err());
         let _ = fs::remove_dir_all(&first_dir);
         let _ = fs::remove_dir_all(&second_dir);
     }

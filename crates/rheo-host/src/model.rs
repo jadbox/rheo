@@ -868,6 +868,18 @@ pub fn absorb_domain_forms(
         return Ok(0);
     };
     let mut manifest = load_manifest(dir)?.unwrap_or_default();
+    let mut ledger = crate::ledger::load(dir)?.unwrap_or_default();
+    let mut ledger_dirty = false;
+    for record in &manifest.exchanges {
+        if ledger
+            .append_once(crate::ledger::LearningEvent::Exchange {
+                record: record.clone(),
+            })
+            .1
+        {
+            ledger_dirty = true;
+        }
+    }
     let old_id = model.model_id.clone();
     let mut seen: BTreeSet<(String, String, String)> = BTreeSet::new();
     let mut changed = 0usize;
@@ -906,7 +918,17 @@ pub fn absorb_domain_forms(
         }
     }
     if changed == 0 {
-        if form_sources.is_empty() {
+        if form_sources.is_empty()
+            || manifest.exchanges.iter().any(|exchange| {
+                exchange.teacher == "domain-model"
+                    && exchange.student == "shape-model"
+                    && exchange.teacher_model_id == domain.model_id
+                    && exchange.kind == "domain_forms_to_shape"
+            })
+        {
+            if ledger_dirty {
+                crate::ledger::save(dir, &ledger)?;
+            }
             return Ok(0);
         }
         let record = crate::explore::ExchangeRecord::new(
@@ -921,10 +943,23 @@ pub fn absorb_domain_forms(
             true,
             true,
         );
+        if ledger
+            .append_once(crate::ledger::LearningEvent::Exchange {
+                record: record.clone(),
+            })
+            .1
+        {
+            ledger_dirty = true;
+        }
         if !manifest.exchanges.contains(&record) {
             manifest.exchanges.push(record);
             manifest.exchanges.sort();
             manifest.exchanges.dedup();
+            ledger_dirty = true;
+        }
+        if ledger_dirty {
+            manifest.exchanges = ledger.exchanges(Some("shape-model"));
+            crate::ledger::save(dir, &ledger)?;
             save(dir, &model, &manifest)?;
         }
         return Ok(0);
@@ -937,7 +972,7 @@ pub fn absorb_domain_forms(
     model.parent_id = Some(old_id);
     model.model_id = new_id.clone();
     manifest.model_id = new_id;
-    manifest.exchanges.push(crate::explore::ExchangeRecord::new(
+    let record = crate::explore::ExchangeRecord::new(
         "domain-model",
         "shape-model",
         &domain.model_id,
@@ -951,9 +986,25 @@ pub fn absorb_domain_forms(
         absorbed_sources.into_iter().collect(),
         true,
         true,
-    ));
-    manifest.exchanges.sort();
-    manifest.exchanges.dedup();
+    );
+    if ledger
+        .append_once(crate::ledger::LearningEvent::Exchange {
+            record: record.clone(),
+        })
+        .1
+    {
+        ledger_dirty = true;
+    }
+    if !manifest.exchanges.contains(&record) {
+        manifest.exchanges.push(record);
+        manifest.exchanges.sort();
+        manifest.exchanges.dedup();
+        ledger_dirty = true;
+    }
+    manifest.exchanges = ledger.exchanges(Some("shape-model"));
+    if ledger_dirty {
+        crate::ledger::save(dir, &ledger)?;
+    }
     save(dir, &model, &manifest)?;
     Ok(changed)
 }
@@ -2899,7 +2950,20 @@ mod tests {
                 && exchange.domain_neutral
                 && exchange.evidence_gated
         }), "{:?}", manifest.exchanges);
+        let ledger = crate::ledger::load(&model_dir).unwrap().unwrap();
+        ledger.verify().unwrap();
+        assert!(ledger.events.iter().any(|record| matches!(
+            &record.event,
+            crate::ledger::LearningEvent::Exchange { record }
+                if record.kind == "domain_forms_to_shape"
+        )));
+        assert_eq!(manifest.exchanges, ledger.exchanges(Some("shape-model")));
+        let ledger_id = ledger.ledger_id.clone();
         assert_eq!(absorb_domain_forms(&model_dir, &domain).unwrap(), 0);
+        assert_eq!(
+            crate::ledger::load(&model_dir).unwrap().unwrap().ledger_id,
+            ledger_id
+        );
         assert_eq!(load(&model_dir).unwrap().unwrap().model_id, updated.model_id);
         let _ = fs::remove_dir_all(&dir);
     }

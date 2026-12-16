@@ -199,6 +199,7 @@ training reports stop being separate truth stores.
   for receipts; domain manifest exchanges are projected from `Exchange` events;
   `model ledger --json` and `model verify --json` expose the chain. Fixtures
   assert equal fresh runs have equal ledger ids/events and tampering fails.
+  Local migration: 45 events (21 conflicts, 15 ablations, 9 exchanges), 68 KB.
 - [~] 3.3 Shape learning writes through the ledger. `absorb_domain_forms`
   records `domain-model -> shape-model` `Exchange` events and projects its
   manifest exchanges from the ledger; shape training observations/admissions

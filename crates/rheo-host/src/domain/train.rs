@@ -82,6 +82,18 @@ pub fn train_domains_with_seeds_progress(
     let existing = load_domain_model(dir)?;
     let mut manifest = load_domain_manifest(dir)?.unwrap_or_default();
     let prior_manifest = manifest.clone();
+    let mut ledger = crate::ledger::load(dir)?.unwrap_or_default();
+    let mut ledger_dirty = false;
+    for record in &manifest.exchanges {
+        if ledger
+            .append_once(crate::ledger::LearningEvent::Exchange {
+                record: record.clone(),
+            })
+            .1
+        {
+            ledger_dirty = true;
+        }
+    }
     let cache = learn::TrainCache::new(
         existing.as_ref().map(|model| model.model_id.as_str()),
         &manifest.extractor,
@@ -123,7 +135,7 @@ pub fn train_domains_with_seeds_progress(
         manifest_path: domain_paths(dir).1,
         ..DomainTrainReport::default()
     };
-    let mut dirty = !cache_valid;
+    let mut dirty = !cache_valid || ledger_dirty;
     let core_path = match core {
         Some(path) => Some(path.to_path_buf()),
         None => std::env::var_os("RHEO_DOMAIN_CORE")
@@ -361,6 +373,30 @@ pub fn train_domains_with_seeds_progress(
                     status: decision.status.clone(),
                     cause: decision.cause.clone(),
                 });
+                let hypothesis = crate::explore::Hypothesis {
+                    id: decision.id.clone(),
+                    source: decision.source.clone(),
+                    source_hash: decision.source_hash.clone(),
+                    kind: decision.kind.clone(),
+                    name: decision.name.clone(),
+                    role: decision.role.clone(),
+                    section: decision.section.clone(),
+                    locator: decision.locator.clone(),
+                };
+                if ledger
+                    .append_once(crate::ledger::LearningEvent::Propose { hypothesis })
+                    .1
+                {
+                    ledger_dirty = true;
+                }
+                if ledger
+                    .append_once(crate::ledger::LearningEvent::Judge {
+                        decision: decision.clone(),
+                    })
+                    .1
+                {
+                    ledger_dirty = true;
+                }
             }
             exploration.hypotheses.extend(decisions);
             exploration.ablations.extend(hypothesis_ablations);
@@ -407,6 +443,14 @@ pub fn train_domains_with_seeds_progress(
                         true,
                         true,
                     );
+                    if ledger
+                        .append_once(crate::ledger::LearningEvent::Exchange {
+                            record: record.clone(),
+                        })
+                        .1
+                    {
+                        ledger_dirty = true;
+                    }
                     exploration.exchanges.push(record);
                 }
             }
@@ -415,6 +459,25 @@ pub fn train_domains_with_seeds_progress(
             }
             if let Some(evidence) = extracted.evidence.clone() {
                 let id = evidence.compute_id();
+                let observe = crate::ledger::ObserveEvent {
+                    model: "domain-model".to_string(),
+                    schema: evidence.schema.clone(),
+                    source: evidence.source.clone(),
+                    source_hash: evidence.source_hash.clone(),
+                    evidence: id.clone(),
+                    units: evidence.units_total,
+                    claims: evidence.claims,
+                    references: evidence.references,
+                    held_out_blocks: evidence.held_out_blocks,
+                    held_out_matched: evidence.held_out_matched,
+                    admitted: evidence.admitted,
+                };
+                if ledger
+                    .append_once(crate::ledger::LearningEvent::Observe { observe })
+                    .1
+                {
+                    ledger_dirty = true;
+                }
                 if model.evidence.insert(id, evidence).is_none() {
                     dirty = true;
                 }
@@ -962,43 +1025,6 @@ pub fn train_domains_with_seeds_progress(
             dirty = true;
         }
     }
-    if dirty || !dir.join(DOMAIN_FILE).exists() {
-        model.normalize();
-        let new_id = model.compute_id();
-        model.model_id = new_id.clone();
-        for plan in &mut model.plans {
-            plan.model_id = new_id.clone();
-        }
-        if let Some(old) = &old_model {
-            replay_domain_model(old, &model)?;
-        }
-        if old_id.as_deref() != Some(new_id.as_str()) {
-            model.parent_id = old_id.clone();
-        }
-        model.verify()?;
-        manifest.model_id = new_id.clone();
-        report.promoted_ids.sort();
-        report.promoted_ids.dedup();
-        report.quarantined_ids.sort();
-        report.quarantined_ids.dedup();
-        witness_digests.sort();
-        witness_digests.dedup();
-        plan_ids.sort();
-        plan_ids.dedup();
-        manifest.last_receipt = Some(DomainReceipt {
-            parent_id: model.parent_id.clone(),
-            model_id: new_id,
-            promoted: report.promoted_ids.clone(),
-            quarantined: report.quarantined_ids.clone(),
-            refused_causes: report.refused_causes.clone(),
-            witness_digests,
-            plans: plan_ids,
-        });
-        manifest.exchanges.extend(exploration.exchanges.clone());
-        manifest.exchanges.sort();
-        manifest.exchanges.dedup();
-        save_domain_model(dir, &model, &manifest)?;
-    }
     exploration.accepted = exploration
         .hypotheses
         .iter()
@@ -1031,7 +1057,67 @@ pub fn train_domains_with_seeds_progress(
         ))
     });
     exploration.ablations.dedup();
+    for ablation in &exploration.ablations {
+        if ledger
+            .append_once(crate::ledger::LearningEvent::Ablation {
+                ablation: ablation.clone(),
+            })
+            .1
+        {
+            ledger_dirty = true;
+        }
+    }
+    for receipt in &model.conflict_receipts {
+        if ledger
+            .append_once(crate::ledger::LearningEvent::Conflict {
+                receipt: receipt.clone(),
+            })
+            .1
+        {
+            ledger_dirty = true;
+        }
+    }
+    if ledger_dirty {
+        dirty = true;
+    }
+    exploration.exchanges = ledger.exchanges(Some("domain-model"));
     report.exploration = exploration;
+    if dirty || !dir.join(DOMAIN_FILE).exists() {
+        model.normalize();
+        let new_id = model.compute_id();
+        model.model_id = new_id.clone();
+        for plan in &mut model.plans {
+            plan.model_id = new_id.clone();
+        }
+        if let Some(old) = &old_model {
+            replay_domain_model(old, &model)?;
+        }
+        if old_id.as_deref() != Some(new_id.as_str()) {
+            model.parent_id = old_id.clone();
+        }
+        model.verify()?;
+        manifest.model_id = new_id.clone();
+        report.promoted_ids.sort();
+        report.promoted_ids.dedup();
+        report.quarantined_ids.sort();
+        report.quarantined_ids.dedup();
+        witness_digests.sort();
+        witness_digests.dedup();
+        plan_ids.sort();
+        plan_ids.dedup();
+        manifest.last_receipt = Some(DomainReceipt {
+            parent_id: model.parent_id.clone(),
+            model_id: new_id,
+            promoted: report.promoted_ids.clone(),
+            quarantined: report.quarantined_ids.clone(),
+            refused_causes: report.refused_causes.clone(),
+            witness_digests,
+            plans: plan_ids,
+        });
+        manifest.exchanges = ledger.exchanges(Some("domain-model"));
+        crate::ledger::save(dir, &ledger)?;
+        save_domain_model(dir, &model, &manifest)?;
+    }
     report.model_id = model.model_id.clone();
     report.parent_id = model.parent_id.clone();
     report.domains_total = model.domains.len();

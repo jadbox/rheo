@@ -18,6 +18,7 @@ pub mod schema;
 pub mod shape_schema;
 pub mod form;
 pub mod learn;
+pub mod ledger;
 mod help;
 pub mod improve;
 pub mod model;

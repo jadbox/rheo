@@ -281,6 +281,19 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     let stats_json = json(&stats);
     assert!(stats_json["domain"]["ledger"]["terms"].as_u64().unwrap() > 0, "{stats_json}");
     assert!(stats_json["domain"]["ledger"]["covered_by"].as_u64().is_some(), "{stats_json}");
+    let ledger = run(
+        &["model", "ledger", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[],
+    );
+    assert!(ledger.status.success());
+    let ledger_json = json(&ledger);
+    assert!(ledger_json["events"].as_u64().unwrap() > 0, "{ledger_json}");
+    assert!(ledger_json["kinds"]
+        .as_object()
+        .unwrap()
+        .values()
+        .any(|count| count.as_u64().unwrap_or(0) > 0), "{ledger_json}");
+    assert!(ledger_json["event_log"].is_array(), "{ledger_json}");
     let _ = fs::remove_dir_all(&root);
 }
 

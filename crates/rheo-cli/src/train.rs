@@ -529,14 +529,16 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model verify|stats|show|construction|domains|retract <domain_id> [--reason TEXT] [--model-dir DIR] [--json]\n\
+                    "usage: rheo model verify|stats|show|construction|domains|ledger|retract <domain_id> [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
-                     Inspect the local learned shape model (`shape-model.rheom`) and domain\n\
-                     model (`domain-model.rheom`). Default model dir: ./models (or\n\
+                     Inspect the local learned shape model (`shape-model.rheom`), domain\n\
+                     model (`domain-model.rheom`), and append-only learning ledger\n\
+                     (`learning-ledger.rheom`). Default model dir: ./models (or\n\
                      $RHEO_MODEL_DIR). `construction` lists loop skeletons; `domains` lists\n\
-                     promoted theories, quarantined candidates, expectations, and plans.\n\
-                     `retract` appends a retraction receipt so a false-positive domain stays\n\
-                     in history but no longer answers."
+                     promoted theories, quarantined candidates, expectations, and plans;\n\
+                     `ledger` lists content-addressed observe/propose/judge/conflict/exchange/\n\
+                     ablation events. `retract` appends a retraction receipt so a false-\n\
+                     positive domain stays in history but no longer answers."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -568,7 +570,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     retract_id = Some(other.to_string());
                 } else {
                     return Err(
-                        "model accepts one action: verify, stats, show, construction, domains, or retract <domain_id>"
+                        "model accepts one action: verify, stats, show, construction, domains, ledger, or retract <domain_id>"
                             .to_string(),
                     );
                 }
@@ -577,7 +579,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let action = action.ok_or(
-        "usage: rheo model verify|stats|show|construction|domains|retract <domain_id> [--model-dir DIR] [--json]",
+        "usage: rheo model verify|stats|show|construction|domains|ledger|retract <domain_id> [--model-dir DIR] [--json]",
     )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
@@ -600,6 +602,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     }
                 }
             }
+            let ledger = rheo_host::ledger::load(&dir)?;
             if let Some(domain_model) = &domain_model {
                 domain_model.verify()?;
                 domain_model.verify_links(shape.as_ref())?;
@@ -636,6 +639,8 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "fingerprints": domain_model.as_ref().map(|model| model.fingerprints.len()),
                         "conflict_receipts": domain_model.as_ref().map(|model| model.conflict_receipts.len()),
                         "contributions": domain_model.as_ref().map(|model| model.contributions.len()),
+                        "ledger_id": ledger.as_ref().map(|ledger| ledger.ledger_id.clone()),
+                        "ledger_events": ledger.as_ref().map(|ledger| ledger.events.len()),
                         "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
                         "model": model_path.display().to_string(),
                     }))
@@ -659,6 +664,14 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         domain_model.candidates.len(),
                         domain_model.expectations.len(),
                         domain_model.model_id
+                    );
+                }
+                if let Some(ledger) = &ledger {
+                    println!(
+                        "verified {} ({} events, {})",
+                        rheo_host::ledger::ledger_path(&dir).display(),
+                        ledger.events.len(),
+                        ledger.ledger_id
                     );
                 }
             }
@@ -911,6 +924,9 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 if let Some(shape_manifest) = rheo_host::model::load_manifest(&dir)? {
                     exchanges.extend(shape_manifest.exchanges);
                 }
+                if let Some(ledger) = rheo_host::ledger::load(&dir)? {
+                    exchanges.extend(ledger.exchanges(None));
+                }
                 exchanges.sort();
                 exchanges.dedup();
                 let conflicts: Vec<_> = domain_model
@@ -1088,6 +1104,51 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        "ledger" => {
+            let ledger = rheo_host::ledger::load(&dir)?.unwrap_or_default();
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "ledger_id": ledger.ledger_id,
+                        "semantics": ledger.semantics,
+                        "root": ledger.root,
+                        "events": ledger.events.len(),
+                        "kinds": ledger.event_kinds(),
+                        "exchanges": ledger.exchanges(None),
+                        "conflict_receipts": ledger.conflict_receipts(),
+                        "observations": ledger.observations(None),
+                        "ablations": ledger.ablate(),
+                        "event_log": ledger.events,
+                        "model": rheo_host::ledger::ledger_path(&dir).display().to_string(),
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "ledger: {} ({} events) · {}",
+                    rheo_host::ledger::ledger_path(&dir).display(),
+                    ledger.events.len(),
+                    ledger.ledger_id
+                );
+                for (kind, count) in ledger.event_kinds() {
+                    println!("  {kind}: {count}");
+                }
+                for exchange in ledger.exchanges(None) {
+                    println!(
+                        "  exchange {} {} -> {} [{}] ({}): {}",
+                        exchange.id,
+                        exchange.teacher,
+                        exchange.student,
+                        exchange.kind,
+                        exchange.count,
+                        exchange.witness
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         "retract" => {
             let domain_id = retract_id
                 .as_deref()
@@ -1118,7 +1179,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!(
-            "model: unknown action `{other}`; use verify, stats, show, construction, domains, or retract"
+            "model: unknown action `{other}`; use verify, stats, show, construction, domains, ledger, or retract"
         )),
     }
 }
