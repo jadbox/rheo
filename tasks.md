@@ -369,6 +369,33 @@ Tested CLI prose/code flows against the local library and a scratch model dir
   model answers include source digests without prose; `--model-only` human/JSON
   and named-check narrowing work.
 
+## User-testing findings (2026-12-16): Rust CLI app
+
+Scratch app `tmpagent/user-testing-2026-12-16/app` was built only through
+Rheo's named-file action: hello-world Rust binary → `metadata [file]`
+(size + last-modified time) → `--help`; `cargo` build/test, CLI edge cases,
+and `rheo ask "audit <app>"` pass. Full evidence and proposal:
+[`docs/plan-rust-user-testing.md`](./docs/plan-rust-user-testing.md).
+
+- [ ] **R1 Route-safe literal file actions.** `writes_named_file` must win
+  before `absolutize_documents`/`maybe_spec`/`maybe_file_prompt`/`maybe_build`
+  (or scanning must be quote-aware), `--root` must be canonicalized once, and
+  `maybe_build` must not check process CWD. Evidence: relative `--root`
+  double-prefixed `src/main.rs` and failed verification; code payloads
+  containing `match `, `for `, or `cli` were misrouted to spec/program build;
+  `write a file named` hit `write <path>:<fn>`. Falsifier: payload tokens
+  change the target path or select a non-action route.
+- [ ] **R2 CLI construction family.** Add a guide-backed `CliPlan` (command
+  table, args, effects: print/file-metadata/exit/help, single dispatch+usage
+  source) through `FeatureSpec`/`ChangeSet`, and stop treating every `cli`
+  prompt as a line-filter program (`a lines cli needs a predicate`). Falsifier:
+  renamed binary/command breaks generation, help disagrees with dispatch, or
+  an unsupported effect is guessed.
+- [ ] **R3 Hermetic dogfood fixture.** Cover the write route end-to-end
+  (hello, metadata vs `stat`, `--help`, missing file, audit) with preview/write
+  gates and no direct filesystem shortcut in the test. Falsifier: test passes
+  without the CLI route or skips silently.
+
 ## Guardrails
 
 - `models/shape-model.rheom` and `models/domain-model.rheom` stay out of git
