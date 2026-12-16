@@ -1518,6 +1518,10 @@ fn media_aliases_refuse_a_missing_absolute_path_instead_of_asking_the_library() 
             "{name} gave a misleading hint for an absolute path: {text}"
         );
         assert!(
+            text.contains("retry once the writer finishes"),
+            "{name} did not offer a retry for an asynchronously written path: {text}"
+        );
+        assert!(
             !text.contains("pass --root or an absolute path"),
             "{name} told an absolute path caller to pass an absolute path: {text}"
         );
@@ -1528,6 +1532,80 @@ fn media_aliases_refuse_a_missing_absolute_path_instead_of_asking_the_library() 
             );
         }
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_image_can_be_retried_after_the_writer_finishes() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-media-retry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let image = dir.join("later.png");
+    let model = dir.join("model.gguf");
+    std::fs::write(&model, b"model").expect("model");
+    let mmproj = dir.join("mmproj.gguf");
+    std::fs::write(&mmproj, b"mmproj").expect("mmproj");
+    let script = dir.join("vision.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\necho 'A test scene that appeared later.'\n",
+    )
+    .expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", &script)
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout"));
+    let request = |id: u64| {
+        json!({
+            "jsonrpc":"2.0",
+            "id":id,
+            "method":"tools/call",
+            "params":{
+                "name":"inspect_media",
+                "arguments":{"path":image.to_string_lossy(),"question":"What is here?"}
+            }
+        })
+    };
+    writeln!(stdin, "{}", request(1)).expect("first request");
+    stdin.flush().expect("flush");
+    let mut line = String::new();
+    reader.read_line(&mut line).expect("first response");
+    let first: Value = serde_json::from_str(line.trim()).expect("json first");
+    assert_eq!(first["result"]["isError"], true, "{first}");
+    let first_text = first["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(first_text.contains("retry once the writer finishes"), "{first_text}");
+
+    std::fs::write(&image, PANELS_PNG).expect("image appears");
+    writeln!(stdin, "{}", request(2)).expect("second request");
+    drop(stdin);
+    let mut second_line = String::new();
+    reader.read_line(&mut second_line).expect("second response");
+    let second: Value = serde_json::from_str(second_line.trim()).expect("json second");
+    assert_eq!(second["result"]["isError"], false, "{second}");
+    let second_text = second["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        second_text.contains("A test scene that appeared later."),
+        "{second_text}"
+    );
+    assert!(second_text.contains("advisory, not attested"), "{second_text}");
+    let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
 }
 

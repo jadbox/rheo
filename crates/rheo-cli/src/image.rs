@@ -625,7 +625,7 @@ fn run(
     if !file.is_file() {
         if file.is_absolute() {
             return Err(format!(
-                "image not found: {path} (absolute path does not exist)"
+                "image not found: {path} (absolute path does not exist; check the path or retry once the writer finishes)"
             ));
         }
         let Some(root) = root else {
@@ -754,7 +754,7 @@ fn run_video(
     if !file.is_file() {
         if file.is_absolute() {
             return Err(format!(
-                "video not found: {path} (absolute path does not exist)"
+                "video not found: {path} (absolute path does not exist; check the path or retry once the writer finishes)"
             ));
         }
         let Some(root) = root else {
