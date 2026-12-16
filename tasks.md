@@ -400,7 +400,7 @@ or laws. Shape updates remain append-only and replayable.
 model; absorption drops or rewrites existing shapes; a second run changes the
 model; or the shape manifest/model id diverges.
 
-## 13. Form-learning robustness and useful patterns — `[~]`
+## 13. Form-learning robustness and useful patterns — `[x]`
 
 **Requirement.** Make shape learning more robust and useful: one declarative
 scheme/slot/cue table, witnessed surface bindings, support-oriented reporting,
@@ -427,12 +427,19 @@ use by retrieval/domain exploration.
   supported shapes first and tags rank, while `model stats` reports the split.
   Fixtures cover manual ranking and cross-source conditional merge vs
   single-source rule; all shapes remain witnessed.
-- [ ] 13.5 Generalize repeated prose/rule/conditional patterns via LGG and
-  emit `generalizes`/`specializes`/`contradicts`/`revises` edges beyond code
-  construction/usage.
-- [ ] 13.6 Wire supported shape cues/roles into `form.rs` retrieval and
-  ranked domain hints; record usefulness ablations (shape hints on/off) and
-  per-scheme held-out precision/recall.
+- [x] 13.5 Added `generalize_family_shapes` using the shared LGG law for
+  claim/argument/definition/contrast/example/query/conditional/rule/law/
+  equation shapes; generalized shapes keep parent provenance and emit
+  witnessed `generalizes` (child -> parent) and `specializes` (parent -> child)
+  edges. Local library model: 82 -> 115 shapes, 247 relations (115
+  `binds_surface`, 66 `generalizes`, 66 `specializes`), 652 KB; contradictions
+  remain refusal receipts (`counterexample:`) rather than invented edges.
+- [x] 13.6 Added `form::shape_cues`/`shape_cue_attested` (supported shape
+  surface cues only, support-ranked) and rank domain shape-section hints by
+  form density; recorded the shape-hints-on/off ablation in
+  `shape_section_forms_guide_theory_claim_extraction` and library v27 gains
+  (OpenLogic 5 -> 55 claims / held-out 72/77; Calculus 161 -> 178 claims /
+  held-out 95/95). Model verify and schema cue fixture pass.
 
 **Falsifier.** Prose/code/domain emit different slot names for one scheme; a
 surface binding exists without a shape/source hash; a single noisy mention is

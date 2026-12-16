@@ -23,7 +23,7 @@ pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v6";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v7";
 pub const SHAPE_TIER: &str = "Inferred";
 
 pub const RELATION_KINDS: [&str; 8] = [
@@ -786,7 +786,9 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
     if dirty || !model_dir.join(MODEL_FILE).exists() {
         let generalized = generalize_usage_shapes(&mut model)?;
         let construction_generalized = generalize_construction_shapes(&mut model)?;
-        report.shapes_generalized = generalized + construction_generalized;
+        let family_generalized = generalize_family_shapes(&mut model)?;
+        report.shapes_generalized =
+            generalized + construction_generalized + family_generalized;
         model.normalize();
         let new_id = model.compute_id();
         model.model_id = new_id.clone();
@@ -1246,6 +1248,78 @@ fn generalize_construction_shapes(model: &mut ShapeModel) -> Result<usize, Strin
                 }
             }
             added += 1;
+        }
+    }
+    Ok(added)
+}
+
+const FAMILY_GENERALIZE_SCHEMES: &[&str] = &[
+    "claim", "argument", "definition", "contrast", "example", "query", "conditional",
+    "rule", "law", "equation",
+];
+
+/// Generalize pairs of same-scheme prose/form shapes with the shared LGG law.
+/// Every generalized node keeps both parents' provenance and emits witnessed
+/// `generalizes` (child -> parent) and `specializes` (parent -> child) edges.
+fn generalize_family_shapes(model: &mut ShapeModel) -> Result<usize, String> {
+    let mut added = 0usize;
+    for scheme in FAMILY_GENERALIZE_SCHEMES {
+        let parents: Vec<ShapeRecord> = model
+            .shapes
+            .iter()
+            .filter(|shape| shape.scheme == *scheme)
+            .cloned()
+            .collect();
+        for left_at in 0..parents.len() {
+            for right_at in (left_at + 1)..parents.len() {
+                let left = &parents[left_at];
+                let right = &parents[right_at];
+                if canonical_json(&left.pattern) == canonical_json(&right.pattern) {
+                    continue;
+                }
+                let Some(generalization) = rheo_reason::anti_unify::generalize(
+                    &value_to_core(&left.pattern),
+                    &value_to_core(&right.pattern),
+                ) else {
+                    continue;
+                };
+                let Some(pattern) = core_to_value(&generalization.term) else {
+                    continue;
+                };
+                if canonical_json(&pattern) == canonical_json(&left.pattern)
+                    || canonical_json(&pattern) == canonical_json(&right.pattern)
+                {
+                    continue;
+                }
+                let mut slots = BTreeMap::new();
+                collect_slot_vars(&pattern, &mut slots);
+                let mut provenance = left.provenance.clone();
+                provenance.extend(right.provenance.clone());
+                provenance.sort();
+                provenance.dedup();
+                let mut candidate = ShapeRecord::new(*scheme, slots, pattern, provenance);
+                candidate.id = candidate.compute_id();
+                if model.shapes.iter().any(|shape| shape.id == candidate.id) {
+                    continue;
+                }
+                if admit_shape(model, &candidate).is_err() {
+                    continue;
+                }
+                let id = candidate.id.clone();
+                model.upsert(candidate);
+                for parent in [left, right] {
+                    for (kind, from, to, witness) in [
+                        ("generalizes", id.clone(), parent.id.clone(), format!("lgg:{}", parent.id)),
+                        ("specializes", parent.id.clone(), id.clone(), format!("specialize:{}", parent.id)),
+                    ] {
+                        let edge = json!({"from": from, "kind": kind, "to": to, "witness": witness});
+                        if !model.relations.contains(&edge) {
+                            model.relations.push(edge);
+                        }
+                    }
+                }
+                added += 1;
+            }
         }
     }
     Ok(added)
@@ -2920,6 +2994,41 @@ mod tests {
             .expect("ranked rule");
         assert!(conditional_at < rule_at, "conditional should outrank single-source rule");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn family_lgg_emits_generalizes_and_specializes_edges_with_witnesses() {
+        let mut model = ShapeModel::empty();
+        let make = |pattern: Value| {
+            let mut shape = ShapeRecord::new(
+                "claim",
+                BTreeMap::new(),
+                pattern,
+                vec![ShapeProvenance {
+                    source: "doc:a".to_string(),
+                    source_hash: "hash".to_string(),
+                    kind: "doc".to_string(),
+                    locator: "line:1".to_string(),
+                }],
+            );
+            shape.id = shape.compute_id();
+            shape
+        };
+        model.upsert(make(json!({"effects": [{"form": ">"}]})));
+        model.upsert(make(json!({"effects": [{"form": "<"}]})));
+        let added = generalize_family_shapes(&mut model).unwrap();
+        assert!(added >= 1, "expected generalized family shape");
+        model.normalize();
+        model.model_id = model.compute_id();
+        model.verify().unwrap();
+        assert!(model.relations.iter().any(|relation| {
+            relation["kind"] == "generalizes"
+                && relation["witness"].as_str().is_some_and(|witness| witness.starts_with("lgg:"))
+        }));
+        assert!(model.relations.iter().any(|relation| {
+            relation["kind"] == "specializes"
+                && relation["witness"].as_str().is_some_and(|witness| witness.starts_with("specialize:"))
+        }));
     }
 
 }

@@ -529,6 +529,53 @@ fn reflow(body: &str) -> String {
     out
 }
 
+
+/// Surface cues attested by supported shapes for a requested form scheme.
+/// Only cues from multi-source supported shapes are returned, ranked in the
+/// shape model's support order.
+pub fn shape_cues(model: &crate::model::ShapeModel, form: &str) -> Vec<(String, String)> {
+    let form = form.trim().to_ascii_lowercase();
+    let form = form.trim_end_matches('s');
+    let supported: std::collections::BTreeSet<&str> = model
+        .ranked_shapes()
+        .into_iter()
+        .filter(|shape| {
+            shape.scheme == form
+                && model.shape_support(shape) == crate::model::ShapeSupport::Supported
+        })
+        .map(|shape| shape.id.as_str())
+        .collect();
+    if supported.is_empty() {
+        return Vec::new();
+    }
+    let mut cues: Vec<(String, String)> = model
+        .surface_bindings
+        .iter()
+        .filter(|binding| {
+            binding
+                .get("shape")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|shape| supported.contains(shape))
+        })
+        .filter_map(|binding| {
+            let role = binding.get("role")?.as_str()?.to_string();
+            let surface = binding.get("surface")?.as_str()?.to_string();
+            Some((role, surface))
+        })
+        .collect();
+    cues.sort();
+    cues.dedup();
+    cues
+}
+
+/// Whether a supported shape's surface cue is attested in the request text.
+pub fn shape_cue_attested(model: &crate::model::ShapeModel, form: &str, text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    shape_cues(model, form)
+        .into_iter()
+        .any(|(_, cue)| lower.contains(&cue.to_ascii_lowercase()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -742,6 +789,45 @@ merchant owned a parrot.
             body.contains("from the shelf.\n\n\nThe grocer returned"),
             "second short final line breaks: {body}"
         );
+    }
+
+    #[test]
+    fn shape_cues_require_supported_shapes_and_surface_bindings() {
+        use crate::model::{ShapeModel, ShapeProvenance, ShapeRecord};
+        let mut model = ShapeModel::empty();
+        let mut shape = ShapeRecord::new(
+            "conditional",
+            std::collections::BTreeMap::new(),
+            serde_json::json!({"relation": "conditional"}),
+            vec![
+                ShapeProvenance {
+                    source: "doc:one".to_string(),
+                    source_hash: "h1".to_string(),
+                    kind: "doc".to_string(),
+                    locator: "line:1".to_string(),
+                },
+                ShapeProvenance {
+                    source: "doc:two".to_string(),
+                    source_hash: "h2".to_string(),
+                    kind: "doc".to_string(),
+                    locator: "line:2".to_string(),
+                },
+            ],
+        );
+        shape.id = shape.compute_id();
+        let id = shape.id.clone();
+        model.upsert(shape);
+        model.add_surface_binding(&id, "conclusion", "then", "h1");
+        assert_eq!(
+            shape_cues(&model, "conditional"),
+            vec![("conclusion".to_string(), "then".to_string())]
+        );
+        assert!(shape_cue_attested(
+            &model,
+            "conditional",
+            "If it rains, then the street is wet"
+        ));
+        assert!(!shape_cue_attested(&model, "conditional", "It rains"));
     }
 
 }

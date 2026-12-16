@@ -219,7 +219,7 @@ pub fn train_domains_with_seeds_progress(
             let proposals = proposal_path
                 .as_deref()
                 .filter(|path| path.is_file());
-            let shape_sections: Vec<_> = shape_model
+            let mut shape_sections: Vec<_> = shape_model
                 .as_ref()
                 .map(|model| {
                     model
@@ -232,6 +232,9 @@ pub fn train_domains_with_seeds_progress(
                         .collect()
                 })
                 .unwrap_or_default();
+            shape_sections.sort_by_key(|section| {
+                std::cmp::Reverse(section.forms.values().sum::<usize>())
+            });
             if let Some(book) = crate::domain_induct::ingest_book_with_proposals_and_shape(
                 &content,
                 &input.key,

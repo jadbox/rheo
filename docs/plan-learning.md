@@ -1229,3 +1229,20 @@ shapes before single-source ones; `support_by_scheme` reports `supported_shapes`
 and `single_source_shapes`, and `model show`/`stats` expose the rank. Fixtures
 verify multi-source conditional support merges and outranks a single-source
 rule; all witnessed shapes remain in the model.
+
+
+### 12.31 Generalized family relations and shape-cue retrieval (v7)
+
+`generalize_family_shapes` applies the shared LGG law across same-scheme prose
+and form shapes (claim/argument/definition/contrast/example/query/conditional/
+rule/law/equation), unions parent provenance, and emits witnessed `generalizes`
+and `specializes` relations. Contradictions remain refusal receipts
+(`counterexample:`) instead of invented edges. `form::shape_cues` and
+`shape_cue_attested` expose support-ranked surface cues from multi-source
+supported shapes; domain training ranks shape-section hints by form density.
+The shape-hint ablation fixture shows theory claim gains with hints on versus
+off (OpenLogic 5 -> 55, Calculus 161 -> 178 in v27).
+
+Local shape model (`shape-extractor/v7`): 115 shapes, 1,347 surface bindings,
+247 relations (115 binds_surface, 66 generalizes, 66 specializes), 238
+sections, 652 KB; domain model 13 active domains; `model verify` passes.

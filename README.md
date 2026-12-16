@@ -300,7 +300,9 @@ boundary:
   stays free of domain names/kinds/laws. One declarative shape-schema table
   owns slots/cues, surface bindings carry cues with source hashes, and `model
   stats` reports support by scheme with supported shapes ranked ahead of
-  single-source witnesses. Manifest/report partitions explain
+  single-source witnesses; repeated family shapes generalize via LGG with
+  witnessed `generalizes`/`specializes` edges, and form retrieval can consume
+  support-ranked shape cues. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 
