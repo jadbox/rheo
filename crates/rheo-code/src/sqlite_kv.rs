@@ -12,14 +12,97 @@ use crate::test_plan::{
 };
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KvStorage {
+    Sqlite,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum KvCommand {
+    Write,
+    Read,
+    Delete,
+    List,
+}
+
+impl KvCommand {
+    fn parse(word: &str) -> Option<Self> {
+        match word {
+            "write" => Some(Self::Write),
+            "read" => Some(Self::Read),
+            "delete" => Some(Self::Delete),
+            "list" => Some(Self::List),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Write => "write",
+            Self::Read => "read",
+            Self::Delete => "delete",
+            Self::List => "list",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KvCapability {
+    storage: KvStorage,
+    commands: Vec<KvCommand>,
+}
+
+fn capability(feature: &FeatureSpec) -> Result<KvCapability, String> {
+    if !feature.is_defined() {
+        return Err(format!("feature is {}", feature.status.label()));
+    }
+    let storage = feature.storage.as_deref().ok_or("missing storage: sqlite")?;
+    let storage = match storage.trim().to_ascii_lowercase().as_str() {
+        "sqlite" => KvStorage::Sqlite,
+        other => return Err(format!("unsupported storage: {other}")),
+    };
+    if let Some(surface) = &feature.surface
+        && !surface.trim().eq_ignore_ascii_case("cli")
+    {
+        return Err(format!("unsupported surface: {surface}"));
+    }
+    let mut commands = Vec::new();
+    for declaration in &feature.commands {
+        let word = declaration
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let command = KvCommand::parse(&word)
+            .ok_or_else(|| format!("unsupported command: {declaration}"))?;
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
+    }
+    for required in [KvCommand::Write, KvCommand::Read, KvCommand::Delete, KvCommand::List] {
+        if !commands.contains(&required) {
+            return Err(format!("missing command: {}", required.label()));
+        }
+    }
+    if !feature
+        .inputs
+        .iter()
+        .any(|input| input.to_ascii_lowercase().contains("--db"))
+    {
+        return Err("missing input: --db PATH".to_string());
+    }
+    Ok(KvCapability { storage, commands })
+}
+
 pub fn matches(feature: &FeatureSpec) -> bool {
     feature
         .storage
         .as_deref()
-        .is_some_and(|storage| storage.to_ascii_lowercase().contains("sqlite"))
+        .is_some_and(|storage| storage.trim().eq_ignore_ascii_case("sqlite"))
 }
 
 pub fn generate_and_plan(feature: &FeatureSpec) -> Result<(GeneratedProgram, TestPlan), String> {
+    let _capability = capability(feature)?;
     let plan = build_plan(feature)?;
     let program = GeneratedProgram {
         files: vec![
@@ -39,41 +122,8 @@ pub fn generate_and_plan(feature: &FeatureSpec) -> Result<(GeneratedProgram, Tes
 }
 
 pub fn build_plan(feature: &FeatureSpec) -> Result<TestPlan, String> {
-    if !feature.is_defined() {
-        return Err(format!("feature is {}", feature.status.label()));
-    }
-    let storage = feature
-        .storage
-        .as_deref()
-        .ok_or("missing storage: sqlite")?;
-    if !storage.to_ascii_lowercase().contains("sqlite") {
-        return Err(format!("unsupported storage: {storage}"));
-    }
-    if let Some(surface) = &feature.surface
-        && !surface.eq_ignore_ascii_case("cli")
-    {
-        return Err(format!("unsupported surface: {surface}"));
-    }
-    let commands: Vec<String> = feature
-        .commands
-        .iter()
-        .map(|command| command.to_ascii_lowercase())
-        .collect();
-    for required in ["write", "read", "delete", "list"] {
-        if !commands
-            .iter()
-            .any(|command| command.split_whitespace().next() == Some(required))
-        {
-            return Err(format!("missing command: {required}"));
-        }
-    }
-    if !feature
-        .inputs
-        .iter()
-        .any(|input| input.to_ascii_lowercase().contains("--db"))
-    {
-        return Err("missing input: --db PATH".to_string());
-    }
+    let capability = capability(feature)?;
+    let KvStorage::Sqlite = capability.storage;
     let mut acceptance = Vec::new();
     let mut cases = Vec::new();
     for (index, row) in feature.acceptance.iter().enumerate() {
@@ -114,17 +164,78 @@ pub fn build_plan(feature: &FeatureSpec) -> Result<TestPlan, String> {
     if cases.is_empty() {
         return Err("no acceptance rows to plan".to_string());
     }
+    if capability.commands.contains(&KvCommand::List) {
+        let command_index = acceptance.len();
+        acceptance.push(Citation::new(
+            feature.span.file.clone(),
+            feature.span.line,
+            format!(
+                "declared command surface: {}",
+                capability
+                    .commands
+                    .iter()
+                    .map(|command| command.label())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
+        cases.push(list_case(command_index));
+    }
+    verify_command_surface(&capability, &cases)?;
+    let required_capabilities = crate::test_plan::capabilities_for_cases(&cases);
     Ok(TestPlan::new(
         feature.id.clone(),
         acceptance,
-        vec![
-            "process".to_string(),
-            "file".to_string(),
-            "sqlite".to_string(),
-        ],
+        required_capabilities,
         "target/debug/kv",
         cases,
     ))
+}
+
+fn verify_command_surface(capability: &KvCapability, cases: &[TestCase]) -> Result<(), String> {
+    let invoked: std::collections::BTreeSet<String> = cases
+        .iter()
+        .flat_map(|case| case.steps.iter())
+        .flat_map(|step| match &step.action {
+            Action::Process { argv, .. } => argv.clone(),
+            _ => Vec::new(),
+        })
+        .collect();
+    for command in &capability.commands {
+        if !invoked.contains(command.label()) {
+            return Err(format!(
+                "test planner gap: declared command `{}` has no case",
+                command.label()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn list_case(acceptance_index: usize) -> TestCase {
+    TestCase::new(
+        "list-prints-stored-rows",
+        "list prints stored rows",
+        acceptance_index,
+        vec![
+            Step::new(
+                process(&["{binary}", "--db", "{case}/kv.sqlite", "write", "alpha", "one"]),
+                vec![Assertion::ExitCode(0)],
+            ),
+            Step::new(
+                process(&["{binary}", "--db", "{case}/kv.sqlite", "write", "beta", "two"]),
+                vec![Assertion::ExitCode(0)],
+            ),
+            Step::new(
+                process(&["{binary}", "--db", "{case}/kv.sqlite", "list"]),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains("alpha=one".to_string()),
+                    Assertion::StdoutContains("beta=two".to_string()),
+                ],
+            ),
+        ],
+    )
 }
 
 fn process(argv: &[&str]) -> Action {
@@ -586,20 +697,21 @@ mod tests {
 Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KEY; delete KEY; list; Outputs: values on stdout; KV rows in a local sqlite file; Acceptance: write then read returns the written value in a new process; Acceptance: delete then read refuses with a non-zero exit; Acceptance: the written row is present when the sqlite file is queried directly; Storage: sqlite; Commands: write, read, delete, list; Surface: cli";
 
     #[test]
-    fn declared_sqlite_feature_generates_a_plan_with_three_cases() {
+    fn declared_sqlite_feature_generates_a_plan_covering_every_command() {
         let feature = parse_prompt(PROMPT);
         assert_eq!(feature.status, FeatureStatus::Defined, "{feature:?}");
         assert_eq!(feature.storage.as_deref(), Some("sqlite"));
         let (program, plan) = generate_and_plan(&feature).expect("generate");
         assert!(program.file("src/db.rs").is_some_and(|src| src.contains("sqlite3_open_v2")));
         assert!(program.file("src/main.rs").is_some_and(|src| src.contains("not found:")));
-        assert_eq!(plan.cases.len(), 3, "{plan:?}");
+        assert_eq!(plan.cases.len(), 4, "{plan:?}");
         assert!(plan.cases.iter().any(|case| case.id == "write-then-read"));
         assert!(plan.cases.iter().any(|case| case.id == "delete-then-read-refuses"));
         assert!(plan.cases.iter().any(|case| case.id == "sqlite-row-persisted"));
+        assert!(plan.cases.iter().any(|case| case.id == "list-prints-stored-rows"));
         assert!(plan.cases[0].steps.iter().any(|step| step.expect.iter().any(|assertion| matches!(assertion, Assertion::FileExists(_)))));
         assert!(plan.cases[2].steps[0].expect.iter().any(|assertion| matches!(assertion, Assertion::SqliteQuery { .. })));
-        assert_eq!(plan.required_capabilities, ["process", "file", "sqlite"]);
+        assert_eq!(plan.required_capabilities, ["file", "process", "sqlite"]);
     }
 
     #[test]
@@ -613,5 +725,8 @@ Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KE
         let mut feature = parse_prompt(PROMPT);
         feature.acceptance.push("the moon is blue".to_string());
         assert!(build_plan(&feature).expect_err("acceptance").contains("no test planner template"));
+        let mut feature = parse_prompt(PROMPT);
+        feature.commands.push("explode".to_string());
+        assert!(build_plan(&feature).expect_err("command kind").contains("unsupported command"));
     }
 }

@@ -294,6 +294,8 @@ pub const TEMPLATES: &[Template] = &[
             "state_ty",
             "width",
             "height",
+            "start_x",
+            "start_y",
             "spawn",
             "ghosts_start",
             "ghost_count",

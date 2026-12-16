@@ -299,9 +299,9 @@ fn generate_sqlite_cli_writes_a_test_report_and_replays_from_receipt() {
     assert!(output.status.success(), "stderr: {stderr}");
     let value = json(&output);
     assert_eq!(value["status"], "written", "{value}");
-    assert_eq!(value["test_plan"]["cases"].as_array().expect("cases").len(), 3, "{value}");
+    assert_eq!(value["test_plan"]["cases"].as_array().expect("cases").len(), 4, "{value}");
     assert_eq!(value["test_report"]["outcome"], "matched", "{value}");
-    assert_eq!(value["test_report"]["summary"]["matched"], 3, "{value}");
+    assert_eq!(value["test_report"]["summary"]["matched"], 4, "{value}");
     let report_path = value["test_report_path"].as_str().expect("report path");
     assert!(Path::new(report_path).is_file(), "{report_path}");
     assert!(root.join("src/db.rs").is_file());

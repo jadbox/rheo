@@ -17,8 +17,12 @@ pub struct ProgramPlan {
     /// The request's grid, once parsed.
     pub width: u32,
     pub height: u32,
-    /// The declared key family (`wasd`, `arrows`, `hjkl`), if any.
+    /// The first declared key family (`wasd`, `arrows`, `hjkl`), if any.
     pub controls: Option<&'static str>,
+    /// Every distinct declared key family, in deterministic order.
+    pub input_families: Vec<&'static str>,
+    /// The planned starting cell for the actor, when the family has one.
+    pub start: (i32, i32),
     /// The score a declared event awards; a plan parameter, not a guess.
     pub score_step: i64,
     pub components: Vec<ProgramComponent>,
@@ -107,6 +111,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     let (width, height) = grid(&lower).ok_or("a plan needs a grid: `<width>x<height>`")?;
     let name = name(&lower);
     let keys = controls(&lower);
+    let families = input_families(&lower);
     // The motion decides the family, not the game's name: a falling piece
     // needs a gravity step and a piece-aware render and loop.
     let falling = lower.contains("falling")
@@ -252,11 +257,20 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
         realization: template_or_missing(loop_template),
         params: template_params(loop_template),
     });
+    let start = if adversary {
+        ((width / 2) as i32, height as i32 - 2)
+    } else if falling {
+        ((width / 2) as i32, 0)
+    } else {
+        ((width / 2) as i32, (height / 2) as i32)
+    };
     Ok(ProgramPlan {
         name,
         width,
         height,
         controls: keys,
+        input_families: families,
+        start,
         score_step: if lower.contains("line clear")
             || lower.contains("clears lines")
             || lower.contains("clear lines")
@@ -389,6 +403,23 @@ fn controls(lower: &str) -> Option<&'static str> {
     ["wasd", "arrows", "arrow", "hjkl", "ijkl"]
         .into_iter()
         .find(|keys| lower.contains(keys))
+}
+
+fn input_families(lower: &str) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if lower.contains("wasd") {
+        out.push("wasd");
+    }
+    if lower.contains("arrow") {
+        out.push("arrows");
+    }
+    if lower.contains("hjkl") {
+        out.push("hjkl");
+    }
+    if lower.contains("ijkl") {
+        out.push("ijkl");
+    }
+    out
 }
 
 /// Does the text carry a `<width>x<height>` grid?

@@ -179,7 +179,7 @@ fn a_tetris_is_built_from_one_description() {
 
 #[test]
 fn a_pacman_is_built_from_one_description() {
-    let (stdout, dir, ok) = build("a 28x31 pacman maze with pellets, ghosts, score, arrow keys");
+    let (stdout, dir, ok) = build("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd");
     assert!(ok, "{stdout}");
     assert!(stdout.contains("1 derived, 10 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");

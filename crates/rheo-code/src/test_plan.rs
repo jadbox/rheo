@@ -654,6 +654,65 @@ fn env_map(value: Option<&Value>) -> Result<BTreeMap<String, String>, String> {
         .collect())
 }
 
+/// Derive the capability set from the plan's actual operations, so tool
+/// probes and refusals cannot drift from the steps that run.
+pub fn capabilities_for_cases(cases: &[TestCase]) -> Vec<String> {
+    let mut needed = std::collections::BTreeSet::new();
+    for case in cases {
+        for step in &case.steps {
+            match &step.action {
+                Action::Process { .. } => {
+                    needed.insert("process");
+                }
+                Action::Shell { .. } => {
+                    needed.insert("shell");
+                }
+                Action::StartService { ready, .. } => {
+                    needed.insert("process");
+                    if matches!(ready, Some(Probe::HttpReady { .. })) {
+                        needed.insert("http");
+                    }
+                }
+                Action::StopService { .. } | Action::Wait { probe: Probe::FileExists { .. }, .. } => {}
+                Action::Wait { probe: Probe::HttpReady { .. }, .. } => {
+                    needed.insert("http");
+                }
+                Action::Wait { .. } => {}
+                Action::Http { .. } => {
+                    needed.insert("http");
+                }
+                Action::Input { .. } | Action::Capture { .. } => {
+                    needed.insert("display");
+                }
+            }
+            for assertion in &step.expect {
+                match assertion {
+                    Assertion::FileExists(_) | Assertion::FileNonEmpty(_) => {
+                        needed.insert("file");
+                    }
+                    Assertion::SqliteQuery { .. } => {
+                        needed.insert("sqlite");
+                    }
+                    Assertion::OcrText { .. } => {
+                        needed.insert("ocr");
+                    }
+                    Assertion::FrameRegion { .. } => {
+                        needed.insert("display");
+                    }
+                    Assertion::HttpStatus(_)
+                    | Assertion::HttpHeaderContains { .. }
+                    | Assertion::HttpJsonPointer { .. }
+                    | Assertion::HttpBodyContains(_) => {
+                        needed.insert("http");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    needed.into_iter().map(str::to_string).collect()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcessObservation {
     pub exit_code: Option<i32>,
@@ -1113,6 +1172,7 @@ impl TestReport {
                 "status": case.status.label(),
                 "steps": case.steps.iter().map(|step| json!({
                     "action": step.action,
+                    "observation": step.observation,
                     "assertions": step.assertions.iter().map(|item| item.outcome.to_json(&item.expected)).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
@@ -1142,6 +1202,8 @@ impl TestReport {
                 out.push_str(&format!("  action: {}\n", step.action));
                 if let Some(error) = step.observation.get("error").and_then(Value::as_str) {
                     out.push_str(&format!("    refused: {error}\n"));
+                } else if let Some(summary) = observation_summary(&step.observation) {
+                    out.push_str(&format!("    observed: {summary}\n"));
                 }
                 for assertion in &step.assertions {
                     match &assertion.outcome {
@@ -1169,6 +1231,91 @@ impl TestReport {
         ));
         out
     }
+}
+
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if ('@'..='~').contains(&next) {
+                        break;
+                    }
+                }
+            }
+        } else if !ch.is_control() || ch == '\n' || ch == '\t' {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn compact_tail(text: &str, max: usize) -> String {
+    let clean = strip_ansi(text);
+    let normalized = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.chars().count() <= max {
+        return normalized;
+    }
+    let tail: String = normalized
+        .chars()
+        .rev()
+        .take(max)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("...{tail}")
+}
+
+fn observation_summary(observation: &Value) -> Option<String> {
+    let kind = observation.get("kind").and_then(Value::as_str)?;
+    let summary = match kind {
+        "process" => {
+            let exit = observation.get("exit_code").cloned().unwrap_or(Value::Null);
+            let stdout = observation.get("stdout").and_then(Value::as_str).unwrap_or("");
+            let stderr = observation.get("stderr").and_then(Value::as_str).unwrap_or("");
+            let mut summary = format!(
+                "exit {exit}; stdout {:?}; stderr {:?}",
+                compact_tail(stdout, 180),
+                compact_tail(stderr, 120)
+            );
+            if observation.get("timed_out").and_then(Value::as_bool) == Some(true) {
+                summary.push_str("; timed out");
+            }
+            summary
+        }
+        "http" => format!(
+            "HTTP {} body {:?}",
+            observation.get("status").and_then(Value::as_u64).unwrap_or(0),
+            compact_tail(observation.get("body").and_then(Value::as_str).unwrap_or(""), 160)
+        ),
+        "file" => format!(
+            "exists={} non_empty={}",
+            observation.get("exists").and_then(Value::as_bool).unwrap_or(false),
+            observation.get("non_empty").and_then(Value::as_bool).unwrap_or(false)
+        ),
+        "sqlite" => format!(
+            "rows {:?}",
+            observation.get("rows").cloned().unwrap_or(Value::Null)
+        ),
+        "ocr" => format!(
+            "normalized {:?} raw {:?} noise {:?}",
+            observation.get("normalized_text").and_then(Value::as_str).unwrap_or(""),
+            compact_tail(observation.get("raw_text").and_then(Value::as_str).unwrap_or(""), 120),
+            observation.get("noise_lines").cloned().unwrap_or(Value::Null)
+        ),
+        "frame" => format!(
+            "digest {} mean {:?} changed {:?}",
+            observation.get("digest").and_then(Value::as_str).unwrap_or(""),
+            observation.get("mean").cloned().unwrap_or(Value::Null),
+            observation.get("changed_pixels").cloned().unwrap_or(Value::Null)
+        ),
+        _ => return None,
+    };
+    Some(summary)
 }
 
 impl CaseResult {
@@ -1325,6 +1472,8 @@ mod tests {
         let mut other = report.clone();
         other.target = "/tmp/other/target/debug/kv".into();
         assert_eq!(report.stable_digest(), other.stable_digest());
+        other.cases[0].steps[0].observation = json!({"stdout": "different\n"});
+        assert_ne!(report.stable_digest(), other.stable_digest());
         assert!(report.render_text().contains("1 matched"));
     }
 

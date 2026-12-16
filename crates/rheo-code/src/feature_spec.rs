@@ -332,7 +332,7 @@ fn split_items(value: &str) -> Vec<String> {
 
 fn split_commands(value: &str) -> Vec<String> {
     value
-        .split(',')
+        .split([',', ';'])
         .map(str::trim)
         .filter(|item| !item.is_empty())
         .map(str::to_string)

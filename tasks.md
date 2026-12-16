@@ -87,21 +87,26 @@
 
 ## Measurements (2026-12-16)
 
-- **T1/T3:** `rheo-code` lib 107 tests pass; `rheo-host` `ocr::` 2 pass and
+- **T1/T3:** `rheo-code` lib 110 tests pass (including
+  `test_planner::` 3 component-obligation cases and `sqlite_kv` command
+  surface coverage); `rheo-host` `ocr::` 2 pass and
   `test_runner::` 5 pass (process match/mismatch, missing capability refusal,
   HTTP service+curl+JSON, Xvfb/display capture + shared OCR mutant, bounded
   loop).
 - **T2:** `scripts/ocr-image.sh` shares Tesseract with `pdf-to-text.sh`;
   `pdf_progress` tests pass; HUD fixture reads `SCORE 42` through PSM 11.
 - **T4/T5/T8:** SQLite feature prompt `generate --write --json` writes
-  `tmpagents/sqlite-kv-test2`, reports 3/3 matched, receipt verify with
-  `--replay` verifies; `generate_sqlite_cli_writes_a_test_report_and_replays_from_receipt`
+  `tmpagents/sqlite-kv-test2`, reports 4/4 matched (list command
+  surface-covered), receipt verify with `--replay` verifies; `generate_sqlite_cli_writes_a_test_report_and_replays_from_receipt`
   passes.
 - **T6/T7:** `test_runner` HTTP plan matched; display OCR matched `SCORE 42`
   and failed the `SCORE 99` mutant; one plan IR/report schema.
 - **T9:** Final project `tmpagents/pacman-final` written only by
   `rheo ask build ... into ...`: classic 28x31 maze, ANSI blue/yellow/red/cyan
-  render, HUD; report 3 matched, 0 failed, 0 refused; development pass 1 exposed
+  render, HUD; report 3 matched (render/HUD + one case per declared input
+  family arrow/wasd), 0 failed, 0 refused; development pass 1 exposed
   piped-input race (score stayed 0), fixed in `maze_loop` template; pass 2
-  matched, bounded under 3 passes. Static template tests (`rheo-reason
+  matched, bounded under 3 passes. The plan cites the `ProgramPlan` component
+  obligations and reads `ProgramPlan.start`, `input_families`, and `score_step`
+  rather than re-parsing the prompt. Static template tests (`rheo-reason
   template::` 5 pass). Clippy clean for `rheo-code`, `rheo-host`, `rheo-cli`.

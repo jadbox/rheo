@@ -34,12 +34,23 @@ checks. The design is in `tmpagents/testing-planner.md`.
 
 **Landed.**
 
-- SQLite KV CLI backend (`rheo-code::sqlite_kv`) selected by declared
-  `Storage: sqlite`/`Commands:`/`Surface: cli` fields, linking system
-  `libsqlite3` through a typed FFI wrapper. Derived three cases
-  (`write-then-read`, `delete-then-read-refuses`, `sqlite-row-persisted`).
-  Validation: `generate --write --json` wrote the crate, report showed 3/3
-  matched, and `receipt --verify --replay` returned `verified`.
+- Test planning reads core reasoning, not request keywords. `ProgramPlan` now
+  carries `start` and every declared `input_families`; `test_planner` consumes
+  the same components, obligations, realizations, controls, start cell, and
+  score step as the assembler. A missing render/loop rule or unsupported key
+  family is a named gap. Required capabilities are derived from the plan's
+  actual operations/assertions (`capabilities_for_cases`) so probes cannot
+  drift from steps. Maze/Pacman plans cite component obligations; the final
+  report hashes observations (not just outcomes) and prints a compact observed
+  summary.
+- SQLite KV CLI backend (`rheo-code::sqlite_kv`) uses one typed
+  `KvCapability` parser shared by codegen and test planning (exact
+  `Storage: sqlite`, declared command set, required `--db`). Plans cite each
+  acceptance row, add a `list` case so every declared command has a case
+  (`verify_command_surface` refuses an uncovered command), and derive
+  capabilities from steps. Validation: `generate --write --json` wrote the
+  crate, report showed **4/4 matched**, and `receipt --verify --replay`
+  returned `verified`.
 - HTTP test: `StartService` + `HttpReady` + curl argv actions + JSON/header
   assertions passed against a fixture server; display test: isolated Xvfb +
   ImageMagick display window + xdotool input + capture + shared OCR matched
@@ -56,7 +67,10 @@ checks. The design is in `tmpagents/testing-planner.md`.
   fixed to pre-read stdin in `RHEO_FRAMES` scripted mode. Pass 2 via `rheo`:
   3/3 matched, `iterations: 1/3` for the final run (two development passes
   total, under the cap of three). Report:
-  `tmpagents/pacman-final/.rheo/reports/d8f2e15eb9d458c4.json`.
+  `tmpagents/pacman-final/.rheo/reports/5db5915d0fa9671b.json`. The final
+  prompt declares both arrow and wasd inputs; the plan derives one input case
+  per declared family plus the render/HUD case. The report text now prints a
+  compact observed stdout/trace summary for each step, not only `matched`.
 
 **Falsifier.** A missing tool skips instead of refusing; a mutation still
 matches; report digest includes volatile timings/temp paths; a second runner or

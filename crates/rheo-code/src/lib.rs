@@ -15,4 +15,5 @@ pub mod proposal;
 pub mod sqlite_kv;
 pub mod surface;
 pub mod test_plan;
+pub mod test_planner;
 pub mod transform;

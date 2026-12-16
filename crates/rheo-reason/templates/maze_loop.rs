@@ -39,7 +39,7 @@ fn main() {
         width: {width},
         height: {height},
         walls: maze({width}, {height}),
-        player: ({width} / 2, {height} - 2),
+        player: ({start_x}, {start_y}),
         dir: (0, 0),
         pellets: Vec::new(),
         ghosts: Vec::new(),

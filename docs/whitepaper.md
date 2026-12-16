@@ -831,10 +831,14 @@ text/file/sqlite/frame/OCR observers in isolated case directories and emits a
 `test-report/v1` of matched/mismatch/refused observations; missing tools refuse
 before write and a skipped assertion is not a pass. OCR reuses the PDF
 Tesseract helper (`scripts/ocr-image.sh` + `rheo-host::ocr`) and the existing
-OCR normalization for HUD text. The whole report is previewed before write,
-stored under `.rheo/reports/<plan_id>.json`, and pinned by digest in the
-`change-plan/v1` receipt so `receipt --verify --replay` re-runs the plan and
-compares the stable projection. A failed pass may re-emit templates through
+OCR normalization for HUD text. The planner consumes the same `ProgramPlan` components, obligations,
+realizations, declared controls, start cell, and score step the assembler
+consumes; required capabilities are inferred from the plan's own steps, and
+every declared CLI command must be covered by a case. The whole report is
+previewed before write, stored under `.rheo/reports/<plan_id>.json`, and pinned
+by digest (including observations) in the `change-plan/v1` receipt so
+`receipt --verify --replay` re-runs the plan and compares the stable
+projection. A failed pass may re-emit templates through
 the same writer and re-run, capped at three iterations. A generated SQLite KV
 CLI matched its three derived cases and replayed from its receipt; a rendered
 Pac-Man probe matched render/input/pellet cases after fixing a piped-input race

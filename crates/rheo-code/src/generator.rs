@@ -56,11 +56,7 @@ pub fn generate_feature(feature: &FeatureSpec) -> Generation {
     if request.is_empty() {
         return gap(feature, "feature claim is empty".to_string());
     }
-    if feature
-        .storage
-        .as_deref()
-        .is_some_and(|storage| storage.to_ascii_lowercase().contains("sqlite"))
-    {
+    if crate::sqlite_kv::matches(feature) {
         return match crate::sqlite_kv::generate_and_plan(feature) {
             Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
             Err(reason) => gap(feature, reason),

@@ -15,8 +15,7 @@ use rheo_reason::program_plan::{ComponentKind, ProgramPlan, Realization};
 use std::collections::BTreeMap;
 
 /// A generated program: its files, and the provenance of each part.
-use crate::proposal::Citation;
-use crate::test_plan::{Action, Assertion, Step, TestCase, TestPlan};
+use crate::test_plan::TestPlan;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GeneratedProgram {
@@ -975,6 +974,8 @@ fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, 
         ("state_ty", "Game"),
         ("width", plan.width.to_string().as_str()),
         ("height", plan.height.to_string().as_str()),
+        ("start_x", plan.start.0.to_string().as_str()),
+        ("start_y", plan.start.1.to_string().as_str()),
         ("spawn", "scatter"),
         ("ghosts_start", "ghosts_start"),
         ("ghost_count", "4"),
@@ -1032,7 +1033,7 @@ fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, 
          [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
          [workspace]\n"
     );
-    let test_plan = Some(maze_plan(plan, &binary, request));
+    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
     Ok(GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
@@ -1042,84 +1043,6 @@ fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, 
         templated,
         test_plan,
     })
-}
-
-fn maze_plan(plan: &ProgramPlan, binary: &str, request: &str) -> TestPlan {
-    let process = |stdin: Option<&str>| {
-        let mut env = BTreeMap::new();
-        env.insert("RHEO_FRAMES".to_string(), "1".to_string());
-        env.insert("RHEO_TRACE".to_string(), "1".to_string());
-        Action::Process {
-            argv: vec!["{binary}".to_string()],
-            stdin: stdin.map(str::to_string),
-            env,
-            cwd: None,
-            timeout_ms: None,
-        }
-    };
-    let citation = Citation::new("<assembled>", 1, request.to_string());
-    let acceptance = vec![citation];
-    let start_x = plan.width / 2;
-    let start_y = plan.height - 2;
-    let moved_x = start_x + 1;
-    let render_case = TestCase::new(
-        "render-pacman-hud",
-        "renders a colored Pac-Man maze, ghosts, player and HUD",
-        0,
-        vec![Step::new(
-            process(None),
-            vec![
-                Assertion::ExitCode(0),
-                Assertion::StdoutContains("\x1b[38;2;33;33;246m#".to_string()),
-                Assertion::StdoutContains("\x1b[1;38;2;255;220;0mC".to_string()),
-                Assertion::StdoutContains("\x1b[38;2;255;0;0mM".to_string()),
-                Assertion::StdoutContains("\x1b[38;2;255;255;180m.".to_string()),
-                Assertion::StdoutContains("SCORE 0000".to_string()),
-                Assertion::StdoutContains(format!(
-                    "\"player\":[{start_x},{start_y}]"
-                )),
-            ],
-        )],
-    );
-    let move_case = |id: &str, name: &str, input: &str| {
-        TestCase::new(
-            id,
-            name,
-            0,
-            vec![Step::new(
-                process(Some(input)),
-                vec![
-                    Assertion::ExitCode(0),
-                    Assertion::StdoutContains(format!(
-                        "\"player\":[{moved_x},{start_y}]"
-                    )),
-                    Assertion::StdoutContains("\"score\":10".to_string()),
-                    Assertion::StdoutContains("SCORE 0010".to_string()),
-                    Assertion::StdoutContains("\x1b[1;38;2;255;220;0mC".to_string()),
-                ],
-            )],
-        )
-    };
-    let cases = vec![
-        render_case,
-        move_case(
-            "arrow-right-moves-player",
-            "right arrow moves Pac-Man and collects a pellet",
-            "\x1b[C",
-        ),
-        move_case(
-            "wasd-right-moves-player",
-            "wasd right moves Pac-Man and collects a pellet",
-            "d",
-        ),
-    ];
-    TestPlan::new(
-        plan.name.clone(),
-        acceptance,
-        vec!["process".to_string()],
-        format!("target/debug/{binary}"),
-        cases,
-    )
 }
 
 /// The falling-block family: a cell grid, a piece that falls, locks, and
