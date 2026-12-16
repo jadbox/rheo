@@ -292,7 +292,7 @@ answered, 3 unknown, 1 refused) = **51 rows** across linalg, word, deduction,
 ordering, knights/knaves, and calculator non-applicability. All 51 pass CLI
 JSON and MCP `ask`; linear/word rows assert `plugin: linalg` and
 `kind: linear_algebra`; answered complex rows assert nonempty prompt spans.
-`rheo-read` linalg gate: 3 passed; service complex gate: 9 representative rows
+`rheo-read` linalg gate: 3 passed; service complex gate: 10 representative rows
 across all families passed. Unit gates: `rheo-math` 5, `plugin-linalg` 5,
 `logic_question` 6.
 
