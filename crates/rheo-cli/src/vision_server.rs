@@ -6,15 +6,25 @@
 //! (`RHEO_VISION_SESSION`), so a killed MCP stops the server without orphaning
 //! a 5 GB child. The reaper prunes dead PIDs and stops the server after
 //! `RHEO_VISION_IDLE_SECS` (default 120) of no active lease.
+//!
+//! Every llama.cpp image/video call takes one of two global inspection slots
+//! under `<vision-dir>/queue`. The queue is file-backed so every Rheo process
+//! shares the cap; extra calls wait in FIFO order until a slot frees.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
+use std::io::ErrorKind;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use crate::image::command_exists;
 
 const PORT: u16 = 8936;
 const IDLE: u64 = 120;
+const MAX_PARALLEL_INSPECTIONS: usize = 2;
+const QUEUE_POLL: Duration = Duration::from_millis(50);
+static QUEUE_ENTRIES: AtomicU64 = AtomicU64::new(0);
 const MODEL: &str = "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
 const MMPROJ: &str = "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
 const DRAFT: &str = "/mnt/storage/models/llama.cpp/gemma4/mtp-gemma-4-12B-it.gguf";
@@ -29,6 +39,147 @@ impl Drop for Lease {
         if let Some(path) = &self.active {
             let _ = fs::remove_file(path);
         }
+    }
+}
+
+
+/// One global llama.cpp inspection slot, held for the duration of the call.
+pub(crate) struct InspectSlot {
+    path: PathBuf,
+    _lock: File,
+}
+
+impl Drop for InspectSlot {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Wait in the global FIFO queue until fewer than two llama.cpp inspection
+/// calls are active, then return the held slot guard.
+pub(crate) fn acquire_inspect_slot() -> Result<InspectSlot, String> {
+    acquire_inspect_slot_in(&dir())
+}
+
+fn acquire_inspect_slot_in(base: &Path) -> Result<InspectSlot, String> {
+    let queue = base.join("queue");
+    fs::create_dir_all(&queue).map_err(|error| format!("{}: {error}", queue.display()))?;
+    let nonce = QUEUE_ENTRIES.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp = queue.join(format!(".{pid}-{nonce}.tmp"));
+    let file = OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&tmp)
+        .map_err(|error| format!("{}: {error}", tmp.display()))?;
+    if let Err(error) = flock(&file, libc::LOCK_EX) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("{}: {error}", tmp.display()));
+    }
+    let published = (|| -> Result<PathBuf, String> {
+        let lock_path = queue.join(".lock");
+        let lock_file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|error| format!("{}: {error}", lock_path.display()))?;
+        flock(&lock_file, libc::LOCK_EX)
+            .map_err(|error| format!("{}: {error}", lock_path.display()))?;
+        let seq_path = queue.join(".seq");
+        let next = fs::read_to_string(&seq_path)
+            .ok()
+            .and_then(|text| text.trim().parse::<u64>().ok())
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or("vision queue sequence exhausted")?;
+        let path = queue.join(format!("{next:020}.entry"));
+        fs::write(&seq_path, next.to_string())
+            .map_err(|error| format!("{}: {error}", seq_path.display()))?;
+        fs::rename(&tmp, &path).map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(path)
+    })();
+    let path = match published {
+        Ok(path) => path,
+        Err(error) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(error);
+        }
+    };
+    loop {
+        match live_before(&queue, &path) {
+            Ok(before) if before < MAX_PARALLEL_INSPECTIONS => {
+                return Ok(InspectSlot { path, _lock: file });
+            }
+            Ok(_) => std::thread::sleep(QUEUE_POLL),
+            Err(error) => {
+                let _ = fs::remove_file(&path);
+                return Err(error);
+            }
+        }
+    }
+}
+
+fn live_before(queue: &Path, target: &Path) -> Result<usize, String> {
+    let mut entries: Vec<PathBuf> = fs::read_dir(queue)
+        .map_err(|error| format!("{}: {error}", queue.display()))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(".entry"))
+        })
+        .collect();
+    entries.sort();
+    let mut live = 0;
+    for entry in entries {
+        if entry == target {
+            return Ok(live);
+        }
+        if entry_taken(&entry)? {
+            live += 1;
+            if live >= MAX_PARALLEL_INSPECTIONS {
+                return Ok(live);
+            }
+        }
+    }
+    Err(format!(
+        "vision queue entry disappeared: {}",
+        target.display()
+    ))
+}
+
+/// True while another live request holds this entry's flock. A free lock
+/// means the owner died or finished without unlinking; prune it.
+fn entry_taken(path: &Path) -> Result<bool, String> {
+    let file = match OpenOptions::new().read(true).write(true).open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    match flock(&file, libc::LOCK_EX | libc::LOCK_NB) {
+        Ok(()) => {
+            let _ = fs::remove_file(path);
+            Ok(false)
+        }
+        Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(true),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
+}
+
+fn flock(file: &File, operation: libc::c_int) -> std::io::Result<()> {
+    loop {
+        let result = unsafe { libc::flock(file.as_raw_fd(), operation) };
+        if result == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() == ErrorKind::Interrupted {
+            continue;
+        }
+        return Err(error);
     }
 }
 
@@ -540,7 +691,95 @@ fn cleanup(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::props_says_no_vision;
+    use super::{acquire_inspect_slot_in, props_says_no_vision};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    fn queue_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-vision-queue-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("queue fixture");
+        dir
+    }
+
+    fn entry_count(dir: &Path) -> usize {
+        fs::read_dir(dir.join("queue"))
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| entry.ok())
+                    .filter(|entry| {
+                        entry
+                            .file_name()
+                            .to_str()
+                            .is_some_and(|name| name.ends_with(".entry"))
+                    })
+                    .count()
+            })
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn two_inspections_run_and_a_third_waits_in_the_global_queue() {
+        let dir = queue_dir("two");
+        let first = acquire_inspect_slot_in(&dir).expect("first slot");
+        let second = acquire_inspect_slot_in(&dir).expect("second slot");
+        assert_eq!(entry_count(&dir), 2);
+
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker_dir = dir.clone();
+        let worker = thread::spawn(move || {
+            started_tx.send(()).expect("started");
+            let slot = acquire_inspect_slot_in(&worker_dir).expect("third slot");
+            done_tx.send(slot).expect("done");
+        });
+        started_rx.recv().expect("worker started");
+        for _ in 0..100 {
+            if entry_count(&dir) == 3 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(entry_count(&dir), 3, "third request must be enqueued");
+        assert!(
+            done_rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "third request ran while both slots were held"
+        );
+
+        drop(first);
+        let third = done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("third admitted");
+        assert_eq!(entry_count(&dir), 2);
+        drop(third);
+        drop(second);
+        worker.join().expect("worker");
+        assert_eq!(entry_count(&dir), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_queue_entry_is_pruned_without_taking_a_slot() {
+        let dir = queue_dir("stale");
+        let queue = dir.join("queue");
+        fs::create_dir_all(&queue).expect("queue");
+        fs::write(queue.join(".seq"), "100").expect("seq");
+        let stale = queue.join(format!("{:020}.entry", 99));
+        fs::write(&stale, b"").expect("stale entry");
+
+        let first = acquire_inspect_slot_in(&dir).expect("first slot");
+        let second = acquire_inspect_slot_in(&dir).expect("second slot");
+        assert!(!stale.exists(), "stale entry must be pruned");
+        drop(first);
+        drop(second);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_props_json_decides_vision_not_a_substring() {

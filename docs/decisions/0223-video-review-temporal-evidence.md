@@ -133,3 +133,17 @@ tentacled creature left + blue creature center). Vibe-only and defect-only
 prompts still emitted the full OBJECTS list. A unit test locks the section
 contract. Residual slips are minor: the speedboat is sometimes called a small
 yacht, and docked boats can include an unconfirmed "sailboat" guess.
+
+
+**Global inspection queue (2026-12-16).** Every llama.cpp image/video call now
+takes one of **two global inspection slots** before encoding/invoking the
+model; extra calls wait in FIFO order until a slot frees. The queue is
+file-backed under `<RHEO_VISION_DIR>/queue`: each waiter publishes an
+`flock`-held numbered entry, active entries hold their lock for the whole call,
+and a dead process's unlocked entry is pruned by the next waiter. The gate
+covers both the shared HTTP server path (`request_server`/
+`request_server_video`) and the one-shot `llama-mtmd-cli` fallback, so separate
+CLI, MCP, and service processes share the cap. Unit tests cover two slots plus
+a queued third and stale-entry pruning; an end-to-end test runs four
+`rheo inspect-media` processes against a fake server and observes maximum
+concurrency 2 with all four succeeding and no queue entries left behind.

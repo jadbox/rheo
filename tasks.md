@@ -351,6 +351,9 @@ holes, straight cuts as tearing/seams, and verdict consistency. Scene-content
 validation across five Perplexity-sourced screenshots covered **43/43 expected
 visible elements**, with detailed OVERALL/OBJECTS sections retained even for
 vibe-only and defect-only questions (unit test locks the section contract).
+A file-backed global FIFO queue now caps every llama.cpp image/video call at
+two concurrent inspections across processes and queues the rest; four-process
+fake-server test observed max concurrency 2 with all calls completing.
 
 **Falsifier.** A glitchy clip/frame review returns clean despite the scan's
 unstable regions or obvious patterned-surface breaks; telemetry alone yields a

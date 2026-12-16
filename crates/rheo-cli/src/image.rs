@@ -1397,6 +1397,7 @@ fn run_cli(
     prompt: &str,
     timeout: u64,
 ) -> Result<String, String> {
+    let _slot = crate::vision_server::acquire_inspect_slot()?;
     let arguments = vec![
         "-m".to_string(),
         vision.model.display().to_string(),
@@ -1478,6 +1479,7 @@ fn request_server(
     if !command_exists("base64") {
         return Err("the shared vision server needs `base64`".to_string());
     }
+    let _slot = crate::vision_server::acquire_inspect_slot()?;
     let encoded = Command::new("base64")
         .arg("-w0")
         .arg(image)
@@ -1528,6 +1530,7 @@ fn request_server_video(
     if !command_exists("base64") {
         return Err("the shared vision server needs `base64`".to_string());
     }
+    let _slot = crate::vision_server::acquire_inspect_slot()?;
     let encoded = Command::new("base64")
         .arg("-w0")
         .arg(video)

@@ -429,3 +429,142 @@ fn a_composite_of_more_than_two_frames_is_refused() {
     assert!(text.contains("composite"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_global_queue_runs_two_inspections_and_holds_the_rest() {
+    use std::process::Stdio;
+    use std::sync::atomic::AtomicUsize;
+
+    let (dir, image, model, mmproj) = fixture("inspect-queue");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("addr").port();
+    listener.set_nonblocking(true).expect("nonblocking");
+    let url = format!("http://127.0.0.1:{port}");
+    let stop = Arc::new(AtomicBool::new(false));
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_active = Arc::new(AtomicUsize::new(0));
+    let total = Arc::new(AtomicUsize::new(0));
+
+    let server_stop = stop.clone();
+    let server_active = active.clone();
+    let server_max = max_active.clone();
+    let server_total = total.clone();
+    let server = std::thread::spawn(move || {
+        while !server_stop.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let active = server_active.clone();
+                    let max_active = server_max.clone();
+                    let total = server_total.clone();
+                    std::thread::spawn(move || {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut buf = Vec::new();
+                        let mut chunk = [0u8; 4096];
+                        let header_end = loop {
+                            let n = stream.read(&mut chunk).unwrap_or(0);
+                            if n == 0 {
+                                break 0;
+                            }
+                            buf.extend_from_slice(&chunk[..n]);
+                            if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                break at + 4;
+                            }
+                        };
+                        if header_end > 0 {
+                            let head =
+                                String::from_utf8_lossy(&buf[..header_end]).to_ascii_lowercase();
+                            let length = head
+                                .lines()
+                                .find_map(|line| {
+                                    line.strip_prefix("content-length:")
+                                        .and_then(|value| value.trim().parse::<usize>().ok())
+                                })
+                                .unwrap_or(0);
+                            while buf.len() < header_end + length {
+                                let n = stream.read(&mut chunk).unwrap_or(0);
+                                if n == 0 {
+                                    break;
+                                }
+                                buf.extend_from_slice(&chunk[..n]);
+                            }
+                        }
+                        total.fetch_add(1, Ordering::SeqCst);
+                        let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_active.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(400));
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        let body = r#"{"choices":[{"message":{"content":"QUEUED OK"}}]}"#;
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let vision_dir = dir.join("vision");
+    let mut children = Vec::new();
+    for _ in 0..4 {
+        let child = Command::new(binary())
+            .args([
+                "inspect-media",
+                image.to_str().expect("image"),
+                "Describe this image.",
+            ])
+            .env("RHEO_VISION_URL", &url)
+            .env("RHEO_VISION_DIR", &vision_dir)
+            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+            .env("RHEO_VISION_MODEL", &model)
+            .env("RHEO_VISION_MMPROJ", &mmproj)
+            .env_remove("RHEO_VISION_SERVER")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn inspect-media");
+        children.push(child);
+    }
+    for child in children {
+        let output = child.wait_with_output().expect("wait");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{text}");
+        assert!(text.contains("QUEUED OK"), "{text}");
+    }
+
+    stop.store(true, Ordering::Relaxed);
+    let _ = TcpStream::connect(("127.0.0.1", port));
+    let _ = server.join();
+    assert_eq!(total.load(Ordering::SeqCst), 4);
+    assert_eq!(
+        max_active.load(Ordering::SeqCst),
+        2,
+        "two inspections may run at once, never more"
+    );
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+    let leftovers = fs::read_dir(vision_dir.join("queue"))
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| name.ends_with(".entry"))
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(
+        leftovers, 0,
+        "completed inspections must leave no queue entries"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
