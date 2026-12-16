@@ -200,21 +200,31 @@ training reports stop being separate truth stores.
   `model ledger --json` and `model verify --json` expose the chain. Fixtures
   assert equal fresh runs have equal ledger ids/events and tampering fails.
   Local migration: 45 events (21 conflicts, 15 ablations, 9 exchanges), 68 KB.
-- [~] 3.3 Shape learning writes through the ledger. `absorb_domain_forms`
+- [x] 3.3 Shape learning writes through the ledger. `absorb_domain_forms`
   records `domain-model -> shape-model` `Exchange` events and projects its
-  manifest exchanges from the ledger; shape training observations/admissions
-  still need to move from direct writes into ledger events.
-- [ ] 3.4 Cache and single-extraction path. Key cache validity on input digest +
-  extractor + ledger prefix; emit `Observe` once per source; exploration and
-  ablations consume recorded observations/evidence instead of re-running
-  ingestion. No source is extracted twice for attribution.
-- [ ] 3.5 Pure fold and replay. Rebuild shape/domain projections (or their
-  canonical model ids) from ledger events alone; verify ledger and model ids in
-  one replay pass without source text; reject a ledger whose fold disagrees.
-- [ ] 3.6 Full report projection and library measure. `model stats`,
-  `model domains`, `train` reports, and exploration tables read ledger
-  projections rather than separate structs; library trial records event/support
-  counts, replay determinism, and migration of legacy manifests.
+  manifest exchanges from the ledger; shape training now emits one `Observe`
+  per processed source, stores its event id in the source row for cache
+  validation, and projects shape manifest exchanges. Library v33: 29/29 shape
+  source rows carry ledger events; shape retrieve ablation + project verify.
+- [~] 3.4 Cache and single-extraction path. Cache hits now require the source's
+  ledger observation event in addition to digest/extractor checks; shape and
+  domain training emit one `Observe` per processed source; shape-hint
+  ablations reuse the baseline extraction and run only the off counterfactual;
+  repeated library run skipped all 29/36 sources with unchanged ledger id
+  `ledger_ff783901ce560f44`. Remaining: remove the `extract_guided` duplicate
+  extraction path and reuse recorded observations for off-counterfactuals.
+- [~] 3.5 Pure fold and replay. `verify_domain_projection`/
+  `verify_shape_projection` replay observations, exchanges, and conflict
+  receipts against manifests/models; `model verify` enforces them and fresh
+  fixtures reject missing/mismatched events. Remaining: rebuild full shape/
+  domain model ids from ledger events alone without source text.
+- [~] 3.6 Full report projection and library measure. `model ledger`,
+  `model verify`, `model stats`, `model domains`, and domain exploration
+  exchanges expose ledger projections; library trial has 265 events (65
+  observe = 29 shape + 36 domain, 64 propose, 64 judge, 34 ablation, 21
+  conflict, 17 exchange), 207 KB, all source rows event-backed, repeated run
+  idempotent. Remaining: make all learning reports strictly fold outputs and
+  remove legacy manifest/model side fields once replay is full.
 
 **Falsifier.** Equal training runs produce different ledger ids; dropping,
 reordering, or editing an event leaves the derived model unchanged or passes

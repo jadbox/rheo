@@ -879,6 +879,74 @@ pub fn evaluate_hypotheses(
     decisions
 }
 
+fn shape_hint_ablations(
+    key: &str,
+    on: &AdmissionEvidence,
+    off: &AdmissionEvidence,
+) -> Vec<Ablation> {
+    let mut out = Vec::new();
+    let claims_on = on.claims as u32;
+    let claims_off = off.claims as u32;
+    out.push(Ablation {
+        kind: "domain_claim_extraction".to_string(),
+        target: format!("{}:{}", key, on.schema),
+        metric: "claims".to_string(),
+        on: claims_on,
+        off: claims_off,
+        delta: claims_on as i64 - claims_off as i64,
+        held_out_checked: on.held_out_blocks,
+        held_out_matched: on.held_out_matched,
+        verdict: if claims_on > claims_off {
+            "useful".to_string()
+        } else if claims_on == claims_off {
+            "neutral_witnessed".to_string()
+        } else {
+            "regressed".to_string()
+        },
+        witness: format!(
+            "claims={claims_on}/{claims_off};off_claims={claims_off};held_out={}/{}",
+            on.held_out_matched, on.held_out_blocks
+        ),
+    });
+    let on_score = on
+        .schema_projections
+        .first()
+        .map(|projection| projection.score)
+        .unwrap_or(0);
+    let shape_component = on
+        .schema_projections
+        .first()
+        .and_then(|projection| projection.components.get("shape_forms").copied())
+        .unwrap_or(0);
+    let off_score = off
+        .schema_projections
+        .first()
+        .map(|projection| projection.score)
+        .unwrap_or(0);
+    out.push(Ablation {
+        kind: "schema_routing".to_string(),
+        target: format!("{}:{}", key, on.schema),
+        metric: "shape_forms_component".to_string(),
+        on: shape_component,
+        off: 0,
+        delta: shape_component as i64,
+        held_out_checked: on.held_out_blocks,
+        held_out_matched: on.held_out_matched,
+        verdict: if on.schema != off.schema {
+            "changed_schema".to_string()
+        } else if shape_component > 0 {
+            "useful".to_string()
+        } else {
+            "neutral_witnessed".to_string()
+        },
+        witness: format!(
+            "schemas={}/{};scores={}/{}",
+            on.schema, off.schema, on_score, off_score
+        ),
+    });
+    out
+}
+
 pub fn ablate_shape_hints(
     text: &str,
     key: &str,
@@ -908,70 +976,31 @@ pub fn ablate_shape_hints(
     let (Some(on), Some(off)) = (on, off) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    let claims_on = on.evidence.claims as u32;
-    let claims_off = off.evidence.claims as u32;
-    out.push(Ablation {
-        kind: "domain_claim_extraction".to_string(),
-        target: format!("{}:{}", key, on.evidence.schema),
-        metric: "claims".to_string(),
-        on: claims_on,
-        off: claims_off,
-        delta: claims_on as i64 - claims_off as i64,
-        held_out_checked: on.evidence.held_out_blocks,
-        held_out_matched: on.evidence.held_out_matched,
-        verdict: if claims_on > claims_off {
-            "useful".to_string()
-        } else if claims_on == claims_off {
-            "neutral_witnessed".to_string()
-        } else {
-            "regressed".to_string()
-        },
-        witness: format!(
-            "claims={claims_on}/{claims_off};off_claims={claims_off};held_out={}/{}",
-            on.evidence.held_out_matched, on.evidence.held_out_blocks
-        ),
-    });
-    let on_score = on
-        .evidence
-        .schema_projections
-        .first()
-        .map(|projection| projection.score)
-        .unwrap_or(0);
-    let shape_component = on
-        .evidence
-        .schema_projections
-        .first()
-        .and_then(|projection| projection.components.get("shape_forms").copied())
-        .unwrap_or(0);
-    let off_score = off
-        .evidence
-        .schema_projections
-        .first()
-        .map(|projection| projection.score)
-        .unwrap_or(0);
-    out.push(Ablation {
-        kind: "schema_routing".to_string(),
-        target: format!("{}:{}", key, on.evidence.schema),
-        metric: "shape_forms_component".to_string(),
-        on: shape_component,
-        off: 0,
-        delta: shape_component as i64,
-        held_out_checked: on.evidence.held_out_blocks,
-        held_out_matched: on.evidence.held_out_matched,
-        verdict: if on.evidence.schema != off.evidence.schema {
-            "changed_schema".to_string()
-        } else if shape_component > 0 {
-            "useful".to_string()
-        } else {
-            "neutral_witnessed".to_string()
-        },
-        witness: format!(
-            "schemas={}/{};scores={}/{}",
-            on.evidence.schema, off.evidence.schema, on_score, off_score
-        ),
-    });
-    out
+    shape_hint_ablations(key, &on.evidence, &off.evidence)
+}
+
+pub fn ablate_shape_hints_from_baseline(
+    text: &str,
+    key: &str,
+    hash: &str,
+    kind: &str,
+    shape_sections: &[SectionRecord],
+    baseline: &AdmissionEvidence,
+) -> Vec<Ablation> {
+    if shape_sections.is_empty() {
+        return Vec::new();
+    }
+    let Some(off) = crate::domain_induct::ingest_book_with_proposals_and_shape(
+        text,
+        key,
+        hash,
+        kind,
+        None,
+        &[],
+    ) else {
+        return Vec::new();
+    };
+    shape_hint_ablations(key, baseline, &off.evidence)
 }
 
 pub fn ablate_proof_derivations(domain_model: &DomainModel) -> Vec<Ablation> {
@@ -1309,6 +1338,7 @@ mod tests {
                 status: "admitted".to_string(),
                 held_out_checked: 0,
                 held_out_matched: 0,
+                ledger_event: None,
             },
         );
         let covered = input("doc:covered", covered_text);

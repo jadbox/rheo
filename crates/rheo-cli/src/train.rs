@@ -616,6 +616,19 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     }
                 }
             }
+            if let Some(ledger) = &ledger {
+                if let Some(domain_model) = &domain_model
+                    && let Some(domain_manifest) =
+                        rheo_host::domain::load_domain_manifest(&dir)?
+                {
+                    ledger.verify_domain_projection(domain_model, &domain_manifest)?;
+                }
+                if shape.is_some()
+                    && let Some(shape_manifest) = model::load_manifest(&dir)?
+                {
+                    ledger.verify_shape_projection(&shape_manifest)?;
+                }
+            }
             if json_out {
                 println!(
                     "{}",
@@ -684,6 +697,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 return Err(format!("no shape or domain model at {}", dir.display()));
             }
             let manifest = model::load_manifest(&dir)?;
+            let ledger = rheo_host::ledger::load(&dir)?;
             let sources = manifest
                 .as_ref()
                 .map(|manifest| manifest.sources.len())
@@ -716,6 +730,13 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "manifest": manifest_path.display().to_string(),
                     })
                 };
+                if let Some(ledger) = &ledger {
+                    payload["ledger"] = serde_json::json!({
+                        "ledger_id": ledger.ledger_id,
+                        "events": ledger.events.len(),
+                        "kinds": ledger.event_kinds(),
+                    });
+                }
                 if let Some(domain_model) = &domain_model {
                     payload["domain"] = serde_json::json!({
                         "model_id": domain_model.model_id,
@@ -759,6 +780,14 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                             support.get("surface_bindings").copied().unwrap_or(0)
                         );
                     }
+                }
+                if let Some(ledger) = &ledger {
+                    println!(
+                        "learning ledger: {} ({} events, {})",
+                        rheo_host::ledger::ledger_path(&dir).display(),
+                        ledger.events.len(),
+                        ledger.ledger_id
+                    );
                 }
                 if let Some(domain_model) = &domain_model {
                     let stats = domain_model.ledger_stats();

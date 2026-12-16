@@ -3515,6 +3515,12 @@ mod tests {
             .iter()
             .any(|record| matches!(record.event, crate::ledger::LearningEvent::Exchange { .. })));
         assert_eq!(manifest.exchanges, ledger.exchanges(Some("domain-model")));
+        let domain_model = crate::domain::load_domain_model(&models)
+            .unwrap()
+            .unwrap();
+        ledger
+            .verify_domain_projection(&domain_model, &manifest)
+            .unwrap();
         assert!(report
             .exploration
             .ablations
@@ -3834,6 +3840,19 @@ mod tests {
         assert_eq!(first_ledger.ledger_id, second_ledger.ledger_id);
         assert_eq!(first_ledger.events, second_ledger.events);
         assert!(first_ledger.event_kinds().contains_key("observe"));
+        let first_manifest = crate::domain::load_domain_manifest(&first_models)
+            .unwrap()
+            .unwrap();
+        first_ledger
+            .verify_domain_projection(&first, &first_manifest)
+            .unwrap();
+        let mut bad_manifest = first_manifest.clone();
+        if let Some(row) = bad_manifest.sources.values_mut().next() {
+            row.ledger_event = Some("event_missing".to_string());
+        }
+        assert!(first_ledger
+            .verify_domain_projection(&first, &bad_manifest)
+            .is_err());
         let mut tampered = first_ledger.clone();
         if let crate::ledger::LearningEvent::Observe { observe } = &mut tampered.events[0].event {
             observe.source = "tampered".to_string();

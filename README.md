@@ -311,7 +311,8 @@ boundary:
   evidence, records usefulness ablations and two-way model exchanges, and
   prints the exploration table. One append-only `learning-ledger.rheom` records
   observe/propose/judge/conflict/exchange/ablation events; `rheo model ledger`
-  inspects the chain. Manifest/report partitions explain
+  inspects the chain, cache hits require source observation events, and
+  `model verify` replays ledger projections. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 

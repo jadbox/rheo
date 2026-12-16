@@ -64,6 +64,8 @@ pub struct DomainTrainedSource {
     pub held_out_checked: usize,
     #[serde(default)]
     pub held_out_matched: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger_event: Option<String>,
 }
 
 impl learn::CachedSource for DomainTrainedSource {

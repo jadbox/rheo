@@ -6,6 +6,22 @@ use crate::learn::{self, TrainInput};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+fn source_cached(
+    cache: &learn::TrainCache,
+    manifest: &DomainManifest,
+    ledger: &crate::ledger::LearningLedger,
+    key: &str,
+    hash: &str,
+    kind: &str,
+) -> bool {
+    cache.hit(&manifest.sources, key, hash, kind)
+        && manifest
+            .sources
+            .get(key)
+            .and_then(|row| row.ledger_event.as_deref())
+            .is_some_and(|event_id| ledger.events.iter().any(|record| record.id == event_id))
+}
+
 pub fn train_domains(
     dir: &Path,
     inputs: Vec<TrainInput>,
@@ -167,7 +183,7 @@ pub fn train_domains_with_seeds_progress(
             continue;
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if cache.hit(&manifest.sources, &input.key, &hash, &input.kind) {
+        if source_cached(&cache, &manifest, &ledger, &input.key, &hash, &input.kind) {
             continue;
         }
         if let Ok(extracted) =
@@ -232,7 +248,7 @@ pub fn train_domains_with_seeds_progress(
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if cache.hit(&manifest.sources, &input.key, &hash, &input.kind) {
+        if source_cached(&cache, &manifest, &ledger, &input.key, &hash, &input.kind) {
             report.skipped += 1;
             on_event(DomainTrainEvent::SourceFinished {
                 index,
@@ -249,6 +265,14 @@ pub fn train_domains_with_seeds_progress(
             continue;
         }
         let mut structured_surface = input.kind == "blessed";
+        let mut observe_schema = "none".to_string();
+        let mut observe_evidence = format!("source:{hash}");
+        let mut observe_admitted = false;
+        let mut observe_units = 0usize;
+        let mut observe_claims = 0usize;
+        let mut observe_references = 0usize;
+        let mut observe_held_out_blocks = 0usize;
+        let mut observe_held_out_matched = 0usize;
         let mut guided_shape_sections: Vec<learn::SectionRecord> = Vec::new();
         let (mut extractions, guided_sections) =
             extract_guided(&input.key, &input.kind, &content, &hash, shape_model.as_ref())?;
@@ -342,6 +366,22 @@ pub fn train_domains_with_seeds_progress(
                 *report.refused_causes.entry(cause).or_default() += 1;
                 continue;
             }
+            if let Some(evidence) = &extracted.evidence {
+                observe_schema = evidence.schema.clone();
+                observe_evidence = evidence.compute_id();
+                observe_admitted = evidence.admitted;
+                observe_units = evidence.units_total;
+                observe_claims = evidence.claims;
+                observe_references = evidence.references;
+                observe_held_out_blocks = evidence.held_out_blocks;
+                observe_held_out_matched = evidence.held_out_matched;
+            } else if let Some(candidate) = &extracted.candidate {
+                observe_schema = "prose".to_string();
+                observe_evidence = candidate.id.clone();
+                observe_admitted = false;
+                observe_units = candidate.concepts.len();
+            }
+            let baseline_evidence = extracted.evidence.clone();
             let (decisions, hypothesis_ablations) =
                 if extracted.candidate.is_some() && extracted.evidence.is_some() {
                     let candidate = extracted.candidate.take().unwrap();
@@ -407,13 +447,19 @@ pub fn train_domains_with_seeds_progress(
                 && !guided_shape_sections.is_empty()
                 && extracted.evidence.as_ref().is_some_and(|evidence| evidence.admitted)
             {
-                let ablation = crate::explore::ablate_shape_hints(
-                    &content,
-                    &input.key,
-                    &hash,
-                    &input.kind,
-                    &guided_shape_sections,
-                );
+                let ablation = baseline_evidence
+                    .as_ref()
+                    .map(|baseline| {
+                        crate::explore::ablate_shape_hints_from_baseline(
+                            &content,
+                            &input.key,
+                            &hash,
+                            &input.kind,
+                            &guided_shape_sections,
+                            baseline,
+                        )
+                    })
+                    .unwrap_or_default();
                 exploration.ablations.extend(ablation);
                 if let Some(shape) = &shape_model {
                     let forms_total: usize = guided_shape_sections
@@ -459,25 +505,6 @@ pub fn train_domains_with_seeds_progress(
             }
             if let Some(evidence) = extracted.evidence.clone() {
                 let id = evidence.compute_id();
-                let observe = crate::ledger::ObserveEvent {
-                    model: "domain-model".to_string(),
-                    schema: evidence.schema.clone(),
-                    source: evidence.source.clone(),
-                    source_hash: evidence.source_hash.clone(),
-                    evidence: id.clone(),
-                    units: evidence.units_total,
-                    claims: evidence.claims,
-                    references: evidence.references,
-                    held_out_blocks: evidence.held_out_blocks,
-                    held_out_matched: evidence.held_out_matched,
-                    admitted: evidence.admitted,
-                };
-                if ledger
-                    .append_once(crate::ledger::LearningEvent::Observe { observe })
-                    .1
-                {
-                    ledger_dirty = true;
-                }
                 if model.evidence.insert(id, evidence).is_none() {
                     dirty = true;
                 }
@@ -938,6 +965,23 @@ pub fn train_domains_with_seeds_progress(
         };
         witness_digests.push(hash.clone());
         let finished_key = input.key.clone();
+        let observe = crate::ledger::ObserveEvent {
+            model: "domain-model".to_string(),
+            schema: observe_schema,
+            source: input.key.clone(),
+            source_hash: hash.clone(),
+            evidence: observe_evidence,
+            units: observe_units,
+            claims: observe_claims,
+            references: observe_references,
+            held_out_blocks: observe_held_out_blocks,
+            held_out_matched: observe_held_out_matched,
+            admitted: observe_admitted,
+        };
+        let (observe_id, added) = ledger.append_once(crate::ledger::LearningEvent::Observe { observe });
+        if added {
+            ledger_dirty = true;
+        }
         manifest.sources.insert(
             input.key,
             DomainTrainedSource {
@@ -968,6 +1012,7 @@ pub fn train_domains_with_seeds_progress(
                 held_out_matched: report
                     .held_out_matched
                     .saturating_sub(before_held_out_matched),
+                ledger_event: Some(observe_id),
             },
         );
         report.analyzed += 1;
@@ -1096,6 +1141,11 @@ pub fn train_domains_with_seeds_progress(
             model.parent_id = old_id.clone();
         }
         model.verify()?;
+        for receipt in &model.conflict_receipts {
+            ledger.append_once(crate::ledger::LearningEvent::Conflict {
+                receipt: receipt.clone(),
+            });
+        }
         manifest.model_id = new_id.clone();
         report.promoted_ids.sort();
         report.promoted_ids.dedup();

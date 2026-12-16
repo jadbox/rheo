@@ -23,7 +23,7 @@ pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v7";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v8";
 pub const SHAPE_TIER: &str = "Inferred";
 
 pub const RELATION_KINDS: [&str; 8] = [
@@ -508,6 +508,8 @@ pub struct TrainedSource {
     pub kind: String,
     pub extractor: String,
     pub shapes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger_event: Option<String>,
 }
 
 impl learn::CachedSource for TrainedSource {
@@ -662,6 +664,18 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
     }
     let existing = load(model_dir)?;
     let mut manifest = load_manifest(model_dir)?.unwrap_or_default();
+    let mut ledger = crate::ledger::load(model_dir)?.unwrap_or_default();
+    let mut ledger_dirty = false;
+    for record in &manifest.exchanges {
+        if ledger
+            .append_once(crate::ledger::LearningEvent::Exchange {
+                record: record.clone(),
+            })
+            .1
+        {
+            ledger_dirty = true;
+        }
+    }
     let cache = learn::TrainCache::new(
         existing.as_ref().map(|model| model.model_id.as_str()),
         &manifest.extractor,
@@ -702,7 +716,12 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             &input.key,
             &hash,
             &input.kind,
-        ) {
+        ) && manifest
+            .sources
+            .get(&input.key)
+            .and_then(|row| row.ledger_event.as_deref())
+            .is_some_and(|event_id| ledger.events.iter().any(|record| record.id == event_id))
+        {
             report.skipped += 1;
             continue;
         }
@@ -776,6 +795,23 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             }
         }
         witness_digests.push(hash.clone());
+        let observe = crate::ledger::ObserveEvent {
+            model: "shape-model".to_string(),
+            schema: "shape".to_string(),
+            source: input.key.clone(),
+            source_hash: hash.clone(),
+            evidence: format!("shape_source:{hash}"),
+            units: count,
+            claims: 0,
+            references: 0,
+            held_out_blocks: 0,
+            held_out_matched: 0,
+            admitted: true,
+        };
+        let (observe_id, added) = ledger.append_once(crate::ledger::LearningEvent::Observe { observe });
+        if added {
+            ledger_dirty = true;
+        }
         manifest.sources.insert(
             input.key,
             TrainedSource {
@@ -784,12 +820,13 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
                 kind: input.kind,
                 extractor: MODEL_EXTRACTOR.to_string(),
                 shapes: count,
+                ledger_event: Some(observe_id),
             },
         );
         report.analyzed += 1;
         dirty = true;
     }
-    if dirty || !model_dir.join(MODEL_FILE).exists() {
+    if dirty || ledger_dirty || !model_dir.join(MODEL_FILE).exists() {
         let generalized = generalize_usage_shapes(&mut model)?;
         let construction_generalized = generalize_construction_shapes(&mut model)?;
         let family_generalized = generalize_family_shapes(&mut model)?;
@@ -819,6 +856,8 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             witness_digests,
             refused_causes: report.refused_causes.clone(),
         });
+        manifest.exchanges = ledger.exchanges(Some("shape-model"));
+        crate::ledger::save(model_dir, &ledger)?;
         save(model_dir, &model, &manifest)?;
     }
     report.model_id = model.model_id;
@@ -1362,11 +1401,18 @@ const FAMILY_GENERALIZE_SCHEMES: &[&str] = &[
 /// `generalizes` (child -> parent) and `specializes` (parent -> child) edges.
 fn generalize_family_shapes(model: &mut ShapeModel) -> Result<usize, String> {
     let mut added = 0usize;
+    let generalized: BTreeSet<String> = model
+        .relations
+        .iter()
+        .filter(|relation| relation.get("kind").and_then(Value::as_str) == Some("specializes"))
+        .filter_map(|relation| relation.get("to").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect();
     for scheme in FAMILY_GENERALIZE_SCHEMES {
         let parents: Vec<ShapeRecord> = model
             .shapes
             .iter()
-            .filter(|shape| shape.scheme == *scheme)
+            .filter(|shape| shape.scheme == *scheme && !generalized.contains(&shape.id))
             .cloned()
             .collect();
         for left_at in 0..parents.len() {
@@ -2958,6 +3004,7 @@ mod tests {
                 if record.kind == "domain_forms_to_shape"
         )));
         assert_eq!(manifest.exchanges, ledger.exchanges(Some("shape-model")));
+        ledger.verify_shape_projection(&manifest).unwrap();
         let ledger_id = ledger.ledger_id.clone();
         assert_eq!(absorb_domain_forms(&model_dir, &domain).unwrap(), 0);
         assert_eq!(
@@ -2980,7 +3027,7 @@ mod tests {
         .unwrap();
         let inputs = vec![TrainInput {
             key: "doc:rules".to_string(),
-            path: doc,
+            path: doc.clone(),
             kind: "doc".to_string(),
             content: Ok("If the sky is dark, then the ground is wet.\nRule: lawful(?x) :- kind(?x, group).\nproduct(v, v) = q(v)\n".to_string()),
         }];
@@ -3014,6 +3061,35 @@ mod tests {
         let support = model.support_by_scheme();
         assert!(support["conditional"]["surface_bindings"] >= 1, "{support:?}");
         assert!(support["conditional"]["sources"] >= 1, "{support:?}");
+        let manifest = load_manifest(&model_dir).unwrap().unwrap();
+        let ledger = crate::ledger::load(&model_dir).unwrap().unwrap();
+        ledger.verify().unwrap();
+        assert!(ledger
+            .observations(Some("shape-model"))
+            .iter()
+            .any(|observe| observe.source == "doc:rules" && observe.units > 0));
+        assert!(manifest
+            .sources
+            .get("doc:rules")
+            .and_then(|row| row.ledger_event.as_deref())
+            .is_some());
+        ledger.verify_shape_projection(&manifest).unwrap();
+        let text = "If the sky is dark, then the ground is wet.\nRule: lawful(?x) :- kind(?x, group).\nproduct(v, v) = q(v)\n";
+        let again = train_inputs(
+            &model_dir,
+            vec![TrainInput {
+                key: "doc:rules".to_string(),
+                path: doc,
+                kind: "doc".to_string(),
+                content: Ok(text.to_string()),
+            }],
+        )
+        .unwrap();
+        assert_eq!(again.skipped, 1, "{again:?}");
+        assert_eq!(
+            crate::ledger::load(&model_dir).unwrap().unwrap().ledger_id,
+            ledger.ledger_id
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3115,6 +3191,28 @@ mod tests {
             .expect("ranked rule");
         assert!(conditional_at < rule_at, "conditional should outrank single-source rule");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repeated_family_generalization_is_idempotent() {
+        let mut model = ShapeModel::empty();
+        for (index, form) in ["a", "b"].into_iter().enumerate() {
+            let mut shape = ShapeRecord::new(
+                "claim",
+                BTreeMap::new(),
+                json!({"effects": [{"form": form}]}),
+                vec![ShapeProvenance {
+                    source: format!("doc:{index}"),
+                    source_hash: "hash".to_string(),
+                    kind: "doc".to_string(),
+                    locator: "line:1".to_string(),
+                }],
+            );
+            shape.id = shape.compute_id();
+            model.upsert(shape);
+        }
+        assert!(generalize_family_shapes(&mut model).unwrap() >= 1);
+        assert_eq!(generalize_family_shapes(&mut model).unwrap(), 0);
     }
 
     #[test]

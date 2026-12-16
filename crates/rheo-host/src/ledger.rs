@@ -251,6 +251,82 @@ impl LearningLedger {
             .collect()
     }
 
+    pub fn verify_domain_projection(
+        &self,
+        model: &crate::domain::DomainModel,
+        manifest: &crate::domain::DomainManifest,
+    ) -> Result<(), String> {
+        if manifest.exchanges != self.exchanges(Some("domain-model")) {
+            return Err("learning ledger: domain manifest exchanges disagree with ledger".to_string());
+        }
+        for (key, row) in &manifest.sources {
+            let Some(event_id) = row.ledger_event.as_deref() else {
+                continue;
+            };
+            let record = self
+                .events
+                .iter()
+                .find(|record| record.id == event_id)
+                .ok_or_else(|| {
+                    format!("learning ledger: domain source `{key}` names missing observation `{event_id}`")
+                })?;
+            match &record.event {
+                LearningEvent::Observe { observe }
+                    if observe.model == "domain-model"
+                        && observe.source == *key
+                        && observe.source_hash == row.hash => {}
+                _ => {
+                    return Err(format!(
+                        "learning ledger: domain source `{key}` observation does not match its manifest row"
+                    ));
+                }
+            }
+        }
+        let recorded = self.conflict_receipts();
+        for receipt in &model.conflict_receipts {
+            if !recorded.contains(receipt) {
+                return Err(format!(
+                    "learning ledger: domain model conflict `{}` is absent from ledger",
+                    receipt.subject
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn verify_shape_projection(
+        &self,
+        manifest: &crate::model::ShapeManifest,
+    ) -> Result<(), String> {
+        if manifest.exchanges != self.exchanges(Some("shape-model")) {
+            return Err("learning ledger: shape manifest exchanges disagree with ledger".to_string());
+        }
+        for (key, row) in &manifest.sources {
+            let Some(event_id) = row.ledger_event.as_deref() else {
+                continue;
+            };
+            let record = self
+                .events
+                .iter()
+                .find(|record| record.id == event_id)
+                .ok_or_else(|| {
+                    format!("learning ledger: shape source `{key}` names missing observation `{event_id}`")
+                })?;
+            match &record.event {
+                LearningEvent::Observe { observe }
+                    if observe.model == "shape-model"
+                        && observe.source == *key
+                        && observe.source_hash == row.hash => {}
+                _ => {
+                    return Err(format!(
+                        "learning ledger: shape source `{key}` observation does not match its manifest row"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn ablate(&self) -> Vec<Ablation> {
         self.events
             .iter()

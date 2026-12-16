@@ -1372,3 +1372,23 @@ exchanges), 68 KB, `ledger_id=ledger_0ad61556aee46552`, `model verify` passes.
 Fresh-dir fixture proves equal training runs yield byte-identical ledger
 ids/events and tampering fails. Full fold/replay, cache-on-ledger, and remaining
 shape writes stay open in tasks §3.
+
+
+### 12.39 Full library ledger trial and projection checks (§3.3–3.6 slice)
+
+Shape and domain cache hits now require the source's ledger observation event.
+Shape training emits one `Observe` per source (`shape-model`, schema `shape`)
+and projects manifests from the ledger; domain training emits one `Observe` per
+processed source (including prose/refused summary), `Propose`/`Judge` for
+hypotheses, exchanges, ablations, and conflicts. `ablate_shape_hints_from_baseline`
+reuses baseline evidence and runs only the off counterfactual. Ledger projection
+checks verify manifest exchange projections, source observation event links,
+and conflict receipt presence; `model verify` enforces them.
+
+Local v33 library trial: shape 29/29 analyzed, domain 36/36 analyzed; ledger
+`ledger_ff783901ce560f44` has 265 events (65 observe, 64 propose, 64 judge, 34
+ablation, 21 conflict, 17 exchange), 207 KB; shape model 141 shapes (fixing
+family LGG to skip already-generalized parents prevents further growth),
+domain 13 active domains; repeated cached run skipped all 29/36 sources with
+unchanged ledger id. Full model-id fold and removal of legacy side fields remain
+open.

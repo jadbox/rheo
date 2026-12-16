@@ -1009,7 +1009,8 @@ named receipts (never silent overwrites), duplicate sources resolve to verified
 curiosity and admits proposals only through held-out/counterexample gates with
 recorded ablations and two-way model exchanges; one append-only content-
 addressed learning ledger records the events and exports model/report views
-where wired (full fold/replay tracked in tasks §3); per-source training rows record
+where wired; cache hits cite source observation events and verify replays
+projection checks (full model-id fold tracked in tasks §3); per-source training rows record
 admitted/covered_by/quarantined/refused or no-structured-surface partitions
 with named causes. Automated admission records `AdmissionEvidence`
 (normative blocks/sections, typed relations/rules/signatures/recipes/claims,
