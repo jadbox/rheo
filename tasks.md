@@ -35,7 +35,7 @@
   ledger remain the reference until this list re-measures them; no claim in
   this list inherits an unverified number.
 
-## 1. Make the prose reader answer ordinary questions — BIG WIN 1 `[~]`
+## 1. Make the prose reader answer ordinary questions — BIG WIN 1 `[x]`
 
 **Requirement.** Add a lexicon/pack-driven clause-frame layer over the
 existing relation/clause IR so attached notes and library prose answer
@@ -50,24 +50,30 @@ about an attached note currently fail even when the document states the fact
 directly, while stricter query registers already work.
 
 **Landed (2026-12-16).** `crates/rheo-read/tests/fixtures/natural/questions.tsv`
-is a 19-row prompt bank over note/contradiction/state-change fixtures and repo
-prose. Reader test `natural_questions` measures **15 answered-with-support, 1
-clean consistency check, 3 named refusals** (baseline before frames: 8 answered;
-event-role, value, and property rows missed). The same bank passes CLI+MCP
-(`natural_questions_match_across_cli_and_mcp`) and OpenAI service
-(`natural_questions_answer_through_the_openai_service`). Unresolved attributes
-now name the missing property
+is a 25-row prompt bank over note/contradiction/state-change/attribute fixtures
+and repo prose. Reader test `natural_questions` measures **20
+answered-with-support, 1 clean consistency check, 4 named refusals** (baseline
+before frames: 8 answered; event-role, value, and property rows missed). The
+same bank passes CLI+MCP (`natural_questions_match_across_cli_and_mcp`) and
+OpenAI service (`natural_questions_answer_through_the_openai_service`).
+Unresolved attributes now name the missing property
 (``no attested property `color` for subject `liver`; attested properties: ...``)
-instead of a generic event-kind refusal.
-`query::frames`
-projects admitted claims/events into clause frames with subject, predicate,
-object, sentence/proof span, page, and year; ordinary `what does ...`,
-`what ... like`, state/property, and weight questions resolve with WordNet
-inflections only. CLI autocorrect no longer rewrites valid WordNet content
-words (`store`, `weight`); measurement adds metric mass/length units and
-`what does X weigh?`. The service lets consistency questions reach the reader
-instead of compaction. Polarity/negative frames, cross-document frame
-contradiction, and attribute-specific `what <color> is X?` frames remain open.
+instead of a generic event-kind refusal. Explicit attribute clauses
+(`The liver's color is brown.`, `The weight of the liver is 1.5 kg.`) project
+to attribute frames and answer `What color is the liver?` /
+`What is the color of the liver?`; the lacking-attribute refusal stays.
+`query::frames` projects admitted claims/events and explicit negative clauses
+into clause frames with subject, predicate, object, attribute, polarity,
+sentence/proof span, page, and year; ordinary `what does ...`,
+`what ... like`, state/property, weight, negative-polarity (`What does the
+liver not store?`, `Is the liver not brown?`), and attribute questions resolve
+with WordNet inflections only. Cross-document contradiction folds scope frames:
+a shared subject/predicate value with conflicting polarity (or one attribute
+with conflicting values) cites both documents' spans as `Observed`; mismatched
+years are state transitions, and an unindexed or frameless member is `Unknown`.
+CLI autocorrect no longer rewrites valid WordNet content words (`store`,
+`weight`); measurement adds metric mass/length units and `what does X weigh?`.
+The service lets consistency questions reach the reader instead of compaction.
 
 **Slices.**
 
@@ -78,18 +84,18 @@ contradiction, and attribute-specific `what <color> is X?` frames remain open.
   refusal cause. Record the denominator: answered-with-support and each
   refusal cause per frame; run the same bank through CLI, MCP, and the OpenAI
   service. Fix the numeric acceptance target before implementation.
-- [~] **1.2 Clause frames from the existing IR.** Project typed clause frames
+- [x] **1.2 Clause frames from the existing IR.** Project typed clause frames
   (subject/predicate/roles, property/value/state, polarity, interval, spans,
   provenance) from the existing clause/relation IR. One parser projection, no
   parallel grammar; a frame without a source span is not constructed.
-- [~] **1.3 Question-shape routing and named misses.** Map WH, auxiliary, and
+- [x] **1.3 Question-shape routing and named misses.** Map WH, auxiliary, and
   polar question shapes onto frames, including `what does <subject> <verb>?`
   with inflection resolved through declared lexicon/WordNet entries (not
   stemming or similarity). `What does the liver store?` resolves to subject
   `liver`, predicate `store`, and the attested sentence span. An unresolved
   subject, predicate, or frame returns the named missing link instead of a
   passage-list guess.
-- [~] **1.4 Temporal and cross-document contradiction.** Carry intervals and
+- [x] **1.4 Temporal and cross-document contradiction.** Carry intervals and
   `--as-of` through frame lookup; state change is a transition, not a
   contradiction. Multi-document contradiction requires a shared predicate,
   cites both spans/sources, and stays `Unknown` when the support is incomplete;

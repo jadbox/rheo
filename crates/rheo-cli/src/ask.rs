@@ -4055,7 +4055,9 @@ fn ask_compare(options: &Options) -> Result<u8, String> {
     rheo_effect::reader_contract(&mut command);
     // The parse removed the named paths; a comparison question would read as a
     // broken frame ("How does differ from ?"). Name the frame instead.
-    let asked = if rheo_read::query::multidoc::is_document_comparison(options.question()) {
+    let asked = if rheo_read::query::multidoc::is_document_comparison(options.question())
+        && !rheo_read::query::multidoc::is_contradiction_question(options.question())
+    {
         "How do these documents differ?".to_string()
     } else {
         options.question().to_string()

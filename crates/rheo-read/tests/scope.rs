@@ -3,8 +3,8 @@
 use rheo_read::graph::{self, GraphReport};
 use rheo_read::index::{self, IndexReport, Roster};
 use rheo_read::query::multidoc::{
-    MAX_SCOPE_BYTES, MAX_SCOPE_MEMBERS, Quantifier, ScopedDocument, ask_scope, ask_scope_branch,
-    check_scope_bounds, compare_documents, verify_certificate,
+    MAX_SCOPE_BYTES, MAX_SCOPE_MEMBERS, Quantifier, ScopedDocument, Tier, ask_scope,
+    ask_scope_branch, check_scope_bounds, compare_documents, verify_certificate,
 };
 use rheo_read::wordnet::WordNet;
 use std::fs;
@@ -104,6 +104,172 @@ fn any_and_all_fold_per_document() {
     assert!(text.starts_with("no: 2 counterexample"), "{text}");
     assert!(text.contains("possess.txt p1–p1"), "{text}");
     assert!(text.contains("Coverage"), "{text}");
+}
+
+#[test]
+fn cross_document_contradiction_cites_both_sources() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let brown = "=== page 1 ===\nThe liver is brown.\n";
+    let not_brown = "=== page 1 ===\nThe liver is not brown.\n";
+    let built = [
+        build("brown.md", brown, &roster, &wordnet),
+        build("not_brown.md", not_brown, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "Do these documents contradict each other?",
+        &docs,
+        Quantifier::Any,
+        "two notes",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "answer", "{reply}");
+    assert_eq!(reply.answer_kind, Some("contradiction"));
+    let text = reply.to_string();
+    assert!(
+        text.starts_with("yes: cross-document contradiction"),
+        "{text}"
+    );
+    assert!(text.contains("brown.md p1"), "{text}");
+    assert!(text.contains("not_brown.md p1"), "{text}");
+    assert!(text.contains("The liver is brown."), "{text}");
+    assert!(text.contains("The liver is not brown."), "{text}");
+    let witnesses = reply.witnesses();
+    assert_eq!(witnesses.len(), 2, "{witnesses:?}");
+    assert!(
+        witnesses
+            .iter()
+            .all(|witness| witness.tier == Tier::Observed)
+    );
+}
+
+#[test]
+fn cross_document_state_change_is_not_a_contradiction() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let early = "=== page 1 ===\nThe liver is healthy in 2020.\n";
+    let late = "=== page 1 ===\nThe liver is damaged in 2024.\n";
+    let built = [
+        build("early.md", early, &roster, &wordnet),
+        build("late.md", late, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "Do the documents contradict?",
+        &docs,
+        Quantifier::Any,
+        "two notes",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "answer", "{reply}");
+    let text = reply.to_string();
+    assert!(
+        text.contains("no: no cross-document contradiction"),
+        "{text}"
+    );
+    assert!(reply.witnesses().is_empty(), "{text}");
+}
+
+#[test]
+fn cross_document_contradiction_refuses_incomplete_support() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let brown = "=== page 1 ===\nThe liver is brown.\n";
+    let built = [build("brown.md", brown, &roster, &wordnet)];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: false,
+        })
+        .collect();
+    let reply = ask_scope(
+        "Do the documents contradict?",
+        &docs,
+        Quantifier::Any,
+        "two notes",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "unknown", "{reply}");
+    assert!(reply.to_string().contains("not indexed"), "{reply}");
+}
+
+#[test]
+fn cross_document_contradiction_needs_a_shared_proposition() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let brown = "=== page 1 ===\nThe liver is brown.\n";
+    let kidney = "=== page 1 ===\nThe kidney filters urine.\n";
+    let built = [
+        build("brown.md", brown, &roster, &wordnet),
+        build("kidney.md", kidney, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "Do the documents contradict?",
+        &docs,
+        Quantifier::Any,
+        "two notes",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "answer", "{reply}");
+    assert!(
+        reply
+            .to_string()
+            .contains("no: no cross-document contradiction"),
+        "{reply}"
+    );
 }
 
 #[test]

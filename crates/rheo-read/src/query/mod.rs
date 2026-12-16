@@ -297,7 +297,7 @@ pub fn reply_with_plugins(
     }
     let tokens = tokenize(&lower);
     let shape = classify(&lower, &tokens);
-    let frame_reply = frames::reply(&text, graph, wordnet);
+    let frame_reply = frames::reply(&text, graph, wordnet, document);
     let yes_no_shape = matches!(shape, Shape::YesNo);
     // A deictic who-question (`Who wrote this?`) asks about the document
     // itself, which the ledger does not index as content: no fallback.
@@ -2858,6 +2858,31 @@ fn requested_count(question: &str) -> usize {
     2
 }
 
+/// A negated polar question asks the opposite claim. Only the question text
+/// is rewritten; the document is still read as written.
+fn strip_question_negation(lower: &str) -> (String, bool) {
+    let mut text = lower
+        .replace("n't", " not")
+        .replace("n’t", " not")
+        .trim()
+        .to_string();
+    let mut negative = false;
+    for marker in [" not ", " never "] {
+        while let Some(at) = text.find(marker) {
+            text.replace_range(at..at + marker.len(), " ");
+            negative = true;
+        }
+    }
+    if let Some(rest) = text.strip_prefix("not ") {
+        text = rest.to_string();
+        negative = true;
+    }
+    (
+        text.split_whitespace().collect::<Vec<_>>().join(" "),
+        negative,
+    )
+}
+
 fn copula_terms(lower: &str) -> Option<Vec<String>> {
     let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
     let rest = question
@@ -2893,7 +2918,8 @@ fn copula_contrast(
     document: Option<&str>,
     bundle: Option<&crate::chain::FactBundle>,
 ) -> Option<Reply> {
-    let words = copula_terms(lower)?;
+    let (cleaned, question_negative) = strip_question_negation(lower);
+    let words = copula_terms(&cleaned)?;
     let document = document?;
     // A noun phrase cannot end in a function word: `the table the` is not a
     // subject boundary. Longest subject first, but only at a content word.
@@ -3233,6 +3259,9 @@ fn copula_contrast(
             return Some(reply);
         }
     }
+    if question_negative {
+        std::mem::swap(&mut asserted, &mut denied);
+    }
     if asserted.is_some() || denied.is_some() {
         let subject_for_label = asserted
             .as_ref()
@@ -3259,6 +3288,11 @@ fn copula_contrast(
             .or(denied.as_ref())
             .map(|witness| witness.3.clone())
             .unwrap_or_default();
+        let predicate = if question_negative {
+            format!("not {predicate}")
+        } else {
+            predicate
+        };
         let mut reply = Reply::new(
             question,
             Verdict::Passages {
@@ -3470,7 +3504,8 @@ fn possession_chain(
 /// and the verb matches by the closed inflection set. A conditional is not an
 /// assertion, so `if … does not …` is skipped rather than denied.
 fn does_counter_fold(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
-    let words = does_question(lower)?;
+    let (cleaned, question_negative) = strip_question_negation(lower);
+    let words = does_question(&cleaned)?;
     let document = document?;
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
@@ -3493,7 +3528,13 @@ fn does_counter_fold(question: &str, lower: &str, document: Option<&str>) -> Opt
                     continue;
                 }
                 let term = term_label(&subject);
-                let clause = if object.is_empty() {
+                let clause = if question_negative {
+                    if object.is_empty() {
+                        format!("{subject} does not {verb}")
+                    } else {
+                        format!("{subject} does not {verb} {object}")
+                    }
+                } else if object.is_empty() {
                     format!("{subject} {}", third_person(verb))
                 } else {
                     format!("{subject} {} {object}", third_person(verb))
@@ -3510,10 +3551,10 @@ fn does_counter_fold(question: &str, lower: &str, document: Option<&str>) -> Opt
                         }],
                     },
                 );
-                reply.notes.push(if negated {
-                    format!("no: the document denies `{clause}`")
-                } else {
+                reply.notes.push(if negated == question_negative {
                     format!("yes: the document asserts `{clause}`")
+                } else {
+                    format!("no: the document denies `{clause}`")
                 });
                 reply.polar = true;
                 return Some(reply);

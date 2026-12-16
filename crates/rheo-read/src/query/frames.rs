@@ -15,18 +15,26 @@ pub(crate) struct ClauseFrame {
     pub subject: String,
     pub predicate: String,
     pub object: String,
+    pub attribute: Option<String>,
     pub raw_verb: String,
     pub raw_object: String,
     pub page: usize,
     pub sentence: String,
+    pub polarity: bool,
     pub year: Option<u32>,
 }
 
-pub(crate) fn reply(question: &str, graph: &GraphReport, wordnet: &WordNet) -> Option<Reply> {
+pub(crate) fn reply(
+    question: &str,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+    document: Option<&str>,
+) -> Option<Reply> {
     let parsed = parse_question(question, wordnet)?;
-    let frames = project(graph, wordnet);
+    let frames = project_with_document(graph, document, wordnet);
     let matched: Vec<&ClauseFrame> = frames
         .iter()
+        .filter(|frame| frame.polarity == parsed.polarity)
         .filter(|frame| subject_matches(&frame.subject, &parsed.subject))
         .filter(|frame| {
             parsed
@@ -39,6 +47,12 @@ pub(crate) fn reply(question: &str, graph: &GraphReport, wordnet: &WordNet) -> O
                 .attribute
                 .as_deref()
                 .is_none_or(|attribute| frame_attribute_matches(frame, attribute))
+        })
+        .filter(|frame| {
+            parsed
+                .object
+                .as_deref()
+                .is_none_or(|object| object_matches(frame, object))
         })
         .filter(|frame| parsed.year.is_none_or(|year| frame.year == Some(year)))
         .filter(|frame| !parsed.properties_only || is_property_frame(frame))
@@ -75,6 +89,16 @@ pub(crate) fn reply(question: &str, graph: &GraphReport, wordnet: &WordNet) -> O
             .as_deref()
             .map(|predicate| format!(" with predicate `{predicate}`"))
             .unwrap_or_default();
+        let object = parsed
+            .object
+            .as_deref()
+            .map(|object| format!(" and object `{object}`"))
+            .unwrap_or_default();
+        let polarity = if parsed.polarity {
+            ""
+        } else {
+            " with negative polarity"
+        };
         let year = parsed
             .year
             .map(|year| format!(" in {year}"))
@@ -82,7 +106,7 @@ pub(crate) fn reply(question: &str, graph: &GraphReport, wordnet: &WordNet) -> O
         return Some(Reply::unknown(
             question,
             format!(
-                "no attested clause for subject `{}`{predicate}{year}",
+                "no attested clause for subject `{}`{predicate}{object}{polarity}{year}",
                 parsed.subject
             ),
         ));
@@ -103,7 +127,9 @@ pub(crate) fn reply(question: &str, graph: &GraphReport, wordnet: &WordNet) -> O
     });
     let term = parsed.subject.clone();
     let mut reply = Reply::new(question, Verdict::Passages { term, rows });
-    reply.notes.push(if parsed.predicate.is_some() {
+    reply.notes.push(if !parsed.polarity {
+        "negative clause: polarity and role cite the admitted sentence".to_string()
+    } else if parsed.predicate.is_some() {
         "event clause: predicate and role cite the admitted sentence".to_string()
     } else {
         "attested clauses for the subject; not a definition".to_string()
@@ -129,7 +155,9 @@ struct ParsedQuestion {
     subject: String,
     predicate: Option<String>,
     attribute: Option<String>,
+    object: Option<String>,
     year: Option<u32>,
+    polarity: bool,
     properties_only: bool,
 }
 
@@ -157,7 +185,9 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
             subject,
             predicate: None,
             attribute: None,
+            object: None,
             year: None,
+            polarity: true,
             properties_only: true,
         });
     } else if let Some(rest) = lower.strip_prefix("what is ") {
@@ -167,18 +197,22 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
                 subject,
                 predicate: None,
                 attribute: None,
+                object: None,
                 year: None,
+                polarity: true,
                 properties_only: true,
             });
         }
         if let Some((attribute, subject)) = rest.split_once(" of ") {
-            let attribute = normalize_phrase(attribute);
+            let attribute = normalize_subject(attribute);
             let subject = normalize_subject(subject);
             return (!attribute.is_empty() && !subject.is_empty()).then_some(ParsedQuestion {
                 subject,
                 predicate: None,
                 attribute: Some(attribute),
+                object: None,
                 year: None,
+                polarity: true,
                 properties_only: true,
             });
         }
@@ -186,7 +220,7 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
     } else {
         let rest = lower.strip_prefix("what ")?;
         let (attribute, subject) = rest.split_once(" is ")?;
-        let attribute = normalize_phrase(attribute);
+        let attribute = normalize_subject(attribute);
         let subject = normalize_subject(subject);
         if attribute.is_empty() || subject.is_empty() {
             return None;
@@ -195,7 +229,9 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
             subject,
             predicate: None,
             attribute: Some(attribute),
+            object: None,
             year: None,
+            polarity: true,
             properties_only: true,
         });
     };
@@ -220,6 +256,15 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
             words.pop();
         }
     }
+    let mut polarity = true;
+    words.retain(|word| {
+        if matches!(word.as_str(), "not" | "never" | "n't") {
+            polarity = false;
+            false
+        } else {
+            true
+        }
+    });
     let last = words.pop()?;
     let (subject_words, predicate) = if matches!(last.as_str(), "do" | "does" | "did") {
         (words, None)
@@ -232,7 +277,9 @@ fn parse_question(question: &str, wordnet: &WordNet) -> Option<ParsedQuestion> {
         subject,
         predicate,
         attribute: None,
+        object: None,
         year,
+        polarity,
         properties_only: false,
     })
 }
@@ -268,13 +315,27 @@ fn subject_matches(frame_subject: &str, question_subject: &str) -> bool {
 
 fn frame_attribute_matches(frame: &ClauseFrame, attribute: &str) -> bool {
     let attribute = normalize_phrase(attribute);
-    !attribute.is_empty()
-        && (normalize_phrase(&frame.raw_object)
+    if attribute.is_empty() {
+        return false;
+    }
+    if frame
+        .attribute
+        .as_deref()
+        .is_some_and(|declared| normalize_phrase(declared) == attribute)
+    {
+        return true;
+    }
+    normalize_phrase(&frame.raw_object)
+        .split_whitespace()
+        .any(|word| word == attribute)
+        || normalize_phrase(&frame.raw_verb)
             .split_whitespace()
             .any(|word| word == attribute)
-            || normalize_phrase(&frame.raw_verb)
-                .split_whitespace()
-                .any(|word| word == attribute))
+}
+
+fn object_matches(frame: &ClauseFrame, object: &str) -> bool {
+    normalize_phrase(&frame.raw_object) == normalize_phrase(object)
+        || normalize_phrase(&frame.object) == normalize_phrase(object)
 }
 
 fn is_property_frame(frame: &ClauseFrame) -> bool {
@@ -335,6 +396,89 @@ fn project(graph: &GraphReport, wordnet: &WordNet) -> Vec<ClauseFrame> {
     frames
 }
 
+/// Project the compact graph frames plus explicit negative clauses from the
+/// document text. The compact graph drops most negative rows, so the same
+/// pattern parser projects that polarity from the source once per question.
+fn project_with_document(
+    graph: &GraphReport,
+    document: Option<&str>,
+    wordnet: &WordNet,
+) -> Vec<ClauseFrame> {
+    let mut frames = project(graph, wordnet);
+    let Some(document) = document else {
+        return frames;
+    };
+    for frame in project_document(document, wordnet) {
+        if frame.polarity && frame.attribute.is_none() {
+            continue;
+        }
+        if !frames.iter().any(|known: &ClauseFrame| {
+            known.page == frame.page
+                && known.sentence == frame.sentence
+                && known.subject == frame.subject
+                && known.predicate == frame.predicate
+                && known.object == frame.object
+                && known.polarity == frame.polarity
+        }) {
+            frames.push(frame);
+        }
+    }
+    frames
+}
+
+pub(crate) fn project_scoped(
+    _graph: &GraphReport,
+    document: &str,
+    wordnet: &WordNet,
+) -> Vec<ClauseFrame> {
+    project_document(document, wordnet)
+}
+
+/// Project every admitted clause in a document, including explicit negative
+/// clauses (`The liver is not brown.`) that the compact claim graph does not
+/// retain. The existing pattern parse is the only parser; no second grammar.
+pub(crate) fn project_document(text: &str, wordnet: &WordNet) -> Vec<ClauseFrame> {
+    let mut verbs = wordnet.verb_forms().clone();
+    for lemma in wordnet.verb_lemmas() {
+        for form in crate::cues::forms(lemma) {
+            verbs.insert(form);
+        }
+    }
+    let parses = crate::patterns::parse_text_with_wordnet(text, &verbs, wordnet);
+    let mut frames = Vec::new();
+    for (index, parse) in parses.iter().enumerate() {
+        if parse
+            .roles
+            .get("tier")
+            .is_some_and(|tier| tier == "candidate")
+        {
+            continue;
+        }
+        let subject = normalize_phrase(&parse.subject);
+        let raw_object = parse.object.trim().to_lowercase();
+        let raw_verb = parse.verb.trim().to_lowercase();
+        let object = normalize_phrase(&raw_object);
+        if subject.is_empty() || object.is_empty() {
+            continue;
+        }
+        frames.push(ClauseFrame {
+            id: format!("f_{}", index + 1),
+            pattern: parse.pattern.clone(),
+            subject,
+            predicate: predicate_lemma(&raw_verb, wordnet),
+            object,
+            attribute: parse.roles.get("attribute").cloned(),
+            raw_verb,
+            raw_object,
+            page: parse.page,
+            sentence: parse.sentence.clone(),
+            polarity: !parse.negative,
+            year: extract_year(&parse.sentence),
+        });
+    }
+    frames
+}
+
 fn frame_from_event(event: &EventRow, wordnet: &WordNet) -> ClauseFrame {
     let subject = event
         .roles
@@ -360,10 +504,12 @@ fn frame_from_event(event: &EventRow, wordnet: &WordNet) -> ClauseFrame {
         subject,
         predicate: wordnet.inflected_lemma(&event.kind),
         object: object.clone(),
+        attribute: None,
         raw_verb: event.kind.clone(),
         raw_object: object.clone(),
         page: event.page,
         sentence: event.sentence.clone(),
+        polarity: true,
         year: extract_year(&event.sentence),
     }
 }
@@ -398,10 +544,12 @@ fn frames_from_claim(claim: &ClaimRow, wordnet: &WordNet) -> Vec<ClauseFrame> {
         subject: subject.clone(),
         predicate,
         object: normalize_phrase(&raw_object),
+        attribute: None,
         raw_verb: raw_verb.clone(),
         raw_object: raw_object.clone(),
         page: claim.page,
         sentence: claim.sentence.clone(),
+        polarity: true,
         year,
     });
     // A coordinated active predicate (`X filters blood and excretes urine`)
@@ -430,10 +578,12 @@ fn frames_from_claim(claim: &ClaimRow, wordnet: &WordNet) -> Vec<ClauseFrame> {
                         subject: head,
                         predicate: lemma,
                         object: tail.clone(),
+                        attribute: None,
                         raw_verb: token.to_string(),
                         raw_object: tail,
                         page: claim.page,
                         sentence: claim.sentence.clone(),
+                        polarity: true,
                         year,
                     });
                     // The admitted claim's own predicate shares the same head
@@ -482,6 +632,33 @@ mod tests {
         assert!(subject_matches("liver", "the liver"));
         assert!(subject_matches("the kidney", "kidney"));
         assert!(!subject_matches("liver", "kidneys"));
+    }
+
+    #[test]
+    fn document_projection_keeps_negative_and_relation_frames() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wn");
+        let frames = project_document(
+            "=== page 1 ===\nThe kidney filters urine.\nThe liver is not brown.\n",
+            &wordnet,
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|frame| frame.subject == "kidney" && frame.predicate == "filter"),
+            "{frames:?}"
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|frame| frame.subject == "liver" && !frame.polarity),
+            "{frames:?}"
+        );
     }
 
     #[test]

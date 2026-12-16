@@ -4,13 +4,19 @@ event	note.md	What does the liver store?	answer	glycogen
 event	note.md	What does the kidney filter?	answer	blood
 event	note.md	What does the kidney excrete?	answer	urine
 event	note.md	What does the kidney do?	answer	filters blood
+negative_event	contradiction.md	What does the liver not store?	answer	does not store glycogen
+negative_refusal	note.md	What does the liver not store?	unknown	with negative polarity
 value	note.md	What is the weight of the liver?	answer	1.5 kilograms
 value	note.md	What does the liver weigh?	answer	1.5 kilograms
 property	note.md	What is the liver like?	answer	is brown
+attribute	attributes.md	What color is the liver?	answer	brown
+attribute_of	attributes.md	What is the color of the liver?	answer	brown
 property_refusal	note.md	What color is the liver?	unknown	no attested property
 property_refusal	note.md	What is the color of the liver?	unknown	no attested property
 yes_no	note.md	Is the liver brown?	answer	asserts
 yes_no	note.md	Is the kidney brown?	answer	denies
+negative_yes_no	note.md	Is the liver not brown?	answer	denies
+negative_event_yes_no	note.md	Does the liver not store glycogen?	answer	denies
 state	note.md	Is the liver healthy?	answer	asserts
 temporal	note.md	Is the liver healthy in 2020?	answer	asserts
 temporal_refusal	note.md	What does the liver store in 2020?	unknown	no attested clause

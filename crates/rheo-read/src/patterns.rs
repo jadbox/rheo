@@ -169,7 +169,7 @@ fn frame_lemma(token: &str) -> Option<&'static str> {
             return FRAME_TABLE
                 .iter()
                 .find(|(name, _)| *name == other)
-                .map(|(name, _)| *name)
+                .map(|(name, _)| *name);
         }
     };
     FRAME_TABLE
@@ -291,9 +291,9 @@ fn complement_frame(
             && (factive || lemma == Some("follow")));
     // The weakest frame in the matrix wins: "what we are proposing ... and
     // say that ..." is a proposal, not an assertion.
-    let weakest = matrix_tokens.iter().any(|token| {
-        frame_lemma(token).is_some_and(|lemma| frame_tier(lemma) == "candidate")
-    });
+    let weakest = matrix_tokens
+        .iter()
+        .any(|token| frame_lemma(token).is_some_and(|lemma| frame_tier(lemma) == "candidate"));
     let tier = if !authors || weakest {
         "candidate"
     } else if factive {
@@ -864,7 +864,10 @@ fn parse_clause(
     if has_negation(&lower) {
         let mut out = rules(sentence, page, &lower, verbs);
         if out.is_empty() {
-            out.extend(negation_parse(sentence, page, &lower, verbs));
+            out.extend(negation_parse(sentence, page, &lower, verbs, nouns));
+        }
+        if let Some(parse) = attribute_parse(sentence, page, &lower, nouns) {
+            out.push(parse);
         }
         for parse in &mut out {
             parse.clause = clause.to_string();
@@ -874,6 +877,9 @@ fn parse_clause(
     let mut out = definitions(sentence, page, &lower, verbs, nouns);
     out.extend(rules(sentence, page, &lower, verbs));
     out.extend(relations(sentence, page, &lower, verbs, nouns));
+    if let Some(parse) = attribute_parse(sentence, page, &lower, nouns) {
+        out.push(parse);
+    }
     // The sentence is the provenance parent; the clause is the claim's span.
     for parse in &mut out {
         parse.clause = clause.to_string();
@@ -1356,6 +1362,7 @@ fn negation_parse(
     page: usize,
     tokens: &[String],
     verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
 ) -> Option<PatternParse> {
     let negation = tokens.iter().position(|token| {
         matches!(
@@ -1363,6 +1370,35 @@ fn negation_parse(
             "not" | "never" | "no" | "without" | "cannot" | "none"
         ) || token.contains("n't")
     })?;
+    // An adjacent copula negative whose complement is the final word
+    // (`The liver is not brown.`) is a denied property, even when that word
+    // is also in the verb lexicon (`brown`); a following `by` or longer
+    // predicate stays on the content-verb path (`was not possessed by`).
+    if let Some(copula) = tokens[..negation]
+        .iter()
+        .rposition(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+        && copula + 1 == negation
+        && tokens.get(negation + 1).is_some_and(|next| {
+            tokens[negation + 1..].len() == 1
+                || nouns.is_some_and(|wordnet| wordnet.is_adjective(next))
+        })
+    {
+        let subject = phrase(&tokens[..copula], true);
+        let object = phrase(&tokens[negation + 1..], false);
+        if !subject.is_empty() && !object.is_empty() {
+            return Some(PatternParse {
+                page,
+                sentence: sentence.to_string(),
+                clause: String::new(),
+                pattern: "negation".to_string(),
+                subject,
+                verb: tokens[copula].clone(),
+                object,
+                negative: true,
+                roles: BTreeMap::new(),
+            });
+        }
+    }
     let Some((verb_index, verb)) = tokens
         .iter()
         .enumerate()
@@ -1561,10 +1597,7 @@ fn appositive_subject_with(
 
 fn appositive_subject(sentence: &str) -> Option<Vec<String>> {
     appositive_subject_with(sentence, &|word| {
-        matches!(
-            word,
-            "is" | "are" | "was" | "were" | "be" | "been" | "am"
-        )
+        matches!(word, "is" | "are" | "was" | "were" | "be" | "been" | "am")
     })
 }
 
@@ -1721,8 +1754,7 @@ fn definitions(
         {
             // The class relation is asserted even when the comment is modal
             // (`will be important as a particular case of Y`).
-            last.roles
-                .insert("reduction".to_string(), "1".to_string());
+            last.roles.insert("reduction".to_string(), "1".to_string());
         }
         return out;
     }
@@ -1989,6 +2021,116 @@ fn definitions(
         }
     }
     out
+}
+
+/// An explicit attribute clause: `X's <attribute> is <value>` or
+/// `the <attribute> of X is <value>`. The attribute is lexical (a WordNet
+/// noun); the frame carries it in `roles["attribute"]`, never inferred from
+/// similarity. Other parsers still run, so a definition is not lost.
+fn attribute_parse(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    nouns: Option<&crate::wordnet::WordNet>,
+) -> Option<PatternParse> {
+    let copula = tokens
+        .iter()
+        .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))?;
+    if copula < 3 {
+        return None;
+    }
+    let left = &tokens[..copula];
+    let (subject, attribute) = if let Some(pos) = left
+        .iter()
+        .position(|token| token.ends_with("'s") || token.ends_with("’s"))
+    {
+        if pos == 0 || pos + 2 != left.len() {
+            return None;
+        }
+        let attribute = left[pos + 1].clone();
+        let mut subject_tokens = left[..pos].to_vec();
+        let base = left[pos]
+            .strip_suffix("'s")
+            .or_else(|| left[pos].strip_suffix("’s"))?;
+        if !base.is_empty() {
+            subject_tokens.push(base.to_string());
+        }
+        let subject = phrase(&subject_tokens, true);
+        (subject, attribute)
+    } else {
+        let of = left.iter().position(|token| token == "of")?;
+        if of == 0 || of + 2 > left.len() {
+            return None;
+        }
+        let attribute_tokens: Vec<String> = left[..of]
+            .iter()
+            .filter(|token| !is_determiner(token))
+            .cloned()
+            .collect();
+        if attribute_tokens.len() != 1 {
+            return None;
+        }
+        let subject = phrase(&left[of + 1..], true);
+        (subject, attribute_tokens[0].clone())
+    };
+    if subject.is_empty()
+        || subject.split_whitespace().count() > 4
+        || matches!(
+            attribute.as_str(),
+            "definition"
+                | "meaning"
+                | "kind"
+                | "type"
+                | "form"
+                | "example"
+                | "name"
+                | "part"
+                | "case"
+                | "use"
+                | "purpose"
+        )
+        || !(nouns.is_some_and(|wordnet| wordnet.is_noun(&attribute))
+            || matches!(
+                attribute.as_str(),
+                "color"
+                    | "colour"
+                    | "weight"
+                    | "height"
+                    | "length"
+                    | "width"
+                    | "depth"
+                    | "size"
+                    | "shape"
+                    | "state"
+            ))
+    {
+        return None;
+    }
+    let mut value_start = copula + 1;
+    let negative = tokens
+        .get(value_start)
+        .is_some_and(|token| matches!(token.as_str(), "not" | "never" | "no"))
+        || tokens.get(value_start).is_some_and(|t| t.contains("n't"));
+    if negative {
+        value_start += 1;
+    }
+    let object = phrase(&tokens[value_start..], false);
+    if object.is_empty() {
+        return None;
+    }
+    let mut roles = BTreeMap::new();
+    roles.insert("attribute".to_string(), attribute);
+    Some(PatternParse {
+        page,
+        sentence: sentence.to_string(),
+        clause: String::new(),
+        pattern: "attribute".to_string(),
+        subject,
+        verb: tokens[copula].clone(),
+        object,
+        negative,
+        roles,
+    })
 }
 
 /// Declarative rules: modal obligations/permissions (`must`/`should`/`may`/`can`)
@@ -2926,11 +3068,8 @@ mod tests {
         // A coordinated subject is not an appositive, even before a content
         // matrix verb.
         assert!(
-            appositive_subject_with(
-                "The cat, the dog, and the bird run.",
-                &|word| word == "run"
-            )
-            .is_none(),
+            appositive_subject_with("The cat, the dog, and the bird run.", &|word| word == "run")
+                .is_none(),
             "a coordinated subject must not be stripped"
         );
     }
@@ -3281,6 +3420,18 @@ mod tests {
         let patterns: BTreeSet<&str> = parses.iter().map(|parse| parse.pattern.as_str()).collect();
         assert!(patterns.contains("requires"));
         assert!(patterns.contains("depends_on"));
+    }
+
+    #[test]
+    fn attribute_clauses_carry_the_attribute_role() {
+        let parsed = parse_sentence("The liver's color is brown.", 1, &verbs());
+        eprintln!("parsed={parsed:?}");
+        assert!(
+            parsed.iter().any(|parse| parse.pattern == "attribute"
+                && parse.subject == "liver"
+                && parse.roles.get("attribute").map(String::as_str) == Some("color")),
+            "{parsed:?}"
+        );
     }
 
     #[test]

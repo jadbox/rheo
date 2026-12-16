@@ -642,6 +642,14 @@ impl fmt::Display for ScopeReply {
                 }
                 Ok(())
             }
+            ScopeVerdict::Exists { witnesses }
+                if witnesses.is_empty() && self.answer_kind == Some("contradiction") =>
+            {
+                write!(
+                    formatter,
+                    "no: no cross-document contradiction in {total} documents (coverage {indexed}/{total})"
+                )
+            }
             ScopeVerdict::Exists { witnesses } if witnesses.is_empty() => {
                 write!(
                     formatter,
@@ -659,10 +667,7 @@ impl fmt::Display for ScopeReply {
                         .is_some_and(|term| term.contains(" / ")) =>
             {
                 let term = self.answer_term.as_deref().unwrap_or("comparison");
-                writeln!(
-                    formatter,
-                    "passages: {term} (coverage {indexed}/{total})"
-                )?;
+                writeln!(formatter, "passages: {term} (coverage {indexed}/{total})")?;
                 for witness in witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
                     writeln!(
                         formatter,
@@ -680,7 +685,8 @@ impl fmt::Display for ScopeReply {
                         witnesses.len() - MAX_DISPLAY_WITNESSES
                     )?;
                 }
-                if let Some((left, right)) = super::comparison_terms(&self.question.to_lowercase()) {
+                if let Some((left, right)) = super::comparison_terms(&self.question.to_lowercase())
+                {
                     writeln!(formatter)?;
                     writeln!(
                         formatter,
@@ -690,11 +696,19 @@ impl fmt::Display for ScopeReply {
                 Ok(())
             }
             ScopeVerdict::Exists { witnesses } => {
-                writeln!(
-                    formatter,
-                    "yes: {} witness(es) (coverage {indexed}/{total})",
-                    witnesses.len()
-                )?;
+                if self.answer_kind == Some("contradiction") {
+                    writeln!(
+                        formatter,
+                        "yes: cross-document contradiction — {} cited span(s) (coverage {indexed}/{total})",
+                        witnesses.len()
+                    )?;
+                } else {
+                    writeln!(
+                        formatter,
+                        "yes: {} witness(es) (coverage {indexed}/{total})",
+                        witnesses.len()
+                    )?;
+                }
                 for witness in witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
                     writeln!(
                         formatter,
@@ -838,6 +852,206 @@ pub fn is_document_comparison(question: &str) -> bool {
                     | "vs"
             )
         })
+}
+
+/// A question asking whether documents in a scope conflict.
+pub fn is_contradiction_question(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    lower.split(|ch: char| !ch.is_alphanumeric()).any(|word| {
+        matches!(
+            word,
+            "contradict"
+                | "contradicts"
+                | "contradicting"
+                | "contradiction"
+                | "contradictions"
+                | "conflict"
+                | "conflicts"
+                | "inconsistent"
+                | "inconsistency"
+                | "inconsistencies"
+                | "disagree"
+                | "disagrees"
+        )
+    })
+}
+
+fn contradiction_witness(document: &str, frame: &super::frames::ClauseFrame) -> ScopeWitness {
+    ScopeWitness {
+        document: document.to_string(),
+        page: frame.page,
+        range_end: frame.page,
+        sentence: frame.sentence.clone(),
+        proof: Some(format!("clause:{}", frame.id)),
+        tier: Tier::Observed,
+        kind: "contradiction",
+    }
+}
+
+fn frames_conflict(left: &super::frames::ClauseFrame, right: &super::frames::ClauseFrame) -> bool {
+    let norm = |text: &str| {
+        text.to_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    if norm(&left.subject) != norm(&right.subject) || left.year != right.year {
+        return false;
+    }
+    let left_attribute = left.attribute.as_deref().map(norm);
+    let right_attribute = right.attribute.as_deref().map(norm);
+    if let (Some(left_attr), Some(right_attr)) = (&left_attribute, &right_attribute) {
+        if left_attr != right_attr {
+            return false;
+        }
+        let left_value = norm(&left.object);
+        let right_value = norm(&right.object);
+        return (left.polarity == right.polarity && left.polarity && left_value != right_value)
+            || (left.polarity != right.polarity && left_value == right_value);
+    }
+    // A shared event/copula predicate is subject + predicate + object; only
+    // opposite polarity over the same proposition is a contradiction.
+    norm(&left.predicate) == norm(&right.predicate)
+        && norm(&left.object) == norm(&right.object)
+        && left.polarity != right.polarity
+}
+
+fn cross_document_contradictions(
+    question: &str,
+    documents: &[ScopedDocument<'_>],
+    quantifier: Quantifier,
+    scope: &str,
+    wordnet: &WordNet,
+) -> ScopeReply {
+    let unknown = |reason: String, members: Vec<ScopeMember>| ScopeReply {
+        question: question.to_string(),
+        quantifier,
+        scope: scope.to_string(),
+        members,
+        verdict: ScopeVerdict::Unknown { reason },
+        answer_kind: Some("contradiction"),
+        answer_term: None,
+        assumption: None,
+    };
+    let members_shell = || {
+        documents
+            .iter()
+            .map(|document| ScopeMember {
+                id: document.id.clone(),
+                status: if document.indexed {
+                    MemberStatus::NoWitness
+                } else {
+                    MemberStatus::Unindexed
+                },
+                pages: document.index.pages,
+                witnesses: Vec::new(),
+                reason: (!document.indexed).then(|| "not indexed".to_string()),
+            })
+            .collect::<Vec<_>>()
+    };
+    if let Some(missing) = documents.iter().find(|document| !document.indexed) {
+        return unknown(format!("`{}` is not indexed", missing.id), members_shell());
+    }
+    let frames: Vec<Vec<super::frames::ClauseFrame>> = documents
+        .iter()
+        .map(|document| super::frames::project_scoped(document.graph, document.text, wordnet))
+        .collect();
+    if let Some(empty) = frames
+        .iter()
+        .position(|document_frames| document_frames.is_empty())
+    {
+        return unknown(
+            format!(
+                "`{}` has no admitted clause frames; support is incomplete",
+                documents[empty].id
+            ),
+            members_shell(),
+        );
+    }
+    let mut witnesses: Vec<ScopeWitness> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for left in 0..documents.len() {
+        for right in left + 1..documents.len() {
+            for left_frame in &frames[left] {
+                for right_frame in &frames[right] {
+                    if !frames_conflict(left_frame, right_frame) {
+                        continue;
+                    }
+                    for (document, frame) in [
+                        (documents[left].id.as_str(), left_frame),
+                        (documents[right].id.as_str(), right_frame),
+                    ] {
+                        let witness = contradiction_witness(document, frame);
+                        let key = (
+                            witness.document.clone(),
+                            witness.page,
+                            witness.sentence.clone(),
+                        );
+                        if seen.insert(key) {
+                            witnesses.push(witness);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut members: Vec<ScopeMember> = documents
+        .iter()
+        .map(|document| {
+            let member_witnesses: Vec<ScopeWitness> = witnesses
+                .iter()
+                .filter(|witness| witness.document == document.id)
+                .cloned()
+                .collect();
+            let has = !member_witnesses.is_empty();
+            ScopeMember {
+                id: document.id.clone(),
+                status: if has {
+                    MemberStatus::Witness
+                } else {
+                    MemberStatus::NoWitness
+                },
+                pages: document.index.pages,
+                witnesses: member_witnesses,
+                reason: (!has).then(|| "no cross-document contradiction".to_string()),
+            }
+        })
+        .collect();
+    // Every pair is checked; the fold returns all conflicting spans so both
+    // sides are cited. The quantifier marks whether every member participates.
+    if quantifier == Quantifier::All {
+        let missing: Vec<ScopeWitness> = members
+            .iter()
+            .filter(|member| member.status != MemberStatus::Witness)
+            .map(|member| coverage_witness(&member.id, member.pages))
+            .collect();
+        if !missing.is_empty() {
+            members.retain(|_| true);
+            return ScopeReply {
+                question: question.to_string(),
+                quantifier,
+                scope: scope.to_string(),
+                members,
+                verdict: ScopeVerdict::Forall {
+                    counterexamples: missing,
+                },
+                answer_kind: Some("contradiction"),
+                answer_term: None,
+                assumption: None,
+            };
+        }
+    }
+    ScopeReply {
+        question: question.to_string(),
+        quantifier,
+        scope: scope.to_string(),
+        members,
+        verdict: ScopeVerdict::Exists { witnesses },
+        answer_kind: Some("contradiction"),
+        answer_term: None,
+        assumption: None,
+    }
 }
 
 /// Compare two or more documents by their admitted claims. A claim's identity
@@ -1549,6 +1763,13 @@ pub fn ask_scope(
             answer_term: None,
             assumption: None,
         };
+    }
+    // A cross-document contradiction question folds clause frames over the
+    // scope: a shared subject and predicate with conflicting polarity or
+    // attribute value cites both documents. Missing/unindexed support stays
+    // `Unknown`, never last-writer-wins.
+    if documents.len() >= 2 && is_contradiction_question(question) {
+        return cross_document_contradictions(question, documents, quantifier, scope, wordnet);
     }
     // A term comparison (`difference between the liver and the kidney`)
     // is never a comparison of the scope's documents themselves — however

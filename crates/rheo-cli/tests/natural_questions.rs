@@ -104,6 +104,24 @@ fn natural_questions_match_across_cli_and_mcp() {
         }
     }
 
+    // A cross-document contradiction question cites both fixture documents.
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(&repo)
+        .args([
+            "ask",
+            "do @crates/rheo-read/tests/fixtures/natural/note.md and @crates/rheo-read/tests/fixtures/natural/contradiction.md contradict each other?",
+            "--json",
+        ])
+        .output()
+        .expect("cli scope ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: Value = serde_json::from_str(stdout.trim()).expect("scope json");
+    let detail = value["rows"][0]["detail"].as_str().unwrap_or("");
+    assert!(value["status"] == "ok", "{value}");
+    assert!(detail.contains("cross-document contradiction"), "{value}");
+    assert!(detail.contains("note.md p1"), "{value}");
+    assert!(detail.contains("contradiction.md p1"), "{value}");
+
     // MCP surface: the same bank through one stdio server.
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .current_dir(&repo)
