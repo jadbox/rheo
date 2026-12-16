@@ -252,6 +252,18 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
             .any(|cause| cause.starts_with("counterexample")),
         "{contradicted_json}"
     );
+    let domain_view = run(
+        &["model", "domains", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[],
+    );
+    assert!(domain_view.status.success());
+    let domain_view_json = json(&domain_view);
+    assert!(domain_view_json["conflict_receipts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|receipt| receipt["kind"] == "candidate_conflict"
+            && receipt["action"] == "refuse"), "{domain_view_json}");
     let still = run(&["ask", "--json", "what is Clifford algebra?"], &envs);
     assert!(still.status.success());
     let still_json = json(&still);

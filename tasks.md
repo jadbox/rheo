@@ -75,22 +75,27 @@ be validated against the whole library before admission.
   `claim(name)` and ground facts to `pred(args)`. Verify replays the ledger;
   two-book fixture merges support and exact spans. Conflicting spans become
   named receipts in 1.3.
-- [ ] 1.3 Conflict and consistency receipts. Cross-book kind conflicts, alias
-  collisions, and contradictory ground claims/rule conclusions produce named
-  receipts; affected candidates/domains quarantine or retract with a witness,
-  never silently overwrite.
+- [x] 1.3 Conflict and consistency receipts. `DomainModel.conflict_receipts`
+  names term kind conflicts, alias collisions, contradictory claim/rule
+  polarity, and refused/quarantined candidate conflicts with witnesses and
+  spans. Candidate contradictions route through `candidate_contradiction` and
+  are refused with `counterexample:contradiction:*`; cross-domain polysemy stays
+  witnessed as `record` receipts (never silently overwritten). Verify replays
+  the receipt ledger. Library v30: 18 term kind conflicts recorded (21 total
+  receipts with the rebuild's full-scope ledger); candidate conflict fixture
+  asserts `action: refuse`.
 - [ ] 1.4 Evidence-based duplicate/covered_by. Resolve duplicates by shared
   canonical terms/claims and schema family, preserving existing name checks;
   blessed domains remain gold; merge evidence only through verified support.
-- [~] 1.5 Readers/report wiring. `model domains --json` now includes `terms`,
-  `fingerprints`, and summary `terms`/`term_conflicts`/`fingerprints`/
-  `multi_source_fingerprints`; support histograms, conflict receipts, and
-  `model stats` wiring remain open.
+- [~] 1.5 Readers/report wiring. `model domains --json` includes `terms`,
+  `fingerprints`, `conflict_receipts`, and summary `terms`/`term_conflicts`/
+  `fingerprints`/`multi_source_fingerprints`/`conflict_receipts`; support
+  histograms and `model stats` wiring remain open.
 - [~] 1.6 Fixtures and library measure. Alias unification, two-book claim/
-  rule support with exact spans, 1,280-term/262-fingerprint library ledger
-  (21 term kind conflicts, 35 multi-source terms, 1 multi-source rule), and
-  stale-manifest reanalysis/replay preservation are covered; conflict
-  quarantine, evidence-overlap covered_by, and retraction fixtures remain open.
+  rule support, kind/alias/contradiction receipt fixtures, candidate-conflict
+  refusal + receipt, 1,280-term/262-fingerprint/21-receipt library ledger, and
+  stale-manifest replay are covered; evidence-overlap covered_by and retraction
+  fixtures remain open.
 
 **Falsifier.** The same canonical fact is learned twice under different names;
 a spelling variant changes identity; a conflict picks a last writer; a

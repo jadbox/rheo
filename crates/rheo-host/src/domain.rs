@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v29";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v30";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -599,6 +599,48 @@ pub struct ClaimFingerprint {
     pub spans: Vec<ClaimSpan>,
 }
 
+/// A named conflict or consistency receipt. Receipts never overwrite active
+/// rows: they name the conflicting witnesses, their spans, and the action
+/// taken (`record` for scoped polysemy/review, `refuse`/`quarantine` for a
+/// blocked candidate).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ConflictReceipt {
+    pub id: String,
+    pub kind: String,
+    pub subject: String,
+    pub witness: String,
+    pub action: String,
+    #[serde(default)]
+    pub domains: Vec<String>,
+    #[serde(default)]
+    pub candidates: Vec<String>,
+    #[serde(default)]
+    pub spans: Vec<ClaimSpan>,
+}
+
+fn conflict_receipt_id(
+    kind: &str,
+    subject: &str,
+    witness: &str,
+    action: &str,
+    domains: &[String],
+    candidates: &[String],
+    spans: &[ClaimSpan],
+) -> String {
+    format!(
+        "conflict_{}",
+        short_digest(&canonical_json(&json!({
+            "kind": kind,
+            "subject": subject,
+            "witness": witness,
+            "action": action,
+            "domains": domains,
+            "candidates": candidates,
+            "spans": spans,
+        })))
+    )
+}
+
 fn claim_fingerprint_id(kind: &str, template: &str, slots: &[String]) -> String {
     format!(
         "fingerprint_{}",
@@ -868,6 +910,402 @@ fn build_claim_ledger(
     fingerprints
 }
 
+fn strip_neg_identifier(pred: &str) -> (String, bool) {
+    for prefix in ["not_", "neg_"] {
+        if let Some(base) = pred.strip_prefix(prefix)
+            && !base.is_empty()
+        {
+            return (base.to_string(), true);
+        }
+    }
+    if pred == "not" || pred == "neg" {
+        return (String::new(), true);
+    }
+    (pred.to_string(), false)
+}
+
+fn polarity_key(template: &str) -> Option<(String, bool)> {
+    let template = template.trim();
+    if template.is_empty() {
+        return None;
+    }
+    if let Some((head, body)) = template.split_once(" :- ") {
+        let (base_head, negated) = strip_atom_polarity(head)?;
+        return Some((format!("{base_head} :- {body}"), negated));
+    }
+    if let Some(open) = template.find('(')
+        && let Some(rest) = template[open + 1..].strip_suffix(')')
+        && !rest.contains(',')
+        && !rest.contains('(')
+    {
+        let (base, negated) = strip_neg_identifier(rest);
+        if negated {
+            return Some((format!("{}({base})", &template[..open]), true));
+        }
+    }
+    strip_atom_polarity(template)
+}
+
+fn strip_atom_polarity(atom: &str) -> Option<(String, bool)> {
+    let atom = atom.trim();
+    if atom.is_empty() {
+        return None;
+    }
+    let (atom, mut negated) = if let Some(rest) = atom.strip_prefix("not ") {
+        (rest.trim_start(), true)
+    } else if let Some(rest) = atom.strip_prefix("neg ") {
+        (rest.trim_start(), true)
+    } else {
+        (atom, false)
+    };
+    let (pred, suffix) = match atom.find('(') {
+        Some(open) => (&atom[..open], &atom[open..]),
+        None => (atom, ""),
+    };
+    let (base, pred_negated) = strip_neg_identifier(pred);
+    if base.is_empty() {
+        return None;
+    }
+    negated ^= pred_negated;
+    Some((format!("{base}{suffix}"), negated))
+}
+
+fn term_spans(
+    domains: &[DomainRecord],
+    retracted: &[Retraction],
+    evidence_map: &BTreeMap<String, AdmissionEvidence>,
+    term: &CanonicalTerm,
+) -> Vec<ClaimSpan> {
+    let mut needles: BTreeSet<&str> = term.aliases.iter().map(String::as_str).collect();
+    needles.insert(term.name.as_str());
+    let retracted_ids: BTreeSet<&str> = retracted
+        .iter()
+        .map(|retraction| retraction.domain_id.as_str())
+        .collect();
+    let mut spans = BTreeSet::new();
+    for domain in domains {
+        if retracted_ids.contains(domain.id.as_str())
+            || !term.domains.contains(&domain.id)
+        {
+            continue;
+        }
+        let mut found = false;
+        if let Some(evidence) = domain
+            .admission
+            .as_deref()
+            .and_then(|id| evidence_map.get(id))
+        {
+            for unit in &evidence.units {
+                if needles.contains(unit.name.as_str()) {
+                    found = true;
+                    spans.insert(ClaimSpan {
+                        source: evidence.source.clone(),
+                        source_hash: unit.source_hash.clone(),
+                        locator: unit.locator.clone(),
+                        domain_id: domain.id.clone(),
+                    });
+                }
+            }
+        }
+        if !found {
+            for provenance in &domain.provenance {
+                spans.insert(ClaimSpan {
+                    source: provenance.source.clone(),
+                    source_hash: provenance.source_hash.clone(),
+                    locator: provenance.locator.clone(),
+                    domain_id: domain.id.clone(),
+                });
+            }
+        }
+    }
+    spans.into_iter().collect()
+}
+
+fn build_conflict_receipts(
+    domains: &[DomainRecord],
+    retracted: &[Retraction],
+    evidence_map: &BTreeMap<String, AdmissionEvidence>,
+    terms: &[CanonicalTerm],
+    fingerprints: &[ClaimFingerprint],
+    candidates: &[DomainCandidate],
+) -> Vec<ConflictReceipt> {
+    let mut receipts = Vec::new();
+    let term_by_name: BTreeMap<&str, &CanonicalTerm> = terms
+        .iter()
+        .map(|term| (term.name.as_str(), term))
+        .collect();
+    for term in terms.iter().filter(|term| term.kind == "conflict") {
+        let kinds = term
+            .kinds
+            .iter()
+            .map(|(kind, ids)| format!("{kind}={}", ids.join("+")))
+            .collect::<Vec<_>>()
+            .join("|");
+        let witness = format!("term_kind_conflict:{}:{kinds}", term.name);
+        let spans = term_spans(domains, retracted, evidence_map, term);
+        let domains = term.domains.clone();
+        receipts.push(ConflictReceipt {
+            id: conflict_receipt_id(
+                "term_kind_conflict",
+                &term.name,
+                &witness,
+                "record",
+                &domains,
+                &[],
+                &spans,
+            ),
+            kind: "term_kind_conflict".to_string(),
+            subject: term.name.clone(),
+            witness,
+            action: "record".to_string(),
+            domains,
+            candidates: Vec::new(),
+            spans,
+        });
+    }
+    let mut alias_owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for term in terms {
+        for alias in &term.aliases {
+            alias_owners
+                .entry(alias.clone())
+                .or_default()
+                .insert(term.name.clone());
+        }
+    }
+    for (alias, owners) in alias_owners {
+        let mut colliding = owners.clone();
+        if let Some(owner) = term_by_name.get(alias.as_str()) {
+            colliding.insert(owner.name.clone());
+        }
+        if colliding.len() <= 1 {
+            continue;
+        }
+        let witness = format!(
+            "alias_collision:{alias}:{}",
+            colliding.iter().cloned().collect::<Vec<_>>().join("|")
+        );
+        let mut colliding_domains = BTreeSet::new();
+        let mut spans = BTreeSet::new();
+        for name in &colliding {
+            let Some(term) = term_by_name.get(name.as_str()) else {
+                continue;
+            };
+            colliding_domains.extend(term.domains.iter().cloned());
+            spans.extend(term_spans(domains, retracted, evidence_map, term));
+        }
+        let domains: Vec<String> = colliding_domains.into_iter().collect();
+        let spans: Vec<ClaimSpan> = spans.into_iter().collect();
+        receipts.push(ConflictReceipt {
+            id: conflict_receipt_id(
+                "alias_collision",
+                &alias,
+                &witness,
+                "record",
+                &domains,
+                &[],
+                &spans,
+            ),
+            kind: "alias_collision".to_string(),
+            subject: alias,
+            witness,
+            action: "record".to_string(),
+            domains,
+            candidates: Vec::new(),
+            spans,
+        });
+    }
+    let mut polarity: BTreeMap<(String, String), BTreeMap<bool, Vec<&ClaimFingerprint>>> =
+        BTreeMap::new();
+    for fingerprint in fingerprints {
+        if fingerprint.kind == "equation" {
+            continue;
+        }
+        if let Some((base, negated)) = polarity_key(&fingerprint.template) {
+            polarity
+                .entry((fingerprint.kind.clone(), base))
+                .or_default()
+                .entry(negated)
+                .or_default()
+                .push(fingerprint);
+        }
+    }
+    for ((kind, base), mut sides) in polarity {
+        let Some(positive) = sides.remove(&false) else {
+            continue;
+        };
+        let Some(negative) = sides.remove(&true) else {
+            continue;
+        };
+        let mut domains = BTreeSet::new();
+        let mut spans = BTreeSet::new();
+        let mut positive_ids = Vec::new();
+        let mut negative_ids = Vec::new();
+        for fingerprint in &positive {
+            domains.extend(fingerprint.domains.iter().cloned());
+            spans.extend(fingerprint.spans.iter().cloned());
+            positive_ids.push(fingerprint.id.clone());
+        }
+        for fingerprint in &negative {
+            domains.extend(fingerprint.domains.iter().cloned());
+            spans.extend(fingerprint.spans.iter().cloned());
+            negative_ids.push(fingerprint.id.clone());
+        }
+        let receipt_kind = match kind.as_str() {
+            "rule" => "rule_contradiction".to_string(),
+            "claim" => "claim_contradiction".to_string(),
+            other => format!("{other}_contradiction"),
+        };
+        let witness = format!(
+            "contradiction:{base}:positive={};negative={}",
+            positive_ids.join("+"),
+            negative_ids.join("+")
+        );
+        let domains: Vec<String> = domains.into_iter().collect();
+        let spans: Vec<ClaimSpan> = spans.into_iter().collect();
+        receipts.push(ConflictReceipt {
+            id: conflict_receipt_id(
+                &receipt_kind,
+                &base,
+                &witness,
+                "record",
+                &domains,
+                &[],
+                &spans,
+            ),
+            kind: receipt_kind,
+            subject: base,
+            witness,
+            action: "record".to_string(),
+            domains,
+            candidates: Vec::new(),
+            spans,
+        });
+    }
+    for candidate in candidates {
+        let Some(cause) = candidate.cause.as_deref() else {
+            continue;
+        };
+        if !(cause.starts_with("counterexample")
+            || cause.contains("conflict")
+            || cause.starts_with("contradiction"))
+        {
+            continue;
+        }
+        let action = if candidate.status == "refused" {
+            "refuse"
+        } else {
+            "quarantine"
+        };
+        let spans: Vec<ClaimSpan> = candidate
+            .provenance
+            .iter()
+            .map(|provenance| ClaimSpan {
+                source: provenance.source.clone(),
+                source_hash: provenance.source_hash.clone(),
+                locator: provenance.locator.clone(),
+                domain_id: candidate.id.clone(),
+            })
+            .collect();
+        let candidates = vec![candidate.id.clone()];
+        receipts.push(ConflictReceipt {
+            id: conflict_receipt_id(
+                "candidate_conflict",
+                &candidate.name,
+                cause,
+                action,
+                &[],
+                &candidates,
+                &spans,
+            ),
+            kind: "candidate_conflict".to_string(),
+            subject: candidate.name.clone(),
+            witness: cause.to_string(),
+            action: action.to_string(),
+            domains: Vec::new(),
+            candidates,
+            spans,
+        });
+    }
+    receipts.sort();
+    receipts.dedup();
+    receipts
+}
+
+/// Check a candidate's explicit claims/rules against active fingerprints and
+/// return a named counterexample when its polarity contradicts an active one.
+pub(crate) fn candidate_contradiction(
+    model: &DomainModel,
+    candidate: &DomainCandidate,
+) -> Option<String> {
+    let evidence = candidate
+        .admission
+        .as_deref()
+        .and_then(|id| model.evidence.get(id));
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for law in &candidate.laws {
+        let tokens = lex_formula(&law.formula);
+        let kind = formula_kind(&law.kind, &tokens);
+        let (template, _) = normalize_claim_formula(&law.formula);
+        if !template.is_empty() {
+            entries.push((kind, template));
+        }
+    }
+    for fact in &candidate.facts {
+        if !fact.pred.trim().is_empty() {
+            entries.push(("claim".to_string(), ground_template(&fact.pred, &fact.args)));
+        }
+    }
+    if let Some(evidence) = evidence {
+        for unit in &evidence.units {
+            let Some(kind) = claim_unit_kind(&unit.kind) else {
+                continue;
+            };
+            let name = normalize_id(&unit.name);
+            if !name.is_empty() {
+                entries.push((kind.to_string(), format!("{kind}({name})")));
+            }
+        }
+    }
+    let existing = build_claim_ledger(&model.domains, &model.retracted, &model.evidence);
+    let mut active_polarity: BTreeMap<(String, String), BTreeSet<bool>> = BTreeMap::new();
+    for fingerprint in &existing {
+        if fingerprint.kind == "equation" {
+            continue;
+        }
+        if let Some((base, negated)) = polarity_key(&fingerprint.template) {
+            active_polarity
+                .entry((fingerprint.kind.clone(), base))
+                .or_default()
+                .insert(negated);
+        }
+    }
+    let mut candidate_polarity: BTreeMap<(String, String), BTreeSet<bool>> = BTreeMap::new();
+    for (kind, template) in &entries {
+        if kind == "equation" {
+            continue;
+        }
+        if let Some((base, negated)) = polarity_key(template) {
+            candidate_polarity
+                .entry((kind.clone(), base))
+                .or_default()
+                .insert(negated);
+        }
+    }
+    for (key, sides) in candidate_polarity {
+        if sides.len() > 1 {
+            return Some(format!("counterexample:contradiction:{}", key.1));
+        }
+        if sides.len() == 1
+            && let Some(active) = active_polarity.get(&key)
+            && active.len() == 1
+            && active != &sides
+        {
+            return Some(format!("counterexample:contradiction:{}", key.1));
+        }
+    }
+    None
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DomainModel {
     pub semantics: String,
@@ -896,6 +1334,8 @@ pub struct DomainModel {
     pub terms: Vec<CanonicalTerm>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fingerprints: Vec<ClaimFingerprint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflict_receipts: Vec<ConflictReceipt>,
 }
 
 impl DomainModel {
@@ -915,6 +1355,7 @@ impl DomainModel {
             contributions: Vec::new(),
             terms: Vec::new(),
             fingerprints: Vec::new(),
+            conflict_receipts: Vec::new(),
         };
         model.model_id = model.compute_id();
         model
@@ -956,6 +1397,9 @@ impl DomainModel {
         }
         if !self.fingerprints.is_empty() {
             payload["fingerprints"] = json!(self.fingerprints);
+        }
+        if !self.conflict_receipts.is_empty() {
+            payload["conflict_receipts"] = json!(self.conflict_receipts);
         }
         format!("domain_model_{}", short_digest(&canonical_json(&payload)))
     }
@@ -1020,6 +1464,14 @@ impl DomainModel {
         self.retracted.dedup();
         self.terms = build_term_ledger(&self.domains, &self.retracted);
         self.fingerprints = build_claim_ledger(&self.domains, &self.retracted, &self.evidence);
+        self.conflict_receipts = build_conflict_receipts(
+            &self.domains,
+            &self.retracted,
+            &self.evidence,
+            &self.terms,
+            &self.fingerprints,
+            &self.candidates,
+        );
     }
 
     pub fn verify(&self) -> Result<(), String> {
@@ -1189,6 +1641,47 @@ impl DomainModel {
                     return Err(format!(
                         "domain model: claim fingerprint `{}` is malformed",
                         fingerprint.template
+                    ));
+                }
+            }
+        }
+        if !self.terms.is_empty()
+            || !self.fingerprints.is_empty()
+            || !self.conflict_receipts.is_empty()
+        {
+            let expected = build_conflict_receipts(
+                &self.domains,
+                &self.retracted,
+                &self.evidence,
+                &self.terms,
+                &self.fingerprints,
+                &self.candidates,
+            );
+            if self.conflict_receipts != expected {
+                return Err("domain model: conflict receipt ledger is stale or tampered".to_string());
+            }
+            let mut receipt_ids = BTreeSet::new();
+            for receipt in &self.conflict_receipts {
+                if receipt.id
+                    != conflict_receipt_id(
+                        &receipt.kind,
+                        &receipt.subject,
+                        &receipt.witness,
+                        &receipt.action,
+                        &receipt.domains,
+                        &receipt.candidates,
+                        &receipt.spans,
+                    )
+                    || !receipt_ids.insert(receipt.id.as_str())
+                    || receipt.kind.trim().is_empty()
+                    || receipt.subject.trim().is_empty()
+                    || receipt.witness.trim().is_empty()
+                    || receipt.action.trim().is_empty()
+                    || receipt.spans.is_empty()
+                {
+                    return Err(format!(
+                        "domain model: conflict receipt `{}` is malformed",
+                        receipt.subject
                     ));
                 }
             }
@@ -3843,6 +4336,128 @@ mod tests {
             normalize_claim_formula("uses(?a, ?b) :- hascomponent(?a, ?b).");
         assert_eq!(template, renamed);
         assert_eq!(slots, renamed_slots);
+    }
+
+    #[test]
+    fn conflict_receipts_name_kind_alias_and_contradiction_witnesses() {
+        let terms = vec![
+            CanonicalTerm {
+                id: canonical_term_id("function"),
+                name: "function".to_string(),
+                kind: "conflict".to_string(),
+                aliases: Vec::new(),
+                domains: vec!["d1".to_string(), "d2".to_string()],
+                sources: vec!["book:d1".to_string(), "book:d2".to_string()],
+                support: 2,
+                kinds: BTreeMap::from([
+                    ("function".to_string(), vec!["d1".to_string()]),
+                    ("type".to_string(), vec!["d2".to_string()]),
+                ]),
+            },
+            CanonicalTerm {
+                id: canonical_term_id("color"),
+                name: "color".to_string(),
+                kind: "property".to_string(),
+                aliases: vec!["colour".to_string()],
+                domains: vec!["d1".to_string()],
+                sources: vec!["book:d1".to_string()],
+                support: 1,
+                kinds: BTreeMap::from([("property".to_string(), vec!["d1".to_string()])]),
+            },
+            CanonicalTerm {
+                id: canonical_term_id("colour"),
+                name: "colour".to_string(),
+                kind: "property".to_string(),
+                aliases: Vec::new(),
+                domains: vec!["d2".to_string()],
+                sources: vec!["book:d2".to_string()],
+                support: 1,
+                kinds: BTreeMap::from([("property".to_string(), vec!["d2".to_string()])]),
+            },
+        ];
+        let claim = |kind: &str, template: &str, domain: &str| {
+            let slots = if kind == "rule" {
+                vec!["?x".to_string()]
+            } else {
+                Vec::new()
+            };
+            ClaimFingerprint {
+                id: claim_fingerprint_id(kind, template, &slots),
+                kind: kind.to_string(),
+                template: template.to_string(),
+                slots,
+                support: 1,
+                sources: vec![format!("book:{domain}")],
+                domains: vec![domain.to_string()],
+                spans: vec![domain_span_placeholder(domain)],
+            }
+        };
+        let fingerprints = vec![
+            claim("claim", "claim(alpha)", "d1"),
+            claim("claim", "claim(not_alpha)", "d2"),
+            claim("rule", "holds(?x) :- base(?x)", "d1"),
+            claim("rule", "not_holds(?x) :- base(?x)", "d2"),
+        ];
+        let receipts = build_conflict_receipts(
+            &[],
+            &[],
+            &BTreeMap::new(),
+            &terms,
+            &fingerprints,
+            &[],
+        );
+        assert!(receipts.iter().any(|receipt| {
+            receipt.kind == "term_kind_conflict"
+                && receipt.subject == "function"
+                && receipt.witness.contains("type=d2")
+        }));
+        assert!(receipts.iter().any(|receipt| {
+            receipt.kind == "alias_collision"
+                && receipt.subject == "colour"
+                && receipt.witness.contains("color|colour")
+        }));
+        assert!(receipts.iter().any(|receipt| {
+            receipt.kind == "claim_contradiction"
+                && receipt.subject == "claim(alpha)"
+                && receipt.witness.contains("contradiction:")
+        }));
+        assert!(receipts.iter().any(|receipt| {
+            receipt.kind == "rule_contradiction"
+                && receipt.subject == "holds(?x) :- base(?x)"
+        }));
+    }
+
+    fn domain_span_placeholder(domain: &str) -> ClaimSpan {
+        ClaimSpan {
+            source: format!("book:{domain}"),
+            source_hash: format!("hash-{domain}"),
+            locator: "line:7".to_string(),
+            domain_id: domain.to_string(),
+        }
+    }
+
+    #[test]
+    fn candidate_contradiction_detects_opposite_rule_polarity() {
+        let dir = scratch("candidate-contradiction");
+        let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
+        let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\nFor example, if the sky is blue, then the sky is warm.\n";
+        let models = dir.join("models");
+        train_text(&dir, &models, &[("seed.md", seed), ("prose.md", prose)]);
+        let model = load_domain_model(&models).unwrap().unwrap();
+        let existing = &model.candidates[0];
+        let mut candidate = existing.clone();
+        candidate.laws = vec![DomainLaw {
+            name: "contradicts".to_string(),
+            formula: "not_classified_as(sky, wet) :- classified_as(sky, dark).".to_string(),
+            kind: "rule".to_string(),
+        }];
+        let reason = candidate_contradiction(&model, &candidate)
+            .expect("opposite rule should contradict the active rule conclusion");
+        assert!(
+            reason.starts_with("counterexample:contradiction:classified_as(sky, wet)"),
+            "{reason}"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
 }

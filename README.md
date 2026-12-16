@@ -303,7 +303,8 @@ boundary:
   single-source witnesses; repeated family shapes generalize via LGG with
   witnessed `generalizes`/`specializes` edges, and form retrieval can consume
   support-ranked shape cues. The domain model carries canonical term and
-  claim/rule fingerprint ledgers with distinct-source support and exact spans. Manifest/report partitions explain
+  claim/rule fingerprint ledgers with distinct-source support, exact spans, and
+  named conflict/consistency receipts. Manifest/report partitions explain
   each source as admitted, covered_by, quarantined, refused, or no structured
   surface.
 

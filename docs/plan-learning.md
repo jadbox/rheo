@@ -1285,3 +1285,17 @@ replay failure exposed by the two-book fixture.
 
 Local v29 library model: 13 active domains, 262 fingerprints (248 claims, 14
 rules, 1 multi-source rule), 286 spans, 1,280 terms.
+
+
+### 12.34 Conflict and consistency receipts (v30)
+
+`DomainModel.conflict_receipts` records content-addressed named receipts for
+term kind conflicts, alias collisions, contradictory claim/rule polarity
+(`claim(not_x)` vs `claim(x)`, `not_holds(?x) :- body` vs `holds(?x) :- body`),
+and refused/quarantined candidate conflicts with witnesses and exact spans.
+Cross-domain polysemy stays active as `action: record` receipts instead of
+silently retracting legitimate scoped domains; candidate contradictions route
+through `candidate_contradiction` and become `counterexample:contradiction:*`
+refusals with `action: refuse` receipts. Verify replays the receipt ledger.
+Local v30 library model: 13 active domains, 262 fingerprints, 1,280 terms, 21
+term-kind receipts (16 KB growth); `model verify` passes.

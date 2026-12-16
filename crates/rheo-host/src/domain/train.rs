@@ -440,24 +440,35 @@ pub fn train_domains_with_seeds_progress(
                 auto_expectation = plan.expectation;
             }
             // Cross-source counterexample scan: same concept name with a
-            // different kind, or same law/subject with a different formula.
-            let conflict = model.domains.iter().find_map(|domain| {
-                if domain.name == candidate.name && domain.kind != candidate.kind {
-                    return Some(format!("counterexample:{}:{}", candidate.name, domain.name));
-                }
-                for law in &candidate.laws {
-                    for old in &domain.laws {
-                        if old.name == law.name
-                            && old.kind == law.kind
-                            && old.formula != law.formula
-                            && domain.name == candidate.name
-                        {
-                            return Some(format!("counterexample:{}:{}", candidate.name, law.name));
+            // different kind, same law/subject with a different formula, or a
+            // candidate claim/rule whose polarity contradicts the active
+            // canonical fingerprint ledger.
+            let conflict = crate::domain::candidate_contradiction(&model, &candidate)
+                .or_else(|| {
+                    model.domains.iter().find_map(|domain| {
+                        if domain.name == candidate.name && domain.kind != candidate.kind {
+                            return Some(format!(
+                                "counterexample:{}:{}",
+                                candidate.name, domain.name
+                            ));
                         }
-                    }
-                }
-                None
-            });
+                        for law in &candidate.laws {
+                            for old in &domain.laws {
+                                if old.name == law.name
+                                    && old.kind == law.kind
+                                    && old.formula != law.formula
+                                    && domain.name == candidate.name
+                                {
+                                    return Some(format!(
+                                        "counterexample:{}:{}",
+                                        candidate.name, law.name
+                                    ));
+                                }
+                            }
+                        }
+                        None
+                    })
+                });
             if let Some(reason) = conflict {
                 candidate.status = "refused".to_string();
                 candidate.cause = Some(reason.clone());

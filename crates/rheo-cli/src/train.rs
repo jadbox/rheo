@@ -795,6 +795,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "contributions": domain_model.contributions,
                         "terms": domain_model.terms,
                         "fingerprints": domain_model.fingerprints,
+                        "conflict_receipts": domain_model.conflict_receipts,
                         "covered_by": covered_by,
                         "conflicts": conflicts,
                         "summary": {
@@ -806,6 +807,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                             "term_conflicts": domain_model.terms.iter().filter(|term| term.kind == "conflict").count(),
                             "fingerprints": domain_model.fingerprints.len(),
                             "multi_source_fingerprints": domain_model.fingerprints.iter().filter(|fingerprint| fingerprint.support > 1).count(),
+                            "conflict_receipts": domain_model.conflict_receipts.len(),
                             "covered_by": covered_by.len(),
                             "conflicts": conflicts.len(),
                         },
