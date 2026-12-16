@@ -82,6 +82,7 @@ pub struct AutoAdmissionPlan {
     pub expectation: Option<crate::domain::TypedExpectation>,
     pub supersede: Option<String>,
     pub covered_by: Option<String>,
+    pub covered_by_witness: Option<String>,
 }
 
 /// Pure decision over candidate + evidence + active model view. No filesystem
@@ -176,25 +177,39 @@ pub fn plan_auto_admission(
             expectation: None,
             supersede: None,
             covered_by: None,
+            covered_by_witness: None,
         };
     }
-    let duplicate_target = old_same_name
+    let named_target = old_same_name
         .iter()
         .copied()
         .find(|domain| !same_source(domain))
+        .map(|domain| (domain.id.clone(), "name_exact".to_string()))
         .or_else(|| {
-            model.domains.iter().filter(active).find(|domain| {
-                !same_source(domain) && domain_names_similar(&domain.name, &candidate.name)
+            model.domains.iter().filter(active).find_map(|domain| {
+                (!same_source(&domain) && domain_names_similar(&domain.name, &candidate.name))
+                    .then(|| (domain.id.clone(), "name_similar".to_string()))
             })
+        });
+    let duplicate_target = named_target.or_else(|| {
+        model.domains.iter().filter(active).find_map(|domain| {
+            if same_source(&domain) {
+                return None;
+            }
+            let overlap = crate::domain::evidence_overlap(candidate, evidence, domain, model);
+            overlap
+                .is_duplicate()
+                .then(|| (domain.id.clone(), overlap.witness()))
         })
-        .map(|domain| domain.id.clone());
-    if let Some(target_id) = duplicate_target {
+    });
+    if let Some((target_id, witness)) = duplicate_target {
         return AutoAdmissionPlan {
             cause: Some("duplicate_domain".to_string()),
             retractions: Vec::new(),
             expectation: None,
             supersede: None,
             covered_by: Some(target_id),
+            covered_by_witness: Some(witness),
         };
     }
     let expectation = router_expectation(candidate, evidence);
@@ -208,6 +223,7 @@ pub fn plan_auto_admission(
         expectation,
         supersede: old_source,
         covered_by: None,
+        covered_by_witness: None,
     }
 }
 
@@ -3449,7 +3465,17 @@ mod tests {
         assert_eq!(claim.support, 1);
         assert_eq!(claim.spans.len(), 1);
         assert!(claim.spans[0].locator.starts_with("line:"));
-        let second = text.replace("Zcalc", "Zrel");
+        let unique: String = (0..12)
+            .map(|index| {
+                format!(
+                    "Theorem 2.{index}: Unique Claim {index}\nUnique proposition number {index} holds for this fixture.\n\n"
+                )
+            })
+            .collect();
+        let second = format!(
+            "{}\n1.3 Extra Results\n\n{unique}",
+            text.replace("Zcalc", "Zrel")
+        );
         let report = train_book(&dir, &models, "zcalc-b.txt", &second);
         assert_eq!(report.auto_admitted, 1, "{report:?}");
         let after = load_domain_model(&models).unwrap().unwrap();
@@ -3595,6 +3621,69 @@ mod tests {
     }
 
     #[test]
+    fn evidence_overlap_links_duplicate_books_with_dissimilar_names() {
+        let dir = scratch("evidence-covered-by");
+        let models = dir.join("models");
+        let first_text = markdown_book().replace("Zorch", "Wgsl");
+        let second_text = markdown_book().replace("Zorch", "Plonk");
+        let first_path = dir.join("wgsl.md");
+        let second_path = dir.join("plonk.md");
+        fs::write(&first_path, &first_text).unwrap();
+        fs::write(&second_path, &second_text).unwrap();
+        let first_input = TrainInput {
+            key: "library:wgsl.md".to_string(),
+            path: first_path,
+            kind: "library".to_string(),
+            content: Ok(first_text),
+        };
+        let report = train_domains_with_seeds(&models, vec![first_input], None, None).unwrap();
+        assert_eq!(report.auto_admitted, 1, "{report:?}");
+        let target = load_domain_model(&models)
+            .unwrap()
+            .unwrap()
+            .domains
+            .into_iter()
+            .find(|domain| domain.name == "wgsl")
+            .expect("wgsl domain");
+        let second_input = TrainInput {
+            key: "library:plonk.md".to_string(),
+            path: second_path,
+            kind: "library".to_string(),
+            content: Ok(second_text),
+        };
+        let report = train_domains_with_seeds(&models, vec![second_input], None, None).unwrap();
+        assert_eq!(report.auto_admitted, 0, "{report:?}");
+        assert_eq!(report.covered_by_added, 1, "{report:?}");
+        let after = load_domain_model(&models).unwrap().unwrap();
+        after.verify().unwrap();
+        let contribution = after
+            .contributions
+            .iter()
+            .find(|contribution| contribution.relation == "covered_by")
+            .expect("covered_by contribution");
+        assert_eq!(contribution.target_domain, target.id);
+        assert!(
+            contribution
+                .witness
+                .as_deref()
+                .is_some_and(|witness| witness.starts_with("evidence_overlap:schema=true")),
+            "{:?}",
+            contribution.witness
+        );
+        let mut tampered = after.clone();
+        let bad = tampered
+            .contributions
+            .iter_mut()
+            .find(|contribution| contribution.relation == "covered_by")
+            .unwrap();
+        bad.witness = Some("evidence_overlap:schema=true;terms=1/99;claims=0/0".to_string());
+        bad.id = bad.compute_id();
+        tampered.model_id = tampered.compute_id();
+        assert!(tampered.verify().is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn duplicate_auto_candidate_links_covered_by_without_overwriting_gold() {
         let dir = scratch("covered-by");
         let models = dir.join("models");
@@ -3656,6 +3745,7 @@ mod tests {
             covered.source_hash,
             after.evidence[covered.evidence.as_ref().unwrap()].source_hash
         );
+        assert_eq!(covered.witness.as_deref(), Some("name_exact"));
         assert_eq!(after.active_contributions().len(), 1);
         let mut retracted = after.clone();
         retracted.retract(&target.id, "fixture retraction").unwrap();

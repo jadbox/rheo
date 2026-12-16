@@ -392,6 +392,7 @@ pub fn train_domains_with_seeds_progress(
                         tier: DOMAIN_TIER_INFERRED.to_string(),
                         locator,
                         evidence: Some(evidence_id),
+                        witness: plan.covered_by_witness.clone(),
                     }
                     .seal();
                     if !model.contributions.contains(&contribution) {
@@ -837,6 +838,7 @@ pub fn train_domains_with_seeds_progress(
             tier: DOMAIN_TIER_INFERRED.to_string(),
             locator: draft.locator,
             evidence: None,
+            witness: None,
         }
         .seal();
         if !model.contributions.contains(&contribution) {

@@ -83,18 +83,23 @@ be validated against the whole library before admission.
   witnessed as `record` receipts (never silently overwritten). Verify replays
   the receipt ledger. Library v30: 21 term kind conflicts recorded; candidate
   conflict fixture asserts `action: refuse`.
-- [ ] 1.4 Evidence-based duplicate/covered_by. Resolve duplicates by shared
-  canonical terms/claims and schema family, preserving existing name checks;
-  blessed domains remain gold; merge evidence only through verified support.
+- [x] 1.4 Evidence-based duplicate/covered_by. `evidence_overlap` compares
+  canonical term sets and candidate claim fingerprints under the same schema
+  (>=3 shared terms or >=2 shared claims, >=50% Jaccard), retaining exact/
+  similar-name checks first. `covered_by` contributions carry a verified
+  witness (`name_exact`/`name_similar`/`evidence_overlap:...`); verify recomputes
+  evidence overlap and evidence locator support, blessed targets stay untouched,
+  and evidence merges only through admitted candidate evidence. Dissimilar-name
+  duplicate fixture proves `covered_by` without overwriting the target.
 - [~] 1.5 Readers/report wiring. `model domains --json` includes `terms`,
   `fingerprints`, `conflict_receipts`, and summary `terms`/`term_conflicts`/
   `fingerprints`/`multi_source_fingerprints`/`conflict_receipts`; support
   histograms and `model stats` wiring remain open.
 - [~] 1.6 Fixtures and library measure. Alias unification, two-book claim/
   rule support, kind/alias/contradiction receipt fixtures, candidate-conflict
-  refusal + receipt, 1,280-term/262-fingerprint/21-receipt library ledger, and
-  stale-manifest replay are covered; evidence-overlap covered_by and retraction
-  fixtures remain open.
+  refusal + receipt, evidence-overlap `covered_by` (dissimilar names + tamper
+  rejection), retraction inheritance, and 1,280-term/262-fingerprint/21-receipt
+  library ledger are covered; remaining failure-path fixtures stay open.
 
 **Falsifier.** The same canonical fact is learned twice under different names;
 a spelling variant changes identity; a conflict picks a last writer; a

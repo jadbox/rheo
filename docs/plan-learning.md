@@ -1299,3 +1299,18 @@ through `candidate_contradiction` and become `counterexample:contradiction:*`
 refusals with `action: refuse` receipts. Verify replays the receipt ledger.
 Local v30 library model: 13 active domains, 262 fingerprints, 1,280 terms, 21
 term-kind receipts (16 KB growth); `model verify` passes.
+
+
+### 12.35 Evidence-overlap duplicate resolution (v31)
+
+`evidence_overlap` measures shared canonical concepts and candidate claim
+fingerprints against active domains under the same schema family. Exact and
+similar name checks run first; otherwise a duplicate requires >=3 shared terms
+or >=2 shared claims at >=50% Jaccard. `covered_by` contributions now carry a
+content-addressed `witness` (`name_exact`, `name_similar`, or
+`evidence_overlap:schema=...;terms=a/b;claims=c/d`); `verify` recomputes
+evidence overlap and evidence-locator support, so dissimilar-name duplicates
+link without overwriting gold and tampered witnesses fail. Local v31 library
+model keeps 13 domains, 262 fingerprints, 1,280 terms, 21 receipts, 58
+contributions (5 `covered_by`: 3 exact names, 2 similar names); `model verify`
+passes.

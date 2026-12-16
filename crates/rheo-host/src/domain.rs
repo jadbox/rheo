@@ -21,7 +21,7 @@ pub const DOMAIN_FILE: &str = "domain-model.rheom";
 pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
-pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v30";
+pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v31";
 pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
 pub const DOMAIN_TIER_DECLARED: &str = "Declared";
 
@@ -420,6 +420,8 @@ pub struct Contribution {
     pub locator: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub witness: Option<String>,
 }
 
 impl Contribution {
@@ -437,6 +439,9 @@ impl Contribution {
         });
         if let Some(evidence) = &self.evidence {
             payload["evidence"] = json!(evidence);
+        }
+        if let Some(witness) = &self.witness {
+            payload["witness"] = json!(witness);
         }
         format!("contribution_{}", short_digest(&canonical_json(&payload)))
     }
@@ -1231,16 +1236,10 @@ fn build_conflict_receipts(
     receipts
 }
 
-/// Check a candidate's explicit claims/rules against active fingerprints and
-/// return a named counterexample when its polarity contradicts an active one.
-pub(crate) fn candidate_contradiction(
-    model: &DomainModel,
+fn candidate_claim_entries(
     candidate: &DomainCandidate,
-) -> Option<String> {
-    let evidence = candidate
-        .admission
-        .as_deref()
-        .and_then(|id| model.evidence.get(id));
+    evidence: Option<&AdmissionEvidence>,
+) -> Vec<(String, String)> {
     let mut entries: Vec<(String, String)> = Vec::new();
     for law in &candidate.laws {
         let tokens = lex_formula(&law.formula);
@@ -1266,6 +1265,113 @@ pub(crate) fn candidate_contradiction(
             }
         }
     }
+    entries.sort();
+    entries.dedup();
+    entries
+}
+
+const MIN_OVERLAP_SHARED_TERMS: usize = 3;
+const MIN_OVERLAP_SHARED_CLAIMS: usize = 2;
+const MIN_OVERLAP_BPS: u32 = 5_000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EvidenceOverlap {
+    pub schema_match: bool,
+    pub terms_shared: usize,
+    pub terms_union: usize,
+    pub claims_shared: usize,
+    pub claims_union: usize,
+}
+
+impl EvidenceOverlap {
+    fn ratio_bps(shared: usize, union: usize) -> u32 {
+        if union == 0 {
+            0
+        } else {
+            (shared as u64 * 10_000 / union as u64) as u32
+        }
+    }
+
+    pub fn is_duplicate(&self) -> bool {
+        self.schema_match
+            && ((self.terms_shared >= MIN_OVERLAP_SHARED_TERMS
+                && Self::ratio_bps(self.terms_shared, self.terms_union) >= MIN_OVERLAP_BPS)
+                || (self.claims_shared >= MIN_OVERLAP_SHARED_CLAIMS
+                    && Self::ratio_bps(self.claims_shared, self.claims_union)
+                        >= MIN_OVERLAP_BPS))
+    }
+
+    pub fn witness(&self) -> String {
+        format!(
+            "evidence_overlap:schema={};terms={}/{};claims={}/{}",
+            self.schema_match,
+            self.terms_shared,
+            self.terms_union,
+            self.claims_shared,
+            self.claims_union
+        )
+    }
+}
+
+pub(crate) fn evidence_overlap(
+    candidate: &DomainCandidate,
+    evidence: &AdmissionEvidence,
+    target: &DomainRecord,
+    model: &DomainModel,
+) -> EvidenceOverlap {
+    let target_schema = target
+        .admission
+        .as_deref()
+        .and_then(|id| model.evidence.get(id))
+        .map(|target_evidence| target_evidence.schema.as_str());
+    let schema_match = target_schema == Some(evidence.schema.as_str());
+    let candidate_terms: BTreeSet<&str> = candidate
+        .concepts
+        .iter()
+        .map(|concept| concept.name.as_str())
+        .collect();
+    let target_terms: BTreeSet<&str> = target
+        .concepts
+        .iter()
+        .map(|concept| concept.name.as_str())
+        .collect();
+    let terms_shared = candidate_terms.intersection(&target_terms).count();
+    let terms_union = candidate_terms.union(&target_terms).count();
+    let candidate_claims: BTreeSet<(String, String)> =
+        candidate_claim_entries(candidate, Some(evidence))
+            .into_iter()
+            .collect();
+    let target_claims: BTreeSet<(String, String)> = build_claim_ledger(
+        &model.domains,
+        &model.retracted,
+        &model.evidence,
+    )
+    .into_iter()
+    .filter(|fingerprint| fingerprint.domains.contains(&target.id))
+    .map(|fingerprint| (fingerprint.kind, fingerprint.template))
+    .collect();
+    let claims_shared = candidate_claims.intersection(&target_claims).count();
+    let claims_union = candidate_claims.union(&target_claims).count();
+    EvidenceOverlap {
+        schema_match,
+        terms_shared,
+        terms_union,
+        claims_shared,
+        claims_union,
+    }
+}
+
+/// Check a candidate's explicit claims/rules against active fingerprints and
+/// return a named counterexample when its polarity contradicts an active one.
+pub(crate) fn candidate_contradiction(
+    model: &DomainModel,
+    candidate: &DomainCandidate,
+) -> Option<String> {
+    let evidence = candidate
+        .admission
+        .as_deref()
+        .and_then(|id| model.evidence.get(id));
+    let entries = candidate_claim_entries(candidate, evidence);
     let existing = build_claim_ledger(&model.domains, &model.retracted, &model.evidence);
     let mut active_polarity: BTreeMap<(String, String), BTreeSet<bool>> = BTreeMap::new();
     for fingerprint in &existing {
@@ -1891,11 +1997,25 @@ impl DomainModel {
                             contribution.id
                         )
                     })?;
+                let witness_ok = match contribution.witness.as_deref() {
+                    Some(witness) if witness.starts_with("evidence_overlap:") => {
+                        let overlap = evidence_overlap(candidate, evidence, target, self);
+                        overlap.is_duplicate() && overlap.witness() == witness
+                    }
+                    Some("name_exact") => candidate.name == target.name,
+                    Some("name_similar") => {
+                        crate::domain_induct::domain_names_similar(&candidate.name, &target.name)
+                    }
+                    None => {
+                        crate::domain_induct::domain_names_similar(&candidate.name, &target.name)
+                    }
+                    Some(_) => false,
+                };
                 if !evidence.admitted
                     || evidence.source != contribution.source
                     || evidence.source_hash != contribution.source_hash
                     || !evidence.units.iter().any(|unit| unit.locator == contribution.locator)
-                    || !crate::domain_induct::domain_names_similar(&candidate.name, &target.name)
+                    || !witness_ok
                 {
                     return Err(format!(
                         "domain model: covered_by contribution `{}` is incompatible with its evidence",
