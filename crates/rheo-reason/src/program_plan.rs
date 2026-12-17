@@ -22,6 +22,7 @@ use crate::template::LearnedTemplate;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanConfig {
     pub lives: u32,
+    pub adversaries: u32,
     pub release_interval: u32,
     pub wave_interval: u32,
     pub wave_evade_ticks: u32,
@@ -32,6 +33,7 @@ impl Default for PlanConfig {
     fn default() -> Self {
         Self {
             lives: 3,
+            adversaries: 4,
             release_interval: 16,
             wave_interval: 60,
             wave_evade_ticks: 8,
@@ -45,6 +47,9 @@ impl PlanConfig {
         let mut config = Self::default();
         if let Some(value) = config_value(lower, "lives") {
             config.lives = value;
+        }
+        if let Some(value) = adversary_count(lower) {
+            config.adversaries = value.max(1);
         }
         if let Some(value) = config_value(lower, "release") {
             config.release_interval = value.max(1);
@@ -60,6 +65,54 @@ impl PlanConfig {
         }
         config
     }
+}
+
+/// A number word or digit immediately before a role noun: `two chasing
+/// ghosts`, `3 monsters`, `4 adversaries`. This is a plan parameter, not a
+/// game-name branch.
+fn adversary_count(lower: &str) -> Option<u32> {
+    let tokens: Vec<&str> = lower
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    let cues = [
+        "ghost",
+        "ghosts",
+        "monster",
+        "monsters",
+        "enemy",
+        "enemies",
+        "adversary",
+        "adversaries",
+        "pursuer",
+        "pursuers",
+    ];
+    for (index, token) in tokens.iter().enumerate() {
+        if !cues.contains(token) {
+            continue;
+        }
+        for back in 1..=2 {
+            let Some(candidate) = index.checked_sub(back).and_then(|at| tokens.get(at)) else {
+                break;
+            };
+            let value = match *candidate {
+                "one" | "a" | "an" => Some(1),
+                "two" => Some(2),
+                "three" => Some(3),
+                "four" => Some(4),
+                "five" => Some(5),
+                "six" => Some(6),
+                "seven" => Some(7),
+                "eight" => Some(8),
+                "nine" => Some(9),
+                other => other.parse::<u32>().ok(),
+            };
+            if let Some(value) = value {
+                return Some(value);
+            }
+        }
+    }
+    None
 }
 
 fn config_value(lower: &str, key: &str) -> Option<u32> {
@@ -336,6 +389,17 @@ mod tests {
             .iter()
             .map(|component| component.kind)
             .collect()
+    }
+
+    #[test]
+    fn a_role_count_before_an_adversary_noun_sets_the_plan_parameter() {
+        let plan = plan_program(
+            "a 20x15 dungeon where a hero avoids two chasing ghosts and keeps score",
+        )
+        .expect("plan");
+        assert_eq!(plan.config.adversaries, 2);
+        let default = plan_program("a 20x15 maze with ghosts, score, arrows").expect("plan");
+        assert_eq!(default.config.adversaries, 4);
     }
 
     #[test]

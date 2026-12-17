@@ -318,7 +318,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
     },
     ConceptForm {
         name: "walled_motion",
-        requires: &["chase_adversary"],
+        requires: &[],
         conflicts: MOTION_CONFLICTS,
         provides: &[template(
             ComponentKind::Motion,
@@ -591,7 +591,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
     },
     ConceptForm {
         name: "maze_surface",
-        requires: &["chase_adversary", "walled_motion"],
+        requires: &["walled_motion"],
         conflicts: SURFACE_CONFLICTS,
         provides: &[
             with_support(
@@ -600,7 +600,21 @@ pub const CONCEPTS: &[ConceptForm] = &[
                     "the maze state holds the board, actor, collectibles, adversaries and score",
                     "role_state",
                 ),
-                &["role_walls"],
+                &[
+                    "role_walls",
+                    "role_placement",
+                    "role_paths",
+                    "resolve_contact",
+                    "mode_contact",
+                    "advance_adversaries",
+                    "release_schedule",
+                    "tick_clock",
+                    "wave_clock",
+                    "wave_mode_rule",
+                    "resource_pool",
+                    "respawn",
+                    "harm_contact",
+                ],
             ),
             template(
                 ComponentKind::Render,
@@ -737,10 +751,9 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     let pickup = ["pellet", "dot", "coin", "collect"]
         .iter()
         .any(|cue| lower.contains(cue));
-    let adversary = pickup
-        || ["ghost", "enem", "adversar", "monster"]
-            .iter()
-            .any(|cue| lower.contains(cue));
+    let adversary = ["ghost", "enem", "adversar", "monster"]
+        .iter()
+        .any(|cue| lower.contains(cue));
     let falling = ["falling", "gravity", "falls", "drops"]
         .iter()
         .any(|cue| lower.contains(cue));
@@ -767,6 +780,8 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
         "wrap_motion"
     } else if bounce {
         "reflect_gap"
+    } else if pickup {
+        "walled_motion"
     } else if obstacle {
         "obstacle_gap"
     } else if mover {
@@ -821,7 +836,7 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     }
     let surface = if selected.contains(&"paddle_motion") {
         "paddle_surface"
-    } else if selected.contains(&"chase_adversary") {
+    } else if selected.contains(&"chase_adversary") || selected.contains(&"pickup_score") {
         "maze_surface"
     } else if selected.contains(&"falling_motion") {
         "falling_surface"
@@ -1056,6 +1071,16 @@ mod tests {
                 "{request}: {:?}",
                 plan.components
             );
+            if !request.contains("monster") {
+                assert!(
+                    !plan
+                        .components
+                        .iter()
+                        .any(|component| component.kind == ComponentKind::Adversary),
+                    "collectible-only prose must not invent an adversary: {:?}",
+                    plan.components
+                );
+            }
         }
     }
 

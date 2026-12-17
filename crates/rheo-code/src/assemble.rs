@@ -938,12 +938,21 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
     for (hole, value) in config_values {
         bindings.insert(hole, value.to_string());
     }
+    let adversary_count = if plan
+        .components
+        .iter()
+        .any(|component| component.kind == ComponentKind::Adversary)
+    {
+        plan.config.adversaries.to_string()
+    } else {
+        "0".to_string()
+    };
     match state_template {
         "role_state" => {
             for (hole, value) in [
                 ("spawn", "spawn_collectibles"),
                 ("place_adversaries", "place_adversaries"),
-                ("adversary_count", "4"),
+                ("adversary_count", adversary_count.as_str()),
                 ("advance_clock", "advance_clock"),
                 ("release_adversaries", "release_adversaries"),
                 ("advance_wave_clock", "advance_wave_clock"),
