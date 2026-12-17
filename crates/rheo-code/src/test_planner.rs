@@ -65,6 +65,23 @@ fn frame_assertions(plan: &ProgramPlan) -> Vec<Assertion> {
 
 const FRAME_PATH: &str = ".rheo/frames/frame-000.svg";
 
+fn learned_citations(plan: &ProgramPlan) -> Vec<Citation> {
+    plan.learned
+        .iter()
+        .map(|contribution| {
+            Citation::new(
+                format!("<learned-form:{}:{}>", contribution.scheme, contribution.form),
+                1,
+                format!(
+                    "learned form {} from {}",
+                    contribution.obligation,
+                    contribution.sources.join(", ")
+                ),
+            )
+        })
+        .collect()
+}
+
 fn base_observations(plan: &ProgramPlan, matched: &FormMatch<'_>) -> Vec<Assertion> {
     let mut assertions = vec![Assertion::ExitCode(0)];
     assertions.extend(frame_assertions(plan));
@@ -101,9 +118,11 @@ fn game_loop_plan(
         vec![Step::new(process(None), assertions)],
     )];
     let required_capabilities = crate::test_plan::capabilities_for_cases(&cases);
+    let mut citations = vec![citation];
+    citations.extend(learned_citations(plan));
     Ok(TestPlan::new(
         plan.name.clone(),
-        vec![citation],
+        citations,
         required_capabilities,
         format!("target/debug/{binary}"),
         cases,
@@ -148,6 +167,7 @@ fn maze_plan(
             kinetic.obligations.join("; "),
         ));
     }
+    citations.extend(learned_citations(plan));
 
     let (start_x, start_y) = plan.start;
     let mut render_assertions = base_observations(plan, matched);
@@ -326,6 +346,34 @@ mod tests {
         .expect("declared");
         assert_eq!(declared.spatial.as_ref().map(|spatial| spatial.form), Some("declared_level"));
         assert_eq!(declared.start, (1, 1));
+    }
+
+    #[test]
+    fn learned_library_forms_are_cited_in_the_test_plan() {
+        use rheo_reason::learned::{LearnedContext, LearnedForm};
+        let context = LearnedContext {
+            model_id: Some("model_test".to_string()),
+            forms: vec![LearnedForm {
+                scheme: "construction".to_string(),
+                name: "generalized_loop".to_string(),
+                constraints: vec!["phases_sequential".to_string()],
+                slots: vec!["state".to_string(), "input".to_string(), "render".to_string()],
+                phases: vec![],
+                tokens: vec![],
+                sources: vec!["library:books/rust_book.pdf".to_string()],
+                provenance: vec![],
+            }],
+        };
+        let program = rheo_reason::program_plan::plan_program_with_learned(
+            "a 20x20 maze with ghosts, pellets, score, arrows",
+            &context,
+        )
+        .expect("plan");
+        let plan = plan_for_program(&program, "maze", "request").expect("test plan");
+        assert!(plan.acceptance.iter().any(|citation| {
+            citation.file.display().to_string().contains("learned-form:construction:generalized_loop")
+                && citation.sentence.contains("library:books/rust_book.pdf")
+        }), "{:?}", plan.acceptance);
     }
 
     #[test]

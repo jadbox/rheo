@@ -12,6 +12,7 @@
 //! the high-level form concepts in [`crate::form`].
 
 use crate::kinetic::KineticPlan;
+use crate::learned::{LearnedContext, LearnedContribution};
 use crate::presentation::Presentation;
 use crate::spatial::Layout;
 
@@ -25,6 +26,10 @@ pub struct ProgramPlan {
     pub spatial: Option<Layout>,
     /// Kinetic state-machine forms that make role states renderable.
     pub kinetic: Option<KineticPlan>,
+    /// Global-library model id, when learned forms are attached.
+    pub learned_model: Option<String>,
+    /// Learned library forms that contributed to this plan.
+    pub learned: Vec<LearnedContribution>,
     /// The request's grid, once parsed.
     pub width: u32,
     pub height: u32,
@@ -129,6 +134,17 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     let keys = controls(&lower);
     let families = input_families(&lower);
     crate::form::compose_plan(request, &name, width, height, keys, families, presentation)
+}
+
+/// Compile a plan and attach compatible forms learned from the global library.
+pub fn plan_program_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<ProgramPlan, String> {
+    let mut plan = plan_program(request)?;
+    plan.learned = crate::learned::match_plan(&plan, learned);
+    plan.learned_model = learned.model_id.clone();
+    Ok(plan)
 }
 
 /// A template is claimed only when the registry declares it.

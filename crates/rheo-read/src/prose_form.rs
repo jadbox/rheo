@@ -5,7 +5,7 @@
 //! example documents. Move labels are ordinary prose move kinds, not
 //! document- or domain-specific vocabulary.
 
-use rheo_reason::induction::{OrderForm, induce_order};
+use rheo_reason::induction::{OrderForm, induce_order, induce_order_with_negatives};
 
 use crate::discourse::{Relation, read};
 
@@ -51,6 +51,31 @@ pub fn induce(examples: &[&str]) -> Result<ProseForm, String> {
     let order = induce_order(&traces)?;
     let form = ProseForm { order };
     for (index, trace) in traces.iter().enumerate() {
+        form.validate_moves(trace).map_err(|reason| {
+            format!("prose induction: learned form fails example {index}: {reason}")
+        })?;
+    }
+    Ok(form)
+}
+
+pub fn induce_with_negatives(
+    positives: &[&str],
+    negatives: &[&str],
+) -> Result<ProseForm, String> {
+    if positives.is_empty() {
+        return Err("prose induction needs at least one example text".to_string());
+    }
+    let positive_traces = positives
+        .iter()
+        .map(|text| moves(text))
+        .collect::<Vec<_>>();
+    let negative_traces = negatives
+        .iter()
+        .map(|text| moves(text))
+        .collect::<Vec<_>>();
+    let order = induce_order_with_negatives(&positive_traces, &negative_traces)?;
+    let form = ProseForm { order };
+    for (index, trace) in positive_traces.iter().enumerate() {
         form.validate_moves(trace).map_err(|reason| {
             format!("prose induction: learned form fails example {index}: {reason}")
         })?;
@@ -113,6 +138,19 @@ mod tests {
         assert!(form.validate_moves(&unknown).is_err());
         assert!(induce(&[]).is_err());
         assert!(induce(&[""]).is_err());
+    }
+
+    #[test]
+    fn negative_prose_examples_are_refused() {
+        let positive =
+            "An orbit is the path of a body around a center. For example, the Moon follows an orbit around Earth.";
+        let negative =
+            "For example, force is a vector quantity. A vector is an arrow with length and direction.";
+        let form = induce_with_negatives(&[positive], &[negative]).expect("prose negatives");
+        assert!(form.validate_text(negative).is_err());
+        assert!(form.order.excluded.contains(&moves(negative)));
+        let contradiction = induce_with_negatives(&[positive], &[positive]).expect_err("same");
+        assert!(contradiction.contains("negative example 0"), "{contradiction}");
     }
 
     #[test]

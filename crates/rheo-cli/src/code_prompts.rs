@@ -3284,7 +3284,10 @@ fn assemble_request_program(request: &str) -> Result<(rheo_code::assemble::Gener
     } else if rheo_code::assemble::is_retry(request) {
         rheo_code::assemble::assemble_retry(request)?
     } else {
-        match rheo_reason::program_plan::plan_program(request) {
+        match rheo_reason::program_plan::plan_program_with_learned(
+            request,
+            &crate::library::learned_context(),
+        ) {
             Ok(plan) => rheo_code::assemble::assemble(&plan, request)?,
             // A request that names a terminal program, in the words a person
             // uses ("command line", "CLI"), is a line-stream program, not a
@@ -3329,6 +3332,17 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
     }
     for name in &program.templated {
         println!("  template  {name}");
+    }
+    if let Some(test_plan) = &program.test_plan {
+        for citation in &test_plan.acceptance {
+            let label = citation.file.display().to_string();
+            if let Some(form) = label
+                .strip_prefix("<learned-form:")
+                .and_then(|form| form.strip_suffix('>'))
+            {
+                println!("  learned   {form}: {}", citation.sentence);
+            }
+        }
     }
     // The program is accepted only if its own tests pass and the demo runs.
     let test = if typescript {

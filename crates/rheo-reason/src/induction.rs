@@ -36,6 +36,8 @@ impl TransitionExample {
 pub struct TransitionForm {
     pub roles: BTreeMap<String, BTreeSet<String>>,
     pub transitions: BTreeMap<(String, String, String), String>,
+    /// Forbidden transitions learned from negative evidence.
+    pub excluded: BTreeSet<(String, String, String, String)>,
     pub obligations: Vec<String>,
 }
 
@@ -90,6 +92,7 @@ pub fn induce_transitions(examples: &[TransitionExample]) -> Result<TransitionFo
     let form = TransitionForm {
         roles,
         transitions,
+        excluded: BTreeSet::new(),
         obligations,
     };
     form.validate(examples)?;
@@ -131,6 +134,75 @@ impl TransitionForm {
     }
 }
 
+pub fn induce_transitions_with_negatives(
+    positives: &[TransitionExample],
+    negatives: &[TransitionExample],
+) -> Result<TransitionForm, String> {
+    let mut form = induce_transitions(positives)?;
+    for (index, negative) in negatives.iter().enumerate() {
+        for (label, value) in [
+            ("role", &negative.role),
+            ("state", &negative.state),
+            ("event", &negative.event),
+            ("next", &negative.next),
+        ] {
+            if value.trim().is_empty() {
+                return Err(format!(
+                    "transition induction: negative example {index} has an empty {label}"
+                ));
+            }
+        }
+        let tuple = (
+            negative.role.clone(),
+            negative.state.clone(),
+            negative.event.clone(),
+            negative.next.clone(),
+        );
+        if form.transitions.get(&(
+            negative.role.clone(),
+            negative.state.clone(),
+            negative.event.clone(),
+        )) == Some(&negative.next)
+        {
+            return Err(format!(
+                "transition induction: negative example {index} contradicts a positive transition `{}` state `{}` event `{}` -> `{}`",
+                negative.role, negative.state, negative.event, negative.next
+            ));
+        }
+        if form.excluded.insert(tuple) {
+            form.obligations.push(format!(
+                "forbidden transition: `{}.{}` on `{}` != `{}`",
+                negative.role, negative.state, negative.event, negative.next
+            ));
+        }
+    }
+    form.validate_negatives(negatives)?;
+    Ok(form)
+}
+
+impl TransitionForm {
+    pub fn allows(&self, example: &TransitionExample) -> bool {
+        !self.excluded.contains(&(
+            example.role.clone(),
+            example.state.clone(),
+            example.event.clone(),
+            example.next.clone(),
+        )) && self.step(&example.role, &example.state, &example.event) == Some(&example.next)
+    }
+
+    pub fn validate_negatives(&self, negatives: &[TransitionExample]) -> Result<(), String> {
+        for (index, negative) in negatives.iter().enumerate() {
+            if self.step(&negative.role, &negative.state, &negative.event) == Some(&negative.next)
+            {
+                return Err(format!(
+                    "transition induction: negative example {index} still matches the learned transition"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Partial order of phases or moves learned from example sequences.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrderForm {
@@ -138,6 +210,8 @@ pub struct OrderForm {
     pub required: BTreeSet<String>,
     pub optional: BTreeSet<String>,
     pub orders: Vec<(String, String)>,
+    /// Sequences explicitly rejected by negative evidence.
+    pub excluded: Vec<Vec<String>>,
     pub obligations: Vec<String>,
 }
 
@@ -217,6 +291,7 @@ pub fn induce_order(examples: &[Vec<String>]) -> Result<OrderForm, String> {
         required,
         optional,
         orders,
+        excluded: Vec::new(),
         obligations,
     };
     for (index, trace) in traces.iter().enumerate() {
@@ -231,6 +306,9 @@ impl OrderForm {
     pub fn validate(&self, trace: &[String]) -> Result<(), String> {
         if trace.is_empty() {
             return Err("order form: empty sequence".to_string());
+        }
+        if self.excluded.iter().any(|excluded| excluded == trace) {
+            return Err("order form: forbidden sequence".to_string());
         }
         for phase in trace {
             if !self.phases.contains(phase) {
@@ -259,6 +337,364 @@ impl OrderForm {
     }
 }
 
+pub fn induce_order_with_negatives(
+    positives: &[Vec<String>],
+    negatives: &[Vec<String>],
+) -> Result<OrderForm, String> {
+    let mut form = induce_order(positives)?;
+    for (index, negative) in negatives.iter().enumerate() {
+        if negative.is_empty() {
+            return Err(format!(
+                "order induction: negative example {index} has no phases"
+            ));
+        }
+        if form.validate(negative).is_ok() {
+            return Err(format!(
+                "order induction: negative example {index} still satisfies the learned order"
+            ));
+        }
+        if !form.excluded.contains(negative) {
+            form.excluded.push(negative.clone());
+            form.obligations.push(format!(
+                "forbidden sequence: {}",
+                negative.join(" -> ")
+            ));
+        }
+    }
+    form.validate_negatives(negatives)?;
+    Ok(form)
+}
+
+impl OrderForm {
+    pub fn validate_negatives(&self, negatives: &[Vec<String>]) -> Result<(), String> {
+        for (index, negative) in negatives.iter().enumerate() {
+            if self.validate(negative).is_ok() {
+                return Err(format!(
+                    "order induction: negative example {index} still satisfies the learned order"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A guarded/conditional transition observation: the same role, state, and
+/// event can lead to different next states under different context features.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardedExample {
+    pub role: String,
+    pub state: String,
+    pub event: String,
+    pub features: BTreeMap<String, String>,
+    pub next: String,
+}
+
+impl GuardedExample {
+    pub fn new(
+        role: impl Into<String>,
+        state: impl Into<String>,
+        event: impl Into<String>,
+        features: &[(&str, &str)],
+        next: impl Into<String>,
+    ) -> Self {
+        Self {
+            role: role.into(),
+            state: state.into(),
+            event: event.into(),
+            features: features
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+                .collect(),
+            next: next.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardedClause {
+    pub when: BTreeMap<String, String>,
+    pub next: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardedGroup {
+    pub features: Vec<String>,
+    pub clauses: Vec<GuardedClause>,
+}
+
+/// Deterministic conditional transition form: each `(role, state, event)`
+/// has guarded clauses over a small selected feature set. Unmatched contexts
+/// abstain (`None`), never guess a default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardedTransitionForm {
+    pub groups: BTreeMap<(String, String, String), GuardedGroup>,
+    pub exclusions: Vec<GuardedExample>,
+    pub obligations: Vec<String>,
+}
+
+pub fn induce_guarded_transitions(
+    positives: &[GuardedExample],
+    negatives: &[GuardedExample],
+) -> Result<GuardedTransitionForm, String> {
+    if positives.is_empty() {
+        return Err("guarded induction needs at least one positive transition".to_string());
+    }
+    validate_guarded_examples(positives, "positive")?;
+    validate_guarded_examples(negatives, "negative")?;
+    let mut grouped: BTreeMap<(String, String, String), Vec<&GuardedExample>> = BTreeMap::new();
+    let mut negative_groups: BTreeMap<(String, String, String), Vec<&GuardedExample>> =
+        BTreeMap::new();
+    for example in positives {
+        grouped
+            .entry((
+                example.role.clone(),
+                example.state.clone(),
+                example.event.clone(),
+            ))
+            .or_default()
+            .push(example);
+    }
+    for example in negatives {
+        negative_groups
+            .entry((
+                example.role.clone(),
+                example.state.clone(),
+                example.event.clone(),
+            ))
+            .or_default()
+            .push(example);
+    }
+    let mut groups = BTreeMap::new();
+    for (key, examples) in &grouped {
+        let negatives_for_key = negative_groups
+            .get(key)
+            .map(|items| items.as_slice())
+            .unwrap_or(&[]);
+        // A feature must be present in every positive observation of the group
+        // to be usable in a clause.
+        let candidate_features: Vec<String> = examples[0]
+            .features
+            .keys()
+            .filter(|feature| examples.iter().all(|example| example.features.contains_key(*feature)))
+            .cloned()
+            .collect();
+        let mut subsets: Vec<Vec<String>> = vec![Vec::new()];
+        for feature in &candidate_features {
+            subsets.push(vec![feature.clone()]);
+        }
+        for left in 0..candidate_features.len() {
+            for right in left + 1..candidate_features.len() {
+                subsets.push(vec![
+                    candidate_features[left].clone(),
+                    candidate_features[right].clone(),
+                ]);
+            }
+        }
+        let mut chosen = None;
+        for subset in subsets {
+            let Some(clauses) = guarded_clauses(examples, negatives_for_key, &subset) else {
+                continue;
+            };
+            chosen = Some((subset, clauses));
+            break;
+        }
+        let Some((features, clauses)) = chosen else {
+            return Err(format!(
+                "guarded induction: no guard over <=2 features separates `{}` state `{}` event `{}`",
+                key.0, key.1, key.2
+            ));
+        };
+        groups.insert(key.clone(), GuardedGroup { features, clauses });
+    }
+    let mut obligations = Vec::new();
+    for ((role, state, event), group) in &groups {
+        let features = if group.features.is_empty() {
+            "unconditional".to_string()
+        } else {
+            group.features.join(", ")
+        };
+        obligations.push(format!("`{role}.{state}` on `{event}` guarded by [{features}]"));
+        for clause in &group.clauses {
+            let when = if clause.when.is_empty() {
+                "otherwise".to_string()
+            } else {
+                clause
+                    .when
+                    .iter()
+                    .map(|(key, value)| format!("{key} == {value}"))
+                    .collect::<Vec<_>>()
+                    .join(" && ")
+            };
+            obligations.push(format!(
+                "  when {when} -> `{}`",
+                clause.next
+            ));
+        }
+    }
+    let mut exclusions = Vec::new();
+    for negative in negatives {
+        if form_step_from_groups(&groups, negative) == Some(negative.next.as_str()) {
+            return Err(format!(
+                "guarded induction: negative transition `{}.{}` on `{}` -> `{}` still matches",
+                negative.role, negative.state, negative.event, negative.next
+            ));
+        }
+        obligations.push(format!(
+            "forbidden guarded transition: `{}.{}` on `{}` with {:?} -> `{}`",
+            negative.role, negative.state, negative.event, negative.features, negative.next
+        ));
+        exclusions.push(negative.clone());
+    }
+    let form = GuardedTransitionForm {
+        groups,
+        exclusions,
+        obligations,
+    };
+    for (index, positive) in positives.iter().enumerate() {
+        if form.step(&positive.role, &positive.state, &positive.event, &positive.features)
+            != Some(positive.next.as_str())
+        {
+            return Err(format!(
+                "guarded induction: learned form fails positive example {index}"
+            ));
+        }
+    }
+    for (index, negative) in negatives.iter().enumerate() {
+        if form.step(&negative.role, &negative.state, &negative.event, &negative.features)
+            == Some(negative.next.as_str())
+        {
+            return Err(format!(
+                "guarded induction: negative example {index} still matches"
+            ));
+        }
+    }
+    Ok(form)
+}
+
+fn validate_guarded_examples(examples: &[GuardedExample], label: &str) -> Result<(), String> {
+    for (index, example) in examples.iter().enumerate() {
+        for (name, value) in [
+            ("role", &example.role),
+            ("state", &example.state),
+            ("event", &example.event),
+            ("next", &example.next),
+        ] {
+            if value.trim().is_empty() {
+                return Err(format!(
+                    "guarded induction: {label} example {index} has an empty {name}"
+                ));
+            }
+        }
+        for (key, value) in &example.features {
+            if key.trim().is_empty() || value.trim().is_empty() {
+                return Err(format!(
+                    "guarded induction: {label} example {index} has an empty feature"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn guarded_clauses(
+    positives: &[&GuardedExample],
+    negatives: &[&GuardedExample],
+    subset: &[String],
+) -> Option<Vec<GuardedClause>> {
+    let mut assignments: BTreeMap<Vec<(String, String)>, String> = BTreeMap::new();
+    for example in positives {
+        let mut key = Vec::new();
+        for feature in subset {
+            let value = example.features.get(feature)?;
+            key.push((feature.clone(), value.clone()));
+        }
+        if let Some(previous) = assignments.get(&key)
+            && previous != &example.next
+        {
+            return None;
+        }
+        assignments.insert(key, example.next.clone());
+    }
+    for negative in negatives {
+        let mut values = Vec::new();
+        let mut complete = true;
+        for feature in subset {
+            match negative.features.get(feature) {
+                Some(value) => values.push(value.clone()),
+                None => {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if !complete {
+            continue;
+        }
+        if let Some(next) = positives
+            .iter()
+            .find(|example| {
+                subset.iter().all(|feature| {
+                    example.features.get(feature).map(String::as_str) == negative.features.get(feature).map(String::as_str)
+                })
+            })
+            .map(|example| example.next.as_str())
+            && next == negative.next
+        {
+            return None;
+        }
+        if !values.is_empty() && values.iter().any(|value| value.is_empty()) {
+            return None;
+        }
+    }
+    let clauses = assignments
+        .into_iter()
+        .map(|(key, next)| GuardedClause {
+            when: key.into_iter().collect(),
+            next,
+        })
+        .collect();
+    Some(clauses)
+}
+
+fn form_step_from_groups<'a>(
+    groups: &'a BTreeMap<(String, String, String), GuardedGroup>,
+    example: &GuardedExample,
+) -> Option<&'a str> {
+    let group = groups.get(&(
+        example.role.clone(),
+        example.state.clone(),
+        example.event.clone(),
+    ))?;
+    group.clauses.iter().find_map(|clause| {
+        clause
+            .when
+            .iter()
+            .all(|(key, value)| example.features.get(key) == Some(value))
+            .then_some(clause.next.as_str())
+    })
+}
+
+impl GuardedTransitionForm {
+    pub fn step(
+        &self,
+        role: &str,
+        state: &str,
+        event: &str,
+        features: &BTreeMap<String, String>,
+    ) -> Option<&str> {
+        let group = self
+            .groups
+            .get(&(role.to_string(), state.to_string(), event.to_string()))?;
+        group.clauses.iter().find_map(|clause| {
+            clause
+                .when
+                .iter()
+                .all(|(key, value)| features.get(key) == Some(value))
+                .then_some(clause.next.as_str())
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +718,99 @@ mod tests {
         let error = induce_transitions(&conflict).expect_err("conflict");
         assert!(error.contains("inconsistent transition"), "{error}");
         assert!(induce_transitions(&[]).is_err());
+    }
+
+    #[test]
+    fn negative_evidence_records_exclusions_and_refuses_contradictions() {
+        let positives = vec![
+            TransitionExample::new("role", "pursue", "special", "evade"),
+            TransitionExample::new("role", "evade", "contact", "return"),
+        ];
+        let negatives = vec![
+            TransitionExample::new("role", "pursue", "special", "over"),
+            TransitionExample::new("role", "evade", "contact", "pursue"),
+        ];
+        let form = induce_transitions_with_negatives(&positives, &negatives).expect("negatives");
+        assert!(!form.allows(&negatives[0]));
+        assert!(form.allows(&positives[0]));
+        assert!(form.excluded.contains(&(
+            "role".into(),
+            "pursue".into(),
+            "special".into(),
+            "over".into()
+        )));
+        let contradiction =
+            induce_transitions_with_negatives(&positives, &[positives[0].clone()])
+                .expect_err("contradiction");
+        assert!(contradiction.contains("contradicts"), "{contradiction}");
+
+        let order_pos = vec![vec!["a".into(), "b".into()]];
+        let order_neg = vec![vec!["b".into(), "a".into()]];
+        let order = induce_order_with_negatives(&order_pos, &order_neg).expect("order negatives");
+        assert_eq!(order.excluded, order_neg);
+        assert!(order.validate(&order_neg[0]).is_err());
+        let bad_negative = induce_order_with_negatives(&order_pos, &order_pos)
+            .expect_err("positive as negative");
+        assert!(bad_negative.contains("negative example 0"), "{bad_negative}");
+    }
+
+    #[test]
+    fn guarded_transitions_learn_guards_and_use_negative_evidence() {
+        let positives = vec![
+            GuardedExample::new("gate", "closed", "request", &[("auth", "yes"), ("kind", "a")], "open"),
+            GuardedExample::new("gate", "closed", "request", &[("auth", "yes"), ("kind", "b")], "open"),
+        ];
+        let negatives = vec![GuardedExample::new(
+            "gate",
+            "closed",
+            "request",
+            &[("auth", "no"), ("kind", "a")],
+            "open",
+        )];
+        let form = induce_guarded_transitions(&positives, &negatives).expect("guarded");
+        let features = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        assert_eq!(
+            form.step(
+                "gate",
+                "closed",
+                "request",
+                &features(&[("auth", "yes"), ("kind", "a")])
+            ),
+            Some("open")
+        );
+        assert_eq!(
+            form.step(
+                "gate",
+                "closed",
+                "request",
+                &features(&[("auth", "no"), ("kind", "a")])
+            ),
+            None
+        );
+        let conditional = vec![
+            GuardedExample::new("gate", "closed", "request", &[("auth", "yes")], "open"),
+            GuardedExample::new("gate", "closed", "request", &[("auth", "no")], "closed"),
+        ];
+        let form = induce_guarded_transitions(&conditional, &[]).expect("branches");
+        assert_eq!(
+            form.step(
+                "gate",
+                "closed",
+                "request",
+                &features(&[("auth", "no")])
+            ),
+            Some("closed")
+        );
+        let conflict = vec![
+            GuardedExample::new("gate", "closed", "request", &[("auth", "yes")], "open"),
+            GuardedExample::new("gate", "closed", "request", &[("auth", "yes")], "closed"),
+        ];
+        assert!(induce_guarded_transitions(&conflict, &[]).is_err());
     }
 
     #[test]

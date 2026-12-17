@@ -867,6 +867,8 @@ pub fn compose_plan(
         presentation,
         spatial,
         kinetic,
+        learned_model: None,
+        learned: Vec::new(),
         width,
         height,
         controls,

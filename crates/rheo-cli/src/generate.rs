@@ -13,7 +13,7 @@ use crate::feature_review::{
 };
 use crate::library::{LibraryPassage as LibraryHint, passages_for};
 use rheo_code::feature_spec::{FeatureSpec, FeatureStatus, parse_prompt};
-use rheo_code::generator::{generate_feature, run_oracle};
+use rheo_code::generator::{generate_feature_with_learned, run_oracle};
 use rheo_code::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -702,7 +702,7 @@ pub(crate) fn run_generate(
                     continue;
                 }
             }
-            let generation = generate_feature(&row.feature);
+            let generation = generate_feature_with_learned(&row.feature, &crate::library::learned_context());
             if !generation.ready() {
                 let gap = generation
                     .gap

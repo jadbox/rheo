@@ -55,6 +55,7 @@ pub mod logic_question;
 pub mod json;
 pub mod kinetic;
 pub mod law_pack;
+pub mod learned;
 pub mod license;
 pub mod line;
 pub mod measure;

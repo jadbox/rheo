@@ -14,7 +14,8 @@ use crate::proposal::{
     Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
 };
 use crate::transform::Refusal;
-use rheo_reason::program_plan::plan_program;
+use rheo_reason::learned::LearnedContext;
+use rheo_reason::program_plan::plan_program_with_learned;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,6 +47,14 @@ impl Generation {
 /// claim the plan cannot read, or a component the assembler cannot discharge,
 /// is a gap.
 pub fn generate_feature(feature: &FeatureSpec) -> Generation {
+    generate_feature_with_learned(feature, &LearnedContext::default())
+}
+
+/// Generate a feature with learned library forms attached to the plan.
+pub fn generate_feature_with_learned(
+    feature: &FeatureSpec,
+    learned: &LearnedContext,
+) -> Generation {
     if feature.status != FeatureStatus::Defined {
         return gap(
             feature,
@@ -80,7 +89,7 @@ pub fn generate_feature(feature: &FeatureSpec) -> Generation {
     if let Some(level) = &feature.level {
         planning_text.push_str(&format!(" level: {level}"));
     }
-    let plan = match plan_program(&planning_text) {
+    let plan = match plan_program_with_learned(&planning_text, learned) {
         Ok(plan) => plan,
         Err(reason) => return gap(feature, reason),
     };

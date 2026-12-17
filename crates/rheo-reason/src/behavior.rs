@@ -6,7 +6,7 @@
 //! precedence pairs. Mixed orderings leave a pair unordered rather than
 //! guessing or overfitting.
 
-use crate::induction::{OrderForm, induce_order};
+use crate::induction::{OrderForm, induce_order, induce_order_with_negatives};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BehaviorForm {
@@ -17,6 +17,20 @@ pub fn induce(examples: &[Vec<String>]) -> Result<BehaviorForm, String> {
     let order = induce_order(examples)?;
     let form = BehaviorForm { order };
     for (index, example) in examples.iter().enumerate() {
+        form.validate(example).map_err(|reason| {
+            format!("behavior induction: learned form fails example {index}: {reason}")
+        })?;
+    }
+    Ok(form)
+}
+
+pub fn induce_with_negatives(
+    positives: &[Vec<String>],
+    negatives: &[Vec<String>],
+) -> Result<BehaviorForm, String> {
+    let order = induce_order_with_negatives(positives, negatives)?;
+    let form = BehaviorForm { order };
+    for (index, example) in positives.iter().enumerate() {
         form.validate(example).map_err(|reason| {
             format!("behavior induction: learned form fails example {index}: {reason}")
         })?;
@@ -71,6 +85,17 @@ mod tests {
         assert!(form.validate(&trace(&["input", "mystery", "render"])).is_err());
         assert!(induce(&[]).is_err());
         assert!(induce(&[Vec::new()]).is_err());
+    }
+
+    #[test]
+    fn negative_traces_are_rejected_and_contradictions_refuse() {
+        let positives = vec![trace(&["parse", "resolve", "render"])];
+        let negatives = vec![trace(&["resolve", "parse", "render"])];
+        let form = induce_with_negatives(&positives, &negatives).expect("negatives");
+        assert!(form.validate(&negatives[0]).is_err());
+        assert!(form.order.excluded.contains(&negatives[0]));
+        let error = induce_with_negatives(&positives, &positives).expect_err("contradiction");
+        assert!(error.contains("negative example 0"), "{error}");
     }
 
     #[test]

@@ -203,7 +203,28 @@
   inducer, and validate/refuse unseen texts by move order.
   *Falsifier:* prose induction uses its own duplicate order learner; reversed
   move order validates; a domain-specific document template is hardcoded;
-  empty/no-move examples succeed.## Measurements (2026-12-16)
+  empty/no-move examples succeed.- [x] **T21 — Negative evidence and guarded/conditional induction.**
+  Extend the generic induction core: transition and order forms accept negative
+  evidence (explicit exclusions; contradictions refuse; negatives must be
+  rejected by the learned form), and guarded transitions learn deterministic
+  clauses over up to two context features with negative evidence forcing
+  guards instead of unconditional overgeneralization. Adapters expose
+  `kinetic::induce_with_negatives` / `kinetic::induce_guarded`,
+  `behavior::induce_with_negatives`, and `prose_form::induce_with_negatives`.
+  *Falsifier:* a negative equal to a positive succeeds; an unseparated negative
+  is accepted; guarded step guesses an unmatched context; no adapter exposes
+  negative evidence.
+
+- [x] **T22 — Global-library learned forms contribute to the Pac-Man build.**
+  Load the shape model from the model directory, filter forms whose provenance
+  is a `library:` source, and match them to plan demands (construction phases/
+  slots, conditional/kinetic guarded form, operation tokens). Matched forms
+  become `ProgramPlan.learned` contributions, generated-source provenance
+  comments, test-plan citations, and CLI build output. Pac-Man dogfood must
+  show book-sourced contributions and still match 3/3.
+  *Falsifier:* a model-trained form never appears in generated source or test
+  citations; non-library-provenance forms are injected; unrelated construction
+  phases match; a build with an empty model changes source.## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
   form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
@@ -317,3 +338,18 @@
   `spatial::` 9; `rheo-read::prose_form` 2. All reuse the same induction
   discipline: positive examples -> inferred form -> validate every example ->
   named refusal on mixed/empty/conflicting evidence -> reusable model.
+
+- Negative/guarded induction: `rheo-reason` lib 799 pass (`induction::` 4,
+  `kinetic::` 3, `behavior::` 3, `learned::` 1); `rheo-read::prose_form` 3;
+  `rheo-code` lib 121; `pacman_corpus`; CLI build 9/generate 7.
+- Library-form Pac-Man dogfood `tmpagents/pacman-library-validated` built
+  only by `rheo ask build ... with wrap tunnels graphics: terminal ... into ...`
+  with local `models/shape-model.rheom` (`model_7de639db164f7a3c`): 3/3 matched,
+  report `.rheo/reports/148e23555a77119b.json`. `rheo` printed learned
+  contributions: construction `generalized_loop` / `program_input`
+  (`library:books/rust_book.pdf`), conditional guarded form
+  (`library:books/1984_Book_CliffordAlgebraToGeometricCalc.pdf`,
+  `BOOK-Improve_your_Writing_Skills.pdf`, `Bun_typescript_Learning.pdf`,
+  `Frank Herbert.-.Children of Dune.pdf`), operations bind/when/stmt
+  (`rust_book.pdf`, `tour-of-wgsl.md`). Generated `src/main.rs` header records
+  model id and learned forms.

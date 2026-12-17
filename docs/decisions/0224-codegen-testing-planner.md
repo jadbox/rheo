@@ -261,3 +261,35 @@ refuse empty/conflicting evidence by name. Thin domain adapters reuse them:
 Falsifiers: conflicting transition accepted; reversed order forced by one
 example; prose induction duplicates the order learner; unknown/missing phases
 validate. Tests: induction 2, behavior 2, kinetic 2, prose_form 2.
+
+
+**Negative evidence, guarded forms, and library form contributions
+(2026-12-16).**
+
+- `induction` now admits negative evidence: `TransitionForm.excluded` and
+  `OrderForm.excluded` record forbidden transitions/sequences; contradictions
+  with positives refuse by name; negatives that still satisfy the learned form
+  refuse instead of being ignored. `induce_transitions_with_negatives`,
+  `induce_order_with_negatives`, and `validate_negatives` are domain-neutral.
+- `GuardedTransitionForm` learns deterministic conditional transitions over up
+  to two context features with clauses `when feature == value -> next`;
+  unmatched contexts abstain (`None`), and negative examples force guards
+  instead of unconditional overgeneralization. `kinetic::induce_guarded`
+  exposes it; `kinetic::induce_with_negatives`, `behavior::induce_with_negatives`,
+  `prose_form::induce_with_negatives` carry negative evidence into each layer.
+- `rheo-reason::learned` bridges learned library forms to plans. The CLI loads
+  `shape-model.rheom` from the model directory, keeps only forms with
+  `library:` provenance, and matches construction/conditional/operation forms
+  against plan demands (phase order, kinetic guards, operation tokens).
+  Matched forms become explicit `LearnedContribution`s in `ProgramPlan`, source
+  provenance comments, test-plan `<learned-form:...>` citations, and CLI build
+  output. Empty/absent models leave plans unchanged.
+- Validation: `tmpagents/pacman-library-validated` built only by Rheo with the
+  global library model (`model_7de639db164f7a3c`), 3/3 matched report
+  `.rheo/reports/148e23555a77119b.json`; learned contributions cite
+  `rust_book.pdf` (construction generalized loop/program input, operations
+  bind/when/stmt), `1984_Book_CliffordAlgebraToGeometricCalc.pdf`,
+  `BOOK-Improve_your_Writing_Skills.pdf`, `Bun_typescript_Learning.pdf`,
+  `Frank Herbert.-.Children of Dune.pdf` (guarded conditional), and
+  `tour-of-wgsl.md` (operations). Tests: rheo-reason 799, rheo-code 121,
+  rheo-read 285, pacman_corpus, CLI build/generate.

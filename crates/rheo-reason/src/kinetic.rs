@@ -115,6 +115,65 @@ pub fn induce(
     Ok(InducedKinetic { machine })
 }
 
+pub fn induce_with_negatives(
+    positives: &[crate::induction::TransitionExample],
+    negatives: &[crate::induction::TransitionExample],
+) -> Result<InducedKinetic, String> {
+    let machine = crate::induction::induce_transitions_with_negatives(positives, negatives)?;
+    Ok(InducedKinetic { machine })
+}
+
+pub use crate::induction::GuardedExample;
+
+/// A guarded/conditional kinetic form learned from positive and negative
+/// transition observations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardedKinetic {
+    pub form: crate::induction::GuardedTransitionForm,
+}
+
+pub fn induce_guarded(
+    positives: &[GuardedExample],
+    negatives: &[GuardedExample],
+) -> Result<GuardedKinetic, String> {
+    Ok(GuardedKinetic {
+        form: crate::induction::induce_guarded_transitions(positives, negatives)?,
+    })
+}
+
+impl GuardedKinetic {
+    pub fn step(
+        &self,
+        role: &str,
+        state: &str,
+        event: &str,
+        features: &std::collections::BTreeMap<String, String>,
+    ) -> Option<&str> {
+        self.form.step(role, state, event, features)
+    }
+
+    pub fn plan(&self) -> KineticPlan {
+        let mut states = Vec::new();
+        for ((role, state, _), group) in &self.form.groups {
+            let mut add = |value: &str| {
+                let pair = (role.clone(), value.to_string());
+                if !states.contains(&pair) {
+                    states.push(pair);
+                }
+            };
+            add(state);
+            for clause in &group.clauses {
+                add(&clause.next);
+            }
+        }
+        KineticPlan {
+            forms: vec!["guarded_machine".to_string()],
+            obligations: self.form.obligations.clone(),
+            states,
+        }
+    }
+}
+
 impl InducedKinetic {
     pub fn states(&self, role: &str) -> Vec<&str> {
         self.machine.states(role)
@@ -184,6 +243,64 @@ mod tests {
         )
         .expect("presentation");
         assert!(unknown.check_states_against(&plan).is_err());
+    }
+
+    #[test]
+    fn kinetic_negative_and_guarded_forms_are_exposed() {
+        use crate::induction::TransitionExample;
+        let positives = vec![TransitionExample::new(
+            "adversary",
+            "evade",
+            "contact",
+            "return",
+        )];
+        let negatives = vec![TransitionExample::new(
+            "adversary",
+            "evade",
+            "contact",
+            "pursue",
+        )];
+        let learned = induce_with_negatives(&positives, &negatives).expect("negative");
+        assert!(learned.validate(&positives).is_ok());
+        assert!(!learned.machine.allows(&negatives[0]));
+        let guarded = induce_guarded(
+            &[
+                GuardedExample::new(
+                    "adversary",
+                    "evade",
+                    "contact",
+                    &[("window", "open")],
+                    "return",
+                ),
+                GuardedExample::new(
+                    "adversary",
+                    "evade",
+                    "contact",
+                    &[("window", "closed")],
+                    "pursue",
+                ),
+            ],
+            &[GuardedExample::new(
+                "adversary",
+                "evade",
+                "contact",
+                &[("window", "unknown")],
+                "return",
+            )],
+        )
+        .expect("guarded");
+        let open = std::collections::BTreeMap::from([("window".to_string(), "open".to_string())]);
+        let unknown =
+            std::collections::BTreeMap::from([("window".to_string(), "unknown".to_string())]);
+        assert_eq!(
+            guarded.step("adversary", "evade", "contact", &open),
+            Some("return")
+        );
+        assert_eq!(
+            guarded.step("adversary", "evade", "contact", &unknown),
+            None
+        );
+        assert!(guarded.plan().supports_state("adversary", "return"));
     }
 
     #[test]

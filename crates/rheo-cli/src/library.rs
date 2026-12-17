@@ -14,13 +14,103 @@
 use crate::ask;
 use rheo_library as lib;
 use rheo_reason::json::Json;
-use std::collections::BTreeMap;
+use rheo_reason::learned::{LearnedContext, LearnedForm};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub(crate) fn library_dir() -> PathBuf {
     lib::library_dir()
+}
+
+/// Forms learned from global-library sources, if a shape model is present.
+pub(crate) fn learned_context() -> LearnedContext {
+    let Ok(dir) = rheo_host::model::model_dir(None) else {
+        return LearnedContext::default();
+    };
+    let Ok(Some(model)) = rheo_host::model::load(&dir) else {
+        return LearnedContext::default();
+    };
+    let mut forms = Vec::new();
+    for shape in &model.shapes {
+        let library_provenance: Vec<&rheo_host::model::ShapeProvenance> = shape
+            .provenance
+            .iter()
+            .filter(|provenance| provenance.source.starts_with("library:"))
+            .collect();
+        if library_provenance.is_empty() {
+            continue;
+        }
+        let sources: Vec<String> = library_provenance
+            .iter()
+            .map(|provenance| provenance.source.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let provenance: Vec<String> = library_provenance
+            .iter()
+            .map(|item| format!("{}#{}", item.source, item.locator))
+            .collect();
+        let name = shape
+            .pattern
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| shape.pattern.get("form").and_then(serde_json::Value::as_str))
+            .or_else(|| shape.pattern.get("relation").and_then(serde_json::Value::as_str))
+            .or_else(|| shape.pattern.get("kind").and_then(serde_json::Value::as_str))
+            .unwrap_or(&shape.scheme)
+            .to_string();
+        let phases = shape
+            .pattern
+            .get("phases")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let mut tokens = BTreeSet::new();
+        collect_pattern_tokens(&shape.pattern, &mut tokens);
+        forms.push(LearnedForm {
+            scheme: shape.scheme.clone(),
+            name,
+            constraints: shape.constraints.clone(),
+            slots: shape.slots.keys().cloned().collect(),
+            phases,
+            tokens: tokens.into_iter().collect(),
+            sources,
+            provenance,
+        });
+    }
+    LearnedContext {
+        model_id: Some(model.model_id),
+        forms,
+    }
+}
+
+fn collect_pattern_tokens(value: &serde_json::Value, out: &mut BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, item) in map {
+                if matches!(key.as_str(), "kind" | "form" | "operation" | "relation")
+                    && let Some(text) = item.as_str()
+                {
+                    out.insert(text.to_ascii_lowercase());
+                }
+                collect_pattern_tokens(item, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_pattern_tokens(item, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(crate) fn has_books() -> bool {
