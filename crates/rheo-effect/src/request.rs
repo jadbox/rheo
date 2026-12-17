@@ -567,7 +567,7 @@ pub fn resolve_spec(prompt: &str, root: &Path) -> SpecResolution {
         });
     }
 
-    if let Some(name) = spec_name(text, &lower) {
+    if let Some(name) = spec_name(text, &lower, action) {
         if name.is_empty() {
             return SpecResolution::Refused {
                 code: "spec_name",
@@ -637,8 +637,11 @@ fn explicit_spec(text: &str, lower: &str) -> Option<PathBuf> {
 }
 
 /// The document name after `update`, `match`, `follow the`, `follow`, `for`, or `using`.
-fn spec_name(text: &str, lower: &str) -> Option<String> {
+fn spec_name(text: &str, lower: &str, action: SpecAction) -> Option<String> {
     for cue in ["update ", "match ", "follow the ", "follow ", "for ", "using "] {
+        if cue == "for " && action != SpecAction::Generate {
+            continue;
+        }
         let Some(start) = lower.find(cue) else {
             continue;
         };
@@ -947,6 +950,22 @@ mod spec_tests {
                 ),
                 root: root.clone(),
                 action: SpecAction::Generate,
+            })
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_question_containing_for_is_not_mistaken_for_a_spec_name() {
+        let root = root("for-cue");
+        let prompt = "What measured evidence exists for free roam, unseen detail continuation and branching active set?";
+        let resolved = resolve_spec(prompt, &root);
+        assert_eq!(
+            resolved,
+            SpecResolution::Resolved(SpecRequest {
+                spec: SpecSource::Prompt(prompt.to_string()),
+                root: root.clone(),
+                action: SpecAction::Suggest,
             })
         );
         let _ = fs::remove_dir_all(&root);
