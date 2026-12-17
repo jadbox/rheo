@@ -1,6 +1,6 @@
-fn {step}({state}: &mut {state_ty}) {
-    let mut x = {state}.player.0 + {state}.dir.0;
-    let y = {state}.player.1 + {state}.dir.1;
+fn {move_actor}({state}: &mut {state_ty}) {
+    let mut x = {state}.actor.0 + {state}.dir.0;
+    let y = {state}.actor.1 + {state}.dir.1;
     if y == PORTAL_ROW && {state}.dir.0 != 0 {
         if x < 0 {
             x = {state}.width - 1;
@@ -9,6 +9,6 @@ fn {step}({state}: &mut {state_ty}) {
         }
     }
     if walkable({state}, x, y) {
-        {state}.player = (x, y);
+        {state}.actor = (x, y);
     }
 }

@@ -1,4 +1,4 @@
-fn maze(width: i32, height: i32) -> Vec<u8> {
+fn walls(width: i32, height: i32) -> Vec<u8> {
     let mut walls = vec![0u8; (width * height) as usize];
     for (y, row) in LAYOUT.iter().enumerate() {
         for (x, ch) in row.chars().enumerate() {

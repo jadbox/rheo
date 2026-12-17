@@ -347,3 +347,20 @@ Dogfood `tmpagents/pacman-library-runtime` built only by Rheo: 3/3 matched,
 report `.rheo/reports/b674921a1afa7b0c.json`, **34 learned contributions**
 (up from 26), 10 generated crate tests pass, and test-runner law replay is
 matched over runtime facts.
+
+
+**Phase 2 / T29: role-neutral templates and state (2026-12-16).** The
+maze-named template vocabulary was replaced by role-neutral templates
+(`role_state`, `role_walls`, `role_step`, `spawn_collectibles`,
+`advance_adversaries`, `collect_at_actor`, `resolve_contact`, `role_render`,
+`role_render_vector`, `role_loop`, `role_contract_tests`). Generated state is
+`actor/dir/collectibles/sparse/adversaries/modes/mode_window`; generated
+functions/constants are `walls`, `move_actor`, `spawn_collectibles`,
+`place_adversaries`, `advance_adversaries`, `resolve_contact`,
+`collect_at_actor`, `goal_met`, `ADVERSARY_STARTS`, `SPARSE_CELLS` and
+`ENCLOSURE_*`. `Layout` uses `adversary_starts`/`sparse_cells`. A build test
+asserts generated code contains no `fn maze`, `fn scatter`, `player`, `pellets`
+or `ghosts` outside provenance comments; the Pac-Man feature fixture cites the
+neutral identifiers and still reviews all features implemented. Dogfood
+`tmpagents/pacman-role-neutral` matched 3/3 (report
+`.rheo/reports/b8c5992acc622622.json`) with neutral generated code symbols.

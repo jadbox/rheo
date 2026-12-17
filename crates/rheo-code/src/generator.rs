@@ -319,7 +319,7 @@ mod tests {
         feature.graphics = Some("vector-svg; actor=wedge; adversary=ghost".to_string());
         let generation = generate_feature(&feature);
         assert!(generation.ready(), "{generation:?}");
-        assert!(generation.templated.iter().any(|name| name == "maze_render_vector"));
+        assert!(generation.templated.iter().any(|name| name == "role_render_vector"));
         let source = generation.changes[0]
             .files
             .iter()

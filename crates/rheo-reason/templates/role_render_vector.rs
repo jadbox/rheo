@@ -33,13 +33,13 @@ fn {render}({state}: &{state_ty}) {
             }
         }
     }
-    for pellet in {state}.pellets.iter().chain({state}.special.iter()) {
+    for pellet in {state}.collectibles.iter().chain({state}.sparse.iter()) {
         draw_shape(&mut svg, COLLECTIBLE_SHAPE, cx(pellet.0), cy(pellet.1), cell, "{collectible_fill}", None);
     }
-    for ghost in &{state}.ghosts {
-        draw_shape(&mut svg, ADVERSARY_SHAPE, cx(ghost.0), cy(ghost.1), cell, "{adversary_fill}", None);
+    for adversary in &{state}.adversaries {
+        draw_shape(&mut svg, ADVERSARY_SHAPE, cx(adversary.0), cy(adversary.1), cell, "{adversary_fill}", None);
     }
-    draw_shape(&mut svg, ACTOR_SHAPE, cx({state}.player.0), cy({state}.player.1), cell, "{actor_fill}", Some({state}.dir));
+    draw_shape(&mut svg, ACTOR_SHAPE, cx({state}.actor.0), cy({state}.actor.1), cell, "{actor_fill}", Some({state}.dir));
     svg.push_str(&format!(
         "<text x=\"{margin:.1}\" y=\"32\" fill=\"{actor_fill}\" font-family=\"monospace\" font-weight=\"700\" font-size=\"22\">SCORE {:04}</text>",
         {state}.score

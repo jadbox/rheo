@@ -202,8 +202,8 @@ pub struct Layout {
     /// Normalized rows with `#` for wall and `.` for free cells.
     pub rows: Vec<String>,
     pub actor_start: (i32, i32),
-    pub ghost_starts: Vec<(i32, i32)>,
-    pub special_cells: Vec<(i32, i32)>,
+    pub adversary_starts: Vec<(i32, i32)>,
+    pub sparse_cells: Vec<(i32, i32)>,
     pub portal_row: Option<i32>,
     pub symmetric: bool,
     pub house: Option<House>,
@@ -338,12 +338,12 @@ pub fn solve(
         .iter()
         .map(|row| String::from_utf8(row.clone()).expect("ascii"))
         .collect();
-    let (actor_start, ghost_starts) = if let Some(house) = &house {
+    let (actor_start, adversary_starts) = if let Some(house) = &house {
         anchors_in_house(&string_rows, w, h, house)?
     } else {
         anchors_in_arena(&string_rows, w, h)?
     };
-    let special_cells = special_cells_for(&string_rows, actor_start, &ghost_starts)
+    let sparse_cells = sparse_cells_for(&string_rows, actor_start, &adversary_starts)
         .ok_or_else(|| format!("spatial form `{}` has no free cell for a special pickup", composition.name))?;
     let symmetric = rows_are_symmetric(&string_rows, Axis::Vertical);
     let obligations: Vec<String> = composition
@@ -358,8 +358,8 @@ pub fn solve(
         height,
         rows: string_rows,
         actor_start,
-        ghost_starts,
-        special_cells,
+        adversary_starts,
+        sparse_cells,
         portal_row,
         symmetric,
         house,
@@ -538,11 +538,11 @@ fn anchors_in_house(
         ));
     }
     sockets.sort_by_key(|(x, _)| ((*x - w / 2).abs(), *x));
-    let mut ghost_starts: Vec<(i32, i32)> = sockets.into_iter().take(4).collect();
-    ghost_starts.sort();
+    let mut adversary_starts: Vec<(i32, i32)> = sockets.into_iter().take(4).collect();
+    adversary_starts.sort();
     let actor = nearest_free(rows, actor.0, actor.1)
         .ok_or("spatial form has no free cell for the actor")?;
-    Ok((actor, ghost_starts))
+    Ok((actor, adversary_starts))
 }
 
 fn anchors_in_arena(
@@ -552,13 +552,13 @@ fn anchors_in_arena(
 ) -> Result<Anchors, String> {
     let actor = nearest_free(rows, w / 2, h - 2)
         .ok_or("spatial form has no free cell for the actor")?;
-    let mut ghost_starts = Vec::new();
+    let mut adversary_starts = Vec::new();
     for index in 0..4 {
         let seed = nearest_free(rows, w / 2, 2 + index * 3)
             .ok_or("spatial form has no free cell for an adversary")?;
-        ghost_starts.push(seed);
+        adversary_starts.push(seed);
     }
-    Ok((actor, ghost_starts))
+    Ok((actor, adversary_starts))
 }
 
 fn rows_are_symmetric(rows: &[String], axis: Axis) -> bool {
@@ -584,7 +584,7 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
     let mut rows = Vec::new();
     let mut actor_mark = None;
     let mut ghost_marks = Vec::new();
-    let mut special_cells = Vec::new();
+    let mut sparse_cells = Vec::new();
     for (y, row) in raw_rows.iter().enumerate() {
         let chars: Vec<char> = row.chars().collect();
         if chars.len() != width as usize {
@@ -607,7 +607,7 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
                 } else if ch == 'E' {
                     ghost_marks.push((x as i32, y as i32));
                 } else if ch == 'o' || ch == 'O' {
-                    special_cells.push((x as i32, y as i32));
+                    sparse_cells.push((x as i32, y as i32));
                 }
                 '.'
             };
@@ -695,8 +695,8 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
         height,
         rows,
         actor_start,
-        ghost_starts: ghosts,
-        special_cells,
+        adversary_starts: ghosts,
+        sparse_cells,
         portal_row,
         symmetric,
         house: None,
@@ -706,7 +706,7 @@ fn declared_level(width: u32, height: u32, spec: &str) -> Result<Layout, String>
     Ok(layout)
 }
 
-fn special_cells_for(
+fn sparse_cells_for(
     rows: &[String],
     actor: (i32, i32),
     ghosts: &[(i32, i32)],
@@ -989,9 +989,9 @@ pub fn validate_atom(layout: &Layout, atom: SpatialAtom) -> Result<(), String> {
                     layout.form
                 ));
             }
-            if layout.ghost_starts.is_empty()
+            if layout.adversary_starts.is_empty()
                 || layout
-                    .ghost_starts
+                    .adversary_starts
                     .iter()
                     .any(|(x, y)| !layout.is_free(*x, *y))
             {
@@ -1001,7 +1001,7 @@ pub fn validate_atom(layout: &Layout, atom: SpatialAtom) -> Result<(), String> {
                 ));
             }
             if let Some(house) = &layout.house
-                && layout.ghost_starts.iter().any(|(x, y)| {
+                && layout.adversary_starts.iter().any(|(x, y)| {
                     *x <= house.left
                         || *x >= house.right
                         || *y <= house.top
@@ -1014,14 +1014,14 @@ pub fn validate_atom(layout: &Layout, atom: SpatialAtom) -> Result<(), String> {
                 ));
             }
             if layout
-                .special_cells
+                .sparse_cells
                 .iter()
                 .any(|(x, y)| !layout.is_free(*x, *y))
                 || layout
-                    .special_cells
+                    .sparse_cells
                     .iter()
                     .enumerate()
-                    .any(|(index, cell)| layout.special_cells[..index].contains(cell))
+                    .any(|(index, cell)| layout.sparse_cells[..index].contains(cell))
             {
                 return Err(format!(
                     "spatial form `{}`: a special cell is not unique and free",
@@ -1105,13 +1105,13 @@ pub fn layout_source(layout: &Layout) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     let ghosts = layout
-        .ghost_starts
+        .adversary_starts
         .iter()
         .map(|(x, y)| format!("({x}, {y})"))
         .collect::<Vec<_>>()
         .join(", ");
     let power = layout
-        .special_cells
+        .sparse_cells
         .iter()
         .map(|(x, y)| format!("({x}, {y})"))
         .collect::<Vec<_>>()
@@ -1128,7 +1128,7 @@ pub fn layout_source(layout: &Layout) -> String {
         .map(|house| (house.left, house.top, house.right, house.bottom))
         .unwrap_or((-1, -1, -1, -1));
     format!(
-        "// Spatial form: {}\n// Spatial atoms: {}\n{obligations}\nconst LAYOUT: [&str; {}] = [\n{rows}\n];\nconst ACTOR_START: (i32, i32) = ({}, {});\nconst GHOST_STARTS: [(i32, i32); 4] = [{ghosts}];\nconst SPECIAL_CELLS: &[(i32, i32)] = &[{power}];\nconst PORTAL_ROW: i32 = {};\nconst LAYOUT_SYMMETRIC: bool = {};\nconst HOUSE_LEFT: i32 = {};\nconst HOUSE_TOP: i32 = {};\nconst HOUSE_RIGHT: i32 = {};\nconst HOUSE_BOTTOM: i32 = {};",
+        "// Spatial form: {}\n// Spatial atoms: {}\n{obligations}\nconst LAYOUT: [&str; {}] = [\n{rows}\n];\nconst ACTOR_START: (i32, i32) = ({}, {});\nconst ADVERSARY_STARTS: [(i32, i32); 4] = [{ghosts}];\nconst SPARSE_CELLS: &[(i32, i32)] = &[{power}];\nconst PORTAL_ROW: i32 = {};\nconst LAYOUT_SYMMETRIC: bool = {};\nconst ENCLOSURE_LEFT: i32 = {};\nconst ENCLOSURE_TOP: i32 = {};\nconst ENCLOSURE_RIGHT: i32 = {};\nconst ENCLOSURE_BOTTOM: i32 = {};",
         layout.form,
         layout.form_names().join(" + "),
         layout.rows.len(),
@@ -1602,12 +1602,12 @@ fn validate_example(
         Some(enclosure) => Some(enclosure_house(w, h, enclosure)?),
         None => None,
     };
-    let (actor_start, ghost_starts) = if let Some(house) = &house {
+    let (actor_start, adversary_starts) = if let Some(house) = &house {
         anchors_in_house(rows, w, h, house)?
     } else {
         anchors_in_arena(rows, w, h)?
     };
-    let special_cells = special_cells_for(rows, actor_start, &ghost_starts)
+    let sparse_cells = sparse_cells_for(rows, actor_start, &adversary_starts)
         .ok_or("no free special cells")?;
     let layout = Layout {
         form: composition.name,
@@ -1616,8 +1616,8 @@ fn validate_example(
         height: h as u32,
         rows: rows.to_vec(),
         actor_start,
-        ghost_starts,
-        special_cells,
+        adversary_starts,
+        sparse_cells,
         portal_row,
         symmetric: rows_are_symmetric(rows, Axis::Vertical),
         house,
@@ -1656,7 +1656,7 @@ mod tests {
         assert!(validate(&layout).is_ok());
         let house = layout.house.as_ref().expect("house");
         assert!(house.gate.iter().all(|cell| layout.is_free(cell.0, cell.1)));
-        assert!(layout.ghost_starts.iter().all(|(x, y)| *x > house.left
+        assert!(layout.adversary_starts.iter().all(|(x, y)| *x > house.left
             && *x < house.right
             && *y > house.top
             && *y < house.bottom));
@@ -1682,7 +1682,7 @@ mod tests {
         let layout = plan_for(request, 6, 4).expect("declared");
         assert_eq!(layout.form, "declared_level");
         assert_eq!(layout.actor_start, (1, 1));
-        assert!(layout.ghost_starts.contains(&(4, 2)));
+        assert!(layout.adversary_starts.contains(&(4, 2)));
         let error = plan_for("a 6x4 maze level: ###|#.#|###", 6, 4).expect_err("rows");
         assert!(error.contains("has 3 rows"), "{error}");
         let error =
@@ -1695,10 +1695,10 @@ mod tests {
         let layout = portal_maze(20, 20).expect("portal");
         let source = layout_source(&layout);
         assert!(source.contains("const LAYOUT: [&str; 20]"));
-        assert!(source.contains("const GHOST_STARTS: [(i32, i32); 4]"));
+        assert!(source.contains("const ADVERSARY_STARTS: [(i32, i32); 4]"));
         assert!(source.contains("const PORTAL_ROW: i32 = 13;"));
         assert!(source.contains("const LAYOUT_SYMMETRIC: bool = true;"));
-        assert!(source.contains("const SPECIAL_CELLS: &[(i32, i32)] = &["));
+        assert!(source.contains("const SPARSE_CELLS: &[(i32, i32)] = &["));
         assert!(source.contains("// Spatial form: portal_maze"));
         assert!(source.contains("// Spatial atoms: closed_boundary + wall_lattice"));
     }

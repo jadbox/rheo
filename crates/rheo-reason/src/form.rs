@@ -311,9 +311,9 @@ pub const CONCEPTS: &[ConceptForm] = &[
             template(
                 ComponentKind::Adversary,
                 "an adversary moves one cell per turn",
-                "chase_step",
+                "advance_adversaries",
             ),
-            &["adversary_contact"],
+            &["resolve_contact"],
         )],
     },
     ConceptForm {
@@ -322,8 +322,8 @@ pub const CONCEPTS: &[ConceptForm] = &[
         conflicts: MOTION_CONFLICTS,
         provides: &[template(
             ComponentKind::Motion,
-            "the player moves one cell unless a wall blocks",
-            "maze_step",
+            "the actor moves one cell unless a wall blocks",
+            "role_step",
         )],
     },
     ConceptForm {
@@ -378,7 +378,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
         conflicts: MOTION_CONFLICTS,
         provides: &[derived(
             ComponentKind::Motion,
-            "the player moves one cell unless a wall blocks",
+            "the actor moves one cell unless a wall blocks",
             "missing: an obstacle law: a wall blocks the move",
         )],
     },
@@ -435,7 +435,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
         provides: &[template(
             ComponentKind::Spawn,
             "collectibles fill the free cells of the board",
-            "scatter_pellets",
+            "spawn_collectibles",
         )],
     },
     ConceptForm {
@@ -465,7 +465,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
         provides: &[template(
             ComponentKind::Collision,
             "a contact removes the collectible and scores it",
-            "pellet_collect",
+            "collect_at_actor",
         )],
     },
     ConceptForm {
@@ -527,22 +527,22 @@ pub const CONCEPTS: &[ConceptForm] = &[
                 template(
                     ComponentKind::State,
                     "the maze state holds the board, actor, collectibles, adversaries and score",
-                    "maze_state",
+                    "role_state",
                 ),
-                &["maze_walls"],
+                &["role_walls"],
             ),
             template(
                 ComponentKind::Render,
                 "every board cell and the hud are written once per turn",
-                "maze_render",
+                "role_render",
             ),
             with_support(
                 template(
                     ComponentKind::Loop,
                     "one turn per tick, with input drained before the step",
-                    "maze_loop",
+                    "role_loop",
                 ),
-                &["maze_contract_tests"],
+                &["role_contract_tests"],
             ),
         ],
     },
@@ -824,10 +824,10 @@ pub fn compose_plan(
                 }
                 ConceptRealization::Derived(law) => Realization::Derived(law),
                 ConceptRealization::Template(template) => {
-                    let template = if template == "maze_render"
+                    let template = if template == "role_render"
                         && presentation.style == PresentationStyle::VectorSvg
                     {
-                        "maze_render_vector"
+                        "role_render_vector"
                     } else {
                         template
                     };
@@ -898,7 +898,7 @@ mod tests {
         let maze = &forms[0];
         assert_eq!(
             maze.obligation("motion"),
-            Some("the player moves one cell unless a wall blocks")
+            Some("the actor moves one cell unless a wall blocks")
         );
         assert!(
             maze.obligation("collectibles")
@@ -975,11 +975,11 @@ mod tests {
         };
         assert_eq!(
             realization(&terminal, ComponentKind::Render),
-            Some(Realization::Template("maze_render"))
+            Some(Realization::Template("role_render"))
         );
         assert_eq!(
             realization(&vector, ComponentKind::Render),
-            Some(Realization::Template("maze_render_vector"))
+            Some(Realization::Template("role_render_vector"))
         );
         assert_eq!(
             realization(&terminal, ComponentKind::Motion),

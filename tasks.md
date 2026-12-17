@@ -300,7 +300,7 @@
 > **Priority order.** Each task makes one missing layer structurally necessary
 > in the demo. A task is done only when its falsifier fails the build or demo.
 
-- [ ] **Phase 2 / T29 — Role-neutral templates and generated state.**
+- [x] **Phase 2 / T29 — Role-neutral templates and generated state.**
   Remove game vocabulary from generated code and core templates: state fields
   use `actor`, `dir`, `collectibles`, `sparse`, `adversaries`, `modes`,
   `mode_window`; emitted functions/constants are role-neutral
@@ -523,3 +523,30 @@
   `uses` / `uses_effect` heads. `formal_logic` sound/valid domain is blessed
   provenance (not library), so only the runtime replay unit test exercises a
   runtime-only `sound(program)` law; library-sourced rules stay in the dogfood.
+
+
+### Phase 2 / T29 — Role-neutral generated state and templates (2026-12-16)
+
+- Template files/registry renamed: `role_state`, `role_walls`, `role_step`,
+  `spawn_collectibles`, `advance_adversaries`, `collect_at_actor`,
+  `resolve_contact`, `role_render`, `role_render_vector`, `role_loop`,
+  `role_contract_tests`.
+- Generated state/fields: `actor`, `dir`, `collectibles`, `sparse`,
+  `adversaries`, `modes`, `mode_window`. Generated functions/constants:
+  `walls`, `move_actor`, `spawn_collectibles`, `advance_adversaries`,
+  `collect_at_actor`, `place_adversaries`, `resolve_contact`, `goal_met`,
+  `ADVERSARY_STARTS`, `SPARSE_CELLS`, `ENCLOSURE_*`.
+- Layout API uses `adversary_starts`/`sparse_cells`; presentation roles stay
+  `actor`/`adversary`/`collectible`/`wall`.
+- Falsifier test: generated Pac-Man code contains no `fn maze`, `fn scatter`,
+  `player`, `pellets`, or `ghosts` outside the prompt provenance header; build
+  9/10 pass, generate 7 pass, template 5 pass, spatial 9 pass, form 7 pass.
+- Fixture `pacman.md` feature acceptance symbols updated to the neutral
+  generated identifiers; `feature_review` remains all-implemented after write.
+- Dogfood `tmpagents/pacman-role-neutral` built only by Rheo: 3/3 matched,
+  report `.rheo/reports/b8c5992acc622622.json`; generated code has neutral
+  `walls`/`move_actor`/`spawn_collectibles`/`advance_adversaries`/
+  `collect_at_actor`/`resolve_contact`/`goal_met` and constants
+  `ADVERSARY_STARTS`/`SPARSE_CELLS`/`ENCLOSURE_*`, with no game-shaped code
+  identifiers. Tests: build 9/10, generate 7, template 5, spatial 9, form 7,
+  rheo-code lib 121, pacman_corpus 1; clippy clean.

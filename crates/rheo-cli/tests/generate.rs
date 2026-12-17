@@ -126,7 +126,7 @@ fn generate_write_applies_through_the_gate_and_then_reports_no_changes() {
     );
     assert!(root.join("Cargo.toml").is_file());
     let source = fs::read_to_string(root.join("src/main.rs")).expect("main.rs");
-    assert!(source.contains("fn maze("), "{source}");
+    assert!(source.contains("fn walls("), "{source}");
     assert_eq!(source.matches("#[test]").count(), 9);
 
     let again = run(&root, &["generate", document, "--json"]);

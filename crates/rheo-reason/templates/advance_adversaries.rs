@@ -1,16 +1,16 @@
-fn {ghosts_start}({state}: &mut {state_ty}, count: i32) {
-    {state}.ghosts.clear();
+fn {place_adversaries}({state}: &mut {state_ty}, count: i32) {
+    {state}.adversaries.clear();
     {state}.modes.clear();
     for i in 0..count {
-        let seed = GHOST_STARTS[(i as usize) % GHOST_STARTS.len()];
+        let seed = ADVERSARY_STARTS[(i as usize) % ADVERSARY_STARTS.len()];
         {state}
-            .ghosts
+            .adversaries
             .push(nearest_free({state}, seed.0, seed.1));
         {state}.modes.push(MODE_PURSUE);
     }
 }
 
-fn ghost_distances({state}: &{state_ty}, target: (i32, i32)) -> Vec<i32> {
+fn role_distances({state}: &{state_ty}, target: (i32, i32)) -> Vec<i32> {
     let width = {state}.width;
     let height = {state}.height;
     let mut dist = vec![i32::MAX; (width * height) as usize];
@@ -45,7 +45,7 @@ fn ghost_distances({state}: &{state_ty}, target: (i32, i32)) -> Vec<i32> {
     dist
 }
 
-fn {chase}({state}: &mut {state_ty}) {
+fn {advance_adversaries}({state}: &mut {state_ty}) {
     if {state}.mode_window > 0 {
         {state}.mode_window -= 1;
         if {state}.mode_window == 0 {
@@ -58,30 +58,30 @@ fn {chase}({state}: &mut {state_ty}) {
     }
     let width = {state}.width;
     let height = {state}.height;
-    let pursue_dist = ghost_distances({state}, {state}.player);
-    for index in 0..{state}.ghosts.len() {
+    let pursue_dist = role_distances({state}, {state}.actor);
+    for index in 0..{state}.adversaries.len() {
         let mode = {state}
             .modes
             .get(index)
             .copied()
             .unwrap_or(MODE_PURSUE);
-        let home = GHOST_STARTS[index % GHOST_STARTS.len()];
-        let ghost = {state}.ghosts[index];
-        if mode == MODE_RETURN && ghost == home {
+        let home = ADVERSARY_STARTS[index % ADVERSARY_STARTS.len()];
+        let adversary = {state}.adversaries[index];
+        if mode == MODE_RETURN && adversary == home {
             {state}.modes[index] = MODE_PURSUE;
             continue;
         }
         let dist = if mode == MODE_RETURN {
-            ghost_distances({state}, home)
+            role_distances({state}, home)
         } else {
             pursue_dist.clone()
         };
-        let here = dist[(ghost.1 * width + ghost.0) as usize];
-        let mut best = ghost;
+        let here = dist[(adversary.1 * width + adversary.0) as usize];
+        let mut best = adversary;
         let mut best_dist = here;
         for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let mut nx = ghost.0 + dx;
-            let ny = ghost.1 + dy;
+            let mut nx = adversary.0 + dx;
+            let ny = adversary.1 + dy;
             if ny < 0 || ny >= height {
                 continue;
             }
@@ -106,8 +106,8 @@ fn {chase}({state}: &mut {state_ty}) {
                 best = (nx, ny);
             }
         }
-        if best != ghost {
-            {state}.ghosts[index] = best;
+        if best != adversary {
+            {state}.adversaries[index] = best;
             if mode == MODE_RETURN && best == home {
                 {state}.modes[index] = MODE_PURSUE;
             }

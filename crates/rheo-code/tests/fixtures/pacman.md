@@ -7,39 +7,39 @@ must expose.
 Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows
 Inputs: a 20x20 grid, arrow keys, a tick loop
 Outputs: a runnable maze game with walls, pellets, ghosts, score, win and loss
-Acceptance: `maze` runs the generated program and the suite passes
+Acceptance: `walls` runs the generated program and the suite passes
 
 Feature: maze walls
 Inputs: maze dimensions
 Outputs: border and pillar wall cells
-Acceptance: `maze` leaves the border closed and the corridors open
+Acceptance: `walls` leaves the border closed and the corridors open
 
 Feature: player move
 Inputs: an arrow key direction
 Outputs: the next player cell
-Acceptance: `step` moves one free cell and stops at walls
+Acceptance: `move_actor` moves one free cell and stops at walls
 
 Feature: pellets
 Inputs: free board cells
 Outputs: pellet positions
-Acceptance: `scatter` places pellets on free cells away from the player
+Acceptance: `spawn_collectibles` places collectibles on free cells away from the actor
 
 Feature: ghosts
 Inputs: the player position
 Outputs: each ghost's next cell
-Acceptance: `chase` moves each ghost toward the player
+Acceptance: `advance_adversaries` moves each adversary toward the actor
 
 Feature: collision
 Inputs: the player and ghost positions
 Outputs: game over state
-Acceptance: `contact` ends the game when a ghost shares the player cell
+Acceptance: `resolve_contact` ends the game when an adversary shares the actor cell
 
 Feature: score
 Inputs: a collected pellet
 Outputs: the updated score
-Acceptance: `collect` removes the pellet and adds `score_for(1)`
+Acceptance: `collect_at_actor` removes the collectible and adds `score_for(1)`
 
 Feature: win and loss
 Inputs: the board pellets and ghost contact
 Outputs: win or loss state
-Acceptance: `won` reports a cleared board and ghost contact is the loss
+Acceptance: `goal_met` reports a cleared board and adversary contact is the loss

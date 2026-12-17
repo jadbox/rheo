@@ -13,9 +13,9 @@ fn {render}({state}: &{state_ty}) {
             let at = (x, y);
             let (color, ch) = if {state}.walls[(y * {state}.width + x) as usize] != 0 {
                 ("\x1b[38;2;{wall_r};{wall_g};{wall_b}m", '{wall_glyph}')
-            } else if {state}.player == at {
+            } else if {state}.actor == at {
                 ("\x1b[1;38;2;{actor_r};{actor_g};{actor_b}m", actor_glyph)
-            } else if let Some(index) = {state}.ghosts.iter().position(|ghost| *ghost == at) {
+            } else if let Some(index) = {state}.adversaries.iter().position(|adversary| *adversary == at) {
                 let mode = {state}.modes.get(index).copied().unwrap_or(MODE_PURSUE);
                 let glyph = match mode {
                     MODE_EVADE => '{adversary_evade_glyph}',
@@ -23,9 +23,9 @@ fn {render}({state}: &{state_ty}) {
                     _ => '{adversary_pursue_glyph}',
                 };
                 ("\x1b[38;2;{adversary_r};{adversary_g};{adversary_b}m", glyph)
-            } else if {state}.special.iter().any(|cell| *cell == at) {
+            } else if {state}.sparse.iter().any(|cell| *cell == at) {
                 ("\x1b[38;2;{collectible_r};{collectible_g};{collectible_b}m", '{collectible_special_glyph}')
-            } else if {state}.pellets.iter().any(|pellet| *pellet == at) {
+            } else if {state}.collectibles.iter().any(|pellet| *pellet == at) {
                 ("\x1b[38;2;{collectible_r};{collectible_g};{collectible_b}m", '{collectible_glyph}')
             } else {
                 ("\x1b[38;2;16;16;32m", ' ')

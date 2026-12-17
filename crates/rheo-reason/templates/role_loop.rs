@@ -57,20 +57,20 @@ fn main() {
     let mut {state} = {state_ty} {
         width: {width},
         height: {height},
-        walls: maze({width}, {height}),
-        player: ({start_x}, {start_y}),
+        walls: walls({width}, {height}),
+        actor: ({start_x}, {start_y}),
         dir: (0, 0),
-        pellets: Vec::new(),
-        special: Vec::new(),
-        ghosts: Vec::new(),
+        collectibles: Vec::new(),
+        sparse: Vec::new(),
+        adversaries: Vec::new(),
         modes: Vec::new(),
         mode_window: 0,
         score: 0,
         over: false,
     };
-    {state}.player = nearest_free(&{state}, {state}.player.0, {state}.player.1);
+    {state}.actor = nearest_free(&{state}, {state}.actor.0, {state}.actor.1);
     {spawn}(&mut {state});
-    {ghosts_start}(&mut {state}, {ghost_count});
+    {place_adversaries}(&mut {state}, {adversary_count});
     let mut frames = 0u32;
     let mut escape = 0u8;
 
@@ -116,10 +116,10 @@ fn main() {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
             }
         }
-        {step}(&mut {state});
-        {chase}(&mut {state});
-        {contact}(&mut {state});
-        {collect}(&mut {state});
+        {move_actor}(&mut {state});
+        {advance_adversaries}(&mut {state});
+        {resolve_contact}(&mut {state});
+        {collect_at_actor}(&mut {state});
         {render}(&{state});
         frames += 1;
         if trace {
@@ -127,10 +127,10 @@ fn main() {
                 "trace {{\"score\":{},\"over\":{},\"actor\":[{},{}],\"collectibles\":{},\"adversaries\":{}}}",
                 {state}.score,
                 {state}.over,
-                {state}.player.0,
-                {state}.player.1,
-                {state}.pellets.len() + {state}.special.len(),
-                {state}.ghosts.len()
+                {state}.actor.0,
+                {state}.actor.1,
+                {state}.collectibles.len() + {state}.sparse.len(),
+                {state}.adversaries.len()
             );
             let _ = std::io::stdout().flush();
         }
@@ -138,7 +138,7 @@ fn main() {
             println!("game over: score {}", {state}.score);
             break;
         }
-        if {won}(&{state}) {
+        if {goal_met}(&{state}) {
             println!("you win: score {}", {state}.score);
             break;
         }

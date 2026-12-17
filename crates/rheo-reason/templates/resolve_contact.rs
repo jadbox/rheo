@@ -1,6 +1,6 @@
-fn {contact}({state}: &mut {state_ty}) {
-    for index in 0..{state}.ghosts.len() {
-        if {state}.ghosts[index] == {state}.player {
+fn {resolve_contact}({state}: &mut {state_ty}) {
+    for index in 0..{state}.adversaries.len() {
+        if {state}.adversaries[index] == {state}.actor {
             let mode = {state}
                 .modes
                 .get(index)

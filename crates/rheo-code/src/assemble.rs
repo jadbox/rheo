@@ -864,16 +864,16 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
         bindings.insert(hole, value.to_string());
     }
     match state_template {
-        "maze_state" => {
+        "role_state" => {
             for (hole, value) in [
-                ("spawn", "scatter"),
-                ("ghosts_start", "ghosts_start"),
-                ("ghost_count", "4"),
-                ("step", "step"),
-                ("chase", "chase"),
-                ("collect", "collect"),
-                ("won", "won"),
-                ("contact", "contact"),
+                ("spawn", "spawn_collectibles"),
+                ("place_adversaries", "place_adversaries"),
+                ("adversary_count", "4"),
+                ("move_actor", "move_actor"),
+                ("advance_adversaries", "advance_adversaries"),
+                ("collect_at_actor", "collect_at_actor"),
+                ("goal_met", "goal_met"),
+                ("resolve_contact", "resolve_contact"),
                 ("tick_ms", "250"),
                 ("controls", "arrows or wasd move, q quits"),
             ] {
@@ -1097,7 +1097,7 @@ mod tests {
         .expect("terminal");
         let terminal_program = assemble(&terminal, "maze").expect("assemble");
         let terminal_source = terminal_program.file("src/main.rs").expect("main");
-        assert!(!terminal_source.contains("maze_render_vector"));
+        assert!(!terminal_source.contains("role_render_vector"));
         assert!(terminal_source.contains("'E'"), "neutral adversary glyph");
         assert!(!terminal_source.contains("CLASSIC"), "no canned Pac-Man level");
         assert!(!terminal_source.contains("#............##............#"));
@@ -1112,7 +1112,7 @@ mod tests {
             neutral_source.contains("const ADVERSARY_SHAPE: u8 = 6;"),
             "{neutral_source}"
         );
-        assert!(neutral_program.templated.iter().any(|name| name == "maze_render_vector"));
+        assert!(neutral_program.templated.iter().any(|name| name == "role_render_vector"));
 
         let explicit = rheo_reason::program_plan::plan_program(
             "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg actor=wedge adversary=ghost",
@@ -1134,12 +1134,20 @@ mod tests {
         let program = assemble(&plan, "maze").expect("assemble");
         let source = program.file("src/main.rs").expect("main");
         assert!(source.contains("const LAYOUT: [&str; 31]"));
-        assert!(source.contains("const GHOST_STARTS: [(i32, i32); 4]"));
+        assert!(source.contains("const ADVERSARY_STARTS: [(i32, i32); 4]"));
         assert!(source.contains("const PORTAL_ROW: i32 ="));
         assert!(source.contains("(1, 0) => '>',"), "{source}");
         assert!(source.contains("PORTAL_ROW && game.dir.0 != 0"));
-        assert!(source.contains("GHOST_STARTS[(i as usize)"));
-        assert!(!source.contains("Pac-Man"));
+        assert!(source.contains("ADVERSARY_STARTS[(i as usize)"));
+        let code = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//!"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!code.contains("Pac-Man"));
+        assert!(!code.contains("player"));
+        assert!(!code.contains("pellets"));
+        assert!(!code.contains("ghost"));
     }
 
     #[test]

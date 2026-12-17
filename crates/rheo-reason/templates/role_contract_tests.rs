@@ -6,18 +6,18 @@ mod contract {
         let mut game = {state_ty} {
             width: {width},
             height: {height},
-            walls: maze({width}, {height}),
-            player: ACTOR_START,
+            walls: walls({width}, {height}),
+            actor: ACTOR_START,
             dir: (0, 0),
-            pellets: Vec::new(),
-            special: Vec::new(),
-            ghosts: Vec::new(),
+            collectibles: Vec::new(),
+            sparse: Vec::new(),
+            adversaries: Vec::new(),
             modes: Vec::new(),
             mode_window: 0,
             score: 0,
             over: false,
         };
-        game.player = nearest_free(&game, game.player.0, game.player.1);
+        game.actor = nearest_free(&game, game.actor.0, game.actor.1);
         game
     }
 
@@ -50,56 +50,56 @@ mod contract {
     }
 
     #[test]
-    fn the_player_starts_on_a_free_cell() {
+    fn the_actor_starts_on_a_free_cell() {
         let game = open_game();
-        assert!(walkable(&game, game.player.0, game.player.1));
+        assert!(walkable(&game, game.actor.0, game.actor.1));
     }
 
     #[test]
-    fn pellets_fill_only_free_cells() {
+    fn collectibles_fill_only_free_cells() {
         let mut game = open_game();
         {spawn}(&mut game);
-        assert!(!game.pellets.is_empty());
+        assert!(!game.collectibles.is_empty());
         assert!(
-            game.pellets
+            game.collectibles
                 .iter()
                 .all(|(x, y)| walkable(&game, *x, *y))
         );
-        assert!(!game.pellets.contains(&game.player));
+        assert!(!game.collectibles.contains(&game.actor));
         assert!(
-            game.special.iter().all(|(x, y)| walkable(&game, *x, *y)),
-            "special pickups must be on free cells"
+            game.sparse.iter().all(|(x, y)| walkable(&game, *x, *y)),
+            "sparse pickups must be on free cells"
         );
-        assert!(game.special.iter().all(|cell| !game.pellets.contains(cell)));
-        assert!(!game.special.contains(&game.player));
+        assert!(game.sparse.iter().all(|cell| !game.collectibles.contains(cell)));
+        assert!(!game.sparse.contains(&game.actor));
     }
 
     #[test]
-    fn the_player_moves_only_into_free_cells() {
+    fn the_actor_moves_only_into_free_cells() {
         let mut game = open_game();
-        game.player = nearest_free(&game, 1, 1);
-        let start = game.player;
+        game.actor = nearest_free(&game, 1, 1);
+        let start = game.actor;
         for dir in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            game.player = start;
+            game.actor = start;
             game.dir = dir;
             let target = (start.0 + dir.0, start.1 + dir.1);
             let free = walkable(&game, target.0, target.1);
-            {step}(&mut game);
+            {move_actor}(&mut game);
             if free {
-                assert_eq!(game.player, target);
+                assert_eq!(game.actor, target);
             } else {
-                assert_eq!(game.player, start);
+                assert_eq!(game.actor, start);
             }
         }
         if PORTAL_ROW >= 0 {
-            game.player = (0, PORTAL_ROW);
+            game.actor = (0, PORTAL_ROW);
             game.dir = (-1, 0);
-            {step}(&mut game);
-            assert_eq!(game.player, (game.width - 1, PORTAL_ROW));
-            game.player = (game.width - 1, PORTAL_ROW);
+            {move_actor}(&mut game);
+            assert_eq!(game.actor, (game.width - 1, PORTAL_ROW));
+            game.actor = (game.width - 1, PORTAL_ROW);
             game.dir = (1, 0);
-            {step}(&mut game);
-            assert_eq!(game.player, (0, PORTAL_ROW));
+            {move_actor}(&mut game);
+            assert_eq!(game.actor, (0, PORTAL_ROW));
         }
     }
 
@@ -107,20 +107,20 @@ mod contract {
     fn a_collected_pellet_scores() {
         let mut game = open_game();
         {spawn}(&mut game);
-        game.player = game.pellets[0];
-        let before = game.pellets.len();
-        {collect}(&mut game);
-        assert_eq!(game.pellets.len(), before - 1);
+        game.actor = game.collectibles[0];
+        let before = game.collectibles.len();
+        {collect_at_actor}(&mut game);
+        assert_eq!(game.collectibles.len(), before - 1);
         assert_eq!(game.score, {score}(1));
-        if !game.special.is_empty() {
+        if !game.sparse.is_empty() {
             let mut again = open_game();
             {spawn}(&mut again);
-            again.ghosts.push((1, 1));
+            again.adversaries.push((1, 1));
             again.modes.push(MODE_PURSUE);
-            again.player = again.special[0];
-            let before = again.special.len();
-            {collect}(&mut again);
-            assert_eq!(again.special.len(), before - 1);
+            again.actor = again.sparse[0];
+            let before = again.sparse.len();
+            {collect_at_actor}(&mut again);
+            assert_eq!(again.sparse.len(), before - 1);
             assert_eq!(again.score, {score}(2));
             assert_eq!(again.mode_window, WINDOW_TICKS);
             assert_eq!(again.modes[0], MODE_EVADE);
@@ -128,57 +128,57 @@ mod contract {
     }
 
     #[test]
-    fn a_ghost_on_the_player_ends_the_game() {
+    fn an_adversary_on_the_actor_ends_the_game() {
         let mut game = open_game();
-        game.ghosts.push(game.player);
+        game.adversaries.push(game.actor);
         game.modes.push(MODE_PURSUE);
-        {contact}(&mut game);
+        {resolve_contact}(&mut game);
         assert!(game.over);
         let mut evade = open_game();
-        evade.ghosts.push(evade.player);
+        evade.adversaries.push(evade.actor);
         evade.modes.push(MODE_EVADE);
         evade.mode_window = 10;
-        {contact}(&mut evade);
+        {resolve_contact}(&mut evade);
         assert!(!evade.over);
         assert_eq!(evade.modes[0], MODE_RETURN);
         assert_eq!(evade.score, {score}(2));
         let mut warn = open_game();
-        warn.ghosts.push((1, 1));
+        warn.adversaries.push((1, 1));
         warn.modes.push(MODE_RETURN);
-        warn.player = (1, 1);
-        {contact}(&mut warn);
+        warn.actor = (1, 1);
+        {resolve_contact}(&mut warn);
         assert!(!warn.over);
     }
 
     #[test]
-    fn clearing_the_pellets_wins() {
+    fn clearing_collectibles_meets_goal() {
         let mut game = open_game();
         {spawn}(&mut game);
-        assert!(!{won}(&game));
-        game.pellets = vec![game.player];
-        game.special.clear();
-        {collect}(&mut game);
-        assert!({won}(&game));
+        assert!(!{goal_met}(&game));
+        game.collectibles = vec![game.actor];
+        game.sparse.clear();
+        {collect_at_actor}(&mut game);
+        assert!({goal_met}(&game));
     }
 
     #[test]
-    fn a_ghost_moves_toward_the_player_or_stays() {
+    fn an_adversary_moves_toward_the_actor_or_stays() {
         let mut game = open_game();
-        {ghosts_start}(&mut game, 1);
-        let before = game.ghosts[0];
-        let (px, py) = game.player;
+        {place_adversaries}(&mut game, 1);
+        let before = game.adversaries[0];
+        let (px, py) = game.actor;
         let distance = move |at: (i32, i32)| (at.0 - px).abs() + (at.1 - py).abs();
-        {chase}(&mut game);
-        let after = game.ghosts[0];
+        {advance_adversaries}(&mut game);
+        let after = game.adversaries[0];
         assert!(distance(after) <= distance(before));
-        if HOUSE_LEFT >= 0 {
+        if ENCLOSURE_LEFT >= 0 {
             let mut exit_game = open_game();
-            {ghosts_start}(&mut exit_game, 1);
+            {place_adversaries}(&mut exit_game, 1);
             let mut left = false;
             for _ in 0..128 {
-                {chase}(&mut exit_game);
-                let (gx, gy) = exit_game.ghosts[0];
-                if gx <= HOUSE_LEFT || gx >= HOUSE_RIGHT || gy <= HOUSE_TOP || gy >= HOUSE_BOTTOM {
+                {advance_adversaries}(&mut exit_game);
+                let (gx, gy) = exit_game.adversaries[0];
+                if gx <= ENCLOSURE_LEFT || gx >= ENCLOSURE_RIGHT || gy <= ENCLOSURE_TOP || gy >= ENCLOSURE_BOTTOM {
                     left = true;
                     break;
                 }

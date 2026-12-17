@@ -191,16 +191,24 @@ fn a_pacman_is_built_from_one_description() {
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     for part in [
-        "fn maze(width: i32, height: i32) -> Vec<u8>",
+        "fn walls(width: i32, height: i32) -> Vec<u8>",
         "fn walkable(game: &Game, x: i32, y: i32) -> bool",
-        "fn scatter(game: &mut Game)",
-        "fn chase(game: &mut Game)",
-        "fn collect(game: &mut Game)",
+        "fn spawn_collectibles(game: &mut Game)",
+        "fn advance_adversaries(game: &mut Game)",
+        "fn collect_at_actor(game: &mut Game)",
         "fn score_for(cleared: i64) -> i64",
         "fn render(game: &Game)",
         "fn main()",
     ] {
         assert!(source.contains(part), "missing `{part}`");
+    }
+    let code = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for forbidden in ["fn maze(", "fn scatter(", "player", "pellets", "ghosts"] {
+        assert!(!code.contains(forbidden), "generated source still has `{forbidden}`");
     }
     let _ = fs::remove_dir_all(dir);
 }
