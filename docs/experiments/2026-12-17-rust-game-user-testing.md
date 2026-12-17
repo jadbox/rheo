@@ -12,7 +12,7 @@ passed, and every test-plan case matched.
 | 10x20 tetris, line clears, score, arrows | pass | 6 tests, 1/1 case | 28 entries; comments/replay only |
 | 30x20 breakout, paddle/ball/bricks/score | pass | 9 tests, 1/1 case | 28 entries; comments/replay only |
 | 20x20 maze with power pellets, ghosts, lives, release waves, tunnels | pass | 12 tests, 9/9 cases, full role surface | 37 entries; spatial, kinetic and template causal |
-| 12x12 tower defense label with enemies, path, coins, waves | pass, semantic gap | 12 tests, 8/8 cases; emits maze chase/collect/wave game | 36 entries; spatial, kinetic, template causal |
+| 12x12 tower defense label with enemies, path, coins, waves | refuse | unsupported domain noun `tower defense` after G4 typed requirements | — |
 | 7x6 connect four, gravity, win | pass | 1 test, no test plan | 0 entries; bypasses `ProgramPlan` |
 | CLI ten most common stdin words | pass | 1 integration test, no test plan | 0 entries; bypasses `ProgramPlan` |
 | 12x12 maze: move with arrows and avoid walls only | refuse | `motion` missing: no obstacle law | — |
@@ -24,6 +24,9 @@ passed, and every test-plan case matched.
 - `spatial::apply_lattice` off-by-one dropped the last lattice row on heights
   such as 10, then validation rejected its own layout. Fixed and regression
   tested.
+- G4 typed requirements now build `move_surface` for plain walled movement and
+  name missing path-following, projectile and placement laws instead of
+  mapping those prompts onto the nearest game surface.
 - Collectible nouns (`coin`, `gem`) now select `pickup_score` consistently, not
   only when the prose also says “collect”.
 - Surfaces now require `fixed_score`; templates that call `score_for` can no

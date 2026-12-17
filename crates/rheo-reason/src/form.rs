@@ -319,7 +319,9 @@ const SPAWN_CONFLICTS: &[&str] = &[
 const COLLISION_CONFLICTS: &[&str] = &["pickup_score", "brick_break", "collision_gap"];
 const SURFACE_CONFLICTS: &[&str] = &[
     "maze_surface",
+    "chase_surface",
     "collect_surface",
+    "move_surface",
     "paddle_surface",
     "falling_surface",
     "grid_surface",
@@ -659,6 +661,64 @@ pub const CONCEPTS: &[ConceptForm] = &[
         ],
     },
     ConceptForm {
+        name: "path_follower",
+        requires: &[],
+        conflicts: &[],
+        provides: &[derived(
+            ComponentKind::Path,
+            "an agent follows a declared path of cells",
+            "missing: a path-following agent law over a declared path",
+        )],
+    },
+    ConceptForm {
+        name: "projectile_attack",
+        requires: &[],
+        conflicts: &[],
+        provides: &[derived(
+            ComponentKind::Projectile,
+            "a placed unit launches a projectile at a target",
+            "missing: a projectile law from a placed unit to a moving target",
+        )],
+    },
+    ConceptForm {
+        name: "resource_placement",
+        requires: &[],
+        conflicts: &[],
+        provides: &[derived(
+            ComponentKind::Placement,
+            "resources or units are placed on board cells",
+            "missing: a resource-placement law on the board",
+        )],
+    },
+    ConceptForm {
+        name: "move_surface",
+        requires: &["walled_motion"],
+        conflicts: SURFACE_CONFLICTS,
+        provides: &[
+            with_support(
+                template(
+                    ComponentKind::State,
+                    "the move state holds the board and actor",
+                    "move_state",
+                ),
+                &["role_walls"],
+            ),
+            template(
+                ComponentKind::Render,
+                "every board cell and the hud are written once per turn",
+                "move_render",
+            ),
+            with_support(
+                template(
+                    ComponentKind::Loop,
+                    "one turn per tick, with input drained before the step",
+                    "move_loop",
+                ),
+                &["move_contract_tests"],
+            ),
+        ],
+    },
+    ConceptForm {
         name: "maze_surface",
         requires: &["walled_motion", "fixed_score"],
         conflicts: SURFACE_CONFLICTS,
@@ -844,25 +904,25 @@ pub fn compose_named(selected: &[&str]) -> Result<Vec<&'static ConceptForm>, Str
 /// noun selects nothing; the behavioral cues and the composition do.
 pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     let lower = crate::presentation::planning_text(request);
+    let req = crate::requirements::Requirements::parse(request);
     let mut selected = vec!["grid_board"];
-    let pickup = ["pellet", "dot", "coin", "gem", "collect"]
-        .iter()
-        .any(|cue| lower.contains(cue));
-    let adversary = ["ghost", "enem", "adversar", "monster"]
-        .iter()
-        .any(|cue| lower.contains(cue));
-    let falling = ["falling", "gravity", "falls", "drops"]
-        .iter()
-        .any(|cue| lower.contains(cue));
-    let paddle = paddle_game(&lower);
-    let wrap = lower.contains("wrap");
-    let bounce = lower.contains("bounc") || lower.contains("reflect");
-    let obstacle = ["wall", "maze", "obstacle", "block"]
-        .iter()
-        .any(|cue| lower.contains(cue));
-    let mover = ["snake", "head", "player", "moves", "wasd"]
-        .iter()
-        .any(|cue| lower.contains(cue));
+    if req.path_following {
+        selected.push("path_follower");
+    }
+    if req.projectile {
+        selected.push("projectile_attack");
+    }
+    if req.resource_placement {
+        selected.push("resource_placement");
+    }
+    let pickup = req.pickup;
+    let adversary = req.adversary;
+    let falling = req.falling;
+    let paddle = req.paddle;
+    let wrap = req.wrap;
+    let bounce = req.bounce;
+    let obstacle = req.obstacle;
+    let mover = req.mover;
     let motion = if adversary {
         selected.push("chase_adversary");
         let cues = |words: &[&str]| words.iter().any(|cue| lower.contains(cue));
@@ -884,7 +944,7 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
         "wrap_motion"
     } else if bounce {
         "reflect_gap"
-    } else if pickup {
+    } else if pickup || req.walled_motion {
         "walled_motion"
     } else if obstacle {
         "obstacle_gap"
@@ -961,6 +1021,11 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
         "collect_surface"
     } else if selected.contains(&"falling_motion") {
         "falling_surface"
+    } else if selected.contains(&"walled_motion")
+        && !selected.contains(&"chase_adversary")
+        && !selected.contains(&"pickup_score")
+    {
+        "move_surface"
     } else {
         "grid_surface"
     };
@@ -968,9 +1033,6 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     selected
 }
 
-fn paddle_game(lower: &str) -> bool {
-    lower.contains("paddle") && lower.contains("ball") && lower.contains("brick")
-}
 
 fn kind_order(kind: ComponentKind) -> u8 {
     match kind {
@@ -990,6 +1052,20 @@ fn kind_order(kind: ComponentKind) -> u8 {
         ComponentKind::Score => 13,
         ComponentKind::Render => 14,
         ComponentKind::Loop => 15,
+        ComponentKind::Parse => 16,
+        ComponentKind::Validate => 17,
+        ComponentKind::Transform => 18,
+        ComponentKind::Persist => 19,
+        ComponentKind::Route => 20,
+        ComponentKind::Respond => 21,
+        ComponentKind::Entry => 22,
+        ComponentKind::Place => 23,
+        ComponentKind::Win => 24,
+        ComponentKind::Turn => 25,
+        ComponentKind::Retry => 26,
+        ComponentKind::Path => 27,
+        ComponentKind::Projectile => 28,
+        ComponentKind::Placement => 29,
     }
 }
 
@@ -1005,6 +1081,10 @@ pub fn compose_plan(
     input_families: Vec<&'static str>,
     presentation: Presentation,
 ) -> Result<ProgramPlan, String> {
+    let requirements = crate::requirements::Requirements::parse(request);
+    if let Some(reason) = requirements.refusal() {
+        return Err(reason);
+    }
     let names = select_concepts(request, controls.is_some());
     let selected = compose_named(&names)?;
     let surface = selected
@@ -1025,7 +1105,7 @@ pub fn compose_plan(
         || !crate::directives::clauses(request, "level:").is_empty();
     let spatial = if matches!(
         surface,
-        "maze_surface" | "chase_surface" | "collect_surface"
+        "maze_surface" | "chase_surface" | "collect_surface" | "move_surface"
     ) {
         Some(crate::spatial::plan_for(request, width, height)?)
     } else if has_spatial_directive {
@@ -1146,6 +1226,7 @@ pub fn compose_plan(
     };
     Ok(ProgramPlan {
         name: name.to_string(),
+        surface: crate::program_plan::PlanSurface::Grid,
         presentation,
         config: crate::program_plan::PlanConfig::default(),
         spatial,

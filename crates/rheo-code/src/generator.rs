@@ -66,8 +66,61 @@ pub fn generate_feature_with_learned(
         return gap(feature, "feature claim is empty".to_string());
     }
     if crate::sqlite_kv::matches(feature) {
-        return match crate::sqlite_kv::generate_and_plan(feature) {
+        return match crate::sqlite_kv::generate_and_plan_with_learned(feature, learned) {
             Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_http(request)
+        || feature
+            .surface
+            .as_deref()
+            .is_some_and(|surface| surface.eq_ignore_ascii_case("http"))
+    {
+        return match crate::assemble::assemble_http_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "http_route"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_connect(request) || crate::assemble::is_marks(request) {
+        return match crate::assemble::assemble_board_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "board"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_counting(request) {
+        return match crate::assemble::assemble_counts_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "wordcount"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_task_list(request) {
+        return match crate::assemble::assemble_task_list_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "tasklist"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_word_count(request) {
+        return match crate::assemble::assemble_word_count_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "wordcount"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_neighbour_count(request) {
+        return match crate::assemble::assemble_neighbour_count_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "neighbours"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_retry(request) {
+        return match crate::assemble::assemble_retry_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "retry"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::plan_lines(request).is_ok() {
+        return match crate::assemble::assemble_lines_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "linecount"),
             Err(reason) => gap(feature, reason),
         };
     }

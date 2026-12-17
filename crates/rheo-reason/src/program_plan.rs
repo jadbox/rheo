@@ -131,10 +131,49 @@ fn config_value(lower: &str, key: &str) -> Option<u32> {
     None
 }
 
+/// Backend surface a plan projects to. Grid is the form-composed game loop;
+/// the other surfaces route non-game applications through the same plan and
+/// learned-form machinery.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliSurface {
+    Lines { predicate: String },
+    Words,
+    Counts { limit: usize },
+    Tasks,
+    Neighbour { width: u32, height: u32 },
+    Retry { attempts: u32 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanSurface {
+    Grid,
+    Board {
+        columns: usize,
+        rows: usize,
+        run: usize,
+        gravity: bool,
+        binary: String,
+        main_template: String,
+        test_template: String,
+    },
+    Cli(CliSurface),
+    Http {
+        method: String,
+        path: String,
+        body: String,
+    },
+    Storage {
+        engine: String,
+    },
+}
+
 /// A whole-program plan: the components and the obligation each discharges.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramPlan {
     pub name: String,
+    /// The application surface this plan emits (grid game, board, CLI, HTTP,
+    /// storage). All surfaces share components, learned forms and receipts.
+    pub surface: PlanSurface,
     /// Explicit visual vocabulary supplied by the request.
     pub presentation: Presentation,
     /// Generic timing/resource parameters supplied by the request.
@@ -199,6 +238,34 @@ pub enum ComponentKind {
     Score,
     Render,
     Loop,
+    /// Parse/read a stream or request into values.
+    Parse,
+    /// Check an invariant or gate a transition.
+    Validate,
+    /// Filter, count, aggregate, or otherwise transform values.
+    Transform,
+    /// Persist state to a file or database.
+    Persist,
+    /// Dispatch a request/command to a handler.
+    Route,
+    /// Emit a response or rendered value.
+    Respond,
+    /// Program entrypoint/template driver.
+    Entry,
+    /// Place a mark or piece on a board.
+    Place,
+    /// Detect a win/terminal condition.
+    Win,
+    /// Alternate turns/players.
+    Turn,
+    /// Retry/backoff policy for a network operation.
+    Retry,
+    /// Agent follows a declared path.
+    Path,
+    /// Projectile launched by a tower/unit.
+    Projectile,
+    /// Resource/tower placement on a board.
+    Placement,
 }
 
 impl ComponentKind {
@@ -220,6 +287,20 @@ impl ComponentKind {
             ComponentKind::Score => "score",
             ComponentKind::Render => "render",
             ComponentKind::Loop => "loop",
+            ComponentKind::Parse => "parse",
+            ComponentKind::Validate => "validate",
+            ComponentKind::Transform => "transform",
+            ComponentKind::Persist => "persist",
+            ComponentKind::Route => "route",
+            ComponentKind::Respond => "respond",
+            ComponentKind::Entry => "entry",
+            ComponentKind::Place => "place",
+            ComponentKind::Win => "win",
+            ComponentKind::Turn => "turn",
+            ComponentKind::Retry => "retry",
+            ComponentKind::Path => "path",
+            ComponentKind::Projectile => "projectile",
+            ComponentKind::Placement => "placement",
         }
     }
 }
@@ -276,12 +357,161 @@ pub fn plan_program_with_learned(
     learned: &LearnedContext,
 ) -> Result<ProgramPlan, String> {
     let mut plan = plan_program(request)?;
-    let mut contributions = crate::learned::apply_structure(&mut plan, learned)?;
-    contributions.extend(crate::learned::resolve_templates(&mut plan, learned)?);
-    contributions.extend(crate::learned::match_plan(&plan, learned)?);
-    plan.learned = contributions;
-    plan.learned_model = learned.model_id.clone();
+    attach_learned(&mut plan, learned)?;
     Ok(plan)
+}
+
+/// Attach learned forms to any application plan through the one pipeline:
+/// structure, template replacement, then plan-level matching. Only roles that
+/// change a plan/template/layout/test digest carry a causal witness; the rest
+/// stay labelled commentary.
+pub fn attach_learned(
+    plan: &mut ProgramPlan,
+    learned: &LearnedContext,
+) -> Result<Vec<LearnedContribution>, String> {
+    let before_plan = plan_fingerprint(plan);
+    let mut contributions = Vec::new();
+    let structure = crate::learned::apply_structure(plan, learned)?;
+    let after_structure = plan_fingerprint(plan);
+    for mut contribution in structure {
+        let scope = match contribution.scheme.as_str() {
+            "spatial" => "layout",
+            "kinetic" => "kinetic",
+            _ => "plan",
+        };
+        if before_plan != after_structure {
+            contribution.witness = Some(crate::learned::LearnedWitness {
+                scope,
+                before: before_plan.clone(),
+                after: after_structure.clone(),
+            });
+        }
+        contributions.push(contribution);
+    }
+    let templates = crate::learned::resolve_templates(plan, learned)?;
+    let after_templates = plan_fingerprint(plan);
+    for mut contribution in templates {
+        if after_structure != after_templates {
+            contribution.witness = Some(crate::learned::LearnedWitness {
+                scope: "template",
+                before: after_structure.clone(),
+                after: after_templates.clone(),
+            });
+        }
+        contributions.push(contribution);
+    }
+    let matched = crate::learned::match_plan(plan, learned)?;
+    let after_match = plan_fingerprint(plan);
+    let replay_digest = |items: &[LearnedContribution]| -> String {
+        let mut text = String::new();
+        for item in items {
+            if let Some(replay) = &item.replay {
+                text.push_str(&replay.rule);
+                text.push('>');
+                text.push_str(&replay.derived);
+                text.push(';');
+            }
+        }
+        format!("{:016x}", crate::canonical::fnv1a64(text.as_bytes()))
+    };
+    let before_replay = replay_digest(&contributions);
+    let mut with_match = contributions;
+    with_match.extend(matched);
+    let after_replay = replay_digest(&with_match);
+    for contribution in &mut with_match {
+        if contribution.scheme != "spatial"
+            && contribution.scheme != "kinetic"
+            && contribution.scheme != "template"
+            && contribution.replay.is_some()
+            && before_replay != after_replay
+        {
+            contribution.witness = Some(crate::learned::LearnedWitness {
+                scope: "test",
+                before: before_replay.clone(),
+                after: after_replay.clone(),
+            });
+        } else if contribution.witness.is_none() && before_plan != after_match {
+            // A match-only contribution does not change code/plan structure;
+            // leave it as commentary unless it has a concrete scope above.
+        }
+    }
+    plan.learned = with_match;
+    plan.learned_model = learned.model_id.clone();
+    Ok(plan.learned.clone())
+}
+
+/// Construct an application plan surface (board/CLI/HTTP/storage) with the
+/// same component/learned-form representation as a grid plan.
+pub fn application_plan(
+    name: &str,
+    surface: PlanSurface,
+    mut components: Vec<ProgramComponent>,
+) -> ProgramPlan {
+    components.sort_by_key(|component| component.kind);
+    ProgramPlan {
+        name: name.to_string(),
+        surface,
+        presentation: Presentation::terminal(),
+        config: PlanConfig::default(),
+        spatial: None,
+        kinetic: None,
+        learned_model: None,
+        learned: Vec::new(),
+        learned_templates: Vec::new(),
+        width: 0,
+        height: 0,
+        controls: None,
+        input_families: Vec::new(),
+        start: (0, 0),
+        score_step: 0,
+        components,
+    }
+}
+
+/// Attach learned forms to an already constructed application plan.
+pub fn apply_learned(
+    mut plan: ProgramPlan,
+    learned: &LearnedContext,
+) -> Result<ProgramPlan, String> {
+    attach_learned(&mut plan, learned)?;
+    Ok(plan)
+}
+
+/// Deterministic digest of the plan's structural surface (used in causal
+/// learned-form witnesses; excludes learned metadata itself).
+pub fn plan_fingerprint(plan: &ProgramPlan) -> String {
+    let mut text = format!(
+        "surface={:?};name={};size={}x{};score={};start={:?};",
+        plan.surface, plan.name, plan.width, plan.height, plan.score_step, plan.start
+    );
+    for component in &plan.components {
+        text.push_str(&format!(
+            "{:?}:{:?}:{}:{}:{};",
+            component.kind,
+            component.realization,
+            component.obligation,
+            component.params.join(","),
+            component.support.join(",")
+        ));
+    }
+    if let Some(spatial) = &plan.spatial {
+        text.push_str(&format!(
+            "layout={:?}:{:?}:{:?};",
+            spatial.form, spatial.rows, spatial.atoms
+        ));
+    }
+    if let Some(kinetic) = &plan.kinetic {
+        text.push_str(&format!(
+            "kinetic={:?}:{:?}:{:?};",
+            kinetic.forms, kinetic.states, kinetic.transitions
+        ));
+    }
+    if !plan.learned_templates.is_empty() {
+        for template in &plan.learned_templates {
+            text.push_str(&format!("template={}:{:?};", template.name, template.replaces));
+        }
+    }
+    format!("{:016x}", crate::canonical::fnv1a64(text.as_bytes()))
 }
 
 /// A template is claimed only when the registry declares it.

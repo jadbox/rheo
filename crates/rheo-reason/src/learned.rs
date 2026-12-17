@@ -104,6 +104,14 @@ pub struct LearnedReplay {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearnedWitness {
+    /// What changed: `plan`, `template`, `layout`, `kinetic`, or `test`.
+    pub scope: &'static str,
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LearnedContribution {
     pub scheme: String,
     pub form: String,
@@ -111,6 +119,8 @@ pub struct LearnedContribution {
     pub sources: Vec<String>,
     /// Evaluated Horn law witness, replayable as a generated contract test.
     pub replay: Option<LearnedReplay>,
+    /// Present only when the contribution changed a plan/template/test digest.
+    pub witness: Option<LearnedWitness>,
 }
 
 impl LearnedContribution {
@@ -123,7 +133,24 @@ impl LearnedContribution {
             self.sources.join(", ")
         )
     }
+
+    pub fn is_causal(&self) -> bool {
+        self.witness.is_some()
+    }
+
+    pub fn causal_label(&self) -> String {
+        self.witness
+            .as_ref()
+            .map(|witness| {
+                format!(
+                    "{}:{}->{}",
+                    witness.scope, witness.before, witness.after
+                )
+            })
+            .unwrap_or_else(|| "commentary".to_string())
+    }
 }
+
 
 struct PlanDemand {
     phases: Vec<&'static str>,
@@ -139,92 +166,150 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
         .iter()
         .map(|component| component.kind)
         .collect();
-    let mut phases = Vec::new();
-    if kinds.contains(&ComponentKind::Input) {
-        phases.push("input");
-    }
-    if [
-        ComponentKind::Motion,
-        ComponentKind::Spawn,
-        ComponentKind::Growth,
-        ComponentKind::Collision,
-        ComponentKind::Clear,
-        ComponentKind::Adversary,
-        ComponentKind::Score,
-        ComponentKind::Resource,
-        ComponentKind::Schedule,
-        ComponentKind::Power,
-        ComponentKind::Goal,
-    ]
-    .iter()
-    .any(|kind| kinds.contains(kind))
-    {
-        phases.push("logic");
-    }
-    if kinds.contains(&ComponentKind::Render) {
-        phases.push("render");
-    }
+    const STAGE_ORDER: &[&str] = &[
+        "ingest",
+        "route",
+        "validate",
+        "resolve",
+        "persist",
+        "respond",
+    ];
+    let stage_of_kind = |kind: ComponentKind| -> Option<&'static str> {
+        match kind {
+            ComponentKind::Input | ComponentKind::Parse => Some("ingest"),
+            ComponentKind::Route => Some("route"),
+            ComponentKind::Validate => Some("validate"),
+            ComponentKind::Motion
+            | ComponentKind::Spawn
+            | ComponentKind::Growth
+            | ComponentKind::Collision
+            | ComponentKind::Clear
+            | ComponentKind::Adversary
+            | ComponentKind::Resource
+            | ComponentKind::Schedule
+            | ComponentKind::Power
+            | ComponentKind::Goal
+            | ComponentKind::Score
+            | ComponentKind::Transform
+            | ComponentKind::Place
+            | ComponentKind::Win
+            | ComponentKind::Turn
+            | ComponentKind::Retry
+            | ComponentKind::Path
+            | ComponentKind::Projectile
+            | ComponentKind::Placement => Some("resolve"),
+            ComponentKind::Persist => Some("persist"),
+            ComponentKind::Render | ComponentKind::Respond => Some("respond"),
+            ComponentKind::State | ComponentKind::Board | ComponentKind::Entry | ComponentKind::Loop => {
+                None
+            }
+        }
+    };
+    let present: BTreeSet<&'static str> = kinds.iter().filter_map(|kind| stage_of_kind(*kind)).collect();
+    let phases: Vec<&'static str> = STAGE_ORDER
+        .iter()
+        .copied()
+        .filter(|phase| present.contains(phase))
+        .collect();
     let mut operation_tokens = Vec::new();
-    if kinds.contains(&ComponentKind::Input) {
+    if kinds.contains(&ComponentKind::Input) || kinds.contains(&ComponentKind::Parse) {
         operation_tokens.push("input");
     }
     if kinds.contains(&ComponentKind::Loop) {
         operation_tokens.push("loop");
     }
-    if [
-        ComponentKind::State,
-        ComponentKind::Board,
-        ComponentKind::Spawn,
-        ComponentKind::Growth,
-        ComponentKind::Score,
-    ]
-    .iter()
-    .any(|kind| kinds.contains(kind))
-    {
+    if kinds.iter().any(|kind| {
+        matches!(
+            kind,
+            ComponentKind::State
+                | ComponentKind::Board
+                | ComponentKind::Spawn
+                | ComponentKind::Growth
+                | ComponentKind::Score
+                | ComponentKind::Parse
+                | ComponentKind::Transform
+                | ComponentKind::Persist
+                | ComponentKind::Route
+                | ComponentKind::Respond
+                | ComponentKind::Entry
+        )
+    }) {
         operation_tokens.push("bind");
     }
-    if kinds.contains(&ComponentKind::State) {
+    if kinds.contains(&ComponentKind::State) || kinds.contains(&ComponentKind::Entry) {
         operation_tokens.push("state");
     }
-    if kinds.contains(&ComponentKind::Render) {
+    if kinds.contains(&ComponentKind::Render) || kinds.contains(&ComponentKind::Respond) {
         operation_tokens.push("output");
     }
-    if kinds.contains(&ComponentKind::Loop) {
+    if kinds.contains(&ComponentKind::Loop) || kinds.contains(&ComponentKind::Entry) {
         operation_tokens.push("while");
     }
-    if kinds.contains(&ComponentKind::Score)
-        || kinds.contains(&ComponentKind::Growth)
-        || kinds.contains(&ComponentKind::State)
-    {
+    if kinds.iter().any(|kind| {
+        matches!(
+            kind,
+            ComponentKind::Score
+                | ComponentKind::Growth
+                | ComponentKind::State
+                | ComponentKind::Transform
+                | ComponentKind::Parse
+                | ComponentKind::Respond
+        )
+    }) {
         operation_tokens.push("return");
     }
-    if [
-        ComponentKind::Collision,
-        ComponentKind::Adversary,
-        ComponentKind::Clear,
-        ComponentKind::Resource,
-        ComponentKind::Schedule,
-        ComponentKind::Power,
-        ComponentKind::Goal,
-    ]
-    .iter()
-    .any(|kind| kinds.contains(kind))
-    {
+    if kinds.iter().any(|kind| {
+        matches!(
+            kind,
+            ComponentKind::Collision
+                | ComponentKind::Adversary
+                | ComponentKind::Clear
+                | ComponentKind::Resource
+                | ComponentKind::Schedule
+                | ComponentKind::Power
+                | ComponentKind::Goal
+                | ComponentKind::Validate
+                | ComponentKind::Place
+                | ComponentKind::Win
+                | ComponentKind::Turn
+                | ComponentKind::Retry
+                | ComponentKind::Route
+        )
+    }) {
         operation_tokens.push("when");
         operation_tokens.push("otherwise");
     }
-    if [ComponentKind::Motion, ComponentKind::Render]
-        .iter()
-        .any(|kind| kinds.contains(kind))
-    {
+    if kinds.contains(&ComponentKind::Motion) || kinds.contains(&ComponentKind::Render) {
         operation_tokens.push("stmt");
     }
     let mut typed = FormDemand::new();
-    for slot in ["state", "input", "rules", "render", "running"] {
+    for slot in [
+        "state",
+        "input",
+        "rules",
+        "render",
+        "running",
+        "stream",
+        "request",
+        "response",
+        "store",
+        "route",
+        "parse",
+        "validate",
+        "transform",
+        "persist",
+        "respond",
+        "place",
+        "win",
+        "turn",
+        "retry",
+        "entry",
+    ] {
         typed = typed.slot(slot);
     }
     for kind in &kinds {
         typed = typed.slot(kind.label());
+        typed = typed.effect(kind.label());
     }
     for phase in &phases {
         typed = typed.phase(*phase);
@@ -234,10 +319,44 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
     }
     PlanDemand {
         phases,
-        slots: vec!["state", "input", "rules", "render", "running"],
+        slots: vec![
+            "state",
+            "input",
+            "rules",
+            "render",
+            "running",
+            "stream",
+            "request",
+            "response",
+            "store",
+            "route",
+            "parse",
+            "validate",
+            "transform",
+            "persist",
+            "respond",
+            "place",
+            "win",
+            "turn",
+            "retry",
+            "entry",
+        ],
         operation_tokens,
         has_kinetic: plan.kinetic.is_some(),
         typed,
+    }
+}
+
+fn stage_name(token: &str) -> Option<&'static str> {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "input" | "ingest" | "read" | "parse" => Some("ingest"),
+        "route" | "dispatch" => Some("route"),
+        "validate" | "validation" | "check" => Some("validate"),
+        "logic" | "rules" | "resolve" | "transform" | "filter" | "aggregate" | "count" | "place"
+        | "win" | "turn" | "retry" => Some("resolve"),
+        "persist" | "store" | "save" | "storage" => Some("persist"),
+        "render" | "output" | "respond" | "response" | "print" => Some("respond"),
+        _ => None,
     }
 }
 
@@ -248,17 +367,8 @@ fn construction_compatible(form: &LearnedForm, demand: &PlanDemand) -> bool {
     }
     for constraint in &form.constraints {
         if let Some((before, after)) = constraint.split_once("_before_") {
-            let before = match before {
-                "input" => "input",
-                "logic" | "rules" | "resolve" => "logic",
-                "render" | "output" => "render",
-                _ => return false,
-            };
-            let after = match after {
-                "input" => "input",
-                "logic" | "rules" | "resolve" => "logic",
-                "render" | "output" => "render",
-                _ => return false,
+            let (Some(before), Some(after)) = (stage_name(before), stage_name(after)) else {
+                return false;
             };
             let position = |phase: &str| demand.phases.iter().position(|known| *known == phase);
             let (Some(left), Some(right)) = (position(before), position(after)) else {
@@ -270,11 +380,9 @@ fn construction_compatible(form: &LearnedForm, demand: &PlanDemand) -> bool {
         }
     }
     if !form.phases.is_empty() {
-        if !form
-            .phases
-            .iter()
-            .all(|phase| demand.phases.iter().any(|known| known == phase))
-        {
+        if !form.phases.iter().all(|phase| {
+            stage_name(phase).is_some_and(|stage| demand.phases.contains(&stage))
+        }) {
             return false;
         }
     } else if spec.shared_slots(&demand.typed) == 0 {
@@ -376,6 +484,7 @@ pub fn resolve_templates(
             ),
             sources: template.sources.iter().take(4).cloned().collect(),
             replay: None,
+            witness: None,
         });
     }
     Ok(contributions)
@@ -433,6 +542,7 @@ pub fn apply_structure(
             obligation,
             sources: learned.sources.iter().take(4).cloned().collect(),
             replay: None,
+            witness: None,
         });
     }
     if !context.kinetic.is_empty()
@@ -513,6 +623,7 @@ pub fn apply_structure(
             ),
             sources: learned.sources.iter().take(4).cloned().collect(),
             replay: None,
+            witness: None,
         });
         if let Err(reason) = plan.presentation.check_states_against(kinetic) {
             return Err(format!("learned kinetic conflict: {reason}"));
@@ -574,6 +685,7 @@ pub fn match_plan(
                 obligation: construction_obligation(form, &demand),
                 sources: form.sources.iter().take(4).cloned().collect(),
                 replay: None,
+                witness: None,
             });
             if contributions
                 .iter()
@@ -621,6 +733,7 @@ pub fn match_plan(
                 obligation: format!("guarded transition form (slots: {})", form.slots.join(", ")),
                 sources: form.sources.iter().take(4).cloned().collect(),
                 replay: None,
+                witness: None,
             });
         }
     }
@@ -661,6 +774,7 @@ pub fn match_plan(
                 obligation: format!("operations {}", shared.join(", ")),
                 sources: form.sources.iter().take(4).cloned().collect(),
                 replay: None,
+                witness: None,
             });
             if contributions
                 .iter()
@@ -716,6 +830,7 @@ pub fn match_plan(
                 obligation: format!("defines `{token}` form"),
                 sources,
                 replay: None,
+                witness: None,
             });
         }
         add_shape_group(
@@ -845,6 +960,7 @@ pub fn match_plan(
             },
             sources: sources.into_iter().take(4).collect(),
             replay: None,
+            witness: None,
         });
     }
     // Domain model rules/laws: merge identical rules across books, evaluate
@@ -988,6 +1104,7 @@ pub fn match_plan(
                 derived,
                 runtime,
             }),
+            witness: None,
         });
         law_count += 1;
     }
@@ -1043,6 +1160,7 @@ fn add_shape_group(
             obligation: obligation.to_string(),
             sources: form.sources.iter().take(4).cloned().collect(),
             replay: None,
+            witness: None,
         });
         if contributions
             .iter()
@@ -1423,7 +1541,7 @@ mod tests {
                     "output_only",
                     &["phases_sequential"],
                     &["state"],
-                    &["output"],
+                    &["persist"],
                     &[],
                     "library:books/ignored.pdf",
                 ),
@@ -1602,7 +1720,7 @@ mod tests {
                 "output_only",
                 &["phases_sequential"],
                 &["state"],
-                &["output"],
+                &["persist"],
                 &[],
                 "library:books/rust_book.pdf",
             )],

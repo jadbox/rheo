@@ -995,7 +995,7 @@ mod tests {
             name: "output_only".to_string(),
             constraints: vec!["phases_sequential".to_string()],
             slots: vec!["state".to_string()],
-            phases: vec!["output".to_string()],
+            phases: vec!["persist".to_string()],
             tokens: Vec::new(),
             expression: String::new(),
             sources: vec!["library:test".to_string()],

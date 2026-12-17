@@ -87,7 +87,7 @@ impl KineticPlan {
 pub fn forms_for_surface(surface: &str) -> &'static [&'static KineticFormSpec] {
     match surface {
         "maze_surface" => MAZE_KINETICS,
-        "chase_surface" => CHASE_KINETICS,
+        "chase_surface" | "move_surface" => CHASE_KINETICS,
         _ => &[],
     }
 }

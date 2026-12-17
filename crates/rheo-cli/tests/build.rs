@@ -4,10 +4,12 @@ use std::fs;
 use std::process::Command;
 
 fn build(description: &str) -> (String, String, bool) {
+    let stamp = description.bytes().fold(1469598103934665603u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(1099511628211)
+    });
     let dir = std::env::temp_dir().join(format!(
-        "rheo-build-{}-{}",
-        std::process::id(),
-        description.len()
+        "rheo-build-{}-{stamp:x}",
+        std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -286,6 +288,43 @@ fn a_collectible_grid_is_assembled_without_role_support() {
         );
     }
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_walled_move_maze_is_built_without_pickups() {
+    let (stdout, dir, ok) =
+        build("a 12x12 maze where a player moves with arrow keys and avoids walls");
+    assert!(ok, "{stdout}");
+    assert!(stdout.contains("move_loop"), "{stdout}");
+    assert!(stdout.contains("move_contract_tests"), "{stdout}");
+    assert!(stdout.contains("summary: 1 matched"), "{stdout}");
+    let dir = std::path::PathBuf::from(dir);
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    assert!(source.contains("fn move_actor(game: &mut Game)"), "{source}");
+    assert!(!source.contains("advance_adversaries"), "{source}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_http_route_server_is_built_from_one_description() {
+    let (stdout, dir, ok) =
+        build("a Rust HTTP server with GET /hello that returns hello");
+    assert!(ok, "{stdout}");
+    assert!(stdout.contains("template  http_main"), "{stdout}");
+    let dir = std::path::PathBuf::from(dir);
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    assert!(source.contains("pub fn route_response(method: &str, path: &str)"), "{source}");
+    assert!(source.contains(r#""/hello""#), "{source}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_unsupported_domain_noun_refuses_by_name() {
+    let (stdout, dir, ok) =
+        build("a 12x12 tower defense game with enemies following a path, coins, and waves");
+    assert!(!ok, "{stdout}");
+    assert!(stdout.contains("unsupported domain noun: `tower defense`"), "{stdout}");
+    assert!(!std::path::Path::new(&dir).join("src/main.rs").exists());
 }
 
 #[test]

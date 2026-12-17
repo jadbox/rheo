@@ -3248,6 +3248,7 @@ pub(crate) fn maybe_build(
             || rheo_code::assemble::is_task_list(request)
             || rheo_code::assemble::is_word_count(request)
             || rheo_code::assemble::is_neighbour_count(request)
+            || rheo_code::assemble::is_http(request)
             || rheo_code::assemble::is_retry(request);
         if !claimable {
             return Ok(None);
@@ -3270,20 +3271,20 @@ fn assemble_request_program(request: &str) -> Result<(rheo_code::assemble::Gener
     let learned = crate::library::learned_context();
     let program = if typescript {
         rheo_code::assemble::assemble_marks_ts(request)?
-    } else if rheo_code::assemble::is_connect(request) {
-        rheo_code::assemble::assemble_connect(request)?
-    } else if rheo_code::assemble::is_marks(request) {
-        rheo_code::assemble::assemble_marks(request)?
+    } else if rheo_code::assemble::is_http(request) {
+        rheo_code::assemble::assemble_http_with_learned(request, &learned)?
+    } else if rheo_code::assemble::is_connect(request) || rheo_code::assemble::is_marks(request) {
+        rheo_code::assemble::assemble_board_with_learned(request, &learned)?
     } else if rheo_code::assemble::is_counting(request) {
-        rheo_code::assemble::assemble_counts(request)?
+        rheo_code::assemble::assemble_counts_with_learned(request, &learned)?
     } else if rheo_code::assemble::is_task_list(request) {
-        rheo_code::assemble::assemble_task_list(request)?
+        rheo_code::assemble::assemble_task_list_with_learned(request, &learned)?
     } else if rheo_code::assemble::is_word_count(request) {
-        rheo_code::assemble::assemble_word_count(request)?
+        rheo_code::assemble::assemble_word_count_with_learned(request, &learned)?
     } else if rheo_code::assemble::is_neighbour_count(request) {
-        rheo_code::assemble::assemble_neighbour_count(request)?
+        rheo_code::assemble::assemble_neighbour_count_with_learned(request, &learned)?
     } else if rheo_code::assemble::is_retry(request) {
-        rheo_code::assemble::assemble_retry(request)?
+        rheo_code::assemble::assemble_retry_with_learned(request, &learned)?
     } else {
         match rheo_reason::program_plan::plan_program_with_learned(request, &learned) {
             Ok(plan) => rheo_code::assemble::assemble(&plan, request)?,

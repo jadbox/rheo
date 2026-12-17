@@ -43,20 +43,38 @@
   [`docs/experiments/2026-12-17-rust-game-user-testing.md`](./docs/experiments/2026-12-17-rust-game-user-testing.md).
   Also fixed spatial lattice off-by-one, collectible-noun pickup selection and
   surface `fixed_score` dependencies found during testing.
-  - Falsifier: the battery's accepted prompts build and pass their plans;
-    plain-wall refusal and zero-learned non-Plan backends are recorded gaps.
-- `[ ]` **G1 — Unified application plan IR.** Route board/CLI/HTTP/storage
+  - Falsifier: the battery's accepted prompts build and pass their plans; the
+    recorded plain-wall/zero-learned gaps were closed by G1–G4 below.
+- `[x]` **G1 — Unified application plan IR.** Route board/CLI/HTTP/storage
   backends through `ProgramPlan` so learned forms contribute to every app kind.
-  - Falsifier: removing the learned model changes a measured non-game
-    application plan or template, not only comments/citations.
-- `[ ]` **G2 — Generic stage/capability demand.** Replace fixed
+  - Falsifier: `application_plan::learned_templates_change_non_game_code_and_record_causal_witnesses`
+    proves removing the model changes counts/HTTP/board/storage plans and
+    templates (and `generate_feature_with_learned` emits the learned source),
+    not only comments/citations.
+  - Measured: board, lines/word/counts/tasks/neighbour/retry, HTTP and SQLite
+    plans share `PlanSurface`; CLI build tests 10 pass (1 ignored).
+- `[x]` **G2 — Generic stage/capability demand.** Replace fixed
   `input/logic/render` phases with capability partial orders shared by CLI,
   HTTP, game and workflow forms; test with construction forms from non-game
   books.
-- `[ ]` **G3 — Causal learned-form receipts.** Report which learned
+  - Falsifier: `application_plan::generic_construction_forms_match_capability_partial_orders`
+    matches a parse→validate→persist→respond book form on storage, an
+    ingest→resolve→respond form on CLI, and refuses a persist pipeline on a
+    board plan.
+  - Measured: reason lib learned tests green; legacy game phases still map
+    through synonyms.
+- `[x]` **G3 — Causal learned-form receipts.** Report which learned
   contributions changed plan/template/layout/code/test digests versus
   commentary; require a causal witness for claimed gains.
-- `[ ]` **G4 — Obligation-driven concept selection.** Add typed requirement
+  - Falsifier: `application_plan::learned_structure_has_layout_and_test_witnesses`
+    checks layout/kinetic/test scopes; the template test checks template
+    before≠after digests and `learned_code_receipt` separates causal code
+    changes from `operations(...)` commentary; commentary has no witness.
+- `[x]` **G4 — Obligation-driven concept selection.** Add typed requirement
   extraction and missing concepts (walled movement without pickups/adversaries,
   path-following agents, projectiles, resource placement) with named refusals
   for unsupported domain nouns.
+  - Falsifier: `requirements` tests + `application_plan::walled_movement_without_pickups_builds_and_missing_concepts_refuse_by_name`:
+    plain walled movement builds `move_surface`; path/projectile/placement
+    requests refuse naming the missing law; `tower defense` refuses as an
+    unsupported domain noun.

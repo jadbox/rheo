@@ -70,6 +70,7 @@ mod overlay;
 pub mod plan;
 pub mod presentation;
 pub mod program_plan;
+pub mod requirements;
 pub mod project_complex;
 pub mod proof;
 pub mod propose;

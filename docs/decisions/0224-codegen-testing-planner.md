@@ -580,3 +580,22 @@ kinetic mode-machine source is emitted only when the surface declares
 Default Pac-Man prose now emits 14 templates with no unrequested lives,
 schedules, windows or dead layout constants, while explicit advanced prose
 still selects the 26-template role surface.
+
+
+**General application plans and causal learned forms (2026-12-17).**
+`ProgramPlan` now carries a `PlanSurface` (`Grid`, `Board`, `Cli`, `Http`,
+`Storage`) and generic capability components (`Parse`, `Validate`, `Transform`,
+`Persist`, `Route`, `Respond`, `Entry`, `Place`, `Win`, `Turn`, `Retry`,
+`Path`, `Projectile`, `Placement`). Board, CLI, HTTP and SQLite backends build
+a plan and emit through the same learned pipeline; materialized templates are
+replaced by `LearnedContext` templates (HTTP/board/CLI/SQLite tests prove code
+and plan changes). Construction demand maps each component surface to a
+capability partial order (`ingest → route → validate → resolve → persist →
+respond`) and accepts legacy phase synonyms. Each `LearnedContribution` carries
+an optional `LearnedWitness { scope, before, after }`; layout/kinetic/template
+changes and replayed law tests get plan/template/test digests, while citation-
+only forms stay `commentary`. Typed `Requirements` extraction adds
+`move_surface` for walled movement without pickups/adversaries, declares
+path-follower/projectile/resource-placement concepts with named missing-law
+refusals, and refuses unsupported domain nouns (`tower defense`, platformer,
+shooter, multiplayer, roguelike) by name.
