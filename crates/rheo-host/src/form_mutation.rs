@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn every_gameplay_rule_mutant_is_killed_by_the_plan() {
-        let request = "a 28x31 maze with ghosts, pellets, score, arrows and tunnels";
+        let request = "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrows and tunnels";
         let plan = plan_program(request).expect("plan");
         let program = assemble(&plan, request).expect("assemble");
         let test_plan = program.test_plan.clone().expect("test plan");

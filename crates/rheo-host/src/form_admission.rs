@@ -912,7 +912,7 @@ mod tests {
     #[test]
     fn a_guarded_candidate_passes_every_admission_stage() {
         let receipt = admit_candidate(
-            "a 20x20 maze with ghosts, pellets, score, arrow keys",
+            "a 20x20 maze with power pellets, ghosts, lives, release waves, score, arrow keys",
             &baseline_context(),
             &guarded_candidate(),
         );
@@ -980,7 +980,7 @@ mod tests {
             provenance: vec!["digest:test#1".to_string()],
         });
         let receipt = admit_candidate(
-            "a 20x20 maze with ghosts, pellets, score, arrow keys",
+            "a 20x20 maze with power pellets, ghosts, lives, release waves, score, arrow keys",
             &baseline_context(),
             &candidate,
         );

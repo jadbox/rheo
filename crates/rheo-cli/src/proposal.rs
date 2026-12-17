@@ -185,18 +185,12 @@ pub(crate) fn proposals(
                 ));
                 continue;
             }
-            changes.push(Change::new(
-                Kind::Update,
-                citation(retained, retained),
-                citation(duplicate, duplicate),
-                String::new(),
-                ProposalBasis::Inferred,
-                before_hash(root, duplicate),
-                Oracle::Refused(format!(
-                    "hoist `{}` across [{}] to a shared dependency crate and verify with cargo test",
-                    group.ret,
-                    group.artifacts.join(", ")
-                )),
+            refused.push(format!(
+                "workspace duplicate {} vs {}: hoist `{}` across [{}] to a shared dependency crate and verify with cargo test",
+                retained,
+                duplicate,
+                group.ret,
+                group.artifacts.join(", ")
             ));
         }
     }

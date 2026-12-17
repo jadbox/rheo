@@ -1019,16 +1019,6 @@ fn strip_declaration_prefixes(mut line: &str) -> &str {
     }
 }
 
-fn declaration_ident(rest: &str) -> (&str, &str) {
-    let rest = rest.trim_start();
-    let ident = rest
-        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-        .next()
-        .unwrap_or("");
-    let after = rest[ident.len()..].trim_start();
-    (ident, after)
-}
-
 fn is_page_language_declaration(raw: &str) -> bool {
     let line = strip_declaration_prefixes(raw);
     if let Some(rest) = line
@@ -1043,7 +1033,7 @@ fn is_page_language_declaration(raw: &str) -> bool {
         } else {
             rest.trim_start()
         };
-        let (ident, after) = declaration_ident(rest);
+        let (ident, after) = crate::doc_outline::code_ident_after(rest);
         return !ident.is_empty()
             && ident
                 .chars()
@@ -1052,7 +1042,7 @@ fn is_page_language_declaration(raw: &str) -> bool {
             && after.contains('(');
     }
     if let Some(rest) = line.strip_prefix("function ") {
-        let (ident, after) = declaration_ident(rest);
+        let (ident, after) = crate::doc_outline::code_ident_after(rest);
         if ident.is_empty()
             || !ident
                 .chars()
@@ -1070,7 +1060,7 @@ fn is_page_language_declaration(raw: &str) -> bool {
     }
     for prefix in ["const ", "let ", "var "] {
         if let Some(rest) = line.strip_prefix(prefix) {
-            let (ident, after) = declaration_ident(rest);
+            let (ident, after) = crate::doc_outline::code_ident_after(rest);
             return !ident.is_empty()
                 && ident
                     .chars()
@@ -1083,7 +1073,7 @@ fn is_page_language_declaration(raw: &str) -> bool {
         .strip_prefix("struct ")
         .or_else(|| line.strip_prefix("enum "))
     {
-        let (ident, after) = declaration_ident(rest);
+        let (ident, after) = crate::doc_outline::code_ident_after(rest);
         return !ident.is_empty()
             && ident
                 .chars()
@@ -1094,7 +1084,7 @@ fn is_page_language_declaration(raw: &str) -> bool {
                 || after.starts_with("where "));
     }
     if let Some(rest) = line.strip_prefix("package ") {
-        let (ident, after) = declaration_ident(rest);
+        let (ident, after) = crate::doc_outline::code_ident_after(rest);
         return !ident.is_empty()
             && ident
                 .chars()
@@ -1103,7 +1093,7 @@ fn is_page_language_declaration(raw: &str) -> bool {
             && (after.is_empty() || after.starts_with(';') || after.starts_with("//"));
     }
     if let Some(rest) = line.strip_prefix("type ") {
-        let (ident, after) = declaration_ident(rest);
+        let (ident, after) = crate::doc_outline::code_ident_after(rest);
         return !ident.is_empty()
             && ident
                 .chars()
@@ -1119,7 +1109,7 @@ fn is_page_language_declaration(raw: &str) -> bool {
                     }));
     }
     if let Some(rest) = line.strip_prefix("interface ") {
-        let (ident, after) = declaration_ident(rest);
+        let (ident, after) = crate::doc_outline::code_ident_after(rest);
         return !ident.is_empty()
             && ident
                 .chars()

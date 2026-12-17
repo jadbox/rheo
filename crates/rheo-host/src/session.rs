@@ -264,30 +264,7 @@ impl ProjectSession {
     }
 
     pub fn skipped_dir(name: &str) -> bool {
-        name.starts_with('.')
-            || matches!(
-                name,
-                "target"
-                    | "node_modules"
-                    | "__pycache__"
-                    | "dist"
-                    | "build"
-                    | "out"
-                    | "vendor"
-                    | "third_party"
-                    | "third-party"
-                    | "external"
-                    | "deps"
-                    | "generated"
-                    | "autogen"
-                    | "bower_components"
-                    | "venv"
-                    | "site-packages"
-                    | "coverage"
-                    | "Pods"
-                    | "DerivedData"
-                    | "tmpagent"
-            )
+        rheo_reason::adapter::skipped_dir(name)
     }
 
     fn relative(&self, path: &Path) -> Result<PathBuf, String> {

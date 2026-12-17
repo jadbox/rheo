@@ -97,6 +97,7 @@ pub const SKIP_DIRS: &[&str] = &[
     "venv",
     "site-packages",
     "coverage",
+    "tmpagent",
     ".next",
     ".nuxt",
     "Pods",
