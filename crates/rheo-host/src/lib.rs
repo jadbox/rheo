@@ -22,6 +22,7 @@ pub mod form_admission;
 pub mod form_document_admission;
 pub mod form_document_ground;
 pub mod form_model;
+pub mod form_writing;
 pub mod form_mutation;
 pub mod learn;
 pub mod ledger;

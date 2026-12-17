@@ -332,6 +332,42 @@ fn openai_chat_and_mcp_tools_and_resources() {
 }
 
 #[test]
+fn chat_writing_requests_return_cited_text_not_resource_json() {
+    let model_dir = rheo_host::test_support::writing_model_dir("serve-writing-model");
+    let model_dir_text = model_dir.to_string_lossy().to_string();
+    let service = Service::start_args_env("writing", &[], &[("RHEO_MODEL_DIR", &model_dir_text)]);
+    wait_for_health(&service);
+    let markdown = base64(b"# Attached\n\nUnrelated reference notes.\n");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": [
+                {"type": "input_file", "filename": "attached.md", "file_data": markdown},
+                {"type": "text", "text": "what is Clifford math in 3 paragraphs"}
+            ]}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(!content.trim_start().starts_with('{'), "{content}");
+    assert!(
+        content.contains("receipt: shape=paragraph instances=3 parse_ok=true"),
+        "{content}"
+    );
+    assert!(
+        content.contains("blessed:clifford-algebra#pack:1"),
+        "{content}"
+    );
+    assert!(!content.contains("\"status\":\"resources\""), "{content}");
+    service.stop();
+    let _ = fs::remove_dir_all(&model_dir);
+}
+
+#[test]
 fn uploaded_documents_are_resources_and_rhl_is_knowledge() {
     let service = Service::start("documents");
     wait_for_health(&service);

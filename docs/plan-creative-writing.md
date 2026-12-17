@@ -417,13 +417,15 @@ the same learned-form pipeline as programs:
   findings are filled by invention instead of a named refusal.
   *Done (2026-12-17):* `parse_writing_goal` accepts both explicit writing
   requests and trailing-shape questions (`what is X in 3 paragraphs`).
-  `rheo-cli::writing` intercepts bare writing prompts before the ordinary ask
-  path, loads the compiled catalog/guide, resolves findings, plans, renders,
-  parses back (or applies poem style checks), and emits the rendered cited
-  document with `catalog_digest`, `guide_digests`, and parse/style receipts;
-  missing shapes, missing slots, unknown topics, parse-back failures, and
-  style violations refuse by name. Unit tests cover successful 3-paragraph
-  output, refusal on insufficient findings, and document-path bypass.
+  `rheo_host::form_writing` owns the shared compile/resolve/plan/render/parse
+  pipeline; the CLI (`rheo-cli::writing`) and OpenAI service
+  (`rheo-serve`) only parse their surface flags/messages and render text or
+  JSON. Writing turns precede resource/report fallback on both surfaces, so an
+  attached reference document does not turn a writing request into a resource
+  JSON report; missing shapes, missing slots, unknown topics, parse-back
+  failures, and style violations refuse by name. Unit tests cover successful
+  3-paragraph output, refusal on insufficient findings, document-path bypass,
+  and cited text (not resource JSON) from `/v1/chat/completions`.
 
 - [x] **CW9 — Grounded finding resolver from model and library spans.**
   Resolve a topic against the existing domain model and library ledger into

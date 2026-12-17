@@ -1970,6 +1970,12 @@ impl Server {
         {
             return Ok(intent);
         }
+        // A writing request is planned from attested model/library findings
+        // on every surface; it owns the turn even when a reference attachment
+        // is present, and renders plain text unless JSON mode was requested.
+        if let Some(intent) = self.writing_answer(&user, json) {
+            return Ok(intent);
+        }
         // A discourse question over a prose attachment is answered here, before
         // the request seam: the attachment names the source, not the question.
         if !documents.is_empty()
@@ -3701,6 +3707,30 @@ impl Server {
         Some(format!("{}. {}", assertions.join(". "), question.trim()))
     }
 
+    fn writing_answer(&self, user: &str, json: bool) -> Option<Intent> {
+        let model_dir = if std::env::var_os("RHEO_MODEL_DIR").is_some() {
+            None
+        } else {
+            let candidate = self.host.root().join("models");
+            candidate.is_dir().then_some(candidate)
+        };
+        match rheo_host::form_writing::write_document(
+            user,
+            model_dir.as_deref(),
+            self.host.library_enabled(),
+        ) {
+            Ok(Some(outcome)) => Some(if json {
+                Intent::Direct(outcome.report)
+            } else if outcome.ok {
+                Intent::Observed(outcome.text.trim_end().to_string())
+            } else {
+                Intent::Refuse(outcome.text.trim_end().to_string())
+            }),
+            Ok(None) => None,
+            Err(reason) => Some(Intent::Refuse(format!("writing: {reason}"))),
+        }
+    }
+
     fn inquiry_answer(&self, user: &str) -> Option<Intent> {
         use rheo_reason::inquiry;
         let recognised = inquiry::parse_essence_question(user).is_some()
@@ -4050,8 +4080,8 @@ impl Server {
         if !codegen {
             return None;
         }
-        let apply = wants_write(text)
-            || ["apply the change"].iter().any(|word| lower.contains(word));
+        let apply =
+            wants_write(text) || ["apply the change"].iter().any(|word| lower.contains(word));
         let prompt = strip_write_suffix(text);
         let binary = rheo_binary()?;
         let mut command = std::process::Command::new(binary);
