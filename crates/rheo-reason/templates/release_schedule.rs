@@ -1,7 +1,6 @@
 const RELEASE_INTERVAL: u32 = {release_interval};
 
 fn {release_adversaries}({state}: &mut {state_ty}) {
-    {state}.tick = {state}.tick.wrapping_add(1);
     while {state}.released.len() < {state}.adversaries.len() {
         {state}.released.push(false);
     }

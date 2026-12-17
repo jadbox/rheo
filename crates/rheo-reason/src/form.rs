@@ -313,7 +313,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
                 "an adversary moves one cell per turn",
                 "advance_adversaries",
             ),
-            &["resolve_contact", "mode_contact"],
+            &["role_placement", "role_paths", "resolve_contact", "mode_contact"],
         )],
     },
     ConceptForm {
@@ -468,7 +468,13 @@ pub const CONCEPTS: &[ConceptForm] = &[
                 "a contact removes the collectible and scores it",
                 "collect_at_actor",
             ),
-            &["power_window", "exhaustion_goal"],
+            &[
+                "collect_common",
+                "collect_special",
+                "timed_window",
+                "window_mode_rule",
+                "exhaustion_goal",
+            ],
         )],
     },
     ConceptForm {
@@ -488,30 +494,39 @@ pub const CONCEPTS: &[ConceptForm] = &[
         name: "release_schedule",
         requires: &["chase_adversary"],
         conflicts: &[],
-        provides: &[template(
-            ComponentKind::Schedule,
-            "an enclosure releases one adversary per schedule interval",
-            "release_schedule",
+        provides: &[with_support(
+            template(
+                ComponentKind::Schedule,
+                "an enclosure releases one adversary per schedule interval",
+                "release_schedule",
+            ),
+            &["tick_clock"],
         )],
     },
     ConceptForm {
         name: "wave_schedule",
         requires: &["chase_adversary"],
         conflicts: &[],
-        provides: &[template(
-            ComponentKind::Schedule,
-            "a timed wave schedule alternates pursue and evade phases",
-            "wave_schedule",
+        provides: &[with_support(
+            template(
+                ComponentKind::Schedule,
+                "a timed wave schedule alternates pursue and evade phases",
+                "wave_clock",
+            ),
+            &["wave_mode_rule"],
         )],
     },
     ConceptForm {
         name: "power_window",
         requires: &["collectible_field"],
         conflicts: &[],
-        provides: &[template(
-            ComponentKind::Power,
-            "collecting a sparse pickup opens a timed mode window",
-            "power_window",
+        provides: &[with_support(
+            template(
+                ComponentKind::Power,
+                "collecting a sparse pickup opens a timed mode window",
+                "timed_window",
+            ),
+            &["window_mode_rule"],
         )],
     },
     ConceptForm {

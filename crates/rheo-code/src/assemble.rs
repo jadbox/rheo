@@ -884,8 +884,10 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
                 ("spawn", "spawn_collectibles"),
                 ("place_adversaries", "place_adversaries"),
                 ("adversary_count", "4"),
+                ("advance_clock", "advance_clock"),
                 ("release_adversaries", "release_adversaries"),
-                ("advance_wave", "advance_wave"),
+                ("advance_wave_clock", "advance_wave_clock"),
+                ("apply_wave_mode", "apply_wave_mode"),
                 ("move_actor", "move_actor"),
                 ("advance_adversaries", "advance_adversaries"),
                 ("advance_window", "advance_window"),
@@ -893,7 +895,11 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
                 ("on_mode_contact", "on_mode_contact"),
                 ("on_harm_contact", "on_harm_contact"),
                 ("collect_at_actor", "collect_at_actor"),
+                ("collect_common", "collect_common"),
+                ("collect_special", "collect_special"),
                 ("open_window", "open_window"),
+                ("on_window_open", "on_window_open"),
+                ("on_window_close", "on_window_close"),
                 ("goal_met", "goal_met"),
                 ("transition_mode", "transition_mode"),
                 ("lose_life", "lose_life"),
@@ -1255,9 +1261,16 @@ mod tests {
         for template in [
             "resource_pool",
             "respawn",
+            "tick_clock",
             "release_schedule",
-            "wave_schedule",
-            "power_window",
+            "wave_clock",
+            "wave_mode_rule",
+            "timed_window",
+            "window_mode_rule",
+            "collect_common",
+            "collect_special",
+            "role_placement",
+            "role_paths",
             "exhaustion_goal",
         ] {
             assert!(
@@ -1277,10 +1290,16 @@ mod tests {
             "const WINDOW_TICKS: u32 = 9;",
             "fn lose_life(game: &mut Game) -> bool",
             "fn respawn_actor(game: &mut Game)",
+            "fn advance_clock(game: &mut Game)",
             "fn release_adversaries(game: &mut Game)",
-            "fn advance_wave(game: &mut Game)",
+            "fn advance_wave_clock(game: &mut Game)",
+            "fn apply_wave_mode(game: &mut Game)",
             "fn open_window(game: &mut Game)",
             "fn advance_window(game: &mut Game)",
+            "fn on_window_open(game: &mut Game)",
+            "fn on_window_close(game: &mut Game)",
+            "fn collect_common(game: &mut Game) -> bool",
+            "fn collect_special(game: &mut Game)",
             "fn goal_met(game: &Game) -> bool",
             "const MODE_TRANSITIONS:",
         ] {
@@ -1290,7 +1309,7 @@ mod tests {
         let end = start + source[start..].find("\n}\n").expect("advance end") + 3;
         assert!(
             !source[start..end].contains("mode_window"),
-            "power window expiry must live in power_window, not advance_adversaries"
+            "window timer must live in timed_window, not advance_adversaries"
         );
         let start = source.find("fn resolve_contact").expect("contact fn");
         let end = start + source[start..].find("\n}\n").expect("contact end") + 3;
@@ -1300,6 +1319,21 @@ mod tests {
                 "resolve_contact must only detect and dispatch; found `{forbidden}`"
             );
         }
+        let window_start = source.find("fn open_window").expect("window fn");
+        let window_advance = window_start
+            + source[window_start..]
+                .find("fn advance_window")
+                .expect("advance window");
+        assert!(
+            !source[window_start..window_advance].contains("modes"),
+            "timed_window must own the timer, not mode transitions"
+        );
+        let rule_start = source.find("fn on_window_open").expect("window rule fn");
+        let rule_end = rule_start + source[rule_start..].find("\n}\n").expect("window rule end") + 3;
+        assert!(
+            !source[rule_start..rule_end].contains("mode_window"),
+            "window_mode_rule owns transitions, not timer arithmetic"
+        );
         assert!(!source.contains("fn maze("));
     }
 

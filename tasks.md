@@ -337,11 +337,12 @@
   *Falsifier:* any named play mechanic exists only in a monolithic template;
   adding a life/wave requires a new game branch; powers have no generic rule.
   *Done (2026-12-16):* `ComponentKind::{Resource,Schedule,Power,Goal}` and
-  concepts/templates `resource_pool`, `respawn`, `release_schedule`,
-  `wave_schedule`, `power_window`, `exhaustion_goal`, plus split
-  `collect_at_actor`/`advance_adversaries`, contact detection
-  (`resolve_contact`) with separate `mode_contact` and `harm_contact` rule
-  templates, and generated `mode_machine` transitions. `lives= release= wave= wave_evade= window=`
+  atomic templates `resource_pool`, `respawn`, `tick_clock`,
+  `release_schedule`, `wave_clock`, `wave_mode_rule`, `timed_window`,
+  `window_mode_rule`, `collect_common`, `collect_special`,
+  `role_placement`, `role_paths`, `exhaustion_goal`, plus dispatch/detection
+  forms `collect_at_actor`, `resolve_contact`, `advance_adversaries`, and
+  outcome rules `mode_contact`, `harm_contact`. `lives= release= wave= wave_evade= window=`
   config changes constants only; the component/template set is identical.
   Contract tests cover release order, wave alternation, lives/respawn, window
   open/expiry, and exhaustion.
@@ -615,14 +616,19 @@
     `.rheo/reports/ace078c441eebab3.json`, 11 generated tests; default
     `portal_maze` layout and unguarded base transitions.
 - T31 decomposition: new component kinds `Resource`, `Schedule`, `Power`,
-  `Goal`; templates `resource_pool`, `respawn`, `release_schedule`,
-  `wave_schedule`, `power_window`, `exhaustion_goal`. `role_loop` calls the
-  composed tick forms explicitly; `advance_adversaries` no longer owns window
-  expiry; `resolve_contact` calls `lose_life`/`respawn_actor`. A later correction splits contact rules out of
-  `resolve_contact`: it only detects adjacent roles and dispatches to
-  `mode_contact` (evade/return mode rule) or `harm_contact` (lives/respawn
-  rule). `collect_at_actor` calls `open_window`. `kinetic::source` emits a
-  generic guarded `MODE_TRANSITIONS` table.
+  `Goal`; atomic templates `tick_clock` + `release_schedule`,
+  `wave_clock` + `wave_mode_rule`, `timed_window` + `window_mode_rule`,
+  `resource_pool` + `respawn`, `collect_common` + `collect_special`,
+  `role_placement` + `role_paths` + `advance_adversaries`, `exhaustion_goal`.
+  `collect_at_actor` only dispatches common/special collection; `resolve_contact`
+  only detects contact and dispatches `mode_contact` or `harm_contact`.
+  `timed_window` owns countdown only and calls window open/close hooks;
+  `window_mode_rule` owns mode dispatch only. `wave_clock` owns wave timing;
+  `wave_mode_rule` owns evade/pursue toggling. `role_loop` composes the tick
+  calls explicitly. Reviewed and kept atomic/cohesive: `resource_pool`,
+  `respawn`, `exhaustion_goal`, `role_step`, `spawn_collectibles`, `role_walls`
+  (board wall/walkability adapter), `role_render` (presentation), `role_loop`
+  (tick orchestrator), and `kinetic::source` (mode machine).
 - Config tokens `lives=`, `release=`, `wave=`, `wave_evade=`, `window=` change
   generated constants without changing components or template list (test
   `gameplay_mechanics_are_separate_composed_forms_configurable_without_a_branch`).

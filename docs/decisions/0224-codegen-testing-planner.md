@@ -402,3 +402,19 @@ matched (12 tests, report `.rheo/reports/2f7d14bbca42ed2b.json`, induced wall
 layout differs from default, guarded contact transition); empty model
 `tmpagents/pacman-t30-empty` 3/3 matched (11 tests, report
 `.rheo/reports/ace078c441eebab3.json`, default layout, unguarded transitions).
+
+
+**Phase 2 / T31 atomic decomposition follow-up (2026-12-16).** Built-in
+gameplay templates were reviewed for atomicity and split where one template
+owned two mechanisms: `power_window` -> `timed_window` (countdown/open/expire
+hooks) + `window_mode_rule` (mode event dispatch); `wave_schedule` ->
+`wave_clock` (period/wave counter) + `wave_mode_rule` (evade/pursue phase
+switch); `release_schedule` extracted `tick_clock`; `advance_adversaries`
+extracted `role_placement` and `role_paths`; `collect_at_actor` became a
+dispatcher over `collect_common` and `collect_special`. Contact had already
+been split into `resolve_contact` dispatch + `mode_contact`/`harm_contact`.
+Cohesive atoms retained: `resource_pool`, `respawn`, `exhaustion_goal`,
+`role_step`, `spawn_collectibles`, `role_walls` (board wall/walkability
+adapter), `role_render` (presentation), `role_loop` (orchestrator), and
+generated `kinetic::source` mode machine. Generated Pac-Man now reports
+`1 derived, 25 templated` and 36 body functions in the corpus check.

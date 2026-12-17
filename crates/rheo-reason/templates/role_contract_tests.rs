@@ -183,9 +183,11 @@ mod contract {
         let mut game = open_game();
         {place_adversaries}(&mut game, 2);
         assert!(game.released.iter().all(|released| !*released));
+        {advance_clock}(&mut game);
         {release_adversaries}(&mut game);
         assert!(game.released[0]);
         for _ in 0..RELEASE_INTERVAL {
+            {advance_clock}(&mut game);
             {release_adversaries}(&mut game);
         }
         assert!(game.released[1]);
@@ -198,10 +200,12 @@ mod contract {
         }
         let mut game = open_game();
         {place_adversaries}(&mut game, 1);
-        {advance_wave}(&mut game);
+        {advance_wave_clock}(&mut game);
+        {apply_wave_mode}(&mut game);
         assert_eq!(game.modes[0], MODE_EVADE);
         for _ in 0..WAVE_EVADE_TICKS {
-            {advance_wave}(&mut game);
+            {advance_wave_clock}(&mut game);
+            {apply_wave_mode}(&mut game);
         }
         assert_eq!(game.modes[0], MODE_PURSUE);
     }
@@ -210,6 +214,7 @@ mod contract {
     fn an_adversary_moves_toward_the_actor_or_stays() {
         let mut game = open_game();
         {place_adversaries}(&mut game, 1);
+        {advance_clock}(&mut game);
         {release_adversaries}(&mut game);
         let before = game.adversaries[0];
         let (px, py) = game.actor;
@@ -222,6 +227,7 @@ mod contract {
             {place_adversaries}(&mut exit_game, 1);
             let mut left = false;
             for _ in 0..128 {
+                {advance_clock}(&mut exit_game);
                 {release_adversaries}(&mut exit_game);
                 {advance_adversaries}(&mut exit_game);
                 let (gx, gy) = exit_game.adversaries[0];

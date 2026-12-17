@@ -121,8 +121,10 @@ fn main() {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
             }
         }
+        {advance_clock}(&mut {state});
         {release_adversaries}(&mut {state});
-        {advance_wave}(&mut {state});
+        {advance_wave_clock}(&mut {state});
+        {apply_wave_mode}(&mut {state});
         {move_actor}(&mut {state});
         {advance_adversaries}(&mut {state});
         {advance_window}(&mut {state});
