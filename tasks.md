@@ -75,12 +75,21 @@
 - `[x]` **L5 — Gate and receipts.** Targeted tests, full `rheo-reason` lib
   (847), `rheo-code` lib (132), CLI `train` (10), CLI `domain_learning` (10),
   and clippy across `rheo-core`/`rheo-reason`/`rheo-code`/`rheo-host`/`rheo-cli`
-  pass. Known baseline failure remains
-  `rheo-host::plan::tests::program_creation_prompts_plan_from_their_books`
-  (also fails on HEAD before these changes). `rheo-cli/src/library.rs` ignores
-  structural `document_form` schemes when computing discourse question-form
-  ratios so library candidate reordering is unchanged. Live reload: `rheo serve`
-  restarted (`pid=1198982`, `http://127.0.0.1:8787 health=ok`) and 4 OpenCode
-  MCP connections reconnected on the new binary.
+  pass. `rheo-cli/src/library.rs` ignores structural `document_form` schemes
+  when computing discourse question-form ratios so library candidate reordering
+  is unchanged. Live reload: `rheo serve` restarted
+  (`http://127.0.0.1:8787 health=ok`) and 4 OpenCode MCP connections reconnected
+  on the new binary.
   - Falsifier: clippy `-D warnings`; `rheo-cli --test train`; model verify;
     live service/MCP reload.
+- `[x]` **L6 — Repair the Bun plan-battery baseline.** A listing's scope now
+  includes the short prose intro after its nearest section heading, so a
+  section titled `HTTP Server` that introduces `web applications` scopes its
+  `server.js` listing for `make a web server program in Bun`. The window is
+  capped at 8 prose lines and stops at headings/labels, preserving unrelated
+  refusals.
+  - Falsifier:
+    `plugin-bash::tests::section_intro_prose_scopes_multi_word_artifacts`
+    plans `server.js` with `Bun.serve`; existing unrelated-listing refusal
+    still passes; `rheo-host --lib program_creation_prompts_plan_from_their_books`
+    passes.

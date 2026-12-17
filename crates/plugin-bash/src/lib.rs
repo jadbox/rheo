@@ -2675,6 +2675,7 @@ fn heading_context_words(
 ) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
     let mut count = 0usize;
+    let mut nearest_heading = None;
     for at in (0..index).rev() {
         if index.saturating_sub(at) > 300 {
             break;
@@ -2684,9 +2685,46 @@ fn heading_context_words(
             continue;
         }
         if section_heading(line) || (title_heading(line) && !running_header(lines, at)) {
+            if nearest_heading.is_none() {
+                nearest_heading = Some(at);
+            }
             out.extend(words(line));
             count += 1;
             if count >= 5 {
+                break;
+            }
+        }
+    }
+    // The section's introductory prose scopes its listings too: a section
+    // titled "HTTP Server" may introduce "web applications" before its code.
+    // Keep the window short and prose-only so incidental body words from a
+    // long section cannot broaden artifact matching.
+    if let Some(heading_at) = nearest_heading {
+        let mut seen = 0usize;
+        for raw in lines
+            .iter()
+            .skip(heading_at + 1)
+            .take(index.saturating_sub(heading_at + 1))
+        {
+            let line = raw.1.trim();
+            if line.is_empty()
+                || furniture.contains(line)
+                || line.chars().all(|ch| ch.is_ascii_digit())
+                || line.starts_with("=== page")
+            {
+                continue;
+            }
+            if section_heading(line) || listing_label(line).is_some() {
+                break;
+            }
+            if line.split_whitespace().count() < 2
+                || looks_like_code(std::slice::from_ref(&line.to_string()))
+            {
+                continue;
+            }
+            out.extend(words(line));
+            seen += 1;
+            if seen >= 8 {
                 break;
             }
         }
@@ -5184,5 +5222,29 @@ mod tests {
         let command = &steps[0].command;
         assert!(command.contains("<table>"), "{command}");
         assert!(command.contains("</table>"), "{command}");
+    }
+
+    #[test]
+    fn section_intro_prose_scopes_multi_word_artifacts() {
+        let root = PathBuf::from("/tmp/rheo-section-intro-test");
+        let pages = vec![
+            Page {
+                number: 40,
+                text: "2.2.4 Running a Bun HTTP Server\nBun includes a built-in HTTP server API, making it easy to build web applications without additional dependencies.\n1. Creating a Simple HTTP Server\nCreate a new file named server.js:\n".to_string(),
+            },
+            Page {
+                number: 41,
+                text: "touch server.js\nOpen the file and add the following code:\nconst server = Bun.serve({\nport: 3000,\nfetch(req) {\nreturn new Response(\"Hello from Bun HTTP server!\");\n},\n});\nconsole.log(server.port);\n$ bun server.js\n".to_string(),
+            },
+        ];
+        let steps = plan(
+            "make a web server program in Bun",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("section intro scopes the server listing");
+        assert!(steps[0].command.contains("cat > server.js"), "{steps:?}");
+        assert!(steps[0].command.contains("Bun.serve"), "{steps:?}");
     }
 }
