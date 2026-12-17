@@ -5,11 +5,12 @@ use crate::ocr::{self, OcrOptions};
 use rheo_code::test_plan::{
     Action, Assertion, CaseResult, CaseStatus, FileObservation, FrameCheck, FrameObservation,
     HttpObservation, InputEvent, MatchOutcome, Observation, OcrObservation, Probe,
-    ProcessObservation, SqliteObservation, StepResult, TestPlan, TestReport, ToolVersion,
-    match_assertion, observation_json, json_pointer,
+    LawReplayReport, ProcessObservation, SqliteObservation, StepResult, TestPlan, TestReport,
+    ToolVersion, match_assertion, observation_json, json_pointer,
 };
+use rheo_reason::learned::derive_facts;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -135,12 +136,45 @@ impl TestRunner {
         for case in &plan.cases {
             cases.push(self.run_case(plan, &plan_id, case, &binary)?);
         }
+        let law_replay = plan.learned_laws.as_ref().map(|laws| {
+            let all_matched = cases
+                .iter()
+                .all(|case| case.status == CaseStatus::Matched);
+            let mut facts = laws.facts.clone();
+            for case in &cases {
+                facts.push(format!("executed(program,{})", case.id));
+                if case.status == CaseStatus::Matched {
+                    facts.push(format!("passed(program,{})", case.id));
+                }
+            }
+            if all_matched {
+                facts.push("has_true_premises(program)".to_string());
+                facts.push("has_runtime_witness(program)".to_string());
+            }
+            let closure = derive_facts(&laws.rules, &facts);
+            let base: BTreeSet<String> = laws.facts.iter().cloned().collect();
+            let derived: Vec<String> = closure
+                .iter()
+                .filter(|fact| !base.contains(*fact))
+                .cloned()
+                .collect();
+            let matched = laws
+                .expected
+                .iter()
+                .all(|expected| closure.contains(expected));
+            LawReplayReport {
+                derived,
+                expected: laws.expected.clone(),
+                matched,
+            }
+        });
         Ok(TestReport {
             plan_id,
             feature_id: plan.feature_id.clone(),
             target: plan.target.clone(),
             tools,
             cases,
+            law_replay,
         })
     }
 
@@ -1184,7 +1218,7 @@ pub fn render_plan_json(plan: &TestPlan) -> Value {
 mod tests {
     use super::*;
     use rheo_code::proposal::Citation;
-    use rheo_code::test_plan::{TestCase, TestPlan, Step};
+    use rheo_code::test_plan::{LearnedLawPlan, Step, TestCase, TestPlan};
 
     fn script_plan(dir: &Path, script: &str) -> TestPlan {
         let tool = dir.join("bin").join("tool");
@@ -1231,6 +1265,39 @@ mod tests {
         let text = report.render_text();
         assert!(text.contains("expected: exit code 0"), "{text}");
         assert!(text.contains("goodbye") || text.contains("exit Some(2)"), "{text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn learned_laws_replay_over_runtime_case_facts() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-test-runner-{}-law-replay",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        let runner = TestRunner::new(&dir);
+        let laws = LearnedLawPlan {
+            rules: vec![
+                "valid(?a) :- has_valid_form(?a).".to_string(),
+                "sound(?a) :- valid(?a), has_true_premises(?a).".to_string(),
+            ],
+            facts: vec!["has_valid_form(program)".to_string()],
+            expected: vec!["valid(program)".to_string(), "sound(program)".to_string()],
+        };
+        let plan = script_plan(&dir, "echo hello").with_learned_laws(laws.clone());
+        let report = runner.run(&plan).expect("run");
+        let replay = report.law_replay.as_ref().expect("law replay");
+        assert!(replay.matched, "{replay:?}");
+        assert!(replay.derived.contains(&"sound(program)".to_string()), "{replay:?}");
+        assert!(report.render_text().contains("law replay: matched"), "{}", report.render_text());
+
+        let bad = script_plan(&dir, "echo goodbye; exit 2").with_learned_laws(laws);
+        let report = runner.run(&bad).expect("run bad");
+        assert_eq!(report.status(), CaseStatus::Failed);
+        let replay = report.law_replay.as_ref().expect("law replay");
+        assert!(!replay.matched, "{replay:?}");
+        assert!(!replay.derived.contains(&"sound(program)".to_string()));
         let _ = fs::remove_dir_all(&dir);
     }
 

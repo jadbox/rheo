@@ -12,7 +12,7 @@ use crate::test_plan::{Action, Assertion, Step, TestCase, TestPlan};
 use rheo_reason::form::{self, FormMatch};
 use rheo_reason::presentation::PresentationStyle;
 use rheo_reason::program_plan::ProgramPlan;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn plan_for_program(
     plan: &ProgramPlan,
@@ -120,14 +120,15 @@ fn game_loop_plan(
     let required_capabilities = crate::test_plan::capabilities_for_cases(&cases);
     let mut citations = vec![citation];
     citations.extend(learned_citations(plan));
-    Ok(TestPlan::new(
+    let test_plan = TestPlan::new(
         plan.name.clone(),
         citations,
         required_capabilities,
         format!("target/debug/{binary}"),
         cases,
     )
-    .with_form("game_loop"))
+    .with_form("game_loop");
+    Ok(attach_learned_laws(plan, test_plan))
 }
 
 fn maze_plan(
@@ -247,14 +248,42 @@ fn maze_plan(
         }
     }
     let required_capabilities = crate::test_plan::capabilities_for_cases(&cases);
-    Ok(TestPlan::new(
+    let test_plan = TestPlan::new(
         plan.name.clone(),
         citations,
         required_capabilities,
         format!("target/debug/{binary}"),
         cases,
     )
-    .with_form("maze"))
+    .with_form("maze");
+    Ok(attach_learned_laws(plan, test_plan))
+}
+
+fn attach_learned_laws(plan: &ProgramPlan, test_plan: TestPlan) -> TestPlan {
+    let rules: Vec<String> = plan
+        .learned
+        .iter()
+        .filter_map(|contribution| contribution.replay.as_ref())
+        .map(|replay| replay.rule.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if rules.is_empty() {
+        return test_plan;
+    }
+    let expected: Vec<String> = plan
+        .learned
+        .iter()
+        .filter_map(|contribution| contribution.replay.as_ref())
+        .map(|replay| replay.derived.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    test_plan.with_learned_laws(crate::test_plan::LearnedLawPlan {
+        rules,
+        facts: rheo_reason::learned::plan_facts(plan),
+        expected,
+    })
 }
 
 fn normalize_family(family: &str) -> &'static str {
@@ -375,6 +404,12 @@ mod tests {
             citation.file.display().to_string().contains("learned-form:construction:generalized_loop")
                 && citation.sentence.contains("library:books/rust_book.pdf")
         }), "{:?}", plan.acceptance);
+        assert!(
+            plan.learned_laws
+                .as_ref()
+                .is_none_or(|laws| laws.rules.is_empty()),
+            "the synthetic context has no law form"
+        );
     }
 
     #[test]

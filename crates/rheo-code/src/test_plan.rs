@@ -8,6 +8,20 @@ use crate::proposal::Citation;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct LearnedLawPlan {
+    pub rules: Vec<String>,
+    pub facts: Vec<String>,
+    pub expected: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LawReplayReport {
+    pub derived: Vec<String>,
+    pub expected: Vec<String>,
+    pub matched: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TestPlan {
     pub feature_id: String,
@@ -18,6 +32,8 @@ pub struct TestPlan {
     pub target: String,
     pub cases: Vec<TestCase>,
     pub timeout_ms: u64,
+    /// Learned Horn laws replayed over plan facts and runtime observations.
+    pub learned_laws: Option<LearnedLawPlan>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +177,7 @@ impl TestPlan {
             target: target.into(),
             cases,
             timeout_ms: 120_000,
+            learned_laws: None,
         }
     }
 
@@ -169,8 +186,13 @@ impl TestPlan {
         self
     }
 
+    pub fn with_learned_laws(mut self, laws: LearnedLawPlan) -> Self {
+        self.learned_laws = Some(laws);
+        self
+    }
+
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut value = json!({
             "schema": "test-plan/v1",
             "feature_id": self.feature_id,
             "form": self.form,
@@ -179,7 +201,15 @@ impl TestPlan {
             "target": self.target,
             "timeout_ms": self.timeout_ms,
             "cases": self.cases.iter().map(TestCase::to_json).collect::<Vec<_>>(),
-        })
+        });
+        if let Some(laws) = &self.learned_laws {
+            value["learned_laws"] = json!({
+                "rules": laws.rules,
+                "facts": laws.facts,
+                "expected": laws.expected,
+            });
+        }
+        value
     }
 
     pub fn id(&self) -> String {
@@ -426,6 +456,14 @@ pub fn plan_from_json(value: &Value) -> Result<TestPlan, String> {
         .iter()
         .map(case_from_json)
         .collect::<Result<Vec<_>, String>>()?;
+    let learned_laws = match value.get("learned_laws") {
+        Some(laws) => Some(LearnedLawPlan {
+            rules: strings(laws.get("rules"))?,
+            facts: strings(laws.get("facts"))?,
+            expected: strings(laws.get("expected"))?,
+        }),
+        None => None,
+    };
     Ok(TestPlan {
         feature_id,
         form: value.get("form").and_then(Value::as_str).map(str::to_string),
@@ -434,6 +472,7 @@ pub fn plan_from_json(value: &Value) -> Result<TestPlan, String> {
         target,
         cases,
         timeout_ms,
+        learned_laws,
     })
 }
 
@@ -1138,11 +1177,18 @@ pub struct TestReport {
     pub target: String,
     pub tools: Vec<ToolVersion>,
     pub cases: Vec<CaseResult>,
+    /// Runtime replay of learned Horn laws over plan + observation facts.
+    pub law_replay: Option<LawReplayReport>,
 }
 
 impl TestReport {
     pub fn status(&self) -> CaseStatus {
-        if self.cases.iter().any(|case| case.status == CaseStatus::Failed) {
+        if self.cases.iter().any(|case| case.status == CaseStatus::Failed)
+            || self
+                .law_replay
+                .as_ref()
+                .is_some_and(|replay| !replay.matched)
+        {
             CaseStatus::Failed
         } else if self.cases.iter().any(|case| case.status == CaseStatus::Refused) {
             CaseStatus::Refused
@@ -1160,7 +1206,7 @@ impl TestReport {
 
     pub fn to_json(&self) -> Value {
         let (matched, failed, refused) = self.counts();
-        json!({
+        let mut value = json!({
             "schema": "test-report/v1",
             "plan_id": self.plan_id,
             "feature_id": self.feature_id,
@@ -1170,11 +1216,19 @@ impl TestReport {
             "summary": {"matched": matched, "failed": failed, "refused": refused},
             "outcome": self.status().label(),
             "digest": self.stable_digest(),
-        })
+        });
+        if let Some(replay) = &self.law_replay {
+            value["law_replay"] = json!({
+                "derived": replay.derived,
+                "expected": replay.expected,
+                "matched": replay.matched,
+            });
+        }
+        value
     }
 
     pub fn stable_digest(&self) -> String {
-        let stable = json!({
+        let mut stable = json!({
             "plan_id": self.plan_id,
             "feature_id": self.feature_id,
             "cases": self.cases.iter().map(|case| json!({
@@ -1188,6 +1242,13 @@ impl TestReport {
             })).collect::<Vec<_>>(),
             "outcome": self.status().label(),
         });
+        if let Some(replay) = &self.law_replay {
+            stable["law_replay"] = json!({
+                "derived": replay.derived,
+                "expected": replay.expected,
+                "matched": replay.matched,
+            });
+        }
         format!("{:016x}", rheo_effect::document_hash(&stable.to_string()))
     }
 
@@ -1235,6 +1296,13 @@ impl TestReport {
                     }
                 }
             }
+        }
+        if let Some(replay) = &self.law_replay {
+            out.push_str(&format!(
+                "law replay: {} (derived: {})\n",
+                if replay.matched { "matched" } else { "MISMATCH" },
+                replay.derived.join(", ")
+            ));
         }
         out.push_str(&format!(
             "summary: {matched} matched; {failed} failed; {refused} refused\n"
@@ -1478,6 +1546,7 @@ mod tests {
                     }],
                 }],
             }],
+            law_replay: None,
         };
         let mut other = report.clone();
         other.target = "/tmp/other/target/debug/kv".into();

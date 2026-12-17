@@ -42,6 +42,9 @@ impl LearnedContext {
 pub struct LearnedReplay {
     pub rule: String,
     pub derived: String,
+    /// Derivation needs runtime-observed facts (for example all test cases
+    /// passing), not only the plan fact ledger.
+    pub runtime: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +118,21 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
     {
         operation_tokens.push("bind");
     }
+    if kinds.contains(&ComponentKind::State) {
+        operation_tokens.push("state");
+    }
+    if kinds.contains(&ComponentKind::Render) {
+        operation_tokens.push("output");
+    }
+    if kinds.contains(&ComponentKind::Loop) {
+        operation_tokens.push("while");
+    }
+    if kinds.contains(&ComponentKind::Score)
+        || kinds.contains(&ComponentKind::Growth)
+        || kinds.contains(&ComponentKind::State)
+    {
+        operation_tokens.push("return");
+    }
     if [
         ComponentKind::Collision,
         ComponentKind::Adversary,
@@ -124,6 +142,7 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
     .any(|kind| kinds.contains(kind))
     {
         operation_tokens.push("when");
+        operation_tokens.push("otherwise");
     }
     if [ComponentKind::Motion, ComponentKind::Render]
         .iter()
@@ -334,11 +353,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             }
             contributions.push(LearnedContribution {
                 scheme: "operation".to_string(),
-                form: if form.name.is_empty() {
-                    "operation".to_string()
-                } else {
-                    form.name.clone()
-                },
+                form: format!("operations({})", shared.join("+")),
                 obligation: format!("operations {}", shared.join(", ")),
                 sources: form.sources.iter().take(4).cloned().collect(),
                 replay: None,
@@ -347,7 +362,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
                 .iter()
                 .filter(|item| item.scheme == "operation")
                 .count()
-                >= 6
+                >= 10
             {
                 break;
             }
@@ -376,7 +391,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
                 }
             }
         }
-        for token in definition_tokens.into_iter().take(2) {
+        for token in definition_tokens.into_iter().take(3) {
             let matching: Vec<&LearnedForm> = context
                 .forms
                 .iter()
@@ -405,6 +420,15 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             "rule form body -> head",
             1,
         );
+        add_shape_group(
+            &mut contributions,
+            plan,
+            context,
+            "argument",
+            &["premise", "conclusion"],
+            "argument form premise -> conclusion",
+            1,
+        );
     }
     if plan.components.iter().any(|component| {
         matches!(
@@ -425,15 +449,13 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             1,
         );
     }
-    add_shape_group(
-        &mut contributions,
-        plan,
-        context,
-        "proof",
-        &["claim", "support"],
-        "claim supported by support",
-        1,
-    );
+    for (scheme, slots, obligation) in [
+        ("proof", &["claim", "support"][..], "claim supported by support"),
+        ("theorem", &["claim"][..], "theorem claim"),
+        ("lemma", &["claim"][..], "lemma claim"),
+    ] {
+        add_shape_group(&mut contributions, plan, context, scheme, slots, obligation, 1);
+    }
     // Domain-model term forms: vocabulary shared across books that matches the
     // plan's component/effect vocabulary.
     let mut term_demand: BTreeSet<&str> = BTreeSet::new();
@@ -528,6 +550,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
         entry.matched = entry.matched.max(matched);
     }
     let base_facts = plan_facts(plan);
+    let base_set: BTreeSet<String> = base_facts.iter().cloned().collect();
     let mut laws = law_groups.into_iter().collect::<Vec<_>>();
     laws.sort_by(|left, right| {
         right
@@ -537,17 +560,35 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             .then_with(|| right.1.sources.len().cmp(&left.1.sources.len()))
             .then_with(|| left.0.cmp(&right.0))
     });
+    let all_rules: Vec<String> = laws.iter().map(|((_, expression), _)| expression.clone()).collect();
+    let potential_runtime: Vec<String> = base_facts
+        .iter()
+        .cloned()
+        .chain([
+            "has_true_premises(program)".to_string(),
+            "has_runtime_witness(program)".to_string(),
+        ])
+        .collect();
+    let static_closure = derive_facts(&all_rules, &base_facts);
+    let runtime_closure = derive_facts(&all_rules, &potential_runtime);
+    let head_fact = |closure: &BTreeSet<String>, expression: &str| -> Option<String> {
+        let (head, _) = parse_horn_rule(expression)?;
+        let prefix = format!("{}(", head.pred);
+        closure
+            .iter()
+            .find(|fact| fact.starts_with(&prefix) && !base_set.contains(*fact))
+            .cloned()
+    };
     let mut law_count = 0usize;
     for ((name, expression), group) in laws {
-        if law_count >= 6 {
+        if law_count >= 8 {
             break;
         }
-        let base_set: BTreeSet<String> = base_facts.iter().cloned().collect();
-        let derived = derive_facts(std::slice::from_ref(&expression), &base_facts)
-            .into_iter()
-            .filter(|fact| !base_set.contains(fact))
-            .collect::<Vec<_>>();
-        let Some(derived) = derived.into_iter().next() else {
+        let (derived, runtime) = if let Some(fact) = head_fact(&static_closure, &expression) {
+            (fact, false)
+        } else if let Some(fact) = head_fact(&runtime_closure, &expression) {
+            (fact, true)
+        } else {
             continue;
         };
         contributions.push(LearnedContribution {
@@ -563,7 +604,11 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
                 format!("{name}: {expression}")
             },
             sources: group.sources.into_iter().take(4).collect(),
-            replay: Some(LearnedReplay { rule: expression, derived }),
+            replay: Some(LearnedReplay {
+                rule: expression,
+                derived,
+                runtime,
+            }),
         });
         law_count += 1;
     }
@@ -631,7 +676,7 @@ fn add_shape_group(
     }
 }
 
-fn plan_facts(plan: &ProgramPlan) -> Vec<String> {
+pub fn plan_facts(plan: &ProgramPlan) -> Vec<String> {
     let mut facts = BTreeSet::new();
     for component in &plan.components {
         facts.insert(format!("has_component(program,{})", component.kind.label()));
@@ -791,7 +836,7 @@ fn match_horn_body(
     }
 }
 
-fn derive_facts(rules: &[String], facts: &[String]) -> BTreeSet<String> {
+pub fn derive_facts(rules: &[String], facts: &[String]) -> BTreeSet<String> {
     let parsed_rules: Vec<(HornAtom, Vec<HornAtom>)> =
         rules.iter().filter_map(|rule| parse_horn_rule(rule)).collect();
     let mut known: BTreeSet<String> = facts.iter().cloned().collect();
@@ -830,6 +875,7 @@ pub fn replay_source(plan: &ProgramPlan) -> Option<String> {
         .learned
         .iter()
         .filter_map(|contribution| contribution.replay.as_ref())
+        .filter(|replay| !replay.runtime)
         .collect();
     if replays.is_empty() {
         return None;
@@ -1033,6 +1079,30 @@ mod tests {
                         "library:books/rust_book.pdf",
                     )
                 },
+                LearnedForm {
+                    expression: "valid(?a) :- has_valid_form(?a).".to_string(),
+                    ..form(
+                        "law",
+                        "valid",
+                        &[],
+                        &[],
+                        &[],
+                        &["valid", "form"],
+                        "library:books/stem/OpenLogic-forallx-Calgary.txt",
+                    )
+                },
+                LearnedForm {
+                    expression: "sound(?a) :- valid(?a), has_true_premises(?a).".to_string(),
+                    ..form(
+                        "law",
+                        "sound",
+                        &[],
+                        &[],
+                        &[],
+                        &["sound", "valid", "true", "premises"],
+                        "library:books/stem/OpenLogic-forallx-Calgary.txt",
+                    )
+                },
                 form(
                     "component",
                     "component",
@@ -1128,7 +1198,17 @@ mod tests {
             .learned
             .iter()
             .any(|item| item.replay.is_some()));
-        assert!(replay_source(&plan).is_some_and(|source| source.contains("learned_laws_replay")));
+        let static_source = replay_source(&plan).expect("static replay source");
+        assert!(static_source.contains("learned_laws_replay"));
+        assert!(!static_source.contains("sound(program)"));
+        assert!(plan
+            .learned
+            .iter()
+            .any(|item| item.scheme == "law" && item.form == "sound" && item.replay.as_ref().is_some_and(|replay| replay.runtime)));
+        assert!(plan
+            .learned
+            .iter()
+            .any(|item| item.scheme == "law" && item.form == "valid" && item.replay.as_ref().is_some_and(|replay| !replay.runtime)));
         assert!(!plan.learned.iter().any(|item| item.form == "output_only"));
         assert!(plan
             .learned

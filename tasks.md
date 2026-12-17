@@ -263,7 +263,27 @@
   source/build output.
   *Falsifier:* unrelated product/domain vocabulary matches; conflicts or
   single-source code identifiers enter; contribution sources omit the book
-  that supplied the form; duplicate rules are listed twice.## Measurements (2026-12-16)
+  that supplied the form; duplicate rules are listed twice.- [x] **T27 — Runtime law replay through TestPlan/TestRunner/TestReport.**
+  Carry learned Horn rules, plan facts, and expected derivations on `TestPlan`
+  (JSON/round-trip preserved); `TestRunner` derives runtime facts from actual
+  case outcomes (`executed`, `passed`, `has_true_premises`,
+  `has_runtime_witness`) and evaluates the same rules over plan + runtime
+  facts. `TestReport.law_replay` records derived/expected/matched, affects
+  status/digest/JSON/text; runtime-only laws (`sound` from logic rules) are
+  marked `runtime` and excluded from the static crate replay.
+  *Falsifier:* runtime facts are never used; law replay cannot fail report
+  status; runtime-only law appears in static generated test; plan JSON loses
+  learned rules/facts/expected on round-trip.
+
+- [x] **T28 — Broader abstract form coverage without noise.**
+  Extend operation demand tokens (`state`, `output`, `while`, `return`,
+  `otherwise`) and distinct operation contribution labels, add definition
+  `predicate` and `argument`/`theorem`/`lemma` proof-family forms, and keep
+  term filtering precision-gated. Re-validate Pac-Man build contribution count
+  and generated replay tests.
+  *Falsifier:* contribution labels duplicate ambiguous operations; unrelated
+  prose forms enter without a matching plan obligation; contribution count
+  drops or replay fails.## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
   form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
@@ -412,3 +432,15 @@
   laws (`provides_role`, `uses_component`, `uses_effect`). Generated crate has
   10 tests (9 contract + `learned_laws_replay`) and passes all 10; replay
   derives actual heads (e.g. `uses(program,state)`, `provides_role(program,write)`).
+
+- Runtime replay dogfood `tmpagents/pacman-library-runtime` built only by Rheo
+  with shape + domain models: 3/3 matched, report
+  `.rheo/reports/b674921a1afa7b0c.json`; **34 learned contributions** (up from
+  26): 10 operation patterns, 3 definitions, argument/theorem/lemma/proof,
+  component, equation, rule, conditional, 2 construction, 7 terms, 3 laws.
+  Generated crate 10 tests pass; test-runner report includes
+  `law replay: matched` over plan + runtime facts `executed`, `passed`,
+  `has_true_premises`, `has_runtime_witness`, and derived `provides_role` /
+  `uses` / `uses_effect` heads. `formal_logic` sound/valid domain is blessed
+  provenance (not library), so only the runtime replay unit test exercises a
+  runtime-only `sound(program)` law; library-sourced rules stay in the dogfood.

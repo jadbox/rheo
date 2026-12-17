@@ -328,3 +328,22 @@ sources; only `library:` provenance is admitted. Dogfood
 `tmpagents/pacman-library-replay2` built only by Rheo: 3/3 matched, report
 `.rheo/reports/b9d5e5ffb3ec7006.json`, 26 learned contributions and 10 passing
 generated tests including `learned_laws_replay`.
+
+
+**Runtime law replay and broader book forms (2026-12-16).** `TestPlan` now
+carries optional `learned_laws { rules, facts, expected }` (JSON round-trip
+preserved; omitted when empty). `TestRunner` adds runtime facts from actual
+case outcomes — `executed(program,case)`, `passed(program,case)`,
+`has_true_premises(program)`, `has_runtime_witness(program)` — and evaluates
+the same Horn rules over plan + runtime facts. `TestReport.law_replay` records
+derived/expected/matched, participates in status/digest/JSON/text, and fails
+the report if expected runtime derivations are missing. `LearnedReplay.runtime`
+marks runtime-only laws (`sound` rules) so the generated crate's static
+`learned_law_replay` only replays plan-fact derivations. Shape coverage expands
+with operation tokens `state/output/while/return/otherwise`, distinct
+`operations(...)` labels, definitions `action/guard/predicate`, `argument`,
+`theorem`, `lemma`, and proof forms; term extraction stays precision-gated.
+Dogfood `tmpagents/pacman-library-runtime` built only by Rheo: 3/3 matched,
+report `.rheo/reports/b674921a1afa7b0c.json`, **34 learned contributions**
+(up from 26), 10 generated crate tests pass, and test-runner law replay is
+matched over runtime facts.
