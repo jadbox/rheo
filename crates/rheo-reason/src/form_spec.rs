@@ -76,13 +76,31 @@ pub enum FormTier {
 }
 
 impl FormTier {
-    pub fn label(self) -> &'static str {
+    pub fn canonical(self) -> plugin_api::Tier {
         match self {
-            Self::Builtin => "builtin",
-            Self::Observed => "observed",
-            Self::Inferred => "inferred",
-            Self::Hypothetical => "hypothetical",
+            Self::Builtin => plugin_api::Tier::Builtin,
+            Self::Observed => plugin_api::Tier::Observed,
+            Self::Inferred => plugin_api::Tier::Inferred,
+            Self::Hypothetical => plugin_api::Tier::Hypothetical,
         }
+    }
+
+    pub fn from_canonical(tier: plugin_api::Tier) -> Option<Self> {
+        match tier {
+            plugin_api::Tier::Builtin => Some(Self::Builtin),
+            plugin_api::Tier::Observed => Some(Self::Observed),
+            plugin_api::Tier::Inferred => Some(Self::Inferred),
+            plugin_api::Tier::Hypothetical => Some(Self::Hypothetical),
+            _ => None,
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        Self::from_canonical(plugin_api::Tier::from_label(label)?)
+    }
+
+    pub fn label(self) -> &'static str {
+        self.canonical().label()
     }
 }
 

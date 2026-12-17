@@ -2297,7 +2297,7 @@ fn mark_proposal_failure(extraction: &mut BookExtraction, reason: &str) {
     extraction.evidence.cause = Some(cause.clone());
     extraction.candidate.admission = Some(extraction.evidence.compute_id());
     extraction.candidate.cause = Some(cause);
-    extraction.candidate.tier = "Hypothesized".to_string();
+    extraction.candidate.tier = plugin_api::Tier::Hypothesized.title().to_string();
     crate::domain::seal_candidate(&mut extraction.candidate);
 }
 

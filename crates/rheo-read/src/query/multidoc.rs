@@ -75,12 +75,30 @@ pub enum Tier {
 }
 
 impl Tier {
-    pub fn label(self) -> &'static str {
+    pub fn canonical(self) -> plugin_api::Tier {
         match self {
-            Tier::Observed => "Observed",
-            Tier::Coverage => "Coverage",
-            Tier::Hypothetical => "Hypothetical",
+            Tier::Observed => plugin_api::Tier::Observed,
+            Tier::Coverage => plugin_api::Tier::Coverage,
+            Tier::Hypothetical => plugin_api::Tier::Hypothetical,
         }
+    }
+
+    pub fn from_canonical(tier: plugin_api::Tier) -> Option<Self> {
+        match tier {
+            plugin_api::Tier::Observed => Some(Tier::Observed),
+            plugin_api::Tier::Coverage => Some(Tier::Coverage),
+            plugin_api::Tier::Hypothetical => Some(Tier::Hypothetical),
+            _ => None,
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        Self::from_canonical(plugin_api::Tier::from_label(label)?)
+    }
+
+    /// Reader scope output keeps its historical Title-case spelling.
+    pub fn label(self) -> &'static str {
+        self.canonical().title()
     }
 }
 
@@ -468,8 +486,8 @@ pub fn verify_certificate(
         let tier = witness
             .get("tier")
             .and_then(|value| value.as_str())
-            .unwrap_or("Observed");
-        if tier == "Observed"
+            .unwrap_or(Tier::Observed.label());
+        if tier == Tier::Observed.label()
             && let Some(sources) = sources
         {
             let source = sources

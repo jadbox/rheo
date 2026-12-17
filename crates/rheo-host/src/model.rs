@@ -24,7 +24,7 @@ pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
 pub const MODEL_EXTRACTOR: &str = "shape-extractor/v9";
-pub const SHAPE_TIER: &str = "Inferred";
+pub const SHAPE_TIER: &str = plugin_api::Tier::Inferred.title();
 
 pub const RELATION_KINDS: [&str; 8] = [
     "generalizes",

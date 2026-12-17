@@ -3,7 +3,7 @@
 //! relations, laws, fingerprints); exact source spans come from the domain
 //! ledger and attached library hits. No source prose is copied.
 
-use crate::domain::{ClaimSpan, DOMAIN_TIER_DECLARED, DomainModel, DomainRecord};
+use crate::domain::{ClaimSpan, DomainModel, DomainRecord};
 use crate::finding::{Finding, LibraryDocument, attach_library_spans};
 use rheo_reason::canonical::fnv1a64;
 use rheo_reason::form_document::DocumentFinding;
@@ -24,9 +24,8 @@ pub struct ResolvedDocumentTopic {
 }
 
 fn tier_of(tier: &str) -> FormTier {
-    match tier {
-        "Observed" => FormTier::Observed,
-        DOMAIN_TIER_DECLARED => FormTier::Observed,
+    match plugin_api::Tier::from_label(tier) {
+        Some(plugin_api::Tier::Observed | plugin_api::Tier::Declared) => FormTier::Observed,
         _ => FormTier::Inferred,
     }
 }

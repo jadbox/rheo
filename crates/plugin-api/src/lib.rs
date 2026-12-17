@@ -8,6 +8,9 @@
 //! only host-neutral types; a plugin crate never depends on another plugin.
 
 pub mod paths;
+pub mod tier;
+
+pub use tier::Tier;
 
 use std::path::Path;
 
