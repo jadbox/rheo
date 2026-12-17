@@ -1,6 +1,6 @@
-# Creative Writing Shapes — Deferred Proposal
+# Creative Writing, Style, and Document Forms — Deferred Proposal
 
-Status: deferred design note (2026-12-16). Not active work. Builds on the
+Status: deferred design note (2026-12-17). Not active work. Builds on the
 shared `FormSpec` IR, unified model compiler, learned template composition,
 form admission gate, form contracts, and append-only learning ledger.
 
@@ -19,13 +19,17 @@ output back through the same shape/evidence gates. If the material or shape
 does not cover a required slot, it refuses or emits an explicitly hypothetical
 outline—never invented facts.
 
+The same machinery should generalize to **style forms**—poetry, prose voice,
+and code writing style—without turning style into either a second template
+system or a path for copying book text into generated output.
+
 ## 1. Guide as tracked form data, not a second shape system
 
 The guide is a blessed pack with a content hash and license, like a tracked
 `DomainPack`. Human prose explains the shapes; normative content lives in
-fenced, machine-readable blocks. A parser compiles those blocks into the same
-`rheo_reason::form_spec::FormSpec` records used by concepts, templates, and
-learned forms. No Rust branch knows the names `paper` or `paragraph`.
+fenced, machine-readable blocks. A guide adapter compiles those blocks into the
+same `rheo_reason::form_spec::FormSpec` records used by concepts, templates,
+and learned forms. No Rust branch knows the names `paper` or `paragraph`.
 
 ````markdown
 # Writing Shapes
@@ -33,7 +37,7 @@ learned forms. No Rust branch knows the names `paper` or `paragraph`.
 Human explanation of the guide...
 
 ```rheo-shape paragraph
-slots: claim: claim, evidence: span*, explanation: claim?
+slots: claim: claim required, evidence: span* required, explanation: claim optional
 requires: claim.required
 order: claim -> evidence -> explanation
 grounding: claim => finding; span => source-span
@@ -41,7 +45,7 @@ renderer: claim -> evidence -> explanation
 ```
 
 ```rheo-shape paper
-slots: title: term, thesis: claim, body: paragraph*, conclusion: claim
+slots: title: term required, thesis: claim required, body: paragraph* required, conclusion: claim required
 requires: body.count >= 1
 order: title -> thesis -> body -> conclusion
 grounding: every claim slot resolves to a finding span
@@ -59,54 +63,59 @@ atoms: title_block, thesis_block, paragraph_block, conclusion_block
 
 ### Compilation into the shared form IR
 
+The guide is a **source adapter**, not a parallel model. It emits `FormSpec`
+entries into `FormCatalog` alongside built-in and learned forms.
+
 | Guide field | Shared representation |
 |---|---|
 | `rheo-shape` name | `FormSpec.id`, `FormScheme::Composite` |
-| `slots` + kinds | `FormSpec.slots` plus guide-side kind validation |
+| `slots` + kinds + bounds | `FormSpec.slots` as typed `FormSlot` records |
 | `requires` | `FormSpec.requires` |
 | `order` | `FormSpec.order` phase pairs |
 | `grounding` | `FormSpec.obligations` / `guards` |
 | `renderer`/atoms | `FormSpec.effects` / `FormBody` atom composition |
-| `rheo-cardinality` | guide constraint compiled into plan/time bindings and `FormDemand` |
-| guide hash/license | `FormSpec.provenance` / tier (`Observed` for blessed guide entries) |
+| `rheo-cardinality` | typed slot cardinality constraint routed into `FormDemand` bindings |
+| guide hash/license | `FormSpec.provenance` with guide digest and tier |
 
 New genres (`memo`, `lesson`, `RFC`, `theorem-proof-note`) are guide data, not
 new code. A guide entry that names an unknown renderer atom, missing template,
-or malformed slot kind refuses at compile time by name.
+malformed slot kind, or inconsistent cardinality refuses at compile time by
+name.
 
-## 2. Compile the request into a form demand
+Before building the guide parser, promote slot kinds/cardinality/grounding into
+the shared `FormSpec`/`FormSlot` IR so program concepts, templates, learned
+forms, and writing shapes use one typed slot vocabulary.
+
+## 2. One goal model and one form demand
 
 `generate 4 paragraphs about Clifford math`:
 
 ```text
 Action: generate
-Shape: paragraph
+Goal shape: paragraph
 Count: 4
 Topic: canonical finding key `clifford_algebra`
-Demand: slots = {claim, evidence}, effects = {paragraph_block}
+FormDemand: slots {claim, evidence}, effects {paragraph_block}
 ```
 
 `generate a paper about Clifford math`:
 
 ```text
-Shape: paper
+Goal shape: paper
 Slots: body.paragraphs (guide default = 4)
 Topic: `clifford_algebra`
-Demand: slots = {title, thesis, body, conclusion}, effects = {paper_sections}
+FormDemand: slots {title, thesis, body, conclusion}, effects {paper_sections}
 ```
 
 Counting is a goal binding against the guide's cardinality constraint, not a
-hardcoded rule. The goal compiler constructs a `FormDemand` from shape slots
-and renderer effects and binds cardinality from the guide or request. An
-explicit count overrides a guide default only when the guide allows it.
-
-The same `FormDemand` matcher that selects concepts/templates for Pac-Man
-selects writing shapes: typed slots and effects first; lexical cues are only
-fallback ranking.
+hardcoded rule. One shared `PlanGoal` compiles into `FormDemand` plus bindings;
+program and document planners consume the same goal and diverge only at their
+renderer/oracle adapters. Lexical cues are fallback ranking, never the primary
+matcher.
 
 ## 3. Plan from findings, not statistical continuation
 
-Resolve the topic in the finding graph:
+Resolve the topic in the existing finding graph/knowledge ledger:
 
 - canonical term and aliases
 - definitions, claims, rules, equations, relations
@@ -115,8 +124,8 @@ Resolve the topic in the finding graph:
 
 Then solve the same deterministic planning problem as programs:
 
-1. Pick an admitted `FormSpec` whose slots, order, effects, and cardinality fit
-   the goal.
+1. Pick an admitted `FormSpec` whose typed slots, order, effects, cardinality,
+   and style constraints fit the goal.
 2. Allocate distinct findings to required slots (claim, evidence,
    explanation, paragraph, section); deduplicate equivalent claims.
 3. Verify every required slot has enough support and every grounding obligation
@@ -145,86 +154,178 @@ output:
 - are there ungrounded claims or contradictions?
 
 Failure means refusal or deterministic slot substitution—not an LLM rewrite.
-`rheo-code::form_contract` can explain the generated document from the same
-matched form obligations used for code; explanations are projected from form
-data, not source comments.
+Reuse `rheo-read` / `doc_outline` / existing prose readers for parse-back and
+`rheo-reason::induction` order/transition inducers for repeated document forms;
+do not add a second document parser or LGG subsystem.
 
-## 5. One law for programs and documents
+## 5. Shared oracle and admission architecture
 
-| Aspect | Program | Document |
-|---|---|---|
-| Guide / forms | architecture, function, guard contracts | paragraph/paper/report `FormSpec`s |
-| Findings | declared contracts, code shapes, tests | terms, claims, laws, spans |
-| Slots | inputs, effects, guards, returns | thesis, claim, evidence, explanation |
-| Renderer | declared code atoms/templates | declared document renderer atoms |
-| Oracle | compiler + tests + round-trip + mutants | parse-back + grounding + guide constraints + mutants |
-| Contract | `form_contract::explain_program` | same form obligations, document projection |
-| Update | `form_heal::heal_form` | same form-level update gate |
+The existing code admission gate is program-shaped. Before adding document
+admission, split the shared skeleton from the backend oracle:
 
-A document renderer atom is a declared template like
-`timed_window + window_mode_rule`: no raw source in a learned form.
+```rust
+trait FormOracle {
+    fn instantiate(...);          // plan -> rendered artifact/files
+    fn verify(...);               // compile+tests OR parse-back+grounding
+    fn law_replay(...);           // runtime/derived form obligations
+    fn mutants(...);              // planted faults must be killed
+}
+```
+
+- **Code oracle**: compiler, generated tests, runtime plan tests, rule mutants.
+- **Document oracle**: parse-back shape conformance, grounding, cardinality,
+  contradiction checks, planted ungrounded/misordered/missing-slot mutants.
+- Both use the same `AdmissionReceipt`, manifest recording, stage names,
+  digests, and named refusal causes.
+- Move generic contract projection into `rheo-reason::form_spec`; code and
+  document adapters attach concrete symbols/spans.
+- Generalize `form_heal` over a renderer strategy: code uses `form_heal`
+  today; document updates use the same red-before/green-after update gate.
+
+Code and document oracles are not equivalent: compilation/tests are exact for
+code; documents need parse-back plus grounding plus editorial acceptance.
+
+## 6. One atom registry for code and document renderers
+
+`LearnedTemplate` must not remain only a Rust-template replacement mechanism.
+Introduce a backend-tagged atom spec shared by code templates and document
+renderer atoms:
+
+- `AtomSpec { id, backend: Rust | DocumentGrammar | ..., params, fields, body }`
+- `FormBody::Composite` / `LearnedTemplate` compose declared atoms with port
+  forwarding and validated constants; raw source is always refused.
+- Learned composites can be named forms used by forms, not only replacements
+  for one emitted template.
+- Code atoms generate Rust; document atoms render structural prose/grammar;
+  poetry atoms render lines/stanzas with declared meter/rhyme constraints.
+
+This keeps `timed_window + window_mode_rule`, `paper_sections`, and a poem's
+line renderer in the same composition/validation/learning pipeline.
+
+## 7. Generalizing to poetry and code writing style
+
+The shared IR supports three layers without conflating them:
+
+1. **Structural forms** — slots, order, cardinality, grounding:
+   `paper`, `paragraph`, `function`, `CLI`, `memo`.
+2. **Style forms** — constraints on the renderer/templates:
+   - prose/poetry: sentence/line grammar, stanza count, rhyme scheme, meter,
+     line length, repetition/refrain, tone registers;
+   - code: naming conventions, module layout, doc-comment contract shape,
+     error-handling idiom, function size, test organization.
+3. **Renderer atoms** — backend emitters parameterized by style forms.
+
+### Poetry
+
+A poem is a `FormSpec` with style slots/constraints rather than a new engine
+branch:
+
+```text
+poem:
+  slots: title?, stanza*, line*
+  style: rhyme_scheme, meter, line_count, refrain?
+  renderer: poem_stanza_atoms
+  oracle: parse-back + form conformance + editorial review
+```
+
+Factual lines still ground to findings when the poem makes factual claims;
+otherwise the output is explicitly creative/`Hypothetical` with an editorial
+oracle. Book learning may induce rhyme/meter/refrain/structural patterns, but
+learned templates carry **parameters/constraints**, never copied lines or
+source phrases.
+
+### Code writing style
+
+A code style form is a constraint on code atoms/emitters, not a raw source
+template:
+
+```text
+rust_house_style:
+  constraints: naming_case, doc_contract, error_return, line_width, test_layout
+  renderer: rust_template_atoms
+  oracle: compile + tests + style conformance + mutation
+```
+
+Style learning from books/code extracts style parameters and structural
+patterns, then applies them by selecting/binding declared code atoms or a
+deterministic renderer transform. A style update must preserve contracts and
+tests; apply it through form-level `Update`/heal with a red-before/green-after
+witness. Never copy book code bodies into templates.
+
+### Trust and plagiarism boundary
+
+- Learned forms remain `Inferred` with source provenance until a guide edit
+  blesses them.
+- No raw source, poem lines, or prose spans enter a learned template; only
+  atom references, slot constraints, and validated constants.
+- Style conformance is not quality: poetry/prose style needs an editorial
+  oracle or human review; code style needs compiler/tests plus a style checker.
+- Admission for style forms requires held-out conformance/quality ablations
+  and a similarity/non-copy check against training sources.
+
+## 8. One law for programs, documents, and styles
+
+| Aspect | Program | Document / Poetry | Code style |
+|---|---|---|---|
+| Guide / forms | architecture, function, guard forms | paragraph/paper/poem forms | style constraint forms |
+| Findings | contracts, code shapes, tests | terms, claims, laws, spans | corpus idioms/patterns |
+| Slots | inputs, effects, guards, returns | thesis, claim, evidence, line, stanza | naming, docs, structure |
+| Renderer | declared Rust atoms | declared grammar/poetry atoms | code atoms + style bindings |
+| Oracle | compiler + tests + mutants | parse-back + grounding + mutants | compile + tests + style + mutants |
+| Contract | `form_contract` | same shared form obligations | same shared form obligations |
+| Update | `form_heal` | same update gate | same update gate |
+
 `generate --review` can require both a form guide and evidence ledger before
-emitting. Code generation remains stricter because compilation and tests are
-exact oracles; document generation pairs the guide with parse-back and
-editorial acceptance criteria.
+emitting. Document generation needs the guide plus editorial acceptance
+criteria; code generation remains anchored by compiler/tests.
 
-## 6. Learning writing shapes and renderer templates
+## 9. Learning shapes and styles from books
 
 The guide is the normative target; the model and corpus teach variation through
 the same learned-form pipeline as programs:
 
-- **Shape/domain model** — `rheo-host::form_model` compiles shape, domain, and
-  structural forms into one `FormCatalog`; writing patterns extracted from
-  books arrive as `FormTier::Inferred` forms with source spans/digests.
-- **Structural induction** — paragraph/paper sequences induce order forms
-  (`claim -> evidence -> explanation`, `intro -> body -> conclusion`) through
-  the shared order/transition inducers, not a document-specific learner.
-- **Atomic templates** — renderer blocks are declared atoms. A learned writing
-  template (`LearnedTemplate`) may compose existing renderer atoms with port
-  forwarding or validated constants; raw book prose/source is refused.
-- **Admission gate** — every candidate form/template passes the same ordered
-  stages: plan match, assemble/render, oracle check (parse-back/grounding for
-  documents; compile/tests for code), runtime law replay, and a planted mutant
-  (missing slot, reversed order, or ungrounded claim must be killed). Receipts
-  record source/generated digests, diff, report digest, mutant counts, and
-  refusals.
-- **Blessing** — a learned variant is promoted to a blessed guide entry only
-  by editing the guide after admission and held-out utility/grounding
-  ablations. Learned patterns remain proposals/witnesses until then.
+- **Model compiler** — shape, domain, structural, and guide forms compile
+  through `form_model` into one `FormCatalog`; candidates arrive as
+  `FormTier::Inferred` with digests/spans.
+- **Induction** — order/transition patterns (`claim -> evidence ->
+  explanation`, `intro -> body -> conclusion`, stanza/refrain structures) use
+  the shared inducers.
+- **Template composition** — `LearnedTemplate` composes declared atoms with
+  ports/constants; no raw source or copied lines.
+- **Admission gate** — plan match, assemble/render, oracle verification,
+  runtime law replay, and killed mutants; receipts record source/generated
+  digests, diff, report digest, mutant counts, refused causes, and held-out
+  style/conformance results.
+- **Blessing** — a candidate is promoted to a blessed guide entry only by a
+  guide edit after admission and held-out utility/grounding/style ablations.
+  Learned patterns remain proposals/witnesses until then.
 
-## 7. Hard boundary
+## 10. Reordered implementation slices
 
-Closed-loop synthesis is not statistical fluency. Intent → evidence → form
-unification → deterministic render → verification → ledgered feedback can
-produce grounded expository prose and structured programs, but open-ended
-style and creativity still need an explicit editorial oracle or human review.
-Shape conformance alone is not quality. If the finding graph lacks material or
-the guide lacks a shape, refuse by name rather than hallucinate.
+1. **Shared typed form IR** — add typed `FormSlot` kinds/cardinality/grounding
+   to `FormSpec`, extend `FormDemand`, and add one `PlanGoal` → `FormDemand`
+   compiler path for code and documents.
+2. **Generic oracle/admission/contract/heal** — extract `FormOracle` and move
+   current code admission/contract/update onto it with no behavior change;
+   add document oracle stages later.
+3. **Guide adapter** — parse `rheo-shape` / cardinality / renderer blocks into
+   `FormSpec` via the unified model compiler and `FormCatalog`; tests for
+   shape addition without code changes and named parse/refusal errors.
+4. **Shared atom registry** — backend-tagged atom specs, composite
+   `LearnedTemplate` bodies usable by forms, port/constant validation, and
+   no raw source.
+5. **Finding planner + deterministic document renderer + parse-back gate** —
+   slot allocation, dedup, cardinality, grounding obligations, missing-slot
+   named refusals, hypothetical outline, reuse readers/inducers.
+6. **Poetry and code style forms** — style constraints and style renderer
+   atoms; editorial/style oracles; similarity/non-copy gate; held-out ablations;
+   form-level update/heal.
+7. **Admission and curation** — book-induced writing/style forms/templates
+   pass the same admission gate; receipts and held-out results become
+   guide-edit proposals in the ledger.
 
-## 8. Slices when picked up
-
-1. **Guide pack compiler** — parse `rheo-shape` / `rheo-cardinality` /
-   `rheo-renderer` blocks, hash and license, and compile into `FormSpec`s in
-   `FormCatalog`; tests for shape addition without code changes and named
-   parse/refusal errors.
-2. **Goal compiler** — compile generate intent/count/topic into a `FormDemand`
-   plus cardinality bindings and finding lookup; tests for `4 paragraphs` and
-   `paper` defaults.
-3. **Finding planner** — slot allocation over typed form slots, dedup,
-   cardinality, grounding obligations, missing-slot named refusals, and
-   hypothetical outline; tests for insufficient evidence.
-4. **Deterministic render and parse-back gate** — renderer atom templates,
-   exact citations, shape round-trip, grounding and contradiction rejection;
-   reuse `form_contract` for explanation.
-5. **Shared program/document catalog** — code and document guides both compile
-   to `FormSpec`/`FormCatalog`; code uses compiler/tests/mutants, documents use
-   parse-back/grounding/mutants.
-6. **Learning and curation** — books induce candidate writing forms/templates
-   through `form_model`, `LearnedTemplate`, and `form_admission`; receipts and
-   held-out ablation results become guide-edit proposals in the ledger.
-
-Falsifier: a generated paragraph makes an ungrounded claim; a shape name
-requires a code change; a missing slot is filled by invention; render output
-does not parse back to its shape; a learned writing template contains raw
-source; a candidate is blessed without an admission receipt or held-out
-utility gate.
+Falsifier: a generated paragraph makes an ungrounded claim; a shape or style
+name requires a code change; a missing slot is filled by invention; render
+output does not parse back to its shape; a learned template contains raw source
+or copied lines; a style update breaks tests/contract; a candidate is blessed
+without an admission receipt or held-out utility/style gate.
