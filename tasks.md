@@ -26,14 +26,17 @@
   `serve run` daemons (`FD_CLOEXEC`), which hung callers capturing
   `rheo serve start` output. Falsifier test: with `RHEO_BIN` pointing at a
   missing binary, the service still answers calculation and soft-assertion
-  turns. **Explicit E1 scope boundary (2026-12-17):** E1 governs the normal
+  turns; a JSON-directive turn parses as JSON. **Explicit E1 scope boundary
+  (2026-12-17):** E1 governs the normal
   turn pipeline (classification, soft assertions, scope/document attachment,
-  writing, exact/reading answers, response shaping). CLI-only operations whose
-  implementation lives in the `rheo` binary — `report`, `check` (file and
+  writing, exact answers, JSON-directive response shaping). CLI-only operations
+  whose implementation lives in the `rheo` binary — `report`, `check` (file and
   attached), codegen/update-function (`run_cli_ask`), spec generation, profile
   answers, image assessment, and prompt-only inquiry — remain explicitly
   delegated self-spawn boundaries in `rheo-serve`; they are out of E1 scope and
-  keep their own integration tests. `rheo_binary()` documents that list.
+  keep their own integration tests. Reader-mode prose uses the separate
+  `rheo-read` sidecar and falls back to `rheo_binary()` only when no sidecar is
+  available. `rheo_binary()` documents both boundaries.
 
 - [x] **E2 — Surface parity gate.** Add a portable prompt matrix exercised
   through CLI, MCP, and `/v1/chat/completions`, comparing normalized outcomes

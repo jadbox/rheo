@@ -3429,10 +3429,10 @@ fn complex_questions_answer_through_the_openai_service() {
     service.stop();
 }
 
-/// A normal turn (calculation, soft assertion, writing) is answered by the
-/// host/service directly; only special CLI-delegated ops need the `rheo`
-/// binary. This is the E1 falsifier: with no CLI binary, normal turns still
-/// answer.
+/// A normal turn (calculation, JSON directive, soft assertion) is answered by
+/// the host/service directly; only special CLI-delegated ops need the `rheo`
+/// binary. Writing/attachment parity is covered by `surface_parity`; this is
+/// the E1 falsifier: with no CLI binary, normal turns still answer.
 #[test]
 fn a_normal_turn_does_not_require_the_cli_binary() {
     let service = Service::start_args_env(
@@ -3459,6 +3459,9 @@ fn a_normal_turn_does_not_require_the_cli_binary() {
     };
     let calc = ask("What is 2 + 2?");
     assert!(calc.contains("= 4"), "calc turn: {calc}");
+    let json_reply = ask("What is 2 + 2? respond in json");
+    let _: Value = serde_json::from_str(json_reply.trim())
+        .unwrap_or_else(|error| panic!("JSON-directive turn did not parse: {error}: {json_reply}"));
     let soft = ask("Germany is a fun place. Is Germany a fun place?");
     assert!(
         soft.contains("declared by you") && soft.contains("Germany is a fun place"),

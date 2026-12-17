@@ -372,9 +372,11 @@ fn reader_binary() -> Option<PathBuf> {
 
 /// Locate the `rheo` binary for the explicit CLI-only delegated operations:
 /// `report`, `check` (file/attached), codegen/update-function, spec generation,
-/// profile answers, image assessment, and prompt-only inquiry. Normal chat/ask
-/// turns (soft assertions, writing, exact/reading answers, attachment scope)
-/// must not call this; the E1 scope boundary keeps those in-process.
+/// profile answers, image assessment, and prompt-only inquiry. Normal chat
+/// turns (calculation, soft assertions, writing, discourse attachment, JSON
+/// directive) must not call this; the E1 scope boundary keeps those in-process.
+/// Reader-mode prose (`reader_binary`) is a separate `rheo-read` sidecar and
+/// falls back to this helper only when no `rheo-read`/`RHEO_READ_BIN` exists.
 fn rheo_binary() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("RHEO_BIN") {
         let path = PathBuf::from(path);
