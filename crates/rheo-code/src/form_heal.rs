@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn form_updates_heal_generated_games_with_red_green_witness() {
-        let request = "a 20x20 maze with ghosts, pellets, score, arrow keys";
+        let request = "a 20x20 maze with power pellets, ghosts, lives, release waves, score, arrow keys";
         let manifest = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../rheo-reason/tests/fixtures/vector/manifest.json"
@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn an_unchanged_form_update_refuses_without_a_write() {
-        let request = "a 20x20 maze with ghosts, pellets, score, arrow keys";
+        let request = "a 20x20 maze with power pellets, ghosts, lives, release waves, score, arrow keys";
         let root = scratch("unchanged", request);
         let before = fs::read_to_string(root.join("src/main.rs")).unwrap();
         let reason = heal_form(

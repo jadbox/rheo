@@ -183,11 +183,35 @@ fn a_tetris_is_built_from_one_description() {
 fn a_pacman_is_built_from_one_description() {
     let (stdout, dir, ok) = build("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd");
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("1 derived, 26 templated"), "{stdout}");
+    assert!(stdout.contains("1 derived, 14 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
-    assert!(stdout.contains("test plan: 8 cases"), "{stdout}");
-    assert!(stdout.contains("summary: 8 matched"), "{stdout}");
+    assert!(
+        stdout.contains("test plan: 5 cases") || stdout.contains("test plan: 6 cases"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("summary: 5 matched") || stdout.contains("summary: 6 matched"),
+        "{stdout}"
+    );
     assert!(stdout.contains("iterations: 1/3"), "{stdout}");
+    for part in [
+        "template  chase_state",
+        "template  chase_advance",
+        "template  chase_contact",
+        "template  chase_render",
+        "template  chase_loop",
+    ] {
+        assert!(stdout.contains(part), "missing `{part}`: {stdout}");
+    }
+    for forbidden in [
+        "template  role_state",
+        "resource_pool",
+        "release_schedule",
+        "wave_clock",
+        "timed_window",
+    ] {
+        assert!(!stdout.contains(forbidden), "unrequested `{forbidden}`: {stdout}");
+    }
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     for part in [
@@ -207,7 +231,18 @@ fn a_pacman_is_built_from_one_description() {
         .filter(|line| !line.trim_start().starts_with("//!"))
         .collect::<Vec<_>>()
         .join("\n");
-    for forbidden in ["fn maze(", "fn scatter(", "player", "pellets", "ghosts"] {
+    for forbidden in [
+        "fn maze(",
+        "fn scatter(",
+        "player",
+        "pellets",
+        "ghosts",
+        "START_LIVES",
+        "RELEASE_INTERVAL",
+        "WAVE_INTERVAL",
+        "WINDOW_TICKS",
+        "MODE_TRANSITIONS",
+    ] {
         assert!(!code.contains(forbidden), "generated source still has `{forbidden}`");
     }
     let _ = fs::remove_dir_all(dir);
@@ -219,9 +254,12 @@ fn a_collectible_grid_is_assembled_without_role_support() {
         "a 12x12 grid game where a player collects coins and keeps score with arrow keys",
     );
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("1 derived, 9 templated"), "{stdout}");
+    assert!(stdout.contains("1 derived, 10 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
-    assert!(stdout.contains("summary: 1 matched"), "{stdout}");
+    assert!(
+        stdout.contains("summary: 3 matched") || stdout.contains("summary: 4 matched"),
+        "{stdout}"
+    );
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     for part in [
@@ -238,6 +276,9 @@ fn a_collectible_grid_is_assembled_without_role_support() {
         "mode_window",
         "lives",
         "collect_special",
+        "ADVERSARY_STARTS",
+        "SPARSE_CELLS",
+        "ENCLOSURE_LEFT",
     ] {
         assert!(
             !source.contains(forbidden),

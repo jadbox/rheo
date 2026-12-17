@@ -565,3 +565,18 @@ model digest `55fbd03fdcabbc2b`, 10/10 tests, law replay matched, 6/6 mutants,
 media produced). `form_model` shape compilation now also carries
 `pattern.expression`/`formula` into learned law expressions so shape laws
 replay.
+
+
+**Demand-driven surfaces (2026-12-17).** Prose selects only the high-level
+forms it names: `chase_surface` composes walled motion, pickups, goal,
+pursuit, placement, contact, render, loop, fixture and contract templates;
+`collect_surface` composes the collect-only subset. Optional role mechanics
+(`resource_pool`, `release_schedule`, `wave_schedule`, `power_window`) require
+their cues or config directives and select the full `maze_surface`. A
+`collect` core form sits between `maze` and `game_loop` for test planning.
+Spatial constants are exported only when emitted template text names them;
+kinetic mode-machine source is emitted only when the surface declares
+`role_mode_machine`; learned guarded transitions apply only to that machine.
+Default Pac-Man prose now emits 14 templates with no unrequested lives,
+schedules, windows or dead layout constants, while explicit advanced prose
+still selects the 26-template role surface.

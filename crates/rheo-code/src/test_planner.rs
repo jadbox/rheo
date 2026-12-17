@@ -26,7 +26,7 @@ pub fn plan_for_program(
         ));
     };
     match matched.form.name {
-        "maze" => maze_plan(plan, &matched, binary, request),
+        "maze" | "collect" => maze_plan(plan, &matched, binary, request),
         "game_loop" => game_loop_plan(plan, &matched, binary, request),
         other => Err(format!("test planner gap: no scenario rule for form `{other}`")),
     }
@@ -159,8 +159,9 @@ fn maze_plan(
             cited_obligations(matched, &["board", "render", "loop"])
         ),
     );
+    let form = matched.form.name;
     let behavior_citation = Citation::new(
-        "<core-form:maze>",
+        format!("<core-form:{form}>"),
         1,
         cited_obligations(
             matched,
@@ -199,8 +200,8 @@ fn maze_plan(
         render_assertions.push(Assertion::StdoutContains("\"adversaries\":".to_string()));
     }
     let mut cases = vec![TestCase::new(
-        "maze-render-state",
-        "maze loop renders a frame and exposes the initial form state",
+        format!("{form}-render-state"),
+        format!("{form} loop renders a frame and exposes the initial form state"),
         0,
         vec![Step::new(process(None), render_assertions)],
     )];
@@ -384,6 +385,27 @@ fn maze_plan(
             )],
         ));
     }
+    if has_template(plan, "chase_contact") {
+        cases.push(TestCase::new(
+            "adversary-contact-ends-game",
+            "contact with a pursuing adversary ends the game",
+            1,
+            vec![Step::new(
+                process_env(
+                    None,
+                    &[
+                        ("RHEO_FIXTURE", "adversary=actor"),
+                        ("RHEO_FREEZE_ADVERSARIES", "1"),
+                    ],
+                ),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains("\"over\":true".to_string()),
+                    Assertion::StdoutContains("game over".to_string()),
+                ],
+            )],
+        ));
+    }
     if let Some(portal_row) = plan
         .spatial
         .as_ref()
@@ -406,7 +428,7 @@ fn maze_plan(
             )],
         ));
     }
-    if has_template(plan, "exhaustion_goal") {
+    if has_template(plan, "exhaustion_goal") || has_template(plan, "collect_goal") {
         cases.push(TestCase::new(
             "collectible-exhaustion-wins",
             "collecting the last collectible clears the board and wins",
@@ -432,7 +454,7 @@ fn maze_plan(
         format!("target/debug/{binary}"),
         cases,
     )
-    .with_form("maze");
+    .with_form(form);
     Ok(attach_learned_laws(plan, test_plan))
 }
 
@@ -486,14 +508,11 @@ mod tests {
         .expect("program plan");
         let plan = plan_for_program(&program, "pacman", "request").expect("test plan");
         assert_eq!(plan.form.as_deref(), Some("maze"));
-        assert_eq!(plan.cases.len(), 7, "{plan:?}");
+        assert_eq!(plan.cases.len(), 4, "{plan:?}");
         assert_eq!(plan.cases[0].id, "maze-render-state");
         assert_eq!(plan.cases[1].id, "arrow-right-moves-player");
         for id in [
-            "sparse-pickup-opens-window",
-            "evade-contact-consumes-and-returns",
-            "pursuing-contact-costs-life",
-            "pursuing-contact-last-life-over",
+            "adversary-contact-ends-game",
             "collectible-exhaustion-wins",
         ] {
             assert!(plan.cases.iter().any(|case| case.id == id), "missing {id}: {plan:?}");
@@ -514,13 +533,53 @@ mod tests {
         )
         .expect("program plan");
         let plan = plan_for_program(&program, "pacman", "request").expect("test plan");
-        assert_eq!(plan.cases.len(), 8, "{plan:?}");
+        assert_eq!(plan.cases.len(), 5, "{plan:?}");
         assert!(plan.cases.iter().any(|case| case.id == "arrow-right-moves-player"));
         assert!(plan.cases.iter().any(|case| case.id == "wasd-right-moves-player"));
 
         let program = plan_program("a 20x20 maze with ghosts, pellets, score, hjkl") .expect("plan");
         let error = plan_for_program(&program, "maze", "request").expect_err("no input rule");
         assert!(error.contains("no input generator"), "{error}");
+    }
+
+    #[test]
+    fn advanced_role_forms_add_their_multi_tick_cases() {
+        let program = plan_program(
+            "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrows and tunnels",
+        )
+        .expect("program plan");
+        let plan = plan_for_program(&program, "maze", "request").expect("test plan");
+        assert_eq!(plan.form.as_deref(), Some("maze"));
+        for id in [
+            "release-gate-exits-enclosure",
+            "sparse-pickup-opens-window",
+            "evade-contact-consumes-and-returns",
+            "pursuing-contact-costs-life",
+            "pursuing-contact-last-life-over",
+            "portal-wrap-across-edge",
+            "collectible-exhaustion-wins",
+        ] {
+            assert!(plan.cases.iter().any(|case| case.id == id), "missing {id}: {plan:?}");
+        }
+        assert!(!plan.cases.iter().any(|case| case.id == "adversary-contact-ends-game"));
+    }
+
+    #[test]
+    fn a_collect_only_plan_uses_the_collect_form_without_adversary_cases() {
+        let program = plan_program(
+            "a 12x12 grid game where a player collects coins and keeps score with arrow keys",
+        )
+        .expect("program plan");
+        let plan = plan_for_program(&program, "coins", "request").expect("test plan");
+        assert_eq!(plan.form.as_deref(), Some("collect"));
+        for id in [
+            "collect-render-state",
+            "arrow-right-moves-player",
+            "collectible-exhaustion-wins",
+        ] {
+            assert!(plan.cases.iter().any(|case| case.id == id), "missing {id}: {plan:?}");
+        }
+        assert!(!plan.cases.iter().any(|case| case.id.contains("adversary")));
     }
 
     #[test]
@@ -542,7 +601,7 @@ mod tests {
     #[test]
     fn portal_spatial_form_is_cited_and_declared_levels_are_observed() {
         let program = plan_program(
-            "a 28x31 maze with pellets, ghosts, score, arrows and tunnels",
+            "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrows and tunnels",
         )
         .expect("program plan");
         assert_eq!(program.spatial.as_ref().map(|spatial| spatial.form), Some("portal_maze"));

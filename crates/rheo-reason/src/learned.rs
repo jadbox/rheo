@@ -437,6 +437,10 @@ pub fn apply_structure(
     }
     if !context.kinetic.is_empty()
         && let Some(kinetic) = &mut plan.kinetic
+        && kinetic
+            .forms
+            .iter()
+            .any(|form| form == crate::kinetic::ROLE_MODE_MACHINE.name)
     {
         let supported = |role: &str, state: &str| {
             kinetic
@@ -1632,7 +1636,7 @@ mod tests {
     fn learned_spatial_and_guarded_forms_drive_layout_and_modes() {
         use crate::kinetic::GuardedExample;
         use crate::spatial::{Axis, Enclosure, Lattice, SpatialAtom, SpatialComposition};
-        let request = "a 28x31 maze with ghosts, pellets, score, arrows and wrap tunnels";
+        let request = "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrows and wrap tunnels";
         let plain = plan_program(request).expect("plain");
         let composition = SpatialComposition {
             name: "learned_portal",

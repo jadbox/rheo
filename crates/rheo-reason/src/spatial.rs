@@ -1098,6 +1098,17 @@ fn inside_house_moat(layout: &Layout, x: i32, y: i32) -> bool {
 
 /// Rust source for the generated program's layout constants.
 pub fn layout_source(layout: &Layout) -> String {
+    layout_source_with(layout, |_| true)
+}
+
+/// Layout constants referenced by the emitted program body. A constant never
+/// named by a template is not exported, so a minimal surface carries no dead
+/// geometry.
+pub fn layout_source_used(layout: &Layout, body: &str) -> String {
+    layout_source_with(layout, |symbol| body.contains(symbol))
+}
+
+fn layout_source_with(layout: &Layout, used: impl Fn(&str) -> bool) -> String {
     let rows = layout
         .rows
         .iter()
@@ -1127,20 +1138,58 @@ pub fn layout_source(layout: &Layout) -> String {
         .as_ref()
         .map(|house| (house.left, house.top, house.right, house.bottom))
         .unwrap_or((-1, -1, -1, -1));
-    format!(
-        "// Spatial form: {}\n// Spatial atoms: {}\n{obligations}\nconst LAYOUT: [&str; {}] = [\n{rows}\n];\nconst ACTOR_START: (i32, i32) = ({}, {});\nconst ADVERSARY_STARTS: [(i32, i32); 4] = [{ghosts}];\nconst SPARSE_CELLS: &[(i32, i32)] = &[{power}];\nconst PORTAL_ROW: i32 = {};\nconst LAYOUT_SYMMETRIC: bool = {};\nconst ENCLOSURE_LEFT: i32 = {};\nconst ENCLOSURE_TOP: i32 = {};\nconst ENCLOSURE_RIGHT: i32 = {};\nconst ENCLOSURE_BOTTOM: i32 = {};",
+    let mut source = format!(
+        "// Spatial form: {}\n// Spatial atoms: {}\n{obligations}",
         layout.form,
         layout.form_names().join(" + "),
-        layout.rows.len(),
-        layout.actor_start.0,
-        layout.actor_start.1,
-        layout.portal_row.unwrap_or(-1),
-        layout.symmetric,
-        house.0,
-        house.1,
-        house.2,
-        house.3,
-    )
+    );
+    if used("LAYOUT") {
+        source.push_str(&format!(
+            "\nconst LAYOUT: [&str; {}] = [\n{rows}\n];",
+            layout.rows.len()
+        ));
+    }
+    if used("ACTOR_START") {
+        source.push_str(&format!(
+            "\nconst ACTOR_START: (i32, i32) = ({}, {});",
+            layout.actor_start.0, layout.actor_start.1
+        ));
+    }
+    if used("ADVERSARY_STARTS") {
+        source.push_str(&format!(
+            "\nconst ADVERSARY_STARTS: [(i32, i32); 4] = [{ghosts}];"
+        ));
+    }
+    if used("SPARSE_CELLS") {
+        source.push_str(&format!(
+            "\nconst SPARSE_CELLS: &[(i32, i32)] = &[{power}];"
+        ));
+    }
+    if used("PORTAL_ROW") {
+        source.push_str(&format!(
+            "\nconst PORTAL_ROW: i32 = {};",
+            layout.portal_row.unwrap_or(-1)
+        ));
+    }
+    if used("LAYOUT_SYMMETRIC") {
+        source.push_str(&format!(
+            "\nconst LAYOUT_SYMMETRIC: bool = {};",
+            layout.symmetric
+        ));
+    }
+    if used("ENCLOSURE_LEFT") {
+        source.push_str(&format!("\nconst ENCLOSURE_LEFT: i32 = {};", house.0));
+    }
+    if used("ENCLOSURE_TOP") {
+        source.push_str(&format!("\nconst ENCLOSURE_TOP: i32 = {};", house.1));
+    }
+    if used("ENCLOSURE_RIGHT") {
+        source.push_str(&format!("\nconst ENCLOSURE_RIGHT: i32 = {};", house.2));
+    }
+    if used("ENCLOSURE_BOTTOM") {
+        source.push_str(&format!("\nconst ENCLOSURE_BOTTOM: i32 = {};", house.3));
+    }
+    source
 }
 
 /// Infer a spatial composition from example layouts.
@@ -1701,6 +1750,17 @@ mod tests {
         assert!(source.contains("const SPARSE_CELLS: &[(i32, i32)] = &["));
         assert!(source.contains("// Spatial form: portal_maze"));
         assert!(source.contains("// Spatial atoms: closed_boundary + wall_lattice"));
+    }
+
+    #[test]
+    fn layout_source_used_exports_only_named_constants() {
+        let layout = portal_maze(20, 20).expect("portal");
+        let source = layout_source_used(&layout, "const use LAYOUT and PORTAL_ROW only");
+        assert!(source.contains("const LAYOUT: [&str; 20]"));
+        assert!(source.contains("const PORTAL_ROW: i32 = 13;"));
+        assert!(!source.contains("ADVERSARY_STARTS"));
+        assert!(!source.contains("SPARSE_CELLS"));
+        assert!(!source.contains("ENCLOSURE_LEFT"));
     }
 
     #[test]

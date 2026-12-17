@@ -35,7 +35,7 @@ mod tests {
 
     #[test]
     fn generated_body_projects_form_obligations_not_comments() {
-        let request = "a 20x20 maze with ghosts, pellets, score, arrows";
+        let request = "a 20x20 maze with power pellets, ghosts, lives, release waves, score, arrows";
         let plan = plan_program(request).expect("plan");
         let program = assemble(&plan, request).expect("assemble");
         let source = program.file("src/main.rs").expect("main");

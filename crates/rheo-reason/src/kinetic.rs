@@ -51,6 +51,8 @@ pub static ROLE_MODE_MACHINE: KineticFormSpec = KineticFormSpec {
 pub static MAZE_KINETICS: &[&KineticFormSpec] =
     &[&DIRECTIONAL_ROLE, &SPARSE_PICKUP, &ROLE_MODE_MACHINE];
 
+pub static CHASE_KINETICS: &[&KineticFormSpec] = &[&DIRECTIONAL_ROLE];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KineticTransition {
     pub role: String,
@@ -83,10 +85,10 @@ impl KineticPlan {
 }
 
 pub fn forms_for_surface(surface: &str) -> &'static [&'static KineticFormSpec] {
-    if surface == "maze_surface" {
-        MAZE_KINETICS
-    } else {
-        &[]
+    match surface {
+        "maze_surface" => MAZE_KINETICS,
+        "chase_surface" => CHASE_KINETICS,
+        _ => &[],
     }
 }
 
@@ -159,6 +161,16 @@ pub fn transitions_from_guarded(
 
 /// Render a kinetic plan's guarded mode machine as Rust source.
 pub fn source(plan: &KineticPlan) -> String {
+    let forms = plan.forms.join(" + ");
+    let obligations = plan
+        .obligations
+        .iter()
+        .map(|text| format!("// - {text}\n"))
+        .collect::<Vec<_>>()
+        .join("");
+    if !plan.forms.iter().any(|name| name == ROLE_MODE_MACHINE.name) {
+        return format!("// Kinetic form: {forms}\n{obligations}");
+    }
     let mut rows = String::new();
     for transition in &plan.transitions {
         let guards = if transition.guards.is_empty() {
@@ -177,18 +189,11 @@ pub fn source(plan: &KineticPlan) -> String {
             transition.role, transition.from, transition.event, guards, transition.to
         ));
     }
-    let forms = plan.forms.join(" + ");
     let learned = plan
         .learned_form
         .as_deref()
         .map(|name| format!("// Learned kinetic form: {name}\n"))
         .unwrap_or_default();
-    let obligations = plan
-        .obligations
-        .iter()
-        .map(|text| format!("// - {text}\n"))
-        .collect::<Vec<_>>()
-        .join("");
     format!(
         "// Kinetic form: {forms}\n{learned}{obligations}struct ModeTransition {{\n    role: &'static str,\n    from: &'static str,\n    event: &'static str,\n    guards: &'static [(&'static str, &'static str)],\n    to: &'static str,\n}}\n\nconst MODE_TRANSITIONS: &[ModeTransition] = &[\n{rows}];\n\nfn mode_state(mode: u8) -> &'static str {{\n    match mode {{\n        MODE_EVADE => \"evade\",\n        MODE_RETURN => \"return\",\n        _ => \"pursue\",\n    }}\n}}\n\nfn mode_from_state(state: &str) -> Option<u8> {{\n    match state {{\n        \"pursue\" => Some(MODE_PURSUE),\n        \"evade\" => Some(MODE_EVADE),\n        \"return\" => Some(MODE_RETURN),\n        _ => None,\n    }}\n}}\n\nfn mode_transition(\n    role: &str,\n    state: &str,\n    event: &str,\n    features: &[(&str, &str)],\n) -> Option<&'static str> {{\n    for transition in MODE_TRANSITIONS {{\n        if transition.role != role || transition.from != state || transition.event != event {{\n            continue;\n        }}\n        if transition.guards.iter().all(|(key, value)| {{\n            features\n                .iter()\n                .any(|(known_key, known_value)| known_key == key && known_value == value)\n        }}) {{\n            return Some(transition.to);\n        }}\n    }}\n    None\n}}\n\nfn transition_mode(game: &mut Game, index: usize, event: &str) {{\n    let Some(&mode) = game.modes.get(index) else {{\n        return;\n    }};\n    let state = mode_state(mode);\n    let window = if game.mode_window > 0 {{ \"open\" }} else {{ \"closed\" }};\n    let features = [(\"window\", window)];\n    if let Some(next) = mode_transition(\"adversary\", state, event, &features) {{\n        if let Some(code) = mode_from_state(next) {{\n            game.modes[index] = code;\n        }}\n    }}\n}}\n"
     )

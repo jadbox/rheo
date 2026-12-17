@@ -712,9 +712,6 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     let mut derived = Vec::new();
     let mut templated = Vec::new();
     let mut parts = Vec::new();
-    if let Some(spatial) = &plan.spatial {
-        parts.push(rheo_reason::spatial::layout_source(spatial));
-    }
     if let Some(kinetic) = &plan.kinetic {
         parts.push(rheo_reason::kinetic::source(kinetic));
     }
@@ -757,6 +754,10 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     }
     if templated.is_empty() {
         return Err("the plan emitted no templates".to_string());
+    }
+    if let Some(spatial) = &plan.spatial {
+        let body = parts.join("\n\n");
+        parts.insert(0, rheo_reason::spatial::layout_source_used(spatial, &body));
     }
 
     let mut source = format!(
@@ -1023,6 +1024,22 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
                 bindings.insert(hole, value.to_string());
             }
         }
+        "chase_state" => {
+            for (hole, value) in [
+                ("spawn", "spawn_collectibles"),
+                ("place_adversaries", "place_adversaries"),
+                ("adversary_count", adversary_count.as_str()),
+                ("move_actor", "move_actor"),
+                ("advance_adversaries", "advance_adversaries"),
+                ("resolve_contact", "resolve_contact"),
+                ("collect_at_actor", "collect_at_actor"),
+                ("goal_met", "goal_met"),
+                ("tick_ms", "180"),
+                ("controls", "arrows or wasd move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
         "collect_state" => {
             for (hole, value) in [
                 ("spawn", "spawn_collectibles"),
@@ -1267,7 +1284,7 @@ mod tests {
             neutral_program
                 .templated
                 .iter()
-                .any(|name| name == "role_render_vector")
+                .any(|name| name == "chase_render_vector")
         );
     }
 
@@ -1345,7 +1362,7 @@ mod tests {
     #[test]
     fn learned_template_composition_changes_game_and_cli_without_raw_source() {
         use rheo_reason::learned::LearnedContext;
-        let request = "a 20x20 maze with ghosts, pellets, score, arrows";
+        let request = "a 20x20 maze with power pellets, ghosts, score, arrows";
         let plain = rheo_reason::program_plan::plan_program(request).expect("plain");
         let plain_source = assemble(&plain, request).expect("assemble plain").file("src/main.rs").unwrap().to_string();
         let context = LearnedContext {
@@ -1399,7 +1416,7 @@ mod tests {
     #[test]
     fn gameplay_mechanics_are_separate_composed_forms_configurable_without_a_branch() {
         let default_plan = rheo_reason::program_plan::plan_program(
-            "a 28x31 maze with pellets, ghosts, score, arrow keys and wasd",
+            "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrow keys and wasd",
         )
         .expect("default plan");
         let configured_plan = rheo_reason::program_plan::plan_program(

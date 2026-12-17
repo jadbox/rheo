@@ -2,8 +2,8 @@
 //!
 //! A form is the highest abstraction shared by a family of programs. It is
 //! matched from component kinds and obligations — never from template names,
-//! product names, or one game's vocabulary. `maze` refines `game_loop`; any
-//! game loop without maze obligations still matches the parent concept.
+//! product names, or one game's vocabulary. `maze` and `collect` refine
+//! `game_loop`; any loop without their obligations still matches the parent.
 
 use crate::presentation::{Presentation, PresentationStyle};
 use crate::program_plan::{ComponentKind, ProgramComponent, ProgramPlan, Realization};
@@ -141,7 +141,41 @@ pub static MAZE_FORM: CoreFormSpec = CoreFormSpec {
     observation: &["score", "over", "actor", "collectibles", "adversaries"],
 };
 
-pub static CORE_FORMS: [&CoreFormSpec; 2] = [&MAZE_FORM, &GAME_LOOP_FORM];
+pub static COLLECT_FORM: CoreFormSpec = CoreFormSpec {
+    name: "collect",
+    parent: Some("game_loop"),
+    requirements: &[
+        FormRequirement {
+            slot: "board",
+            kind: ComponentKind::Board,
+            obligation_contains: "0 <= x <",
+        },
+        FormRequirement {
+            slot: "motion",
+            kind: ComponentKind::Motion,
+            obligation_contains: "moves one cell unless a wall blocks",
+        },
+        FormRequirement {
+            slot: "collectibles",
+            kind: ComponentKind::Spawn,
+            obligation_contains: "collectibles fill the free cells",
+        },
+        FormRequirement {
+            slot: "collect",
+            kind: ComponentKind::Collision,
+            obligation_contains: "contact removes the collectible and scores it",
+        },
+        FormRequirement {
+            slot: "score",
+            kind: ComponentKind::Score,
+            obligation_contains: "score increases by a fixed step",
+        },
+    ],
+    optional: &[],
+    observation: &["score", "over", "actor", "collectibles"],
+};
+
+pub static CORE_FORMS: [&CoreFormSpec; 3] = [&MAZE_FORM, &COLLECT_FORM, &GAME_LOOP_FORM];
 
 pub fn form(name: &str) -> Option<&'static CoreFormSpec> {
     CORE_FORMS.iter().copied().find(|form| form.name == name)
@@ -591,6 +625,39 @@ pub const CONCEPTS: &[ConceptForm] = &[
         )],
     },
     ConceptForm {
+        name: "chase_surface",
+        requires: &[
+            "walled_motion",
+            "chase_adversary",
+            "pickup_score",
+            "exhaustion_goal",
+        ],
+        conflicts: SURFACE_CONFLICTS,
+        provides: &[
+            with_support(
+                template(
+                    ComponentKind::State,
+                    "the chase state holds the board, actor, collectibles, adversaries and score",
+                    "chase_state",
+                ),
+                &["role_walls"],
+            ),
+            template(
+                ComponentKind::Render,
+                "every board cell and the hud are written once per turn",
+                "chase_render",
+            ),
+            with_support(
+                template(
+                    ComponentKind::Loop,
+                    "one turn per tick, with input drained before the step",
+                    "chase_loop",
+                ),
+                &["chase_contract_tests", "chase_fixture"],
+            ),
+        ],
+    },
+    ConceptForm {
         name: "maze_surface",
         requires: &["walled_motion"],
         conflicts: SURFACE_CONFLICTS,
@@ -706,7 +773,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
                     "one turn per tick, with input drained before the step",
                     "collect_loop",
                 ),
-                &["collect_contract_tests"],
+                &["collect_contract_tests", "collect_fixture"],
             ),
         ],
     },
@@ -797,9 +864,16 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
         .any(|cue| lower.contains(cue));
     let motion = if adversary {
         selected.push("chase_adversary");
-        selected.push("resource_pool");
-        selected.push("release_schedule");
-        selected.push("wave_schedule");
+        let cues = |words: &[&str]| words.iter().any(|cue| lower.contains(cue));
+        if cues(&["life", "lives", "respawn", "health", "heart", "lives="]) {
+            selected.push("resource_pool");
+        }
+        if cues(&["release", "enclosure"]) {
+            selected.push("release_schedule");
+        }
+        if cues(&["wave", "phase", "alternat", "wave_evade="]) {
+            selected.push("wave_schedule");
+        }
         "walled_motion"
     } else if falling {
         "falling_motion"
@@ -843,7 +917,12 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     if lower.contains("pellet") || lower.contains("collect") {
         selected.push("pickup_score");
         selected.push("exhaustion_goal");
-        if spawn == Some("collectible_field") && adversary {
+        if spawn == Some("collectible_field")
+            && adversary
+            && ["power", "super", "energizer", "frighten", "boost", "window"]
+                .iter()
+                .any(|cue| lower.contains(cue))
+        {
             selected.push("power_window");
         }
     } else if lower.contains("brick") && (lower.contains("paddle") || lower.contains("ball")) {
@@ -866,7 +945,14 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     let surface = if selected.contains(&"paddle_motion") {
         "paddle_surface"
     } else if selected.contains(&"chase_adversary") {
-        "maze_surface"
+        let advanced = ["resource_pool", "release_schedule", "wave_schedule", "power_window"]
+            .iter()
+            .any(|name| selected.contains(name));
+        if advanced || !(selected.contains(&"pickup_score") && selected.contains(&"exhaustion_goal")) {
+            "maze_surface"
+        } else {
+            "chase_surface"
+        }
     } else if selected.contains(&"pickup_score") {
         "collect_surface"
     } else if selected.contains(&"falling_motion") {
@@ -922,7 +1008,9 @@ pub fn compose_plan(
         .find(|form| form.name.ends_with("_surface"))
         .map(|form| form.name)
         .unwrap_or("grid_surface");
-    if presentation.style == PresentationStyle::VectorSvg && surface != "maze_surface" {
+    if presentation.style == PresentationStyle::VectorSvg
+        && !matches!(surface, "maze_surface" | "chase_surface")
+    {
         return Err(format!(
             "unsupported presentation: `vector-svg` is not declared for the `{surface}` surface"
         ));
@@ -931,7 +1019,10 @@ pub fn compose_plan(
     presentation.check_states(surface)?;
     let has_spatial_directive = !crate::directives::clauses(request, "spatial:").is_empty()
         || !crate::directives::clauses(request, "level:").is_empty();
-    let spatial = if surface == "maze_surface" || surface == "collect_surface" {
+    let spatial = if matches!(
+        surface,
+        "maze_surface" | "chase_surface" | "collect_surface"
+    ) {
         Some(crate::spatial::plan_for(request, width, height)?)
     } else if has_spatial_directive {
         return Err(format!(
@@ -956,7 +1047,25 @@ pub fn compose_plan(
                 }
                 ConceptRealization::Derived(law) => Realization::Derived(law),
                 ConceptRealization::Template(template) => {
-                    let template = if surface == "collect_surface" {
+                    let template = if surface == "chase_surface" {
+                        match template {
+                            "role_state" => "chase_state",
+                            "role_render" | "chase_render"
+                                if presentation.style == PresentationStyle::VectorSvg =>
+                            {
+                                "chase_render_vector"
+                            }
+                            "role_render" | "chase_render" => "chase_render",
+                            "role_loop" => "chase_loop",
+                            "spawn_collectibles" => "collect_spawn",
+                            "collect_at_actor" => "collect_pickup",
+                            "exhaustion_goal" => "collect_goal",
+                            "advance_adversaries" => "chase_advance",
+                            "role_placement" => "chase_placement",
+                            "resolve_contact" => "chase_contact",
+                            other => other,
+                        }
+                    } else if surface == "collect_surface" {
                         match template {
                             "role_state" => "collect_state",
                             "role_render" => "collect_render",
@@ -993,6 +1102,19 @@ pub fn compose_plan(
                         "collect_common" | "collect_special" | "timed_window"
                         | "window_mode_rule" => None,
                         "exhaustion_goal" => Some("collect_goal"),
+                        other => Some(other),
+                    })
+                    .collect()
+            } else if surface == "chase_surface" {
+                provided
+                    .support
+                    .iter()
+                    .filter_map(|support| match *support {
+                        "collect_common" | "collect_special" | "timed_window"
+                        | "window_mode_rule" | "mode_contact" => None,
+                        "exhaustion_goal" => Some("collect_goal"),
+                        "role_placement" => Some("chase_placement"),
+                        "resolve_contact" => Some("chase_contact"),
                         other => Some(other),
                     })
                     .collect()
@@ -1051,7 +1173,7 @@ mod tests {
         let forms = match_forms(&plan);
         assert_eq!(
             forms.iter().map(|m| m.form.name).collect::<Vec<_>>(),
-            ["maze", "game_loop"]
+            ["maze", "collect", "game_loop"]
         );
         let maze = &forms[0];
         assert_eq!(
@@ -1063,7 +1185,7 @@ mod tests {
                 .is_some_and(|text| text.contains("collectibles"))
         );
         assert!(maze.form.observation.contains(&"actor"));
-        assert!(forms[1].slots.contains_key("render"));
+        assert!(forms[2].slots.contains_key("render"));
     }
 
     #[test]
@@ -1094,14 +1216,33 @@ mod tests {
             "pickup_score",
             "fixed_score",
             "directional_input",
+            "chase_surface",
+            "exhaustion_goal",
+        ] {
+            assert!(names.contains(&expected), "missing {expected}: {names:?}");
+        }
+        for optional in [
+            "resource_pool",
+            "release_schedule",
+            "wave_schedule",
+            "power_window",
+        ] {
+            assert!(!names.contains(&optional), "unrequested {optional}: {names:?}");
+        }
+        let advanced = select_concepts(
+            "a 28x31 pacman maze with pellets, ghosts, power pellets, lives, release waves, score, arrow keys and wasd",
+            true,
+        );
+        let advanced = compose_named(&advanced).expect("advanced compose");
+        let advanced: Vec<_> = advanced.iter().map(|form| form.name).collect();
+        for expected in [
             "maze_surface",
             "resource_pool",
             "release_schedule",
             "wave_schedule",
             "power_window",
-            "exhaustion_goal",
         ] {
-            assert!(names.contains(&expected), "missing {expected}: {names:?}");
+            assert!(advanced.contains(&expected), "missing {expected}: {advanced:?}");
         }
         let closure = compose_named(&["pickup_score"]).expect("closure");
         assert!(closure.iter().any(|form| form.name == "collectible_field"));
@@ -1114,15 +1255,23 @@ mod tests {
         let monster = "a 12x12 grid game where a player collects gems, avoids monsters, and keeps score with arrow keys";
         let monster_plan = plan_program(monster).expect("collectible monster plan");
         let monster_names = select_concepts(monster, true);
-        assert!(monster_names.contains(&"maze_surface"), "{monster_names:?}");
+        assert!(monster_names.contains(&"chase_surface"), "{monster_names:?}");
         assert!(
             monster_plan.components.iter().any(|component| {
                 component.kind == ComponentKind::State
-                    && component.realization == Realization::Template("role_state")
+                    && component.realization == Realization::Template("chase_state")
             }),
             "{:?}",
             monster_plan.components
         );
+        for optional in [
+            "resource_pool",
+            "release_schedule",
+            "wave_schedule",
+            "power_window",
+        ] {
+            assert!(!monster_names.contains(&optional), "{optional}: {monster_names:?}");
+        }
 
         let collect_only = "a 12x12 grid game where a player collects coins and keeps score with arrow keys";
         let collect_plan = plan_program(collect_only).expect("collectible-only plan");
@@ -1195,11 +1344,11 @@ mod tests {
         };
         assert_eq!(
             realization(&terminal, ComponentKind::Render),
-            Some(Realization::Template("role_render"))
+            Some(Realization::Template("chase_render"))
         );
         assert_eq!(
             realization(&vector, ComponentKind::Render),
-            Some(Realization::Template("role_render_vector"))
+            Some(Realization::Template("chase_render_vector"))
         );
         assert_eq!(
             realization(&terminal, ComponentKind::Motion),
@@ -1260,7 +1409,8 @@ mod tests {
             .expect("adversary")
             .obligation = "renamed obligation".to_string();
         let forms = match_forms(&plan);
-        assert_eq!(forms.len(), 1);
-        assert_eq!(forms[0].form.name, "game_loop");
+        assert_eq!(forms.len(), 2);
+        assert_eq!(forms[0].form.name, "collect");
+        assert_eq!(forms[1].form.name, "game_loop");
     }
 }

@@ -1408,7 +1408,7 @@ mod tests {
     #[test]
     fn a_defined_prompt_previews_without_writing_and_writes_through_the_gate() {
         let root = scratch("prompt");
-        let prompt = "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `maze` runs and the suite passes";
+        let prompt = "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `walls` runs and the suite passes";
         let preview =
             run_generate(&root, Input::Prompt(prompt.to_string()), false).expect("preview");
         assert_eq!(preview.status, "preview");

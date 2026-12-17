@@ -359,7 +359,9 @@ mod tests {
             .and_then(|file| file.after.as_deref())
             .expect("main.rs");
         assert!(plain_source.contains("// Spatial form: pillar_maze"));
-        assert!(plain_source.contains("const START_LIVES: u32 = 3;"));
+        assert!(!plain_source.contains("const START_LIVES"));
+        assert!(!plain_source.contains("MODE_TRANSITIONS"));
+        assert!(plain_source.contains("fn advance_adversaries"));
         assert_ne!(source, plain_source);
     }
 
@@ -373,7 +375,7 @@ mod tests {
         feature.graphics = Some(format!("vector-svg; assets={manifest}"));
         let generation = generate_feature(&feature);
         assert!(generation.ready(), "{generation:?}");
-        assert!(generation.templated.iter().any(|name| name == "role_render_vector"));
+        assert!(generation.templated.iter().any(|name| name == "chase_render_vector"));
         let source = generation.changes[0]
             .files
             .iter()

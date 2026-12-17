@@ -80,8 +80,8 @@ fn the_pacman_document_keeps_its_feature_rows_and_generates_the_maze_family() {
     assert!(!applied.files.is_empty());
     let source = std::fs::read_to_string(root.join("src/main.rs")).expect("main.rs");
     assert!(root.join("Cargo.toml").is_file());
-    assert_eq!(test_count(&source), 11);
-    assert_eq!(body_count(&source), 37);
+    assert_eq!(test_count(&source), 6);
+    assert_eq!(body_count(&source), 19);
     let demo = run_demo(&root);
     assert!(demo.contains("demo: 3 frames"), "demo output:\n{demo}");
     let _ = std::fs::remove_dir_all(&root);

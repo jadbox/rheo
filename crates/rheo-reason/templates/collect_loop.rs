@@ -48,6 +48,7 @@ fn main() {
     };
     {state}.actor = nearest_free(&{state}, {state}.actor.0, {state}.actor.1);
     {spawn}(&mut {state});
+    apply_fixture(&mut {state});
     let mut frames = 0u32;
     let mut escape = 0u8;
     loop {

@@ -541,8 +541,10 @@ mod tests {
         assert_eq!(plan.config.wave_interval, 20);
         assert_eq!(plan.config.wave_evade_ticks, 4);
         assert_eq!(plan.config.window_ticks, 12);
-        let plain =
-            plan_program("a 20x20 maze with ghosts, pellets, score, arrows").expect("plain");
+        let plain = plan_program(
+            "a 20x20 maze with power pellets, ghosts, lives, release waves, score, arrows",
+        )
+        .expect("plain");
         assert_eq!(plan.components, plain.components);
     }
 
