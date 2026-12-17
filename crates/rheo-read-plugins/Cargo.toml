@@ -1,0 +1,29 @@
+[package]
+name = "rheo-read-plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Application plugin composition for the reader (math, formality)."
+
+[lib]
+name = "rheo_read_plugins"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rheo-read"
+path = "src/main.rs"
+
+[dependencies]
+rheo-read = { path = "../rheo-read" }
+plugin-api = { path = "../plugin-api" }
+plugin-calc = { path = "../plugin-calc" }
+plugin-formalities = { path = "../plugin-formalities" }
+plugin-linalg = { path = "../plugin-linalg" }
+plugin-lp = { path = "../plugin-lp" }
+rheo-math = { path = "../rheo-math" }
+
+[dev-dependencies]
+rheo-host = { path = "../rheo-host", features = ["test-support"] }
+rheo-reason = { path = "../rheo-reason" }
+serde_json = "1"

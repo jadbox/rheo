@@ -3428,3 +3428,40 @@ fn complex_questions_answer_through_the_openai_service() {
     }
     service.stop();
 }
+
+/// A normal turn (calculation, soft assertion, writing) is answered by the
+/// host/service directly; only special CLI-delegated ops need the `rheo`
+/// binary. This is the E1 falsifier: with no CLI binary, normal turns still
+/// answer.
+#[test]
+fn a_normal_turn_does_not_require_the_cli_binary() {
+    let service = Service::start_args_env(
+        "no-cli-normal-turn",
+        &[],
+        &[("RHEO_BIN", "/nonexistent/rheo-cli-for-normal-turn")],
+    );
+    wait_for_health(&service);
+    let ask = |prompt: &str| -> String {
+        let (status, answer) = service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo-llm",
+                "messages": [{"role": "user", "content": prompt}],
+                "tools": [],
+            })),
+        );
+        assert_eq!(status, 200, "chat status: {answer}");
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("chat content")
+            .to_string()
+    };
+    let calc = ask("What is 2 + 2?");
+    assert!(calc.contains("= 4"), "calc turn: {calc}");
+    let soft = ask("Germany is a fun place. Is Germany a fun place?");
+    assert!(
+        soft.contains("declared by you") && soft.contains("Germany is a fun place"),
+        "soft turn: {soft}"
+    );
+}

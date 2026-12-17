@@ -6,7 +6,7 @@
 
 pub mod notebook;
 pub mod optimize;
-pub mod prose;
+pub use rheo_prose_audit as prose;
 
 pub use notebook::NotebookAnswer;
 pub use optimize::{

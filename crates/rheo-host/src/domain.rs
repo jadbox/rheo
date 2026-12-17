@@ -577,13 +577,9 @@ fn build_term_ledger(domains: &[DomainRecord], retracted: &[Retraction]) -> Vec<
 }
 
 /// One exact source span for a canonical claim/rule fingerprint.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ClaimSpan {
-    pub source: String,
-    pub source_hash: String,
-    pub locator: String,
-    pub domain_id: String,
-}
+/// A domain claim span is the shared provenance span; one shape across
+/// prose, code, and knowledge records.
+pub type ClaimSpan = plugin_api::Span;
 
 /// One canonical explicit claim, rule, or equation shared across active
 /// domains. Identity is `(kind, normalized template, slot names)`; support is

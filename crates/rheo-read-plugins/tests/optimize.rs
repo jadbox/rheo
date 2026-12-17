@@ -1,6 +1,6 @@
 //! Domain-free optimization prompt gold and document-grounded cutting test.
 
-use rheo_read::query;
+use rheo_read_plugins::plugins;
 use std::fs;
 use std::path::Path;
 
@@ -19,7 +19,7 @@ fn optimization_prompt_gold_is_exact_and_sound() {
         assert_eq!(fields.len(), 6, "{}:{}", path.display(), line + 1);
         let expected_status = fields[0];
         let prompt = fields[5];
-        let reply = query::optimize_reply(prompt, None);
+        let reply = plugins::optimize_reply(prompt, None);
         match expected_status {
             "passthrough" => {
                 assert!(reply.is_none(), "{prompt}: should fall through");
@@ -92,7 +92,7 @@ fn document_grounded_cutting_cites_page_and_converts_units() {
         eprintln!("skip: {} not found", path.display());
         return;
     };
-    let reply = query::optimize_reply(
+    let reply = plugins::optimize_reply(
         "I have 10 feet of lumber. How many facing boards can I cut?",
         Some(&text),
     )

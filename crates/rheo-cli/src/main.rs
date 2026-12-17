@@ -84,11 +84,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    rheo_read_plugins::install();
     // `rheo` embeds the reader CLI so the OpenAI service always has a reader
     // even when only `cargo build -p rheo-cli` was run. The service sets this
     // marker when it resolves the reader to the `rheo` binary itself.
     if std::env::var_os("RHEO_READER_MODE").is_some() {
-        return rheo_read::cli::main_entry();
+        return rheo_read_plugins::cli_main_entry();
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let params = serde_json::json!(args);

@@ -10,7 +10,7 @@
 //! of the cited sentence, the subject and the value. A pair whose values are
 //! equal, a finding on a consistent document, or a failed replay is `wrong`.
 
-use plugin_lp::prose::{Audit, Finding, Span, audit};
+use rheo_prose_audit::{Audit, Finding, Span, audit};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

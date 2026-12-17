@@ -435,6 +435,10 @@ checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 [[package]]
 name = "plugin-api"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "plugin-bash"
@@ -469,6 +473,7 @@ name = "plugin-lp"
 version = "0.1.0"
 dependencies = [
  "rheo-math",
+ "rheo-prose-audit",
 ]
 
 [[package]]
@@ -601,6 +606,7 @@ dependencies = [
  "rheo-probability",
  "rheo-py",
  "rheo-read",
+ "rheo-read-plugins",
  "rheo-reason",
  "rheo-repair",
  "rheo-rust",
@@ -618,6 +624,7 @@ dependencies = [
 name = "rheo-code"
 version = "0.1.0"
 dependencies = [
+ "plugin-api",
  "regex",
  "rheo-effect",
  "rheo-py",
@@ -631,6 +638,11 @@ dependencies = [
 [[package]]
 name = "rheo-core"
 version = "0.1.0"
+dependencies = [
+ "plugin-api",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "rheo-effect"
@@ -712,6 +724,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-prose-audit"
+version = "0.1.0"
+dependencies = [
+ "rheo-math",
+]
+
+[[package]]
 name = "rheo-py"
 version = "0.1.0"
 dependencies = [
@@ -727,17 +746,30 @@ name = "rheo-read"
 version = "0.1.0"
 dependencies = [
  "plugin-api",
- "plugin-calc",
- "plugin-formalities",
- "plugin-linalg",
- "plugin-lp",
  "regex",
  "rheo-effect",
  "rheo-host",
  "rheo-math",
+ "rheo-prose-audit",
  "rheo-reason",
  "serde_json",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "rheo-read-plugins"
+version = "0.1.0"
+dependencies = [
+ "plugin-api",
+ "plugin-calc",
+ "plugin-formalities",
+ "plugin-linalg",
+ "plugin-lp",
+ "rheo-host",
+ "rheo-math",
+ "rheo-read",
+ "rheo-reason",
+ "serde_json",
 ]
 
 [[package]]

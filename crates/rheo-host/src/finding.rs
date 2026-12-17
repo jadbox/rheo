@@ -4,79 +4,11 @@
 //! separate answer authorities.
 
 use crate::domain::{ClaimSpan, DomainModel};
-use crate::learn::{canonical_json, short_digest};
+use crate::learn::short_digest;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Finding {
-    pub id: String,
-    pub form: String,
-    pub key: String,
-    pub kind: String,
-    pub status: String,
-    pub tier: String,
-    pub support: usize,
-    #[serde(default)]
-    pub sources: Vec<String>,
-    #[serde(default)]
-    pub domains: Vec<String>,
-    #[serde(default)]
-    pub aliases: Vec<String>,
-    #[serde(default)]
-    pub spans: Vec<ClaimSpan>,
-    #[serde(default)]
-    pub conflict_receipts: Vec<String>,
-}
-
-impl Finding {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        form: &str,
-        key: &str,
-        kind: &str,
-        status: &str,
-        tier: &str,
-        support: usize,
-        sources: Vec<String>,
-        domains: Vec<String>,
-        aliases: Vec<String>,
-        spans: Vec<ClaimSpan>,
-        conflict_receipts: Vec<String>,
-    ) -> Self {
-        let id = format!(
-            "finding_{}",
-            short_digest(&canonical_json(&json!({
-                "form": form,
-                "key": key,
-            })))
-        );
-        Self {
-            id,
-            form: form.to_string(),
-            key: key.to_string(),
-            kind: kind.to_string(),
-            status: status.to_string(),
-            tier: tier.to_string(),
-            support,
-            sources,
-            domains,
-            aliases,
-            spans,
-            conflict_receipts,
-        }
-    }
-
-    fn phrases(&self) -> Vec<String> {
-        let mut phrases = Vec::new();
-        phrases.push(self.key.replace('_', " "));
-        for alias in &self.aliases {
-            phrases.push(alias.replace('_', " "));
-        }
-        phrases
-    }
-}
+pub use rheo_core::finding::Finding;
 
 fn domain_tier(model: &DomainModel, domains: &[String]) -> String {
     if domains.is_empty() {
@@ -601,6 +533,7 @@ impl DomainModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::collections::BTreeMap;
 
     #[test]

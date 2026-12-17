@@ -74,7 +74,7 @@ pub fn reply_with_text(
     flag: Option<Scope>,
     document: Option<&str>,
 ) -> Result<Reply, String> {
-    let registry = crate::plugin::Registry::with_defaults();
+    let registry = crate::plugin::default_registry();
     reply_with_plugins(
         question,
         &ReaderContext {
@@ -969,137 +969,6 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
         return Shape::Aggregate;
     }
     Shape::Intersection
-}
-
-/// Grounds optimization coefficients in the attached document.
-struct ReaderMeasurer<'a>(&'a str);
-
-impl plugin_lp::Measurer for ReaderMeasurer<'_> {
-    fn find(&self, subject: &str, dimension: plugin_lp::Dimension) -> Option<plugin_lp::Found> {
-        let dimension = match dimension {
-            plugin_lp::Dimension::Long => measurement::Dimension::Long,
-            plugin_lp::Dimension::Wide => measurement::Dimension::Wide,
-            plugin_lp::Dimension::High => measurement::Dimension::High,
-            plugin_lp::Dimension::Large => measurement::Dimension::Large,
-            plugin_lp::Dimension::Heavy => measurement::Dimension::Heavy,
-            plugin_lp::Dimension::Deep => measurement::Dimension::Deep,
-        };
-        let query = measurement::Query {
-            subject: subject.to_string(),
-            dimension,
-        };
-        measurement::find(self.0, &query).map(|found| plugin_lp::Found {
-            value: found.value,
-            unit: found.unit,
-            page: found.page,
-            sentence: found.sentence,
-        })
-    }
-}
-
-/// A domain-free optimization question, solved via `rheo-math::spec`.
-/// `None` falls through to the document reader.
-pub fn optimize_reply(question: &str, document: Option<&str>) -> Option<Reply> {
-    let measurer = document.map(ReaderMeasurer);
-    let outcome = plugin_lp::optimize::try_solve(
-        question,
-        measurer
-            .as_ref()
-            .map(|measurer| measurer as &dyn plugin_lp::Measurer),
-    );
-    match outcome {
-        plugin_lp::optimize::Outcome::NotOptimization => None,
-        plugin_lp::optimize::Outcome::Unknown(reason) => Some(Reply::unknown(question, reason)),
-        plugin_lp::optimize::Outcome::Refused(reason) => Some(Reply::refused(question, reason)),
-        plugin_lp::optimize::Outcome::Solved {
-            solution,
-            citations,
-        } => {
-            let rows: Vec<Row> = citations
-                .into_iter()
-                .map(|citation| Row {
-                    label: format!("{} = {} {}", citation.label, citation.value, citation.unit),
-                    page: citation.page,
-                    sentence: citation.sentence,
-                    proof: None,
-                })
-                .collect();
-            let optimization = Optimization {
-                sense: match solution.sense {
-                    rheo_math::lp::Sense::Maximize => "maximize",
-                    rheo_math::lp::Sense::Minimize => "minimize",
-                },
-                objective_label: solution.objective_label,
-                objective_unit: solution.objective_unit,
-                objective: solution.objective,
-                values: solution.values,
-                integer: solution.integer,
-                robust: solution.robust,
-                tolerance: solution.tolerance,
-                conversions: solution
-                    .conversions
-                    .into_iter()
-                    .map(|conversion| conversion.to_string())
-                    .collect(),
-                certificate: solution.certificate,
-                citations: rows,
-            };
-            let mut reply = Reply::new(question, Verdict::Optimized(optimization));
-            reply.notes.push("solved, not observed".to_string());
-            Some(reply)
-        }
-    }
-}
-
-/// An exact calculation, when the question is arithmetic. `None` falls through
-/// to the document reader; a malformed expression refuses.
-pub fn calculation_reply(question: &str) -> Option<Reply> {
-    match plugin_calc::parse(question) {
-        Ok(Some(calc)) => {
-            let mut reply = Reply::new(
-                question,
-                Verdict::Calculated {
-                    expression: calc.expression,
-                    exact: calc.exact,
-                    proof: calc.proof,
-                },
-            );
-            reply.notes.push("computed, not observed".to_string());
-            Some(reply)
-        }
-        Ok(None) => None,
-        Err(reason) => Some(Reply::refused(question, reason)),
-    }
-}
-
-/// An exact linear-algebra answer, when the question is direct algebra or a
-/// declared linear word problem. `None` falls through; a malformed or
-/// inconsistent prompt returns a named refusal.
-pub fn linalg_reply(question: &str) -> Option<Reply> {
-    match plugin_linalg::answer(question) {
-        plugin_linalg::Answer::NotLinearAlgebra => None,
-        plugin_linalg::Answer::Solved(solved) => {
-            let mut reply = Reply::new(
-                question,
-                Verdict::Calculated {
-                    expression: solved.expression,
-                    exact: solved.result,
-                    proof: solved.proof,
-                },
-            );
-            reply
-                .notes
-                .push("linear algebra: computed, not observed".to_string());
-            if !solved.spans.is_empty() {
-                reply
-                    .notes
-                    .push(format!("spans: {}", solved.spans.join(", ")));
-            }
-            Some(reply)
-        }
-        plugin_linalg::Answer::Unknown(reason) => Some(Reply::unknown(question, reason)),
-        plugin_linalg::Answer::Refused(reason) => Some(Reply::refused(question, reason)),
-    }
 }
 
 /// A measurement question, when the document states a number with a unit.

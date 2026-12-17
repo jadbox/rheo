@@ -10,26 +10,26 @@ pub use plugin_api::{
     PrePlugin, RefinePlugin,
 };
 
-use crate::query::{Reply, calculation_reply, linalg_reply, optimize_reply};
-use plugin_formalities::{FormalitiesPlugin, formality_only, formality_reply};
+use crate::query::Reply;
+use std::sync::OnceLock;
 
-/// A courtesy is not a claim. A leading one is stripped before routing; a
-/// bare one is answered as a remark, with no span and no ledger row.
-pub struct FormalityPlugin;
+type RegistryFactory = fn() -> Registry;
+static DEFAULT_FACTORY: OnceLock<RegistryFactory> = OnceLock::new();
 
-impl Plugin for FormalityPlugin {
-    fn name(&self) -> &'static str {
-        "formality"
-    }
+/// Install the application plugin factory once. The reader core stays free of
+/// concrete plugin crates; composition lives in `rheo-read-plugins`.
+pub fn install_default_registry(factory: RegistryFactory) {
+    let _ = DEFAULT_FACTORY.set(factory);
 }
 
-impl PrePlugin for FormalityPlugin {
-    type Answer = Reply;
-
-    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<Reply> {
-        let formality = formality_only(ctx.question)?;
-        Some(Reply::remark(ctx.question, formality_reply(formality)))
-    }
+/// The installed application registry, or an empty registry when no
+/// composition root installed one.
+pub fn default_registry() -> Registry {
+    DEFAULT_FACTORY
+        .get()
+        .copied()
+        .map(|factory| factory())
+        .unwrap_or_else(Registry::new)
 }
 
 #[derive(Default)]
@@ -44,15 +44,6 @@ pub struct Registry {
 impl Registry {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Default reader registry with the built-in formality and `MathLpPlugin`.
-    pub fn with_defaults() -> Self {
-        let mut reg = Self::new();
-        reg.register_normalize(Box::new(FormalitiesPlugin));
-        reg.register_pre(Box::new(FormalityPlugin));
-        reg.register_pre(Box::new(MathLpPlugin));
-        reg
     }
 
     fn note(&mut self, name: &'static str) {
@@ -140,26 +131,6 @@ impl Registry {
     }
 }
 
-/// Built-in math plugin: a thin `Reply` adapter over `plugin-calc` and
-/// `plugin-lp`.
-pub struct MathLpPlugin;
-
-impl Plugin for MathLpPlugin {
-    fn name(&self) -> &'static str {
-        "math-lp"
-    }
-}
-
-impl PrePlugin for MathLpPlugin {
-    type Answer = Reply;
-
-    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<Reply> {
-        optimize_reply(ctx.question, ctx.document)
-            .or_else(|| calculation_reply(ctx.question))
-            .or_else(|| linalg_reply(ctx.question))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,33 +152,15 @@ mod tests {
     }
 
     #[test]
-    fn registry_runs_hooks_in_order() {
+    fn registry_runs_normalize_hooks_in_order() {
         let mut reg = Registry::new();
         reg.register_normalize(Box::new(TestNormPlugin));
-        reg.register_pre(Box::new(MathLpPlugin));
-        assert_eq!(reg.names(), vec!["test-norm", "math-lp"]);
-        let norm = reg.normalize("pls 2 + 2");
-        assert_eq!(norm, "2 + 2");
-        let reply = reg
-            .resolve_pre(&PreContext {
-                question: &norm,
-                document: None,
-            })
-            .expect("math plugin");
-        assert_eq!(reply.verdict.status(), "answer");
-    }
-
-    #[test]
-    fn empty_registry_skips_math_lp() {
-        let reg = Registry::new();
-        assert!(!reg.has("math-lp"));
-        assert!(
-            reg.resolve_pre(&PreContext {
-                question: "2 + 2",
-                document: None,
-            })
-            .is_none()
-        );
+        assert_eq!(reg.names(), vec!["test-norm"]);
+        assert_eq!(reg.normalize("pls 2 + 2"), "2 + 2");
+        assert!(reg.resolve_pre(&PreContext {
+            question: "2 + 2",
+            document: None,
+        }).is_none());
     }
 
     struct TestFallback;
@@ -238,27 +191,6 @@ mod tests {
         fn refine_reply(&self, _question: &str, answer: &mut Reply, _document: Option<&str>) {
             answer.notes.push("refined".to_string());
         }
-    }
-
-    #[test]
-    fn a_courtesy_is_stripped_or_answered() {
-        let reg = Registry::with_defaults();
-        assert_eq!(reg.normalize("Hello, what is Germany?"), "what is Germany?");
-        let reply = reg
-            .resolve_pre(&PreContext {
-                question: "hello",
-                document: None,
-            })
-            .expect("a bare greeting is answered");
-        assert!(matches!(reply.verdict, crate::query::Verdict::Remark(_)));
-        assert!(reply.to_string().contains("Hello"));
-        assert!(
-            reg.resolve_pre(&PreContext {
-                question: "what is Germany?",
-                document: None,
-            })
-            .is_none()
-        );
     }
 
     #[test]

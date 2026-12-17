@@ -39,3 +39,35 @@ pub fn find_lexicons() -> Option<(PathBuf, Option<PathBuf>)> {
 pub fn default_state_dir() -> PathBuf {
     plugin_api::paths::state_dir("rheo")
 }
+
+/// Locate a declared domain pack (`corpora/packs/<name>`) from `$RHEO_PACKS`,
+/// the cwd, or an ancestor of the executable. One discovery rule for CLI and
+/// service.
+pub fn find_pack_file(name: &str) -> Option<PathBuf> {
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("RHEO_PACKS") {
+        let root = PathBuf::from(dir);
+        let path = root.join(name);
+        if path.is_file() {
+            return Some(path);
+        }
+        starts.push(root);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        starts.push(parent.to_path_buf());
+    }
+    for start in starts {
+        for dir in start.ancestors() {
+            let path = dir.join("corpora/packs").join(name);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
+}

@@ -746,14 +746,7 @@ fn read_stamp(path: &Path) -> Result<Option<FileStamp>, String> {
 }
 
 /// Stable content digest shared by session pins and witness receipts.
-pub fn content_digest(bytes: &[u8]) -> String {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
-}
+pub use rheo_core::canonical::content_digest;
 
 fn scan_snapshot(
     root: &Path,

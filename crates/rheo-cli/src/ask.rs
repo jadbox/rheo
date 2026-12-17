@@ -2329,35 +2329,7 @@ fn answer_essence(options: &Options, phrase: &str) -> Option<u8> {
 }
 
 pub(crate) fn find_pack_file(name: &str) -> Option<std::path::PathBuf> {
-    let mut starts: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("RHEO_PACKS") {
-        let root = std::path::PathBuf::from(dir);
-        let path = root.join(name);
-        if path.is_file() {
-            return Some(path);
-        }
-        starts.push(root);
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Some(exe) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
-    {
-        starts.push(exe);
-    }
-    for start in starts {
-        let mut current = Some(start.as_path());
-        while let Some(dir) = current {
-            let path = dir.join("corpora/packs").join(name);
-            if path.is_file() {
-                return Some(path);
-            }
-            current = dir.parent();
-        }
-    }
-    None
+    rheo_host::paths::find_pack_file(name)
 }
 
 /// S11 choice inquiries against a versioned pack file. The pack is data;
@@ -2960,7 +2932,7 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
                 eprintln!("ledger: rebuild ({reason})");
             }
         }
-        let registry = rheo_read::plugin::Registry::with_defaults();
+        let registry = rheo_read::plugin::default_registry();
         let mut reply = rheo_read::query::reply_with_plugins(
             options.question(),
             &rheo_read::query::ReaderContext {
@@ -5239,9 +5211,9 @@ fn print_soft_answer(
     json: bool,
     document: &str,
 ) {
+    let outcome = rheo_host::turn::soft_declared_outcome(fact, agrees, fact.turn, question);
     if json {
-        let rendered =
-            rheo_host::turn::soft_declared_json(fact, agrees, fact.turn, question).to_string();
+        let rendered = outcome.json.to_string();
         let target = if document.is_empty() {
             Path::new(".")
         } else {
@@ -5249,7 +5221,7 @@ fn print_soft_answer(
         };
         crate::json_out::print_json_text(&rendered, target);
     } else {
-        println!("{}", rheo_host::turn::soft_declared_text(fact, agrees, fact.turn));
+        println!("{}", outcome.render(false));
     }
 }
 

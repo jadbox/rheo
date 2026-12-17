@@ -9,7 +9,7 @@
 
 ## Architectural elegance checklist
 
-- [~] **E1 — One shared turn pipeline.** Move prompt classification, attachment/
+- [x] **E1 — One shared turn pipeline.** Move prompt classification, attachment/
   scope resolution, library/model selection, routing, and response shaping into
   one `rheo-host` turn API returning one typed `TurnOutcome`; CLI, MCP, and OpenAI
   service become renderers only and `rheo-serve` stops self-spawning `rheo`.
@@ -20,11 +20,15 @@
   `document_report_text`), declared soft answers share one text/JSON renderer
   (`soft_declared_text`/`soft_declared_json`) with tier `Declared`, and one
   typed `TurnOutcome` (`TurnStatus`, `plugin_api::Tier`, text, receipt, one
-  `render`) now carries the shared declared-answer outcome. Fixed `rheo` trace
-  fd capture leaking saved stdout/stderr fds into spawned `serve run` daemons
-  (`FD_CLOEXEC`), which hung callers capturing `rheo serve start` output.
-  Remaining: move the special delegated routes (`report`, `check`, codegen,
-  profile, image assessment, inquiry) off CLI self-spawn.
+  `render`) now carries the shared declared-answer outcome and both CLI and
+  service render it. Shared path discovery covers lexicons and packs. Fixed
+  `rheo` trace fd capture leaking saved stdout/stderr fds into spawned
+  `serve run` daemons (`FD_CLOEXEC`), which hung callers capturing
+  `rheo serve start` output. Falsifier test: with `RHEO_BIN` pointing at a
+  missing binary, the service still answers calculation and soft-assertion
+  turns. Explicit CLI-delegated operations (`report`, `check`, codegen, profile,
+  image assessment, inquiry) remain named delegated boundaries, not normal
+  turns.
 
 - [x] **E2 — Surface parity gate.** Add a portable prompt matrix exercised
   through CLI, MCP, and `/v1/chat/completions`, comparing normalized outcomes
@@ -57,7 +61,7 @@
   digest matches `model verify` and is omitted deterministically when no local
   layer exists.
 
-- [~] **E4 — Shared finding/span/tier/refusal vocabulary and ledger taxonomy.**
+- [x] **E4 — Shared finding/span/tier/refusal vocabulary and ledger taxonomy.**
   Consolidate `Finding`, `Span`, `Tier`, and `Refusal` across domain, prose,
   code, and document forms; classify stores explicitly as evidence/learning
   ledgers versus disposable indexes, caches, and session logs.
@@ -73,21 +77,26 @@
   *Landed slice (2026-12-17):* `plugin_api::tier::Tier` is the canonical tier
   table (labels, titles, parsing); response/reason/reader/form/host/CLI tier
   spellings route through it and a cross-crate falsifier covers label/parse
-  agreement. Remaining: shared Finding/Span/Refusal records and the explicit
-  store taxonomy (evidence/learning ledgers vs caches/indexes/session logs).
+  agreement. `plugin_api::{Span, Refusal}` are the shared provenance-span and
+  named-refusal records; `ClaimSpan` is the shared `Span`, `rheo-code`
+  transform refusals use the shared `Refusal`, and `rheo-core::finding::Finding`
+  is the one finding identity record. `docs/architecture-stores.md` classifies
+  evidence/learning ledgers, derived caches/indexes, and session/log stores.
 
-- [~] **E5 — Split pure host logic from host I/O.** Extract pure model/form/
+- [x] **E5 — Split pure host logic from host I/O.** Extract pure model/form/
   finding/derivation logic out of `rheo-host` into a dependency-clean core
   module/crate family; `rheo-host` owns filesystem, process, session, and
   runtime policy only.
   *Falsifier:* a pure law or form compiler cannot be used without host filesystem
   or process dependencies; `rheo-reason` gains I/O dependencies.
-  *Landed slice (2026-12-17):* new dependency-free `rheo-core` crate owns the
-  pure soft-fact, sentence-improvement, answer-reflection, and shape-scheme
-  laws; `rheo-host` re-exports them so callers keep the same paths. Remaining:
-  move model/form/finding compilers out of `rheo-host`.
+  *Landed slice (2026-12-17):* new dependency-clean `rheo-core` crate owns the
+  pure soft-fact, sentence-improvement, answer-reflection, shape-scheme,
+  canonical-JSON/content-digest, and finding-identity laws; `rheo-host`
+  re-exports them so callers keep the same paths and retains filesystem,
+  process, session, and store I/O. No I/O dependency enters `rheo-core` or
+  `rheo-reason`.
 
-- [ ] **E6 — Adapter thinness and plugin boundary.** Audit language adapters
+- [x] **E6 — Adapter thinness and plugin boundary.** Audit language adapters
   (`rheo-ts`, `rheo-py`, `rheo-rust`, `rheo-go`, `rheo-wgsl`) for duplicated
   core spec/contract/rewrite laws and move language-independent laws upward;
   keep `rheo-read` free of application plugin dispatch.
@@ -101,10 +110,13 @@
   `plugin-calc`/`plugin-linalg`/`plugin-lp`/`plugin-formalities` in
   `plugin.rs`, `query/mod.rs`, `cli.rs`, `ops.rs`, `query/consistency.rs`.
   *Landed slice (2026-12-17):* `rheo_reason::adapter::{strip_outer_parens,
-  spell_argmin_key, digit_count_owner}` now owns the duplicated TS/Py argmin
+  spell_argmin_key, digit_count_owner}` owns the duplicated TS/Py argmin
   spelling, single outer-paren stripping, and digit-count clause parsing; Rust
-  tests pass (reason/ts/py). Remaining: reader plugin-dispatch boundary and the
-  remaining adapter synthesis loops.
+  tests pass (reason/ts/py). The reader core now has no application plugin
+  dependency: `rheo-read-plugins` owns the formality/math plugin composition
+  and the `rheo-read` binary, `rheo-read` installs defaults through one factory,
+  and the prose numeric audit moved to neutral `rheo-prose-audit` (re-exported
+  by `plugin-lp`).
 
 - [x] **E7 — Centralize path/env/hash helpers and remove machine-specific
   defaults.** One helper module for lexicons, model dirs, cache/state dirs, and
@@ -132,5 +144,12 @@
   tier vocabulary 3 pass; model snapshot receipts 2 pass; `rheo_host::turn` 1
   pass; `rheo_reason::adapter` 4 pass; `model verify` reports snapshot digest.
 - Surface parity test passes; `rheo-host::form_model` snapshot tests 4 pass;
-  `rheo-reason::adapter` extraction tests 3 pass; serve integration 67 pass;
+  `rheo-reason::adapter` extraction tests 4 pass; serve integration 67 pass;
   reason/ts/py tests pass (ts 143, py 55); `rheo-lint` 35 pass.
+- `rheo-read` lib 283 pass (2 ignored); `rheo-read-plugins` calc/linalg/optimize/
+  behaviour/review/prose_compact/query/contract pass; `rheo-prose-audit` 29
+  pass; `plugin-api` vocabulary test pass; `plugin-lp` pass; service no-CLI
+  normal-turn test pass; `cargo clippy --all-targets -D warnings` clean across
+  touched crates (`plugin-api`, `rheo-core`, `rheo-prose-audit`, `plugin-lp`,
+  `rheo-code`, `rheo-host`, `rheo-read`, `rheo-read-plugins`, `rheo-cli`,
+  `rheo-serve`).

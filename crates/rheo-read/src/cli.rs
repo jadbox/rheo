@@ -1606,7 +1606,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             return Ok(ExitCode::from(1));
         }
     }
-    let registry = crate::plugin::Registry::with_defaults();
+    let registry = crate::plugin::default_registry();
     let context = query::ReaderContext {
         index: &report,
         graph: &graph,
@@ -2717,8 +2717,13 @@ fn run_scope(
         None => None,
     };
     let roster_hash = crate::knowledge::roster_digest(roster.as_ref());
-    if let Some(formality) = plugin_formalities::formality_only(question) {
-        let text = plugin_formalities::formality_reply(formality);
+    let registry = crate::plugin::default_registry();
+    if let Some(reply) = registry.resolve_pre(&crate::plugin::PreContext {
+        question,
+        document: None,
+    }) {
+        let text = reply.to_string();
+        let text = text.trim();
         if json_mode {
             let row = plugin_api::Json::Object(vec![
                 ("label".to_string(), plugin_api::Json::string("answer")),
@@ -2734,9 +2739,8 @@ fn run_scope(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let question =
-        plugin_formalities::strip_formality(question).unwrap_or_else(|| question.to_string());
-    let question = question.as_str();
+    let normalized = registry.normalize(question);
+    let question = normalized.as_str();
     let mut paths: Vec<PathBuf> = scope_texts.iter().map(PathBuf::from).collect();
     let label = if let Some(scope) = scope {
         paths.extend(resolve_scope_paths(scope)?);

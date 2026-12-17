@@ -1696,19 +1696,16 @@ impl Server {
                 }
                 // A positive match is the document's own answer; fall through.
             } else {
+                let outcome = rheo_host::turn::soft_declared_outcome(
+                    fact,
+                    matched.agrees,
+                    turn,
+                    &user,
+                );
                 intent = if json_answer {
-                    Intent::Direct(rheo_host::turn::soft_declared_json(
-                        fact,
-                        matched.agrees,
-                        turn,
-                        &user,
-                    ))
+                    Intent::Direct(outcome.json)
                 } else {
-                    Intent::Final(rheo_host::turn::soft_declared_text(
-                        fact,
-                        matched.agrees,
-                        turn,
-                    ))
+                    Intent::Final(outcome.render(false))
                 };
             }
         }

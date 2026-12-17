@@ -1,6 +1,6 @@
 //! Exact calculation gold: every row must answer exactly, with no float.
 
-use rheo_read::query;
+use rheo_read_plugins::plugins;
 use std::fs;
 use std::path::Path;
 
@@ -18,7 +18,7 @@ fn calculation_gold_is_exact() {
         assert_eq!(fields.len(), 2, "{}:{}", path.display(), line + 1);
         let question = fields[0];
         let expected = fields[1];
-        let reply = query::calculation_reply(question).expect("a calculation");
+        let reply = plugins::calculation_reply(question).expect("a calculation");
         assert_eq!(reply.verdict.status(), "answer", "{question}");
         let (expression, exact, proof) = reply.calculated().expect("calculated");
         assert_eq!(exact, expected, "{question}");
@@ -32,13 +32,13 @@ fn calculation_gold_is_exact() {
 
 #[test]
 fn document_questions_fall_through() {
-    assert!(query::calculation_reply("What is the Primordial Basis?").is_none());
-    assert!(query::calculation_reply("Who saw Alia?").is_none());
-    assert!(query::calculation_reply("What is 12% of the document?").is_none());
+    assert!(plugins::calculation_reply("What is the Primordial Basis?").is_none());
+    assert!(plugins::calculation_reply("Who saw Alia?").is_none());
+    assert!(plugins::calculation_reply("What is 12% of the document?").is_none());
 }
 
 #[test]
 fn division_by_zero_refuses() {
-    let reply = query::calculation_reply("What is 1/0?").expect("a calculation");
+    let reply = plugins::calculation_reply("What is 1/0?").expect("a calculation");
     assert_eq!(reply.verdict.status(), "refused");
 }

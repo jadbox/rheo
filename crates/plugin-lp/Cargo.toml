@@ -8,3 +8,4 @@ description = "Exact prompt-level arithmetic, units, and linear programming for 
 
 [dependencies]
 rheo-math = { path = "../rheo-math" }
+rheo-prose-audit = { path = "../rheo-prose-audit" }

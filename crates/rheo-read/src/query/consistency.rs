@@ -577,11 +577,11 @@ fn numeric_conflicts(
     aliases: &BTreeMap<String, String>,
 ) -> Vec<NumericConflict> {
     let text = scoped_text(document, scope);
-    let audit = plugin_lp::prose::audit(&text);
+    let audit = rheo_prose_audit::audit(&text);
     let mut out = Vec::new();
     for finding in audit.findings {
         match finding {
-            plugin_lp::prose::Finding::DimensionError {
+            rheo_prose_audit::Finding::DimensionError {
                 section,
                 sentence,
                 left_unit,
@@ -596,7 +596,7 @@ fn numeric_conflicts(
                     "cannot add {left_unit} ({left_dimension:?}) and {right_unit} ({right_dimension:?})"
                 ),
             }),
-            plugin_lp::prose::Finding::Overrun(overrun) => out.push(NumericConflict {
+            rheo_prose_audit::Finding::Overrun(overrun) => out.push(NumericConflict {
                 kind: "overrun".to_string(),
                 section: overrun.unit.clone(),
                 sentence: String::new(),
@@ -606,7 +606,7 @@ fn numeric_conflicts(
                     overrun.limit_text()
                 ),
             }),
-            plugin_lp::prose::Finding::Unattributed { unit, bounds } => out.push(NumericConflict {
+            rheo_prose_audit::Finding::Unattributed { unit, bounds } => out.push(NumericConflict {
                 kind: "unattributed_bound".to_string(),
                 section: unit,
                 sentence: String::new(),
