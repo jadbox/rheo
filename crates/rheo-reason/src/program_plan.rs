@@ -167,6 +167,18 @@ pub enum PlanSurface {
     },
 }
 
+impl PlanSurface {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Grid => "grid",
+            Self::Board { .. } => "board",
+            Self::Cli(_) => "cli",
+            Self::Http { .. } => "http",
+            Self::Storage { .. } => "storage",
+        }
+    }
+}
+
 /// A whole-program plan: the components and the obligation each discharges.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramPlan {
@@ -485,6 +497,32 @@ pub fn apply_learned(
     Ok(plan)
 }
 
+impl ProgramPlan {
+    /// Active-information movement graph for this plan: every emitted component
+    /// and support artifact cites an active form or learned premise.
+    pub fn active_information(
+        &self,
+    ) -> Result<crate::holomovement::ActiveInformationGraph, String> {
+        crate::holomovement::ActiveInformationGraph::from_plan(self)
+    }
+
+    /// Recompute this plan's participation receipt against a supplied catalog
+    /// (for example a catalog pruned by a form retraction).
+    pub fn refresh_participation_with_catalog(&mut self, catalog: &crate::form_spec::FormCatalog) {
+        let demand = crate::learned::plan_form_demand(self);
+        self.participation = catalog.participation(&demand);
+    }
+
+    /// Limited-mirror report for this plan's surface: active forms, latent
+    /// omitted forms and revision triggers.
+    pub fn mirror_report(&self) -> crate::holomovement::MirrorReport {
+        crate::holomovement::mirror_report_from_participation(
+            &self.participation,
+            self.surface.label(),
+        )
+    }
+}
+
 /// Recompute the plan's participatory query receipt from the active catalog.
 fn refresh_participation(plan: &mut ProgramPlan, learned: &LearnedContext) {
     let demand = crate::learned::plan_form_demand(plan);
@@ -523,7 +561,10 @@ pub fn plan_fingerprint(plan: &ProgramPlan) -> String {
     }
     if !plan.learned_templates.is_empty() {
         for template in &plan.learned_templates {
-            text.push_str(&format!("template={}:{:?};", template.name, template.replaces));
+            text.push_str(&format!(
+                "template={}:{:?};",
+                template.name, template.replaces
+            ));
         }
     }
     format!("{:016x}", crate::canonical::fnv1a64(text.as_bytes()))
@@ -638,10 +679,9 @@ mod tests {
 
     #[test]
     fn a_role_count_before_an_adversary_noun_sets_the_plan_parameter() {
-        let plan = plan_program(
-            "a 20x15 dungeon where a hero avoids two chasing ghosts and keeps score",
-        )
-        .expect("plan");
+        let plan =
+            plan_program("a 20x15 dungeon where a hero avoids two chasing ghosts and keeps score")
+                .expect("plan");
         assert_eq!(plan.config.adversaries, 2);
         let default = plan_program("a 20x15 maze with ghosts, score, arrows").expect("plan");
         assert_eq!(default.config.adversaries, 4);

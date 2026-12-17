@@ -183,6 +183,7 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
         return Ok(None);
     };
     let model_snapshot = rheo_host::form_model::verified_snapshot_digest(Some(&dir));
+    let learned = rheo_host::form_model::load_context(Some(&dir)).unwrap_or_default();
     let documents = if crate::library::has_books() {
         library_documents()
     } else {
@@ -195,17 +196,25 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
         DomainAnswer::Unmatched if top_finding.is_some() || model_only => {
             if let Some(finding) = &top_finding {
                 if finding.status == "conflict" {
+                    let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                        &dir,
+                        &question,
+                        &learned,
+                        Some("finding_conflict".to_string()),
+                    )
+                    .unwrap_or_default();
                     if json {
-                        let mut value = finding_answer(
-                            &model.model_id,
-                            finding,
-                            &question,
-                            "finding_conflict",
-                        );
+                        let mut value =
+                            finding_answer(&model.model_id, finding, &question, "finding_conflict");
                         value["status"] = serde_json::json!("refused");
                         value["reason"] =
                             serde_json::json!("conflicting canonical kinds or claims");
                         value["rows"] = serde_json::json!([]);
+                        value["participation"] = rheo_host::ledger::participation_json(
+                            &participation,
+                            event.as_deref(),
+                            Some("finding_conflict"),
+                        );
                         print_json(value, model_snapshot.as_deref())?;
                     } else {
                         println!(
@@ -215,12 +224,14 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     }
                     return Ok(Some(ExitCode::from(1)));
                 }
-                let value = finding_answer(
-                    &model.model_id,
-                    finding,
-                    &question,
-                    "finding_derived",
-                );
+                let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                    &dir, &question, &learned, None,
+                )
+                .unwrap_or_default();
+                let mut value =
+                    finding_answer(&model.model_id, finding, &question, "finding_derived");
+                value["participation"] =
+                    rheo_host::ledger::participation_json(&participation, event.as_deref(), None);
                 if json {
                     print_json(value, model_snapshot.as_deref())?;
                 } else {
@@ -238,18 +249,17 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
             if model_only
                 && let Ok(shape_dir) = rheo_host::domain::model_dir_for_cli()
                 && let Ok(Some(shape_model)) = rheo_host::model::load(&shape_dir)
-                && let Some(finding) = rheo_host::finding::discover_shape_finding(
-                    &shape_model,
-                    &question,
-                    &documents,
-                )
+                && let Some(finding) =
+                    rheo_host::finding::discover_shape_finding(&shape_model, &question, &documents)
             {
-                let value = finding_answer(
-                    &model.model_id,
-                    &finding,
-                    &question,
-                    "shape_span_derived",
-                );
+                let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                    &dir, &question, &learned, None,
+                )
+                .unwrap_or_default();
+                let mut value =
+                    finding_answer(&model.model_id, &finding, &question, "shape_span_derived");
+                value["participation"] =
+                    rheo_host::ledger::participation_json(&participation, event.as_deref(), None);
                 if json {
                     print_json(value, model_snapshot.as_deref())?;
                 } else {
@@ -271,19 +281,35 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     "model_unmatched",
                     &model.model_id,
                 );
+                let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                    &dir,
+                    &question,
+                    &learned,
+                    Some("model_unmatched".to_string()),
+                )
+                .unwrap_or_default();
                 if json {
-                    let value = serde_json::json!({
+                    let mut value = serde_json::json!({
                         "status": "refused",
                         "target": question,
                         "source": {"kind": "model", "model_id": model.model_id},
                         "reason_code": "model_unmatched",
                         "reason": "no model-derived answer for this question",
-                        "next": [],
+                        "next": participation
+                            .latent
+                            .iter()
+                            .map(|latent| format!("activate {}: {}", latent.id, latent.cause))
+                            .collect::<Vec<_>>(),
                         "rows": [],
                         "model_id": model.model_id,
                         "tier": plugin_api::Tier::Inferred.title(),
                         "basis": "model",
                     });
+                    value["participation"] = rheo_host::ledger::participation_json(
+                        &participation,
+                        event.as_deref(),
+                        Some("model_unmatched"),
+                    );
                     print_json(value, model_snapshot.as_deref())?;
                 } else {
                     println!("refused: model_unmatched: no model-derived answer for this question");
@@ -295,6 +321,11 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
         DomainAnswer::Unmatched => Ok(None),
         DomainAnswer::Answered { json: value, text } => {
             let mut value = value;
+            let (participation, event) =
+                rheo_host::ledger::observe_prompt_participation(&dir, &question, &learned, None)
+                    .unwrap_or_default();
+            value["participation"] =
+                rheo_host::ledger::participation_json(&participation, event.as_deref(), None);
             if let Some(finding) = &top_finding {
                 value["finding"] = serde_json::json!(finding);
                 value["library_spans_attached"] = serde_json::json!(library_spans);

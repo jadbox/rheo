@@ -228,7 +228,10 @@ impl Cardinality {
             Self::One => "one".to_string(),
             Self::Optional => "optional".to_string(),
             Self::Many { min, max: None } => format!("{min}..*"),
-            Self::Many { min, max: Some(max) } => format!("{min}..={max}"),
+            Self::Many {
+                min,
+                max: Some(max),
+            } => format!("{min}..={max}"),
             Self::Exact(count) => format!("={count}"),
         }
     }
@@ -305,7 +308,10 @@ impl FormSlot {
             (trimmed, "")
         };
         let cardinality = Cardinality::from_marker(marker).unwrap_or(Cardinality::One);
-        let required = !matches!(cardinality, Cardinality::Optional | Cardinality::Many { min: 0, .. });
+        let required = !matches!(
+            cardinality,
+            Cardinality::Optional | Cardinality::Many { min: 0, .. }
+        );
         Self {
             name: canonical(base).to_string(),
             kind: SlotKind::from_slot_name(base),
@@ -333,7 +339,10 @@ impl FormSlot {
     }
 
     pub fn cardinality(mut self, cardinality: Cardinality) -> Self {
-        self.required = !matches!(cardinality, Cardinality::Optional | Cardinality::Many { min: 0, .. });
+        self.required = !matches!(
+            cardinality,
+            Cardinality::Optional | Cardinality::Many { min: 0, .. }
+        );
         self.cardinality = cardinality;
         self
     }
@@ -386,6 +395,25 @@ pub enum FormBody {
     },
 }
 
+/// Explicit abstraction boundary of a form: what it excludes and the witness
+/// that would revise it. A form outside its scope refuses rather than guesses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormScope {
+    pub excludes: Vec<String>,
+    pub falsifier: String,
+}
+
+impl Default for FormScope {
+    fn default() -> Self {
+        Self {
+            excludes: Vec::new(),
+            falsifier:
+                "a counterexample outside the declared slots, effects or order must refuse or revise the form"
+                    .to_string(),
+        }
+    }
+}
+
 /// A single typed form record shared by built-in and learned vocabularies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FormSpec {
@@ -403,6 +431,8 @@ pub struct FormSpec {
     pub styles: BTreeMap<String, String>,
     pub body: FormBody,
     pub obligations: Vec<String>,
+    /// Declared abstraction scope and revision trigger.
+    pub scope: FormScope,
     pub provenance: FormProvenance,
     pub tier: FormTier,
 }
@@ -613,12 +643,7 @@ pub fn canonical(slot: &str) -> &str {
 }
 
 impl FormSpec {
-    pub fn new(
-        id: impl Into<String>,
-        scheme: FormScheme,
-        body: FormBody,
-        tier: FormTier,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, scheme: FormScheme, body: FormBody, tier: FormTier) -> Self {
         Self {
             id: id.into(),
             scheme,
@@ -632,9 +657,37 @@ impl FormSpec {
             styles: BTreeMap::new(),
             body,
             obligations: Vec::new(),
-            provenance: FormProvenance::default(),
+            scope: FormScope::default(),
+            provenance: FormProvenance {
+                model_id: None,
+                sources: vec!["builtin:rheo-reason".to_string()],
+                locators: Vec::new(),
+            },
             tier,
         }
+    }
+
+    pub fn with_scope(mut self, excludes: &[&str], falsifier: impl Into<String>) -> Self {
+        self.scope = FormScope {
+            excludes: excludes.iter().map(|item| (*item).to_string()).collect(),
+            falsifier: falsifier.into(),
+        };
+        self
+    }
+
+    pub fn in_scope(&self, demand: &FormDemand) -> Result<(), String> {
+        for value in demand.bindings.values() {
+            let lower = value.to_ascii_lowercase();
+            for exclude in &self.scope.excludes {
+                if !exclude.trim().is_empty() && lower.contains(&exclude.to_ascii_lowercase()) {
+                    return Err(format!(
+                        "form `{}` excludes `{exclude}` (out of scope: `{value}`)",
+                        self.id
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn from_concept(concept: &ConceptForm) -> Self {
@@ -648,9 +701,7 @@ impl FormSpec {
                 slots.push(FormSlot::new(component.clone()));
             }
             let (realization, declaration) = match provided.realization {
-                ConceptRealization::Derived(law) => {
-                    (format!("derived:{law}"), law.to_string())
-                }
+                ConceptRealization::Derived(law) => (format!("derived:{law}"), law.to_string()),
                 ConceptRealization::Template(name) => {
                     (format!("template:{name}"), name.to_string())
                 }
@@ -682,8 +733,16 @@ impl FormSpec {
             FormTier::Builtin,
         );
         spec.slots = slots;
-        spec.requires = concept.requires.iter().map(|name| (*name).to_string()).collect();
-        spec.conflicts = concept.conflicts.iter().map(|name| (*name).to_string()).collect();
+        spec.requires = concept
+            .requires
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+        spec.conflicts = concept
+            .conflicts
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
         spec.effects = effects;
         spec.obligations = obligations;
         spec
@@ -696,8 +755,16 @@ impl FormSpec {
             FormBody::Atom {
                 effect: template.effect.label().to_string(),
                 backend: template.backend.label().to_string(),
-                params: template.params.iter().map(|name| (*name).to_string()).collect(),
-                fields: template.fields.iter().map(|name| (*name).to_string()).collect(),
+                params: template
+                    .params
+                    .iter()
+                    .map(|name| (*name).to_string())
+                    .collect(),
+                fields: template
+                    .fields
+                    .iter()
+                    .map(|name| (*name).to_string())
+                    .collect(),
             },
             FormTier::Builtin,
         );
@@ -726,7 +793,11 @@ impl FormSpec {
                         )
                     })
                     .collect(),
-                observation: core.observation.iter().map(|value| (*value).to_string()).collect(),
+                observation: core
+                    .observation
+                    .iter()
+                    .map(|value| (*value).to_string())
+                    .collect(),
             },
             FormTier::Builtin,
         );
@@ -740,7 +811,10 @@ impl FormSpec {
                     .map(|requirement| FormSlot::new(requirement.slot.to_string()).optional()),
             )
             .collect();
-        spec.requires = core.parent.map(|parent| vec![parent.to_string()]).unwrap_or_default();
+        spec.requires = core
+            .parent
+            .map(|parent| vec![parent.to_string()])
+            .unwrap_or_default();
         spec.obligations = core
             .requirements
             .iter()
@@ -751,22 +825,38 @@ impl FormSpec {
     }
 
     pub fn from_spatial(spec: &SpatialFormSpec) -> Self {
-        let mut form = Self::new(spec.name, FormScheme::Spatial, FormBody::Spatial, FormTier::Builtin);
+        let mut form = Self::new(
+            spec.name,
+            FormScheme::Spatial,
+            FormBody::Spatial,
+            FormTier::Builtin,
+        );
         form.slots = vec![FormSlot::typed("layout", SlotKind::Layout)];
-        form.obligations = spec.obligations.iter().map(|text| (*text).to_string()).collect();
+        form.obligations = spec
+            .obligations
+            .iter()
+            .map(|text| (*text).to_string())
+            .collect();
         form
     }
 
     pub fn from_kinetic(spec: &KineticFormSpec) -> Self {
-        let mut form = Self::new(spec.name, FormScheme::Kinetic, FormBody::Kinetic, FormTier::Builtin);
+        let mut form = Self::new(
+            spec.name,
+            FormScheme::Kinetic,
+            FormBody::Kinetic,
+            FormTier::Builtin,
+        );
         form.slots = spec
             .states
             .iter()
-            .map(|(role, state)| {
-                FormSlot::typed(format!("{role}.{state}"), SlotKind::Transition)
-            })
+            .map(|(role, state)| FormSlot::typed(format!("{role}.{state}"), SlotKind::Transition))
             .collect();
-        form.obligations = spec.obligations.iter().map(|text| (*text).to_string()).collect();
+        form.obligations = spec
+            .obligations
+            .iter()
+            .map(|text| (*text).to_string())
+            .collect();
         form
     }
 
@@ -788,7 +878,11 @@ impl FormSpec {
             },
             FormTier::Inferred,
         );
-        spec.slots = form.slots.iter().map(|slot| FormSlot::new(slot.clone())).collect();
+        spec.slots = form
+            .slots
+            .iter()
+            .map(|slot| FormSlot::new(slot.clone()))
+            .collect();
         spec.effects = form.tokens.clone();
         for window in form.phases.windows(2) {
             spec.order.push((window[0].clone(), window[1].clone()));
@@ -796,7 +890,12 @@ impl FormSpec {
         spec.guards = form
             .tokens
             .iter()
-            .filter(|token| matches!(token.as_str(), "guard" | "predicate" | "conditional" | "when"))
+            .filter(|token| {
+                matches!(
+                    token.as_str(),
+                    "guard" | "predicate" | "conditional" | "when"
+                )
+            })
             .cloned()
             .collect();
         if !form.expression.is_empty() {
@@ -807,6 +906,18 @@ impl FormSpec {
             sources: form.sources.clone(),
             locators: form.provenance.clone(),
         };
+        if !form.expression.trim().is_empty() {
+            spec.scope.falsifier = format!(
+                "a cited span or counterexample contradicting `{}` revises learned form `{}`",
+                form.expression, spec.id
+            );
+        } else if !form.tokens.is_empty() {
+            spec.scope.falsifier = format!(
+                "a counterexample to learned tokens [{}] revises form `{}`",
+                form.tokens.join(", "),
+                spec.id
+            );
+        }
         spec
     }
 
@@ -841,6 +952,10 @@ impl FormSpec {
             sources: form.sources.clone(),
             locators: form.provenance.clone(),
         };
+        spec.scope.falsifier = format!(
+            "a counterexample to spatial composition `{}` revises form `{}`",
+            form.composition.name, spec.id
+        );
         spec
     }
 
@@ -878,11 +993,19 @@ impl FormSpec {
             sources: form.sources.clone(),
             locators: form.provenance.clone(),
         };
+        spec.scope.falsifier = format!(
+            "a counterexample to guarded transitions `{}` revises form `{}`",
+            form.name, spec.id
+        );
         spec
     }
 
     pub fn from_learned_template(form: &LearnedTemplate, model_id: Option<&str>) -> Self {
-        let atoms: Vec<String> = form.atom_names().iter().map(|name| (*name).to_string()).collect();
+        let atoms: Vec<String> = form
+            .atom_names()
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
         let mut spec = Self::new(
             form.name.clone(),
             FormScheme::Composite,
@@ -909,6 +1032,10 @@ impl FormSpec {
             sources: form.sources.clone(),
             locators: form.provenance.clone(),
         };
+        spec.scope.falsifier = format!(
+            "a counterexample to learned template `{}` revises form `{}`",
+            form.name, spec.id
+        );
         spec
     }
 
@@ -937,6 +1064,9 @@ impl FormSpec {
     /// phases it names occur in the demand order, and it shares at least one
     /// slot or effect (empty-slot law/form forms match by expression instead).
     pub fn applicable(&self, demand: &FormDemand) -> bool {
+        if self.in_scope(demand).is_err() {
+            return false;
+        }
         let required_slots: Vec<&str> = self
             .slots
             .iter()
@@ -947,10 +1077,7 @@ impl FormSpec {
         let required_missing = required_slots.iter().any(|slot| !demand.has_slot(slot));
         let slots_ok = !required_missing
             && (self.shared_slots(demand) > 0
-                || self
-                    .slots
-                    .iter()
-                    .any(|slot| demand.has_slot(&slot.name))
+                || self.slots.iter().any(|slot| demand.has_slot(&slot.name))
                 || required_slots.is_empty());
         let order_ok = self.order.iter().all(|(left, right)| {
             let position = |value: &str| demand.phases.iter().position(|phase| phase == value);
@@ -965,7 +1092,12 @@ impl FormSpec {
             .all(|phase| demand.phases.iter().any(|known| known == phase));
         let effect_ok = self.effects.is_empty()
             || self.shared_effects(demand) > 0
-            || self.effects.iter().any(|effect| matches!(effect.as_str(), "bind" | "state" | "stmt" | "return" | "otherwise" | "when"));
+            || self.effects.iter().any(|effect| {
+                matches!(
+                    effect.as_str(),
+                    "bind" | "state" | "stmt" | "return" | "otherwise" | "when"
+                )
+            });
         slots_ok && order_ok && phases_ok && effect_ok
     }
 
@@ -1090,6 +1222,7 @@ pub struct LatentForm {
     pub missing_phases: Vec<String>,
     pub missing_requires: Vec<String>,
     pub blocked_by_conflicts: Vec<String>,
+    pub out_of_scope: Option<String>,
 }
 
 /// Participatory query receipt: the demand is the observer, active forms are
@@ -1101,8 +1234,12 @@ pub struct FormParticipation {
     pub demand_effects: Vec<String>,
     pub demand_phases: Vec<String>,
     pub active: Vec<String>,
+    /// Canonical structural keys for the active forms, so a change to one
+    /// insight changes every participating surface's receipt.
+    pub active_keys: Vec<(String, String)>,
     pub latent: Vec<LatentForm>,
     pub rejected_conflicts: Vec<String>,
+    pub falsifiers: Vec<(String, String)>,
 }
 
 impl FormCatalog {
@@ -1165,15 +1302,22 @@ impl FormCatalog {
                 .filter(|conflict| active_set.contains(conflict.as_str()))
                 .cloned()
                 .collect();
+            let out_of_scope = form.in_scope(demand).err();
             let overlap = form.shared_slots(demand) > 0
                 || form.shared_effects(demand) > 0
-                || form_phases.iter().any(|phase| demand_phases.contains(phase.as_str()))
+                || form_phases
+                    .iter()
+                    .any(|phase| demand_phases.contains(phase.as_str()))
                 || !missing_requires.is_empty()
-                || !blocked_by_conflicts.is_empty();
+                || !blocked_by_conflicts.is_empty()
+                || out_of_scope.is_some();
             if !overlap {
                 continue;
             }
             let mut causes = Vec::new();
+            if let Some(reason) = &out_of_scope {
+                causes.push(reason.clone());
+            }
             if !missing_slots.is_empty() {
                 causes.push(format!("missing slot(s): {}", missing_slots.join(", ")));
             }
@@ -1184,10 +1328,16 @@ impl FormCatalog {
                 causes.push(format!("missing phase(s): {}", missing_phases.join(", ")));
             }
             if !missing_requires.is_empty() {
-                causes.push(format!("requires inactive form(s): {}", missing_requires.join(", ")));
+                causes.push(format!(
+                    "requires inactive form(s): {}",
+                    missing_requires.join(", ")
+                ));
             }
             if !blocked_by_conflicts.is_empty() {
-                causes.push(format!("blocked by conflict(s): {}", blocked_by_conflicts.join(", ")));
+                causes.push(format!(
+                    "blocked by conflict(s): {}",
+                    blocked_by_conflicts.join(", ")
+                ));
             }
             if causes.is_empty() {
                 causes.push("not applicable".to_string());
@@ -1202,16 +1352,31 @@ impl FormCatalog {
                 missing_phases,
                 missing_requires,
                 blocked_by_conflicts,
+                out_of_scope,
             });
         }
         latent.sort_by(|left, right| left.id.cmp(&right.id));
+        let mut falsifiers: Vec<(String, String)> = self
+            .all()
+            .filter(|form| active_set.contains(form.id.as_str()))
+            .map(|form| (form.id.clone(), form.scope.falsifier.clone()))
+            .collect();
+        falsifiers.sort();
+        let mut active_keys: Vec<(String, String)> = self
+            .all()
+            .filter(|form| active_set.contains(form.id.as_str()))
+            .map(|form| (form.id.clone(), crate::higher_form::form_key(form).0))
+            .collect();
+        active_keys.sort();
         FormParticipation {
             demand_slots: demand.slots.iter().cloned().collect(),
             demand_effects: demand.effects.iter().cloned().collect(),
             demand_phases: demand.phases.clone(),
             active,
+            active_keys,
             latent,
             rejected_conflicts: rejected_conflicts.into_iter().collect(),
+            falsifiers,
         }
     }
 }
@@ -1280,6 +1445,51 @@ impl FormCatalog {
         self.builtin.iter().chain(self.learned.iter())
     }
 
+    /// Build a participatory demand from an arbitrary query prompt by matching
+    /// declared slot names, effects and phases in the catalog vocabulary. No
+    /// product names or hardcoded surfaces enter the demand.
+    pub fn demand_from_prompt(&self, prompt: &str) -> FormDemand {
+        let lower = prompt.to_ascii_lowercase();
+        let words: BTreeSet<&str> = lower
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        let mut demand = FormDemand::new()
+            .binding("prompt", prompt.to_string())
+            .binding("topic", prompt.to_string());
+        for form in self.all() {
+            for slot in &form.slots {
+                let name = canonical(&slot.name);
+                if words.contains(name) || lower.contains(&format!(" {name} ")) {
+                    demand = demand.typed_slot(slot.clone());
+                }
+            }
+            for effect in &form.effects {
+                let effect_lower = effect.to_ascii_lowercase();
+                if !effect_lower.trim().is_empty()
+                    && (words.contains(effect_lower.as_str()) || lower.contains(&effect_lower))
+                {
+                    demand = demand.effect(effect.clone());
+                }
+            }
+            for (left, right) in &form.order {
+                let left_cue = words.contains(canonical(left));
+                let right_cue = words.contains(canonical(right));
+                if left_cue && right_cue {
+                    demand = demand.phase(left.clone()).phase(right.clone());
+                }
+            }
+        }
+        demand
+    }
+
+    /// Participation for an arbitrary query prompt: active forms and latent
+    /// eligible forms with exact activation conditions.
+    pub fn participation_from_prompt(&self, prompt: &str) -> FormParticipation {
+        let demand = self.demand_from_prompt(prompt);
+        self.participation(&demand)
+    }
+
     pub fn learned_applicable(&self, demand: &FormDemand) -> Vec<&FormSpec> {
         self.learned
             .iter()
@@ -1289,6 +1499,43 @@ impl FormCatalog {
 
     pub fn summary(&self) -> (usize, usize) {
         (self.builtin.len(), self.learned.len())
+    }
+
+    /// Return a catalog with the named forms removed (and their IDs), used
+    /// when a retraction or feedback removes a form and its dependents.
+    pub fn without_ids(&self, ids: &BTreeSet<String>) -> Self {
+        Self {
+            builtin: self
+                .builtin
+                .iter()
+                .filter(|form| !ids.contains(&form.id))
+                .cloned()
+                .collect(),
+            learned: self
+                .learned
+                .iter()
+                .filter(|form| !ids.contains(&form.id))
+                .cloned()
+                .collect(),
+            guide_digests: self.guide_digests.clone(),
+        }
+    }
+
+    /// Retract one form and every dependent form through the relation graph.
+    pub fn retract_form(&self, id: &str) -> (Self, BTreeSet<String>) {
+        let mut graph = crate::holomovement::FormGraph::from_catalog(self);
+        let removed = graph.retract(id);
+        (self.without_ids(&removed), removed)
+    }
+
+    /// Relational closure of one form: the form plus requires, conflicts and
+    /// used-by nodes, with provenance and tier per node.
+    pub fn relation_closure(
+        &self,
+        id: &str,
+    ) -> Option<Vec<crate::holomovement::FormRelationField>> {
+        let graph = crate::holomovement::FormGraph::from_catalog(self);
+        graph.closure_fields(id)
     }
 
     /// Stable digest over forms and guide digests; a guide edit changes it.
@@ -1376,7 +1623,11 @@ mod tests {
             scheme: "operation".to_string(),
             name: "loop_when".to_string(),
             constraints: vec![],
-            slots: vec!["state".to_string(), "input".to_string(), "rules".to_string()],
+            slots: vec![
+                "state".to_string(),
+                "input".to_string(),
+                "rules".to_string(),
+            ],
             phases: vec![],
             tokens: vec!["bind".to_string(), "when".to_string(), "state".to_string()],
             expression: String::new(),
@@ -1434,7 +1685,9 @@ mod tests {
             ..FormSpec::new(
                 "paragraph",
                 FormScheme::Composite,
-                FormBody::Composite { members: Vec::new() },
+                FormBody::Composite {
+                    members: Vec::new(),
+                },
                 FormTier::Observed,
             )
         };
@@ -1465,7 +1718,10 @@ mod tests {
             .count(4)
             .demand(&catalog);
         assert_eq!(writing_demand.slot_kind("claim"), Some(&SlotKind::Claim));
-        assert_eq!(writing_demand.slot_kind("evidence"), Some(&SlotKind::Evidence));
+        assert_eq!(
+            writing_demand.slot_kind("evidence"),
+            Some(&SlotKind::Evidence)
+        );
         assert_eq!(writing_demand.cardinality_of("count"), Some(4));
         assert_eq!(
             writing_demand.bindings.get("topic").map(String::as_str),
@@ -1473,8 +1729,14 @@ mod tests {
         );
         assert!(writing_demand.has_effect("paragraph_default"));
         let doc_form = catalog.find("paragraph").expect("doc form");
-        assert_eq!(doc_form.slot("evidence").expect("evidence").cardinality, Cardinality::Many { min: 0, max: None });
-        assert_eq!(doc_form.slot("explanation").expect("explanation").grounding, Grounding::Finding);
+        assert_eq!(
+            doc_form.slot("evidence").expect("evidence").cardinality,
+            Cardinality::Many { min: 0, max: None }
+        );
+        assert_eq!(
+            doc_form.slot("explanation").expect("explanation").grounding,
+            Grounding::Finding
+        );
         assert!(doc_form.applicable(&writing_demand));
     }
 
@@ -1492,7 +1754,9 @@ mod tests {
             ..FormSpec::new(
                 "paper",
                 FormScheme::Composite,
-                FormBody::Composite { members: Vec::new() },
+                FormBody::Composite {
+                    members: Vec::new(),
+                },
                 FormTier::Observed,
             )
         };
@@ -1517,7 +1781,9 @@ mod tests {
         );
         assert!(duplicate.is_err());
         let mut changed = catalog.clone();
-        changed.guide_digests.insert("writing".to_string(), "guide-digest-2".to_string());
+        changed
+            .guide_digests
+            .insert("writing".to_string(), "guide-digest-2".to_string());
         assert_ne!(before, changed.digest());
     }
 
@@ -1543,7 +1809,9 @@ mod tests {
         let mut missing_slot = FormSpec::new(
             "needs_store",
             FormScheme::Operation,
-            FormBody::Composite { members: Vec::new() },
+            FormBody::Composite {
+                members: Vec::new(),
+            },
             FormTier::Observed,
         );
         missing_slot.slots = vec![FormSlot::new("state"), FormSlot::new("inventory")];
@@ -1573,14 +1841,20 @@ mod tests {
             .iter()
             .find(|form| form.id == "needs_persist")
             .expect("persist form latent");
-        assert!(persist.cause.contains("missing effect(s): persist"), "{persist:?}");
+        assert!(
+            persist.cause.contains("missing effect(s): persist"),
+            "{persist:?}"
+        );
         assert!(persist.missing_effects.contains(&"persist".to_string()));
         let store = report
             .latent
             .iter()
             .find(|form| form.id == "needs_store")
             .expect("store form latent");
-        assert!(store.cause.contains("missing slot(s): inventory"), "{store:?}");
+        assert!(
+            store.cause.contains("missing slot(s): inventory"),
+            "{store:?}"
+        );
         assert!(store.missing_slots.contains(&"inventory".to_string()));
 
         let plan = crate::program_plan::plan_program_with_learned(
@@ -1589,10 +1863,11 @@ mod tests {
         )
         .expect("plan");
         assert!(!plan.participation.active.is_empty());
-        assert!(plan
-            .participation
-            .latent
-            .iter()
-            .any(|form| form.id == "needs_persist" && form.cause.contains("persist")));
+        assert!(
+            plan.participation
+                .latent
+                .iter()
+                .any(|form| form.id == "needs_persist" && form.cause.contains("persist"))
+        );
     }
 }

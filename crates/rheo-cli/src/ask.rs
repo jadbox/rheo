@@ -1290,9 +1290,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     let args = absolutize_documents(args);
     // A JSON directive is syntax, not prompt content: strip it before any
     // route sees the sentence, and carry the mode as the `--json` flag.
-    let json_directive = args
-        .iter()
-        .any(|arg| rheo_host::reflect::wants_json(arg));
+    let json_directive = args.iter().any(|arg| rheo_host::reflect::wants_json(arg));
     let normalized: Vec<String> = if json_directive {
         let mut out = Vec::with_capacity(args.len() + 1);
         if !args.iter().any(|arg| arg == "--json") {
@@ -1448,7 +1446,13 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             {
                 continue;
             }
-            print_soft_answer(question, fact, matched.agrees, options.json, &options.document);
+            print_soft_answer(
+                question,
+                fact,
+                matched.agrees,
+                options.json,
+                &options.document,
+            );
             *question = String::new();
         }
     }
@@ -5822,11 +5826,8 @@ fn write_reader_output(
     model_id: Option<&str>,
     target: &Path,
 ) -> Result<(), String> {
-    if json
-        && let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&output.stdout)
-    {
-        let mut changed =
-            rheo_host::session::pin_model_snapshot(&mut value, target);
+    if json && let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
+        let mut changed = rheo_host::session::pin_model_snapshot(&mut value, target);
         if let Some(model_id) = model_id
             && let Some(object) = value.as_object_mut()
         {
@@ -8359,6 +8360,30 @@ fn refusal_envelope(
     envelope.reason_code = code.to_string();
     envelope.reason = reason.to_string();
     envelope.next = vec!["rephrase the question or add a source".to_string()];
+    let prompt = options.question().trim();
+    if !prompt.is_empty() {
+        let learned = crate::library::learned_context();
+        let catalog = rheo_reason::form_spec::FormCatalog::from_context(&learned);
+        let participation = catalog.participation_from_prompt(prompt);
+        if let Ok(dir) = rheo_host::model::model_dir(None)
+            && rheo_host::ledger::ledger_path(&dir).exists()
+        {
+            let _ = rheo_host::ledger::record_query_participation(
+                &dir,
+                &format!("query:{prompt}"),
+                &participation,
+                Some(code.to_string()),
+            );
+        }
+        for latent in &participation.latent {
+            envelope
+                .next
+                .push(format!("activate {}: {}", latent.id, latent.cause));
+        }
+        for (id, trigger) in &participation.falsifiers {
+            envelope.next.push(format!("revise {id}: {trigger}"));
+        }
+    }
     envelope
 }
 

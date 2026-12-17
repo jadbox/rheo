@@ -54,8 +54,11 @@ pub fn form_key(form: &FormSpec) -> FormKey {
     let mut obligations = form.obligations.clone();
     obligations.sort();
     let payload = format!(
-        "scheme={};slots={slots:?};effects={effects:?};requires={requires:?};conflicts={conflicts:?};order={order:?};guards={guards:?};obligations={obligations:?}",
-        form.scheme.label()
+        "scheme={};slots={slots:?};effects={effects:?};requires={requires:?};conflicts={conflicts:?};order={order:?};guards={guards:?};obligations={obligations:?};defaults={:?};styles={:?};body={:?}",
+        form.scheme.label(),
+        form.defaults,
+        form.styles,
+        form.body
     );
     FormKey(format!("form_{:016x}", fnv1a64(payload.as_bytes())))
 }
@@ -133,15 +136,12 @@ impl HigherForm {
         form.styles = parent.styles.clone();
         form.provenance = parent.provenance.clone();
         for variable in &self.variables {
-            let atoms = variable
-                .values
-                .get(parent_id)
-                .ok_or_else(|| {
-                    format!(
-                        "higher form `{}`: variable `{}` has no value for parent `{parent_id}`",
-                        self.id, variable.placeholder
-                    )
-                })?;
+            let atoms = variable.values.get(parent_id).ok_or_else(|| {
+                format!(
+                    "higher form `{}`: variable `{}` has no value for parent `{parent_id}`",
+                    self.id, variable.placeholder
+                )
+            })?;
             for atom in atoms {
                 match atom {
                     FormAtom::Slot(slot) => form.slots.push(slot.clone()),
@@ -150,9 +150,7 @@ impl HigherForm {
                     FormAtom::Conflict(conflict) => form.conflicts.push(conflict.clone()),
                     FormAtom::Order(left, right) => form.order.push((left.clone(), right.clone())),
                     FormAtom::Guard(guard) => form.guards.push(guard.clone()),
-                    FormAtom::Obligation(obligation) => {
-                        form.obligations.push(obligation.clone())
-                    }
+                    FormAtom::Obligation(obligation) => form.obligations.push(obligation.clone()),
                 }
             }
         }
@@ -196,10 +194,7 @@ fn common_strings(left: &[String], right: &[String]) -> Vec<String> {
     out
 }
 
-fn common_orders(
-    left: &[(String, String)],
-    right: &[(String, String)],
-) -> Vec<(String, String)> {
+fn common_orders(left: &[(String, String)], right: &[(String, String)]) -> Vec<(String, String)> {
     let right_set: BTreeSet<&(String, String)> = right.iter().collect();
     let mut out: Vec<(String, String)> = left
         .iter()
@@ -266,7 +261,11 @@ pub fn anti_unify(left: &FormSpec, right: &FormSpec, id: impl Into<String>) -> H
                 );
                 values.insert(
                     right_id.clone(),
-                    right_slot.cloned().map(FormAtom::Slot).into_iter().collect(),
+                    right_slot
+                        .cloned()
+                        .map(FormAtom::Slot)
+                        .into_iter()
+                        .collect(),
                 );
                 slot_variables.push(FormDifferenceVariable {
                     placeholder,
@@ -281,16 +280,41 @@ pub fn anti_unify(left: &FormSpec, right: &FormSpec, id: impl Into<String>) -> H
     let mut variables = slot_variables;
     let common_effects = common_strings(&left.effects, &right.effects);
     let (left_effects, right_effects) = residuals(&left.effects, &right.effects, &common_effects);
-    push_string_variables(&mut variables, "effect", &left_id, &right_id, left_effects, right_effects, FormAtom::Effect);
+    push_string_variables(
+        &mut variables,
+        "effect",
+        &left_id,
+        &right_id,
+        left_effects,
+        right_effects,
+        FormAtom::Effect,
+    );
 
     let common_requires = common_strings(&left.requires, &right.requires);
-    let (left_requires, right_requires) = residuals(&left.requires, &right.requires, &common_requires);
-    push_string_variables(&mut variables, "requires", &left_id, &right_id, left_requires, right_requires, FormAtom::Requires);
+    let (left_requires, right_requires) =
+        residuals(&left.requires, &right.requires, &common_requires);
+    push_string_variables(
+        &mut variables,
+        "requires",
+        &left_id,
+        &right_id,
+        left_requires,
+        right_requires,
+        FormAtom::Requires,
+    );
 
     let common_conflicts = common_strings(&left.conflicts, &right.conflicts);
     let (left_conflicts, right_conflicts) =
         residuals(&left.conflicts, &right.conflicts, &common_conflicts);
-    push_string_variables(&mut variables, "conflict", &left_id, &right_id, left_conflicts, right_conflicts, FormAtom::Conflict);
+    push_string_variables(
+        &mut variables,
+        "conflict",
+        &left_id,
+        &right_id,
+        left_conflicts,
+        right_conflicts,
+        FormAtom::Conflict,
+    );
 
     let common_order = common_orders(&left.order, &right.order);
     let (left_order, right_order) = residuals(&left.order, &right.order, &common_order);
@@ -298,7 +322,15 @@ pub fn anti_unify(left: &FormSpec, right: &FormSpec, id: impl Into<String>) -> H
 
     let common_guards = common_strings(&left.guards, &right.guards);
     let (left_guards, right_guards) = residuals(&left.guards, &right.guards, &common_guards);
-    push_string_variables(&mut variables, "guard", &left_id, &right_id, left_guards, right_guards, FormAtom::Guard);
+    push_string_variables(
+        &mut variables,
+        "guard",
+        &left_id,
+        &right_id,
+        left_guards,
+        right_guards,
+        FormAtom::Guard,
+    );
 
     let common_obligations = common_strings(&left.obligations, &right.obligations);
     let (left_obligations, right_obligations) =
@@ -401,7 +433,8 @@ fn push_order_variables(
         );
         values.insert(
             right_id.to_string(),
-            right.get(index)
+            right
+                .get(index)
                 .cloned()
                 .map(|(a, b)| FormAtom::Order(a, b))
                 .into_iter()
@@ -425,12 +458,21 @@ mod tests {
         let mut form = FormSpec::new(
             id,
             FormScheme::Composite,
-            FormBody::Composite { members: Vec::new() },
+            FormBody::Composite {
+                members: Vec::new(),
+            },
             FormTier::Observed,
         );
-        form.slots = vec![FormSlot::new("state"), FormSlot::new("input"), FormSlot::new("render")];
+        form.slots = vec![
+            FormSlot::new("state"),
+            FormSlot::new("input"),
+            FormSlot::new("render"),
+        ];
         form.effects = vec!["bind".to_string(), "loop".to_string(), effect.to_string()];
-        form.order = vec![("input".to_string(), "logic".to_string()), ("logic".to_string(), "render".to_string())];
+        form.order = vec![
+            ("input".to_string(), "logic".to_string()),
+            ("logic".to_string(), "render".to_string()),
+        ];
         form.requires = vec!["core".to_string()];
         form.obligations = vec![format!("{id} keeps the loop")];
         form.provenance = FormProvenance {
@@ -448,8 +490,18 @@ mod tests {
         let higher = anti_unify(&game, &cli, "higher_loop");
         assert_eq!(higher.scheme, FormScheme::Higher);
         assert!(!higher.common_slots.is_empty());
-        assert!(higher.variables.iter().any(|variable| variable.kind == "effect"));
-        assert!(higher.variables.iter().any(|variable| variable.kind == "obligation"));
+        assert!(
+            higher
+                .variables
+                .iter()
+                .any(|variable| variable.kind == "effect")
+        );
+        assert!(
+            higher
+                .variables
+                .iter()
+                .any(|variable| variable.kind == "obligation")
+        );
 
         let unfolded_game = higher.unfold("game_loop").expect("game unfold");
         let unfolded_cli = higher.unfold("cli_pipeline").expect("cli unfold");
@@ -464,7 +516,11 @@ mod tests {
             .variables
             .retain(|variable| variable.kind != "effect");
         assert_ne!(
-            form_key(&without_difference.unfold("game_loop").expect("lossy unfold")),
+            form_key(
+                &without_difference
+                    .unfold("game_loop")
+                    .expect("lossy unfold")
+            ),
             form_key(&game),
             "erasing a difference must change the reconstructed key"
         );
@@ -476,7 +532,10 @@ mod tests {
         let game = catalog.find("game_loop").expect("game loop");
         let collect = catalog.find("collect").expect("collect form");
         let higher = anti_unify(game, collect, "higher_board_loop");
-        assert!(higher.common_order.len() + higher.common_effects.len() > 0 || !higher.variables.is_empty());
+        assert!(
+            higher.common_order.len() + higher.common_effects.len() > 0
+                || !higher.variables.is_empty()
+        );
         assert_eq!(
             form_key(&higher.unfold("game_loop").expect("game")),
             form_key(game)

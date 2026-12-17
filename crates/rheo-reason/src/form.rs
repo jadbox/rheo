@@ -350,7 +350,12 @@ pub const CONCEPTS: &[ConceptForm] = &[
                 "an adversary moves one cell per turn",
                 "advance_adversaries",
             ),
-            &["role_placement", "role_paths", "resolve_contact", "mode_contact"],
+            &[
+                "role_placement",
+                "role_paths",
+                "resolve_contact",
+                "mode_contact",
+            ],
         )],
     },
     ConceptForm {
@@ -1009,10 +1014,17 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     let surface = if selected.contains(&"paddle_motion") {
         "paddle_surface"
     } else if selected.contains(&"chase_adversary") {
-        let advanced = ["resource_pool", "release_schedule", "wave_schedule", "power_window"]
-            .iter()
-            .any(|name| selected.contains(name));
-        if advanced || !(selected.contains(&"pickup_score") && selected.contains(&"exhaustion_goal")) {
+        let advanced = [
+            "resource_pool",
+            "release_schedule",
+            "wave_schedule",
+            "power_window",
+        ]
+        .iter()
+        .any(|name| selected.contains(name));
+        if advanced
+            || !(selected.contains(&"pickup_score") && selected.contains(&"exhaustion_goal"))
+        {
             "maze_surface"
         } else {
             "chase_surface"
@@ -1032,7 +1044,6 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     selected.push(surface);
     selected
 }
-
 
 fn kind_order(kind: ComponentKind) -> u8 {
     match kind {
@@ -1313,7 +1324,10 @@ mod tests {
             "wave_schedule",
             "power_window",
         ] {
-            assert!(!names.contains(&optional), "unrequested {optional}: {names:?}");
+            assert!(
+                !names.contains(&optional),
+                "unrequested {optional}: {names:?}"
+            );
         }
         let advanced = select_concepts(
             "a 28x31 pacman maze with pellets, ghosts, power pellets, lives, release waves, score, arrow keys and wasd",
@@ -1328,7 +1342,10 @@ mod tests {
             "wave_schedule",
             "power_window",
         ] {
-            assert!(advanced.contains(&expected), "missing {expected}: {advanced:?}");
+            assert!(
+                advanced.contains(&expected),
+                "missing {expected}: {advanced:?}"
+            );
         }
         let closure = compose_named(&["pickup_score"]).expect("closure");
         assert!(closure.iter().any(|form| form.name == "collectible_field"));
@@ -1341,7 +1358,10 @@ mod tests {
         let monster = "a 12x12 grid game where a player collects gems, avoids monsters, and keeps score with arrow keys";
         let monster_plan = plan_program(monster).expect("collectible monster plan");
         let monster_names = select_concepts(monster, true);
-        assert!(monster_names.contains(&"chase_surface"), "{monster_names:?}");
+        assert!(
+            monster_names.contains(&"chase_surface"),
+            "{monster_names:?}"
+        );
         assert!(
             monster_plan.components.iter().any(|component| {
                 component.kind == ComponentKind::State
@@ -1356,13 +1376,20 @@ mod tests {
             "wave_schedule",
             "power_window",
         ] {
-            assert!(!monster_names.contains(&optional), "{optional}: {monster_names:?}");
+            assert!(
+                !monster_names.contains(&optional),
+                "{optional}: {monster_names:?}"
+            );
         }
 
-        let collect_only = "a 12x12 grid game where a player collects coins and keeps score with arrow keys";
+        let collect_only =
+            "a 12x12 grid game where a player collects coins and keeps score with arrow keys";
         let collect_plan = plan_program(collect_only).expect("collectible-only plan");
         let collect_names = select_concepts(collect_only, true);
-        assert!(collect_names.contains(&"collect_surface"), "{collect_names:?}");
+        assert!(
+            collect_names.contains(&"collect_surface"),
+            "{collect_names:?}"
+        );
         assert!(
             collect_plan.components.iter().any(|component| {
                 component.kind == ComponentKind::State
@@ -1391,7 +1418,10 @@ mod tests {
             )),
             "collectible-only support leaked role/window templates: {support:?}"
         );
-        assert!(!collect_names.contains(&"power_window"), "{collect_names:?}");
+        assert!(
+            !collect_names.contains(&"power_window"),
+            "{collect_names:?}"
+        );
         let conflict =
             compose_named(&["maze_surface", "collect_surface"]).expect_err("surfaces conflict");
         assert!(conflict.contains("conflicting form concepts"), "{conflict}");

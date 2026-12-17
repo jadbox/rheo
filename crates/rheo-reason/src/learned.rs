@@ -141,16 +141,10 @@ impl LearnedContribution {
     pub fn causal_label(&self) -> String {
         self.witness
             .as_ref()
-            .map(|witness| {
-                format!(
-                    "{}:{}->{}",
-                    witness.scope, witness.before, witness.after
-                )
-            })
+            .map(|witness| format!("{}:{}->{}", witness.scope, witness.before, witness.after))
             .unwrap_or_else(|| "commentary".to_string())
     }
 }
-
 
 struct PlanDemand {
     phases: Vec<&'static str>,
@@ -172,12 +166,7 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
         .map(|component| component.kind)
         .collect();
     const STAGE_ORDER: &[&str] = &[
-        "ingest",
-        "route",
-        "validate",
-        "resolve",
-        "persist",
-        "respond",
+        "ingest", "route", "validate", "resolve", "persist", "respond",
     ];
     let stage_of_kind = |kind: ComponentKind| -> Option<&'static str> {
         match kind {
@@ -205,12 +194,16 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
             | ComponentKind::Placement => Some("resolve"),
             ComponentKind::Persist => Some("persist"),
             ComponentKind::Render | ComponentKind::Respond => Some("respond"),
-            ComponentKind::State | ComponentKind::Board | ComponentKind::Entry | ComponentKind::Loop => {
-                None
-            }
+            ComponentKind::State
+            | ComponentKind::Board
+            | ComponentKind::Entry
+            | ComponentKind::Loop => None,
         }
     };
-    let present: BTreeSet<&'static str> = kinds.iter().filter_map(|kind| stage_of_kind(*kind)).collect();
+    let present: BTreeSet<&'static str> = kinds
+        .iter()
+        .filter_map(|kind| stage_of_kind(*kind))
+        .collect();
     let phases: Vec<&'static str> = STAGE_ORDER
         .iter()
         .copied()
@@ -357,8 +350,8 @@ fn stage_name(token: &str) -> Option<&'static str> {
         "input" | "ingest" | "read" | "parse" => Some("ingest"),
         "route" | "dispatch" => Some("route"),
         "validate" | "validation" | "check" => Some("validate"),
-        "logic" | "rules" | "resolve" | "transform" | "filter" | "aggregate" | "count" | "place"
-        | "win" | "turn" | "retry" => Some("resolve"),
+        "logic" | "rules" | "resolve" | "transform" | "filter" | "aggregate" | "count"
+        | "place" | "win" | "turn" | "retry" => Some("resolve"),
         "persist" | "store" | "save" | "storage" => Some("persist"),
         "render" | "output" | "respond" | "response" | "print" => Some("respond"),
         _ => None,
@@ -385,9 +378,11 @@ fn construction_compatible(form: &LearnedForm, demand: &PlanDemand) -> bool {
         }
     }
     if !form.phases.is_empty() {
-        if !form.phases.iter().all(|phase| {
-            stage_name(phase).is_some_and(|stage| demand.phases.contains(&stage))
-        }) {
+        if !form
+            .phases
+            .iter()
+            .all(|phase| stage_name(phase).is_some_and(|stage| demand.phases.contains(&stage)))
+        {
             return false;
         }
     } else if spec.shared_slots(&demand.typed) == 0 {
@@ -715,7 +710,10 @@ pub fn match_plan(
             .filter(|form| {
                 let spec = FormSpec::from_learned(form, None);
                 spec.scheme == FormScheme::Conditional
-                    && (spec.slots.iter().any(|slot| slot.name == "premise" || slot.name == "conclusion")
+                    && (spec
+                        .slots
+                        .iter()
+                        .any(|slot| slot.name == "premise" || slot.name == "conclusion")
                         || spec.effects.iter().any(|token| token == "conditional")
                         || !spec.guards.is_empty())
             })
@@ -748,8 +746,7 @@ pub fn match_plan(
             .iter()
             .filter_map(|form| {
                 let spec = FormSpec::from_learned(form, None);
-                (spec.scheme == FormScheme::Operation
-                    && spec.shared_effects(&demand.typed) > 0)
+                (spec.scheme == FormScheme::Operation && spec.shared_effects(&demand.typed) > 0)
                     .then_some((form, spec))
             })
             .collect();
@@ -1897,7 +1894,10 @@ mod tests {
         assert_eq!(kinetic_spec.id, "guarded_modes");
         assert!(kinetic_spec.effects.contains(&"contact".to_string()));
         assert!(kinetic_spec.guards.contains(&"window".to_string()));
-        assert_eq!(kinetic_spec.provenance.model_id.as_deref(), Some("structural_test"));
+        assert_eq!(
+            kinetic_spec.provenance.model_id.as_deref(),
+            Some("structural_test")
+        );
 
         // A spatial form that cannot solve the board refuses by name.
         let huge = SpatialComposition {

@@ -3,14 +3,14 @@
 
 use rheo_code::assemble::{
     assemble, assemble_board_with_learned, assemble_counts, assemble_counts_from_plan,
-    assemble_http_with_learned, learned_code_receipt, plan_board_request, plan_counts,
-    plan_http, plan_lines, plan_retry, assemble_retry_with_learned,
+    assemble_http_with_learned, assemble_retry_with_learned, learned_code_receipt,
+    plan_board_request, plan_counts, plan_http, plan_lines, plan_retry,
 };
 use rheo_code::feature_spec::parse_prompt;
 use rheo_code::generator::generate_feature_with_learned;
 use rheo_reason::canonical::fnv1a64;
-use rheo_reason::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use rheo_reason::kinetic::{GuardedExample, induce_guarded};
+use rheo_reason::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use rheo_reason::program_plan::{PlanSurface, apply_learned, plan_program};
 use rheo_reason::spatial::{Axis, Lattice, SpatialAtom, SpatialComposition};
 use rheo_reason::template::{LearnedTemplate, LearnedTemplateAtom, TemplateBinding};
@@ -63,34 +63,54 @@ fn learned_form(
 }
 
 fn sqlite_feature() -> rheo_code::feature_spec::FeatureSpec {
-    parse_prompt("Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KEY; delete KEY; list; Outputs: values on stdout; KV rows in a local sqlite file; Acceptance: write then read returns the written value in a new process; Acceptance: delete then read refuses with a non-zero exit; Acceptance: the written row is present when the sqlite file is queried directly; Storage: sqlite; Commands: write, read, delete, list; Surface: cli")
+    parse_prompt(
+        "Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KEY; delete KEY; list; Outputs: values on stdout; KV rows in a local sqlite file; Acceptance: write then read returns the written value in a new process; Acceptance: delete then read refuses with a non-zero exit; Acceptance: the written row is present when the sqlite file is queried directly; Storage: sqlite; Commands: write, read, delete, list; Surface: cli",
+    )
 }
 
 #[test]
 fn non_game_backends_route_through_program_plans() {
     let board = plan_board_request("a 7x6 connect four with gravity and win detection")
         .expect("board plan");
-    assert!(matches!(board.surface, PlanSurface::Board { columns: 7, rows: 6, run: 4, gravity: true, .. }));
+    assert!(matches!(
+        board.surface,
+        PlanSurface::Board {
+            columns: 7,
+            rows: 6,
+            run: 4,
+            gravity: true,
+            ..
+        }
+    ));
     assert!(!board.components.is_empty());
 
     let lines = plan_lines("a cli that counts non-empty lines from stdin").expect("lines plan");
     assert!(matches!(lines.surface, PlanSurface::Cli(_)));
 
-    let counts = plan_counts("a cli that reads words from stdin and prints the ten most common ones")
-        .expect("counts plan");
-    assert!(matches!(counts.surface, PlanSurface::Cli(rheo_reason::program_plan::CliSurface::Counts { limit: 10 })));
+    let counts =
+        plan_counts("a cli that reads words from stdin and prints the ten most common ones")
+            .expect("counts plan");
+    assert!(matches!(
+        counts.surface,
+        PlanSurface::Cli(rheo_reason::program_plan::CliSurface::Counts { limit: 10 })
+    ));
 
-    let http = plan_http("a Rust HTTP server with GET /hello that returns hello")
-        .expect("http plan");
+    let http =
+        plan_http("a Rust HTTP server with GET /hello that returns hello").expect("http plan");
     assert!(matches!(http.surface, PlanSurface::Http { .. }));
 
     let feature = sqlite_feature();
     let storage = rheo_code::sqlite_kv::plan_sqlite_kv(&feature).expect("storage plan");
     assert!(matches!(storage.surface, PlanSurface::Storage { .. }));
 
-    let retry = plan_retry("a program that connects to a TCP server and retries five times with doubling delay")
-        .expect("retry plan");
-    assert!(matches!(retry.surface, PlanSurface::Cli(rheo_reason::program_plan::CliSurface::Retry { attempts: 5 })));
+    let retry = plan_retry(
+        "a program that connects to a TCP server and retries five times with doubling delay",
+    )
+    .expect("retry plan");
+    assert!(matches!(
+        retry.surface,
+        PlanSurface::Cli(rheo_reason::program_plan::CliSurface::Retry { attempts: 5 })
+    ));
 }
 
 #[test]
@@ -99,7 +119,12 @@ fn learned_templates_change_non_game_code_and_record_causal_witnesses() {
     let baseline_plan = plan_counts(request).expect("baseline plan");
     let baseline = assemble_counts(request).expect("baseline program");
 
-    let template = learned_template("counts_three", "counts_main", "counts_main", &[("limit", "3")]);
+    let template = learned_template(
+        "counts_three",
+        "counts_main",
+        "counts_main",
+        &[("limit", "3")],
+    );
     let operation = learned_form("operation", "read_input", &[], &[], &["bind"]);
     let context = LearnedContext {
         model_id: Some("test_model".to_string()),
@@ -108,16 +133,20 @@ fn learned_templates_change_non_game_code_and_record_causal_witnesses() {
         ..Default::default()
     };
     let plan = apply_learned(baseline_plan, &context).expect("learned plan");
-    assert!(plan
-        .learned_templates
-        .iter()
-        .any(|template| template.name == "counts_three"));
+    assert!(
+        plan.learned_templates
+            .iter()
+            .any(|template| template.name == "counts_three")
+    );
     let template_contribution = plan
         .learned
         .iter()
         .find(|item| item.scheme == "template")
         .expect("template contribution");
-    let witness = template_contribution.witness.as_ref().expect("causal template witness");
+    let witness = template_contribution
+        .witness
+        .as_ref()
+        .expect("causal template witness");
     assert_eq!(witness.scope, "template");
     assert_ne!(witness.before, witness.after);
     assert!(template_contribution.is_causal());
@@ -132,13 +161,31 @@ fn learned_templates_change_non_game_code_and_record_causal_witnesses() {
 
     let learned = assemble_counts_from_plan(request, &plan).expect("learned program");
     assert!(learned.templated.iter().any(|name| name == "counts_three"));
-    assert!(learned.file("src/main.rs").unwrap().contains("Learned template `counts_three`"));
+    assert!(
+        learned
+            .file("src/main.rs")
+            .unwrap()
+            .contains("Learned template `counts_three`")
+    );
     let baseline_source = baseline.file("src/main.rs").unwrap();
     let learned_source = learned.file("src/main.rs").unwrap();
     let receipt = learned_code_receipt(&plan, learned_source);
-    assert_ne!(receipt.code_digest, format!("{:016x}", fnv1a64(baseline_source.as_bytes())));
-    assert!(receipt.causal.iter().any(|item| item.contains("counts_three")));
-    assert!(receipt.commentary.iter().any(|item| item.starts_with("operation/")));
+    assert_ne!(
+        receipt.code_digest,
+        format!("{:016x}", fnv1a64(baseline_source.as_bytes()))
+    );
+    assert!(
+        receipt
+            .causal
+            .iter()
+            .any(|item| item.contains("counts_three"))
+    );
+    assert!(
+        receipt
+            .commentary
+            .iter()
+            .any(|item| item.starts_with("operation/"))
+    );
 
     // HTTP and board templates also replace through the same plan mechanism.
     let http_context = LearnedContext {
@@ -198,45 +245,63 @@ fn learned_templates_change_non_game_code_and_record_causal_witnesses() {
         .find(|item| item.scheme == "template")
         .expect("storage template contribution");
     assert!(storage_template.is_causal());
-    let (storage, _) = rheo_code::sqlite_kv::generate_and_plan_with_learned(
-        &sqlite_feature(),
-        &storage_context,
-    )
-    .expect("learned storage");
-    assert!(storage.templated.iter().any(|name| name == "storage_learned"));
-    assert!(storage.file("src/main.rs").unwrap().contains("storage_learned"));
+    let (storage, _) =
+        rheo_code::sqlite_kv::generate_and_plan_with_learned(&sqlite_feature(), &storage_context)
+            .expect("learned storage");
+    assert!(
+        storage
+            .templated
+            .iter()
+            .any(|name| name == "storage_learned")
+    );
+    assert!(
+        storage
+            .file("src/main.rs")
+            .unwrap()
+            .contains("storage_learned")
+    );
 
     let counts_feature = parse_prompt(
         "Feature: a cli that reads words from stdin and prints the ten most common ones; Inputs: stdin; Outputs: counts; Acceptance: counts words",
     );
     let generated = generate_feature_with_learned(&counts_feature, &context);
     assert!(generated.ready(), "{generated:?}");
-    assert!(generated
-        .changes
-        .iter()
-        .flat_map(|change| change.files.iter())
-        .any(|file| file
-            .after
-            .as_deref()
-            .is_some_and(|source| source.contains("counts_three"))));
+    assert!(
+        generated
+            .changes
+            .iter()
+            .flat_map(|change| change.files.iter())
+            .any(|file| file
+                .after
+                .as_deref()
+                .is_some_and(|source| source.contains("counts_three")))
+    );
 
     let http_feature = parse_prompt(
         "Feature: a Rust HTTP server with GET /hello that returns hello; Inputs: GET /hello; Outputs: hello; Acceptance: route returns hello",
     );
     let generated_http = generate_feature_with_learned(&http_feature, &http_context);
     assert!(generated_http.ready(), "{generated_http:?}");
-    assert!(generated_http
-        .changes
-        .iter()
-        .flat_map(|change| change.files.iter())
-        .any(|file| file
-            .after
-            .as_deref()
-            .is_some_and(|source| source.contains("http_learned"))));
+    assert!(
+        generated_http
+            .changes
+            .iter()
+            .flat_map(|change| change.files.iter())
+            .any(|file| file
+                .after
+                .as_deref()
+                .is_some_and(|source| source.contains("http_learned")))
+    );
 
     let retry_context = LearnedContext {
         model_id: Some("test_model".to_string()),
-        forms: vec![learned_form("operation", "retry_operation", &[], &[], &["retry"])],
+        forms: vec![learned_form(
+            "operation",
+            "retry_operation",
+            &[],
+            &[],
+            &["retry"],
+        )],
         ..Default::default()
     };
     let retry = assemble_retry_with_learned(
@@ -244,10 +309,12 @@ fn learned_templates_change_non_game_code_and_record_causal_witnesses() {
         &retry_context,
     )
     .expect("learned retry");
-    assert!(retry
-        .file("src/main.rs")
-        .unwrap()
-        .contains("operations(retry)"));
+    assert!(
+        retry
+            .file("src/main.rs")
+            .unwrap()
+            .contains("operations(retry)")
+    );
 }
 
 #[test]
@@ -277,10 +344,12 @@ fn generic_construction_forms_match_capability_partial_orders() {
         &context,
     )
     .expect("storage learned");
-    assert!(storage_plan
-        .learned
-        .iter()
-        .any(|item| item.scheme == "construction" && item.form == "cli_pipeline"));
+    assert!(
+        storage_plan
+            .learned
+            .iter()
+            .any(|item| item.scheme == "construction" && item.form == "cli_pipeline")
+    );
 
     let counts_plan = apply_learned(
         plan_counts("a cli that reads words from stdin and prints the ten most common ones")
@@ -288,10 +357,12 @@ fn generic_construction_forms_match_capability_partial_orders() {
         &context,
     )
     .expect("counts learned");
-    assert!(counts_plan
-        .learned
-        .iter()
-        .any(|item| item.scheme == "construction" && item.form == "stream_pipeline"));
+    assert!(
+        counts_plan
+            .learned
+            .iter()
+            .any(|item| item.scheme == "construction" && item.form == "stream_pipeline")
+    );
 
     let board_context = LearnedContext {
         model_id: Some("stage_model".to_string()),
@@ -355,49 +426,53 @@ fn learned_structure_has_layout_and_test_witnesses() {
             sources: vec!["structural:test".to_string()],
             provenance: vec!["structural:test#kinetic".to_string()],
         }],
-        forms: vec![learned_form(
-            "law",
-            "valid",
-            &[],
-            &[],
-            &["valid"],
-        )],
+        forms: vec![learned_form("law", "valid", &[], &[], &["valid"])],
         ..Default::default()
     };
     let mut law = context.forms[0].clone();
     law.expression = "valid(?a) :- has_valid_form(?a).".to_string();
-    let context = LearnedContext { forms: vec![law], ..context };
+    let context = LearnedContext {
+        forms: vec![law],
+        ..context
+    };
     let plan = rheo_reason::program_plan::plan_program_with_learned(
         "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrows and tunnels",
         &context,
     )
     .expect("learned plan");
-    assert!(plan
-        .learned
-        .iter()
-        .any(|item| item.scheme == "spatial" && item.causal_label().starts_with("layout:")));
-    assert!(plan
-        .learned
-        .iter()
-        .any(|item| item.scheme == "kinetic" && item.causal_label().starts_with("kinetic:")));
-    assert!(plan
-        .learned
-        .iter()
-        .any(|item| item.scheme == "law" && item.causal_label().starts_with("test:")));
+    assert!(
+        plan.learned
+            .iter()
+            .any(|item| item.scheme == "spatial" && item.causal_label().starts_with("layout:"))
+    );
+    assert!(
+        plan.learned
+            .iter()
+            .any(|item| item.scheme == "kinetic" && item.causal_label().starts_with("kinetic:"))
+    );
+    assert!(
+        plan.learned
+            .iter()
+            .any(|item| item.scheme == "law" && item.causal_label().starts_with("test:"))
+    );
 }
 
 #[test]
 fn walled_movement_without_pickups_builds_and_missing_concepts_refuse_by_name() {
-    let plan = plan_program(
-        "a 12x12 maze where a player moves with arrow keys and avoids walls",
-    )
-    .expect("move plan");
+    let plan = plan_program("a 12x12 maze where a player moves with arrow keys and avoids walls")
+        .expect("move plan");
     assert!(plan.components.iter().any(|component| {
-        matches!(component.realization, rheo_reason::program_plan::Realization::Template("move_loop"))
+        matches!(
+            component.realization,
+            rheo_reason::program_plan::Realization::Template("move_loop")
+        )
     }));
     let program = assemble(&plan, "move maze").expect("assemble move surface");
     let source = program.file("src/main.rs").expect("source");
-    assert!(source.contains("fn move_actor(game: &mut Game)"), "{source}");
+    assert!(
+        source.contains("fn move_actor(game: &mut Game)"),
+        "{source}"
+    );
     assert!(source.contains("MOVE "), "{source}");
     assert!(!source.contains("advance_adversaries"), "{source}");
 
@@ -419,9 +494,85 @@ fn walled_movement_without_pickups_builds_and_missing_concepts_refuse_by_name() 
         let error = assemble(&plan, request).expect_err("missing concept");
         assert!(error.contains(needle), "{request}: {error}");
     }
-    let error = plan_program(
-        "a 12x12 tower defense game with enemies following a path, coins, and waves",
-    )
-    .expect_err("unsupported domain");
-    assert!(error.contains("unsupported domain noun: `tower defense`"), "{error}");
+    let error =
+        plan_program("a 12x12 tower defense game with enemies following a path, coins, and waves")
+            .expect_err("unsupported domain");
+    assert!(
+        error.contains("unsupported domain noun: `tower defense`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn emitted_program_carries_active_information_graph_and_limited_mirror() {
+    let request = "a 20x20 maze with ghosts, pellets, score, arrows";
+    let plan = plan_program(request).expect("plan");
+    let program = assemble(&plan, request).expect("assemble");
+    assert!(!program.participation.active.is_empty());
+    assert!(!program.participation.latent.is_empty());
+    let graph = program
+        .active_information
+        .as_ref()
+        .expect("active information graph");
+    graph.verify().expect("active information contract");
+    assert!(!graph.artifacts.is_empty());
+    for artifact in &graph.artifacts {
+        assert!(
+            graph
+                .premises
+                .iter()
+                .any(|premise| premise.id == artifact.premise),
+            "artifact {} cites missing premise",
+            artifact.id
+        );
+        assert!(
+            artifact
+                .witness
+                .as_deref()
+                .is_some_and(|witness| !witness.is_empty())
+        );
+    }
+    assert!(
+        graph
+            .premises
+            .iter()
+            .filter(|premise| premise.causal)
+            .all(|premise| graph.edges.iter().any(|(from, to)| {
+                from == &premise.id && graph.artifacts.iter().any(|artifact| &artifact.id == to)
+            }))
+    );
+
+    let mirror = program.mirror_report.as_ref().expect("mirror report");
+    assert!(!mirror.omissions.is_empty());
+    assert!(!mirror.revision_triggers.is_empty());
+    assert!(
+        mirror
+            .omissions
+            .iter()
+            .any(|omission| omission.contains("surface `grid` omits"))
+    );
+
+    let source = program.file("src/main.rs").expect("main source");
+    assert!(source.contains("//! Active information:"), "{source}");
+    assert!(source.contains("//! - artifact"), "{source}");
+    assert!(source.contains("//! - premise"), "{source}");
+    assert!(source.contains("//! Limited mirror:"), "{source}");
+
+    // The generated part digest changes when a causal premise is removed,
+    // and a stale receipt refuses verification.
+    let mut stripped = graph.clone();
+    let removed = stripped
+        .premises
+        .iter()
+        .find(|premise| premise.causal)
+        .map(|premise| premise.id.clone())
+        .expect("causal premise");
+    let before = stripped.digest();
+    let before_artifacts = stripped.artifact_digest();
+    assert!(stripped.remove_premise(&removed));
+    assert_ne!(before, stripped.digest());
+    // The emitted artifact digest alone is not the receipt: with the premise
+    // gone, the artifact now cites nothing and verification refuses.
+    assert_eq!(before_artifacts, stripped.artifact_digest());
+    assert!(stripped.verify().is_err());
 }

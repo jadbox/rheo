@@ -152,6 +152,9 @@ pub fn generate_game_loop(
             "game_loop_demo".to_string(),
         ],
         test_plan: None,
+        participation: rheo_reason::form_spec::FormParticipation::default(),
+        active_information: None,
+        mirror_report: None,
     })
 }
 

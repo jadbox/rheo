@@ -4,13 +4,16 @@
 //! generated crate needs a network fetch. The test plan is derived from the
 //! declared `Storage:`/`Commands:` fields and cited `Acceptance:` rows.
 
-use crate::assemble::{GeneratedProgram, append_replay, bind_with_learned, learned_application_header};
+use crate::assemble::{
+    GeneratedProgram, append_replay, bind_with_learned, learned_application_header,
+};
 use crate::feature_spec::FeatureSpec;
-use rheo_reason::learned::LearnedContext;
-use rheo_reason::program_plan::{ComponentKind, PlanSurface, ProgramComponent, ProgramPlan, Realization, application_plan, apply_learned};
 use crate::proposal::Citation;
-use crate::test_plan::{
-    Action, Assertion, Step, TestCase, TestPlan,
+use crate::test_plan::{Action, Assertion, Step, TestCase, TestPlan};
+use rheo_reason::learned::LearnedContext;
+use rheo_reason::program_plan::{
+    ComponentKind, PlanSurface, ProgramComponent, ProgramPlan, Realization, application_plan,
+    apply_learned,
 };
 use std::collections::BTreeMap;
 
@@ -58,7 +61,10 @@ fn capability(feature: &FeatureSpec) -> Result<KvCapability, String> {
     if !feature.is_defined() {
         return Err(format!("feature is {}", feature.status.label()));
     }
-    let storage = feature.storage.as_deref().ok_or("missing storage: sqlite")?;
+    let storage = feature
+        .storage
+        .as_deref()
+        .ok_or("missing storage: sqlite")?;
     let storage = match storage.trim().to_ascii_lowercase().as_str() {
         "sqlite" => KvStorage::Sqlite,
         other => return Err(format!("unsupported storage: {other}")),
@@ -75,13 +81,18 @@ fn capability(feature: &FeatureSpec) -> Result<KvCapability, String> {
             .next()
             .unwrap_or("")
             .to_ascii_lowercase();
-        let command = KvCommand::parse(&word)
-            .ok_or_else(|| format!("unsupported command: {declaration}"))?;
+        let command =
+            KvCommand::parse(&word).ok_or_else(|| format!("unsupported command: {declaration}"))?;
         if !commands.contains(&command) {
             commands.push(command);
         }
     }
-    for required in [KvCommand::Write, KvCommand::Read, KvCommand::Delete, KvCommand::List] {
+    for required in [
+        KvCommand::Write,
+        KvCommand::Read,
+        KvCommand::Delete,
+        KvCommand::List,
+    ] {
         if !commands.contains(&required) {
             return Err(format!("missing command: {}", required.label()));
         }
@@ -155,8 +166,7 @@ pub fn generate_and_plan_with_learned(
     let plan = apply_learned(plan_sqlite_kv(feature)?, learned)?;
     let test_plan = build_plan(feature)?;
     let bindings = BTreeMap::new();
-    let (db, db_name) =
-        bind_with_learned("sqlite_kv_db", &bindings, &plan.learned_templates)?;
+    let (db, db_name) = bind_with_learned("sqlite_kv_db", &bindings, &plan.learned_templates)?;
     let (main, main_name) =
         bind_with_learned("sqlite_kv_main", &bindings, &plan.learned_templates)?;
     let header = learned_application_header(feature.claim.trim(), &plan);
@@ -173,6 +183,9 @@ pub fn generate_and_plan_with_learned(
             main_name.unwrap_or_else(|| "sqlite_kv_main".to_string()),
         ],
         test_plan: Some(test_plan.clone()),
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
     };
     Ok((program, test_plan))
 }
@@ -205,15 +218,11 @@ pub fn build_plan(feature: &FeatureSpec) -> Result<TestPlan, String> {
         } else if (lower.contains("row")
             || lower.contains("queried")
             || lower.contains("sqlite file"))
-            && (lower.contains("present")
-                || lower.contains("queried")
-                || lower.contains("row"))
+            && (lower.contains("present") || lower.contains("queried") || lower.contains("row"))
         {
             sqlite_row_case(index)
         } else {
-            return Err(format!(
-                "no test planner template for acceptance `{row}`"
-            ));
+            return Err(format!("no test planner template for acceptance `{row}`"));
         };
         cases.push(case);
     }
@@ -275,11 +284,25 @@ fn list_case(acceptance_index: usize) -> TestCase {
         acceptance_index,
         vec![
             Step::new(
-                process(&["{binary}", "--db", "{case}/kv.sqlite", "write", "alpha", "one"]),
+                process(&[
+                    "{binary}",
+                    "--db",
+                    "{case}/kv.sqlite",
+                    "write",
+                    "alpha",
+                    "one",
+                ]),
                 vec![Assertion::ExitCode(0)],
             ),
             Step::new(
-                process(&["{binary}", "--db", "{case}/kv.sqlite", "write", "beta", "two"]),
+                process(&[
+                    "{binary}",
+                    "--db",
+                    "{case}/kv.sqlite",
+                    "write",
+                    "beta",
+                    "two",
+                ]),
                 vec![Assertion::ExitCode(0)],
             ),
             Step::new(
@@ -306,7 +329,14 @@ fn process(argv: &[&str]) -> Action {
 
 fn write_step() -> Step {
     Step::new(
-        process(&["{binary}", "--db", "{case}/kv.sqlite", "write", "greeting", "hello"]),
+        process(&[
+            "{binary}",
+            "--db",
+            "{case}/kv.sqlite",
+            "write",
+            "greeting",
+            "hello",
+        ]),
         vec![
             Assertion::ExitCode(0),
             Assertion::StdoutContains("ok".to_string()),
@@ -364,7 +394,14 @@ fn sqlite_row_case(acceptance_index: usize) -> TestCase {
         "sqlite row persisted",
         acceptance_index,
         vec![Step::new(
-            process(&["{binary}", "--db", "{case}/kv.sqlite", "write", "greeting", "hello"]),
+            process(&[
+                "{binary}",
+                "--db",
+                "{case}/kv.sqlite",
+                "write",
+                "greeting",
+                "hello",
+            ]),
             vec![
                 Assertion::ExitCode(0),
                 Assertion::SqliteQuery {
@@ -389,8 +426,6 @@ path = "src/main.rs"
 [workspace]
 "#;
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,15 +440,44 @@ Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KE
         assert_eq!(feature.status, FeatureStatus::Defined, "{feature:?}");
         assert_eq!(feature.storage.as_deref(), Some("sqlite"));
         let (program, plan) = generate_and_plan(&feature).expect("generate");
-        assert!(program.file("src/db.rs").is_some_and(|src| src.contains("sqlite3_open_v2")));
-        assert!(program.file("src/main.rs").is_some_and(|src| src.contains("not found:")));
+        assert!(
+            program
+                .file("src/db.rs")
+                .is_some_and(|src| src.contains("sqlite3_open_v2"))
+        );
+        assert!(
+            program
+                .file("src/main.rs")
+                .is_some_and(|src| src.contains("not found:"))
+        );
         assert_eq!(plan.cases.len(), 4, "{plan:?}");
         assert!(plan.cases.iter().any(|case| case.id == "write-then-read"));
-        assert!(plan.cases.iter().any(|case| case.id == "delete-then-read-refuses"));
-        assert!(plan.cases.iter().any(|case| case.id == "sqlite-row-persisted"));
-        assert!(plan.cases.iter().any(|case| case.id == "list-prints-stored-rows"));
-        assert!(plan.cases[0].steps.iter().any(|step| step.expect.iter().any(|assertion| matches!(assertion, Assertion::FileExists(_)))));
-        assert!(plan.cases[2].steps[0].expect.iter().any(|assertion| matches!(assertion, Assertion::SqliteQuery { .. })));
+        assert!(
+            plan.cases
+                .iter()
+                .any(|case| case.id == "delete-then-read-refuses")
+        );
+        assert!(
+            plan.cases
+                .iter()
+                .any(|case| case.id == "sqlite-row-persisted")
+        );
+        assert!(
+            plan.cases
+                .iter()
+                .any(|case| case.id == "list-prints-stored-rows")
+        );
+        assert!(plan.cases[0].steps.iter().any(|step| {
+            step.expect
+                .iter()
+                .any(|assertion| matches!(assertion, Assertion::FileExists(_)))
+        }));
+        assert!(
+            plan.cases[2].steps[0]
+                .expect
+                .iter()
+                .any(|assertion| matches!(assertion, Assertion::SqliteQuery { .. }))
+        );
         assert_eq!(plan.required_capabilities, ["file", "process", "sqlite"]);
     }
 
@@ -421,15 +485,33 @@ Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KE
     fn missing_declarations_and_unknown_acceptance_refuse_by_name() {
         let mut feature = parse_prompt(PROMPT);
         feature.storage = None;
-        assert!(build_plan(&feature).expect_err("storage").contains("missing storage"));
+        assert!(
+            build_plan(&feature)
+                .expect_err("storage")
+                .contains("missing storage")
+        );
         let mut feature = parse_prompt(PROMPT);
-        feature.commands.retain(|command| !command.contains("delete"));
-        assert!(build_plan(&feature).expect_err("command").contains("missing command: delete"));
+        feature
+            .commands
+            .retain(|command| !command.contains("delete"));
+        assert!(
+            build_plan(&feature)
+                .expect_err("command")
+                .contains("missing command: delete")
+        );
         let mut feature = parse_prompt(PROMPT);
         feature.acceptance.push("the moon is blue".to_string());
-        assert!(build_plan(&feature).expect_err("acceptance").contains("no test planner template"));
+        assert!(
+            build_plan(&feature)
+                .expect_err("acceptance")
+                .contains("no test planner template")
+        );
         let mut feature = parse_prompt(PROMPT);
         feature.commands.push("explode".to_string());
-        assert!(build_plan(&feature).expect_err("command kind").contains("unsupported command"));
+        assert!(
+            build_plan(&feature)
+                .expect_err("command kind")
+                .contains("unsupported command")
+        );
     }
 }
