@@ -183,10 +183,10 @@ fn a_tetris_is_built_from_one_description() {
 fn a_pacman_is_built_from_one_description() {
     let (stdout, dir, ok) = build("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd");
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("1 derived, 25 templated"), "{stdout}");
+    assert!(stdout.contains("1 derived, 26 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
-    assert!(stdout.contains("test plan: 3 cases"), "{stdout}");
-    assert!(stdout.contains("summary: 3 matched"), "{stdout}");
+    assert!(stdout.contains("test plan: 8 cases"), "{stdout}");
+    assert!(stdout.contains("summary: 8 matched"), "{stdout}");
     assert!(stdout.contains("iterations: 1/3"), "{stdout}");
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");

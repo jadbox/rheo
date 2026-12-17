@@ -613,7 +613,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
                     "one turn per tick, with input drained before the step",
                     "role_loop",
                 ),
-                &["role_contract_tests"],
+                &["role_contract_tests", "role_fixture"],
             ),
         ],
     },

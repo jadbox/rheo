@@ -5,6 +5,10 @@ fn main() {
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(if demo { {demo_frames} } else { u32::MAX });
     let trace = std::env::var_os("RHEO_TRACE").is_some();
+    let tick_ms = std::env::var("RHEO_TICK_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or({tick_ms});
     let key_script: Vec<(u32, u8)> = std::env::var("RHEO_KEY_SCRIPT")
         .ok()
         .map(|spec| {
@@ -76,6 +80,7 @@ fn main() {
     {state}.actor = nearest_free(&{state}, {state}.actor.0, {state}.actor.1);
     {spawn}(&mut {state});
     {place_adversaries}(&mut {state}, {adversary_count});
+    apply_fixture(&mut {state});
     let mut frames = 0u32;
     let mut escape = 0u8;
 
@@ -139,8 +144,24 @@ fn main() {
                 .map(|mode| mode.to_string())
                 .collect::<Vec<_>>()
                 .join(",");
+            let released = {state}
+                .released
+                .iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let outside = if ENCLOSURE_LEFT >= 0 {
+                {state}.adversaries.iter().any(|(x, y)| {
+                    *x <= ENCLOSURE_LEFT
+                        || *x >= ENCLOSURE_RIGHT
+                        || *y <= ENCLOSURE_TOP
+                        || *y >= ENCLOSURE_BOTTOM
+                })
+            } else {
+                true
+            };
             println!(
-                "trace {{\"score\":{},\"over\":{},\"actor\":[{},{}],\"collectibles\":{},\"adversaries\":{},\"lives\":{},\"window\":{},\"modes\":[{}],\"wave\":{}}}",
+                "trace {{\"score\":{},\"over\":{},\"actor\":[{},{}],\"collectibles\":{},\"adversaries\":{},\"lives\":{},\"window\":{},\"modes\":[{}],\"wave\":{},\"released\":[{}],\"outside\":{}}}",
                 {state}.score,
                 {state}.over,
                 {state}.actor.0,
@@ -150,7 +171,9 @@ fn main() {
                 {state}.lives,
                 {state}.mode_window,
                 modes,
-                {state}.wave
+                {state}.wave,
+                released,
+                outside
             );
             let _ = std::io::stdout().flush();
         }
@@ -168,7 +191,7 @@ fn main() {
             }
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis({tick_ms}));
+        std::thread::sleep(std::time::Duration::from_millis(tick_ms));
     }
 }
 

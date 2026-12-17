@@ -1,4 +1,7 @@
 fn {advance_adversaries}({state}: &mut {state_ty}) {
+    if std::env::var_os("RHEO_FREEZE_ADVERSARIES").is_some() {
+        return;
+    }
     let width = {state}.width;
     let height = {state}.height;
     let pursue_dist = role_distances({state}, {state}.actor);

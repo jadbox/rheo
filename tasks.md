@@ -347,7 +347,7 @@
   Contract tests cover release order, wave alternation, lives/respawn, window
   open/expiry, and exhaustion.
 
-- [ ] **Phase 2 / T32 — Multi-tick runtime gameplay scenarios and mutants.**
+- [x] **Phase 2 / T32 — Multi-tick runtime gameplay scenarios and mutants.**
   Test plan drives timed scenarios across ticks: adversary leaves enclosure
   through gate, sparse pickup opens window and changes modes, evade contact
   consumes and returns, pursuing contact costs life/ends game, portal wrap,
@@ -356,6 +356,17 @@
   expected.
   *Falsifier:* a mutant survives; only one-tick assertions run; trace omits
   modes/lives/window; failure still reports matched.
+  *Done (2026-12-16):* generated `role_fixture` applies generic declarative
+  `RHEO_FIXTURE` state setups; `role_loop` supports `RHEO_TICK_MS` and trace
+  fields `released`/`outside`; `wave_mode_rule` supports `RHEO_WAVE_EVADE`.
+  Test planner adds multi-tick cases for release/gate exit, sparse pickup
+  window, evade contact/return, pursuing contact life/last life, portal wrap,
+  and exhaustion win. `form_mutation::run_rule_mutants` plants six rule faults
+  (`release_schedule`, `timed_window`, `mode_contact`, `harm_contact`,
+  `portal_wrap`, `exhaustion_goal`) and requires the plan to kill each with
+  observed mismatch. Dogfood `tmpagents/t32-portal`: 10/10 matched, report
+  `.rheo/reports/e024db94636235e8.json`, 12 generated tests; rule-mutant test
+  kills all six.
 
 - [ ] **Phase 2 / T33 — Explicit asset presentation manifest.**
   Remove ghost/mouth/board art geometry from engine templates. Presentation

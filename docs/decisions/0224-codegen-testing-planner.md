@@ -486,3 +486,20 @@ generated code with one planted semantic fault—for example `score_for` changes
 fail on that fault, proving they observe the behavior; a **surviving** mutant
 means the tests still pass and therefore do not witness it, so admission is
 refused. Mutation is an anti-vacuity check, not a confidence score.
+
+
+**Phase 2 / T32: multi-tick runtime scenarios and rule mutants (2026-12-16).**
+The generated role game now accepts a generic declarative fixture env
+(`RHEO_FIXTURE`: actor sparse/start/portal/collectible, adversary actor/start/
+none, mode, window, lives, collectibles, released), a zero tick override
+(`RHEO_TICK_MS`), a wave override (`RHEO_WAVE_EVADE`), and adversary freeze for
+contact scenarios. Trace now includes `released` and enclosure `outside`.
+`test_planner` adds timed cases for release-gate exit, sparse pickup window and
+modes, evade contact return/score, pursuing contact life loss and last-life
+over, portal wrap, and collectible exhaustion win. `rheo-host::form_mutation`
+plants six deterministic rule faults in generated code and runs the plan
+against each; every mutant must be killed with observed mismatch detail. The
+sparse-window expectation reads a learned template's constant override when a
+book template replaces `window_ticks`. Dogfood `tmpagents/t32-portal` with
+model: 10/10 matched, report `.rheo/reports/e024db94636235e8.json`, 12
+generated tests; `form_mutation::` kills all six rule mutants.

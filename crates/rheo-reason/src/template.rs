@@ -479,6 +479,16 @@ pub const TEMPLATES: &[Template] = &[
         source: include_str!("../templates/role_loop.rs"),
     },
     Template {
+        name: "role_fixture",
+        effect: EffectKind::Turn,
+        params: &["state", "state_ty"],
+        fields: &[
+            "actor", "sparse", "dir", "width", "collectibles", "adversaries", "modes",
+            "mode_window", "lives", "released",
+        ],
+        source: include_str!("../templates/role_fixture.rs"),
+    },
+    Template {
         name: "role_contract_tests",
         effect: EffectKind::Turn,
         params: &[
@@ -911,6 +921,17 @@ pub struct LearnedTemplate {
 impl LearnedTemplate {
     pub fn atom_names(&self) -> Vec<&str> {
         self.atoms.iter().map(|atom| atom.template.as_str()).collect()
+    }
+
+    /// Literal binding an atom sets for one hole, if any.
+    pub fn const_binding(&self, atom_template: &str, hole: &str) -> Option<&str> {
+        self.atoms
+            .iter()
+            .find(|atom| atom.template == atom_template)
+            .and_then(|atom| match atom.bindings.get(hole) {
+                Some(TemplateBinding::Const(value)) => Some(value.as_str()),
+                _ => None,
+            })
     }
 }
 

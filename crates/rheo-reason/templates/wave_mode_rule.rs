@@ -1,7 +1,11 @@
 const WAVE_EVADE_TICKS: u32 = {wave_evade_ticks};
 
 fn {apply_wave_mode}({state}: &mut {state_ty}) {
-    let evading = WAVE_EVADE_TICKS > 0 && {state}.wave_clock < WAVE_EVADE_TICKS;
+    let evade_ticks = std::env::var("RHEO_WAVE_EVADE")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(WAVE_EVADE_TICKS);
+    let evading = evade_ticks > 0 && {state}.wave_clock < evade_ticks;
     if {state}.mode_window > 0 {
         return;
     }

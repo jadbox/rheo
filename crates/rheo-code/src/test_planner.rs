@@ -11,7 +11,7 @@ use crate::proposal::Citation;
 use crate::test_plan::{Action, Assertion, Step, TestCase, TestPlan};
 use rheo_reason::form::{self, FormMatch};
 use rheo_reason::presentation::PresentationStyle;
-use rheo_reason::program_plan::ProgramPlan;
+use rheo_reason::program_plan::{ProgramPlan, Realization};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn plan_for_program(
@@ -33,9 +33,16 @@ pub fn plan_for_program(
 }
 
 fn process(stdin: Option<&str>) -> Action {
+    process_env(stdin, &[])
+}
+
+fn process_env(stdin: Option<&str>, extra: &[(&str, &str)]) -> Action {
     let mut env = BTreeMap::new();
     env.insert("RHEO_FRAMES".to_string(), "1".to_string());
     env.insert("RHEO_TRACE".to_string(), "1".to_string());
+    for (key, value) in extra {
+        env.insert((*key).to_string(), (*value).to_string());
+    }
     Action::Process {
         argv: vec!["{binary}".to_string()],
         stdin: stdin.map(str::to_string),
@@ -43,6 +50,13 @@ fn process(stdin: Option<&str>) -> Action {
         cwd: None,
         timeout_ms: None,
     }
+}
+
+fn has_template(plan: &ProgramPlan, template: &str) -> bool {
+    plan.components.iter().any(|component| {
+        matches!(&component.realization, Realization::Template(name) if *name == template)
+            || component.support.contains(&template)
+    })
 }
 
 fn cited_obligations(matched: &FormMatch<'_>, slots: &[&str]) -> String {
@@ -247,6 +261,169 @@ fn maze_plan(
             ));
         }
     }
+    if has_template(plan, "release_schedule")
+        && plan
+            .spatial
+            .as_ref()
+            .is_some_and(|spatial| spatial.house.is_some())
+    {
+        cases.push(TestCase::new(
+            "release-gate-exits-enclosure",
+            "the release schedule opens roles and a pursuing role leaves its enclosure",
+            1,
+            vec![Step::new(
+                process_env(
+                    None,
+                    &[
+                        ("RHEO_FRAMES", "96"),
+                        ("RHEO_TICK_MS", "0"),
+                        ("RHEO_WAVE_EVADE", "0"),
+                    ],
+                ),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains("\"released\":[true".to_string()),
+                    Assertion::StdoutContains("\"outside\":true".to_string()),
+                ],
+            )],
+        ));
+    }
+    if has_template(plan, "timed_window") {
+        let window = plan
+            .learned_templates
+            .iter()
+            .filter(|template| template.replaces.as_deref() == Some("timed_window"))
+            .find_map(|template| {
+                template
+                    .const_binding("timed_window", "window_ticks")
+                    .and_then(|value| value.parse::<u32>().ok())
+            })
+            .unwrap_or(plan.config.window_ticks);
+        cases.push(TestCase::new(
+            "sparse-pickup-opens-window",
+            "collecting a sparse pickup opens the timed window and changes modes",
+            1,
+            vec![Step::new(
+                process_env(
+                    None,
+                    &[("RHEO_FIXTURE", "actor=sparse"), ("RHEO_WAVE_EVADE", "0")],
+                ),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains(format!("\"window\":{window}")),
+                    Assertion::StdoutContains("\"modes\":[1".to_string()),
+                    Assertion::StdoutContains(format!("\"score\":{}", plan.score_step * 2)),
+                ],
+            )],
+        ));
+    }
+    if has_template(plan, "mode_contact") {
+        cases.push(TestCase::new(
+            "evade-contact-consumes-and-returns",
+            "evading contact consumes the contact into return mode and scores",
+            1,
+            vec![Step::new(
+                process_env(
+                    None,
+                    &[
+                        ("RHEO_FIXTURE", "adversary=actor,mode=evade,window=10"),
+                        ("RHEO_WAVE_EVADE", "0"),
+                        ("RHEO_FREEZE_ADVERSARIES", "1"),
+                    ],
+                ),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains("\"modes\":[2".to_string()),
+                    Assertion::StdoutContains(format!("\"score\":{}", plan.score_step * 2)),
+                    Assertion::StdoutContains("\"over\":false".to_string()),
+                ],
+            )],
+        ));
+    }
+    if has_template(plan, "harm_contact") {
+        cases.push(TestCase::new(
+            "pursuing-contact-costs-life",
+            "pursuing contact costs one life and respawns the actor",
+            1,
+            vec![Step::new(
+                process_env(
+                    None,
+                    &[
+                        ("RHEO_FIXTURE", "adversary=actor,mode=pursue,lives=3"),
+                        ("RHEO_WAVE_EVADE", "0"),
+                        ("RHEO_FREEZE_ADVERSARIES", "1"),
+                    ],
+                ),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains("\"lives\":2".to_string()),
+                    Assertion::StdoutContains("\"over\":false".to_string()),
+                    Assertion::StdoutContains(format!("\"actor\":[{start_x},{start_y}]")),
+                ],
+            )],
+        ));
+        cases.push(TestCase::new(
+            "pursuing-contact-last-life-over",
+            "pursuing contact on the last life ends the game",
+            1,
+            vec![Step::new(
+                process_env(
+                    None,
+                    &[
+                        ("RHEO_FIXTURE", "adversary=actor,mode=pursue,lives=1"),
+                        ("RHEO_WAVE_EVADE", "0"),
+                        ("RHEO_FREEZE_ADVERSARIES", "1"),
+                    ],
+                ),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains("\"lives\":0".to_string()),
+                    Assertion::StdoutContains("\"over\":true".to_string()),
+                    Assertion::StdoutContains("game over".to_string()),
+                ],
+            )],
+        ));
+    }
+    if let Some(portal_row) = plan
+        .spatial
+        .as_ref()
+        .and_then(|spatial| spatial.portal_row)
+    {
+        cases.push(TestCase::new(
+            "portal-wrap-across-edge",
+            "moving off the portal row wraps to the opposite edge",
+            1,
+            vec![Step::new(
+                process_env(None, &[("RHEO_FIXTURE", "actor=portal-left")]),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains(format!(
+                        "\"actor\":[{},{}]",
+                        plan.width as i32 - 1,
+                        portal_row
+                    )),
+                ],
+            )],
+        ));
+    }
+    if has_template(plan, "exhaustion_goal") {
+        cases.push(TestCase::new(
+            "collectible-exhaustion-wins",
+            "collecting the last collectible clears the board and wins",
+            1,
+            vec![Step::new(
+                process_env(
+                    None,
+                    &[("RHEO_FIXTURE", "adversaries=none,collectibles=actor,sparse=none")],
+                ),
+                vec![
+                    Assertion::ExitCode(0),
+                    Assertion::StdoutContains("\"collectibles\":0".to_string()),
+                    Assertion::StdoutContains("you win".to_string()),
+                ],
+            )],
+        ));
+    }
     let required_capabilities = crate::test_plan::capabilities_for_cases(&cases);
     let test_plan = TestPlan::new(
         plan.name.clone(),
@@ -309,9 +486,18 @@ mod tests {
         .expect("program plan");
         let plan = plan_for_program(&program, "pacman", "request").expect("test plan");
         assert_eq!(plan.form.as_deref(), Some("maze"));
-        assert_eq!(plan.cases.len(), 2, "{plan:?}");
+        assert_eq!(plan.cases.len(), 7, "{plan:?}");
         assert_eq!(plan.cases[0].id, "maze-render-state");
         assert_eq!(plan.cases[1].id, "arrow-right-moves-player");
+        for id in [
+            "sparse-pickup-opens-window",
+            "evade-contact-consumes-and-returns",
+            "pursuing-contact-costs-life",
+            "pursuing-contact-last-life-over",
+            "collectible-exhaustion-wins",
+        ] {
+            assert!(plan.cases.iter().any(|case| case.id == id), "missing {id}: {plan:?}");
+        }
         assert!(plan.acceptance[0].sentence.contains("every board cell"));
         assert!(plan.acceptance[1].sentence.contains("contact removes the collectible"));
         let json = plan.to_json();
@@ -328,7 +514,7 @@ mod tests {
         )
         .expect("program plan");
         let plan = plan_for_program(&program, "pacman", "request").expect("test plan");
-        assert_eq!(plan.cases.len(), 3, "{plan:?}");
+        assert_eq!(plan.cases.len(), 8, "{plan:?}");
         assert!(plan.cases.iter().any(|case| case.id == "arrow-right-moves-player"));
         assert!(plan.cases.iter().any(|case| case.id == "wasd-right-moves-player"));
 
