@@ -312,3 +312,19 @@ shape construction/conditional/operation contributions plus laws
 (Bun, HTML5 Cookbook, bash, Go). Combined model id is recorded in generated
 source. Falsifiers: 3-feature guard, forbidden-adjacency rejection, domain-law
 provenance/merge, retracted-domain exclusion.
+
+
+**Learned-law replay and broader book-form coverage (2026-12-16).** Matched
+domain laws now carry `LearnedReplay { rule, derived }` and assembly emits a
+generated `#[cfg(test)] mod learned_law_replay` with the plan fact ledger
+(component/effect/effect-role/valid-form facts), rules, expected derived heads,
+and a forward-chaining Horn evaluator; tests fail on derivation regression.
+Law matching only admits rules that actually derive new heads from plan facts.
+Form coverage expands across abstract shape schemes (`component`, `definition`
+guard/action, `rule`, `equation`, `proof`, six operation patterns) and
+domain-model terms filtered to abstract/effect kinds or multi-source support
+(conflicts and example identifiers excluded). Duplicate forms/laws/terms merge
+sources; only `library:` provenance is admitted. Dogfood
+`tmpagents/pacman-library-replay2` built only by Rheo: 3/3 matched, report
+`.rheo/reports/b9d5e5ffb3ec7006.json`, 26 learned contributions and 10 passing
+generated tests including `learned_laws_replay`.

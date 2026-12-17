@@ -738,6 +738,10 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     source.push_str("\nuse std::io::{Read, Write};\n\n");
     source.push_str(parts.join("\n\n").trim_end());
     source.push('\n');
+    if let Some(replay) = rheo_reason::learned::replay_source(plan) {
+        source.push('\n');
+        source.push_str(&replay);
+    }
 
     let binary = binary_name(&plan.name);
     let cargo = format!(
@@ -1166,6 +1170,17 @@ mod tests {
                     sources: vec!["library:books/Improve_your_Writing_Skills.pdf".to_string()],
                     provenance: vec![],
                 },
+                LearnedForm {
+                    scheme: "law".to_string(),
+                    name: "uses_component".to_string(),
+                    constraints: vec![],
+                    slots: vec![],
+                    phases: vec![],
+                    tokens: vec!["uses".to_string(), "component".to_string()],
+                    expression: "uses_component(?x, ?y) :- has_component(?x, ?y).".to_string(),
+                    sources: vec!["library:books/rust_book.pdf".to_string()],
+                    provenance: vec![],
+                },
             ],
         };
         let plan = rheo_reason::program_plan::plan_program_with_learned(
@@ -1178,6 +1193,8 @@ mod tests {
         assert!(source.contains("Learned forms (model model_test):"), "{source}");
         assert!(source.contains("construction/generalized_loop"), "{source}");
         assert!(source.contains("library:books/Improve_your_Writing_Skills.pdf"), "{source}");
+        assert!(source.contains("mod learned_law_replay"), "{source}");
+        assert!(source.contains("learned_laws_replay"), "{source}");
     }
 
     #[test]

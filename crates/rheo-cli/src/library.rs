@@ -90,6 +90,56 @@ pub(crate) fn learned_context() -> LearnedContext {
     let mut model_id = model.model_id.clone();
     if let Ok(Some(domain_model)) = rheo_host::domain::load_domain_model(&dir) {
         model_id = format!("shape:{} domain:{}", model.model_id, domain_model.model_id);
+        for term in &domain_model.terms {
+            let abstract_kind = matches!(
+                term.kind.as_str(),
+                "effect_role"
+                    | "output_effect"
+                    | "file_effect"
+                    | "concurrency_effect"
+                    | "network_effect"
+                    | "relation"
+                    | "law"
+                    | "property"
+                    | "expression"
+                    | "branch"
+                    | "field"
+            );
+            if term.kind == "conflict" || (term.support < 2 && !abstract_kind) {
+                continue;
+            }
+            let sources: Vec<String> = term
+                .sources
+                .iter()
+                .filter(|source| source.starts_with("library:"))
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            if sources.is_empty() {
+                continue;
+            }
+            let mut tokens = BTreeSet::new();
+            push_words(&term.name, &mut tokens);
+            push_words(&term.kind, &mut tokens);
+            for alias in &term.aliases {
+                push_words(alias, &mut tokens);
+            }
+            forms.push(LearnedForm {
+                scheme: "term".to_string(),
+                name: term.name.clone(),
+                constraints: Vec::new(),
+                slots: Vec::new(),
+                phases: Vec::new(),
+                tokens: tokens.into_iter().collect(),
+                expression: format!("{} : {}", term.name, term.kind),
+                provenance: sources
+                    .iter()
+                    .map(|source| format!("{source}#term:{}", term.name))
+                    .collect(),
+                sources,
+            });
+        }
         for domain in &domain_model.domains {
             if domain_model.is_retracted(&domain.id) {
                 continue;
@@ -126,7 +176,7 @@ pub(crate) fn learned_context() -> LearnedContext {
                     slots: Vec::new(),
                     phases: Vec::new(),
                     tokens: tokens.into_iter().collect(),
-                    expression: format!("{}: {}", law.name, law.formula),
+                    expression: law.formula.clone(),
                     sources: sources.clone(),
                     provenance: provenance.clone(),
                 });

@@ -244,7 +244,26 @@
   `law`. Validate in the Pac-Man build.
   *Falsifier:* domain laws never appear in generated source/test citations;
   non-library provenance enters; retracted domains contribute; identical laws
-  across books are not merged; arbitrary domains match unrelated plans.## Measurements (2026-12-16)
+  across books are not merged; arbitrary domains match unrelated plans.- [x] **T25 — Replay learned domain laws as generated contract checks.**
+  Add `LearnedReplay` witnesses to matched law contributions; emit
+  `#[cfg(test)] mod learned_law_replay` with the plan's component/effect facts,
+  matched Horn rules, expected derived heads, and a generic forward-chaining
+  evaluator. Generated crate tests fail if a law's derivation regresses;
+  planning filters laws to those actually deriving from plan facts.
+  *Falsifier:* a matched law is only a comment; base facts are counted as new
+  derivations; a rule derives the wrong head; generated replay test is absent
+  or does not run.
+
+- [x] **T26 — Expand abstract learned-form coverage and precision.**
+  Add generic contribution matching for shape `component`, `definition`
+  (guard/action), `rule`, `equation`, `proof`, and more `operation` patterns;
+  extract domain-model terms with abstract/effect kinds or multi-source
+  support (skip conflicts and code-example identifiers). Merge duplicate
+  forms/sources, keep library provenance only, and report all contributions in
+  source/build output.
+  *Falsifier:* unrelated product/domain vocabulary matches; conflicts or
+  single-source code identifiers enter; contribution sources omit the book
+  that supplied the form; duplicate rules are listed twice.## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
   form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
@@ -384,3 +403,12 @@
 - Tests after limit removal: `rheo-reason` induction tests 4 (3-feature guard
   and generalized adjacency assertions included), `rheo-code` 121,
   `rheo-read` 285; clippy clean for changed crates.
+
+- Replay/coverage dogfood `tmpagents/pacman-library-replay2` built only by
+  Rheo with shape + domain models: 3/3 matched, report
+  `.rheo/reports/b9d5e5ffb3ec7006.json`; **26 learned contributions** (vs 9
+  before): 2 construction, 1 merged conditional, 6 operation patterns,
+  component, 2 definitions, rule, equation, proof, 7 abstract terms, 3 derived
+  laws (`provides_role`, `uses_component`, `uses_effect`). Generated crate has
+  10 tests (9 contract + `learned_laws_replay`) and passes all 10; replay
+  derives actual heads (e.g. `uses(program,state)`, `provides_role(program,write)`).

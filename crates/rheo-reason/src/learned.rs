@@ -7,7 +7,7 @@
 //! the plan, citations in the test plan, and provenance comments in generated
 //! source. Unmatched learned forms never change a build.
 
-use crate::program_plan::{ComponentKind, ProgramPlan};
+use crate::program_plan::{ComponentKind, ProgramPlan, Realization};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,11 +39,19 @@ impl LearnedContext {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearnedReplay {
+    pub rule: String,
+    pub derived: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LearnedContribution {
     pub scheme: String,
     pub form: String,
     pub obligation: String,
     pub sources: Vec<String>,
+    /// Evaluated Horn law witness, replayable as a generated contract test.
+    pub replay: Option<LearnedReplay>,
 }
 
 impl LearnedContribution {
@@ -241,6 +249,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
                 },
                 obligation: construction_obligation(form, &demand),
                 sources: form.sources.iter().take(4).cloned().collect(),
+                replay: None,
             });
             if contributions
                 .iter()
@@ -282,6 +291,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
                     form.slots.join(", ")
                 ),
                 sources: form.sources.iter().take(4).cloned().collect(),
+                replay: None,
             });
         }
     }
@@ -298,10 +308,15 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             })
             .collect();
         forms.sort_by(|left, right| {
-            right
-                .sources
-                .len()
-                .cmp(&left.sources.len())
+            let matched = |form: &LearnedForm| {
+                form.tokens
+                    .iter()
+                    .filter(|token| demand.operation_tokens.iter().any(|known| known == &token.as_str()))
+                    .count()
+            };
+            matched(right)
+                .cmp(&matched(left))
+                .then_with(|| right.sources.len().cmp(&left.sources.len()))
                 .then_with(|| left.name.cmp(&right.name))
                 .then_with(|| left.tokens.cmp(&right.tokens))
         });
@@ -326,24 +341,165 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
                 },
                 obligation: format!("operations {}", shared.join(", ")),
                 sources: form.sources.iter().take(4).cloned().collect(),
+                replay: None,
             });
             if contributions
                 .iter()
                 .filter(|item| item.scheme == "operation")
                 .count()
-                >= 3
+                >= 6
             {
                 break;
             }
         }
     }
-    // Domain model rules/laws: merge identical rules across books and match
-    // their predicate words against the plan's component/effect vocabulary.
+    // Additional abstract forms learned from book shapes.
+    add_shape_group(
+        &mut contributions,
+        plan,
+        context,
+        "component",
+        &["role"],
+        "role-bearing component form",
+        1,
+    );
+    if demand.has_kinetic {
+        let mut definition_tokens = BTreeSet::new();
+        for form in context
+            .forms
+            .iter()
+            .filter(|form| form.scheme == "definition")
+        {
+            for token in &form.tokens {
+                if matches!(token.as_str(), "guard" | "predicate" | "action" | "transform") {
+                    definition_tokens.insert(token.clone());
+                }
+            }
+        }
+        for token in definition_tokens.into_iter().take(2) {
+            let matching: Vec<&LearnedForm> = context
+                .forms
+                .iter()
+                .filter(|form| {
+                    form.scheme == "definition" && form.tokens.iter().any(|known| known == &token)
+                })
+                .collect();
+            if matching.is_empty() {
+                continue;
+            }
+            let sources = merged_sources(&matching);
+            contributions.push(LearnedContribution {
+                scheme: "definition".to_string(),
+                form: token.clone(),
+                obligation: format!("defines `{token}` form"),
+                sources,
+                replay: None,
+            });
+        }
+        add_shape_group(
+            &mut contributions,
+            plan,
+            context,
+            "rule",
+            &["body", "head"],
+            "rule form body -> head",
+            1,
+        );
+    }
+    if plan.components.iter().any(|component| {
+        matches!(
+            component.kind,
+            ComponentKind::State
+                | ComponentKind::Score
+                | ComponentKind::Growth
+                | ComponentKind::Motion
+        )
+    }) {
+        add_shape_group(
+            &mut contributions,
+            plan,
+            context,
+            "equation",
+            &["lhs", "rhs"],
+            "equation form lhs -> rhs",
+            1,
+        );
+    }
+    add_shape_group(
+        &mut contributions,
+        plan,
+        context,
+        "proof",
+        &["claim", "support"],
+        "claim supported by support",
+        1,
+    );
+    // Domain-model term forms: vocabulary shared across books that matches the
+    // plan's component/effect vocabulary.
+    let mut term_demand: BTreeSet<&str> = BTreeSet::new();
+    for component in &plan.components {
+        term_demand.insert(component.kind.label());
+    }
+    for word in [
+        "component", "effect", "role", "value", "function", "type", "result",
+        "output", "input", "state", "render", "loop", "error", "option",
+        "variable", "structure", "order", "motion", "score", "action",
+    ] {
+        term_demand.insert(word);
+    }
+    let mut term_groups: BTreeMap<String, (BTreeSet<String>, usize, String)> = BTreeMap::new();
+    for form in context
+        .forms
+        .iter()
+        .filter(|form| form.scheme == "term" && !form.name.is_empty())
+    {
+        let matched = form
+            .tokens
+            .iter()
+            .filter(|token| term_demand.contains(token.as_str()))
+            .count();
+        if matched == 0 {
+            continue;
+        }
+        let entry = term_groups
+            .entry(form.name.clone())
+            .or_insert_with(|| (BTreeSet::new(), 0, form.expression.clone()));
+        entry.0.extend(form.sources.iter().cloned());
+        entry.1 = entry.1.max(matched);
+    }
+    let mut terms = term_groups.into_iter().collect::<Vec<_>>();
+    terms.sort_by(|left, right| {
+        right
+            .1
+            .1
+            .cmp(&left.1.1)
+            .then_with(|| right.1.0.len().cmp(&left.1.0.len()))
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    for (name, (sources, _, expression)) in terms.into_iter().take(8) {
+        contributions.push(LearnedContribution {
+            scheme: "term".to_string(),
+            form: name,
+            obligation: if expression.is_empty() {
+                "learned vocabulary form".to_string()
+            } else {
+                expression
+            },
+            sources: sources.into_iter().take(4).collect(),
+            replay: None,
+        });
+    }
+    // Domain model rules/laws: merge identical rules across books, evaluate
+    // each over plan facts, and keep only derivable laws with replay witnesses.
     let mut law_demand = BTreeSet::new();
     for component in &plan.components {
         law_demand.insert(component.kind.label());
     }
-    for word in ["component", "effect", "role", "form", "structure", "state", "input", "render", "loop"] {
+    for word in [
+        "component", "effect", "role", "form", "structure", "state", "input",
+        "render", "loop", "proof", "rule", "law", "valid", "claim",
+        "conclusion", "premise",
+    ] {
         law_demand.insert(word);
     }
     #[derive(Default)]
@@ -371,6 +527,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
         entry.sources.extend(form.sources.iter().cloned());
         entry.matched = entry.matched.max(matched);
     }
+    let base_facts = plan_facts(plan);
     let mut laws = law_groups.into_iter().collect::<Vec<_>>();
     laws.sort_by(|left, right| {
         right
@@ -380,20 +537,421 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             .then_with(|| right.1.sources.len().cmp(&left.1.sources.len()))
             .then_with(|| left.0.cmp(&right.0))
     });
-    for ((name, expression), group) in laws.into_iter().take(3) {
+    let mut law_count = 0usize;
+    for ((name, expression), group) in laws {
+        if law_count >= 6 {
+            break;
+        }
+        let base_set: BTreeSet<String> = base_facts.iter().cloned().collect();
+        let derived = derive_facts(std::slice::from_ref(&expression), &base_facts)
+            .into_iter()
+            .filter(|fact| !base_set.contains(fact))
+            .collect::<Vec<_>>();
+        let Some(derived) = derived.into_iter().next() else {
+            continue;
+        };
         contributions.push(LearnedContribution {
             scheme: "law".to_string(),
             form: if name.is_empty() {
                 "law".to_string()
             } else {
-                name
+                name.clone()
             },
-            obligation: expression,
+            obligation: if name.is_empty() {
+                expression.clone()
+            } else {
+                format!("{name}: {expression}")
+            },
             sources: group.sources.into_iter().take(4).collect(),
+            replay: Some(LearnedReplay { rule: expression, derived }),
         });
+        law_count += 1;
     }
     contributions
 }
+
+fn merged_sources(forms: &[&LearnedForm]) -> Vec<String> {
+    forms
+        .iter()
+        .flat_map(|form| form.sources.iter().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .take(4)
+        .collect()
+}
+
+fn add_shape_group(
+    contributions: &mut Vec<LearnedContribution>,
+    plan: &ProgramPlan,
+    context: &LearnedContext,
+    scheme: &str,
+    expected_slots: &[&str],
+    obligation: &str,
+    limit: usize,
+) {
+    if plan.components.is_empty() {
+        return;
+    }
+    let forms: Vec<&LearnedForm> = context
+        .forms
+        .iter()
+        .filter(|form| {
+            form.scheme == scheme
+                && form
+                    .slots
+                    .iter()
+                    .any(|slot| expected_slots.iter().any(|expected| expected == slot))
+        })
+        .collect();
+    let mut seen = BTreeSet::new();
+    for form in forms {
+        let name = if form.name.is_empty() {
+            scheme.to_string()
+        } else {
+            form.name.clone()
+        };
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        contributions.push(LearnedContribution {
+            scheme: scheme.to_string(),
+            form: name,
+            obligation: obligation.to_string(),
+            sources: form.sources.iter().take(4).cloned().collect(),
+            replay: None,
+        });
+        if contributions
+            .iter()
+            .filter(|item| item.scheme == scheme)
+            .count()
+            >= limit
+        {
+            break;
+        }
+    }
+}
+
+fn plan_facts(plan: &ProgramPlan) -> Vec<String> {
+    let mut facts = BTreeSet::new();
+    for component in &plan.components {
+        facts.insert(format!("has_component(program,{})", component.kind.label()));
+        if let Realization::Template(name) = &component.realization {
+            add_template_facts(name, &mut facts);
+        }
+        for support in &component.support {
+            add_template_facts(support, &mut facts);
+        }
+    }
+    if crate::form::highest_form(plan).is_some() {
+        facts.insert("has_valid_form(program)".to_string());
+    }
+    facts.into_iter().collect()
+}
+
+fn add_template_facts(name: &str, facts: &mut BTreeSet<String>) {
+    facts.insert(format!("has_effect(program,{name})"));
+    if let Some(declared) = crate::template::get(name) {
+        facts.insert(format!(
+            "effect_role({name},{})",
+            declared.effect.label()
+        ));
+    }
+}
+
+#[derive(Clone)]
+struct HornAtom {
+    pred: String,
+    args: Vec<String>,
+}
+
+fn split_top(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut current = String::new();
+    for ch in text.chars() {
+        match ch {
+            '(' => {
+                depth += 1;
+                current.push(ch);
+            }
+            ')' => {
+                depth -= 1;
+                current.push(ch);
+            }
+            ',' if depth == 0 => {
+                out.push(current.trim().to_string());
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
+}
+
+fn parse_horn_atom(text: &str) -> Option<HornAtom> {
+    let text = text.trim().trim_end_matches('.').trim();
+    let open = text.find('(')?;
+    let close = text.rfind(')')?;
+    if close < open {
+        return None;
+    }
+    let pred = text[..open].trim().to_string();
+    if pred.is_empty() {
+        return None;
+    }
+    let inner = text[open + 1..close].trim();
+    let args = if inner.is_empty() {
+        Vec::new()
+    } else {
+        split_top(inner)
+    };
+    Some(HornAtom { pred, args })
+}
+
+fn parse_horn_rule(text: &str) -> Option<(HornAtom, Vec<HornAtom>)> {
+    let text = text.trim().trim_end_matches('.').trim();
+    match text.split_once(":-") {
+        Some((head, body)) => Some((
+            parse_horn_atom(head)?,
+            split_top(body)
+                .iter()
+                .filter_map(|part| parse_horn_atom(part))
+                .collect(),
+        )),
+        None => Some((parse_horn_atom(text)?, Vec::new())),
+    }
+}
+
+fn is_horn_var(term: &str) -> bool {
+    term.trim().starts_with('?')
+}
+
+fn clean_horn_term(term: &str) -> &str {
+    term.trim().trim_matches('\'').trim_matches('"')
+}
+
+fn unify_horn(
+    pattern: &HornAtom,
+    fact: &HornAtom,
+    bindings: &mut BTreeMap<String, String>,
+) -> bool {
+    if pattern.pred != fact.pred || pattern.args.len() != fact.args.len() {
+        return false;
+    }
+    for (pattern_arg, fact_arg) in pattern.args.iter().zip(&fact.args) {
+        if is_horn_var(pattern_arg) {
+            match bindings.get(pattern_arg) {
+                Some(bound) if bound != fact_arg => return false,
+                None => {
+                    bindings.insert(pattern_arg.clone(), fact_arg.clone());
+                }
+                _ => {}
+            }
+        } else if clean_horn_term(pattern_arg) != clean_horn_term(fact_arg) {
+            return false;
+        }
+    }
+    true
+}
+
+fn ground_horn(head: &HornAtom, bindings: &BTreeMap<String, String>) -> Option<String> {
+    let mut args = Vec::new();
+    for term in &head.args {
+        if is_horn_var(term) {
+            args.push(bindings.get(term)?.clone());
+        } else {
+            args.push(clean_horn_term(term).to_string());
+        }
+    }
+    Some(format!("{}({})", head.pred, args.join(",")))
+}
+
+fn match_horn_body(
+    body: &[HornAtom],
+    known: &[HornAtom],
+    index: usize,
+    bindings: &BTreeMap<String, String>,
+    head: &HornAtom,
+    out: &mut BTreeSet<String>,
+) {
+    if index == body.len() {
+        if let Some(fact) = ground_horn(head, bindings) {
+            out.insert(fact);
+        }
+        return;
+    }
+    for fact in known {
+        let mut next = bindings.clone();
+        if unify_horn(&body[index], fact, &mut next) {
+            match_horn_body(body, known, index + 1, &next, head, out);
+        }
+    }
+}
+
+fn derive_facts(rules: &[String], facts: &[String]) -> BTreeSet<String> {
+    let parsed_rules: Vec<(HornAtom, Vec<HornAtom>)> =
+        rules.iter().filter_map(|rule| parse_horn_rule(rule)).collect();
+    let mut known: BTreeSet<String> = facts.iter().cloned().collect();
+    loop {
+        let known_atoms: Vec<HornAtom> = known
+            .iter()
+            .filter_map(|fact| parse_horn_atom(fact))
+            .collect();
+        let mut added = false;
+        for (head, body) in &parsed_rules {
+            let mut out = BTreeSet::new();
+            if body.is_empty() {
+                if let Some(fact) = ground_horn(head, &BTreeMap::new()) {
+                    out.insert(fact);
+                }
+            } else {
+                match_horn_body(body, &known_atoms, 0, &BTreeMap::new(), head, &mut out);
+            }
+            for fact in out {
+                if known.insert(fact) {
+                    added = true;
+                }
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    known
+}
+
+/// Rust test source that replays matched law derivations against the plan's
+/// emitted component/effect facts.
+pub fn replay_source(plan: &ProgramPlan) -> Option<String> {
+    let replays: Vec<&LearnedReplay> = plan
+        .learned
+        .iter()
+        .filter_map(|contribution| contribution.replay.as_ref())
+        .collect();
+    if replays.is_empty() {
+        return None;
+    }
+    let facts = plan_facts(plan);
+    let rules: Vec<String> = replays
+        .iter()
+        .map(|replay| replay.rule.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let derived: Vec<String> = replays
+        .iter()
+        .map(|replay| replay.derived.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let quote = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
+    let facts = facts
+        .iter()
+        .map(|fact| format!("\"{}\"", quote(fact)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let rules = rules
+        .iter()
+        .map(|rule| format!("\"{}\"", quote(rule)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let derived = derived
+        .iter()
+        .map(|fact| format!("\"{}\"", quote(fact)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "#[cfg(test)]\nmod learned_law_replay {{\n    use std::collections::{{BTreeMap, BTreeSet}};\n    const FACTS: &[&str] = &[{facts}];\n    const RULES: &[&str] = &[{rules}];\n    const DERIVED: &[&str] = &[{derived}];\n{}\n    #[test]\n    fn learned_laws_replay() {{\n        let derived = derive(&RULES.iter().map(|item| (*item).to_string()).collect::<Vec<_>>(), &FACTS.iter().map(|item| (*item).to_string()).collect::<Vec<_>>());\n        for expected in DERIVED {{\n            assert!(derived.contains(*expected), \"learned law did not derive {{expected}}\");\n        }}\n    }}\n}}\n",
+        REPLAY_RUNTIME
+    ))
+}
+
+const REPLAY_RUNTIME: &str = r#"    fn split_top(text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut depth = 0i32;
+        let mut current = String::new();
+        for ch in text.chars() {
+            match ch {
+                '(' => { depth += 1; current.push(ch); }
+                ')' => { depth -= 1; current.push(ch); }
+                ',' if depth == 0 => { out.push(current.trim().to_string()); current.clear(); }
+                _ => current.push(ch),
+            }
+        }
+        if !current.trim().is_empty() { out.push(current.trim().to_string()); }
+        out
+    }
+    fn parse_atom(text: &str) -> Option<(String, Vec<String>)> {
+        let text = text.trim().trim_end_matches('.').trim();
+        let open = text.find('(')?;
+        let close = text.rfind(')')?;
+        let pred = text[..open].trim().to_string();
+        let inner = text[open + 1..close].trim();
+        let args = if inner.is_empty() { Vec::new() } else { split_top(inner) };
+        Some((pred, args))
+    }
+    fn parse_rule(text: &str) -> Option<((String, Vec<String>), Vec<(String, Vec<String>)>)> {
+        let text = text.trim().trim_end_matches('.').trim();
+        match text.split_once(":-") {
+            Some((head, body)) => Some((parse_atom(head)?, split_top(body).iter().filter_map(|part| parse_atom(part)).collect())),
+            None => Some((parse_atom(text)?, Vec::new())),
+        }
+    }
+    fn clean(term: &str) -> &str { term.trim().trim_matches('\'').trim_matches('"') }
+    fn is_var(term: &str) -> bool { term.trim().starts_with('?') }
+    fn unify(pattern: &(String, Vec<String>), fact: &(String, Vec<String>), bindings: &mut BTreeMap<String, String>) -> bool {
+        if pattern.0 != fact.0 || pattern.1.len() != fact.1.len() { return false; }
+        for (p, f) in pattern.1.iter().zip(&fact.1) {
+            if is_var(p) {
+                match bindings.get(p) {
+                    Some(bound) if bound != f => return false,
+                    None => { bindings.insert(p.clone(), f.clone()); }
+                    _ => {}
+                }
+            } else if clean(p) != clean(f) { return false; }
+        }
+        true
+    }
+    fn ground(head: &(String, Vec<String>), bindings: &BTreeMap<String, String>) -> Option<String> {
+        let mut args = Vec::new();
+        for term in &head.1 {
+            if is_var(term) { args.push(bindings.get(term)?.clone()); } else { args.push(clean(term).to_string()); }
+        }
+        Some(format!("{}({})", head.0, args.join(",")))
+    }
+    fn match_body(body: &[(String, Vec<String>)], known: &[(String, Vec<String>)], index: usize, bindings: &BTreeMap<String, String>, head: &(String, Vec<String>), out: &mut BTreeSet<String>) {
+        if index == body.len() {
+            if let Some(fact) = ground(head, bindings) { out.insert(fact); }
+            return;
+        }
+        for fact in known {
+            let mut next = bindings.clone();
+            if unify(&body[index], fact, &mut next) { match_body(body, known, index + 1, &next, head, out); }
+        }
+    }
+    fn derive(rules: &[String], facts: &[String]) -> BTreeSet<String> {
+        let parsed: Vec<((String, Vec<String>), Vec<(String, Vec<String>)>)> = rules.iter().filter_map(|rule| parse_rule(rule)).collect();
+        let mut known: BTreeSet<String> = facts.iter().cloned().collect();
+        loop {
+            let atoms: Vec<(String, Vec<String>)> = known.iter().filter_map(|fact| parse_atom(fact)).collect();
+            let mut added = false;
+            for (head, body) in &parsed {
+                let mut out = BTreeSet::new();
+                if body.is_empty() {
+                    if let Some(fact) = ground(head, &BTreeMap::new()) { out.insert(fact); }
+                } else {
+                    match_body(body, &atoms, 0, &BTreeMap::new(), head, &mut out);
+                }
+                for fact in out { if known.insert(fact) { added = true; } }
+            }
+            if !added { break; }
+        }
+        known
+    }
+"#;
 
 #[cfg(test)]
 mod tests {
@@ -475,6 +1033,60 @@ mod tests {
                         "library:books/rust_book.pdf",
                     )
                 },
+                form(
+                    "component",
+                    "component",
+                    &[],
+                    &["role"],
+                    &[],
+                    &["component"],
+                    "library:books/rust_book.pdf",
+                ),
+                form(
+                    "equation",
+                    "equation",
+                    &[],
+                    &["lhs", "rhs"],
+                    &[],
+                    &["equation"],
+                    "library:books/1984_Book_CliffordAlgebraToGeometricCalc.pdf",
+                ),
+                form(
+                    "definition",
+                    "guard",
+                    &[],
+                    &[],
+                    &[],
+                    &["guard"],
+                    "library:books/BOOK-Improve_your_Writing_Skills.pdf",
+                ),
+                form(
+                    "rule",
+                    "rule",
+                    &[],
+                    &["body", "head"],
+                    &[],
+                    &["rule"],
+                    "library:books/stem/OpenStax-Calculus-Volume-1.txt",
+                ),
+                form(
+                    "proof",
+                    "proof",
+                    &[],
+                    &["claim", "support"],
+                    &[],
+                    &["proof"],
+                    "library:books/stem/OpenLogic-forallx-Calgary.txt",
+                ),
+                form(
+                    "term",
+                    "input",
+                    &[],
+                    &[],
+                    &[],
+                    &["input", "element"],
+                    "library:books/HTML5 Cookbook (1449396798).txt",
+                ),
             ],
         };
         let request = "a 28x31 maze with pellets, ghosts, score, arrows and tunnels";
@@ -498,6 +1110,25 @@ mod tests {
             .learned
             .iter()
             .any(|item| item.scheme == "law" && item.obligation.contains("provides_role")));
+        for scheme in [
+            "component",
+            "equation",
+            "definition",
+            "rule",
+            "proof",
+            "term",
+        ] {
+            assert!(
+                plan.learned.iter().any(|item| item.scheme == scheme),
+                "missing {scheme} in {:?}",
+                plan.learned
+            );
+        }
+        assert!(plan
+            .learned
+            .iter()
+            .any(|item| item.replay.is_some()));
+        assert!(replay_source(&plan).is_some_and(|source| source.contains("learned_laws_replay")));
         assert!(!plan.learned.iter().any(|item| item.form == "output_only"));
         assert!(plan
             .learned
