@@ -21,6 +21,9 @@ pub struct DocumentFinding {
     pub text: String,
     pub span: Option<String>,
     pub tier: FormTier,
+    /// Optional paragraph cluster key. Findings with the same key are kept
+    /// together when the planner allocates multiple instances.
+    pub cluster: Option<String>,
 }
 
 impl DocumentFinding {
@@ -37,6 +40,7 @@ impl DocumentFinding {
             text: text.into(),
             span: Some(span.into()),
             tier: FormTier::Observed,
+            cluster: None,
         }
     }
 
@@ -53,6 +57,7 @@ impl DocumentFinding {
             text: text.into(),
             span: Some(span.into()),
             tier: FormTier::Observed,
+            cluster: None,
         }
     }
 
@@ -69,6 +74,7 @@ impl DocumentFinding {
             text: text.into(),
             span: Some(span.into()),
             tier: FormTier::Observed,
+            cluster: None,
         }
     }
 
@@ -85,6 +91,7 @@ impl DocumentFinding {
             text: text.into(),
             span: Some(span.into()),
             tier: FormTier::Inferred,
+            cluster: None,
         }
     }
 
@@ -100,7 +107,13 @@ impl DocumentFinding {
             text: text.into(),
             span: None,
             tier: FormTier::Observed,
+            cluster: None,
         }
+    }
+
+    pub fn in_cluster(mut self, cluster: impl Into<String>) -> Self {
+        self.cluster = Some(cluster.into());
+        self
     }
 }
 
@@ -285,45 +298,58 @@ fn plan_with(
         })
         .collect();
     let mut missing_all = Vec::new();
-    for optional_pass in [false, true] {
+    let clustered = findings.iter().any(|finding| finding.cluster.is_some());
+    if clustered {
+        let min_per_instance = ordered_slots
+            .iter()
+            .filter(|slot| slot.required)
+            .map(|slot| target_count(slot, &demand))
+            .sum::<usize>()
+            .max(1);
+        let buckets = cluster_buckets(findings, topic.as_deref(), instance_count, min_per_instance);
         for (instance_index, instance) in instances.iter_mut().enumerate() {
-            for slot in &ordered_slots {
-                let is_optional = matches!(slot.cardinality, Cardinality::Optional);
-                if is_optional != optional_pass {
-                    continue;
-                }
-                let target = target_count(slot, &demand);
-                let mut selected = Vec::new();
-                let mut eligible: Vec<&DocumentFinding> = findings
-                    .iter()
-                    .filter(|finding| finding_matches(finding, slot, topic.as_deref()))
-                    .collect();
-                eligible.sort_by_key(|finding| usize::from(finding.kind != slot.kind));
-                for finding in eligible {
-                    if selected.len() >= target {
-                        break;
-                    }
-                    let text_key = normalize_text(&finding.text);
-                    if used_ids.contains(&finding.id) || used_text.contains(&text_key) {
+            let bucket = &buckets[instance_index];
+            for optional_pass in [false, true] {
+                for slot in &ordered_slots {
+                    if matches!(slot.cardinality, Cardinality::Optional) != optional_pass {
                         continue;
                     }
-                    used_ids.insert(finding.id.clone());
-                    used_text.insert(text_key);
-                    selected.push(finding.clone());
+                    fill_slot(
+                        slot,
+                        bucket,
+                        &demand,
+                        topic.as_deref(),
+                        &mut used_ids,
+                        &mut used_text,
+                        &mut missing_all,
+                        instance_index,
+                        instance_count,
+                        allow_hypothetical,
+                        instance,
+                    );
                 }
-                if selected.len() < target && slot_required_count(slot, target, &selected) {
-                    let label = if instance_count > 1 {
-                        format!("{instance_index}:{}", slot.name)
-                    } else {
-                        slot.name.clone()
-                    };
-                    missing_all.push(label);
-                    if allow_hypothetical {
-                        instance.hypothetical.insert(slot.name.clone());
+            }
+        }
+    } else {
+        for optional_pass in [false, true] {
+            for (instance_index, instance) in instances.iter_mut().enumerate() {
+                for slot in &ordered_slots {
+                    if matches!(slot.cardinality, Cardinality::Optional) != optional_pass {
+                        continue;
                     }
-                }
-                if !selected.is_empty() || instance.hypothetical.contains(&slot.name) {
-                    instance.slots.insert(slot.name.clone(), selected);
+                    fill_slot(
+                        slot,
+                        findings,
+                        &demand,
+                        topic.as_deref(),
+                        &mut used_ids,
+                        &mut used_text,
+                        &mut missing_all,
+                        instance_index,
+                        instance_count,
+                        allow_hypothetical,
+                        instance,
+                    );
                 }
             }
         }
@@ -342,6 +368,133 @@ fn plan_with(
         missing: missing_all,
         hypothetical,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_slot(
+    slot: &FormSlot,
+    candidates: &[DocumentFinding],
+    demand: &FormDemand,
+    topic: Option<&str>,
+    used_ids: &mut BTreeSet<String>,
+    used_text: &mut BTreeSet<String>,
+    missing_all: &mut Vec<String>,
+    instance_index: usize,
+    instance_count: usize,
+    allow_hypothetical: bool,
+    instance: &mut DocumentInstance,
+) {
+    let target = target_count(slot, demand);
+    let mut selected = Vec::new();
+    let mut eligible: Vec<&DocumentFinding> = candidates
+        .iter()
+        .filter(|finding| finding_matches(finding, slot, topic))
+        .collect();
+    eligible.sort_by_key(|finding| usize::from(finding.kind != slot.kind));
+    for finding in eligible {
+        if selected.len() >= target {
+            break;
+        }
+        let text_key = normalize_text(&finding.text);
+        if used_ids.contains(&finding.id) || used_text.contains(&text_key) {
+            continue;
+        }
+        used_ids.insert(finding.id.clone());
+        used_text.insert(text_key);
+        selected.push(finding.clone());
+    }
+    if selected.len() < target && slot_required_count(slot, target, &selected) {
+        let label = if instance_count > 1 {
+            format!("{instance_index}:{}", slot.name)
+        } else {
+            slot.name.clone()
+        };
+        missing_all.push(label);
+        if allow_hypothetical {
+            instance.hypothetical.insert(slot.name.clone());
+        }
+    }
+    if !selected.is_empty() || instance.hypothetical.contains(&slot.name) {
+        instance.slots.insert(slot.name.clone(), selected);
+    }
+}
+
+/// Partition topic findings into one paragraph bucket per instance, keeping
+/// same-cluster findings together; split the largest clusters when more
+/// instances are requested and merge extra clusters into the last instance.
+fn cluster_buckets(
+    findings: &[DocumentFinding],
+    topic: Option<&str>,
+    instance_count: usize,
+    min_per_instance: usize,
+) -> Vec<Vec<DocumentFinding>> {
+    if instance_count == 0 {
+        return Vec::new();
+    }
+    let mut order: Vec<String> = Vec::new();
+    let mut grouped: BTreeMap<String, Vec<DocumentFinding>> = BTreeMap::new();
+    for finding in findings
+        .iter()
+        .filter(|finding| topic_matches(&finding.topic, topic))
+    {
+        let key = finding
+            .cluster
+            .clone()
+            .unwrap_or_else(|| format!("__finding:{}", finding.id));
+        if !grouped.contains_key(&key) {
+            order.push(key.clone());
+        }
+        grouped.entry(key).or_default().push(finding.clone());
+    }
+    let mut buckets: Vec<Vec<DocumentFinding>> = order
+        .into_iter()
+        .filter_map(|key| grouped.remove(&key))
+        .collect();
+    let min_bucket = min_per_instance.max(1);
+    if buckets.len() > 1 {
+        let mut merged: Vec<Vec<DocumentFinding>> = Vec::new();
+        for bucket in buckets {
+            if let Some(last) = merged.last_mut()
+                && last.len() < min_bucket
+            {
+                last.extend(bucket);
+            } else if bucket.len() < min_bucket
+                && let Some(last) = merged.last_mut()
+            {
+                last.extend(bucket);
+            } else {
+                merged.push(bucket);
+            }
+        }
+        buckets = merged;
+    }
+    if buckets.len() > instance_count {
+        let mut kept: Vec<Vec<DocumentFinding>> = buckets.drain(..instance_count).collect();
+        let last = kept.last_mut().expect("instance_count > 0");
+        for extra in buckets {
+            last.extend(extra);
+        }
+        buckets = kept;
+    }
+    while buckets.len() < instance_count {
+        let Some((index, size)) = buckets
+            .iter()
+            .enumerate()
+            .filter(|(_, bucket)| bucket.len() >= min_bucket.saturating_mul(2).max(2))
+            .max_by_key(|(_, bucket)| bucket.len())
+            .map(|(index, bucket)| (index, bucket.len()))
+        else {
+            break;
+        };
+        let bucket = &mut buckets[index];
+        let mid = size / 2;
+        let tail = bucket.split_off(mid);
+        buckets.insert(index + 1, tail);
+    }
+    while buckets.len() < instance_count {
+        buckets.push(Vec::new());
+    }
+    buckets
 }
 
 fn ordered_slots(form: &FormSpec) -> Vec<FormSlot> {
@@ -422,7 +575,7 @@ fn kind_compatible(slot: &SlotKind, finding: &SlotKind) -> bool {
     match slot {
         SlotKind::Claim => matches!(finding, SlotKind::Claim),
         SlotKind::Evidence => matches!(finding, SlotKind::Evidence | SlotKind::Claim),
-        SlotKind::Explanation => matches!(finding, SlotKind::Explanation | SlotKind::Claim),
+        SlotKind::Explanation => matches!(finding, SlotKind::Explanation),
         SlotKind::Paragraph => matches!(finding, SlotKind::Paragraph | SlotKind::Claim),
         SlotKind::Section | SlotKind::Term => {
             matches!(
@@ -467,11 +620,20 @@ fn atom_for_slot(slot: &FormSlot) -> &'static str {
     }
 }
 
-fn flush_paragraph(paragraph: &mut Vec<String>, blocks: &mut Vec<String>) {
-    if !paragraph.is_empty() {
-        blocks.push(paragraph.join(" "));
-        paragraph.clear();
+fn flush_paragraph(paragraph: &mut Vec<String>, blocks: &mut Vec<String>) -> Result<(), String> {
+    if paragraph.is_empty() {
+        return Ok(());
     }
+    let mut sentences = paragraph.drain(..);
+    let mut joined = sentences.next().expect("non-empty paragraph");
+    for sentence in sentences {
+        joined = template::instantiate(
+            "doc_join",
+            &BTreeMap::from([("left", joined), ("right", sentence)]),
+        )?;
+    }
+    blocks.push(joined);
+    Ok(())
 }
 
 fn sentence_text(text: &str) -> String {
@@ -485,7 +647,9 @@ fn sentence_text(text: &str) -> String {
 
 fn display_source(span: &str) -> String {
     match span.split_once('#') {
-        Some((source, locator)) if !locator.is_empty() => format!("{source} ({locator})"),
+        Some((source, locator)) if !locator.is_empty() => {
+            format!("{source} — {}", locator.replace(':', " "))
+        }
         _ => span.to_string(),
     }
 }
@@ -563,7 +727,7 @@ pub fn render_document(plan: &DocumentPlan) -> Result<String, String> {
         let mut paragraph: Vec<String> = Vec::new();
         for slot in &ordered {
             if instance.hypothetical.contains(&slot.name) {
-                flush_paragraph(&mut paragraph, &mut blocks);
+                flush_paragraph(&mut paragraph, &mut blocks)?;
                 let needed = target_count(slot, &plan.demand);
                 for _ in 0..needed.max(1) {
                     blocks.push(format!("[Hypothetical: {}]", slot.name));
@@ -578,7 +742,7 @@ pub fn render_document(plan: &DocumentPlan) -> Result<String, String> {
             let own_paragraph = matches!(slot.kind, SlotKind::Paragraph);
             for finding in findings {
                 if heading || own_paragraph {
-                    flush_paragraph(&mut paragraph, &mut blocks);
+                    flush_paragraph(&mut paragraph, &mut blocks)?;
                     blocks.push(render_finding(
                         atom,
                         finding,
@@ -595,7 +759,7 @@ pub fn render_document(plan: &DocumentPlan) -> Result<String, String> {
                 }
             }
         }
-        flush_paragraph(&mut paragraph, &mut blocks);
+        flush_paragraph(&mut paragraph, &mut blocks)?;
     }
     if !sources.is_empty() {
         let heading = template::instantiate(
@@ -1013,7 +1177,7 @@ mod tests {
 license: CC-BY-4.0
 
 ```rheo-form paragraph
-slots: claim: claim required, evidence: span* required, explanation: claim optional
+slots: claim: claim required, evidence: span* required, explanation: explanation optional
 requires: claim.required
 order: claim -> evidence -> explanation
 grounding: claim => finding; span => source-span
@@ -1194,5 +1358,49 @@ renderer: paper_sections
         let bad = parse_document(&mutated, &plan.form, &plan.demand, 1);
         assert!(!bad.ok, "{bad:?}");
         assert!(!bad.order_ok || bad.ungrounded > 0 || !bad.missing.is_empty());
+    }
+
+    #[test]
+    fn clusters_group_paragraphs_and_optional_explanation_does_not_take_claims() {
+        let catalog = catalog();
+        let goal = PlanGoal::new("generate")
+            .shape("paragraph")
+            .topic("t")
+            .count(3);
+        let findings = vec![
+            DocumentFinding::claim("a1", "t", "Alpha definition.", "s:1").in_cluster("alpha"),
+            DocumentFinding::claim("a2", "t", "Alpha detail.", "s:2").in_cluster("alpha"),
+            DocumentFinding::claim("b1", "t", "Beta lead.", "s:3").in_cluster("beta"),
+            DocumentFinding::evidence("b2", "t", "Beta support.", "s:4").in_cluster("beta"),
+            DocumentFinding::claim("c1", "t", "Gamma claim.", "s:5").in_cluster("gamma"),
+            DocumentFinding::evidence("c2", "t", "Gamma evidence.", "s:6").in_cluster("gamma"),
+            DocumentFinding::claim("extra", "t", "Unused extra claim.", "s:7").in_cluster("gamma"),
+        ];
+        let plan = plan_document(&goal, &catalog, &findings).expect("clustered plan");
+        assert_eq!(plan.instances.len(), 3);
+        let texts: Vec<Vec<String>> = plan
+            .instances
+            .iter()
+            .map(|instance| {
+                instance
+                    .slots
+                    .values()
+                    .flatten()
+                    .map(|finding| finding.text.clone())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(texts[0], vec!["Alpha definition.", "Alpha detail."]);
+        assert_eq!(texts[1], vec!["Beta lead.", "Beta support."]);
+        assert_eq!(texts[2], vec!["Gamma claim.", "Gamma evidence."]);
+        assert!(
+            plan.instances
+                .iter()
+                .all(|instance| !instance.slots.contains_key("explanation"))
+        );
+        let text = render_document(&plan).expect("render");
+        let receipt = parse_document(&text, &plan.form, &plan.demand, 3);
+        assert!(receipt.ok, "{receipt:?}\n{text}");
+        assert!(!text.contains("Unused extra claim"), "{text}");
     }
 }

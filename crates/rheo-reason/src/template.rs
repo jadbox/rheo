@@ -1007,6 +1007,14 @@ pub const TEMPLATES: &[Template] = &[
         source: "{number}. {citation}",
     },
     Template {
+        name: "doc_join",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["left", "right"],
+        fields: &[],
+        source: "{left} {right}",
+    },
+    Template {
         name: "doc_poem_line",
         effect: EffectKind::Write,
         backend: TemplateBackend::Style,

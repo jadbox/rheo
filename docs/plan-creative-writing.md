@@ -38,7 +38,7 @@ and learned forms. No Rust branch knows the names `paper` or `paragraph`.
 Human explanation of the guide...
 
 ```rheo-form paragraph
-slots: claim: claim required, evidence: span* required, explanation: claim optional
+slots: claim: claim required, evidence: span* required, explanation: explanation optional
 requires: claim.required
 order: claim -> evidence -> explanation
 grounding: claim => finding; span => source-span
@@ -461,6 +461,56 @@ the same learned-form pipeline as programs:
   meta terms phrased honestly), and the text receipt shows guide basenames.
   Tests cover grouped paragraph plan/render/parse-back, source count, unresolved
   marker refusal, and admission mutants still killed.
+
+## 11. Readability pass checklist
+
+- [x] **R1 — Semantic ordering, not alphabetical.**
+  Rank findings by role: topic definition/structure → claims/laws/facts → related
+  terms; use text normalization only for dedup, never as the output order.
+  *Done:* `resolve_document_topic` emits findings in cluster order with stable
+  semantic ranks; the resolver test asserts definition → rule → term ordering.
+
+- [x] **R2 — Cluster findings into coherent paragraphs.**
+  Add an optional cluster key to `DocumentFinding`; fill each paragraph instance
+  from one cluster instead of slicing a flat list, splitting large clusters or
+  merging tiny/extra clusters deterministically.
+  *Done:* `DocumentFinding.cluster` + `in_cluster`; `plan_document` partitions
+  cluster buckets per instance and preserves the flat path for unclustered
+  findings; tests cover grouped paragraphs and cluster-order rendering.
+
+- [x] **R3 — Naturalize statements through shared templates.**
+  Verbalize predicates and Horn rules from declared predicate kinds into
+  declarative prose; keep the raw formula when a shape is unsupported.
+  *Done:* `rheo_reason::form_phrase` provides `verbalize_atom`,
+  `verbalize_rule`, `join_series`, and sentence/punctuation templates
+  (`For every x, if x is a vector and x is an element of carrier, then the
+  square law holds for x.`); resolver facts/rules use the same path.
+
+- [x] **R4 — Tighten slot semantics.**
+  Stop optional `explanation` from absorbing leftover claims; guide forms
+  declare real kinds (`explanation: explanation optional`), and evidence slots
+  prefer exact `Evidence` findings before compatible claims.
+  *Done:* shared guide fixtures and test guides use `explanation: explanation
+  optional`; `kind_compatible` requires real `Explanation` findings; planner
+  tests prove extra claims no longer populate optional explanation slots.
+
+- [x] **R5 — Reduce redundancy and filler.**
+  Collapse component relations into one component-list sentence; skip canonical
+  duplicate terms, schema-meta terms (`relation`/`property`/`entity`), and
+  tautological `X is a X` terms.
+  *Done:* resolver emits `Clifford algebra is an algebraic structure with
+  components carrier (vector space), product (operation), quadratic form, and
+  scalar (field).` and filters meta/tautological terms; tests assert no
+  `has kind relation` filler.
+
+- [x] **R6 — Polish the surrounding form.**
+  Human-readable source labels that keep the exact source key; move receipts to
+  JSON `meta` and a compact separated footer; declare sentence-join glue in the
+  shared atom registry rather than ad-hoc connectives in the renderer.
+  *Done:* sources render as `library:books/…pdf — line 4` and
+  `blessed:clifford-algebra — pack …`; JSON reports include `meta` and plain text
+  uses a `---` footer; `doc_join` is a declared document atom used by the
+  renderer.
 
 Falsifier (plan-wide): a generated paragraph makes an ungrounded claim; a shape
 or style name requires a code change; a missing slot is filled by invention;

@@ -355,12 +355,16 @@ fn chat_writing_requests_return_cited_text_not_resource_json() {
         .expect("content");
     assert!(!content.trim_start().starts_with('{'), "{content}");
     assert!(
-        content.contains("receipt: shape=paragraph instances=3 parse_ok=true"),
+        content.contains("shape=paragraph · instances=3 · parse_ok=true"),
+        "{content}"
+    );
+    assert!(
+        content.find("## Sources").unwrap() < content.find("\n---\n").unwrap(),
         "{content}"
     );
     assert!(content.contains("## Sources"), "{content}");
     assert!(
-        content.contains("blessed:clifford-algebra (pack:1)"),
+        content.contains("blessed:clifford-algebra — pack 1"),
         "{content}"
     );
     assert!(!content.contains("\"status\":\"resources\""), "{content}");

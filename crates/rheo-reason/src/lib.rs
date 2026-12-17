@@ -44,6 +44,7 @@ pub mod effect;
 pub mod form;
 pub mod form_document;
 pub mod form_guide;
+pub mod form_phrase;
 pub mod form_spec;
 pub mod form_style;
 pub mod egraph;

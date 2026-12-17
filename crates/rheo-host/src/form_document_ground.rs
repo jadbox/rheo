@@ -7,6 +7,9 @@ use crate::domain::{ClaimSpan, DOMAIN_TIER_DECLARED, DomainModel, DomainRecord};
 use crate::finding::{Finding, LibraryDocument, attach_library_spans};
 use rheo_reason::canonical::fnv1a64;
 use rheo_reason::form_document::DocumentFinding;
+use rheo_reason::form_phrase::{
+    humanize_identifier, join_series, sentence, verbalize_atom, verbalize_rule, with_article,
+};
 use rheo_reason::form_spec::{FormTier, SlotKind};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,31 +21,6 @@ pub struct ResolvedDocumentTopic {
     pub label: String,
     pub matched: bool,
     pub findings: Vec<DocumentFinding>,
-}
-
-fn humanize(text: &str) -> String {
-    text.trim()
-        .replace('_', " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
-        None => String::new(),
-    }
-}
-
-fn with_article(kind: &str) -> String {
-    let first = kind.chars().next().unwrap_or_default().to_ascii_lowercase();
-    if matches!(first, 'a' | 'e' | 'i' | 'o' | 'u') {
-        format!("an {kind}")
-    } else {
-        format!("a {kind}")
-    }
 }
 
 fn tier_of(tier: &str) -> FormTier {
@@ -61,188 +39,244 @@ fn finding_id(prefix: &str, text: &str) -> String {
     format!("{prefix}_{:016x}", fnv1a64(text.as_bytes()))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_finding(
-    out: &mut BTreeMap<String, DocumentFinding>,
+    out: &mut Vec<DocumentFinding>,
+    seen: &mut BTreeSet<String>,
     topic: &str,
     prefix: &str,
     kind: SlotKind,
+    cluster: String,
     text: String,
     span: Option<String>,
     tier: FormTier,
 ) {
+    let text = text.trim().to_string();
     let key = text
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_ascii_lowercase();
-    if key.is_empty() {
+    if key.is_empty() || !seen.insert(key) {
         return;
     }
-    out.entry(key).or_insert_with(|| DocumentFinding {
+    out.push(DocumentFinding {
         id: finding_id(prefix, &text),
         topic: topic.to_string(),
         kind,
         text,
         span,
         tier,
+        cluster: Some(cluster),
     });
 }
 
-fn sentence(mut text: String) -> String {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return String::new();
+fn predicate_kinds(model: &DomainModel) -> BTreeMap<String, String> {
+    let mut kinds = BTreeMap::new();
+    for term in &model.terms {
+        if term.kind != "conflict" {
+            kinds
+                .entry(term.name.clone())
+                .or_insert_with(|| term.kind.clone());
+        }
     }
-    let mut chars = trimmed.chars();
-    if let Some(first) = chars.next() {
-        text = format!("{}{}", first.to_ascii_uppercase(), chars.as_str());
-    } else {
-        text = trimmed.to_string();
-    }
-    if !text.ends_with(['.', '!', '?', ':', ';']) {
-        text.push('.');
-    }
-    text
+    kinds
 }
 
-fn finding_text(finding: &Finding) -> String {
-    let key = finding.key.trim().trim_end_matches('.');
-    if finding.form == "term" {
-        let kind = humanize(&finding.kind);
-        if matches!(finding.kind.as_str(), "relation" | "property" | "entity") {
-            return sentence(format!("The term {} has kind {kind}.", finding.key.trim()));
-        }
-        return sentence(format!(
-            "{} is {}.",
-            humanize(&finding.key),
-            with_article(&kind)
-        ));
+fn domain_cluster_name(
+    finding: &Finding,
+    scope_domains: &BTreeSet<String>,
+    domain_names: &BTreeMap<String, String>,
+    canonical: &str,
+) -> String {
+    finding
+        .domains
+        .iter()
+        .filter(|domain| scope_domains.is_empty() || scope_domains.contains(*domain))
+        .find_map(|domain| domain_names.get(domain))
+        .cloned()
+        .unwrap_or_else(|| canonical.to_string())
+}
+
+fn fingerprint_rank(kind: &str) -> u8 {
+    match kind {
+        "rule" | "equation" | "law" => 0,
+        "claim" => 1,
+        _ => 2,
     }
-    match finding.kind.as_str() {
-        "rule" => {
-            let name = key
-                .split(|ch: char| ch == '(' || ch.is_whitespace())
-                .next()
-                .unwrap_or("")
-                .trim();
-            if name.is_empty() {
-                sentence(format!("Rule: {key}."))
-            } else {
-                sentence(format!("The {} rule states: {key}.", humanize(name)))
-            }
-        }
-        "equation" => sentence(format!("Equation: {key}.")),
-        "law" => sentence(format!("Law: {key}.")),
-        "claim" => sentence(format!("It is attested that {key}.")),
-        _ => sentence(format!("{}: {key}.", capitalized(&humanize(&finding.form)))),
-    }
+}
+
+fn is_meta_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "relation" | "property" | "entity" | "expression" | "branch" | "law" | "variable" | "term"
+    )
 }
 
 fn finding_kind(finding: &Finding) -> SlotKind {
     match finding.kind.as_str() {
-        "rule" | "equation" | "law" => SlotKind::Evidence,
-        _ => SlotKind::Claim,
+        "rule" | "equation" | "law" => SlotKind::Claim,
+        _ => SlotKind::Evidence,
+    }
+}
+
+fn finding_text(finding: &Finding, predicate_kinds: &BTreeMap<String, String>) -> String {
+    let key = finding.key.trim().trim_end_matches('.');
+    match finding.kind.as_str() {
+        "rule" | "law" | "equation" => verbalize_rule(key, predicate_kinds)
+            .or_else(|| verbalize_atom(key, predicate_kinds))
+            .map(sentence)
+            .unwrap_or_else(|| sentence(format!("Rule: {key}."))),
+        _ => verbalize_atom(key, predicate_kinds)
+            .map(sentence)
+            .unwrap_or_else(|| sentence(format!("It is attested that {key}."))),
     }
 }
 
 fn push_domain_record(
-    out: &mut BTreeMap<String, DocumentFinding>,
+    out: &mut Vec<DocumentFinding>,
+    seen: &mut BTreeSet<String>,
     topic: &str,
     domain: &DomainRecord,
     fingerprints: &BTreeSet<String>,
+    predicate_kinds: &BTreeMap<String, String>,
+    library_span: Option<String>,
 ) {
-    let span = domain
+    let domain_span = domain
         .provenance
         .first()
         .map(|provenance| format!("{}#{}", provenance.source, provenance.locator));
     let label = if domain.display.trim().is_empty() {
-        humanize(&domain.name)
+        humanize_identifier(&domain.name)
     } else {
-        humanize(&domain.display)
+        humanize_identifier(&domain.display)
     };
     let tier = tier_of(&domain.tier);
-    let kind = humanize(&domain.kind);
-    push_finding(
-        out,
-        topic,
-        "domain",
-        SlotKind::Claim,
-        sentence(format!("{label} is {}.", with_article(&kind))),
-        span.clone(),
-        tier,
-    );
+    let kind = humanize_identifier(&domain.kind);
     let concept_kinds: BTreeMap<&str, &str> = domain
         .concepts
         .iter()
         .map(|concept| (concept.name.as_str(), concept.kind.as_str()))
         .collect();
-    for relation in &domain.relations {
+    let components: Vec<String> = domain
+        .relations
+        .iter()
+        .filter(|relation| relation.kind == "has_component")
+        .map(|relation| {
+            let to = humanize_identifier(&relation.to);
+            match concept_kinds.get(relation.to.as_str()) {
+                Some(component_kind)
+                    if humanize_identifier(component_kind) != to.to_ascii_lowercase() =>
+                {
+                    format!("{to} ({})", humanize_identifier(component_kind))
+                }
+                _ => to,
+            }
+        })
+        .collect();
+    let definition = if components.is_empty() {
+        sentence(format!("{label} is {}.", with_article(&kind)))
+    } else {
+        sentence(format!(
+            "{label} is {} with components {}.",
+            with_article(&kind),
+            join_series(&components)
+        ))
+    };
+    let structure_cluster = format!("domain:{}:structure", domain.name);
+    push_finding(
+        out,
+        seen,
+        topic,
+        "domain",
+        SlotKind::Claim,
+        structure_cluster.clone(),
+        definition,
+        library_span.or_else(|| domain_span.clone()),
+        tier,
+    );
+    let mut relations: Vec<&crate::domain::DomainRelation> = domain
+        .relations
+        .iter()
+        .filter(|relation| relation.kind != "has_component")
+        .collect();
+    relations.sort_by_key(|relation| match relation.kind.as_str() {
+        "specializes" => 0,
+        _ => 1,
+    });
+    for relation in relations {
         let from = if relation.from == domain.name {
             label.clone()
         } else {
-            humanize(&relation.from)
+            humanize_identifier(&relation.from)
         };
-        let to = humanize(&relation.to);
+        let to = humanize_identifier(&relation.to);
         let text = match relation.kind.as_str() {
-            "has_component" => match concept_kinds.get(relation.to.as_str()) {
-                Some(component_kind) if humanize(component_kind) != to => sentence(format!(
-                    "{from} has component {to} ({}).",
-                    humanize(component_kind)
-                )),
-                _ => sentence(format!("{from} has component {to}.")),
-            },
             "specializes" => sentence(format!("{from} specializes {to}.")),
-            other => sentence(format!("{from} {} {to}.", humanize(other))),
+            other => sentence(format!("{from} {} {to}.", humanize_identifier(other))),
         };
         push_finding(
             out,
+            seen,
             topic,
             "relation",
             SlotKind::Claim,
+            structure_cluster.clone(),
             text,
-            span.clone(),
+            domain_span.clone(),
             tier,
         );
     }
     for signature in &domain.signatures {
         push_finding(
             out,
+            seen,
             topic,
             "signature",
             SlotKind::Claim,
+            structure_cluster.clone(),
             sentence(format!(
                 "{label} provides {}({}) -> {}.",
                 signature.name,
                 signature.inputs.join(", "),
                 signature.output
             )),
-            span.clone(),
+            domain_span.clone(),
             tier,
         );
     }
+    let claims_cluster = format!("domain:{}:claims", domain.name);
     for law in &domain.laws {
         if fingerprints.contains(law.formula.trim()) {
             continue;
         }
+        let text = verbalize_rule(&law.formula, predicate_kinds)
+            .map(sentence)
+            .unwrap_or_else(|| {
+                sentence(format!(
+                    "{}: {}.",
+                    humanize_identifier(&law.kind),
+                    law.formula.trim().trim_end_matches('.')
+                ))
+            });
         push_finding(
             out,
+            seen,
             topic,
             "law",
-            SlotKind::Evidence,
-            sentence(format!(
-                "{}: {}.",
-                capitalized(&humanize(&law.kind)),
-                law.formula.trim().trim_end_matches('.')
-            )),
-            span.clone(),
+            SlotKind::Claim,
+            claims_cluster.clone(),
+            text,
+            domain_span.clone(),
             tier,
         );
     }
 }
 
 /// Resolve `query` against the domain model and attach exact spans from the
-/// model ledger and the supplied library documents. An unmatched query returns
-/// `matched: false` with no findings; callers turn that into a named refusal.
+/// model ledger and the supplied library documents. Findings are emitted in
+/// semantic cluster order (structure, claims/laws, related terms), never by
+/// alphabetical text sort. An unmatched query returns `matched: false`.
 pub fn resolve_document_topic(
     model: &DomainModel,
     query: &str,
@@ -262,12 +296,12 @@ pub fn resolve_document_topic(
         .find(|domain| domain.name == canonical)
         .map(|domain| {
             if domain.display.trim().is_empty() {
-                humanize(&domain.name)
+                humanize_identifier(&domain.name)
             } else {
                 domain.display.clone()
             }
         })
-        .unwrap_or_else(|| humanize(&canonical));
+        .unwrap_or_else(|| humanize_identifier(&canonical));
     if !matched {
         return ResolvedDocumentTopic {
             query,
@@ -298,42 +332,130 @@ pub fn resolve_document_topic(
         related.push(top.clone());
     }
     attach_library_spans(&mut related, documents);
+    let library_span = related
+        .iter()
+        .find(|finding| finding.form == "term" && finding.key == canonical)
+        .and_then(|finding| {
+            finding
+                .spans
+                .iter()
+                .find(|span| span.source.starts_with("library:"))
+        })
+        .map(span_text);
     let fingerprints: BTreeSet<String> = related
         .iter()
         .filter(|finding| finding.form != "term")
         .map(|finding| finding.key.trim().to_string())
         .collect();
-    let mut out = BTreeMap::new();
-    for finding in &related {
-        if finding.status == "conflict" || finding.kind == "conflict" {
-            continue;
-        }
-        let text = finding_text(finding);
-        let prefer_library = finding.form != "term" || finding.key == canonical;
+    let domain_names: BTreeMap<String, String> = model
+        .domains
+        .iter()
+        .map(|domain| (domain.id.clone(), domain.name.clone()))
+        .collect();
+    let predicate_kinds = predicate_kinds(model);
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut domains: Vec<&DomainRecord> = model
+        .domains
+        .iter()
+        .filter(|domain| {
+            !model.is_retracted(&domain.id)
+                && (scope_domains.is_empty() || scope_domains.contains(&domain.id))
+        })
+        .collect();
+    domains.sort_by(|left, right| {
+        let left_rank = usize::from(left.name != canonical);
+        let right_rank = usize::from(right.name != canonical);
+        left_rank
+            .cmp(&right_rank)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    for domain in &domains {
+        push_domain_record(
+            &mut out,
+            &mut seen,
+            &canonical,
+            domain,
+            &fingerprints,
+            &predicate_kinds,
+            library_span.clone(),
+        );
+    }
+    let mut claims: Vec<&Finding> = related
+        .iter()
+        .filter(|finding| {
+            finding.form != "term" && finding.status != "conflict" && finding.kind != "conflict"
+        })
+        .collect();
+    claims.sort_by_key(|finding| (fingerprint_rank(&finding.kind), finding.key.clone()));
+    for finding in claims {
+        let text = finding_text(finding, &predicate_kinds);
+        let kind = finding_kind(finding);
+        let cluster = format!(
+            "domain:{}:claims",
+            domain_cluster_name(finding, &scope_domains, &domain_names, &canonical)
+        );
         let span = finding
             .spans
             .iter()
-            .find(|span| prefer_library && span.source.starts_with("library:"))
+            .find(|span| span.source.starts_with("library:"))
             .or_else(|| finding.spans.first())
             .map(span_text);
-        let kind = finding_kind(finding);
-        let tier = tier_of(&finding.tier);
-        push_finding(&mut out, &canonical, "finding", kind, text, span, tier);
+        push_finding(
+            &mut out,
+            &mut seen,
+            &canonical,
+            "finding",
+            kind,
+            cluster,
+            text,
+            span,
+            tier_of(&finding.tier),
+        );
     }
-    if !scope_domains.is_empty() {
-        for domain in &model.domains {
-            if model.is_retracted(&domain.id) || !scope_domains.contains(&domain.id) {
-                continue;
-            }
-            push_domain_record(&mut out, &canonical, domain, &fingerprints);
+    let mut terms: Vec<&Finding> = related
+        .iter()
+        .filter(|finding| {
+            finding.form == "term" && finding.status != "conflict" && finding.kind != "conflict"
+        })
+        .collect();
+    terms.sort_by(|left, right| left.key.cmp(&right.key));
+    for finding in terms {
+        if finding.key == canonical
+            || is_meta_kind(&finding.kind)
+            || humanize_identifier(&finding.key) == humanize_identifier(&finding.kind)
+        {
+            continue;
         }
+        let text = sentence(format!(
+            "{} is {}.",
+            humanize_identifier(&finding.key),
+            with_article(&humanize_identifier(&finding.kind))
+        ));
+        let kind = SlotKind::Claim;
+        let cluster = format!(
+            "domain:{}:terms",
+            domain_cluster_name(finding, &scope_domains, &domain_names, &canonical)
+        );
+        let span = finding.spans.first().map(span_text);
+        push_finding(
+            &mut out,
+            &mut seen,
+            &canonical,
+            "finding",
+            kind,
+            cluster,
+            text,
+            span,
+            tier_of(&finding.tier),
+        );
     }
     ResolvedDocumentTopic {
         query,
         canonical,
         label,
         matched: true,
-        findings: out.into_values().collect(),
+        findings: out,
     }
 }
 
@@ -353,7 +475,7 @@ mod tests {
 license: CC-BY-4.0
 
 ```rheo-form paragraph
-slots: claim: claim required, evidence: span* required, explanation: claim optional
+slots: claim: claim required, evidence: span* required, explanation: explanation optional
 requires: claim.required
 order: claim -> evidence -> explanation
 grounding: claim => finding; span => source-span
@@ -573,6 +695,36 @@ renderer: paragraph_default
                 .iter()
                 .any(|finding| finding.kind == SlotKind::Evidence)
         );
+        assert!(
+            resolved
+                .findings
+                .iter()
+                .all(|finding| finding.cluster.is_some())
+        );
+        assert!(
+            resolved.findings[0]
+                .text
+                .starts_with("Clifford algebra is an algebraic structure with components"),
+            "{}",
+            resolved.findings[0].text
+        );
+        assert!(resolved.findings.iter().any(|finding| {
+            finding
+                .text
+                .starts_with("For every x, if x is a vector and x is an element of carrier")
+        }));
+        assert!(
+            !resolved
+                .findings
+                .iter()
+                .any(|finding| finding.text.contains("has kind relation")),
+            "{:?}",
+            resolved
+                .findings
+                .iter()
+                .map(|finding| &finding.text)
+                .collect::<Vec<_>>()
+        );
 
         let goal = PlanGoal::new("generate")
             .shape("paragraph")
@@ -584,6 +736,13 @@ renderer: paragraph_default
         let receipt = parse_document(&text, &plan.form, &plan.demand, 3);
         assert!(receipt.ok, "{receipt:?}\n{text}");
         assert_eq!(receipt.slots.get("claim"), Some(&3));
+        assert!(!receipt.slots.contains_key("explanation"), "{text}");
+        let definition = text
+            .find("Clifford algebra is an algebraic structure")
+            .expect("definition");
+        let rule = text.find("For every x, if x is a vector").expect("rule");
+        let term = text.find("Carrier is a vector space.").expect("term");
+        assert!(definition < rule && rule < term, "{text}");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 license: CC-BY-4.0
 
 ```rheo-form paragraph
-slots: claim: claim required, evidence: span* required, explanation: claim optional
+slots: claim: claim required, evidence: span* required, explanation: explanation optional
 requires: claim.required
 order: claim -> evidence -> explanation
 grounding: claim => finding; span => source-span

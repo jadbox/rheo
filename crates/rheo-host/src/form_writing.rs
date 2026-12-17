@@ -223,6 +223,19 @@ pub fn write_document(
         .iter()
         .map(|(id, digest)| format!("{}={digest}", guide_label(id)))
         .collect();
+    let parse_ok = parse_value
+        .get("ok")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let receipt = format!(
+        "shape={} · instances={} · parse_ok={} · findings={} · catalog={} · guide={}",
+        plan.form.id,
+        plan.instances.len(),
+        parse_ok,
+        resolved.findings.len(),
+        compiled.catalog_digest(),
+        guides.join(",")
+    );
     let report = json!({
         "status": "ok",
         "shape": plan.form.id,
@@ -235,20 +248,17 @@ pub fn write_document(
         "findings": resolved.findings.len(),
         "catalog_digest": compiled.catalog_digest(),
         "guide_digests": compiled.catalog.guide_digests,
+        "meta": {
+            "shape": plan.form.id,
+            "instances": plan.instances.len(),
+            "parse_ok": parse_ok,
+            "findings": resolved.findings.len(),
+            "catalog_digest": compiled.catalog_digest(),
+            "guide_digests": compiled.catalog.guide_digests,
+            "receipt": receipt,
+        },
     });
-    let text_out = format!(
-        "{}\n\nreceipt: shape={} instances={} parse_ok={} findings={} catalog_digest={} guides={}\n",
-        text.trim_end(),
-        plan.form.id,
-        plan.instances.len(),
-        parse_value
-            .get("ok")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        resolved.findings.len(),
-        compiled.catalog_digest(),
-        guides.join(",")
-    );
+    let text_out = format!("{}\n\n---\n{}\n", text.trim_end(), receipt);
     Ok(Some(WritingOutcome {
         report,
         text: text_out,
@@ -270,7 +280,7 @@ mod tests {
 license: CC-BY-4.0
 
 ```rheo-form paragraph
-slots: claim: claim required, evidence: span* required, explanation: claim optional
+slots: claim: claim required, evidence: span* required, explanation: explanation optional
 requires: claim.required
 order: claim -> evidence -> explanation
 grounding: claim => finding; span => source-span
@@ -474,14 +484,30 @@ renderer: paragraph_default
         assert_eq!(outcome.report["shape"], "paragraph");
         assert_eq!(outcome.report["instances"], 3);
         assert_eq!(outcome.report["parse"]["ok"], true);
+        assert_eq!(outcome.report["meta"]["parse_ok"], true);
+        assert!(
+            outcome
+                .text
+                .contains("\n---\nshape=paragraph · instances=3 · parse_ok=true")
+        );
         let answer = outcome.report["answer"].as_str().unwrap();
         assert!(answer.contains("## Sources"), "{answer}");
         assert!(
-            answer.contains("blessed:clifford-algebra (pack:1)"),
+            answer.contains("blessed:clifford-algebra — pack 1"),
             "{answer}"
         );
         assert!(answer.contains(" [1]"), "{answer}");
         assert!(!answer.contains("Evidence:"), "{answer}");
+        let definition = answer
+            .find("Clifford algebra is an algebraic structure with components")
+            .expect("definition sentence");
+        let rule = answer
+            .find("For every x, if x is a vector")
+            .expect("rule sentence");
+        let term = answer
+            .find("Carrier is a vector space.")
+            .expect("term sentence");
+        assert!(definition < rule && rule < term, "{answer}");
         assert!(
             !outcome.report["catalog_digest"]
                 .as_str()
