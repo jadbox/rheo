@@ -418,3 +418,18 @@ Cohesive atoms retained: `resource_pool`, `respawn`, `exhaustion_goal`,
 adapter), `role_render` (presentation), `role_loop` (orchestrator), and
 generated `kinetic::source` mode machine. Generated Pac-Man now reports
 `1 derived, 25 templated` and 36 body functions in the corpus check.
+
+
+**Phase 3 / T36–T38 progress: shared form IR and typed learned matching
+(2026-12-16).** `rheo-reason::form_spec` now defines one `FormSpec` IR plus
+typed `FormDemand` and canonical slot aliases. Built-in `ConceptForm`,
+`Template`, `CoreFormSpec` (renamed from `form::FormSpec`), spatial, and
+kinetic specs all project into it; learned shape/domain and induced
+spatial/kinetic forms project as `FormTier::Inferred` with model id/source
+locators. `learned::match_plan` now builds a typed plan demand (component
+slots, canonical phases, operation effects) and matches construction,
+conditional, and operation forms through shared slots/effects rather than
+token lists alone. `LearnedContext::all_form_specs` exposes every model layer
+in one catalog view; the CLI still loads shape/domain/structural files
+separately (T38 open). Tests: `form_spec::` 2, `learned::` 3, `form::` 7,
+`rheo-code` 122, CLI build 9/10 + generate 7; clippy clean.

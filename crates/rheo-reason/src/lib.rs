@@ -42,6 +42,7 @@ pub mod directives;
 pub mod domain_pack;
 pub mod effect;
 pub mod form;
+pub mod form_spec;
 pub mod egraph;
 pub mod error;
 pub mod evidence;

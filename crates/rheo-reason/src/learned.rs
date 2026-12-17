@@ -7,6 +7,7 @@
 //! the plan, citations in the test plan, and provenance comments in generated
 //! source. Unmatched learned forms never change a build.
 
+use crate::form_spec::{FormDemand, FormScheme, FormSpec};
 use crate::kinetic::GuardedKinetic;
 use crate::program_plan::{ComponentKind, ProgramPlan, Realization};
 use crate::spatial::SpatialComposition;
@@ -58,6 +59,31 @@ impl LearnedContext {
     pub fn is_empty(&self) -> bool {
         self.forms.is_empty()
     }
+
+    /// Project every learned shape/domain form into the shared form IR.
+    pub fn forms_as_specs(&self) -> Vec<FormSpec> {
+        self.forms
+            .iter()
+            .map(|form| FormSpec::from_learned(form, self.model_id.as_deref()))
+            .collect()
+    }
+
+    /// Project every learned shape, domain, spatial, and kinetic form into the
+    /// shared form IR with model provenance intact.
+    pub fn all_form_specs(&self) -> Vec<FormSpec> {
+        let mut forms = self.forms_as_specs();
+        forms.extend(
+            self.spatial
+                .iter()
+                .map(|form| FormSpec::from_learned_spatial(form, self.model_id.as_deref())),
+        );
+        forms.extend(
+            self.kinetic
+                .iter()
+                .map(|form| FormSpec::from_learned_kinetic(form, self.model_id.as_deref())),
+        );
+        forms
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +122,7 @@ struct PlanDemand {
     slots: Vec<&'static str>,
     operation_tokens: Vec<&'static str>,
     has_kinetic: bool,
+    typed: FormDemand,
 }
 
 fn demand_for(plan: &ProgramPlan) -> PlanDemand {
@@ -184,15 +211,33 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
     {
         operation_tokens.push("stmt");
     }
+    let mut typed = FormDemand::new();
+    for slot in ["state", "input", "rules", "render", "running"] {
+        typed = typed.slot(slot);
+    }
+    for kind in &kinds {
+        typed = typed.slot(kind.label());
+    }
+    for phase in &phases {
+        typed = typed.phase(*phase);
+    }
+    for token in &operation_tokens {
+        typed = typed.effect(*token);
+    }
     PlanDemand {
         phases,
         slots: vec!["state", "input", "rules", "render", "running"],
         operation_tokens,
         has_kinetic: plan.kinetic.is_some(),
+        typed,
     }
 }
 
 fn construction_compatible(form: &LearnedForm, demand: &PlanDemand) -> bool {
+    let spec = FormSpec::from_learned(form, None);
+    if spec.scheme != FormScheme::Construction {
+        return false;
+    }
     for constraint in &form.constraints {
         if let Some((before, after)) = constraint.split_once("_before_") {
             let before = match before {
@@ -224,11 +269,7 @@ fn construction_compatible(form: &LearnedForm, demand: &PlanDemand) -> bool {
         {
             return false;
         }
-    } else if !form
-        .slots
-        .iter()
-        .any(|slot| demand.slots.iter().any(|known| known == slot))
-    {
+    } else if spec.shared_slots(&demand.typed) == 0 {
         return false;
     }
     true
@@ -476,12 +517,11 @@ pub fn match_plan(
             .forms
             .iter()
             .filter(|form| {
-                form.scheme == "conditional"
-                    && (form
-                        .slots
-                        .iter()
-                        .any(|slot| slot == "premise" || slot == "conclusion")
-                        || form.tokens.iter().any(|token| token == "conditional"))
+                let spec = FormSpec::from_learned(form, None);
+                spec.scheme == FormScheme::Conditional
+                    && (spec.slots.iter().any(|slot| slot == "premise" || slot == "conclusion")
+                        || spec.effects.iter().any(|token| token == "conditional")
+                        || !spec.guards.is_empty())
             })
             .collect();
         forms.sort_by(|left, right| {
@@ -506,46 +546,30 @@ pub fn match_plan(
         }
     }
     if !demand.operation_tokens.is_empty() {
-        let mut forms: Vec<&LearnedForm> = context
+        let mut forms: Vec<(&LearnedForm, FormSpec)> = context
             .forms
             .iter()
-            .filter(|form| {
-                form.scheme == "operation"
-                    && form
-                        .tokens
-                        .iter()
-                        .any(|token| demand.operation_tokens.iter().any(|known| known == token))
+            .filter_map(|form| {
+                let spec = FormSpec::from_learned(form, None);
+                (spec.scheme == FormScheme::Operation
+                    && spec.shared_effects(&demand.typed) > 0)
+                    .then_some((form, spec))
             })
             .collect();
-        forms.sort_by(|left, right| {
-            let matched = |form: &LearnedForm| {
-                form.tokens
-                    .iter()
-                    .filter(|token| {
-                        demand
-                            .operation_tokens
-                            .iter()
-                            .any(|known| known == &token.as_str())
-                    })
-                    .count()
-            };
-            matched(right)
-                .cmp(&matched(left))
+        forms.sort_by(|(left, left_spec), (right, right_spec)| {
+            right_spec
+                .shared_effects(&demand.typed)
+                .cmp(&left_spec.shared_effects(&demand.typed))
                 .then_with(|| right.sources.len().cmp(&left.sources.len()))
                 .then_with(|| left.name.cmp(&right.name))
                 .then_with(|| left.tokens.cmp(&right.tokens))
         });
         let mut seen = BTreeSet::new();
-        for form in forms {
-            let shared: Vec<&str> = form
-                .tokens
+        for (form, spec) in forms {
+            let shared: Vec<&str> = spec
+                .effects
                 .iter()
-                .filter(|token| {
-                    demand
-                        .operation_tokens
-                        .iter()
-                        .any(|known| known == &token.as_str())
-                })
+                .filter(|token| demand.typed.has_effect(token))
                 .map(String::as_str)
                 .collect();
             let key = (shared.join(","), form.sources.clone());
@@ -1657,6 +1681,21 @@ mod tests {
                 .iter()
                 .any(|item| item.scheme == "kinetic" && item.form == "guarded_modes")
         );
+        let specs = context.all_form_specs();
+        assert_eq!(specs.len(), 2);
+        assert!(specs.iter().any(|spec| {
+            spec.scheme == FormScheme::Spatial
+                && spec.id == "learned_portal"
+                && spec.effects.contains(&"closed_boundary".to_string())
+        }));
+        let kinetic_spec = specs
+            .iter()
+            .find(|spec| spec.scheme == FormScheme::Kinetic)
+            .expect("kinetic spec");
+        assert_eq!(kinetic_spec.id, "guarded_modes");
+        assert!(kinetic_spec.effects.contains(&"contact".to_string()));
+        assert!(kinetic_spec.guards.contains(&"window".to_string()));
+        assert_eq!(kinetic_spec.provenance.model_id.as_deref(), Some("structural_test"));
 
         // A spatial form that cannot solve the board refuses by name.
         let huge = SpatialComposition {

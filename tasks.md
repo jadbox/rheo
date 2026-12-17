@@ -635,3 +635,65 @@
   Trace now includes `lives`, `window`, `modes`, and `wave`.
 - Tests: `rheo-reason` 802, `rheo-code` 122 (lib), `rheo-host` test_runner 8,
   CLI build 9/10 + generate 7, `pacman_corpus`; clippy clean.
+
+
+## Phase 3 — Unified form IR and learned form admission
+
+> **Priority order.** Make book-trained forms and built-in concepts/templates
+> share one representation, then admit learned compositions only through a
+> measured gate. A task closes only when its falsifier fails the build or demo.
+
+- [x] **Phase 3 / T36 — One `FormSpec` IR projected from every form layer.**
+  Add `rheo-reason::form_spec::FormSpec` (id, scheme, typed slots, requires,
+  conflicts, order, guards, effects, body, obligations, provenance, tier) and
+  typed `FormDemand`. Project `ConceptForm`, `Template`, `CoreFormSpec`,
+  `SpatialFormSpec`, `KineticFormSpec`, and `LearnedForm` (including learned
+  spatial/kinetic forms) into the same IR. Rename the old concept-specific
+  `form::FormSpec` to `CoreFormSpec` to remove the name collision.
+  *Falsifier:* any layer needs a parallel metadata struct; a template or
+  learned form loses its provenance/tier on projection.
+  *Done (2026-12-16):* `crates/rheo-reason/src/form_spec.rs`; tests project all
+  built-in concepts/templates/core/spatial/kinetic forms and learned
+  shape/spatial/kinetic forms with provenance.
+
+- [x] **Phase 3 / T37 — Typed slot/effect demand unification in learned matching.**
+  Build `FormDemand` from the composed plan (component slots, canonical phase
+  order, operation effects) and use it for construction, conditional, and
+  operation matching instead of keyword lists as the primary path.
+  *Falsifier:* a learned form matches only by raw token coincidence while
+  ignoring typed plan slots/effects; an unknown slot is silently aliased.
+  *Done (2026-12-16):* `learned.rs` builds `FormDemand`, projects each learned
+  form with `FormSpec::from_learned`, and matches construction/conditional/
+  operation forms through shared slots/effects; existing learned-form tests
+  remain green.
+
+- [~] **Phase 3 / T38 — One model compiler path for shape, domain, and structural forms.**
+  Compile `shape-model.rheom`, `domain-model.rheom`, and
+  `structural-model.rheom` through one form compiler into `FormSpec`s (schemes:
+  construction/conditional/operation/term/law/spatial/kinetic), preserving
+  model ids and source locators. The CLI should hand the planner one catalog,
+  not three ad-hoc lists.
+  *Falsifier:* a model layer bypasses the form IR; removing a form source does
+  not remove its typed form/digest; provenance is reconstructed differently in
+  CLI and reasoner.
+  *Progress (2026-12-16):* `LearnedContext::all_form_specs` now projects every
+  shape/domain/spatial/kinetic form with model provenance; CLI still loads the
+  three model files separately and needs the single compiler/catalog.
+
+- [ ] **Phase 3 / T39 — Candidate learned-form admission gate.**
+  A candidate learned form/template from books must be instantiated into a plan,
+  assembled, compiled, tested, law-replayed, and mutant-killed before admission
+  to the model. Refuse with named causes by stage; record source digest,
+  generated diff, test report, and refusals in the model/manifest receipt.
+  *Falsifier:* an unvalidated book form changes generated output; a failing
+  candidate is admitted or only cited; the receipt omits a stage.
+
+- [ ] **Phase 3 / T40 — Learned atomic template composition and book-to-app/doc dogfood.**
+  Let learned forms propose new templates by composing existing atoms
+  (`timed_window + window_mode_rule`, schedules, resource pools, renderers,
+  prose section forms) with no raw source injection. Demonstrate a fresh book
+  digest teaching a reusable form that changes a generated game (Pac-Man
+  family) and a generated document/CLI, with the model-removal comparison.
+  *Falsifier:* book learning can only add comments/provenance; a learned
+  template requires hand-editing `template.rs`; a product-specific rule enters
+  the engine instead of the composition.

@@ -17,7 +17,7 @@ pub struct FormRequirement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FormSpec {
+pub struct CoreFormSpec {
     pub name: &'static str,
     pub parent: Option<&'static str>,
     pub requirements: &'static [FormRequirement],
@@ -28,7 +28,7 @@ pub struct FormSpec {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormMatch<'a> {
-    pub form: &'static FormSpec,
+    pub form: &'static CoreFormSpec,
     pub slots: BTreeMap<&'static str, &'a ProgramComponent>,
 }
 
@@ -47,7 +47,7 @@ impl<'a> FormMatch<'a> {
     }
 }
 
-pub static GAME_LOOP_FORM: FormSpec = FormSpec {
+pub static GAME_LOOP_FORM: CoreFormSpec = CoreFormSpec {
     name: "game_loop",
     parent: None,
     requirements: &[
@@ -102,7 +102,7 @@ pub static GAME_LOOP_FORM: FormSpec = FormSpec {
     observation: &["score", "over"],
 };
 
-pub static MAZE_FORM: FormSpec = FormSpec {
+pub static MAZE_FORM: CoreFormSpec = CoreFormSpec {
     name: "maze",
     parent: Some("game_loop"),
     requirements: &[
@@ -141,9 +141,9 @@ pub static MAZE_FORM: FormSpec = FormSpec {
     observation: &["score", "over", "actor", "collectibles", "adversaries"],
 };
 
-pub static CORE_FORMS: [&FormSpec; 2] = [&MAZE_FORM, &GAME_LOOP_FORM];
+pub static CORE_FORMS: [&CoreFormSpec; 2] = [&MAZE_FORM, &GAME_LOOP_FORM];
 
-pub fn form(name: &str) -> Option<&'static FormSpec> {
+pub fn form(name: &str) -> Option<&'static CoreFormSpec> {
     CORE_FORMS.iter().copied().find(|form| form.name == name)
 }
 
@@ -166,7 +166,7 @@ pub fn highest_form(plan: &ProgramPlan) -> Option<FormMatch<'_>> {
 
 fn match_one<'a>(
     plan: &'a ProgramPlan,
-    spec: &'static FormSpec,
+    spec: &'static CoreFormSpec,
     slots: &mut BTreeMap<&'static str, &'a ProgramComponent>,
 ) -> bool {
     if let Some(parent) = spec.parent
