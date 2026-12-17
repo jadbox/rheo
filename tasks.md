@@ -108,10 +108,48 @@
     serve pragmatic test (`write a hello world program in Rust` has no
     `missing shape`), and `chat_json_receipts_report_the_verified_model_snapshot`
     still detects edited model files.
-- `[ ]` **U3 — Library retrieval latency and ambiguity (open).** General
-  library questions still take ~11–20s because the whole-library reader scans
-  29 documents per query; `what is Rust?` ranks the medical-dictionary coating
-  first instead of the Rust book, and `what is a closure in Rust?` returns
-  unknown. Next: add a bounded reader budget/cancellation, title/context-aware
-  source ranking, and measure coverage on general questions without changing
-  decision 0134's whole-library default.
+- `[x]` **U3 — Library latency, title/context ranking, and reader budget.**
+  Warm 29-document whole-library scope: `what is Rust?` 10.9s -> 3.4–4.5s,
+  `what is a closure in Rust?` unknown -> ~1.0s (Rust book p357 definition),
+  `what is the capital of France?` 12.9s -> ~2s (honest unknown). Causes fixed:
+  scope WordNet now uses the cached ask lexicon; yes/no `FactBundle` builds
+  lazily for yes/no shapes only; folded sentence pages build in parallel and
+  keep page order; definition candidates prefilter pages before sentence
+  segmentation; frame projection dedups by set and filters parsed sentences
+  and skips impossible document parses; scope workers use dynamic scheduling;
+  possessive `Rust's` definitions score as subject. Title ranking prefers a
+  source whose title matches the whole question term (plural and version-digit
+  aliases), and a trailing context qualifier (`in Rust`) scopes to
+  title-matching sources while other members remain coverage `no_witness` with
+  a named reason; a single document must attest the context. `rheo serve`
+  bounds reader children at 30s by default (`RHEO_READER_TIMEOUT_SECS`),
+  kills/reaps on expiry, returns a named refusal, and releases the reader lock;
+  `run_bounded` covers reader/profile/layout/compact/pack invocations.
+  Decision: `docs/decisions/0225-reader-context-and-budget.md`.
+  - Falsifiers: `rheo-read --test scope` 17 passed (title homonym, context
+    coverage, partial-title rejection); `rheo-read --lib context` passed
+    (context fallback and possessive definition); `rheo-serve --test serve
+    a_hung_reader_is_killed_at_its_budget_and_the_next_turn_recovers` passed;
+    `rheo-serve --lib` 52 passed; `rheo-cli --bin rheo` 179 passed; clippy
+    `-D warnings` clean for `rheo-read`/`rheo-serve`/`rheo-cli`.
+  - Coverage (warm live OpenAI service, 12 general library questions): 10/12
+    expected source or honest refusal (6/6 Rust questions, HTML, poem, liver,
+    capital-of-France unknown); mean 2.91s, median 2.42s, p95 5.31s (first
+    request after restart also warms the verified model snapshot). Remaining
+    weak cases: `prime number` picks a homonym passage and `operating system`
+    returns a broad mention passage (U4).
+  - Pre-existing HEAD reds: `rheo-read` tests `contract_surface`,
+    `frozen_holdout`, `frozen_cross_domain` (same frozen speculative-sentence
+    assertion), `prompts_holdout`, `prompts_judgment`; CLI
+    `docs::a_two_document_question_loads_one_scope`. Stashing this change and
+    rerunning on HEAD reproduced `contract_surface`, `frozen_holdout`,
+    `prompts_holdout`, `prompts_judgment`, and the CLI docs failure; serve
+    integration `the_service_reports_the_prose_cut_ledger` is near the 5s
+    test timeout (passes alone in 5.9s).
+- `[ ]` **U4 — General prose definition precision (open).** `what is a prime
+  number?` cites a `prime example` passage from the mushroom book, and `what is
+  an operating system?` returns a broad library mention set; `what is the
+  liver?` gets the right dictionary but renders dictionary headword pages as
+  definitions. Next: require compound head fallback to keep its category in
+  the cited sentence, improve dictionary/heading extraction, and measure a
+  larger human-labelled general set.

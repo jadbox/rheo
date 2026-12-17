@@ -888,7 +888,13 @@ one entry; `--all` is the explicit scope quantifier for a multi-document scope.
 The service is the exception: `rheo serve` without `--reader` keeps the
 whole-library scope (decision 0134). An absent library is a refusal, not a
 guess. The library is the domain, not truth: every answer still carries its
-source span.
+source span. Within a multi-document scope, witness order is title- and
+context-aware without changing coverage: a source title naming the question's
+whole content term ranks first, and a trailing context qualifier (`closure in
+Rust`) scopes title-matching sources while other members stay in coverage as
+named clean negatives (decision 0225). Reader child processes are bounded by a
+wall-clock budget and killed/reaped on expiry, so a slow source cannot hold
+the reader lock forever.
 
 **The shape model is derived form, not source text.** `rheo train library`
   and `rheo train <dir>` learn the `rheo-shape-model/v1` model in the ignored

@@ -32,6 +32,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_BIND: &str = "127.0.0.1:8787";
 const DEFAULT_DRAIN_TIMEOUT_SECS: u64 = 120;
+/// A prose reader invocation is bounded so a slow or wedged document cannot
+/// hold `reader_lock` and the HTTP request forever. A cold ledger build can
+/// take longer; raise this for an operator's first index pass.
+const DEFAULT_READER_TIMEOUT_SECS: u64 = 30;
 
 static SERVE_SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
@@ -52,6 +56,77 @@ fn drain_timeout_secs() -> u64 {
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(DEFAULT_DRAIN_TIMEOUT_SECS)
+}
+
+fn reader_timeout() -> Duration {
+    let seconds = std::env::var("RHEO_READER_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(DEFAULT_READER_TIMEOUT_SECS);
+    Duration::from_secs(seconds)
+}
+
+/// Run a reader child with a wall-clock budget. Both pipes drain on their own
+/// threads so a chatty child cannot deadlock; on expiry the child is killed
+/// and reaped before the error returns, releasing the reader lock. This is
+/// the same poll-then-kill pattern as the MCP server's bounded child runner.
+fn run_bounded(
+    mut command: Command,
+    budget: Duration,
+    phase: &str,
+) -> Result<std::process::Output, String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("{phase}: {error}"))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("{phase}: no stdout pipe"))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| format!("{phase}: no stderr pipe"))?;
+    let out_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{phase}: wait failed: {error}"));
+            }
+        }
+        if started.elapsed() >= budget {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "{phase}: exceeded its {}s reader budget; the child was killed",
+                budget.as_secs()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = out_reader.join().unwrap_or_default();
+    let stderr = err_reader.join().unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 struct ActiveRequestGuard {
@@ -922,6 +997,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         mcp: Mutex::new(mcp),
         counter: AtomicU64::new(1),
     });
+    // Warm the verified model snapshot off the accept path: the first chat
+    // turn should not pay the ledger replay, while an edited model file still
+    // invalidates the metadata-keyed cache.
+    {
+        let server = Arc::clone(&server);
+        std::thread::spawn(move || {
+            let _ = cached_model_snapshot(server.host.root());
+        });
+    }
     let active: Arc<(Mutex<usize>, Condvar)> = Arc::new((Mutex::new(0usize), Condvar::new()));
     loop {
         if SERVE_SHUTDOWN.load(Ordering::SeqCst) {
@@ -4319,9 +4403,9 @@ impl Server {
         if json {
             command.arg("--json");
         }
-        let output = command.output().map_err(|error| {
+        let output = run_bounded(command, reader_timeout(), "rheo ask").map_err(|error| {
             (
-                format!("rheo ask: {error}"),
+                error,
                 "cargo build -p rheo-cli, or set RHEO_BIN".to_string(),
             )
         })?;
@@ -4503,7 +4587,7 @@ impl Server {
             .reader_lock
             .lock()
             .map_err(|_| "reader lock poisoned".to_string())?;
-        let mut command = self.reader_command(
+        let command = self.reader_command(
             &reader,
             question,
             paths,
@@ -4512,9 +4596,7 @@ impl Server {
             json,
             library_entry,
         );
-        let output = command
-            .output()
-            .map_err(|error| format!("rheo-read: {error}"))?;
+        let output = run_bounded(command, reader_timeout(), "rheo-read")?;
         drop(_guard);
         if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
             return Err(problem);
@@ -4587,16 +4669,15 @@ impl Server {
         fs::write(&layout_path, layout).ok()?;
         let mut command = Command::new(reader);
         rheo_effect::reader_contract(&mut command);
-        let output = command
+        command
             .arg(mode)
             .arg("--layout")
             .arg(&layout_path)
             .arg("--source")
             .arg(name)
             .arg("--question")
-            .arg(question)
-            .output()
-            .ok()?;
+            .arg(question);
+        let output = run_bounded(command, reader_timeout(), "rheo-read").ok()?;
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         stdout.starts_with(prefix).then_some(stdout)
     }
@@ -7693,7 +7774,7 @@ impl Server {
         for path in &paths {
             command.arg("--scope-text").arg(path);
         }
-        let output = command.output().ok()?;
+        let output = run_bounded(command, reader_timeout(), "rheo-read").ok()?;
         let parsed: Value = serde_json::from_slice(&output.stdout).ok()?;
         let signed = parsed.get("signed").and_then(Value::as_u64).unwrap_or(0) as usize;
         let scopes = parsed.get("scopes").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -7729,18 +7810,20 @@ impl Server {
             .reader_lock
             .lock()
             .map_err(|_| "reader lock poisoned".to_string())?;
-        let json_out = self
-            .compact_command(&reader, path, &wordnet, tokens, true)
-            .output()
-            .map_err(|e| format!("rheo-read: {e}"))?;
+        let json_out = run_bounded(
+            self.compact_command(&reader, path, &wordnet, tokens, true),
+            reader_timeout(),
+            "rheo-read",
+        )?;
         if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&json_out.stderr))
         {
             return Err(problem);
         }
-        let text_out = self
-            .compact_command(&reader, path, &wordnet, tokens, false)
-            .output()
-            .map_err(|e| format!("rheo-read: {e}"))?;
+        let text_out = run_bounded(
+            self.compact_command(&reader, path, &wordnet, tokens, false),
+            reader_timeout(),
+            "rheo-read",
+        )?;
         drop(_guard);
         let json_str = String::from_utf8_lossy(&json_out.stdout);
         let parsed: Value = serde_json::from_str(&json_str)

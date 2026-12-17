@@ -2588,16 +2588,13 @@ fn build_scope_documents(
     roster: Option<&index::Roster>,
     wordnet: &WordNet,
     roster_hash: u64,
-    cache: Option<&str>,
+    cache_dir: &Path,
 ) -> Result<Vec<ScopeBuilt>, String> {
     let mut bytes = 0u64;
     for path in &paths {
         bytes += std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     }
     query::multidoc::check_scope_bounds(paths.len(), bytes)?;
-    let cache_dir = cache
-        .map(PathBuf::from)
-        .unwrap_or_else(crate::knowledge::default_cache_dir);
     // Ledger loads are independent per document; parallelize over paths
     // and keep the result in path order (the fold's determinism depends
     // on it, not on completion order).
@@ -2613,7 +2610,7 @@ fn build_scope_documents(
         let indexed = text.is_some();
         let text = text.unwrap_or_default();
         let (index, graph, hit) = if indexed {
-            scope_ledger(&text, roster, wordnet, &cache_dir, roster_hash)
+            scope_ledger(&text, roster, wordnet, cache_dir, roster_hash)
         } else {
             let index = index::build("", roster);
             let graph = graph::build("", &index, wordnet);
@@ -2711,7 +2708,10 @@ fn run_scope(
     json_mode: bool,
     why: bool,
 ) -> Result<ExitCode, String> {
-    let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
+    let cache_dir = cache
+        .map(PathBuf::from)
+        .unwrap_or_else(crate::knowledge::default_cache_dir);
+    let wordnet = WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?;
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
@@ -2751,7 +2751,7 @@ fn run_scope(
     paths.sort();
     paths.dedup();
 
-    let built = build_scope_documents(paths, roster.as_ref(), &wordnet, roster_hash, cache)?;
+    let built = build_scope_documents(paths, roster.as_ref(), &wordnet, roster_hash, &cache_dir)?;
     let docs: Vec<query::multidoc::ScopedDocument<'_>> = built
         .iter()
         .map(
@@ -2871,7 +2871,10 @@ fn run_scope_branch(
     json_mode: bool,
     why: bool,
 ) -> Result<ExitCode, String> {
-    let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
+    let cache_dir = cache
+        .map(PathBuf::from)
+        .unwrap_or_else(crate::knowledge::default_cache_dir);
+    let wordnet = WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?;
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
@@ -2887,7 +2890,7 @@ fn run_scope_branch(
     paths.sort();
     paths.dedup();
 
-    let built = build_scope_documents(paths, roster.as_ref(), &wordnet, roster_hash, cache)?;
+    let built = build_scope_documents(paths, roster.as_ref(), &wordnet, roster_hash, &cache_dir)?;
     let docs: Vec<query::multidoc::ScopedDocument<'_>> = built
         .iter()
         .map(

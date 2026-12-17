@@ -1002,6 +1002,87 @@ fn no_reader_answers_from_every_library_text_resource() {
 }
 
 #[test]
+fn a_hung_reader_is_killed_at_its_budget_and_the_next_turn_recovers() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-hang-{}", std::process::id()));
+    let marker = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-hang-{}.marker", std::process::id()));
+    let _ = fs::remove_file(&marker);
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nif [ -f '{marker}' ]; then printf 'reader recovered after timeout\\n'; \
+             else : > '{marker}'; exec sleep 30; fi\n",
+            marker = marker.display()
+        ),
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "reader-timeout",
+        &["--reader", "notes.txt"],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+            ("RHEO_READER_TIMEOUT_SECS", "1"),
+        ],
+    );
+    wait_for_health(&service);
+
+    let started = Instant::now();
+    let (status, answer) = service.request_timeout(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": "who was possessed?"}]
+        })),
+        Duration::from_secs(8),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the reader budget was not enforced: {:?}",
+        started.elapsed()
+    );
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(
+        content.contains("exceeded its 1s reader budget"),
+        "{content}"
+    );
+    assert!(content.contains("child was killed"), "{content}");
+
+    // Killing the child and reaping it releases the reader lock: the next
+    // turn reaches the reader and returns its answer.
+    let (status, answer) = service.request_timeout(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": "who was possessed?"}]
+        })),
+        Duration::from_secs(5),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(
+        content.contains("reader recovered after timeout"),
+        "{content}"
+    );
+
+    let _ = fs::remove_file(&script);
+    let _ = fs::remove_file(&marker);
+}
+
+#[test]
 fn a_term_comparison_falls_back_to_the_catalog_after_an_unrelated_attachment() {
     let script = root()
         .join("tmpagent")
