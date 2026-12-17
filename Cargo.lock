@@ -813,6 +813,7 @@ dependencies = [
 name = "rheo-serve"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "personality-plugin",
  "plugin-bash",
  "plugin-calc",
