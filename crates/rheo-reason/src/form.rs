@@ -631,6 +631,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
             "chase_adversary",
             "pickup_score",
             "exhaustion_goal",
+            "fixed_score",
         ],
         conflicts: SURFACE_CONFLICTS,
         provides: &[
@@ -659,7 +660,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
     },
     ConceptForm {
         name: "maze_surface",
-        requires: &["walled_motion"],
+        requires: &["walled_motion", "fixed_score"],
         conflicts: SURFACE_CONFLICTS,
         provides: &[
             with_support(
@@ -701,7 +702,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
     },
     ConceptForm {
         name: "paddle_surface",
-        requires: &["paddle_motion"],
+        requires: &["paddle_motion", "fixed_score"],
         conflicts: SURFACE_CONFLICTS,
         provides: &[
             template(
@@ -726,7 +727,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
     },
     ConceptForm {
         name: "falling_surface",
-        requires: &["falling_motion"],
+        requires: &["falling_motion", "fixed_score"],
         conflicts: SURFACE_CONFLICTS,
         provides: &[
             template(
@@ -751,7 +752,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
     },
     ConceptForm {
         name: "collect_surface",
-        requires: &["walled_motion", "pickup_score"],
+        requires: &["walled_motion", "pickup_score", "fixed_score"],
         conflicts: SURFACE_CONFLICTS,
         provides: &[
             with_support(
@@ -779,7 +780,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
     },
     ConceptForm {
         name: "grid_surface",
-        requires: &[],
+        requires: &["fixed_score"],
         conflicts: SURFACE_CONFLICTS,
         provides: &[
             template(
@@ -844,7 +845,7 @@ pub fn compose_named(selected: &[&str]) -> Result<Vec<&'static ConceptForm>, Str
 pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     let lower = crate::presentation::planning_text(request);
     let mut selected = vec!["grid_board"];
-    let pickup = ["pellet", "dot", "coin", "collect"]
+    let pickup = ["pellet", "dot", "coin", "gem", "collect"]
         .iter()
         .any(|cue| lower.contains(cue));
     let adversary = ["ghost", "enem", "adversar", "monster"]
@@ -898,7 +899,10 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
         Some("food_spawn")
     } else if lower.contains("piece") || lower.contains("block") || lower.contains("tetromino") {
         Some("piece_spawn")
-    } else if lower.contains("pellet") || lower.contains("dot") || lower.contains("coin") {
+    } else if ["pellet", "dot", "coin", "gem"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+    {
         Some("collectible_field")
     } else if lower.contains("ball") {
         Some("ball_spawn")
@@ -914,7 +918,7 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     {
         selected.push("growth");
     }
-    if lower.contains("pellet") || lower.contains("collect") {
+    if pickup {
         selected.push("pickup_score");
         selected.push("exhaustion_goal");
         if spawn == Some("collectible_field")

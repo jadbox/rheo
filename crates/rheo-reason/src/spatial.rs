@@ -417,7 +417,7 @@ fn apply_lattice(
         return Err("wall_lattice needs positive blocks and pitches at least the block size".to_string());
     }
     let mut y = lattice.offset_y as i32;
-    while y + lattice.block_h as i32 <= h - 2 {
+    while y + (lattice.block_h as i32) < h {
         let mut x = lattice.offset_x as i32;
         while x < w / 2 {
             for dy in 0..lattice.block_h as i32 {
@@ -1750,6 +1750,13 @@ mod tests {
         assert!(source.contains("const SPARSE_CELLS: &[(i32, i32)] = &["));
         assert!(source.contains("// Spatial form: portal_maze"));
         assert!(source.contains("// Spatial atoms: closed_boundary + wall_lattice"));
+    }
+
+    #[test]
+    fn pillar_maze_solves_small_boards_too() {
+        let layout = pillar_maze(10, 10).expect("10x10 pillar");
+        assert!(validate(&layout).is_ok());
+        assert!(layout.is_free(layout.actor_start.0, layout.actor_start.1));
     }
 
     #[test]
