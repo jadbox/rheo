@@ -91,6 +91,11 @@ CASES: list[Case] = [
         not_contains=["doc_claim", "template structure"],
         slow=True,
     ),
+    Case(
+        "unknown_author",
+        "Who wrote Hamlet?",
+        not_contains=["yes:"],
+    ),
     Case("profile", "What is your name?", contains=["Rheo"]),
     Case(
         "attachment",

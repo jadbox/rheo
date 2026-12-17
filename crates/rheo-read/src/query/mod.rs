@@ -254,16 +254,30 @@ pub fn reply_with_plugins(
             )
             .at(answer_scope));
         }
+        // A transitive author relation (`who wrote X`) asks for an agent, not
+        // for a mention of X: without an attested relation the unknown name is
+        // an explicit refusal, never a passage list.
+        let author_relation = [
+            "who wrote ",
+            "who writes ",
+            "who write ",
+            "who authored ",
+        ]
+        .iter()
+        .any(|prefix| check_lower.starts_with(prefix));
         // A named term the document asserts is admitted as a **mention** with
         // its cited span; an absent name is an explicit refusal. The mention is
         // not a biography or a definition, and it says so.
-        if let Some(document) = document
+        if !author_relation
+            && let Some(document) = document
             && let Some(reply) = named_mention(question, &entity, document)
         {
             return Ok(reply.at(answer_scope));
         }
-        if let Some(document) = document
+        if !author_relation
+            && let Some(document) = document
             && let Some(reply) = passage_fallback(question, document)
+            && reply_mentions_term(&reply, &entity)
         {
             return Ok(reply.at(answer_scope));
         }
@@ -4419,6 +4433,29 @@ mod passage_fallback_tests {
     }
 }
 
+/// A fallback passage for a missing named entity is only evidence when the
+/// sentence actually names that entity; otherwise a generic frame verb (e.g.
+/// `wrote` in `Who wrote Hamlet?`) would match unrelated lines.
+fn reply_mentions_term(reply: &Reply, term: &str) -> bool {
+    let needle = term.trim().to_lowercase();
+    if needle.is_empty() {
+        return false;
+    }
+    let needle_words: Vec<&str> = needle.split_whitespace().collect();
+    if needle_words.is_empty() {
+        return false;
+    }
+    reply.rows().iter().any(|row| {
+        let words: Vec<String> = crate::reader::split_words(&row.quote.to_lowercase())
+            .into_iter()
+            .map(|word| word.to_lowercase())
+            .collect();
+        words
+            .windows(needle_words.len())
+            .any(|window| window.iter().zip(&needle_words).all(|(got, want)| got == want))
+    })
+}
+
 fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     let lower = question.to_lowercase();
     let mut words: Vec<String> = tokenize(&lower)
@@ -5917,6 +5954,21 @@ fn who_is(
     }
     if clause::kind_of_question(&tokens, graph, wordnet).is_some() {
         return intersection(question, index, graph, wordnet);
+    }
+    if tokens
+        .iter()
+        .any(|token| matches!(token.as_str(), "wrote" | "writes" | "write" | "authored"))
+    {
+        let term = tokens
+            .iter()
+            .rev()
+            .find(|token| !clause::is_question_word(token))
+            .cloned()
+            .unwrap_or_default();
+        return Ok(Reply::unknown(
+            question,
+            format!("no attested author relation for `{term}` in this document"),
+        ));
     }
     let mentions =
         clause::entity_match(&tokens, &aliases(index)).map_err(|unparsed| unparsed.to_string())?;

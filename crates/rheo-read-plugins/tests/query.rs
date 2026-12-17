@@ -1196,3 +1196,38 @@ fn a_bare_given_name_resolves_to_its_full_name() {
     assert!(answer.contains("Paul Muad'Dib"), "{answer}");
     assert!(!answer.contains("no entity named"), "{answer}");
 }
+
+
+#[test]
+fn an_unknown_author_does_not_fall_back_to_a_wrote_passage() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    for text in [
+        "=== page 1 ===\n<footer>\nContains information about a page and/or section, such as who wrote it, links to related information and copyright statements.\n",
+        "=== page 1 ===\nThe original Hamlet was sold in 1564.\n",
+    ] {
+        let index = index::build(text, None);
+        let graph = graph::build(text, &index, &wordnet);
+        match query::reply_with_text(
+            "Who wrote Hamlet?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(text),
+        ) {
+            Ok(reply) => {
+                assert_eq!(reply.verdict.status(), "unknown", "{reply}");
+                assert!(!reply.to_string().contains("passages: wrote"), "{reply}");
+            }
+            Err(error) => {
+                assert!(error.contains("not an entity"), "{error}");
+                assert!(!error.contains("passages: wrote"), "{error}");
+            }
+        }
+    }
+}
