@@ -387,7 +387,7 @@
   `draw_asset`, no `draw_shape`/shape constants; template geometry test forbids
   polygons/paths/ghost/wedge/old mode glyphs in the engine template.
 
-- [ ] **Phase 2 / T34 — Prose ↔ code and form-driven heal.**
+- [x] **Phase 2 / T34 — Prose ↔ code and form-driven heal.**
   A feature document supplies definitions/rules/acceptance through the same
   prose/behavior/spatial/kinetic forms to generate the spec and code; generated
   bodies project to form-based contract explanations; a form-level `Update`
@@ -395,6 +395,16 @@
   red-before/green-after witness and no hand edits.
   *Falsifier:* prose forms do not change code; explanation is only comments;
   heal has no red witness or edits manually; generated project hand-edited.
+  *Done (2026-12-16):* `FeatureSpec` parses `Definition:`, `Rules:`, and
+  `Assets:` fields; generator feeds definitions/rules into the same plan config
+  and directives (`spatial: portal`, `lives=2`, `release=4`, `window=12`,
+  `wave_evade=0`). Test proves prose rules change generated spatial form and
+  constants versus baseline. `form_contract::explain_program` projects matched
+  core/component/spatial/kinetic/learned obligations from plan data (same with
+  source comments stripped). `form_heal::heal_form` supports `Sprite`, `Mode`,
+  `Release`, `Collision` updates: regenerates source, requires red-before via
+  contract marker + tests oracle, applies through `heal::apply_heal`, re-reads
+  and projects contract; tests cover all four updates and unchanged refusal.
 
 - [ ] **Phase 2 / T35 — Reproducible measured demo harness.**
   One command runs the fixed prompt/doc + model digest + library provenance +

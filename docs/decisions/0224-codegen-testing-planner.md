@@ -521,3 +521,24 @@ tokens instead of falling back. Fixture manifest at
 (report `.rheo/reports/7fe0ac24d5925299.json`); generated source contains
 `Presentation assets manifest`/`presentation_asset`/`draw_asset` and no
 `draw_shape` or shape constants. Swapping art changes only the manifest.
+
+
+**Phase 2 / T34: prose forms, form contracts, and form-driven heal
+(2026-12-16).** `FeatureSpec` now parses `Definition:`, `Rules:`, and
+`Assets:` alongside claim/inputs/outputs/acceptance; `generator` appends
+definitions/rules as newline-separated planning constraints so they reach the
+same presentation/spatial/config/kinetic forms. A feature document with
+`Definition: spatial: portal` and `Rules: lives=2, release=4, window=12,
+wave_evade=0` generates a portal layout with corresponding constants, while
+the plain document keeps pillar layout/defaults. `rheo-code::form_contract`
+projects generated bodies to form-based contract lines (matched core form
+slots, component obligations, spatial/kinetic forms, learned contributions);
+the projection is identical when source comments are stripped and changes when
+a learned template contributes. `rheo-code::form_heal` implements form-level
+`FormUpdate::{Sprite, Mode, Release, Collision}`: it extracts the generated
+request, applies the update directive, regenerates via the same planner/
+assembler, builds an update through `heal::update_file` with an oracle that
+requires both `cargo test` and the new form marker (so the old tree is
+red-before, new tree green-after), applies through `heal::apply_heal`, re-reads
+the file, and returns the form contract projection. Tests cover all four update
+kinds (including vector sprite asset replacement) and unchanged-update refusal.

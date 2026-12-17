@@ -83,8 +83,19 @@ pub fn generate_feature_with_learned(
         return gap(feature, "missing storage: sqlite".to_string());
     }
     let mut planning_text = request.to_string();
+    for definition in &feature.definitions {
+        planning_text.push('\n');
+        planning_text.push_str(definition);
+    }
+    for rule in &feature.rules {
+        planning_text.push('\n');
+        planning_text.push_str(rule);
+    }
     if let Some(graphics) = &feature.graphics {
         planning_text.push_str(&format!(" graphics: {graphics}"));
+    }
+    if let Some(assets) = &feature.assets {
+        planning_text.push_str(&format!(" assets: {assets}"));
     }
     if let Some(level) = &feature.level {
         planning_text.push_str(&format!(" level: {level}"));
@@ -311,6 +322,45 @@ mod tests {
             "{source}"
         );
         assert!(source.contains("const LAYOUT: [&str; 4]"), "{source}");
+    }
+
+    #[test]
+    fn prose_definitions_and_rules_drive_forms_and_code() {
+        let text = "Feature: a 20x20 maze with ghosts, pellets, score, and arrows\nInputs: a grid\nOutputs: a game\nAcceptance: the suite passes\nDefinition: spatial: portal\nRules: lives=2, release=4, window=12, wave_evade=0\n";
+        let feature = parse_document("docs/feature.md", text).remove(0);
+        assert_eq!(feature.definitions, vec!["spatial: portal"]);
+        assert_eq!(feature.rules.len(), 4);
+        let generation = generate_feature(&feature);
+        assert!(generation.ready(), "{generation:?}");
+        let source = generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        for part in [
+            "// Spatial form: portal_maze",
+            "const START_LIVES: u32 = 2;",
+            "const RELEASE_INTERVAL: u32 = 4;",
+            "const WINDOW_TICKS: u32 = 12;",
+        ] {
+            assert!(source.contains(part), "missing `{part}` in:\n{source}");
+        }
+        let plain = parse_document(
+            "docs/feature.md",
+            "Feature: a 20x20 maze with ghosts, pellets, score, and arrows\nInputs: a grid\nOutputs: a game\nAcceptance: the suite passes\n",
+        )
+        .remove(0);
+        let plain_generation = generate_feature(&plain);
+        let plain_source = plain_generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        assert!(plain_source.contains("// Spatial form: pillar_maze"));
+        assert!(plain_source.contains("const START_LIVES: u32 = 3;"));
+        assert_ne!(source, plain_source);
     }
 
     #[test]

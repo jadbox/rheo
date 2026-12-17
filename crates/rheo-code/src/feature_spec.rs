@@ -47,6 +47,12 @@ pub struct FeatureSpec {
     pub graphics: Option<String>,
     /// Explicit level rows joined by `|` (`@` actor, `E` adversary, `#` wall).
     pub level: Option<String>,
+    /// Prose definitions acting as form/config constraints.
+    pub definitions: Vec<String>,
+    /// Prose rules acting as form/config constraints.
+    pub rules: Vec<String>,
+    /// Explicit presentation asset manifest path.
+    pub assets: Option<String>,
 }
 
 impl FeatureSpec {
@@ -74,6 +80,9 @@ impl FeatureSpec {
             surface: None,
             graphics: None,
             level: None,
+            definitions: Vec::new(),
+            rules: Vec::new(),
+            assets: None,
         }
     }
 
@@ -94,6 +103,9 @@ impl FeatureSpec {
             surface: None,
             graphics: None,
             level: None,
+            definitions: Vec::new(),
+            rules: Vec::new(),
+            assets: None,
         }
     }
 
@@ -113,6 +125,9 @@ impl FeatureSpec {
             surface: None,
             graphics: None,
             level: None,
+            definitions: Vec::new(),
+            rules: Vec::new(),
+            assets: None,
         }
     }
 
@@ -139,6 +154,9 @@ impl FeatureSpec {
             "surface": self.surface,
             "graphics": self.graphics,
             "level": self.level,
+            "definitions": self.definitions,
+            "rules": self.rules,
+            "assets": self.assets,
         })
     }
 }
@@ -183,6 +201,9 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                     surface: None,
                     graphics: None,
                     level: None,
+                    definitions: Vec::new(),
+                    rules: Vec::new(),
+                    assets: None,
                 });
             } else if let Some(value) = field(part, "inputs:")
                 && let Some(builder) = current.as_mut()
@@ -212,6 +233,22 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                 && let Some(builder) = current.as_mut()
             {
                 builder.graphics = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "assets:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.assets = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "definition:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.definitions.push(value.trim().to_string());
+            } else if let Some(value) = field(part, "rule:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.rules.extend(split_rules(value));
+            } else if let Some(value) = field(part, "rules:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.rules.extend(split_rules(value));
             } else if let Some(value) = field(part, "level:")
                 && let Some(builder) = current.as_mut()
             {
@@ -278,6 +315,9 @@ struct Builder {
     surface: Option<String>,
     graphics: Option<String>,
     level: Option<String>,
+    definitions: Vec<String>,
+    rules: Vec<String>,
+    assets: Option<String>,
 }
 
 impl Builder {
@@ -312,6 +352,9 @@ impl Builder {
             row.surface = self.surface;
             row.graphics = self.graphics;
             row.level = self.level;
+            row.definitions = self.definitions;
+            row.rules = self.rules;
+            row.assets = self.assets;
             return row;
         }
         let mut row = FeatureSpec::defined(
@@ -327,6 +370,9 @@ impl Builder {
         row.surface = self.surface;
         row.graphics = self.graphics;
         row.level = self.level;
+        row.definitions = self.definitions;
+        row.rules = self.rules;
+        row.assets = self.assets;
         row
     }
 }
@@ -352,6 +398,15 @@ fn field_count(line: &str) -> usize {
 fn split_items(value: &str) -> Vec<String> {
     value
         .split(';')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn split_rules(value: &str) -> Vec<String> {
+    value
+        .split([',', ';'])
         .map(str::trim)
         .filter(|item| !item.is_empty())
         .map(str::to_string)
