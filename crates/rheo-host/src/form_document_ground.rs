@@ -176,10 +176,20 @@ fn push_domain_record(
     let definition = if components.is_empty() {
         sentence(format!("{label} is {}.", with_article(&kind)))
     } else {
+        // A document definition is prose, not a full inventory: cap the list so
+        // a large domain cannot exceed a document atom's binding bound.
+        const MAX_COMPONENTS: usize = 12;
+        let listed = if components.len() > MAX_COMPONENTS {
+            let mut listed = components[..MAX_COMPONENTS].to_vec();
+            listed.push(format!("{} more", components.len() - MAX_COMPONENTS));
+            listed
+        } else {
+            components.clone()
+        };
         sentence(format!(
             "{label} is {} with components {}.",
             with_article(&kind),
-            join_series(&components)
+            join_series(&listed)
         ))
     };
     let structure_cluster = format!("domain:{}:structure", domain.name);

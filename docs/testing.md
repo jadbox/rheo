@@ -86,6 +86,14 @@ releases. The `report` scan (~4 min) is a separate bottleneck (LSP references
 per contract node), not a test; treat a scan as a scheduled measurement, not an
 edit-loop step.
 
+## OpenAI service probe
+
+[`scripts/openai-probe.py`](../scripts/openai-probe.py) is the reusable smoke
+probe for a running `rheo serve` (`--base-url`, `--timeout`, `--case`, `--json`,
+`--skip-slow`). It covers exact math, JSON directives, probability, linear
+algebra, soft assertions, writing (including the kidney refusal and shell
+regression), profile, and attachments with explicit expectations.
+
 ## Prompt bank (hard cases)
 
 [`docs/prompt-bank.tsv`](./prompt-bank.tsv) holds prompts that stress code

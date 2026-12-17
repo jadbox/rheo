@@ -1559,8 +1559,13 @@ impl Server {
             );
         }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
-        let user = last_user_content(messages).unwrap_or_default();
-        let wanted_json = rheo_host::reflect::wants_json(&user);
+        let raw_user = last_user_content(messages).unwrap_or_default();
+        let wanted_json = rheo_host::reflect::wants_json(&raw_user);
+        // The directive is syntax, not content: strip it before routing, the
+        // same way the CLI plugin host does, while keeping the JSON reply mode.
+        let user = rheo_host::reflect::strip_json_directive(&raw_user)
+            .trim()
+            .to_string();
         let format_json = body
             .get("response_format")
             .and_then(|format| format.get("type"))
@@ -1568,7 +1573,7 @@ impl Server {
             == Some("json_object");
         let json_answer = wanted_json || format_json;
         let structured_prompt =
-            serde_json::from_str::<Value>(user.trim()).is_ok_and(|value| value.is_object());
+            serde_json::from_str::<Value>(raw_user.trim()).is_ok_and(|value| value.is_object());
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!(
                 "chat response_format={:?} wants_json={wanted_json} json_answer={json_answer} user={:?}",
@@ -1789,7 +1794,10 @@ impl Server {
                 eprintln!("profile intent {stage}: {:?}", t0.elapsed());
             }
         };
-        let prompt = last_user_content(messages).unwrap_or_default();
+        let raw_prompt = last_user_content(messages).unwrap_or_default();
+        let prompt = rheo_host::reflect::strip_json_directive(&raw_prompt)
+            .trim()
+            .to_string();
         // Historical attachments stay in the conversation for follow-ups that
         // refer to them, but an unrelated question is answered on its own
         // terms rather than forced through a resource-report dead end.
@@ -1857,7 +1865,7 @@ impl Server {
                 .is_some_and(is_ask_user_tool_name)
                 && let Some(user_prompt) = last_user_content(messages)
                 && let Some(outcome) = self.simplify_for_chat(
-                    &user_prompt,
+                    rheo_host::reflect::strip_json_directive(&user_prompt).trim(),
                     system_program(messages).as_deref(),
                     documents,
                 )
@@ -1905,7 +1913,7 @@ impl Server {
                 Err(error) => return Err(error),
             }
         }
-        let mut user = last_user_content(messages).unwrap_or_default();
+        let mut user = prompt.clone();
         if session_command(&user) {
             return Ok(Intent::Final(
                 "cleared: this chat's documents, soft facts, and revision history before this message are ignored."

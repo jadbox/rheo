@@ -504,28 +504,31 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
     );
 
     // 2. JSON directive: every surface must emit parseable JSON and normalize
-    // to the same outcome. Today all three refuse this prompt; the CLI --json
-    // envelope, the MCP structuredContent object, and the service's content
-    // object are all machine JSON. (The refusal wording differs by surface;
-    // see the module comment.)
+    // to the same outcome. The directive is stripped before routing, so the
+    // calculation answers as JSON on all three surfaces.
     let (json_cli_code, json_cli, json_cli_err) = run_cli_json(&scratch, JSON_PROMPT);
     assert_eq!(
-        json_cli_code, 1,
-        "CLI JSON directive must refuse with exit 1: {json_cli_err}"
+        json_cli_code, 0,
+        "CLI JSON directive must answer with exit 0: {json_cli_err}"
     );
-    assert_eq!(json_cli["status"], "refused", "{json_cli}");
-    assert_eq!(json_cli["reason_code"], "missing_premise", "{json_cli}");
+    assert_eq!(json_cli["status"], "answer", "{json_cli}");
+    assert_eq!(json_cli["kind"], "calculation", "{json_cli}");
+    assert_eq!(json_cli["exact"], "4", "{json_cli}");
 
     let mcp_json_response = mcp_response(&mcp, 3);
-    let mcp_json_text = mcp_text(mcp_json_response);
+    let mcp_json_structured = &mcp_json_response["result"]["structuredContent"];
     assert!(
-        mcp_json_response["result"]["structuredContent"].is_object(),
+        mcp_json_structured.is_object(),
         "MCP JSON directive must expose structured JSON: {mcp_json_response}"
     );
-    assert_eq!(
-        mcp_json_response["result"]["structuredContent"]["body"],
-        json!(mcp_json_text),
-        "MCP structured body drifted: {mcp_json_response}"
+    assert_eq!(mcp_json_structured["status"], "answer", "{mcp_json_response}");
+    assert_eq!(mcp_json_structured["kind"], "calculation", "{mcp_json_response}");
+    assert_eq!(mcp_json_structured["exact"], "4", "{mcp_json_response}");
+    assert!(
+        mcp_text(mcp_json_response)
+            .trim()
+            .starts_with('{'),
+        "MCP JSON directive text must be JSON: {mcp_json_response}"
     );
 
     eprintln!("stage: service json");
@@ -546,8 +549,12 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
     ];
     assert_eq!(
         outcomes,
-        [Outcome::Refused, Outcome::Refused, Outcome::Refused],
+        [Outcome::Answered, Outcome::Answered, Outcome::Answered],
         "JSON directive outcomes diverged: cli={json_cli} mcp={mcp_json_response} service={service_json}"
+    );
+    assert!(
+        service_value.get("answer").and_then(Value::as_str).is_some_and(|answer| answer.contains("= 4")),
+        "service JSON answer drifted: {service_value}"
     );
 
     // 3. Soft assertion: every surface answers from the declared fact with the

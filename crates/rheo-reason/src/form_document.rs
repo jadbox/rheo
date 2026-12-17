@@ -201,18 +201,24 @@ pub fn parse_writing_goal(request: &str) -> Option<PlanGoal> {
         return None;
     };
     let mut topic = prefix.trim();
-    for cue in [
-        "what is ",
-        "what are ",
-        "what was ",
-        "explain ",
-        "describe ",
-        "define ",
-        "tell me about ",
-    ] {
-        if let Some(rest) = topic.strip_prefix(cue) {
-            topic = rest.trim();
-            break;
+    if let Some(rest) = topic.strip_prefix("what does ")
+        && let Some(subject) = rest.strip_suffix(" do")
+    {
+        topic = subject.trim();
+    } else {
+        for cue in [
+            "what is ",
+            "what are ",
+            "what was ",
+            "explain ",
+            "describe ",
+            "define ",
+            "tell me about ",
+        ] {
+            if let Some(rest) = topic.strip_prefix(cue) {
+                topic = rest.trim();
+                break;
+            }
         }
     }
     if topic.is_empty() {
@@ -1237,6 +1243,10 @@ renderer: paper_sections
         assert_eq!(asked.shape.as_deref(), Some("paragraph"));
         assert_eq!(asked.count, Some(3));
         assert_eq!(asked.topic.as_deref(), Some("clifford math"));
+        let does = parse_writing_goal("What does a kidney do in 3 paragraphs?").expect("goal");
+        assert_eq!(does.shape.as_deref(), Some("paragraph"));
+        assert_eq!(does.count, Some(3));
+        assert_eq!(does.topic.as_deref(), Some("a kidney"));
         assert!(parse_writing_goal("no cue").is_none());
     }
 
