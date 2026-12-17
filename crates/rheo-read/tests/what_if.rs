@@ -270,6 +270,17 @@ fn wordnet_dir() -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
+/// A corpus from its specific env variable or `$RHEO_DATA/<relative>`.
+fn data_corpus(env: &str, relative: &str) -> Option<PathBuf> {
+    [
+        std::env::var_os(env).map(PathBuf::from),
+        std::env::var_os("RHEO_DATA").map(|root| PathBuf::from(root).join(relative)),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|path| path.is_file())
+}
+
 fn load_document(document: &str) -> Option<String> {
     if document == "dune" {
         return dune_text();
@@ -391,7 +402,9 @@ fn the_rust_book_reports_no_false_contradiction() {
     let Some(wordnet) = wordnet() else {
         return;
     };
-    let path = Path::new("/mnt/storage/opencode/rheo-llm/rust/rust_book.txt");
+    let Some(path) = data_corpus("RHEO_RUST_BOOK_TEXT", "rust/rust_book.txt") else {
+        return;
+    };
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
@@ -469,7 +482,9 @@ fn the_bash_book_compacts_soundly_by_keeping_unproven_cuts() {
     let Some(wordnet) = wordnet() else {
         return;
     };
-    let path = Path::new("/mnt/storage/opencode/rheo-llm/bash/bash_book.txt");
+    let Some(path) = data_corpus("RHEO_BASH_BOOK_TEXT", "bash/bash_book.txt") else {
+        return;
+    };
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
@@ -519,7 +534,9 @@ fn the_bun_book_reports_no_cross_section_contradiction() {
     let Some(wordnet) = wordnet() else {
         return;
     };
-    let path = Path::new("/mnt/storage/opencode/rheo-llm/bun/bun-typescript-learning.txt");
+    let Some(path) = data_corpus("RHEO_BUN_BOOK_TEXT", "bun/bun-typescript-learning.txt") else {
+        return;
+    };
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };

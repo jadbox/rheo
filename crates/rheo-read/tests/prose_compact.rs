@@ -31,12 +31,6 @@ fn wordnet_dir() -> Option<PathBuf> {
     if local.is_dir() {
         return Some(local);
     }
-    let main_repo = PathBuf::from(
-        "/home/jdunlap/github/jadbox/implicate_order/rheo-llm/training/lexicons/wordnet-3.1/dict",
-    );
-    if main_repo.is_dir() {
-        return Some(main_repo);
-    }
     None
 }
 
@@ -65,10 +59,11 @@ fn go_text() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let mut candidates = vec![
-        PathBuf::from("/mnt/storage/opencode/rheo-llm/go/the-go-programming-language.txt"),
-        root().join("corpora/text/the-go-programming-language.txt"),
-    ];
+    let mut candidates = Vec::new();
+    if let Some(data) = std::env::var_os("RHEO_DATA") {
+        candidates.push(PathBuf::from(data).join("go/the-go-programming-language.txt"));
+    }
+    candidates.push(root().join("corpora/text/the-go-programming-language.txt"));
     if let Ok(home) = std::env::var("HOME") {
         candidates.push(
             PathBuf::from(home)
@@ -87,7 +82,7 @@ fn undivided_md() -> Option<PathBuf> {
     }
     let candidates = [
         root().join("../The_Undivided_universe.md"),
-        PathBuf::from("/home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md"),
+        root().join("corpora/text/The_Undivided_universe.md"),
     ];
     candidates.into_iter().find(|p| p.is_file())
 }

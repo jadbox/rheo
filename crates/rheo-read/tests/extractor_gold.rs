@@ -33,10 +33,11 @@ fn go_text() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let mut candidates = vec![
-        PathBuf::from("/mnt/storage/opencode/rheo-llm/go/the-go-programming-language.txt"),
-        root().join("corpora/text/the-go-programming-language.txt"),
-    ];
+    let mut candidates = Vec::new();
+    if let Some(data) = std::env::var_os("RHEO_DATA") {
+        candidates.push(PathBuf::from(data).join("go/the-go-programming-language.txt"));
+    }
+    candidates.push(root().join("corpora/text/the-go-programming-language.txt"));
     if let Ok(home) = std::env::var("HOME") {
         candidates.push(
             PathBuf::from(home)

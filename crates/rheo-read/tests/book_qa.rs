@@ -11,10 +11,13 @@ use rheo_read::{graph, index, query, wordnet::WordNet};
 use rheo_reason::support::SupportProfile;
 use std::path::PathBuf;
 
-fn book() -> PathBuf {
+fn book() -> Option<PathBuf> {
     std::env::var_os("RHEO_BOOK")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/mnt/storage/opencode/rheo-llm/undivided/implicate2.txt"))
+        .or_else(|| {
+            std::env::var_os("RHEO_DATA")
+                .map(|root| PathBuf::from(root).join("undivided/implicate2.txt"))
+        })
 }
 
 fn wordnet() -> Option<WordNet> {
@@ -91,7 +94,10 @@ const ROWS: [(&str, Option<&str>, Option<&str>); 11] = [
 #[test]
 #[ignore = "held-out book measurement; run explicitly"]
 fn the_undivided_chapter_answers_and_refuses_honestly() {
-    let path = book();
+    let Some(path) = book() else {
+        eprintln!("skip: no book; set RHEO_BOOK or RHEO_DATA");
+        return;
+    };
     if !path.is_file() {
         eprintln!("skip: no book at {}", path.display());
         return;

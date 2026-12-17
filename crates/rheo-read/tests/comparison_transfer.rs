@@ -32,8 +32,13 @@ const ROWS: [(&str, &str, &str); 4] = [
 fn corpus() -> PathBuf {
     std::env::var_os("RHEO_COMPARISON_CORPUS")
         .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("RHEO_DATA")
+                .map(|root| PathBuf::from(root).join("go/the-go-programming-language.txt"))
+        })
         .unwrap_or_else(|| {
-            PathBuf::from("/mnt/storage/opencode/rheo-llm/go/the-go-programming-language.txt")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../corpora/text/the-go-programming-language.txt")
         })
 }
 

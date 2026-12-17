@@ -11,6 +11,7 @@
 //! under `<vision-dir>/queue`. The queue is file-backed so every Rheo process
 //! shares the cap; extra calls wait in FIFO order until a slot frees.
 
+use crate::image::{command_exists, env_path};
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::fd::AsRawFd;
@@ -18,16 +19,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
-use crate::image::command_exists;
 
 const PORT: u16 = 8936;
 const IDLE: u64 = 120;
 const MAX_PARALLEL_INSPECTIONS: usize = 2;
 const QUEUE_POLL: Duration = Duration::from_millis(50);
 static QUEUE_ENTRIES: AtomicU64 = AtomicU64::new(0);
-const MODEL: &str = "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
-const MMPROJ: &str = "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
-const DRAFT: &str = "/mnt/storage/models/llama.cpp/gemma4/mtp-gemma-4-12B-it.gguf";
 const SERVER_BIN: &str = "llama-server";
 
 pub(crate) struct Lease {
@@ -41,7 +38,6 @@ impl Drop for Lease {
         }
     }
 }
-
 
 /// One global llama.cpp inspection slot, held for the duration of the call.
 pub(crate) struct InspectSlot {
@@ -335,26 +331,37 @@ fn touch(dir: &Path) {
 }
 
 fn start_server(dir: &Path, url: &str) -> Result<(), String> {
-    let bin = std::env::var("RHEO_VISION_SERVER_BIN")
-        .unwrap_or_else(|_| SERVER_BIN.to_string());
+    let bin = std::env::var("RHEO_VISION_SERVER_BIN").unwrap_or_else(|_| SERVER_BIN.to_string());
     if !command_exists(&bin) {
         return Err(format!(
             "the shared vision server needs `{bin}` (install llama.cpp; or set RHEO_VISION_SERVER_BIN, RHEO_VISION_URL, or RHEO_VISION_SERVER=0 for the one-shot CLI)"
         ));
     }
-    let model = std::env::var("RHEO_VISION_MODEL").unwrap_or_else(|_| MODEL.to_string());
-    let mmproj = std::env::var("RHEO_VISION_MMPROJ").unwrap_or_else(|_| MMPROJ.to_string());
+    // No machine default: each asset is named by a RHEO_VISION_* variable. An
+    // unset model or projector refuses by name; an unset draft disables MTP.
+    let model = env_path("RHEO_VISION_MODEL");
+    let mmproj = env_path("RHEO_VISION_MMPROJ");
     let draft = match std::env::var("RHEO_VISION_DRAFT") {
-        Ok(path) if path.is_empty() || path == "0" || path == "off" => None,
-        Ok(path) => Some(path),
-        Err(_) => Path::new(DRAFT).is_file().then(|| DRAFT.to_string()),
+        Ok(path) if matches!(path.trim(), "" | "0" | "off") => None,
+        Ok(path) => Some(path.trim().to_string()),
+        Err(_) => None,
     };
     let mut missing = Vec::new();
-    if !Path::new(&model).is_file() {
-        missing.push(format!("model `{model}` (set RHEO_VISION_MODEL)"));
+    match &model {
+        Some(path) if path.is_file() => {}
+        Some(path) => missing.push(format!(
+            "model `{}` (set RHEO_VISION_MODEL)",
+            path.display()
+        )),
+        None => missing.push("model (set RHEO_VISION_MODEL)".to_string()),
     }
-    if !Path::new(&mmproj).is_file() {
-        missing.push(format!("mmproj `{mmproj}` (set RHEO_VISION_MMPROJ)"));
+    match &mmproj {
+        Some(path) if path.is_file() => {}
+        Some(path) => missing.push(format!(
+            "mmproj `{}` (set RHEO_VISION_MMPROJ)",
+            path.display()
+        )),
+        None => missing.push("mmproj (set RHEO_VISION_MMPROJ)".to_string()),
     }
     if let Some(path) = &draft
         && !Path::new(path).is_file()
@@ -367,6 +374,8 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
             missing.join("\n  missing ")
         ));
     }
+    let model = model.expect("validated above").display().to_string();
+    let mmproj = mmproj.expect("validated above").display().to_string();
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -415,9 +424,7 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
     command.stdout(log.try_clone().map_err(|error| error.to_string())?);
     command.stderr(log);
     detach(&mut command)?;
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("{bin}: {error}"))?;
+    let mut child = command.spawn().map_err(|error| format!("{bin}: {error}"))?;
     fs::write(dir.join("server.pid"), child.id().to_string())
         .map_err(|error| format!("{}: {error}", dir.join("server.pid").display()))?;
     for _ in 0..600 {
@@ -603,7 +610,12 @@ fn live_count(dir: &Path, name: &str) -> usize {
     };
     entries
         .flatten()
-        .filter_map(|entry| entry.file_name().to_str().and_then(|name| name.parse::<i32>().ok()))
+        .filter_map(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse::<i32>().ok())
+        })
         .filter(|pid| alive(*pid))
         .count()
 }
@@ -676,12 +688,7 @@ fn stop(dir: &Path, pid: i32) {
 }
 
 fn cleanup(dir: &Path) {
-    for name in [
-        "server.pid",
-        "reaper.pid",
-        "last_used",
-        "session_seen",
-    ] {
+    for name in ["server.pid", "reaper.pid", "last_used", "session_seen"] {
         let _ = fs::remove_file(dir.join(name));
     }
     for name in ["active", "sessions", "startup"] {
@@ -699,10 +706,8 @@ mod tests {
     use std::time::Duration;
 
     fn queue_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-vision-queue-{name}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-vision-queue-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("queue fixture");
         dir

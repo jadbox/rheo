@@ -1,7 +1,8 @@
 //! External fact-check pairs: VitaminC test split (claim, evidence, verdict).
 //!
 //! The sample is not committed. Download 200 REFUTES + 200 SUPPORTS into a
-//! local JSONL and set `RHEO_VITAMINC`, or use the default storage path.
+//! local JSONL and set `RHEO_VITAMINC`, or place it at
+//! `$RHEO_DATA/vitaminc-sample.jsonl`. The test skips when it is absent.
 //! Run explicitly:
 //! `RHEO_VITAMINC=... cargo test -p rheo-read --test vitaminc_auto -- --ignored --nocapture`
 
@@ -14,10 +15,14 @@ fn manifest() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn corpus_path() -> PathBuf {
-    std::env::var_os("RHEO_VITAMINC")
+fn corpus_path() -> Option<PathBuf> {
+    let path = std::env::var_os("RHEO_VITAMINC")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/mnt/storage/opencode/rheo-llm/vitaminc-sample.jsonl"))
+        .or_else(|| {
+            std::env::var_os("RHEO_DATA")
+                .map(|root| PathBuf::from(root).join("vitaminc-sample.jsonl"))
+        })?;
+    path.is_file().then_some(path)
 }
 
 fn wordnet() -> Option<WordNet> {
@@ -50,11 +55,10 @@ fn observe(text: &str) -> Observed {
 #[test]
 #[ignore = "external corpus measurement; run explicitly"]
 fn vitaminc_claims_are_measured() {
-    let path = corpus_path();
-    if !path.is_file() {
-        eprintln!("skip: no VitaminC sample at {}", path.display());
+    let Some(path) = corpus_path() else {
+        eprintln!("skip: no VitaminC sample; set RHEO_VITAMINC or RHEO_DATA");
         return;
-    }
+    };
     let Some(wordnet) = wordnet() else {
         eprintln!("skip: WordNet not found");
         return;

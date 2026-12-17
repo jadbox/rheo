@@ -3951,15 +3951,26 @@ fn describe_check(check: &Check) -> String {
     }
 }
 
-/// The sandbox binary. One path, one policy.
-pub const BWRAP: &str = "/usr/bin/bwrap";
+/// Resolve the sandbox binary from `RHEO_BWRAP` or `PATH`. No machine-specific
+/// absolute path is compiled in.
+pub fn bwrap_binary() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("RHEO_BWRAP") {
+        let path = PathBuf::from(path);
+        return path.is_file().then_some(path);
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("bwrap"))
+        .find(|candidate| candidate.is_file())
+}
 
 /// Refuse early when the chosen policy cannot be satisfied.
 pub fn require_sandbox(policy: SandboxPolicy) -> Result<(), String> {
     match policy {
-        SandboxPolicy::Bwrap if !Path::new(BWRAP).is_file() => Err(format!(
-            "{BWRAP} is missing; install bubblewrap or pass --allow-unsandboxed"
-        )),
+        SandboxPolicy::Bwrap if bwrap_binary().is_none() => Err(
+            "bwrap is missing; install bubblewrap, set RHEO_BWRAP, or pass --allow-unsandboxed"
+                .to_string(),
+        ),
         SandboxPolicy::Bwrap | SandboxPolicy::None => Ok(()),
     }
 }
@@ -3972,15 +3983,15 @@ pub fn run_sandboxed(
     script: &str,
     policy: SandboxPolicy,
 ) -> Result<std::process::Output, String> {
-    let bwrap = Path::new(BWRAP);
     match policy {
         SandboxPolicy::Bwrap => {
-            if !bwrap.is_file() {
-                return Err(format!(
-                    "{BWRAP} is missing; install bubblewrap or pass --allow-unsandboxed"
-                ));
-            }
-            let mut cmd = Command::new(bwrap);
+            let Some(bwrap) = bwrap_binary() else {
+                return Err(
+                    "bwrap is missing; install bubblewrap, set RHEO_BWRAP, or pass --allow-unsandboxed"
+                        .to_string(),
+                );
+            };
+            let mut cmd = Command::new(&bwrap);
             cmd.args(["--die-with-parent", "--ro-bind", "/", "/"])
                 .args(["--dev", "/dev", "--proc", "/proc"])
                 .arg("--bind")
@@ -4112,12 +4123,11 @@ mod tests {
 
     #[test]
     fn bwrap_denies_network_by_default() {
-        if !std::path::Path::new("/usr/bin/bwrap").is_file() {
+        if bwrap_binary().is_none() {
             eprintln!("skip: bwrap not installed");
             return;
         }
-        let root = std::path::PathBuf::from("/tmp/opencode")
-            .join(format!("rheo-bwrap-network-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rheo-bwrap-network-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("root");
         let script = "python3 -c 'import socket; socket.create_connection((\"1.1.1.1\", 80), 1)'";
@@ -5028,7 +5038,7 @@ mod tests {
     #[test]
     fn require_sandbox_refuses_a_missing_binary() {
         assert!(require_sandbox(SandboxPolicy::None).is_ok());
-        if Path::new(BWRAP).is_file() {
+        if bwrap_binary().is_some() {
             assert!(require_sandbox(SandboxPolicy::Bwrap).is_ok());
         } else {
             assert!(require_sandbox(SandboxPolicy::Bwrap).is_err());

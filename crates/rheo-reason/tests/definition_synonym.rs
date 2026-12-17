@@ -6,7 +6,7 @@
 //! the lexicon, not to the gate.
 
 use rheo_reason::translator::{Lexicon, Schema, Translation, discover_value_synonym, translate};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const LEXICON: &str = r#"
 frame is_a "{subject} is a {value}"
@@ -222,8 +222,26 @@ constant is_a "tantra" tantra
 constant names "implicit" implicit
 "#;
 
+fn bohm_text_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("RHEO_BOHM_TEXT") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Some(root) = std::env::var_os("RHEO_DATA") {
+        let path = PathBuf::from(root).join("undivided/implicate.txt");
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let local =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpora/text/undivided-implicate.txt");
+    local.is_file().then_some(local)
+}
+
 fn bohm_definition() -> Option<(String, String)> {
-    let path = Path::new("/mnt/storage/opencode/rheo-llm/undivided/implicate.txt");
+    let path = bohm_text_path()?;
     let text = std::fs::read_to_string(path).ok()?;
     for (index, line) in text.lines().enumerate() {
         if line.contains("word implicit means") {
@@ -249,7 +267,7 @@ fn a_second_real_definition_derives_a_different_predicate() {
         if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
             panic!("missing local Bohm text; RHEO_REQUIRE_INPUTS is set");
         }
-        eprintln!("skip: local Bohm text not present");
+        eprintln!("skip: local Bohm text not present; set RHEO_BOHM_TEXT");
         return;
     };
     let schema = Schema::new()
