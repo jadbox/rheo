@@ -179,7 +179,9 @@
   the same `solve` path for new grid sizes.
   *Falsifier:* mixed examples are accepted; an inferred atom fails a training
   example; induction overfits one example size or requires a new generator
-  branch; axis symmetry is fixed to one orientation.- [x] **T18 — Kinetic form induction (deterministic transition machines).**
+  branch; axis symmetry is fixed to one orientation.
+
+- [x] **T18 — Kinetic form induction (deterministic transition machines).**
   Add `induction::induce_transitions` and `kinetic::induce`: learn roles,
   states, deterministic transitions, and obligations from positive transition
   observations; validate all examples; refuse empty/conflicting evidence;
@@ -203,7 +205,9 @@
   inducer, and validate/refuse unseen texts by move order.
   *Falsifier:* prose induction uses its own duplicate order learner; reversed
   move order validates; a domain-specific document template is hardcoded;
-  empty/no-move examples succeed.- [x] **T21 — Negative evidence and guarded/conditional induction.**
+  empty/no-move examples succeed.
+
+- [x] **T21 — Negative evidence and guarded/conditional induction.**
   Extend the generic induction core: transition and order forms accept negative
   evidence (explicit exclusions; contradictions refuse; negatives must be
   rejected by the learned form), and guarded transitions learn deterministic
@@ -226,7 +230,9 @@
   show book-sourced contributions and still match 3/3.
   *Falsifier:* a model-trained form never appears in generated source or test
   citations; non-library-provenance forms are injected; unrelated construction
-  phases match; a build with an empty model changes source.- [x] **T23 — Lift guard and negative-order bounds.**
+  phases match; a build with an empty model changes source.
+
+- [x] **T23 — Lift guard and negative-order bounds.**
   Remove the two-feature guard limit: exact minimal-subset search over all
   available context features (pruned, deterministic). Replace exact excluded
   sequence storage with generalized forbidden adjacent pairs learned from
@@ -244,7 +250,9 @@
   `law`. Validate in the Pac-Man build.
   *Falsifier:* domain laws never appear in generated source/test citations;
   non-library provenance enters; retracted domains contribute; identical laws
-  across books are not merged; arbitrary domains match unrelated plans.- [x] **T25 — Replay learned domain laws as generated contract checks.**
+  across books are not merged; arbitrary domains match unrelated plans.
+
+- [x] **T25 — Replay learned domain laws as generated contract checks.**
   Add `LearnedReplay` witnesses to matched law contributions; emit
   `#[cfg(test)] mod learned_law_replay` with the plan's component/effect facts,
   matched Horn rules, expected derived heads, and a generic forward-chaining
@@ -263,7 +271,9 @@
   source/build output.
   *Falsifier:* unrelated product/domain vocabulary matches; conflicts or
   single-source code identifiers enter; contribution sources omit the book
-  that supplied the form; duplicate rules are listed twice.- [x] **T27 — Runtime law replay through TestPlan/TestRunner/TestReport.**
+  that supplied the form; duplicate rules are listed twice.
+
+- [x] **T27 — Runtime law replay through TestPlan/TestRunner/TestReport.**
   Carry learned Horn rules, plan facts, and expected derivations on `TestPlan`
   (JSON/round-trip preserved); `TestRunner` derives runtime facts from actual
   case outcomes (`executed`, `passed`, `has_true_premises`,
@@ -283,7 +293,76 @@
   and generated replay tests.
   *Falsifier:* contribution labels duplicate ambiguous operations; unrelated
   prose forms enter without a matching plan obligation; contribution count
-  drops or replay fails.## Measurements (2026-12-16)
+  drops or replay fails.
+
+## Phase 2 — Ideal Pac-Man demo
+
+> **Priority order.** Each task makes one missing layer structurally necessary
+> in the demo. A task is done only when its falsifier fails the build or demo.
+
+- [ ] **Phase 2 / T29 — Role-neutral templates and generated state.**
+  Remove game vocabulary from generated code and core templates: state fields
+  use `actor`, `dir`, `collectibles`, `sparse`, `adversaries`, `modes`,
+  `mode_window`; emitted functions/constants are role-neutral
+  (`move_actor`, `fill_collectibles`, `advance_adversaries`,
+  `collect_at_actor`, `place_adversaries`, `resolve_contact`, `goal_met`,
+  `walls`, `ADVERSARY_STARTS`, `SPARSE_CELLS`, `ENCLOSURE_*`). Pac-Man is a
+  composition/config of these forms, not a family branch.
+  *Falsifier:* generated source still contains `player`, `pellets`, `ghosts`,
+  `scatter`, `chase`, or `maze` symbols; renaming labels changes forms.
+
+- [ ] **Phase 2 / T30 — Learned library forms must be causal.**
+  Make learned forms select or constrain generated structure: induced spatial
+  compositions drive layout generation, learned guarded transitions drive mode
+  machines, construction forms choose/validate phase order, and learned laws
+  reject invalid plans and generate runtime checks. Removing the learned model
+  must change or refuse the plan in a measured way, not only remove comments.
+  *Falsifier:* without the model the generated plan/source is identical; a
+  learned form affects only citations; an incompatible learned form is ignored.
+
+- [ ] **Phase 2 / T31 — Complete gameplay kinetics as generic composed forms.**
+  Add generic forms for lives/resource pools, enclosure release schedules,
+  chase/evade timed wave schedules, respawn, win/lose exhaustion, and
+  collectible/power-window rules. Pac-Man behavior is a composition of these
+  forms with no behavior confined to a product template.
+  *Falsifier:* any named play mechanic exists only in a monolithic template;
+  adding a life/wave requires a new game branch; powers have no generic rule.
+
+- [ ] **Phase 2 / T32 — Multi-tick runtime gameplay scenarios and mutants.**
+  Test plan drives timed scenarios across ticks: adversary leaves enclosure
+  through gate, sparse pickup opens window and changes modes, evade contact
+  consumes and returns, pursuing contact costs life/ends game, portal wrap,
+  collectible exhaustion win, deterministic trace with modes/lives/window.
+  Seeded mutants in each rule are killed by the plan and report observed vs
+  expected.
+  *Falsifier:* a mutant survives; only one-tick assertions run; trace omits
+  modes/lives/window; failure still reports matched.
+
+- [ ] **Phase 2 / T33 — Explicit asset presentation manifest.**
+  Remove ghost/mouth/board art geometry from engine templates. Presentation
+  input is a manifest mapping role/state/frame to glyph or SVG/bitmap asset
+  id/path; the engine renders only declared assets and refuses missing ids.
+  *Falsifier:* a game shape is embedded in an engine template; swapping assets
+  requires template edits; a missing asset silently falls back.
+
+- [ ] **Phase 2 / T34 — Prose ↔ code and form-driven heal.**
+  A feature document supplies definitions/rules/acceptance through the same
+  prose/behavior/spatial/kinetic forms to generate the spec and code; generated
+  bodies project to form-based contract explanations; a form-level `Update`
+  (sprite/mode/release/collision) heals an existing generated game with
+  red-before/green-after witness and no hand edits.
+  *Falsifier:* prose forms do not change code; explanation is only comments;
+  heal has no red witness or edits manually; generated project hand-edited.
+
+- [ ] **Phase 2 / T35 — Reproducible measured demo harness.**
+  One command runs the fixed prompt/doc + model digest + library provenance +
+  codegen + generated/runtime tests + screenshots/video + advisory media
+  review; report records forms composed, learned contributions, runtime-replayed
+  laws, mutants killed, refusals, and digests. Clean checkout reproduces it.
+  *Falsifier:* demo depends on mutable local state without digest; reports omit
+  provenance; removing a layer cannot be seen in the receipt.
+
+## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
   form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
