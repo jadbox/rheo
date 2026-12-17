@@ -918,6 +918,7 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
         ("start_x", &start_x),
         ("start_y", &start_y),
         ("render", "render"),
+        ("walls", "walls"),
         ("score", "score_for"),
         ("score_step", &score_step),
         ("demo_var", "RHEO_DEMO"),
@@ -1019,6 +1020,18 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
                 ("right", &right),
             ];
             for (hole, value) in grid {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "collect_state" => {
+            for (hole, value) in [
+                ("spawn", "spawn_collectibles"),
+                ("move_actor", "move_actor"),
+                ("collect_at_actor", "collect_at_actor"),
+                ("goal_met", "goal_met"),
+                ("tick_ms", "180"),
+                ("controls", "arrows or wasd move, q quits"),
+            ] {
                 bindings.insert(hole, value.to_string());
             }
         }

@@ -285,6 +285,7 @@ const SPAWN_CONFLICTS: &[&str] = &[
 const COLLISION_CONFLICTS: &[&str] = &["pickup_score", "brick_break", "collision_gap"];
 const SURFACE_CONFLICTS: &[&str] = &[
     "maze_surface",
+    "collect_surface",
     "paddle_surface",
     "falling_surface",
     "grid_surface",
@@ -682,6 +683,34 @@ pub const CONCEPTS: &[ConceptForm] = &[
         ],
     },
     ConceptForm {
+        name: "collect_surface",
+        requires: &["walled_motion", "pickup_score"],
+        conflicts: SURFACE_CONFLICTS,
+        provides: &[
+            with_support(
+                template(
+                    ComponentKind::State,
+                    "the collect state holds the board, actor, collectibles and score",
+                    "collect_state",
+                ),
+                &["role_walls"],
+            ),
+            template(
+                ComponentKind::Render,
+                "every board cell and the hud are written once per turn",
+                "collect_render",
+            ),
+            with_support(
+                template(
+                    ComponentKind::Loop,
+                    "one turn per tick, with input drained before the step",
+                    "collect_loop",
+                ),
+                &["collect_contract_tests"],
+            ),
+        ],
+    },
+    ConceptForm {
         name: "grid_surface",
         requires: &[],
         conflicts: SURFACE_CONFLICTS,
@@ -814,7 +843,7 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     if lower.contains("pellet") || lower.contains("collect") {
         selected.push("pickup_score");
         selected.push("exhaustion_goal");
-        if spawn == Some("collectible_field") {
+        if spawn == Some("collectible_field") && adversary {
             selected.push("power_window");
         }
     } else if lower.contains("brick") && (lower.contains("paddle") || lower.contains("ball")) {
@@ -836,8 +865,10 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     }
     let surface = if selected.contains(&"paddle_motion") {
         "paddle_surface"
-    } else if selected.contains(&"chase_adversary") || selected.contains(&"pickup_score") {
+    } else if selected.contains(&"chase_adversary") {
         "maze_surface"
+    } else if selected.contains(&"pickup_score") {
+        "collect_surface"
     } else if selected.contains(&"falling_motion") {
         "falling_surface"
     } else {
@@ -900,7 +931,7 @@ pub fn compose_plan(
     presentation.check_states(surface)?;
     let has_spatial_directive = !crate::directives::clauses(request, "spatial:").is_empty()
         || !crate::directives::clauses(request, "level:").is_empty();
-    let spatial = if surface == "maze_surface" {
+    let spatial = if surface == "maze_surface" || surface == "collect_surface" {
         Some(crate::spatial::plan_for(request, width, height)?)
     } else if has_spatial_directive {
         return Err(format!(
@@ -925,7 +956,17 @@ pub fn compose_plan(
                 }
                 ConceptRealization::Derived(law) => Realization::Derived(law),
                 ConceptRealization::Template(template) => {
-                    let template = if template == "role_render"
+                    let template = if surface == "collect_surface" {
+                        match template {
+                            "role_state" => "collect_state",
+                            "role_render" => "collect_render",
+                            "role_loop" => "collect_loop",
+                            "spawn_collectibles" => "collect_spawn",
+                            "collect_at_actor" => "collect_pickup",
+                            "exhaustion_goal" => "collect_goal",
+                            other => other,
+                        }
+                    } else if template == "role_render"
                         && presentation.style == PresentationStyle::VectorSvg
                     {
                         "role_render_vector"
@@ -944,12 +985,26 @@ pub fn compose_plan(
                     .unwrap_or_default(),
                 _ => Vec::new(),
             };
+            let support: Vec<&'static str> = if surface == "collect_surface" {
+                provided
+                    .support
+                    .iter()
+                    .filter_map(|support| match *support {
+                        "collect_common" | "collect_special" | "timed_window"
+                        | "window_mode_rule" => None,
+                        "exhaustion_goal" => Some("collect_goal"),
+                        other => Some(other),
+                    })
+                    .collect()
+            } else {
+                provided.support.to_vec()
+            };
             components.push(ProgramComponent {
                 kind: provided.kind,
                 obligation,
                 realization,
                 params,
-                support: provided.support.to_vec(),
+                support,
             });
         }
     }
@@ -1055,33 +1110,56 @@ mod tests {
     }
 
     #[test]
-    fn descriptive_collect_and_monster_prose_selects_the_role_surface() {
-        for request in [
-            "a 12x12 grid game where a player collects gems, avoids monsters, and keeps score with arrow keys",
-            "a 12x12 grid game where a player collects coins and keeps score with arrow keys",
-        ] {
-            let plan = plan_program(request).expect("collectible game plan");
-            let names = select_concepts(request, true);
-            assert!(names.contains(&"maze_surface"), "{names:?}");
-            assert!(
-                plan.components.iter().any(|component| {
-                    component.kind == ComponentKind::State
-                        && component.realization == Realization::Template("role_state")
-                }),
-                "{request}: {:?}",
-                plan.components
-            );
-            if !request.contains("monster") {
-                assert!(
-                    !plan
-                        .components
-                        .iter()
-                        .any(|component| component.kind == ComponentKind::Adversary),
-                    "collectible-only prose must not invent an adversary: {:?}",
-                    plan.components
-                );
-            }
-        }
+    fn descriptive_collect_and_monster_prose_selects_only_the_declared_surface() {
+        let monster = "a 12x12 grid game where a player collects gems, avoids monsters, and keeps score with arrow keys";
+        let monster_plan = plan_program(monster).expect("collectible monster plan");
+        let monster_names = select_concepts(monster, true);
+        assert!(monster_names.contains(&"maze_surface"), "{monster_names:?}");
+        assert!(
+            monster_plan.components.iter().any(|component| {
+                component.kind == ComponentKind::State
+                    && component.realization == Realization::Template("role_state")
+            }),
+            "{:?}",
+            monster_plan.components
+        );
+
+        let collect_only = "a 12x12 grid game where a player collects coins and keeps score with arrow keys";
+        let collect_plan = plan_program(collect_only).expect("collectible-only plan");
+        let collect_names = select_concepts(collect_only, true);
+        assert!(collect_names.contains(&"collect_surface"), "{collect_names:?}");
+        assert!(
+            collect_plan.components.iter().any(|component| {
+                component.kind == ComponentKind::State
+                    && component.realization == Realization::Template("collect_state")
+            }),
+            "{:?}",
+            collect_plan.components
+        );
+        assert!(
+            !collect_plan
+                .components
+                .iter()
+                .any(|component| component.kind == ComponentKind::Adversary),
+            "collectible-only prose must not invent an adversary: {:?}",
+            collect_plan.components
+        );
+        let support: Vec<&str> = collect_plan
+            .components
+            .iter()
+            .flat_map(|component| component.support.iter().copied())
+            .collect();
+        assert!(
+            !support.iter().any(|name| matches!(
+                *name,
+                "role_loop" | "collect_special" | "timed_window" | "window_mode_rule"
+            )),
+            "collectible-only support leaked role/window templates: {support:?}"
+        );
+        assert!(!collect_names.contains(&"power_window"), "{collect_names:?}");
+        let conflict =
+            compose_named(&["maze_surface", "collect_surface"]).expect_err("surfaces conflict");
+        assert!(conflict.contains("conflicting form concepts"), "{conflict}");
     }
 
     #[test]

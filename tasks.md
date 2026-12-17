@@ -9,4 +9,12 @@
 
 ## Tasks
 
-_(No active tasks yet. Add the next slice with a falsifier.)_
+- `[~]` **C2 — Split collect-only surface from role support.** A collectible-only
+  surface assembles its own state, pickup, goal, render, loop and contract
+  tests without adversary, schedule, window or sparse templates.
+  - Falsifier: `a_collectible_grid_is_assembled_without_role_support` refuses
+    any leaked `advance_adversaries`, `release_adversaries`, `mode_window`,
+    `lives` or `collect_special`.
+  - Measured: coins prose emits `1 derived, 9 templated`, 4 tests pass, 1
+    acceptance case matches; monster prose retains the 26-template maze
+    surface; form tests 8 pass; CLI build tests 10 pass (1 ignored).

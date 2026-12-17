@@ -214,6 +214,40 @@ fn a_pacman_is_built_from_one_description() {
 }
 
 #[test]
+fn a_collectible_grid_is_assembled_without_role_support() {
+    let (stdout, dir, ok) = build(
+        "a 12x12 grid game where a player collects coins and keeps score with arrow keys",
+    );
+    assert!(ok, "{stdout}");
+    assert!(stdout.contains("1 derived, 9 templated"), "{stdout}");
+    assert!(stdout.contains("test result: ok"), "{stdout}");
+    assert!(stdout.contains("summary: 1 matched"), "{stdout}");
+    let dir = std::path::PathBuf::from(dir);
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    for part in [
+        "fn spawn_collectibles(game: &mut Game)",
+        "fn collect_at_actor(game: &mut Game)",
+        "fn goal_met(game: &Game) -> bool",
+        "struct Game {",
+    ] {
+        assert!(source.contains(part), "missing `{part}`");
+    }
+    for forbidden in [
+        "advance_adversaries",
+        "release_adversaries",
+        "mode_window",
+        "lives",
+        "collect_special",
+    ] {
+        assert!(
+            !source.contains(forbidden),
+            "collectible-only source leaked `{forbidden}`"
+        );
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_lines_cli_is_built_from_one_description() {
     let (stdout, dir, ok) = build("a cli that counts non-empty lines from stdin");
     assert!(ok, "{stdout}");
