@@ -26,8 +26,10 @@ when `RHEO_VISION_SERVER=0`) and prints a scene assessment.
   `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT` (default 180 s),
   `RHEO_VISION_DIR`. The same keys may be placed in
   `$RHEO_VISION_CONFIG` or `$XDG_CONFIG_HOME/rheo-llm/vision.env`; the
-  environment overrides the file. There is no machine default: an unset model
-  or projector refuses by name.
+  environment overrides the file. When neither names the model or projector,
+  the built-in Gemma-4-12B paths under
+  `/mnt/storage/models/llama.cpp/gemma4/` are used; a missing file still
+  refuses by name.
 - **Boxes are estimates.** The model can report a box outside the frame. The
   header says so; the numbers are not measurements.
 

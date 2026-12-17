@@ -226,15 +226,15 @@ fn a_missing_vision_tool_names_the_install() {
 }
 
 #[test]
-fn a_missing_model_env_names_the_override_without_a_machine_default() {
+fn a_missing_model_env_names_the_override() {
     let (dir, image, _model, _mmproj) = fixture("no-model-env");
     let output = Command::new(binary())
         .args(["ask", &format!("assess {}", image.display())])
         .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_CONFIG", "off")
-        .env_remove("RHEO_VISION_MODEL")
-        .env_remove("RHEO_VISION_MMPROJ")
+        .env("RHEO_VISION_MODEL", dir.join("missing-model.gguf"))
+        .env("RHEO_VISION_MMPROJ", dir.join("missing-mmproj.gguf"))
         .output()
         .expect("assess");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
@@ -250,6 +250,8 @@ fn a_missing_model_env_names_the_override_without_a_machine_default() {
 #[test]
 fn the_shared_server_requires_model_and_mmproj_env() {
     let (dir, image, _model, _mmproj) = fixture("server-no-model-env");
+    let missing_model = dir.join("missing-model.gguf");
+    let missing_mmproj = dir.join("missing-mmproj.gguf");
     let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
     let port = listener.local_addr().expect("addr").port();
     drop(listener);
@@ -262,8 +264,8 @@ fn the_shared_server_requires_model_and_mmproj_env() {
         .env("RHEO_VISION_CONFIG", "off")
         .env_remove("RHEO_VISION_SERVER")
         .env_remove("RHEO_VISION_URL")
-        .env_remove("RHEO_VISION_MODEL")
-        .env_remove("RHEO_VISION_MMPROJ")
+        .env("RHEO_VISION_MODEL", &missing_model)
+        .env("RHEO_VISION_MMPROJ", &missing_mmproj)
         .env_remove("RHEO_VISION_DRAFT")
         .output()
         .expect("assess");
@@ -664,5 +666,49 @@ fn a_vision_config_file_supplies_assets_when_env_is_absent() {
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
     assert!(text.contains("A test scene"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn default_vision_assets_are_used_without_env_or_config() {
+    let dir = std::env::temp_dir().join(format!("rheo-image-defaults-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let image = dir.join("shot.png");
+    fs::write(&image, PNG).expect("image");
+    let script = dir.join("vision.sh");
+    fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
+    if !std::path::Path::new(
+        "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
+    )
+    .is_file()
+    {
+        eprintln!("skip: default Gemma model not installed");
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", &script)
+        .env("RHEO_VISION_CONFIG", "off")
+        .env_remove("RHEO_VISION_MODEL")
+        .env_remove("RHEO_VISION_MMPROJ")
+        .env_remove("RHEO_VISION_DRAFT")
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains("/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf"),
+        "{text}"
+    );
+    assert!(
+        text.contains("/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf"),
+        "{text}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }

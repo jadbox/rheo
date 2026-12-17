@@ -618,10 +618,31 @@ pub(crate) fn command_exists(program: &str) -> bool {
         .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
 
+/// Built-in default assets for the local Gemma-4-12B vision stack, used when
+/// neither the environment nor the user config file names a path.
+pub(crate) const DEFAULT_VISION_MODEL: &str =
+    "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
+pub(crate) const DEFAULT_VISION_MMPROJ: &str =
+    "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
+pub(crate) const DEFAULT_VISION_DRAFT: &str =
+    "/mnt/storage/models/llama.cpp/gemma4/mtp-gemma-4-12B-it.gguf";
+
+fn vision_default(name: &str) -> Option<String> {
+    match name {
+        "RHEO_VISION_MODEL" => Some(DEFAULT_VISION_MODEL.to_string()),
+        "RHEO_VISION_MMPROJ" => Some(DEFAULT_VISION_MMPROJ.to_string()),
+        "RHEO_VISION_DRAFT" => {
+            let path = Path::new(DEFAULT_VISION_DRAFT);
+            path.is_file().then(|| DEFAULT_VISION_DRAFT.to_string())
+        }
+        _ => None,
+    }
+}
+
 /// Resolve one vision setting: process environment first, then the optional
 /// user config file `$RHEO_VISION_CONFIG` or
-/// `$XDG_CONFIG_HOME/rheo-llm/vision.env`. There is no machine default; an
-/// absent key still names its override.
+/// `$XDG_CONFIG_HOME/rheo-llm/vision.env`, then the built-in default assets.
+/// Environment and config values still override the defaults.
 pub(crate) fn vision_setting(name: &str) -> Option<String> {
     if let Ok(value) = std::env::var(name) {
         let value = value.trim();
@@ -629,7 +650,7 @@ pub(crate) fn vision_setting(name: &str) -> Option<String> {
             return Some(value.to_string());
         }
     }
-    vision_config_value(name)
+    vision_config_value(name).or_else(|| vision_default(name))
 }
 
 fn vision_config_path() -> Option<PathBuf> {
