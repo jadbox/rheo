@@ -3,4 +3,5 @@
 
 pub mod improve;
 pub mod reflect;
+pub mod shape_schema;
 pub mod soft;

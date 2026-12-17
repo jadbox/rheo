@@ -34,8 +34,9 @@
   OpenAI service. The soft-assertion divergence is closed: all three now answer
   through the shared `rheo_host::turn::{soft_declared_text,soft_declared_json}`
   renderers with tier `Declared` (CLI/MCP also answer a bare declaration/yes-no
-  prompt without a source, matching the service). Remaining: include
-  attachment-scope and writing prompts.
+  prompt without a source, matching the service). A grounded writing prompt now
+  runs on all three surfaces using the authored `models/` copied into scratch.
+  Remaining: include an attachment-scope prompt.
 
 - [~] **E3 — One verified model snapshot.** Compile shape, domain, structural,
   guide, learning-ledger projection, and form admissions into one
@@ -73,9 +74,9 @@
   *Falsifier:* a pure law or form compiler cannot be used without host filesystem
   or process dependencies; `rheo-reason` gains I/O dependencies.
   *Landed slice (2026-12-17):* new dependency-free `rheo-core` crate owns the
-  pure soft-fact, sentence-improvement, and answer-reflection laws; `rheo-host`
-  re-exports them so callers keep the same paths. Remaining: move model/form/
-  finding compilers out of `rheo-host`.
+  pure soft-fact, sentence-improvement, answer-reflection, and shape-scheme
+  laws; `rheo-host` re-exports them so callers keep the same paths. Remaining:
+  move model/form/finding compilers out of `rheo-host`.
 
 - [ ] **E6 — Adapter thinness and plugin boundary.** Audit language adapters
   (`rheo-ts`, `rheo-py`, `rheo-rust`, `rheo-go`, `rheo-wgsl`) for duplicated

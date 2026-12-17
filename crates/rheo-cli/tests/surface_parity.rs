@@ -1,8 +1,9 @@
 //! Surface parity gate: the same deterministic prompts through the CLI,
 //! the stdio MCP server, and the OpenAI-compatible service.
 //!
-//! The prompts need no books, models, lexicons, or local library. Each surface
-//! runs in an isolated temp root so a clean checkout is the whole fixture.
+//! Prompts need no local library or external corpus. The writing prompt copies
+//! the authored `models/` directory into the isolated scratch root, so a clean
+//! checkout is the whole fixture.
 //!
 //! Normalization is deliberate:
 //! - A prose answer must not look like JSON on any surface that answers prose.
@@ -26,6 +27,7 @@ const BINARY: &str = env!("CARGO_BIN_EXE_rheo");
 const PLAIN_PROMPT: &str = "What is 2 + 2?";
 const JSON_PROMPT: &str = "What is 2 + 2? respond in json";
 const SOFT_PROMPT: &str = "Germany is a fun place. Is Germany a fun place?";
+const WRITING_PROMPT: &str = "what is Clifford math in 3 paragraphs";
 
 fn binary() -> &'static str {
     BINARY
@@ -44,6 +46,15 @@ impl Scratch {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("home")).expect("home");
         fs::create_dir_all(dir.join("library")).expect("library");
+        let authored_models = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("models");
+        fs::create_dir_all(dir.join("models")).expect("models dir");
+        for entry in fs::read_dir(&authored_models).expect("authored models") {
+            let entry = entry.expect("model entry");
+            let name = entry.file_name();
+            fs::copy(entry.path(), dir.join("models").join(name)).expect("copy model");
+        }
         Self { dir }
     }
 
@@ -109,6 +120,7 @@ impl Service {
             .current_dir(&scratch.dir)
             .env("HOME", &service.home)
             .env("RHEO_LIBRARY_DIR", &service.library)
+            .env("RHEO_MODEL_DIR", scratch.dir.join("models"))
             .args([
                 "serve",
                 "start",
@@ -207,6 +219,7 @@ fn cli_ask(scratch: &Scratch, args: &[&str]) -> (i32, String, String) {
         .current_dir(&scratch.dir)
         .env("HOME", scratch.home())
         .env("RHEO_LIBRARY_DIR", scratch.dir.join("library"))
+        .env("RHEO_MODEL_DIR", scratch.dir.join("models"))
         .arg("ask")
         .arg("--root")
         .arg(&scratch.dir)
@@ -233,6 +246,7 @@ fn mcp_ask(scratch: &Scratch, prompts: &[&str]) -> Vec<Value> {
         .current_dir(&scratch.dir)
         .env("HOME", scratch.home())
         .env("RHEO_LIBRARY_DIR", scratch.dir.join("library"))
+        .env("RHEO_MODEL_DIR", scratch.dir.join("models"))
         .env("RHEO_MCP_LOG", "0")
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -379,7 +393,10 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
     eprintln!("stage: service");
 
     // One MCP session for all three prompts; each call is isolated.
-    let mcp = mcp_ask(&scratch, &[PLAIN_PROMPT, JSON_PROMPT, SOFT_PROMPT]);
+    let mcp = mcp_ask(
+        &scratch,
+        &[PLAIN_PROMPT, JSON_PROMPT, SOFT_PROMPT, WRITING_PROMPT],
+    );
     eprintln!("stage: mcp");
 
     // 1. Prose ask: all three prose surfaces must return text, not raw JSON,
@@ -514,6 +531,28 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
         service_soft.contains("declared by you")
             && service_soft.contains("Germany is a fun place"),
         "service soft-assertion answer drifted: {service_soft:?}"
+    );
+
+    // 4. Writing: the shared grounded-writing planner answers with prose on
+    // every surface, never a JSON object unless requested.
+    let (writing_code, writing_cli, writing_cli_err) = cli_ask(&scratch, &[WRITING_PROMPT]);
+    assert_eq!(
+        writing_code, 0,
+        "CLI writing request: {writing_cli}{writing_cli_err}"
+    );
+    assert!(
+        !is_json_value(&writing_cli) && writing_cli.contains("Clifford algebra"),
+        "CLI writing answer drifted: {writing_cli:?}"
+    );
+    let mcp_writing = mcp_text(mcp_response(&mcp, 5));
+    assert!(
+        !is_json_value(&mcp_writing) && mcp_writing.contains("Clifford algebra"),
+        "MCP writing answer drifted: {mcp_writing:?}"
+    );
+    let service_writing = service.chat(WRITING_PROMPT);
+    assert!(
+        !is_json_value(&service_writing) && service_writing.contains("Clifford algebra"),
+        "service writing answer drifted: {service_writing:?}"
     );
 
     drop(service);
