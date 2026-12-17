@@ -501,9 +501,7 @@ renderer: paragraph_default
         let definition = answer
             .find("Clifford algebra is an algebraic structure with components")
             .expect("definition sentence");
-        let rule = answer
-            .find("For every x, if x is a vector")
-            .expect("rule sentence");
+        let rule = answer.find("For every vector x").expect("rule sentence");
         let term = answer
             .find("Carrier is a vector space.")
             .expect("term sentence");

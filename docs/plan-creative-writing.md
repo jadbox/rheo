@@ -483,7 +483,7 @@ the same learned-form pipeline as programs:
   declarative prose; keep the raw formula when a shape is unsupported.
   *Done:* `rheo_reason::form_phrase` provides `verbalize_atom`,
   `verbalize_rule`, `join_series`, and sentence/punctuation templates
-  (`For every x, if x is a vector and x is an element of carrier, then the
+  (`For every vector x, if x is an element of carrier, then the
   square law holds for x.`); resolver facts/rules use the same path.
 
 - [x] **R4 — Tighten slot semantics.**

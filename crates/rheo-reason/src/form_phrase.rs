@@ -167,27 +167,70 @@ pub fn verbalize_atom(atom: &str, predicate_kinds: &BTreeMap<String, String>) ->
     }
 }
 
+fn unary_variable_modifier(
+    clause: &str,
+    predicate_kinds: &BTreeMap<String, String>,
+) -> Option<(String, String)> {
+    let (pred, args) = split_atom(clause)?;
+    if args.len() != 1 {
+        return None;
+    }
+    let variable = args[0].trim().strip_prefix('?')?;
+    let kind = predicate_kinds.get(&pred).map(String::as_str).unwrap_or("");
+    if matches!(
+        kind,
+        "property" | "law" | "predicate" | "rule" | "attribute"
+    ) || pred.ends_with("_law")
+        || pred.ends_with("_property")
+    {
+        return None;
+    }
+    Some((humanize_identifier(variable), humanize_identifier(&pred)))
+}
+
 /// Verbalize a Horn rule `head :- body` over its declared predicate kinds.
+/// Unary type conditions on a universal variable hoist into the quantifier:
+/// `vector(?x)` + `element_of(?x, carrier)` → "For every vector x, if x is an
+/// element of carrier, then the square law holds for x."
 pub fn verbalize_rule(rule: &str, predicate_kinds: &BTreeMap<String, String>) -> Option<String> {
     let rule = rule.trim().trim_end_matches('.');
     let (head, body) = rule.split_once(" :- ")?;
     let head_phrase = verbalize_atom(head, predicate_kinds)?;
     let raw_clauses = split_top_level(body);
-    let clauses: Vec<String> = raw_clauses
-        .iter()
-        .filter_map(|clause| verbalize_atom(clause, predicate_kinds))
-        .collect();
-    if clauses.is_empty() || clauses.len() != raw_clauses.len() {
+    let mut remaining = Vec::new();
+    let mut modifiers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for clause in &raw_clauses {
+        let phrase = verbalize_atom(clause, predicate_kinds)?;
+        if let Some((variable, noun)) = unary_variable_modifier(clause, predicate_kinds) {
+            modifiers.entry(variable).or_default().push(noun);
+        } else {
+            remaining.push(phrase);
+        }
+    }
+    if remaining.len() + modifiers.values().map(Vec::len).sum::<usize>() != raw_clauses.len() {
         return None;
     }
-    let body_phrase = join_series(&clauses);
     let variables = variable_names(rule);
+    let quantified: Vec<String> = variables
+        .iter()
+        .map(|variable| match modifiers.get(variable) {
+            Some(nouns) if !nouns.is_empty() => format!("{} {variable}", nouns.join(" ")),
+            _ => variable.clone(),
+        })
+        .collect();
+    let body_phrase = join_series(&remaining);
     let sentence_text = if variables.is_empty() {
-        format!("If {body_phrase}, then {head_phrase}.")
+        if body_phrase.is_empty() {
+            head_phrase.clone()
+        } else {
+            format!("If {body_phrase}, then {head_phrase}.")
+        }
+    } else if body_phrase.is_empty() {
+        format!("For every {}, {head_phrase}.", join_series(&quantified))
     } else {
         format!(
             "For every {}, if {body_phrase}, then {head_phrase}.",
-            join_series(&variables)
+            join_series(&quantified)
         )
     };
     Some(sentence(sentence_text))
@@ -232,7 +275,7 @@ mod tests {
             )
             .as_deref(),
             Some(
-                "For every x, if x is a vector and x is an element of carrier, then the square law holds for x."
+                "For every vector x, if x is an element of carrier, then the square law holds for x."
             )
         );
         assert_eq!(verbalize_atom("raw_thing(a, b, c)", &kinds), None);

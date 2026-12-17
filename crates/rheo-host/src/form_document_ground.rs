@@ -711,7 +711,7 @@ renderer: paragraph_default
         assert!(resolved.findings.iter().any(|finding| {
             finding
                 .text
-                .starts_with("For every x, if x is a vector and x is an element of carrier")
+                .starts_with("For every vector x, if x is an element of carrier")
         }));
         assert!(
             !resolved
@@ -740,7 +740,7 @@ renderer: paragraph_default
         let definition = text
             .find("Clifford algebra is an algebraic structure")
             .expect("definition");
-        let rule = text.find("For every x, if x is a vector").expect("rule");
+        let rule = text.find("For every vector x").expect("rule");
         let term = text.find("Carrier is a vector space.").expect("term");
         assert!(definition < rule && rule < term, "{text}");
     }
