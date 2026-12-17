@@ -512,6 +512,19 @@ the same learned-form pipeline as programs:
   uses a `---` footer; `doc_join` is a declared document atom used by the
   renderer.
 
+- [x] **R7 — OpenAI response form: JSON only when JSON is requested.**
+  Natural-language chat turns render structured `Intent::Direct` values as
+  readable text; JSON is emitted only for `response_format=json_object`, an
+  explicit JSON prompt directive, or a JSON-object request payload. Resource
+  reports are human text unless JSON is requested, and historical attachments
+  are scoped out of unrelated questions instead of forcing a resource-report
+  dead end.
+  *Done:* `direct_value_text` renders queries, rows, sources, statuses, and
+  resource lists; the service clears out-of-scope historical attachments before
+  library/answer routing; tests cover text resource reports, natural query
+  text, transform/lookup text, JSON-on-request, and an unrelated question after
+  a historical attachment.
+
 Falsifier (plan-wide): a generated paragraph makes an ungrounded claim; a shape
 or style name requires a code change; a missing slot is filled by invention;
 render output does not parse back to its shape; a learned template contains raw
