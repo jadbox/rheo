@@ -14,6 +14,11 @@ mod contract {
             adversaries: Vec::new(),
             modes: Vec::new(),
             mode_window: 0,
+            lives: START_LIVES,
+            tick: 0,
+            released: Vec::new(),
+            wave: 0,
+            wave_clock: 0,
             score: 0,
             over: false,
         };
@@ -104,7 +109,7 @@ mod contract {
     }
 
     #[test]
-    fn a_collected_pellet_scores() {
+    fn collectibles_score_and_open_a_power_window() {
         let mut game = open_game();
         {spawn}(&mut game);
         game.actor = game.collectibles[0];
@@ -115,8 +120,7 @@ mod contract {
         if !game.sparse.is_empty() {
             let mut again = open_game();
             {spawn}(&mut again);
-            again.adversaries.push((1, 1));
-            again.modes.push(MODE_PURSUE);
+            {place_adversaries}(&mut again, 1);
             again.actor = again.sparse[0];
             let before = again.sparse.len();
             {collect_at_actor}(&mut again);
@@ -124,16 +128,23 @@ mod contract {
             assert_eq!(again.score, {score}(2));
             assert_eq!(again.mode_window, WINDOW_TICKS);
             assert_eq!(again.modes[0], MODE_EVADE);
+            for _ in 0..WINDOW_TICKS {
+                {advance_window}(&mut again);
+            }
+            assert_eq!(again.mode_window, 0);
+            assert_eq!(again.modes[0], MODE_PURSUE);
         }
     }
 
     #[test]
-    fn an_adversary_on_the_actor_ends_the_game() {
+    fn contact_costs_a_life_and_respawns_until_exhausted() {
         let mut game = open_game();
+        game.lives = START_LIVES;
         game.adversaries.push(game.actor);
         game.modes.push(MODE_PURSUE);
         {resolve_contact}(&mut game);
-        assert!(game.over);
+        assert!(!game.over);
+        assert_eq!(game.lives, START_LIVES - 1);
         let mut evade = open_game();
         evade.adversaries.push(evade.actor);
         evade.modes.push(MODE_EVADE);
@@ -143,11 +154,17 @@ mod contract {
         assert_eq!(evade.modes[0], MODE_RETURN);
         assert_eq!(evade.score, {score}(2));
         let mut warn = open_game();
-        warn.adversaries.push((1, 1));
+        warn.adversaries.push(warn.actor);
         warn.modes.push(MODE_RETURN);
-        warn.actor = (1, 1);
         {resolve_contact}(&mut warn);
         assert!(!warn.over);
+        let mut last = open_game();
+        last.lives = 1;
+        last.adversaries.push(last.actor);
+        last.modes.push(MODE_PURSUE);
+        {resolve_contact}(&mut last);
+        assert!(last.over);
+        assert_eq!(last.lives, 0);
     }
 
     #[test]
@@ -162,9 +179,38 @@ mod contract {
     }
 
     #[test]
+    fn release_schedule_opens_one_role_at_a_time() {
+        let mut game = open_game();
+        {place_adversaries}(&mut game, 2);
+        assert!(game.released.iter().all(|released| !*released));
+        {release_adversaries}(&mut game);
+        assert!(game.released[0]);
+        for _ in 0..RELEASE_INTERVAL {
+            {release_adversaries}(&mut game);
+        }
+        assert!(game.released[1]);
+    }
+
+    #[test]
+    fn wave_schedule_alternates_pursue_and_evade() {
+        if WAVE_EVADE_TICKS == 0 || WAVE_EVADE_TICKS >= WAVE_INTERVAL {
+            return;
+        }
+        let mut game = open_game();
+        {place_adversaries}(&mut game, 1);
+        {advance_wave}(&mut game);
+        assert_eq!(game.modes[0], MODE_EVADE);
+        for _ in 0..WAVE_EVADE_TICKS {
+            {advance_wave}(&mut game);
+        }
+        assert_eq!(game.modes[0], MODE_PURSUE);
+    }
+
+    #[test]
     fn an_adversary_moves_toward_the_actor_or_stays() {
         let mut game = open_game();
         {place_adversaries}(&mut game, 1);
+        {release_adversaries}(&mut game);
         let before = game.adversaries[0];
         let (px, py) = game.actor;
         let distance = move |at: (i32, i32)| (at.0 - px).abs() + (at.1 - py).abs();
@@ -176,6 +222,7 @@ mod contract {
             {place_adversaries}(&mut exit_game, 1);
             let mut left = false;
             for _ in 0..128 {
+                {release_adversaries}(&mut exit_game);
                 {advance_adversaries}(&mut exit_game);
                 let (gx, gy) = exit_game.adversaries[0];
                 if gx <= ENCLOSURE_LEFT || gx >= ENCLOSURE_RIGHT || gy <= ENCLOSURE_TOP || gy >= ENCLOSURE_BOTTOM {

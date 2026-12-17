@@ -694,6 +694,9 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     if let Some(spatial) = &plan.spatial {
         parts.push(rheo_reason::spatial::layout_source(spatial));
     }
+    if let Some(kinetic) = &plan.kinetic {
+        parts.push(rheo_reason::kinetic::source(kinetic));
+    }
     for component in &plan.components {
         match &component.realization {
             Realization::Missing(reason) => {
@@ -749,7 +752,9 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
          [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
          [workspace]\n"
     );
-    let test_plan = Some(crate::test_planner::plan_for_program(plan, &binary, request)?);
+    let test_plan = Some(crate::test_planner::plan_for_program(
+        plan, &binary, request,
+    )?);
     Ok(GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
@@ -863,17 +868,34 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
     for (hole, value) in common {
         bindings.insert(hole, value.to_string());
     }
+    let config_values = [
+        ("start_lives", plan.config.lives.max(1)),
+        ("release_interval", plan.config.release_interval.max(1)),
+        ("wave_interval", plan.config.wave_interval.max(1)),
+        ("wave_evade_ticks", plan.config.wave_evade_ticks),
+        ("window_ticks", plan.config.window_ticks),
+    ];
+    for (hole, value) in config_values {
+        bindings.insert(hole, value.to_string());
+    }
     match state_template {
         "role_state" => {
             for (hole, value) in [
                 ("spawn", "spawn_collectibles"),
                 ("place_adversaries", "place_adversaries"),
                 ("adversary_count", "4"),
+                ("release_adversaries", "release_adversaries"),
+                ("advance_wave", "advance_wave"),
                 ("move_actor", "move_actor"),
                 ("advance_adversaries", "advance_adversaries"),
-                ("collect_at_actor", "collect_at_actor"),
-                ("goal_met", "goal_met"),
+                ("advance_window", "advance_window"),
                 ("resolve_contact", "resolve_contact"),
+                ("collect_at_actor", "collect_at_actor"),
+                ("open_window", "open_window"),
+                ("goal_met", "goal_met"),
+                ("transition_mode", "transition_mode"),
+                ("lose_life", "lose_life"),
+                ("respawn_actor", "respawn_actor"),
                 ("tick_ms", "250"),
                 ("controls", "arrows or wasd move, q quits"),
             ] {
@@ -950,7 +972,9 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
             }
         }
         other => {
-            return Err(format!("no binding vocabulary for state template `{other}`"));
+            return Err(format!(
+                "no binding vocabulary for state template `{other}`"
+            ));
         }
     }
     let presentation = &plan.presentation;
@@ -960,15 +984,45 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
     let wall = presentation.skin(Role::Wall);
     let presentation_bindings: Vec<(&'static str, String)> = vec![
         ("actor_glyph", actor.glyph.to_string()),
-        ("actor_up_glyph", presentation.glyph_for(Role::Actor, "up").to_string()),
-        ("actor_down_glyph", presentation.glyph_for(Role::Actor, "down").to_string()),
-        ("actor_left_glyph", presentation.glyph_for(Role::Actor, "left").to_string()),
-        ("actor_right_glyph", presentation.glyph_for(Role::Actor, "right").to_string()),
-        ("adversary_pursue_glyph", presentation.glyph_for(Role::Adversary, "pursue").to_string()),
-        ("adversary_evade_glyph", presentation.glyph_for(Role::Adversary, "evade").to_string()),
-        ("adversary_return_glyph", presentation.glyph_for(Role::Adversary, "return").to_string()),
+        (
+            "actor_up_glyph",
+            presentation.glyph_for(Role::Actor, "up").to_string(),
+        ),
+        (
+            "actor_down_glyph",
+            presentation.glyph_for(Role::Actor, "down").to_string(),
+        ),
+        (
+            "actor_left_glyph",
+            presentation.glyph_for(Role::Actor, "left").to_string(),
+        ),
+        (
+            "actor_right_glyph",
+            presentation.glyph_for(Role::Actor, "right").to_string(),
+        ),
+        (
+            "adversary_pursue_glyph",
+            presentation
+                .glyph_for(Role::Adversary, "pursue")
+                .to_string(),
+        ),
+        (
+            "adversary_evade_glyph",
+            presentation.glyph_for(Role::Adversary, "evade").to_string(),
+        ),
+        (
+            "adversary_return_glyph",
+            presentation
+                .glyph_for(Role::Adversary, "return")
+                .to_string(),
+        ),
         ("collectible_glyph", collectible.glyph.to_string()),
-        ("collectible_special_glyph", presentation.glyph_for(Role::Collectible, "special").to_string()),
+        (
+            "collectible_special_glyph",
+            presentation
+                .glyph_for(Role::Collectible, "special")
+                .to_string(),
+        ),
         ("wall_glyph", wall.glyph.to_string()),
         ("actor_r", actor.rgb.0.to_string()),
         ("actor_g", actor.rgb.1.to_string()),
@@ -1099,7 +1153,10 @@ mod tests {
         let terminal_source = terminal_program.file("src/main.rs").expect("main");
         assert!(!terminal_source.contains("role_render_vector"));
         assert!(terminal_source.contains("'E'"), "neutral adversary glyph");
-        assert!(!terminal_source.contains("CLASSIC"), "no canned Pac-Man level");
+        assert!(
+            !terminal_source.contains("CLASSIC"),
+            "no canned Pac-Man level"
+        );
         assert!(!terminal_source.contains("#............##............#"));
 
         let neutral_vector = rheo_reason::program_plan::plan_program(
@@ -1112,7 +1169,12 @@ mod tests {
             neutral_source.contains("const ADVERSARY_SHAPE: u8 = 6;"),
             "{neutral_source}"
         );
-        assert!(neutral_program.templated.iter().any(|name| name == "role_render_vector"));
+        assert!(
+            neutral_program
+                .templated
+                .iter()
+                .any(|name| name == "role_render_vector")
+        );
 
         let explicit = rheo_reason::program_plan::plan_program(
             "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg actor=wedge adversary=ghost",
@@ -1130,7 +1192,10 @@ mod tests {
             "a 28x31 maze with pellets, ghosts, score, arrows and wasd tunnels graphics: terminal actor=C actor.right=> adversary=M collectible=. wall=#",
         )
         .expect("portal plan");
-        assert_eq!(plan.spatial.as_ref().map(|spatial| spatial.form), Some("portal_maze"));
+        assert_eq!(
+            plan.spatial.as_ref().map(|spatial| spatial.form),
+            Some("portal_maze")
+        );
         let program = assemble(&plan, "maze").expect("assemble");
         let source = program.file("src/main.rs").expect("main");
         assert!(source.contains("const LAYOUT: [&str; 31]"));
@@ -1151,6 +1216,84 @@ mod tests {
     }
 
     #[test]
+    fn gameplay_mechanics_are_separate_composed_forms_configurable_without_a_branch() {
+        let default_plan = rheo_reason::program_plan::plan_program(
+            "a 28x31 maze with pellets, ghosts, score, arrow keys and wasd",
+        )
+        .expect("default plan");
+        let configured_plan = rheo_reason::program_plan::plan_program(
+            "a 28x31 maze with pellets, ghosts, score, arrow keys and wasd lives=5 release=5 wave=17 wave_evade=3 window=9",
+        )
+        .expect("configured plan");
+        assert_eq!(configured_plan.components, default_plan.components);
+        for kind in [
+            ComponentKind::Resource,
+            ComponentKind::Power,
+            ComponentKind::Goal,
+        ] {
+            assert!(
+                configured_plan
+                    .components
+                    .iter()
+                    .any(|component| component.kind == kind),
+                "missing {kind:?} component"
+            );
+        }
+        assert_eq!(
+            configured_plan
+                .components
+                .iter()
+                .filter(|component| component.kind == ComponentKind::Schedule)
+                .count(),
+            2
+        );
+        let default_program = assemble(&default_plan, "maze").expect("default assemble");
+        let configured_program = assemble(&configured_plan, "maze").expect("configured assemble");
+        assert_eq!(configured_program.templated, default_program.templated);
+        for template in [
+            "resource_pool",
+            "respawn",
+            "release_schedule",
+            "wave_schedule",
+            "power_window",
+            "exhaustion_goal",
+        ] {
+            assert!(
+                configured_program
+                    .templated
+                    .iter()
+                    .any(|name| name == template),
+                "missing template {template}"
+            );
+        }
+        let source = configured_program.file("src/main.rs").expect("main");
+        for part in [
+            "const START_LIVES: u32 = 5;",
+            "const RELEASE_INTERVAL: u32 = 5;",
+            "const WAVE_INTERVAL: u32 = 17;",
+            "const WAVE_EVADE_TICKS: u32 = 3;",
+            "const WINDOW_TICKS: u32 = 9;",
+            "fn lose_life(game: &mut Game) -> bool",
+            "fn respawn_actor(game: &mut Game)",
+            "fn release_adversaries(game: &mut Game)",
+            "fn advance_wave(game: &mut Game)",
+            "fn open_window(game: &mut Game)",
+            "fn advance_window(game: &mut Game)",
+            "fn goal_met(game: &Game) -> bool",
+            "const MODE_TRANSITIONS:",
+        ] {
+            assert!(source.contains(part), "missing `{part}` in:\n{source}");
+        }
+        let start = source.find("fn advance_adversaries").expect("advance fn");
+        let end = start + source[start..].find("\n}\n").expect("advance end") + 3;
+        assert!(
+            !source[start..end].contains("mode_window"),
+            "power window expiry must live in power_window, not advance_adversaries"
+        );
+        assert!(!source.contains("fn maze("));
+    }
+
+    #[test]
     fn learned_library_forms_are_provenance_in_the_generated_source() {
         use rheo_reason::learned::{LearnedContext, LearnedForm};
         let context = LearnedContext {
@@ -1160,7 +1303,11 @@ mod tests {
                     scheme: "construction".to_string(),
                     name: "generalized_loop".to_string(),
                     constraints: vec!["phases_sequential".to_string()],
-                    slots: vec!["state".to_string(), "input".to_string(), "render".to_string()],
+                    slots: vec![
+                        "state".to_string(),
+                        "input".to_string(),
+                        "render".to_string(),
+                    ],
                     phases: vec![],
                     tokens: vec![],
                     expression: String::new(),
@@ -1190,6 +1337,7 @@ mod tests {
                     provenance: vec![],
                 },
             ],
+            ..Default::default()
         };
         let plan = rheo_reason::program_plan::plan_program_with_learned(
             "a 20x20 maze with ghosts, pellets, score, arrows",
@@ -1198,9 +1346,15 @@ mod tests {
         .expect("plan");
         let program = assemble(&plan, "maze").expect("assemble");
         let source = program.file("src/main.rs").expect("main");
-        assert!(source.contains("Learned forms (model model_test):"), "{source}");
+        assert!(
+            source.contains("Learned forms (model model_test):"),
+            "{source}"
+        );
         assert!(source.contains("construction/generalized_loop"), "{source}");
-        assert!(source.contains("library:books/Improve_your_Writing_Skills.pdf"), "{source}");
+        assert!(
+            source.contains("library:books/Improve_your_Writing_Skills.pdf"),
+            "{source}"
+        );
         assert!(source.contains("mod learned_law_replay"), "{source}");
         assert!(source.contains("learned_laws_replay"), "{source}");
         let plain = rheo_reason::program_plan::plan_program(
@@ -1209,7 +1363,10 @@ mod tests {
         .expect("plain plan");
         let plain_program = assemble(&plain, "maze").expect("assemble plain");
         let plain_source = plain_program.file("src/main.rs").expect("main");
-        assert_ne!(plain_source, source, "learned model must change generated code");
+        assert_ne!(
+            plain_source, source,
+            "learned model must change generated code"
+        );
         assert!(!plain_source.contains("mod learned_law_replay"));
         assert!(!plain_source.contains("Learned forms"));
     }

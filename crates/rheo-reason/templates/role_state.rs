@@ -1,4 +1,3 @@
-const WINDOW_TICKS: u32 = 24;
 const MODE_PURSUE: u8 = 0;
 const MODE_EVADE: u8 = 1;
 const MODE_RETURN: u8 = 2;
@@ -14,6 +13,11 @@ struct {state_ty} {
     adversaries: Vec<(i32, i32)>,
     modes: Vec<u8>,
     mode_window: u32,
+    lives: u32,
+    tick: u32,
+    released: Vec<bool>,
+    wave: u32,
+    wave_clock: u32,
     score: i64,
     over: bool,
 }

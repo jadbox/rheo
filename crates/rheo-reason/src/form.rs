@@ -462,10 +462,66 @@ pub const CONCEPTS: &[ConceptForm] = &[
         name: "pickup_score",
         requires: &["collectible_field"],
         conflicts: COLLISION_CONFLICTS,
+        provides: &[with_support(
+            template(
+                ComponentKind::Collision,
+                "a contact removes the collectible and scores it",
+                "collect_at_actor",
+            ),
+            &["power_window", "exhaustion_goal"],
+        )],
+    },
+    ConceptForm {
+        name: "resource_pool",
+        requires: &["chase_adversary"],
+        conflicts: &[],
+        provides: &[with_support(
+            template(
+                ComponentKind::Resource,
+                "a harmful contact costs one life and the last life ends the game",
+                "resource_pool",
+            ),
+            &["respawn"],
+        )],
+    },
+    ConceptForm {
+        name: "release_schedule",
+        requires: &["chase_adversary"],
+        conflicts: &[],
         provides: &[template(
-            ComponentKind::Collision,
-            "a contact removes the collectible and scores it",
-            "collect_at_actor",
+            ComponentKind::Schedule,
+            "an enclosure releases one adversary per schedule interval",
+            "release_schedule",
+        )],
+    },
+    ConceptForm {
+        name: "wave_schedule",
+        requires: &["chase_adversary"],
+        conflicts: &[],
+        provides: &[template(
+            ComponentKind::Schedule,
+            "a timed wave schedule alternates pursue and evade phases",
+            "wave_schedule",
+        )],
+    },
+    ConceptForm {
+        name: "power_window",
+        requires: &["collectible_field"],
+        conflicts: &[],
+        provides: &[template(
+            ComponentKind::Power,
+            "collecting a sparse pickup opens a timed mode window",
+            "power_window",
+        )],
+    },
+    ConceptForm {
+        name: "exhaustion_goal",
+        requires: &["pickup_score"],
+        conflicts: &[],
+        provides: &[template(
+            ComponentKind::Goal,
+            "clearing all collectibles wins the game",
+            "exhaustion_goal",
         )],
     },
     ConceptForm {
@@ -680,6 +736,9 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
         .any(|cue| lower.contains(cue));
     let motion = if adversary {
         selected.push("chase_adversary");
+        selected.push("resource_pool");
+        selected.push("release_schedule");
+        selected.push("wave_schedule");
         "walled_motion"
     } else if falling {
         "falling_motion"
@@ -720,6 +779,10 @@ pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     }
     if lower.contains("pellet") || lower.contains("collect") {
         selected.push("pickup_score");
+        selected.push("exhaustion_goal");
+        if spawn == Some("collectible_field") {
+            selected.push("power_window");
+        }
     } else if lower.contains("brick") && (lower.contains("paddle") || lower.contains("ball")) {
         selected.push("brick_break");
     } else if lower.contains("paddle") || lower.contains("collide") {
@@ -764,10 +827,14 @@ fn kind_order(kind: ComponentKind) -> u8 {
         ComponentKind::Collision => 5,
         ComponentKind::Clear => 6,
         ComponentKind::Adversary => 7,
-        ComponentKind::Input => 8,
-        ComponentKind::Score => 9,
-        ComponentKind::Render => 10,
-        ComponentKind::Loop => 11,
+        ComponentKind::Resource => 8,
+        ComponentKind::Schedule => 9,
+        ComponentKind::Power => 10,
+        ComponentKind::Goal => 11,
+        ComponentKind::Input => 12,
+        ComponentKind::Score => 13,
+        ComponentKind::Render => 14,
+        ComponentKind::Loop => 15,
     }
 }
 
@@ -865,6 +932,7 @@ pub fn compose_plan(
     Ok(ProgramPlan {
         name: name.to_string(),
         presentation,
+        config: crate::program_plan::PlanConfig::default(),
         spatial,
         kinetic,
         learned_model: None,
@@ -888,7 +956,7 @@ mod tests {
     fn a_maze_matches_the_maze_form_and_its_game_loop_parent() {
         let mut plan =
             plan_program("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd")
-        .expect("plan");
+                .expect("plan");
         plan.name = "frobnicator".to_string();
         let forms = match_forms(&plan);
         assert_eq!(
@@ -912,7 +980,7 @@ mod tests {
     fn a_non_maze_game_matches_only_the_loop_form() {
         let plan =
             plan_program("a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls")
-        .expect("plan");
+                .expect("plan");
         let forms = match_forms(&plan);
         assert_eq!(forms.len(), 1);
         assert_eq!(forms[0].form.name, "game_loop");
@@ -937,6 +1005,11 @@ mod tests {
             "fixed_score",
             "directional_input",
             "maze_surface",
+            "resource_pool",
+            "release_schedule",
+            "wave_schedule",
+            "power_window",
+            "exhaustion_goal",
         ] {
             assert!(names.contains(&expected), "missing {expected}: {names:?}");
         }
@@ -1017,22 +1090,20 @@ mod tests {
             Some("declared_level")
         );
         assert_eq!(declared.start, (1, 1));
-        let error = plan_program(
-            "a 20x20 maze with ghosts graphics: terminal adversary.frightened=W",
-        )
-        .expect_err("kinetic gap");
+        let error =
+            plan_program("a 20x20 maze with ghosts graphics: terminal adversary.frightened=W")
+                .expect_err("kinetic gap");
         assert!(error.contains("no kinetic form"), "{error}");
-        let error = plan_program(
-            "a 20x30 snake with food, score, wasd level: ######|#@...#|#.#.E#|######",
-        )
-        .expect_err("wrong surface");
+        let error =
+            plan_program("a 20x30 snake with food, score, wasd level: ######|#@...#|#.#.E#|######")
+                .expect_err("wrong surface");
         assert!(error.contains("needs a maze surface"), "{error}");
     }
 
     #[test]
     fn form_matching_uses_obligations_not_realization_names() {
         let mut plan = plan_program("a 20x20 maze with ghosts, pellets, walls, score, and arrows")
-        .expect("plan");
+            .expect("plan");
         for component in &mut plan.components {
             if !matches!(component.realization, Realization::Missing(_)) {
                 component.realization = Realization::Derived("renamed-template");

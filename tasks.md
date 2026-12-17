@@ -311,7 +311,7 @@
   *Falsifier:* generated source still contains `player`, `pellets`, `ghosts`,
   `scatter`, `chase`, or `maze` symbols; renaming labels changes forms.
 
-- [~] **Phase 2 / T30 — Learned library forms must be causal.**
+- [x] **Phase 2 / T30 — Learned library forms must be causal.**
   Make learned forms select or constrain generated structure: induced spatial
   compositions drive layout generation, learned guarded transitions drive mode
   machines, construction forms choose/validate phase order, and learned laws
@@ -319,18 +319,31 @@
   must change or refuse the plan in a measured way, not only remove comments.
   *Falsifier:* without the model the generated plan/source is identical; a
   learned form affects only citations; an incompatible learned form is ignored.
-  *Progress (2026-12-16):* construction forms now veto incompatible phase
-  orders; plan-fact laws are required and refuse when their bodies cannot
-  derive; learned law replay module and citations change generated source and
-  plan. Spatial/guarded structural selection remains open.
+  *Done (2026-12-16):* construction forms veto incompatible phase orders and
+  plan-fact laws refuse when their bodies cannot derive. Structural forms load
+  from `structural-model.rheom`: spatial compositions induced via
+  `spatial::induce` replace the cue layout through `apply_structure`, and
+  guarded transitions induced via `kinetic::induce_guarded` replace the base
+  mode table emitted as `MODE_TRANSITIONS`. Incompatible spatial/kinetic forms
+  refuse by name. Empty model: base portal layout and unguarded transitions;
+  model: induced layout (different wall rows) and guarded contact transition,
+  with 12 vs 11 generated tests.
 
-- [ ] **Phase 2 / T31 — Complete gameplay kinetics as generic composed forms.**
+- [x] **Phase 2 / T31 — Complete gameplay kinetics as generic composed forms.**
   Add generic forms for lives/resource pools, enclosure release schedules,
   chase/evade timed wave schedules, respawn, win/lose exhaustion, and
   collectible/power-window rules. Pac-Man behavior is a composition of these
   forms with no behavior confined to a product template.
   *Falsifier:* any named play mechanic exists only in a monolithic template;
   adding a life/wave requires a new game branch; powers have no generic rule.
+  *Done (2026-12-16):* `ComponentKind::{Resource,Schedule,Power,Goal}` and
+  concepts/templates `resource_pool`, `respawn`, `release_schedule`,
+  `wave_schedule`, `power_window`, `exhaustion_goal`, plus split
+  `collect_at_actor`/`resolve_contact`/`advance_adversaries` and generated
+  `mode_machine` transitions. `lives= release= wave= wave_evade= window=`
+  config changes constants only; the component/template set is identical.
+  Contract tests cover release order, wave alternation, lives/respawn, window
+  open/expiry, and exhaustion.
 
 - [ ] **Phase 2 / T32 — Multi-tick runtime gameplay scenarios and mutants.**
   Test plan drives timed scenarios across ticks: adversary leaves enclosure
@@ -579,3 +592,37 @@
 - Still open for T30 completion: learned induced spatial composition must choose
   layout generation, and learned guarded transitions must select/configure the
   kinetic mode machine rather than only appearing as plan provenance/replay.
+
+
+### Phase 2 / T30 + T31 — causal structural forms and composed gameplay (2026-12-16)
+
+- `LearnedContext` now carries `spatial` and `kinetic` structural forms.
+  `load_structural_model` reads `models/structural-model.rheom`, inducing each
+  spatial example set with `spatial::induce` and each guarded transition set
+  with `kinetic::induce_guarded`.
+- `learned::apply_structure` replaces the cue-selected layout with a solved
+  learned composition (updating start/constants) and replaces the kinetic
+  table with guarded transitions (`MODE_TRANSITIONS`), checking presentation
+  states. Incompatible spatial solves or unknown kinetic states refuse by name.
+- Comparison dogfoods:
+  - model/structural `tmpagents/pacman-t30-t31`: 3/3 matched, report
+    `.rheo/reports/2f7d14bbca42ed2b.json`, 12 generated tests; `Spatial form:
+    induced_spatial` with the induced lattice layout (different rows from
+    default) and `Learned kinetic form: guarded_role_modes` with `contact`
+    guarded by `window=open/closed`.
+  - empty `RHEO_MODEL_DIR` `tmpagents/pacman-t30-empty`: 3/3 matched, report
+    `.rheo/reports/ace078c441eebab3.json`, 11 generated tests; default
+    `portal_maze` layout and unguarded base transitions.
+- T31 decomposition: new component kinds `Resource`, `Schedule`, `Power`,
+  `Goal`; templates `resource_pool`, `respawn`, `release_schedule`,
+  `wave_schedule`, `power_window`, `exhaustion_goal`. `role_loop` calls the
+  composed tick forms explicitly; `advance_adversaries` no longer owns window
+  expiry; `resolve_contact` calls `lose_life`/`respawn_actor`; `collect_at_actor`
+  calls `open_window`. `kinetic::source` emits a generic guarded
+  `MODE_TRANSITIONS` table.
+- Config tokens `lives=`, `release=`, `wave=`, `wave_evade=`, `window=` change
+  generated constants without changing components or template list (test
+  `gameplay_mechanics_are_separate_composed_forms_configurable_without_a_branch`).
+  Trace now includes `lives`, `window`, `modes`, and `wave`.
+- Tests: `rheo-reason` 802, `rheo-code` 122 (lib), `rheo-host` test_runner 8,
+  CLI build 9/10 + generate 7, `pacman_corpus`; clippy clean.

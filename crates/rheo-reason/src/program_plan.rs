@@ -16,12 +16,75 @@ use crate::learned::{LearnedContext, LearnedContribution};
 use crate::presentation::Presentation;
 use crate::spatial::Layout;
 
+/// Generic tick/state parameters supplied by the request. They change
+/// constants, never the composed form set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanConfig {
+    pub lives: u32,
+    pub release_interval: u32,
+    pub wave_interval: u32,
+    pub wave_evade_ticks: u32,
+    pub window_ticks: u32,
+}
+
+impl Default for PlanConfig {
+    fn default() -> Self {
+        Self {
+            lives: 3,
+            release_interval: 16,
+            wave_interval: 60,
+            wave_evade_ticks: 8,
+            window_ticks: 24,
+        }
+    }
+}
+
+impl PlanConfig {
+    pub fn parse(lower: &str) -> Self {
+        let mut config = Self::default();
+        if let Some(value) = config_value(lower, "lives") {
+            config.lives = value;
+        }
+        if let Some(value) = config_value(lower, "release") {
+            config.release_interval = value.max(1);
+        }
+        if let Some(value) = config_value(lower, "wave") {
+            config.wave_interval = value.max(1);
+        }
+        if let Some(value) = config_value(lower, "wave_evade") {
+            config.wave_evade_ticks = value;
+        }
+        if let Some(value) = config_value(lower, "window") {
+            config.window_ticks = value;
+        }
+        config
+    }
+}
+
+fn config_value(lower: &str, key: &str) -> Option<u32> {
+    for token in lower.split_whitespace() {
+        let token = token.trim_matches(|ch: char| matches!(ch, ',' | ';' | '.' | '(' | ')'));
+        let Some(rest) = token.strip_prefix(key) else {
+            continue;
+        };
+        let Some(rest) = rest.strip_prefix('=').or_else(|| rest.strip_prefix(':')) else {
+            continue;
+        };
+        if let Ok(value) = rest.parse::<u32>() {
+            return Some(value);
+        }
+    }
+    None
+}
+
 /// A whole-program plan: the components and the obligation each discharges.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramPlan {
     pub name: String,
     /// Explicit visual vocabulary supplied by the request.
     pub presentation: Presentation,
+    /// Generic timing/resource parameters supplied by the request.
+    pub config: PlanConfig,
     /// Spatial form and its concrete layout for board/world programs.
     pub spatial: Option<Layout>,
     /// Kinetic state-machine forms that make role states renderable.
@@ -68,6 +131,14 @@ pub enum ComponentKind {
     Clear,
     /// An adversary that moves on its own.
     Adversary,
+    /// A finite resource/life pool.
+    Resource,
+    /// A release or timed wave schedule.
+    Schedule,
+    /// A timed power/mode window.
+    Power,
+    /// Win/lose exhaustion goal.
+    Goal,
     Input,
     Score,
     Render,
@@ -85,6 +156,10 @@ impl ComponentKind {
             ComponentKind::Collision => "collision",
             ComponentKind::Clear => "clear",
             ComponentKind::Adversary => "adversary",
+            ComponentKind::Resource => "resource",
+            ComponentKind::Schedule => "schedule",
+            ComponentKind::Power => "power",
+            ComponentKind::Goal => "goal",
             ComponentKind::Input => "input",
             ComponentKind::Score => "score",
             ComponentKind::Render => "render",
@@ -133,7 +208,10 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     let name = name(&lower);
     let keys = controls(&lower);
     let families = input_families(&lower);
-    crate::form::compose_plan(request, &name, width, height, keys, families, presentation)
+    let mut plan =
+        crate::form::compose_plan(request, &name, width, height, keys, families, presentation)?;
+    plan.config = PlanConfig::parse(&lower);
+    Ok(plan)
 }
 
 /// Compile a plan and attach compatible forms learned from the global library.
@@ -142,7 +220,9 @@ pub fn plan_program_with_learned(
     learned: &LearnedContext,
 ) -> Result<ProgramPlan, String> {
     let mut plan = plan_program(request)?;
-    plan.learned = crate::learned::match_plan(&plan, learned)?;
+    let mut contributions = crate::learned::apply_structure(&mut plan, learned)?;
+    contributions.extend(crate::learned::match_plan(&plan, learned)?);
+    plan.learned = contributions;
     plan.learned_model = learned.model_id.clone();
     Ok(plan)
 }
@@ -325,7 +405,7 @@ mod tests {
     #[test]
     fn a_paddle_ball_brick_plan_is_selected_by_behavior_not_name() {
         let breakout = plan_program("a 20x20 breakout with a paddle, a ball, bricks, and score")
-                .expect("breakout plan");
+            .expect("breakout plan");
         let frobnicator =
             plan_program("a 20x20 frobnicator with a paddle, a ball, bricks, and score")
                 .expect("frobnicator plan");
@@ -346,12 +426,12 @@ mod tests {
         }));
         assert!(
             breakout.components.iter().any(|component| {
-            component.realization == Realization::Template("center_spawn")
+                component.realization == Realization::Template("center_spawn")
             })
         );
         assert!(
             breakout.components.iter().any(|component| {
-            component.realization == Realization::Template("paddle_render")
+                component.realization == Realization::Template("paddle_render")
             })
         );
         assert!(
@@ -380,6 +460,22 @@ mod tests {
         };
         assert_eq!(component.realization, Realization::Template("tick_sleep"));
         assert_eq!(component.realization_label(), "template: tick_sleep {ms}");
+    }
+
+    #[test]
+    fn config_changes_parameters_not_the_composed_forms() {
+        let plan = plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows lives=7 release=3 wave=20 wave_evade=4 window=12",
+        )
+        .expect("plan");
+        assert_eq!(plan.config.lives, 7);
+        assert_eq!(plan.config.release_interval, 3);
+        assert_eq!(plan.config.wave_interval, 20);
+        assert_eq!(plan.config.wave_evade_ticks, 4);
+        assert_eq!(plan.config.window_ticks, 12);
+        let plain =
+            plan_program("a 20x20 maze with ghosts, pellets, score, arrows").expect("plain");
+        assert_eq!(plan.components, plain.components);
     }
 
     #[test]

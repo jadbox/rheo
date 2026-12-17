@@ -52,11 +52,26 @@ pub static MAZE_KINETICS: &[&KineticFormSpec] =
     &[&DIRECTIONAL_ROLE, &SPARSE_PICKUP, &ROLE_MODE_MACHINE];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KineticTransition {
+    pub role: String,
+    pub from: String,
+    pub event: String,
+    pub guards: Vec<(String, String)>,
+    pub to: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KineticPlan {
     pub forms: Vec<String>,
     pub obligations: Vec<String>,
     /// Every explicit `(role, state)` pair the plan can render.
     pub states: Vec<(String, String)>,
+    /// Guarded transitions emitted as the generated mode machine table.
+    pub transitions: Vec<KineticTransition>,
+    /// Learned guarded form backing the transition table, when supplied.
+    pub learned_form: Option<String>,
+    /// Provenance for the learned transition form.
+    pub sources: Vec<String>,
 }
 
 impl KineticPlan {
@@ -94,12 +109,89 @@ pub fn plan_for_surface(surface: &str) -> Option<KineticPlan> {
                     .map(|(role, state)| ((*role).to_string(), (*state).to_string()))
             })
             .collect(),
+        transitions: base_transitions(),
+        learned_form: None,
+        sources: Vec::new(),
     })
 }
 
 pub fn supports_state(surface: &str, role: &str, state: &str) -> bool {
-    plan_for_surface(surface)
-        .is_some_and(|plan| plan.supports_state(role, state))
+    plan_for_surface(surface).is_some_and(|plan| plan.supports_state(role, state))
+}
+
+fn base_transitions() -> Vec<KineticTransition> {
+    let row = |from: &str, event: &str, to: &str| KineticTransition {
+        role: "adversary".to_string(),
+        from: from.to_string(),
+        event: event.to_string(),
+        guards: Vec::new(),
+        to: to.to_string(),
+    };
+    vec![
+        row("pursue", "special", "evade"),
+        row("evade", "contact", "return"),
+        row("evade", "window_expire", "pursue"),
+        row("return", "home", "pursue"),
+    ]
+}
+
+pub fn transitions_from_guarded(
+    form: &crate::induction::GuardedTransitionForm,
+) -> Vec<KineticTransition> {
+    let mut transitions = Vec::new();
+    for ((role, from, event), group) in &form.groups {
+        for clause in &group.clauses {
+            transitions.push(KineticTransition {
+                role: role.clone(),
+                from: from.clone(),
+                event: event.clone(),
+                guards: clause
+                    .when
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect(),
+                to: clause.next.clone(),
+            });
+        }
+    }
+    transitions
+}
+
+/// Render a kinetic plan's guarded mode machine as Rust source.
+pub fn source(plan: &KineticPlan) -> String {
+    let mut rows = String::new();
+    for transition in &plan.transitions {
+        let guards = if transition.guards.is_empty() {
+            "&[]".to_string()
+        } else {
+            let guards = transition
+                .guards
+                .iter()
+                .map(|(key, value)| format!("({key:?}, {value:?})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("&[{guards}]")
+        };
+        rows.push_str(&format!(
+            "    ModeTransition {{ role: {:?}, from: {:?}, event: {:?}, guards: {}, to: {:?} }},\n",
+            transition.role, transition.from, transition.event, guards, transition.to
+        ));
+    }
+    let forms = plan.forms.join(" + ");
+    let learned = plan
+        .learned_form
+        .as_deref()
+        .map(|name| format!("// Learned kinetic form: {name}\n"))
+        .unwrap_or_default();
+    let obligations = plan
+        .obligations
+        .iter()
+        .map(|text| format!("// - {text}\n"))
+        .collect::<Vec<_>>()
+        .join("");
+    format!(
+        "// Kinetic form: {forms}\n{learned}{obligations}struct ModeTransition {{\n    role: &'static str,\n    from: &'static str,\n    event: &'static str,\n    guards: &'static [(&'static str, &'static str)],\n    to: &'static str,\n}}\n\nconst MODE_TRANSITIONS: &[ModeTransition] = &[\n{rows}];\n\nfn mode_state(mode: u8) -> &'static str {{\n    match mode {{\n        MODE_EVADE => \"evade\",\n        MODE_RETURN => \"return\",\n        _ => \"pursue\",\n    }}\n}}\n\nfn mode_from_state(state: &str) -> Option<u8> {{\n    match state {{\n        \"pursue\" => Some(MODE_PURSUE),\n        \"evade\" => Some(MODE_EVADE),\n        \"return\" => Some(MODE_RETURN),\n        _ => None,\n    }}\n}}\n\nfn mode_transition(\n    role: &str,\n    state: &str,\n    event: &str,\n    features: &[(&str, &str)],\n) -> Option<&'static str> {{\n    for transition in MODE_TRANSITIONS {{\n        if transition.role != role || transition.from != state || transition.event != event {{\n            continue;\n        }}\n        if transition.guards.iter().all(|(key, value)| {{\n            features\n                .iter()\n                .any(|(known_key, known_value)| known_key == key && known_value == value)\n        }}) {{\n            return Some(transition.to);\n        }}\n    }}\n    None\n}}\n\nfn transition_mode(game: &mut Game, index: usize, event: &str) {{\n    let Some(&mode) = game.modes.get(index) else {{\n        return;\n    }};\n    let state = mode_state(mode);\n    let window = if game.mode_window > 0 {{ \"open\" }} else {{ \"closed\" }};\n    let features = [(\"window\", window)];\n    if let Some(next) = mode_transition(\"adversary\", state, event, &features) {{\n        if let Some(code) = mode_from_state(next) {{\n            game.modes[index] = code;\n        }}\n    }}\n}}\n"
+    )
 }
 
 /// A deterministic state machine learned from positive transition observations.
@@ -108,9 +200,7 @@ pub struct InducedKinetic {
     pub machine: crate::induction::TransitionForm,
 }
 
-pub fn induce(
-    examples: &[crate::induction::TransitionExample],
-) -> Result<InducedKinetic, String> {
+pub fn induce(examples: &[crate::induction::TransitionExample]) -> Result<InducedKinetic, String> {
     let machine = crate::induction::induce_transitions(examples)?;
     Ok(InducedKinetic { machine })
 }
@@ -170,6 +260,9 @@ impl GuardedKinetic {
             forms: vec!["guarded_machine".to_string()],
             obligations: self.form.obligations.clone(),
             states,
+            transitions: transitions_from_guarded(&self.form),
+            learned_form: Some("guarded_machine".to_string()),
+            sources: Vec::new(),
         }
     }
 }
@@ -197,13 +290,24 @@ impl InducedKinetic {
                         .map(move |state| (role.clone(), state.clone()))
                 })
                 .collect(),
+            transitions: self
+                .machine
+                .transitions
+                .iter()
+                .map(|((role, from, event), to)| KineticTransition {
+                    role: role.clone(),
+                    from: from.clone(),
+                    event: event.clone(),
+                    guards: Vec::new(),
+                    to: to.clone(),
+                })
+                .collect(),
+            learned_form: Some("induced_machine".to_string()),
+            sources: Vec::new(),
         }
     }
 
-    pub fn validate(
-        &self,
-        examples: &[crate::induction::TransitionExample],
-    ) -> Result<(), String> {
+    pub fn validate(&self, examples: &[crate::induction::TransitionExample]) -> Result<(), String> {
         self.machine.validate(examples)
     }
 }
@@ -315,9 +419,10 @@ mod tests {
             plan.forms,
             ["directional_role", "sparse_pickup", "role_mode_machine"]
         );
-        assert!(plan
-            .obligations
-            .iter()
-            .any(|text| text.contains("contact effect depends")));
+        assert!(
+            plan.obligations
+                .iter()
+                .any(|text| text.contains("contact effect depends"))
+        );
     }
 }

@@ -7,7 +7,9 @@
 //! the plan, citations in the test plan, and provenance comments in generated
 //! source. Unmatched learned forms never change a build.
 
+use crate::kinetic::GuardedKinetic;
 use crate::program_plan::{ComponentKind, ProgramPlan, Realization};
+use crate::spatial::SpatialComposition;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,10 +28,30 @@ pub struct LearnedForm {
     pub provenance: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearnedSpatial {
+    pub name: String,
+    pub composition: SpatialComposition,
+    pub sources: Vec<String>,
+    pub provenance: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearnedKinetic {
+    pub name: String,
+    pub kinetic: GuardedKinetic,
+    pub sources: Vec<String>,
+    pub provenance: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct LearnedContext {
     pub model_id: Option<String>,
     pub forms: Vec<LearnedForm>,
+    /// Spatial compositions induced from learned layout examples.
+    pub spatial: Vec<LearnedSpatial>,
+    /// Guarded transition machines induced from learned transition examples.
+    pub kinetic: Vec<LearnedKinetic>,
 }
 
 impl LearnedContext {
@@ -77,7 +99,11 @@ struct PlanDemand {
 }
 
 fn demand_for(plan: &ProgramPlan) -> PlanDemand {
-    let kinds: BTreeSet<ComponentKind> = plan.components.iter().map(|component| component.kind).collect();
+    let kinds: BTreeSet<ComponentKind> = plan
+        .components
+        .iter()
+        .map(|component| component.kind)
+        .collect();
     let mut phases = Vec::new();
     if kinds.contains(&ComponentKind::Input) {
         phases.push("input");
@@ -90,6 +116,10 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
         ComponentKind::Clear,
         ComponentKind::Adversary,
         ComponentKind::Score,
+        ComponentKind::Resource,
+        ComponentKind::Schedule,
+        ComponentKind::Power,
+        ComponentKind::Goal,
     ]
     .iter()
     .any(|kind| kinds.contains(kind))
@@ -137,6 +167,10 @@ fn demand_for(plan: &ProgramPlan) -> PlanDemand {
         ComponentKind::Collision,
         ComponentKind::Adversary,
         ComponentKind::Clear,
+        ComponentKind::Resource,
+        ComponentKind::Schedule,
+        ComponentKind::Power,
+        ComponentKind::Goal,
     ]
     .iter()
     .any(|kind| kinds.contains(kind))
@@ -205,7 +239,10 @@ fn construction_obligation(form: &LearnedForm, demand: &PlanDemand) -> String {
     if !form.phases.is_empty() {
         parts.push(format!("phases {}", form.phases.join(" -> ")));
     } else if !demand.phases.is_empty() {
-        parts.push(format!("generalized loop over {}", demand.phases.join(" -> ")));
+        parts.push(format!(
+            "generalized loop over {}",
+            demand.phases.join(" -> ")
+        ));
     }
     if !form.constraints.is_empty() {
         parts.push(format!("constraints {}", form.constraints.join(", ")));
@@ -226,6 +263,142 @@ fn construction_obligation(form: &LearnedForm, demand: &PlanDemand) -> String {
     } else {
         parts.join("; ")
     }
+}
+
+/// Apply learned structural forms to the composed plan. A learned spatial
+/// composition replaces the cue-selected layout and a learned guarded
+/// transition form replaces the base mode table. Incompatible forms refuse.
+pub fn apply_structure(
+    plan: &mut ProgramPlan,
+    context: &LearnedContext,
+) -> Result<Vec<LearnedContribution>, String> {
+    let mut contributions = Vec::new();
+    if !context.spatial.is_empty()
+        && let Some(current) = &plan.spatial
+        && current.form != "declared_level"
+    {
+        let mut forms: Vec<&LearnedSpatial> = context.spatial.iter().collect();
+        forms.sort_by(|left, right| {
+            right
+                .sources
+                .len()
+                .cmp(&left.sources.len())
+                .then_with(|| left.name.cmp(&right.name))
+        });
+        let mut applied = None;
+        let mut reasons = Vec::new();
+        for learned in forms {
+            match crate::spatial::solve(plan.width, plan.height, &learned.composition) {
+                Ok(layout) => {
+                    let obligation = format!(
+                        "induced composition {} over {} atoms",
+                        learned.composition.name,
+                        layout.atoms.len()
+                    );
+                    plan.start = layout.actor_start;
+                    plan.spatial = Some(layout);
+                    applied = Some((learned, obligation));
+                    break;
+                }
+                Err(reason) => reasons.push(format!("{}: {reason}", learned.name)),
+            }
+        }
+        let Some((learned, obligation)) = applied else {
+            return Err(format!(
+                "learned spatial conflict: no composition solves {}x{} ({})",
+                plan.width,
+                plan.height,
+                reasons.join("; ")
+            ));
+        };
+        contributions.push(LearnedContribution {
+            scheme: "spatial".to_string(),
+            form: learned.name.clone(),
+            obligation,
+            sources: learned.sources.iter().take(4).cloned().collect(),
+            replay: None,
+        });
+    }
+    if !context.kinetic.is_empty()
+        && let Some(kinetic) = &mut plan.kinetic
+    {
+        let supported = |role: &str, state: &str| {
+            kinetic
+                .states
+                .iter()
+                .any(|(known_role, known_state)| known_role == role && known_state == state)
+        };
+        let mut forms: Vec<&LearnedKinetic> = context.kinetic.iter().collect();
+        forms.sort_by(|left, right| {
+            right
+                .sources
+                .len()
+                .cmp(&left.sources.len())
+                .then_with(|| left.name.cmp(&right.name))
+        });
+        let mut chosen = None;
+        for learned in forms {
+            let transitions = crate::kinetic::transitions_from_guarded(&learned.kinetic.form);
+            if transitions.is_empty() {
+                continue;
+            }
+            if transitions.iter().any(|transition| {
+                !supported(&transition.role, &transition.from)
+                    || !supported(&transition.role, &transition.to)
+            }) {
+                continue;
+            }
+            chosen = Some((learned, transitions));
+            break;
+        }
+        let Some((learned, transitions)) = chosen else {
+            return Err(format!(
+                "learned kinetic conflict: no guarded transition form matches kinetic states {}",
+                kinetic
+                    .states
+                    .iter()
+                    .map(|(role, state)| format!("{role}.{state}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        };
+        kinetic.transitions = transitions.clone();
+        kinetic.forms.push(learned.name.clone());
+        kinetic
+            .obligations
+            .extend(learned.kinetic.form.obligations.clone());
+        for transition in &transitions {
+            for state in [&transition.from, &transition.to] {
+                let pair = (transition.role.clone(), state.clone());
+                if !kinetic.states.contains(&pair) {
+                    kinetic.states.push(pair);
+                }
+            }
+        }
+        kinetic.learned_form = Some(learned.name.clone());
+        kinetic.sources = learned.sources.clone();
+        let events = transitions
+            .iter()
+            .map(|transition| transition.event.as_str())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join(", ");
+        contributions.push(LearnedContribution {
+            scheme: "kinetic".to_string(),
+            form: learned.name.clone(),
+            obligation: format!(
+                "guarded transitions: {} rules over events [{events}]",
+                transitions.len()
+            ),
+            sources: learned.sources.iter().take(4).cloned().collect(),
+            replay: None,
+        });
+        if let Err(reason) = plan.presentation.check_states_against(kinetic) {
+            return Err(format!("learned kinetic conflict: {reason}"));
+        }
+    }
+    Ok(contributions)
 }
 
 /// Match learned library forms to the composed program plan.
@@ -304,7 +477,10 @@ pub fn match_plan(
             .iter()
             .filter(|form| {
                 form.scheme == "conditional"
-                    && (form.slots.iter().any(|slot| slot == "premise" || slot == "conclusion")
+                    && (form
+                        .slots
+                        .iter()
+                        .any(|slot| slot == "premise" || slot == "conclusion")
                         || form.tokens.iter().any(|token| token == "conditional"))
             })
             .collect();
@@ -323,10 +499,7 @@ pub fn match_plan(
                 } else {
                     form.name.clone()
                 },
-                obligation: format!(
-                    "guarded transition form (slots: {})",
-                    form.slots.join(", ")
-                ),
+                obligation: format!("guarded transition form (slots: {})", form.slots.join(", ")),
                 sources: form.sources.iter().take(4).cloned().collect(),
                 replay: None,
             });
@@ -348,7 +521,12 @@ pub fn match_plan(
             let matched = |form: &LearnedForm| {
                 form.tokens
                     .iter()
-                    .filter(|token| demand.operation_tokens.iter().any(|known| known == &token.as_str()))
+                    .filter(|token| {
+                        demand
+                            .operation_tokens
+                            .iter()
+                            .any(|known| known == &token.as_str())
+                    })
                     .count()
             };
             matched(right)
@@ -362,7 +540,12 @@ pub fn match_plan(
             let shared: Vec<&str> = form
                 .tokens
                 .iter()
-                .filter(|token| demand.operation_tokens.iter().any(|known| known == &token.as_str()))
+                .filter(|token| {
+                    demand
+                        .operation_tokens
+                        .iter()
+                        .any(|known| known == &token.as_str())
+                })
                 .map(String::as_str)
                 .collect();
             let key = (shared.join(","), form.sources.clone());
@@ -404,7 +587,10 @@ pub fn match_plan(
             .filter(|form| form.scheme == "definition")
         {
             for token in &form.tokens {
-                if matches!(token.as_str(), "guard" | "predicate" | "action" | "transform") {
+                if matches!(
+                    token.as_str(),
+                    "guard" | "predicate" | "action" | "transform"
+                ) {
                     definition_tokens.insert(token.clone());
                 }
             }
@@ -468,11 +654,23 @@ pub fn match_plan(
         );
     }
     for (scheme, slots, obligation) in [
-        ("proof", &["claim", "support"][..], "claim supported by support"),
+        (
+            "proof",
+            &["claim", "support"][..],
+            "claim supported by support",
+        ),
         ("theorem", &["claim"][..], "theorem claim"),
         ("lemma", &["claim"][..], "lemma claim"),
     ] {
-        add_shape_group(&mut contributions, plan, context, scheme, slots, obligation, 1);
+        add_shape_group(
+            &mut contributions,
+            plan,
+            context,
+            scheme,
+            slots,
+            obligation,
+            1,
+        );
     }
     // Domain-model term forms: vocabulary shared across books that matches the
     // plan's component/effect vocabulary.
@@ -481,9 +679,26 @@ pub fn match_plan(
         term_demand.insert(component.kind.label());
     }
     for word in [
-        "component", "effect", "role", "value", "function", "type", "result",
-        "output", "input", "state", "render", "loop", "error", "option",
-        "variable", "structure", "order", "motion", "score", "action",
+        "component",
+        "effect",
+        "role",
+        "value",
+        "function",
+        "type",
+        "result",
+        "output",
+        "input",
+        "state",
+        "render",
+        "loop",
+        "error",
+        "option",
+        "variable",
+        "structure",
+        "order",
+        "motion",
+        "score",
+        "action",
     ] {
         term_demand.insert(word);
     }
@@ -536,9 +751,25 @@ pub fn match_plan(
         law_demand.insert(component.kind.label());
     }
     for word in [
-        "component", "effect", "role", "form", "structure", "state", "input",
-        "render", "loop", "proof", "rule", "law", "valid", "claim",
-        "conclusion", "premise", "uses", "output", "executed",
+        "component",
+        "effect",
+        "role",
+        "form",
+        "structure",
+        "state",
+        "input",
+        "render",
+        "loop",
+        "proof",
+        "rule",
+        "law",
+        "valid",
+        "claim",
+        "conclusion",
+        "premise",
+        "uses",
+        "output",
+        "executed",
     ] {
         law_demand.insert(word);
     }
@@ -578,7 +809,10 @@ pub fn match_plan(
             .then_with(|| right.1.sources.len().cmp(&left.1.sources.len()))
             .then_with(|| left.0.cmp(&right.0))
     });
-    let all_rules: Vec<String> = laws.iter().map(|((_, expression), _)| expression.clone()).collect();
+    let all_rules: Vec<String> = laws
+        .iter()
+        .map(|((_, expression), _)| expression.clone())
+        .collect();
     let potential_runtime: Vec<String> = base_facts
         .iter()
         .cloned()
@@ -738,10 +972,7 @@ pub fn plan_facts(plan: &ProgramPlan) -> Vec<String> {
 fn add_template_facts(name: &str, facts: &mut BTreeSet<String>) {
     facts.insert(format!("has_effect(program,{name})"));
     if let Some(declared) = crate::template::get(name) {
-        facts.insert(format!(
-            "effect_role({name},{})",
-            declared.effect.label()
-        ));
+        facts.insert(format!("effect_role({name},{})", declared.effect.label()));
     }
 }
 
@@ -879,8 +1110,10 @@ fn match_horn_body(
 }
 
 pub fn derive_facts(rules: &[String], facts: &[String]) -> BTreeSet<String> {
-    let parsed_rules: Vec<(HornAtom, Vec<HornAtom>)> =
-        rules.iter().filter_map(|rule| parse_horn_rule(rule)).collect();
+    let parsed_rules: Vec<(HornAtom, Vec<HornAtom>)> = rules
+        .iter()
+        .filter_map(|rule| parse_horn_rule(rule))
+        .collect();
     let mut known: BTreeSet<String> = facts.iter().cloned().collect();
     loop {
         let known_atoms: Vec<HornAtom> = known
@@ -1200,28 +1433,29 @@ mod tests {
                     "library:books/HTML5 Cookbook (1449396798).txt",
                 ),
             ],
+            ..Default::default()
         };
         let request = "a 28x31 maze with pellets, ghosts, score, arrows and tunnels";
         let plain = plan_program(request).expect("plan");
         assert!(plain.learned.is_empty());
         let plan = plan_program_with_learned(request, &context).expect("learned plan");
         assert_eq!(plan.learned_model.as_deref(), Some("model_test"));
-        assert!(plan
-            .learned
-            .iter()
-            .any(|item| item.scheme == "construction" && item.form == "generalized_loop"));
-        assert!(plan
-            .learned
-            .iter()
-            .any(|item| item.scheme == "conditional"));
-        assert!(plan
-            .learned
-            .iter()
-            .any(|item| item.scheme == "operation" && item.obligation.contains("input")));
-        assert!(plan
-            .learned
-            .iter()
-            .any(|item| item.scheme == "law" && item.obligation.contains("provides_role")));
+        assert!(
+            plan.learned
+                .iter()
+                .any(|item| item.scheme == "construction" && item.form == "generalized_loop")
+        );
+        assert!(plan.learned.iter().any(|item| item.scheme == "conditional"));
+        assert!(
+            plan.learned
+                .iter()
+                .any(|item| item.scheme == "operation" && item.obligation.contains("input"))
+        );
+        assert!(
+            plan.learned
+                .iter()
+                .any(|item| item.scheme == "law" && item.obligation.contains("provides_role"))
+        );
         for scheme in [
             "component",
             "equation",
@@ -1236,26 +1470,22 @@ mod tests {
                 plan.learned
             );
         }
-        assert!(plan
-            .learned
-            .iter()
-            .any(|item| item.replay.is_some()));
+        assert!(plan.learned.iter().any(|item| item.replay.is_some()));
         let static_source = replay_source(&plan).expect("static replay source");
         assert!(static_source.contains("learned_laws_replay"));
         assert!(!static_source.contains("sound(program)"));
-        assert!(plan
-            .learned
-            .iter()
-            .any(|item| item.scheme == "law" && item.form == "sound" && item.replay.as_ref().is_some_and(|replay| replay.runtime)));
-        assert!(plan
-            .learned
-            .iter()
-            .any(|item| item.scheme == "law" && item.form == "valid" && item.replay.as_ref().is_some_and(|replay| !replay.runtime)));
+        assert!(plan.learned.iter().any(|item| item.scheme == "law"
+            && item.form == "sound"
+            && item.replay.as_ref().is_some_and(|replay| replay.runtime)));
+        assert!(plan.learned.iter().any(|item| item.scheme == "law"
+            && item.form == "valid"
+            && item.replay.as_ref().is_some_and(|replay| !replay.runtime)));
         assert!(!plan.learned.iter().any(|item| item.form == "output_only"));
-        assert!(plan
-            .learned
-            .iter()
-            .all(|item| item.sources.iter().all(|source| source.starts_with("library:"))));
+        assert!(plan.learned.iter().all(|item| {
+            item.sources
+                .iter()
+                .all(|source| source.starts_with("library:"))
+        }));
     }
 
     #[test]
@@ -1273,9 +1503,10 @@ mod tests {
                 &[],
                 "library:books/rust_book.pdf",
             )],
+            ..Default::default()
         };
-        let error = plan_program_with_learned(request, &incompatible)
-            .expect_err("construction conflict");
+        let error =
+            plan_program_with_learned(request, &incompatible).expect_err("construction conflict");
         assert!(error.contains("learned form conflict"), "{error}");
         // A required law whose plan-fact body cannot derive refuses.
         let unmet = LearnedContext {
@@ -1292,8 +1523,187 @@ mod tests {
                     "library:books/rust_book.pdf",
                 )
             }],
+            ..Default::default()
         };
         let error = plan_program_with_learned(request, &unmet).expect_err("law conflict");
         assert!(error.contains("learned law conflict"), "{error}");
+    }
+
+    #[test]
+    fn learned_spatial_and_guarded_forms_drive_layout_and_modes() {
+        use crate::kinetic::GuardedExample;
+        use crate::spatial::{Axis, Enclosure, Lattice, SpatialAtom, SpatialComposition};
+        let request = "a 28x31 maze with ghosts, pellets, score, arrows and wrap tunnels";
+        let plain = plan_program(request).expect("plain");
+        let composition = SpatialComposition {
+            name: "learned_portal",
+            atoms: vec![
+                SpatialAtom::ClosedBoundary,
+                SpatialAtom::WallLattice(Lattice {
+                    block_w: 1,
+                    block_h: 2,
+                    pitch_x: 5,
+                    pitch_y: 4,
+                    offset_x: 2,
+                    offset_y: 3,
+                }),
+                SpatialAtom::CentralEnclosure(Enclosure {
+                    half_width: 4,
+                    half_height: 2,
+                }),
+                SpatialAtom::PortalEdge,
+                SpatialAtom::MirrorAxis(Axis::Vertical),
+                SpatialAtom::ConnectedFree,
+                SpatialAtom::StartAnchors,
+            ],
+        };
+        let guarded = crate::kinetic::induce_guarded(
+            &[
+                GuardedExample::new(
+                    "adversary",
+                    "pursue",
+                    "special",
+                    &[("window", "open")],
+                    "evade",
+                ),
+                GuardedExample::new(
+                    "adversary",
+                    "evade",
+                    "contact",
+                    &[("window", "open")],
+                    "return",
+                ),
+                GuardedExample::new(
+                    "adversary",
+                    "evade",
+                    "contact",
+                    &[("window", "closed")],
+                    "pursue",
+                ),
+                GuardedExample::new(
+                    "adversary",
+                    "evade",
+                    "window_expire",
+                    &[("window", "closed")],
+                    "pursue",
+                ),
+                GuardedExample::new(
+                    "adversary",
+                    "return",
+                    "home",
+                    &[("window", "closed")],
+                    "pursue",
+                ),
+            ],
+            &[GuardedExample::new(
+                "adversary",
+                "evade",
+                "contact",
+                &[("window", "unknown")],
+                "return",
+            )],
+        )
+        .expect("guarded");
+        let context = LearnedContext {
+            model_id: Some("structural_test".to_string()),
+            spatial: vec![LearnedSpatial {
+                name: "learned_portal".to_string(),
+                composition: composition.clone(),
+                sources: vec!["structural:test".to_string()],
+                provenance: vec!["structural:test#spatial".to_string()],
+            }],
+            kinetic: vec![LearnedKinetic {
+                name: "guarded_modes".to_string(),
+                kinetic: guarded,
+                sources: vec!["structural:test".to_string()],
+                provenance: vec!["structural:test#kinetic".to_string()],
+            }],
+            ..Default::default()
+        };
+        let learned = plan_program_with_learned(request, &context).expect("learned");
+        let learned_layout = learned.spatial.as_ref().expect("layout");
+        assert_eq!(learned_layout.form, composition.name);
+        assert_eq!(learned_layout.atoms, composition.atoms);
+        assert_ne!(
+            learned_layout.rows,
+            plain.spatial.as_ref().expect("plain layout").rows,
+            "learned spatial composition must change the generated layout"
+        );
+        assert!(
+            learned
+                .learned
+                .iter()
+                .any(|item| item.scheme == "spatial" && item.form == "learned_portal")
+        );
+        let kinetic = learned.kinetic.as_ref().expect("kinetic");
+        assert_eq!(kinetic.learned_form.as_deref(), Some("guarded_modes"));
+        assert!(kinetic.transitions.iter().any(|transition| {
+            transition.event == "contact"
+                && transition.guards == vec![("window".to_string(), "open".to_string())]
+                && transition.to == "return"
+        }));
+        assert!(
+            plain
+                .kinetic
+                .as_ref()
+                .expect("plain kinetic")
+                .transitions
+                .iter()
+                .all(|transition| transition.guards.is_empty())
+        );
+        assert!(
+            learned
+                .learned
+                .iter()
+                .any(|item| item.scheme == "kinetic" && item.form == "guarded_modes")
+        );
+
+        // A spatial form that cannot solve the board refuses by name.
+        let huge = SpatialComposition {
+            name: "too_large",
+            atoms: vec![SpatialAtom::CentralEnclosure(Enclosure {
+                half_width: 40,
+                half_height: 40,
+            })],
+        };
+        let invalid_spatial = LearnedContext {
+            model_id: Some("bad".to_string()),
+            spatial: vec![LearnedSpatial {
+                name: "too_large".to_string(),
+                composition: huge,
+                sources: vec!["structural:test".to_string()],
+                provenance: vec![],
+            }],
+            ..Default::default()
+        };
+        let error =
+            plan_program_with_learned(request, &invalid_spatial).expect_err("spatial conflict");
+        assert!(error.contains("learned spatial conflict"), "{error}");
+
+        // A guarded form using a state outside the composed kinetic form refuses.
+        let bad_kinetic = crate::kinetic::induce_guarded(
+            &[GuardedExample::new(
+                "adversary",
+                "dancing",
+                "special",
+                &[],
+                "dancing",
+            )],
+            &[],
+        )
+        .expect("guarded");
+        let invalid_kinetic = LearnedContext {
+            model_id: Some("bad".to_string()),
+            kinetic: vec![LearnedKinetic {
+                name: "dancing".to_string(),
+                kinetic: bad_kinetic,
+                sources: vec!["structural:test".to_string()],
+                provenance: vec![],
+            }],
+            ..Default::default()
+        };
+        let error =
+            plan_program_with_learned(request, &invalid_kinetic).expect_err("kinetic conflict");
+        assert!(error.contains("learned kinetic conflict"), "{error}");
     }
 }

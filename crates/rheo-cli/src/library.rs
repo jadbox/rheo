@@ -14,7 +14,7 @@
 use crate::ask;
 use rheo_library as lib;
 use rheo_reason::json::Json;
-use rheo_reason::learned::{LearnedContext, LearnedForm};
+use rheo_reason::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,10 @@ use std::process::ExitCode;
 pub(crate) fn library_dir() -> PathBuf {
     lib::library_dir()
 }
+
+const STRUCTURAL_FILE: &str = "structural-model.rheom";
+
+type StructuralModel = (Option<String>, Vec<LearnedSpatial>, Vec<LearnedKinetic>);
 
 /// Forms learned from global-library sources, if a shape model is present.
 pub(crate) fn learned_context() -> LearnedContext {
@@ -56,9 +60,24 @@ pub(crate) fn learned_context() -> LearnedContext {
             .pattern
             .get("name")
             .and_then(serde_json::Value::as_str)
-            .or_else(|| shape.pattern.get("form").and_then(serde_json::Value::as_str))
-            .or_else(|| shape.pattern.get("relation").and_then(serde_json::Value::as_str))
-            .or_else(|| shape.pattern.get("kind").and_then(serde_json::Value::as_str))
+            .or_else(|| {
+                shape
+                    .pattern
+                    .get("form")
+                    .and_then(serde_json::Value::as_str)
+            })
+            .or_else(|| {
+                shape
+                    .pattern
+                    .get("relation")
+                    .and_then(serde_json::Value::as_str)
+            })
+            .or_else(|| {
+                shape
+                    .pattern
+                    .get("kind")
+                    .and_then(serde_json::Value::as_str)
+            })
             .unwrap_or(&shape.scheme)
             .to_string();
         let phases = shape
@@ -183,10 +202,139 @@ pub(crate) fn learned_context() -> LearnedContext {
             }
         }
     }
+    let (structural_id, spatial, kinetic) =
+        load_structural_model(&dir.join(STRUCTURAL_FILE)).unwrap_or_default();
+    let model_id = match structural_id {
+        Some(id) => format!("{model_id} structural:{id}"),
+        None => model_id,
+    };
     LearnedContext {
         model_id: Some(model_id),
         forms,
+        spatial,
+        kinetic,
     }
+}
+
+/// Load a structural model of layout and guarded-transition examples. Each
+/// example set is induced through the generic spatial/kinetic inducers; a
+/// malformed or inconsistent example set refuses by name.
+pub(crate) fn load_structural_model(path: &Path) -> Result<StructuralModel, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((None, Vec::new(), Vec::new()));
+        }
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let model_id = value
+        .get("model_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    let string_list = |item: Option<&serde_json::Value>| -> Vec<String> {
+        item.and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut spatial = Vec::new();
+    for entry in value
+        .get("spatial")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = entry
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("structural spatial form needs a name")?
+            .to_string();
+        let examples: Vec<Vec<String>> = entry
+            .get("examples")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| format!("structural spatial form `{name}` needs examples"))?
+            .iter()
+            .map(|example| string_list(Some(example)))
+            .collect();
+        let composition = rheo_reason::spatial::induce(&examples)
+            .map_err(|reason| format!("structural spatial form `{name}`: {reason}"))?;
+        spatial.push(LearnedSpatial {
+            name,
+            composition,
+            sources: string_list(entry.get("sources")),
+            provenance: string_list(entry.get("provenance")),
+        });
+    }
+    let mut kinetic = Vec::new();
+    for entry in value
+        .get("kinetic")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = entry
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("structural kinetic form needs a name")?
+            .to_string();
+        let examples = |key: &str| -> Result<Vec<rheo_reason::kinetic::GuardedExample>, String> {
+            let mut out = Vec::new();
+            for item in entry
+                .get(key)
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let field = |key: &str| {
+                    item.get(key)
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                        .ok_or_else(|| format!("structural kinetic form `{name}` needs `{key}`"))
+                };
+                let role = field("role")?;
+                let state = field("state")?;
+                let event = field("event")?;
+                let next = field("next")?;
+                let features: Vec<(String, String)> = item
+                    .get("features")
+                    .and_then(serde_json::Value::as_object)
+                    .map(|map| {
+                        map.iter()
+                            .filter_map(|(key, value)| {
+                                value.as_str().map(|value| (key.clone(), value.to_string()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                out.push(rheo_reason::kinetic::GuardedExample {
+                    role,
+                    state,
+                    event,
+                    features: features.into_iter().collect(),
+                    next,
+                });
+            }
+            Ok(out)
+        };
+        let positives = examples("positives")?;
+        let negatives = examples("negatives")?;
+        let induced = rheo_reason::kinetic::induce_guarded(&positives, &negatives)
+            .map_err(|reason| format!("structural kinetic form `{name}`: {reason}"))?;
+        kinetic.push(LearnedKinetic {
+            name,
+            kinetic: induced,
+            sources: string_list(entry.get("sources")),
+            provenance: string_list(entry.get("provenance")),
+        });
+    }
+    Ok((model_id, spatial, kinetic))
 }
 
 fn push_words(text: &str, out: &mut BTreeSet<String>) {

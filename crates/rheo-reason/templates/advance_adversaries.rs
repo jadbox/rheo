@@ -1,12 +1,14 @@
 fn {place_adversaries}({state}: &mut {state_ty}, count: i32) {
     {state}.adversaries.clear();
     {state}.modes.clear();
+    {state}.released.clear();
     for i in 0..count {
         let seed = ADVERSARY_STARTS[(i as usize) % ADVERSARY_STARTS.len()];
         {state}
             .adversaries
             .push(nearest_free({state}, seed.0, seed.1));
         {state}.modes.push(MODE_PURSUE);
+        {state}.released.push(false);
     }
 }
 
@@ -46,20 +48,13 @@ fn role_distances({state}: &{state_ty}, target: (i32, i32)) -> Vec<i32> {
 }
 
 fn {advance_adversaries}({state}: &mut {state_ty}) {
-    if {state}.mode_window > 0 {
-        {state}.mode_window -= 1;
-        if {state}.mode_window == 0 {
-            for mode in {state}.modes.iter_mut() {
-                if *mode == MODE_EVADE {
-                    *mode = MODE_PURSUE;
-                }
-            }
-        }
-    }
     let width = {state}.width;
     let height = {state}.height;
     let pursue_dist = role_distances({state}, {state}.actor);
     for index in 0..{state}.adversaries.len() {
+        if !{state}.released.get(index).copied().unwrap_or(true) {
+            continue;
+        }
         let mode = {state}
             .modes
             .get(index)
@@ -68,7 +63,7 @@ fn {advance_adversaries}({state}: &mut {state_ty}) {
         let home = ADVERSARY_STARTS[index % ADVERSARY_STARTS.len()];
         let adversary = {state}.adversaries[index];
         if mode == MODE_RETURN && adversary == home {
-            {state}.modes[index] = MODE_PURSUE;
+            {transition_mode}({state}, index, "home");
             continue;
         }
         let dist = if mode == MODE_RETURN {
@@ -109,7 +104,7 @@ fn {advance_adversaries}({state}: &mut {state_ty}) {
         if best != adversary {
             {state}.adversaries[index] = best;
             if mode == MODE_RETURN && best == home {
-                {state}.modes[index] = MODE_PURSUE;
+                {transition_mode}({state}, index, "home");
             }
         }
     }

@@ -15,15 +15,6 @@ fn {collect_at_actor}({state}: &mut {state_ty}) {
     {
         {state}.sparse.remove(at);
         {state}.score += {score}(2);
-        {state}.mode_window = WINDOW_TICKS;
-        for mode in {state}.modes.iter_mut() {
-            if *mode == MODE_PURSUE {
-                *mode = MODE_EVADE;
-            }
-        }
+        {open_window}({state});
     }
-}
-
-fn {goal_met}({state}: &{state_ty}) -> bool {
-    {state}.collectibles.is_empty() && {state}.sparse.is_empty()
 }

@@ -65,6 +65,11 @@ fn main() {
         adversaries: Vec::new(),
         modes: Vec::new(),
         mode_window: 0,
+        lives: START_LIVES,
+        tick: 0,
+        released: Vec::new(),
+        wave: 0,
+        wave_clock: 0,
         score: 0,
         over: false,
     };
@@ -116,21 +121,34 @@ fn main() {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
             }
         }
+        {release_adversaries}(&mut {state});
+        {advance_wave}(&mut {state});
         {move_actor}(&mut {state});
         {advance_adversaries}(&mut {state});
+        {advance_window}(&mut {state});
         {resolve_contact}(&mut {state});
         {collect_at_actor}(&mut {state});
         {render}(&{state});
         frames += 1;
         if trace {
+            let modes = {state}
+                .modes
+                .iter()
+                .map(|mode| mode.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
             println!(
-                "trace {{\"score\":{},\"over\":{},\"actor\":[{},{}],\"collectibles\":{},\"adversaries\":{}}}",
+                "trace {{\"score\":{},\"over\":{},\"actor\":[{},{}],\"collectibles\":{},\"adversaries\":{},\"lives\":{},\"window\":{},\"modes\":[{}],\"wave\":{}}}",
                 {state}.score,
                 {state}.over,
                 {state}.actor.0,
                 {state}.actor.1,
                 {state}.collectibles.len() + {state}.sparse.len(),
-                {state}.adversaries.len()
+                {state}.adversaries.len(),
+                {state}.lives,
+                {state}.mode_window,
+                modes,
+                {state}.wave
             );
             let _ = std::io::stdout().flush();
         }

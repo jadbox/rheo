@@ -379,3 +379,23 @@ comparison: with model `tmpagents/pacman-causal-model` (3/3 matched, report
 learned plan fields). Remaining T30 work: induced spatial composition must
 choose the layout and learned guarded transitions must configure the kinetic
 mode machine.
+
+
+**Phase 2 / T30 + T31: causal structural forms and composed gameplay
+(2026-12-16).** `learned::apply_structure` now applies structural forms learned
+from examples, not only citations: a spatial composition induced by
+`spatial::induce` replaces the cue-selected layout, and a guarded transition
+form induced by `kinetic::induce_guarded` replaces the base kinetic table.
+The CLI loads both from `models/structural-model.rheom`; incompatible layouts
+or transitions refuse by name. Generated source emits the generic mode table
+(`MODE_TRANSITIONS`) and trace fields `lives`, `window`, `modes`, `wave`.
+Gameplay kinetics is decomposed into composed forms/templates:
+`resource_pool`, `respawn`, `release_schedule`, `wave_schedule`,
+`power_window`, `exhaustion_goal`, with `collect_at_actor`,
+`resolve_contact`, and `advance_adversaries` split by mechanic. Request config
+(`lives=`, `release=`, `wave=`, `wave_evade=`, `window=`) changes constants
+without a new branch. Dogfood: with model `tmpagents/pacman-t30-t31` 3/3
+matched (12 tests, report `.rheo/reports/2f7d14bbca42ed2b.json`, induced wall
+layout differs from default, guarded contact transition); empty model
+`tmpagents/pacman-t30-empty` 3/3 matched (11 tests, report
+`.rheo/reports/ace078c441eebab3.json`, default layout, unguarded transitions).
