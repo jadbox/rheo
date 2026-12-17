@@ -368,12 +368,24 @@
   `.rheo/reports/e024db94636235e8.json`, 12 generated tests; rule-mutant test
   kills all six.
 
-- [ ] **Phase 2 / T33 — Explicit asset presentation manifest.**
+- [x] **Phase 2 / T33 — Explicit asset presentation manifest.**
   Remove ghost/mouth/board art geometry from engine templates. Presentation
   input is a manifest mapping role/state/frame to glyph or SVG/bitmap asset
   id/path; the engine renders only declared assets and refuses missing ids.
   *Falsifier:* a game shape is embedded in an engine template; swapping assets
   requires template edits; a missing asset silently falls back.
+  *Done (2026-12-16):* `assets:` directive loads a JSON manifest mapping asset
+  ids (`role` / `role.state`) to SVG fragments, SVG paths, bitmap paths (data
+  URI), or terminal glyphs. `Presentation::check_states_against` refuses any
+  undeclared role/state id; missing asset files and inline shape tokens refuse
+  by name. `role_render_vector` contains no geometry, only `draw_asset` calls;
+  `presentation::asset_source` embeds declared assets as Rust constants and
+  panics on undeclared runtime ids. Fixture manifest under
+  `crates/rheo-reason/tests/fixtures/vector/manifest.json`. Dogfood
+  `tmpagents/t33-vector` (9/9 matched, report
+  `.rheo/reports/7fe0ac24d5925299.json`) has `Presentation assets manifest` and
+  `draw_asset`, no `draw_shape`/shape constants; template geometry test forbids
+  polygons/paths/ghost/wedge/old mode glyphs in the engine template.
 
 - [ ] **Phase 2 / T34 — Prose ↔ code and form-driven heal.**
   A feature document supplies definitions/rules/acceptance through the same

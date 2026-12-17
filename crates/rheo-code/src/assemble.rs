@@ -718,6 +718,9 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     if let Some(kinetic) = &plan.kinetic {
         parts.push(rheo_reason::kinetic::source(kinetic));
     }
+    if let Some(presentation) = rheo_reason::presentation::asset_source(&plan.presentation) {
+        parts.push(presentation);
+    }
     for component in &plan.components {
         match &component.realization {
             Realization::Missing(reason) => {
@@ -1101,15 +1104,11 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
         ("wall_r", wall.rgb.0.to_string()),
         ("wall_g", wall.rgb.1.to_string()),
         ("wall_b", wall.rgb.2.to_string()),
-        ("actor_shape", actor.shape.code().to_string()),
-        ("adversary_shape", adversary.shape.code().to_string()),
-        ("collectible_shape", collectible.shape.code().to_string()),
-        ("wall_shape", wall.shape.code().to_string()),
         ("actor_fill", actor.fill.clone()),
         ("adversary_fill", adversary.fill.clone()),
         ("collectible_fill", collectible.fill.clone()),
         ("wall_fill", wall.fill.clone()),
-        ("bg_fill", "#070712".to_string()),
+        ("bg_fill", presentation.background().to_string()),
     ];
     for (hole, value) in presentation_bindings {
         bindings.insert(hole, value);
@@ -1224,31 +1223,30 @@ mod tests {
         );
         assert!(!terminal_source.contains("#............##............#"));
 
-        let neutral_vector = rheo_reason::program_plan::plan_program(
-            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg",
-        )
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../rheo-reason/tests/fixtures/vector/manifest.json"
+        );
+        let neutral_vector = rheo_reason::program_plan::plan_program(&format!(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg assets: {manifest}"
+        ))
         .expect("vector");
         let neutral_program = assemble(&neutral_vector, "maze").expect("assemble");
         let neutral_source = neutral_program.file("src/main.rs").expect("main");
         assert!(
-            neutral_source.contains("const ADVERSARY_SHAPE: u8 = 6;"),
+            neutral_source.contains("Presentation assets manifest:"),
             "{neutral_source}"
         );
+        assert!(neutral_source.contains("fn presentation_asset"), "{neutral_source}");
+        assert!(neutral_source.contains("fn draw_asset"), "{neutral_source}");
+        assert!(!neutral_source.contains("fn draw_shape"), "{neutral_source}");
+        assert!(!neutral_source.contains("ADVERSARY_SHAPE"), "{neutral_source}");
         assert!(
             neutral_program
                 .templated
                 .iter()
                 .any(|name| name == "role_render_vector")
         );
-
-        let explicit = rheo_reason::program_plan::plan_program(
-            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg actor=wedge adversary=ghost",
-        )
-        .expect("vector explicit");
-        let explicit_program = assemble(&explicit, "maze").expect("assemble");
-        let explicit_source = explicit_program.file("src/main.rs").expect("main");
-        assert!(explicit_source.contains("const ACTOR_SHAPE: u8 = 8;"));
-        assert!(explicit_source.contains("const ADVERSARY_SHAPE: u8 = 7;"));
     }
 
     #[test]

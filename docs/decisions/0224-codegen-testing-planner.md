@@ -503,3 +503,21 @@ sparse-window expectation reads a learned template's constant override when a
 book template replaces `window_ticks`. Dogfood `tmpagents/t32-portal` with
 model: 10/10 matched, report `.rheo/reports/e024db94636235e8.json`, 12
 generated tests; `form_mutation::` kills all six rule mutants.
+
+
+**Phase 2 / T33: explicit asset presentation manifest (2026-12-16).**
+`Presentation::parse` now accepts `assets:` (or `assets=` inside `graphics:`)
+JSON manifest: `assets` maps ids `role`/`role.state` to inline SVG fragments,
+SVG file paths, bitmap paths (embedded as data URIs), and `glyphs` supplies
+terminal glyphs; `background` supplies the SVG canvas fill. `VectorShape`,
+shape codes, and all ghost/mouth/board geometry are removed from
+`presentation.rs` and `role_render_vector`; the template only calls
+`draw_asset(role, state, ...)`. `presentation::asset_source` embeds declared
+assets as Rust raw constants and panics on undeclared ids; planning refuses
+missing manifest, missing files, missing role/state ids, and inline shape
+tokens instead of falling back. Fixture manifest at
+`crates/rheo-reason/tests/fixtures/vector/manifest.json`. Dogfood
+`tmpagents/t33-vector` with `graphics: vector-svg assets: ...` matched 9/9
+(report `.rheo/reports/7fe0ac24d5925299.json`); generated source contains
+`Presentation assets manifest`/`presentation_asset`/`draw_asset` and no
+`draw_shape` or shape constants. Swapping art changes only the manifest.

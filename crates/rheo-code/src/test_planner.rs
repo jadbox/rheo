@@ -613,9 +613,13 @@ mod tests {
 
     #[test]
     fn vector_presentation_checks_the_declared_frame_observation() {
-        let program = plan_program(
-            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg adversary=ghost",
-        )
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../rheo-reason/tests/fixtures/vector/manifest.json"
+        );
+        let program = plan_program(&format!(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg assets: {manifest}"
+        ))
         .expect("program plan");
         let plan = plan_for_program(&program, "maze", "request").expect("plan");
         assert_eq!(plan.form.as_deref(), Some("maze"));

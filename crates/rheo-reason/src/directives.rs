@@ -5,7 +5,7 @@
 //! three independent clauses. Directive text is stripped before form
 //! selection: a presentation shape or layout word never selects a form.
 
-pub const KEYS: [&str; 3] = ["graphics:", "spatial:", "level:"];
+pub const KEYS: [&str; 4] = ["graphics:", "spatial:", "level:", "assets:"];
 
 /// All values for one directive key, in request order.
 pub fn clauses(request: &str, key: &str) -> Vec<String> {

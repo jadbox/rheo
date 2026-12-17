@@ -316,7 +316,11 @@ mod tests {
     #[test]
     fn a_graphics_field_selects_the_declared_vector_renderer() {
         let mut feature = feature("a 20x20 maze with ghosts, pellets, score, and arrows");
-        feature.graphics = Some("vector-svg; actor=wedge; adversary=ghost".to_string());
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../rheo-reason/tests/fixtures/vector/manifest.json"
+        );
+        feature.graphics = Some(format!("vector-svg; assets={manifest}"));
         let generation = generate_feature(&feature);
         assert!(generation.ready(), "{generation:?}");
         assert!(generation.templated.iter().any(|name| name == "role_render_vector"));
@@ -326,7 +330,8 @@ mod tests {
             .find(|file| file.path.display().to_string() == "src/main.rs")
             .and_then(|file| file.after.as_deref())
             .expect("main.rs");
-        assert!(source.contains("const ADVERSARY_SHAPE: u8 = 7;"), "{source}");
+        assert!(source.contains("fn presentation_asset"), "{source}");
+        assert!(!source.contains("ADVERSARY_SHAPE"), "{source}");
     }
 
     #[test]

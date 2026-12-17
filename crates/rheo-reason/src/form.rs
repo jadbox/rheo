@@ -1052,9 +1052,13 @@ mod tests {
     fn vector_presentation_changes_only_the_declared_renderer() {
         let terminal =
             plan_program("a 20x20 maze with ghosts, pellets, score, arrows").expect("terminal");
-        let vector = plan_program(
-            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg actor=wedge adversary=ghost",
-        )
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/vector/manifest.json"
+        );
+        let vector = plan_program(&format!(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg assets: {manifest}"
+        ))
         .expect("vector");
         let realization = |plan: &ProgramPlan, kind: ComponentKind| {
             plan.components
@@ -1074,15 +1078,11 @@ mod tests {
             realization(&terminal, ComponentKind::Motion),
             realization(&vector, ComponentKind::Motion)
         );
-        assert_eq!(
-            vector
-                .presentation
-                .skin(crate::presentation::Role::Adversary)
-                .shape,
-            crate::presentation::VectorShape::Ghost
-        );
-        let error = plan_program("a 20x20 snake with food, score, wasd graphics: vector-svg")
-            .expect_err("unsupported surface");
+        assert!(vector.presentation.asset("adversary.evade").is_some());
+        let error = plan_program(&format!(
+            "a 20x20 snake with food, score, wasd graphics: vector-svg assets: {manifest}"
+        ))
+        .expect_err("unsupported surface");
         assert!(
             error.contains("not declared for the `grid_surface`"),
             "{error}"
