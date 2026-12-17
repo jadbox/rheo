@@ -10,7 +10,7 @@ pub struct ShapeSpec {
     pub surface_cues: &'static [(&'static str, &'static str)],
 }
 
-pub static SHAPE_SPECS: [ShapeSpec; 23] = [
+pub static SHAPE_SPECS: [ShapeSpec; 24] = [
     ShapeSpec { scheme: "definition", slots: &[("term", "term"), ("definiens", "clause")], surface_cues: &[("term", " is "), ("definiens", " defined as "), ("definiens", " refers to "), ("definiens", " means ")] },
     ShapeSpec { scheme: "conditional", slots: &[("premise", "clause"), ("conclusion", "clause")], surface_cues: &[("premise", "if "), ("conclusion", "then "), ("premise", "when "), ("conclusion", "implies ")] },
     ShapeSpec { scheme: "rule", slots: &[("head", "predicate"), ("body", "clause")], surface_cues: &[("body", ":-"), ("head", "Rule:"), ("head", "rule:")] },
@@ -34,6 +34,7 @@ pub static SHAPE_SPECS: [ShapeSpec; 23] = [
     ShapeSpec { scheme: "form", slots: &[("board", "term"), ("motion", "term"), ("collectibles", "term"), ("adversary", "term"), ("input", "term"), ("score", "term"), ("render", "term"), ("loop", "term")], surface_cues: &[] },
     ShapeSpec { scheme: "change_plan", slots: &[("rows", "change_rows")], surface_cues: &[] },
     ShapeSpec { scheme: "operation", slots: &[("subject", "term"), ("object", "term")], surface_cues: &[("operation", "fn "), ("operation", "func "), ("operation", "def "), ("operation", "function ")] },
+    ShapeSpec { scheme: "document_form", slots: &[], surface_cues: &[("definition", "Definition"), ("procedure", "1."), ("constraint", "Warning:"), ("example", "Example:"), ("code", "```")] },
 ];
 
 pub fn spec(scheme: &str) -> Option<&'static ShapeSpec> {

@@ -892,6 +892,7 @@ pub fn match_plan(
             1,
         );
     }
+    add_document_contracts(&mut contributions, plan, context);
     // Domain-model term forms: vocabulary shared across books that matches the
     // plan's component/effect vocabulary.
     let mut term_demand: BTreeSet<&str> = BTreeSet::new();
@@ -1111,6 +1112,100 @@ pub fn match_plan(
         law_count += 1;
     }
     Ok(contributions)
+}
+
+/// Supported document block forms constrain codegen only through their generic
+/// component tokens. Each match derives a replayable contract fact over actual
+/// plan facts; unsupported or unmatched forms never claim a codegen contract.
+fn add_document_contracts(
+    contributions: &mut Vec<LearnedContribution>,
+    plan: &ProgramPlan,
+    context: &LearnedContext,
+) {
+    let mut forms: Vec<(&LearnedForm, Vec<ComponentKind>)> = context
+        .forms
+        .iter()
+        .filter(|form| {
+            form.scheme == "document_form"
+                && form.sources.len() >= 2
+                && form.phases.iter().any(|block| block != "paragraph")
+                && !form.tokens.is_empty()
+        })
+        .filter_map(|form| {
+            let mut matched: Vec<ComponentKind> = plan
+                .components
+                .iter()
+                .filter(|component| {
+                    !matches!(component.realization, Realization::Missing(_))
+                        && form
+                            .tokens
+                            .iter()
+                            .any(|token| token == component.kind.label())
+                })
+                .map(|component| component.kind)
+                .collect();
+            matched.sort_by_key(|kind| kind.label());
+            matched.dedup();
+            (!matched.is_empty()).then_some((form, matched))
+        })
+        .collect();
+    forms.sort_by(|(left, left_matched), (right, right_matched)| {
+        right_matched
+            .len()
+            .cmp(&left_matched.len())
+            .then_with(|| right.sources.len().cmp(&left.sources.len()))
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    let facts = plan_facts(plan);
+    let mut seen = BTreeSet::new();
+    let mut matched_count = 0usize;
+    for (form, matched) in forms {
+        if matched_count >= 4 {
+            break;
+        }
+        let slug: String = form
+            .name
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() {
+                    ch.to_ascii_lowercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        if slug.is_empty() || !seen.insert(slug.clone()) {
+            continue;
+        }
+        let body: Vec<String> = matched
+            .iter()
+            .take(3)
+            .map(|kind| format!("has_component(program,{})", kind.label()))
+            .collect();
+        let rule = format!("learned_contract(program,{slug}) :- {}.", body.join(", "));
+        let derived = format!("learned_contract(program,{slug})");
+        if !derive_facts(std::slice::from_ref(&rule), &facts).contains(&derived) {
+            continue;
+        }
+        let labels: Vec<&str> = matched.iter().map(|kind| kind.label()).collect();
+        contributions.push(LearnedContribution {
+            scheme: "document_form".to_string(),
+            form: form.name.clone(),
+            obligation: format!(
+                "document blocks {} over components {}",
+                form.phases.join(" -> "),
+                labels.join("+")
+            ),
+            sources: form.sources.iter().take(4).cloned().collect(),
+            replay: Some(LearnedReplay {
+                rule,
+                derived,
+                runtime: false,
+            }),
+            witness: None,
+        });
+        matched_count += 1;
+    }
 }
 
 fn merged_sources(forms: &[&LearnedForm]) -> Vec<String> {
@@ -1946,5 +2041,92 @@ mod tests {
         let error =
             plan_program_with_learned(request, &invalid_kinetic).expect_err("kinetic conflict");
         assert!(error.contains("learned kinetic conflict"), "{error}");
+    }
+
+    #[test]
+    fn supported_document_forms_derive_replayable_plan_contracts() {
+        let mut document = form(
+            "document_form",
+            "doc_procedure_constraint",
+            &["order:procedure_before_constraint"],
+            &["procedure", "constraint"],
+            &["procedure", "constraint"],
+            &["render", "loop"],
+            "library:books/guide.pdf",
+        );
+        document.sources = vec![
+            "library:books/guide.pdf".to_string(),
+            "library:books/manual.pdf".to_string(),
+        ];
+        document.provenance = document
+            .sources
+            .iter()
+            .map(|source| format!("{source}#line:1-6"))
+            .collect();
+        let context = LearnedContext {
+            model_id: Some("document_model".to_string()),
+            forms: vec![document.clone()],
+            ..Default::default()
+        };
+        let request = "a 20x20 maze with ghosts, pellets, score, arrows";
+        let plan = plan_program_with_learned(request, &context).expect("document plan");
+        let contribution = plan
+            .learned
+            .iter()
+            .find(|item| item.scheme == "document_form")
+            .expect("document form contribution");
+        assert_eq!(contribution.form, "doc_procedure_constraint");
+        assert!(contribution.replay.is_some(), "{contribution:?}");
+        let witness = contribution.witness.as_ref().expect("causal witness");
+        assert_eq!(witness.scope, "test");
+        assert_ne!(witness.before, witness.after);
+        let source = replay_source(&plan).expect("replay source");
+        assert!(
+            source.contains("learned_contract(program,doc_procedure_constraint)"),
+            "{source}"
+        );
+        assert!(source.contains("has_component(program,render)"), "{source}");
+
+        let unmatched = LearnedContext {
+            model_id: Some("document_model".to_string()),
+            forms: vec![LearnedForm {
+                tokens: vec!["persist".to_string()],
+                ..document
+            }],
+            ..Default::default()
+        };
+        let plan = plan_program_with_learned(request, &unmatched).expect("unmatched plan");
+        assert!(
+            !plan
+                .learned
+                .iter()
+                .any(|item| item.scheme == "document_form"),
+            "{:?}",
+            plan.learned
+        );
+
+        let single = form(
+            "document_form",
+            "doc_procedure",
+            &[],
+            &["procedure"],
+            &["procedure"],
+            &["render", "loop"],
+            "library:books/guide.pdf",
+        );
+        let single_context = LearnedContext {
+            model_id: Some("document_model".to_string()),
+            forms: vec![single],
+            ..Default::default()
+        };
+        let plan = plan_program_with_learned(request, &single_context).expect("single plan");
+        assert!(
+            !plan
+                .learned
+                .iter()
+                .any(|item| item.scheme == "document_form"),
+            "single-source document forms must abstain: {:?}",
+            plan.learned
+        );
     }
 }

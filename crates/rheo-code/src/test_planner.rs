@@ -659,6 +659,61 @@ mod tests {
     }
 
     #[test]
+    fn supported_document_forms_add_replayable_contracts_to_the_test_plan() {
+        use rheo_reason::learned::{LearnedContext, LearnedForm};
+        let form = LearnedForm {
+            scheme: "document_form".to_string(),
+            name: "doc_procedure_constraint".to_string(),
+            constraints: vec!["order:procedure_before_constraint".to_string()],
+            slots: vec!["procedure".to_string(), "constraint".to_string()],
+            phases: vec!["procedure".to_string(), "constraint".to_string()],
+            tokens: vec!["render".to_string(), "loop".to_string()],
+            expression: "blocks: procedure -> constraint".to_string(),
+            sources: vec![
+                "library:books/guide.pdf".to_string(),
+                "library:books/manual.pdf".to_string(),
+            ],
+            provenance: vec![
+                "library:books/guide.pdf#line:1-6".to_string(),
+                "library:books/manual.pdf#line:1-6".to_string(),
+            ],
+        };
+        let context = LearnedContext {
+            model_id: Some("document_model".to_string()),
+            forms: vec![form],
+            ..Default::default()
+        };
+        let program = rheo_reason::program_plan::plan_program_with_learned(
+            "a 20x20 maze with ghosts, pellets, score, arrows",
+            &context,
+        )
+        .expect("document plan");
+        let plan = plan_for_program(&program, "maze", "request").expect("test plan");
+        let laws = plan.learned_laws.expect("learned laws");
+        assert!(
+            laws.rules
+                .iter()
+                .any(|rule| rule.contains("learned_contract(program,doc_procedure_constraint)")),
+            "{laws:?}"
+        );
+        assert!(
+            laws.expected
+                .contains(&"learned_contract(program,doc_procedure_constraint)".to_string()),
+            "{laws:?}"
+        );
+        assert!(
+            laws.facts
+                .contains(&"has_component(program,render)".to_string()),
+            "{laws:?}"
+        );
+        assert!(
+            laws.facts
+                .contains(&"has_component(program,loop)".to_string()),
+            "{laws:?}"
+        );
+    }
+
+    #[test]
     fn a_plan_without_core_form_obligations_is_a_named_gap() {
         let mut program = plan_program("a 20x20 snake with food, score, wasd").expect("plan");
         for component in &mut program.components {

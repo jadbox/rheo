@@ -17,6 +17,7 @@ pub mod explore;
 pub mod finding;
 pub mod form;
 pub mod form_admission;
+pub mod form_blocks;
 pub mod form_document_admission;
 pub mod form_document_ground;
 pub mod form_model;

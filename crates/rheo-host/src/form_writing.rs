@@ -24,6 +24,30 @@ fn is_explicit_writing_cue(question: &str) -> bool {
         .any(|prefix| lower.starts_with(prefix))
 }
 
+/// Resolve a requested writing shape to a supported learned document form
+/// (`procedure` -> `doc_procedure`) when no authored form owns the name.
+fn learned_document_shape(
+    compiled: &form_model::CompiledFormModel,
+    requested: &str,
+) -> Option<String> {
+    let id = format!("doc_{requested}");
+    let mut forms: Vec<&rheo_reason::form_spec::FormSpec> = compiled
+        .catalog
+        .learned
+        .iter()
+        .filter(|form| form.scheme == rheo_reason::form_spec::FormScheme::Document && form.id == id)
+        .collect();
+    forms.sort_by(|left, right| {
+        right
+            .provenance
+            .sources
+            .len()
+            .cmp(&left.provenance.sources.len())
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    forms.first().map(|form| form.id.clone())
+}
+
 fn guide_label(id: &str) -> String {
     Path::new(id)
         .file_name()
@@ -96,10 +120,10 @@ pub fn write_document(
     explicit_model: Option<&Path>,
     include_library: bool,
 ) -> Result<Option<WritingOutcome>, String> {
-    let Some(goal) = parse_writing_goal(question) else {
+    let Some(mut goal) = parse_writing_goal(question) else {
         return Ok(None);
     };
-    let shape = goal
+    let requested_shape = goal
         .shape
         .clone()
         .ok_or_else(|| "writing goal has no shape".to_string())?;
@@ -110,6 +134,14 @@ pub fn write_document(
         domain_model,
         ..
     } = form_model::load_snapshot(explicit_model)?;
+    let shape = if compiled.catalog.find(&requested_shape).is_some() {
+        requested_shape
+    } else if let Some(learned) = learned_document_shape(&compiled, &requested_shape) {
+        goal = goal.shape(learned.clone());
+        learned
+    } else {
+        requested_shape
+    };
     if compiled.catalog.find(&shape).is_none() {
         if is_explicit_writing_cue(question) {
             return Ok(Some(refusal(
@@ -548,6 +580,46 @@ renderer: paragraph_default
                 .unwrap()
                 .contains("missing required slot")
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn learned_document_shape_resolves_to_a_doc_form_and_writes() {
+        let dir = model_dir();
+        let draft = crate::form_blocks::extract(
+            "# Procedure\n\n1. Read the input value.\n2. Return the output.\n",
+        )
+        .into_iter()
+        .find(|draft| draft.blocks == vec!["procedure"])
+        .expect("procedure draft");
+        let shape = crate::model::ShapeRecord::new(
+            crate::form_blocks::DOCUMENT_SCHEME,
+            draft.shape_slots(),
+            draft.shape_pattern(),
+            vec![crate::model::ShapeProvenance {
+                source: "library:docs/procedure.md".to_string(),
+                source_hash: "hash".to_string(),
+                kind: "library".to_string(),
+                locator: draft.locator,
+            }],
+        );
+        let mut shape_model = crate::model::ShapeModel::empty();
+        shape_model.upsert(shape);
+        shape_model.normalize();
+        shape_model.model_id = shape_model.compute_id();
+        let manifest = crate::model::ShapeManifest {
+            model_id: shape_model.model_id.clone(),
+            ..Default::default()
+        };
+        crate::model::save(&dir, &shape_model, &manifest).unwrap();
+        let outcome = write_document("write a procedure about Clifford math", Some(&dir), false)
+            .expect("write")
+            .expect("writing route");
+        assert!(outcome.ok, "{}", outcome.report);
+        assert_eq!(outcome.report["shape"], "doc_procedure");
+        assert_eq!(outcome.report["parse"]["ok"], true);
+        let answer = outcome.report["answer"].as_str().unwrap();
+        assert!(answer.contains("Clifford algebra"), "{answer}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

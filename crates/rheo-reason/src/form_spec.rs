@@ -27,6 +27,7 @@ pub enum FormScheme {
     Conditional,
     Operation,
     Definition,
+    Document,
     Law,
     Term,
     Other(String),
@@ -45,6 +46,7 @@ impl FormScheme {
             "conditional" => Self::Conditional,
             "operation" => Self::Operation,
             "definition" => Self::Definition,
+            "document_form" | "document" => Self::Document,
             "law" => Self::Law,
             "term" => Self::Term,
             other => Self::Other(other.to_string()),
@@ -63,6 +65,7 @@ impl FormScheme {
             Self::Conditional => "conditional",
             Self::Operation => "operation",
             Self::Definition => "definition",
+            Self::Document => "document_form",
             Self::Law => "law",
             Self::Term => "term",
             Self::Other(other) => other,
@@ -137,6 +140,16 @@ pub enum SlotKind {
     Paragraph,
     Section,
     Term,
+    DefinitionBlock,
+    Procedure,
+    Constraint,
+    Example,
+    Reference,
+    Code,
+    Table,
+    Note,
+    List,
+    Proof,
     TemplateParam,
     Other(String),
 }
@@ -165,6 +178,16 @@ impl SlotKind {
             "paragraph" | "paragraphs" | "body" | "line" | "stanza" => Self::Paragraph,
             "section" | "title" | "conclusion" | "intro" | "outline" => Self::Section,
             "term" | "topic" | "constant" => Self::Term,
+            "definition" => Self::DefinitionBlock,
+            "procedure" | "steps" => Self::Procedure,
+            "constraint" | "requirement" | "warning" => Self::Constraint,
+            "example" | "examples" => Self::Example,
+            "reference" => Self::Reference,
+            "code" | "listing" => Self::Code,
+            "table" => Self::Table,
+            "note" => Self::Note,
+            "list" => Self::List,
+            "proof" => Self::Proof,
             other => match canonical(other) {
                 "state" => Self::State,
                 "input" => Self::Input,
@@ -180,6 +203,16 @@ impl SlotKind {
                 "power" => Self::Power,
                 "goal" => Self::Goal,
                 "statement" => Self::Statement,
+                "definition" => Self::DefinitionBlock,
+                "procedure" => Self::Procedure,
+                "constraint" => Self::Constraint,
+                "example" => Self::Example,
+                "reference" => Self::Reference,
+                "code" => Self::Code,
+                "table" => Self::Table,
+                "note" => Self::Note,
+                "list" => Self::List,
+                "proof" => Self::Proof,
                 _ => Self::Other(other.to_string()),
             },
         }
@@ -208,6 +241,16 @@ impl SlotKind {
             "paragraph" => Self::Paragraph,
             "section" => Self::Section,
             "term" => Self::Term,
+            "definition_block" | "definition-block" => Self::DefinitionBlock,
+            "procedure" => Self::Procedure,
+            "constraint" => Self::Constraint,
+            "example" => Self::Example,
+            "reference" => Self::Reference,
+            "code" => Self::Code,
+            "table" => Self::Table,
+            "note" => Self::Note,
+            "list" => Self::List,
+            "proof" => Self::Proof,
             "param" | "template_param" | "template-param" => Self::TemplateParam,
             other => Self::Other(other.to_string()),
         }
@@ -236,6 +279,16 @@ impl SlotKind {
             Self::Paragraph => "paragraph",
             Self::Section => "section",
             Self::Term => "term",
+            Self::DefinitionBlock => "definition",
+            Self::Procedure => "procedure",
+            Self::Constraint => "constraint",
+            Self::Example => "example",
+            Self::Reference => "reference",
+            Self::Code => "code",
+            Self::Table => "table",
+            Self::Note => "note",
+            Self::List => "list",
+            Self::Proof => "proof",
             Self::TemplateParam => "param",
             Self::Other(other) => other,
         }
@@ -630,6 +683,11 @@ impl PlanGoal {
                 }
                 for (before, after) in &spec.order {
                     demand = demand.phase(before.clone()).phase(after.clone());
+                }
+                if let FormBody::Learned { phases, .. } = &spec.body {
+                    for phase in phases {
+                        demand = demand.phase(phase.clone());
+                    }
                 }
                 for (key, value) in &spec.defaults {
                     let slot = key.split('.').next().unwrap_or(key.as_str());

@@ -932,6 +932,11 @@ fn reorder_candidates_by_shape(outcome: &mut lib::AskOutcome, question: &str) ->
     let mut matching: BTreeMap<String, usize> = BTreeMap::new();
     let mut total: BTreeMap<String, usize> = BTreeMap::new();
     for shape in &model.shapes {
+        // Document block forms steer document/codegen structure; they are not
+        // discourse shapes and must not dilute the question-form ratio.
+        if shape.scheme == rheo_host::form_blocks::DOCUMENT_SCHEME {
+            continue;
+        }
         for item in &shape.provenance {
             let Some(source) = item.source.strip_prefix("library:") else {
                 continue;

@@ -859,6 +859,7 @@ fn compile_context(
             let phases = shape
                 .pattern
                 .get("phases")
+                .or_else(|| shape.pattern.get("blocks"))
                 .and_then(serde_json::Value::as_array)
                 .map(|items| {
                     items
@@ -870,6 +871,19 @@ fn compile_context(
                 .unwrap_or_default();
             let mut tokens = BTreeSet::new();
             collect_pattern_tokens(&shape.pattern, &mut tokens);
+            if shape.scheme == crate::form_blocks::DOCUMENT_SCHEME {
+                for binding in &model.surface_bindings {
+                    if binding.get("shape").and_then(serde_json::Value::as_str)
+                        == Some(shape.id.as_str())
+                        && binding.get("role").and_then(serde_json::Value::as_str) == Some("token")
+                        && let Some(token) =
+                            binding.get("surface").and_then(serde_json::Value::as_str)
+                        && crate::form_blocks::PLAN_VOCABULARY.contains(&token)
+                    {
+                        tokens.insert(token.to_string());
+                    }
+                }
+            }
             let expression = shape
                 .pattern
                 .get("expression")
@@ -1379,6 +1393,79 @@ mod tests {
         .unwrap();
         let changed = load_compiled(Some(&dir)).expect("changed model");
         assert_ne!(digest, changed.catalog_digest());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn document_forms_compile_into_supported_document_specs() {
+        let dir = scratch("document-form-compile");
+        let one = "# Validate input\n\n1. Read the input value.\n2. Check the guard.\n\nWarning: rejected input must not be persisted.\n";
+        let two = "# Parse request\n\n1. Parse the request body.\n2. Validate the guard.\n\nWarning: missing input must not be stored.\n";
+        let inputs = vec![
+            crate::learn::TrainInput {
+                key: "library:a.md".to_string(),
+                path: dir.join("a.md"),
+                kind: "library".to_string(),
+                content: Ok(one.to_string()),
+            },
+            crate::learn::TrainInput {
+                key: "library:b.md".to_string(),
+                path: dir.join("b.md"),
+                kind: "library".to_string(),
+                content: Ok(two.to_string()),
+            },
+        ];
+        model::train_inputs(&dir, inputs).unwrap();
+        let compiled = load_compiled(Some(&dir)).expect("compiled model");
+        let spec = compiled
+            .catalog
+            .find("doc_procedure_constraint")
+            .expect("learned document form");
+        assert_eq!(spec.scheme, rheo_reason::form_spec::FormScheme::Document);
+        assert_eq!(
+            spec.slot("procedure").map(|slot| slot.kind.clone()),
+            Some(rheo_reason::form_spec::SlotKind::Procedure)
+        );
+        assert_eq!(
+            spec.slot("constraint").map(|slot| slot.kind.clone()),
+            Some(rheo_reason::form_spec::SlotKind::Constraint)
+        );
+        assert_eq!(
+            spec.order,
+            vec![("procedure".to_string(), "constraint".to_string())]
+        );
+        assert!(spec.effects.contains(&"validate".to_string()), "{spec:?}");
+        assert!(spec.effects.contains(&"parse".to_string()), "{spec:?}");
+        assert_eq!(spec.provenance.sources.len(), 2);
+        assert_eq!(spec.tier, rheo_reason::form_spec::FormTier::Inferred);
+
+        use rheo_reason::form_document::{
+            DocumentFinding, parse_document, plan_document, render_document,
+        };
+        use rheo_reason::form_spec::PlanGoal;
+        let findings = vec![
+            DocumentFinding::claim(
+                "p",
+                "geometry",
+                "Read the input value.",
+                "library:a.md#line:3",
+            ),
+            DocumentFinding::claim(
+                "c",
+                "geometry",
+                "Rejected input must not be persisted.",
+                "library:a.md#line:6",
+            ),
+        ];
+        let goal = PlanGoal::new("generate")
+            .shape("doc_procedure_constraint")
+            .topic("geometry");
+        let plan = plan_document(&goal, &compiled.catalog, &findings).expect("document plan");
+        let text = render_document(&plan).expect("render learned document form");
+        let receipt = parse_document(&text, &plan.form, &plan.demand, plan.instances.len());
+        assert!(receipt.ok, "{receipt:?}\n{text}");
+        assert_eq!(receipt.slots.get("procedure"), Some(&1));
+        assert_eq!(receipt.slots.get("constraint"), Some(&1));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -21,4 +21,66 @@
 
 ## Tasks
 
-_No open tasks. Completed tasks are in the archive above._
+- `[x]` **L1 — Generic document block-form learner.** One domain-neutral block
+  grammar over `doc_outline` now recognizes headings, definitions, claims,
+  proofs, procedures and ordered steps, constraints, examples, code listings,
+  references, tables, lists, notes, and prose paragraphs. `shape-extractor/v11`
+  emits text-free `document_form` shapes from ordered section skeletons with
+  typed block slots, order constraints, generic vocabulary tokens (as surface
+  bindings), and exact source spans; equal skeletons merge across sources and
+  structural cores generalize away surrounding prose.
+  - Falsifier: `form_blocks::{same_skeleton_merges_across_sources_and_different_order_stays_distinct,block_forms_capture_order_without_source_prose}`,
+    `model::{document_forms_train_merge_verify_and_stay_text_free,held_out_document_skeleton_projects_known_against_the_trained_model}`;
+    `model verify` rejects unknown block roles, missing slots and non-text-free
+    fields.
+- `[x]` **L2 — Document-form projection into the shared catalog.** Learned
+  `document_form` shapes compile to `LearnedForm`/`FormSpec` as
+  `FormScheme::Document` with typed `SlotKind` block slots, block-order phases,
+  vocabulary effects, falsifier, and `library:` provenance. `write_document`
+  resolves a requested shape to the supported learned `doc_<shape>` form
+  (`procedure` → `doc_procedure`) and plans, renders, and parses back through
+  the existing `form_document` gate; unknown shapes still refuse by name.
+  - Measured: `form_model::tests::document_forms_compile_into_supported_document_specs`
+    (`doc_procedure_constraint`, 2 sources, `Procedure`/`Constraint` slots,
+    `procedure -> constraint` order, render/parse-back);
+    `form_writing::tests::learned_document_shape_resolves_to_a_doc_form_and_writes`
+    (`shape=doc_procedure`, `parse_ok=true`).
+- `[x]` **L3 — Causal codegen consumer for document forms.** Supported
+  `document_form`s match a codegen plan only through generic component tokens;
+  each match derives `learned_contract(program,<form>)` over actual
+  `has_component` plan facts, attaches the causal `test` witness, and feeds the
+  generated `learned_law_replay` source/test plan. Unmatched and single-source
+  forms abstain from causal codegen support.
+  - Falsifier: `learned::tests::supported_document_forms_derive_replayable_plan_contracts`
+    verifies replay rule/derived fact, `test` witness before≠after, no
+    contribution for unmatched tokens or single-source forms;
+    `test_planner::tests::supported_document_forms_add_replayable_contracts_to_the_test_plan`
+    verifies the test plan carries the rule, expected fact, and component facts.
+- `[x]` **L4 — Global-library measurement and held-out check.** Retrained with
+  `shape-extractor/v11` over 29 library sources: **163 `document_form` shapes**
+  (33 multi-source, 273 source-skeleton observations, 143 = 52.4% repeated
+  across at least one other source), **409 total shapes** (was 245), 625
+  relations, 29/29 sources contributing, 0 refused, 0 source prose leaked.
+  Block roles observed: paragraph 88, procedure 87, list 69, code 57, note 54,
+  example 47, definition 39, claim 36, table 36, proof 23, constraint 23,
+  reference 6. Canonical single-block forms are 10/11 multi-source (64/65
+  observations = 98.5% cross-source covered); supported top forms include
+  `doc_procedure` (10 sources), `doc_code` (7), `doc_constraint` (5),
+  `doc_table` (4). Domain boundary unchanged: 13 domains, 61 candidates, 1319
+  terms, 273 fingerprints; expectations only refreshed their
+  `origin_model_id` for the new shape model id. `model verify` passes and the
+  model contains no source text.
+  - Falsifier: `rheo model verify --model-dir models`; held-out skeleton test
+    above; leak check over the model JSON. No domain admission gate changed.
+- `[x]` **L5 — Gate and receipts.** Targeted tests, full `rheo-reason` lib
+  (847), `rheo-code` lib (132), CLI `train` (10), CLI `domain_learning` (10),
+  and clippy across `rheo-core`/`rheo-reason`/`rheo-code`/`rheo-host`/`rheo-cli`
+  pass. Known baseline failure remains
+  `rheo-host::plan::tests::program_creation_prompts_plan_from_their_books`
+  (also fails on HEAD before these changes). `rheo-cli/src/library.rs` ignores
+  structural `document_form` schemes when computing discourse question-form
+  ratios so library candidate reordering is unchanged. Live reload: `rheo serve`
+  restarted (`pid=1198982`, `http://127.0.0.1:8787 health=ok`) and 4 OpenCode
+  MCP connections reconnected on the new binary.
+  - Falsifier: clippy `-D warnings`; `rheo-cli --test train`; model verify;
+    live service/MCP reload.
