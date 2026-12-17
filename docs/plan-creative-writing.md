@@ -1,8 +1,8 @@
 # Creative Writing Shapes — Deferred Proposal
 
 Status: deferred design note (2026-12-16). Not active work. Builds on the
-unified finding graph (`tasks.md` §4), shape model, domain packs, and
-append-only learning ledger.
+shared `FormSpec` IR, unified model compiler, learned template composition,
+form admission gate, form contracts, and append-only learning ledger.
 
 ## Goal
 
@@ -13,53 +13,68 @@ document genres or relying on a free-text model in the answer path:
 - `generate a paper about Clifford math` (where the guide says a paper defaults
   to four paragraphs)
 
-The generator plans from attested findings, binds cardinality from the request
-or a guide, renders deterministically, and parses its output back through the
-same shape/evidence gates. If the material or shape does not cover a required
-slot, it refuses or emits an explicitly hypothetical outline—never invented
-facts.
+The generator plans from attested findings, compiles the request and guide into
+the same form vocabulary as programs, renders deterministically, and parses its
+output back through the same shape/evidence gates. If the material or shape
+does not cover a required slot, it refuses or emits an explicitly hypothetical
+outline—never invented facts.
 
-## 1. Blessed Markdown guide of writing shapes
+## 1. Guide as tracked form data, not a second shape system
 
-The guide is a blessed pack with a content hash and license, like
+The guide is a blessed pack with a content hash and license, like a tracked
 `DomainPack`. Human prose explains the shapes; normative content lives in
-fenced, machine-readable blocks that a parser reads explicitly. No Rust branch
-knows the names `paper` or `paragraph`.
+fenced, machine-readable blocks. A parser compiles those blocks into the same
+`rheo_reason::form_spec::FormSpec` records used by concepts, templates, and
+learned forms. No Rust branch knows the names `paper` or `paragraph`.
 
 ````markdown
 # Writing Shapes
 
 Human explanation of the guide...
 
-```rheo-shape paper
-slots: title: term, thesis: claim, body: paragraphs, conclusion: claim
-requires: body.count >= 1
-order: title -> thesis -> body -> conclusion
-grounding: every claim slot resolves to a finding span
-```
-
 ```rheo-shape paragraph
 slots: claim: claim, evidence: span*, explanation: claim?
 requires: claim.required
 order: claim -> evidence -> explanation
+grounding: claim => finding; span => source-span
+renderer: claim -> evidence -> explanation
+```
+
+```rheo-shape paper
+slots: title: term, thesis: claim, body: paragraph*, conclusion: claim
+requires: body.count >= 1
+order: title -> thesis -> body -> conclusion
+grounding: every claim slot resolves to a finding span
+renderer: paper_sections
 ```
 
 ```rheo-cardinality paper
-default: paragraphs = 4
+default: body.paragraphs = 4
+```
+
+```rheo-renderer paper_sections
+atoms: title_block, thesis_block, paragraph_block, conclusion_block
 ```
 ````
 
-The guide supplies:
+### Compilation into the shared form IR
 
-- shape names, slots, slot kinds, optional/required markers
-- ordering, cardinality, defaults, and cross-slot constraints
-- grounding rules (`claim` maps to a finding; `span` to exact source spans)
-- allowed renderers/templates, when any
+| Guide field | Shared representation |
+|---|---|
+| `rheo-shape` name | `FormSpec.id`, `FormScheme::Composite` |
+| `slots` + kinds | `FormSpec.slots` plus guide-side kind validation |
+| `requires` | `FormSpec.requires` |
+| `order` | `FormSpec.order` phase pairs |
+| `grounding` | `FormSpec.obligations` / `guards` |
+| `renderer`/atoms | `FormSpec.effects` / `FormBody` atom composition |
+| `rheo-cardinality` | guide constraint compiled into plan/time bindings and `FormDemand` |
+| guide hash/license | `FormSpec.provenance` / tier (`Observed` for blessed guide entries) |
 
 New genres (`memo`, `lesson`, `RFC`, `theorem-proof-note`) are guide data, not
-new code.
+new code. A guide entry that names an unknown renderer atom, missing template,
+or malformed slot kind refuses at compile time by name.
 
-## 2. Compile the request into a goal spec
+## 2. Compile the request into a form demand
 
 `generate 4 paragraphs about Clifford math`:
 
@@ -68,6 +83,7 @@ Action: generate
 Shape: paragraph
 Count: 4
 Topic: canonical finding key `clifford_algebra`
+Demand: slots = {claim, evidence}, effects = {paragraph_block}
 ```
 
 `generate a paper about Clifford math`:
@@ -76,12 +92,17 @@ Topic: canonical finding key `clifford_algebra`
 Shape: paper
 Slots: body.paragraphs (guide default = 4)
 Topic: `clifford_algebra`
+Demand: slots = {title, thesis, body, conclusion}, effects = {paper_sections}
 ```
 
 Counting is a goal binding against the guide's cardinality constraint, not a
-hardcoded rule. If the guide declares a paper's default body as four
-paragraphs, that default is data; an explicit request can override it when
-the guide allows it.
+hardcoded rule. The goal compiler constructs a `FormDemand` from shape slots
+and renderer effects and binds cardinality from the guide or request. An
+explicit count overrides a guide default only when the guide allows it.
+
+The same `FormDemand` matcher that selects concepts/templates for Pac-Man
+selects writing shapes: typed slots and effects first; lexical cues are only
+fallback ranking.
 
 ## 3. Plan from findings, not statistical continuation
 
@@ -92,15 +113,16 @@ Resolve the topic in the finding graph:
 - conflict status and support
 - attached library spans and code findings
 
-Then solve a small deterministic constraint problem:
+Then solve the same deterministic planning problem as programs:
 
-1. Pick an admitted shape whose slots and cardinality fit the goal.
+1. Pick an admitted `FormSpec` whose slots, order, effects, and cardinality fit
+   the goal.
 2. Allocate distinct findings to required slots (claim, evidence,
-   explanation, paragraph, section).
-3. Verify every required slot has enough support; deduplicate equivalent
-   claims.
-4. If a required slot cannot be filled, refuse with the missing slot by
-   name, or emit an explicitly `Hypothetical` outline—never fabricated filler.
+   explanation, paragraph, section); deduplicate equivalent claims.
+3. Verify every required slot has enough support and every grounding obligation
+   is satisfied.
+4. If a required slot cannot be filled, refuse with the missing slot by name,
+   or emit an explicitly `Hypothetical` outline—never fabricated filler.
 
 For "4 paragraphs," four supported finding clusters must exist and satisfy the
 paragraph shape. With only three, Rheo refuses or returns three with a named
@@ -108,53 +130,71 @@ missing-slot receipt.
 
 ## 4. Deterministic render and parse-back gate
 
-- Connectives and structural templates come from the guide.
+- Connectives and structural templates come from declared renderer atoms
+  compiled into `FormSpec` effect bindings.
 - Factual content comes only from findings.
 - Every claim carries span, support, and `Observed`/`Inferred` tier.
-- Every sentence traces to a finding or a guide template.
+- Every sentence traces to a finding or a declared guide/renderer template.
 
 Render deterministically, then run the same reader and shape detector on the
 output:
 
-- does the result parse back as the requested shape?
+- does the result parse back as the requested form?
 - are required slots present, grounded, and ordered?
 - does cardinality match?
 - are there ungrounded claims or contradictions?
 
 Failure means refusal or deterministic slot substitution—not an LLM rewrite.
+`rheo-code::form_contract` can explain the generated document from the same
+matched form obligations used for code; explanations are projected from form
+data, not source comments.
 
 ## 5. One law for programs and documents
 
 | Aspect | Program | Document |
 |---|---|---|
-| Shape guide | architecture/function/guard contracts | paragraph/paper/report shapes |
+| Guide / forms | architecture, function, guard contracts | paragraph/paper/report `FormSpec`s |
 | Findings | declared contracts, code shapes, tests | terms, claims, laws, spans |
 | Slots | inputs, effects, guards, returns | thesis, claim, evidence, explanation |
-| Renderer | AST/code emitter | grammar/connective emitter |
-| Oracle | compiler + tests + round-trip | parse-back + grounding + guide constraints |
+| Renderer | declared code atoms/templates | declared document renderer atoms |
+| Oracle | compiler + tests + round-trip + mutants | parse-back + grounding + guide constraints + mutants |
+| Contract | `form_contract::explain_program` | same form obligations, document projection |
+| Update | `form_heal::heal_form` | same form-level update gate |
 
-`generate --review` can require both a shape guide and evidence ledger before
-emitting. Code generation is stricter because compilation and tests are exact
-oracles; document generation needs the guide plus editorial acceptance
-criteria.
+A document renderer atom is a declared template like
+`timed_window + window_mode_rule`: no raw source in a learned form.
+`generate --review` can require both a form guide and evidence ledger before
+emitting. Code generation remains stricter because compilation and tests are
+exact oracles; document generation pairs the guide with parse-back and
+editorial acceptance criteria.
 
-## 6. Learning better shapes
+## 6. Learning writing shapes and renderer templates
 
-The guide is the normative target; the corpus teaches variation:
+The guide is the normative target; the model and corpus teach variation through
+the same learned-form pipeline as programs:
 
-- Read documents through `doc_outline`.
-- Extract paragraph/paper units structurally.
-- Generalize repeated forms (`claim -> evidence -> explanation`,
-  `intro -> body -> conclusion`) via shared LGG.
-- Record distinct-source support and held-out utility in the ledger.
-- Keep a learned variant only when it passes guide conformance, grounding,
-  and answer-quality ablations.
-- Bless a variant only by editing the guide; learned patterns remain
-  proposals/witnesses until then.
+- **Shape/domain model** — `rheo-host::form_model` compiles shape, domain, and
+  structural forms into one `FormCatalog`; writing patterns extracted from
+  books arrive as `FormTier::Inferred` forms with source spans/digests.
+- **Structural induction** — paragraph/paper sequences induce order forms
+  (`claim -> evidence -> explanation`, `intro -> body -> conclusion`) through
+  the shared order/transition inducers, not a document-specific learner.
+- **Atomic templates** — renderer blocks are declared atoms. A learned writing
+  template (`LearnedTemplate`) may compose existing renderer atoms with port
+  forwarding or validated constants; raw book prose/source is refused.
+- **Admission gate** — every candidate form/template passes the same ordered
+  stages: plan match, assemble/render, oracle check (parse-back/grounding for
+  documents; compile/tests for code), runtime law replay, and a planted mutant
+  (missing slot, reversed order, or ungrounded claim must be killed). Receipts
+  record source/generated digests, diff, report digest, mutant counts, and
+  refusals.
+- **Blessing** — a learned variant is promoted to a blessed guide entry only
+  by editing the guide after admission and held-out utility/grounding
+  ablations. Learned patterns remain proposals/witnesses until then.
 
 ## 7. Hard boundary
 
-Closed-loop synthesis is not statistical fluency. Intent → evidence → shape
+Closed-loop synthesis is not statistical fluency. Intent → evidence → form
 unification → deterministic render → verification → ledgered feedback can
 produce grounded expository prose and structured programs, but open-ended
 style and creativity still need an explicit editorial oracle or human review.
@@ -163,22 +203,28 @@ the guide lacks a shape, refuse by name rather than hallucinate.
 
 ## 8. Slices when picked up
 
-1. **Guide pack parser** — explicit `rheo-shape`/`rheo-cardinality` blocks,
-   hash, license, blessed provenance, parse errors; tests for shape addition
-   without code changes.
-2. **Goal compiler** — map generate intent/count/topic to shape key, count
-   binding, and finding lookup; tests for `4 paragraphs` and `paper` defaults.
-3. **Finding planner** — slot allocation, dedup, cardinality, missing-slot
-   named refusals, hypothetical outline; tests for insufficient evidence.
-4. **Deterministic render and parse-back gate** — template emission, exact
-   citations, shape round-trip, grounding and contradiction rejection.
-5. **Shared program/document shapes** — code guide reuses same blocks and
-   checker, with compiler/tests as the code oracle.
-6. **Learning and curation** — corpus forms generalized via LGG, Pareto-gated
-   against guide conformance and held-out grounding, with guide-edit proposals
-   in the ledger.
+1. **Guide pack compiler** — parse `rheo-shape` / `rheo-cardinality` /
+   `rheo-renderer` blocks, hash and license, and compile into `FormSpec`s in
+   `FormCatalog`; tests for shape addition without code changes and named
+   parse/refusal errors.
+2. **Goal compiler** — compile generate intent/count/topic into a `FormDemand`
+   plus cardinality bindings and finding lookup; tests for `4 paragraphs` and
+   `paper` defaults.
+3. **Finding planner** — slot allocation over typed form slots, dedup,
+   cardinality, grounding obligations, missing-slot named refusals, and
+   hypothetical outline; tests for insufficient evidence.
+4. **Deterministic render and parse-back gate** — renderer atom templates,
+   exact citations, shape round-trip, grounding and contradiction rejection;
+   reuse `form_contract` for explanation.
+5. **Shared program/document catalog** — code and document guides both compile
+   to `FormSpec`/`FormCatalog`; code uses compiler/tests/mutants, documents use
+   parse-back/grounding/mutants.
+6. **Learning and curation** — books induce candidate writing forms/templates
+   through `form_model`, `LearnedTemplate`, and `form_admission`; receipts and
+   held-out ablation results become guide-edit proposals in the ledger.
 
 Falsifier: a generated paragraph makes an ungrounded claim; a shape name
 requires a code change; a missing slot is filled by invention; render output
-does not parse back to its shape; or a learned form is blessed without a
-held-out utility gate.
+does not parse back to its shape; a learned writing template contains raw
+source; a candidate is blessed without an admission receipt or held-out
+utility gate.
