@@ -444,3 +444,18 @@ one `LearnedContext` plus `CompiledFormModel { context, catalog }`; the CLI
 with lookup and typed demand filtering. Model id composition works with any
 subset of shape/domain/structural layers, and a temp-directory test verifies
 structural-only compilation and builtin+learned catalog lookup.
+
+
+**Phase 3 / T39: candidate form admission gate (2026-12-16).**
+`rheo-host::form_admission` admits an optional `CandidateForm` (learned
+shape/domain form or induced spatial/kinetic form) only through ordered stages:
+plan match, assemble + non-comment output diff, compile generated crate tests,
+run plan tests, runtime law replay, and kill a seeded score/constant mutant.
+Refusals carry a named stage/cause; admitted receipts record candidate and
+generated digests, diff lines, test plan/report digests, law-replay match, and
+mutant counts. `ShapeManifest.form_admissions` persists receipts
+(`record_in_manifest`, `save_manifest`) and `verify` rejects forged admitted
+receipts missing witnesses. Tests prove a guarded kinetic candidate admits, a
+comment-only form refuses at assemble, an incompatible construction form
+refuses at plan, and a seeded mutant targets numeric behavior rather than a
+type literal.

@@ -551,6 +551,8 @@ pub struct ShapeManifest {
     pub last_receipt: Option<ModelReceipt>,
     #[serde(default)]
     pub exchanges: Vec<crate::explore::ExchangeRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub form_admissions: Vec<crate::form_admission::AdmissionReceipt>,
 }
 
 impl Default for ShapeManifest {
@@ -562,6 +564,7 @@ impl Default for ShapeManifest {
             sources: BTreeMap::new(),
             last_receipt: None,
             exchanges: Vec::new(),
+            form_admissions: Vec::new(),
         }
     }
 }
@@ -576,6 +579,9 @@ impl ShapeManifest {
         }
         for exchange in &self.exchanges {
             exchange.verify()?;
+        }
+        for receipt in &self.form_admissions {
+            receipt.verify()?;
         }
         Ok(())
     }
@@ -648,6 +654,13 @@ pub fn load_manifest(dir: &Path) -> Result<Option<ShapeManifest>, String> {
 
 /// Save the model and companion manifest atomically. Both temp files are
 /// written first, so a serialize/disk failure leaves the old pair intact.
+/// Save only the manifest after verifying it. Used by form admission receipts.
+pub fn save_manifest(dir: &Path, manifest: &ShapeManifest) -> Result<(), String> {
+    manifest.verify()?;
+    let body = learn::json_body(manifest)?;
+    learn::atomic_save(dir, MANIFEST_FILE, &body)
+}
+
 pub fn save(dir: &Path, model: &ShapeModel, manifest: &ShapeManifest) -> Result<(), String> {
     model.verify()?;
     manifest.verify()?;

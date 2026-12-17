@@ -683,13 +683,22 @@
   temp structural model with no shape/domain files and assert catalog lookup
   of both learned and built-in forms.
 
-- [ ] **Phase 3 / T39 — Candidate learned-form admission gate.**
+- [x] **Phase 3 / T39 — Candidate learned-form admission gate.**
   A candidate learned form/template from books must be instantiated into a plan,
   assembled, compiled, tested, law-replayed, and mutant-killed before admission
   to the model. Refuse with named causes by stage; record source digest,
   generated diff, test report, and refusals in the model/manifest receipt.
   *Falsifier:* an unvalidated book form changes generated output; a failing
   candidate is admitted or only cited; the receipt omits a stage.
+  *Done (2026-12-16):* `rheo_host::form_admission::{admit_candidate,
+  CandidateForm, AdmissionReceipt, record_in_manifest}` stages plan →
+  assemble → compile → test → law_replay → mutant → admitted. Comment-only or
+  unmet candidates refuse by stage; admitted receipts carry candidate/generated
+  digests, diff, test plan/report digests, law-replay flag, and mutant count.
+  `ShapeManifest.form_admissions` verifies receipt witnesses; a guarded kinetic
+  candidate passes all stages, a comment-only candidate refuses at assemble, an
+  incompatible construction candidate refuses at plan, and forged admitted
+  receipts fail manifest verification.
 
 - [ ] **Phase 3 / T40 — Learned atomic template composition and book-to-app/doc dogfood.**
   Let learned forms propose new templates by composing existing atoms
