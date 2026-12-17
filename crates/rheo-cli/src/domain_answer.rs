@@ -80,7 +80,7 @@ fn question_and_json(args: &[String]) -> Option<(String, bool, bool, bool)> {
     Some((parts.join(" "), json, model_only, library_only))
 }
 
-fn library_documents() -> Vec<rheo_host::finding::LibraryDocument> {
+pub(crate) fn library_documents() -> Vec<rheo_host::finding::LibraryDocument> {
     let Ok(inputs) = rheo_host::learn::library_inputs() else {
         return Vec::new();
     };

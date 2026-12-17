@@ -1,9 +1,9 @@
 # Creative Writing, Style, and Document Forms — Deferred Proposal
 
-Status: checklist implemented in the shared form layers (2026-12-17); CLI
-surface remains deferred. Builds on the shared `FormSpec` IR, unified model
-compiler, learned template composition, form admission gate, form contracts,
-and append-only learning ledger.
+Status: checklist implemented in the shared form layers and the `ask` surface
+(2026-12-17). Builds on the shared `FormSpec` IR, unified model compiler,
+learned template composition, form admission gate, form contracts, and
+append-only learning ledger.
 
 ## Goal
 
@@ -406,6 +406,39 @@ the same learned-form pipeline as programs:
   hypothesis to the learning ledger only when the receipt is admitted and
   held-out evidence accepted; tests cover admitted proposal, missing-slot
   refusal, style/editorial refusal, manifest and ledger receipts.
+
+- [x] **CW8 — Wire writing requests into the `ask`/MCP route.**
+  Detect a writing shape with `parse_writing_goal` before the ordinary question
+  path, load `writing-guide.md` through `form_model`, resolve the topic, run
+  the grounded document pipeline, and return cited output with shape/style
+  receipts or a named refusal.
+  *Falsifier:* a writing request reaches the reader as a plain knowledge
+  question; a guide shape name requires a CLI branch; insufficient grounded
+  findings are filled by invention instead of a named refusal.
+  *Done (2026-12-17):* `parse_writing_goal` accepts both explicit writing
+  requests and trailing-shape questions (`what is X in 3 paragraphs`).
+  `rheo-cli::writing` intercepts bare writing prompts before the ordinary ask
+  path, loads the compiled catalog/guide, resolves findings, plans, renders,
+  parses back (or applies poem style checks), and emits the rendered cited
+  document with `catalog_digest`, `guide_digests`, and parse/style receipts;
+  missing shapes, missing slots, unknown topics, parse-back failures, and
+  style violations refuse by name. Unit tests cover successful 3-paragraph
+  output, refusal on insufficient findings, and document-path bypass.
+
+- [x] **CW9 — Grounded finding resolver from model and library spans.**
+  Resolve a topic against the existing domain model and library ledger into
+  `DocumentFinding` records with canonical topic, slot kind, exact source span,
+  and `Observed`/`Inferred` tier; synthesize text from model records only.
+  *Falsifier:* a generated finding has no exact span, copies source prose, or
+  asserts a conflicting term; topic aliases do not resolve.
+  *Done (2026-12-17):* `rheo_host::form_document_ground::resolve_document_topic`
+  matches the topic through `DomainModel::lookup_findings`, scopes related
+  terms/fingerprints to the matched domains, attaches library line spans via
+  `attach_library_spans`, synthesizes deterministic claims from terms,
+  relations, signatures, laws, and facts (skipping conflicts), and records the
+  canonical topic, slot kind, exact `source#locator` span, and tier. Tests
+  cover alias resolution (`Clifford math` → `clifford_algebra`), library/model
+  spans, three-paragraph planning/parse-back, and unresolved-topic refusal.
 
 Falsifier (plan-wide): a generated paragraph makes an ungrounded claim; a shape
 or style name requires a code change; a missing slot is filled by invention;

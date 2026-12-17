@@ -61,6 +61,7 @@ mod sarif;
 mod undo;
 mod update_cmd;
 mod worktree;
+mod writing;
 
 mod plugins;
 

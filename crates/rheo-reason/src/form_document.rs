@@ -104,65 +104,113 @@ impl DocumentFinding {
     }
 }
 
-/// Parse a generic writing request into a goal without hardcoding genre names:
-/// `generate 4 paragraphs about Clifford math` → shape `paragraph`, count 4;
-/// `generate a paper about Clifford math` → shape `paper` from the guide.
-pub fn parse_writing_goal(request: &str) -> Option<PlanGoal> {
-    let request = request.trim();
-    let lower = request.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("generate ")
-        .or_else(|| lower.strip_prefix("write "))
-        .or_else(|| lower.strip_prefix("draft "))?
-        .trim();
-    let (head, topic) = match rest.split_once(" about ") {
-        Some((head, topic)) => (head.trim(), Some(topic.trim().to_string())),
-        None => (rest, None),
+fn count_word(word: &str) -> Option<usize> {
+    if let Ok(number) = word.parse::<usize>() {
+        return Some(number);
+    }
+    [
+        ("one", 1usize),
+        ("two", 2),
+        ("three", 3),
+        ("four", 4),
+        ("five", 5),
+        ("six", 6),
+        ("seven", 7),
+        ("eight", 8),
+        ("nine", 9),
+        ("ten", 10),
+    ]
+    .iter()
+    .find(|(cue, _)| *cue == word)
+    .map(|(_, number)| *number)
+}
+
+/// Parse `<count?> <shape phrase>` into `(count, singular shape)`.
+fn parse_count_shape(phrase: &str) -> Option<(Option<usize>, String)> {
+    let mut words = phrase.split_whitespace();
+    let first = words.next()?;
+    let (count, rest) = match count_word(first) {
+        Some(count) => (Some(count), words.collect::<Vec<_>>().join(" ")),
+        None => (None, phrase.to_string()),
     };
-    let mut tokens = head.split_whitespace().peekable();
-    let first = tokens.peek()?.to_string();
-    let (count, shape_phrase) = if let Ok(number) = first.parse::<usize>() {
-        tokens.next();
-        (Some(number), tokens.collect::<Vec<_>>().join(" "))
-    } else {
-        let words = [
-            ("one", 1usize),
-            ("two", 2),
-            ("three", 3),
-            ("four", 4),
-            ("five", 5),
-        ];
-        if let Some((_, number)) = words.iter().find(|(word, _)| *word == first) {
-            tokens.next();
-            (Some(*number), tokens.collect::<Vec<_>>().join(" "))
-        } else {
-            (None, head.to_string())
-        }
-    };
-    let shape_phrase = shape_phrase.trim();
-    let shape_phrase = shape_phrase
+    let shape_phrase = rest.trim();
+    let mut shape_phrase = shape_phrase
         .strip_prefix("a ")
         .or_else(|| shape_phrase.strip_prefix("an "))
         .unwrap_or(shape_phrase)
         .trim();
-    let shape = shape_phrase
+    if shape_phrase.is_empty() {
+        return None;
+    }
+    shape_phrase = shape_phrase
         .strip_suffix("es")
         .or_else(|| shape_phrase.strip_suffix('s'))
         .unwrap_or(shape_phrase)
         .trim();
-    if shape.is_empty() {
+    (!shape_phrase.is_empty()).then(|| (count, shape_phrase.to_string()))
+}
+
+/// Parse a generic writing request into a goal without hardcoding genre names:
+/// `generate 4 paragraphs about Clifford math` → shape `paragraph`, count 4;
+/// `generate a paper about Clifford math` → shape `paper` from the guide;
+/// `what is Clifford math in 3 paragraphs` → shape `paragraph`, count 3.
+pub fn parse_writing_goal(request: &str) -> Option<PlanGoal> {
+    let request = request.trim().trim_end_matches(['?', '.', '!']).trim();
+    let lower = request.to_ascii_lowercase();
+    if let Some(rest) = lower
+        .strip_prefix("generate ")
+        .or_else(|| lower.strip_prefix("write "))
+        .or_else(|| lower.strip_prefix("draft "))
+    {
+        let rest = rest.trim();
+        let (head, topic) = match rest.split_once(" about ") {
+            Some((head, topic)) => (head.trim(), Some(topic.trim().to_string())),
+            None => (rest, None),
+        };
+        let (count, shape) = parse_count_shape(head)?;
+        let mut goal = PlanGoal::new("generate").shape(shape);
+        if let Some(count) = count {
+            goal = goal.count(count);
+        }
+        if let Some(topic) = topic
+            && !topic.is_empty()
+        {
+            goal = goal.topic(topic);
+        }
+        return Some(goal);
+    }
+    // A question can ask for a writing shape directly: `what is X in 3
+    // paragraphs`. The trailing count+shape is the writing cue; any other
+    // question falls through to the ordinary reader.
+    let at = lower.rfind(" in ")?;
+    let (prefix, suffix) = (&lower[..at], lower[at + 4..].trim());
+    let (Some(count), shape) = parse_count_shape(suffix)? else {
+        return None;
+    };
+    let mut topic = prefix.trim();
+    for cue in [
+        "what is ",
+        "what are ",
+        "what was ",
+        "explain ",
+        "describe ",
+        "define ",
+        "tell me about ",
+    ] {
+        if let Some(rest) = topic.strip_prefix(cue) {
+            topic = rest.trim();
+            break;
+        }
+    }
+    if topic.is_empty() {
         return None;
     }
-    let mut goal = PlanGoal::new("generate").shape(shape);
-    if let Some(count) = count {
-        goal = goal.count(count);
-    }
-    if let Some(topic) = topic
-        && !topic.is_empty()
-    {
-        goal = goal.topic(topic);
-    }
-    Some(goal)
+    Some(
+        PlanGoal::new("generate")
+            .shape(shape)
+            .count(count)
+            .topic(topic.to_string()),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -377,7 +425,10 @@ fn kind_compatible(slot: &SlotKind, finding: &SlotKind) -> bool {
         SlotKind::Explanation => matches!(finding, SlotKind::Explanation | SlotKind::Claim),
         SlotKind::Paragraph => matches!(finding, SlotKind::Paragraph | SlotKind::Claim),
         SlotKind::Section | SlotKind::Term => {
-            matches!(finding, SlotKind::Section | SlotKind::Term | SlotKind::Claim)
+            matches!(
+                finding,
+                SlotKind::Section | SlotKind::Term | SlotKind::Claim
+            )
         }
         SlotKind::Other(name) => finding.label() == name,
         other => *other == *finding || matches!(finding, SlotKind::Claim),
@@ -540,15 +591,12 @@ fn trailing_span(text: &str) -> Option<String> {
 fn block_matches_slot(block: &ParsedBlock, slot: &FormSlot) -> bool {
     match block {
         ParsedBlock::Heading { .. } => matches!(slot.kind, SlotKind::Section | SlotKind::Term),
-        ParsedBlock::Evidence { .. } => {
-            slot.name == "evidence" || slot.kind == SlotKind::Evidence
-        }
+        ParsedBlock::Evidence { .. } => slot.name == "evidence" || slot.kind == SlotKind::Evidence,
         ParsedBlock::Explanation { .. } => {
             slot.name == "explanation" || slot.kind == SlotKind::Explanation
         }
         ParsedBlock::Plain { .. } => {
-            matches!(slot.kind, SlotKind::Claim | SlotKind::Paragraph)
-                && slot.name != "explanation"
+            matches!(slot.kind, SlotKind::Claim | SlotKind::Paragraph) && slot.name != "explanation"
         }
         ParsedBlock::Hypothetical { slot: named } => canonical(named) == slot.name,
     }
@@ -703,6 +751,10 @@ renderer: paper_sections
         assert_eq!(paper.count, None);
         let poem = parse_writing_goal("draft a poem about light").expect("goal");
         assert_eq!(poem.shape.as_deref(), Some("poem"));
+        let asked = parse_writing_goal("what is Clifford math in 3 paragraphs?").expect("goal");
+        assert_eq!(asked.shape.as_deref(), Some("paragraph"));
+        assert_eq!(asked.count, Some(3));
+        assert_eq!(asked.topic.as_deref(), Some("clifford math"));
         assert!(parse_writing_goal("no cue").is_none());
     }
 
@@ -783,7 +835,10 @@ renderer: paper_sections
         findings[4].span = None;
         let error = plan_document(&goal, &catalog, &findings).expect_err("missing");
         assert!(error.contains("missing required slot"), "{error}");
-        assert!(error.contains("evidence") || error.contains("claim"), "{error}");
+        assert!(
+            error.contains("evidence") || error.contains("claim"),
+            "{error}"
+        );
         let outline = outline_document(&goal, &catalog, &findings).expect("outline");
         assert!(outline.hypothetical);
         assert!(!outline.missing.is_empty());
@@ -811,10 +866,7 @@ renderer: paper_sections
         let text = render_document(&plan).expect("render");
         let receipt = parse_document(&text, &plan.form, &plan.demand, 1);
         assert!(receipt.ok, "{receipt:?}");
-        let mutated = text.replace(
-            "Evidence: ",
-            "Claim after evidence: ",
-        );
+        let mutated = text.replace("Evidence: ", "Claim after evidence: ");
         let bad = parse_document(&mutated, &plan.form, &plan.demand, 1);
         assert!(!bad.ok, "{bad:?}");
         assert!(!bad.order_ok || bad.ungrounded > 0 || !bad.missing.is_empty());

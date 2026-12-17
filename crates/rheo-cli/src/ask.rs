@@ -1328,6 +1328,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::complex_answer::maybe_answer(args)? {
         return Ok(code);
     }
+    if let Some(code) = crate::writing::maybe_answer(args)? {
+        return Ok(code);
+    }
     if let Some(code) = crate::domain_answer::maybe_answer(args)? {
         return Ok(code);
     }
