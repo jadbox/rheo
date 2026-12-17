@@ -207,8 +207,10 @@
   Extend the generic induction core: transition and order forms accept negative
   evidence (explicit exclusions; contradictions refuse; negatives must be
   rejected by the learned form), and guarded transitions learn deterministic
-  clauses over up to two context features with negative evidence forcing
-  guards instead of unconditional overgeneralization. Adapters expose
+  clauses over adaptively selected context features (minimal consistent
+  subset, no fixed width) with negative evidence forcing guards instead of
+  unconditional overgeneralization; negative order evidence generalizes to
+  forbidden adjacent pairs rather than exact sequence storage. Adapters expose
   `kinetic::induce_with_negatives` / `kinetic::induce_guarded`,
   `behavior::induce_with_negatives`, and `prose_form::induce_with_negatives`.
   *Falsifier:* a negative equal to a positive succeeds; an unseparated negative
@@ -224,7 +226,25 @@
   show book-sourced contributions and still match 3/3.
   *Falsifier:* a model-trained form never appears in generated source or test
   citations; non-library-provenance forms are injected; unrelated construction
-  phases match; a build with an empty model changes source.## Measurements (2026-12-16)
+  phases match; a build with an empty model changes source.- [x] **T23 — Lift guard and negative-order bounds.**
+  Remove the two-feature guard limit: exact minimal-subset search over all
+  available context features (pruned, deterministic). Replace exact excluded
+  sequence storage with generalized forbidden adjacent pairs learned from
+  negative traces while preserving all positives and rejecting unseen
+  sequences with the forbidden transition.
+  *Falsifier:* a 3-feature guard refuses or falls back; unrelated features are
+  added; a negative trace forces exact storage only; a forbidden adjacency
+  rejects a positive example; unseen trace with the forbidden adjacency passes.
+
+- [x] **T24 — Domain-model learned laws contribute to plans.**
+  Load `domain-model.rheom` alongside `shape-model.rheom`; extract active
+  domains' library-provenance rules/laws into `LearnedForm` scheme `law`,
+  match their predicate words against plan component/effect vocabulary,
+  merge identical laws across books, and add `LearnedContribution` scheme
+  `law`. Validate in the Pac-Man build.
+  *Falsifier:* domain laws never appear in generated source/test citations;
+  non-library provenance enters; retracted domains contribute; identical laws
+  across books are not merged; arbitrary domains match unrelated plans.## Measurements (2026-12-16)
 
 - **T1/T3:** `rheo-code` lib 111 tests pass (including `test_planner::` 4
   form-obligation cases, `test_plan::` 4, and `sqlite_kv` command surface
@@ -353,3 +373,14 @@
   `Frank Herbert.-.Children of Dune.pdf`), operations bind/when/stmt
   (`rust_book.pdf`, `tour-of-wgsl.md`). Generated `src/main.rs` header records
   model id and learned forms.
+
+- Limit removal dogfood `tmpagents/pacman-library-laws` built only by Rheo
+  with shape + domain models: 3/3 matched, report
+  `.rheo/reports/141fc2586f8a9825.json`. Learned output includes domain laws:
+  `provides_role` / `uses_effect` from `rust_book.pdf`, and merged
+  `uses_component` from Bun (`Bun_typescript_Learning.pdf`), HTML5 Cookbook,
+  bash book, Go book (plus engine/library shape forms). Generated source header
+  records combined model id `shape:model_7de639db164f7a3c domain:domain_model_50d4d272ed63bf09`.
+- Tests after limit removal: `rheo-reason` induction tests 4 (3-feature guard
+  and generalized adjacency assertions included), `rheo-code` 121,
+  `rheo-read` 285; clippy clean for changed crates.

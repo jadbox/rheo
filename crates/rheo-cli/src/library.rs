@@ -82,13 +82,74 @@ pub(crate) fn learned_context() -> LearnedContext {
             slots: shape.slots.keys().cloned().collect(),
             phases,
             tokens: tokens.into_iter().collect(),
+            expression: String::new(),
             sources,
             provenance,
         });
     }
+    let mut model_id = model.model_id.clone();
+    if let Ok(Some(domain_model)) = rheo_host::domain::load_domain_model(&dir) {
+        model_id = format!("shape:{} domain:{}", model.model_id, domain_model.model_id);
+        for domain in &domain_model.domains {
+            if domain_model.is_retracted(&domain.id) {
+                continue;
+            }
+            let library_provenance: Vec<&rheo_host::domain::DomainProvenance> = domain
+                .provenance
+                .iter()
+                .filter(|provenance| provenance.source.starts_with("library:"))
+                .collect();
+            if library_provenance.is_empty() {
+                continue;
+            }
+            let sources: Vec<String> = library_provenance
+                .iter()
+                .map(|provenance| provenance.source.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let provenance: Vec<String> = library_provenance
+                .iter()
+                .map(|item| format!("{}#{}", item.source, item.locator))
+                .collect();
+            for law in &domain.laws {
+                let mut tokens = BTreeSet::new();
+                push_words(&law.name, &mut tokens);
+                push_words(&law.kind, &mut tokens);
+                push_words(&law.formula, &mut tokens);
+                push_words(&domain.kind, &mut tokens);
+                push_words(&domain.name, &mut tokens);
+                forms.push(LearnedForm {
+                    scheme: "law".to_string(),
+                    name: law.name.clone(),
+                    constraints: Vec::new(),
+                    slots: Vec::new(),
+                    phases: Vec::new(),
+                    tokens: tokens.into_iter().collect(),
+                    expression: format!("{}: {}", law.name, law.formula),
+                    sources: sources.clone(),
+                    provenance: provenance.clone(),
+                });
+            }
+        }
+    }
     LearnedContext {
-        model_id: Some(model.model_id),
+        model_id: Some(model_id),
         forms,
+    }
+}
+
+fn push_words(text: &str, out: &mut BTreeSet<String>) {
+    let mut word = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            word.push(ch.to_ascii_lowercase());
+        } else if !word.is_empty() {
+            out.insert(std::mem::take(&mut word));
+        }
+    }
+    if !word.is_empty() {
+        out.insert(word);
     }
 }
 

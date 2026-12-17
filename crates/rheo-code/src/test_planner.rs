@@ -360,6 +360,7 @@ mod tests {
                 slots: vec!["state".to_string(), "input".to_string(), "render".to_string()],
                 phases: vec![],
                 tokens: vec![],
+                expression: String::new(),
                 sources: vec!["library:books/rust_book.pdf".to_string()],
                 provenance: vec![],
             }],

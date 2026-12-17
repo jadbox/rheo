@@ -93,7 +93,7 @@ mod tests {
         let negatives = vec![trace(&["resolve", "parse", "render"])];
         let form = induce_with_negatives(&positives, &negatives).expect("negatives");
         assert!(form.validate(&negatives[0]).is_err());
-        assert!(form.order.excluded.contains(&negatives[0]));
+        assert!(form.validate(&negatives[0]).is_err());
         let error = induce_with_negatives(&positives, &positives).expect_err("contradiction");
         assert!(error.contains("negative example 0"), "{error}");
     }

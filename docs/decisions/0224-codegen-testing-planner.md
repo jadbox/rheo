@@ -293,3 +293,22 @@ validate. Tests: induction 2, behavior 2, kinetic 2, prose_form 2.
   `Frank Herbert.-.Children of Dune.pdf` (guarded conditional), and
   `tour-of-wgsl.md` (operations). Tests: rheo-reason 799, rheo-code 121,
   rheo-read 285, pacman_corpus, CLI build/generate.
+
+
+**Lifting induction and library bounds (2026-12-16).** Guarded induction now
+searches the exact minimal consistent subset of available context features
+(pruned branch-and-bound, deterministic), removing the two-feature cap; a
+3-feature separation test pins it. Negative order evidence no longer stores
+exact sequences: it derives minimal forbidden adjacent pairs that reject
+negatives and unseen traces with that adjacency while preserving every
+positive occurrence. The CLI learned context now loads both `shape-model.rheom`
+and `domain-model.rheom`, filters both by `library:` provenance, extracts
+active domain rules/laws as `law` forms (expression + predicate word tokens),
+merges identical laws across books, and matches them to plan component/effect
+vocabulary. Validation: `tmpagents/pacman-library-laws` built only by Rheo,
+3/3 matched report `.rheo/reports/141fc2586f8a9825.json`; learned output shows
+shape construction/conditional/operation contributions plus laws
+`provides_role`, `uses_effect` (rust_book.pdf) and merged `uses_component`
+(Bun, HTML5 Cookbook, bash, Go). Combined model id is recorded in generated
+source. Falsifiers: 3-feature guard, forbidden-adjacency rejection, domain-law
+provenance/merge, retracted-domain exclusion.

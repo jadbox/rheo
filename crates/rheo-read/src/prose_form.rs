@@ -148,7 +148,7 @@ mod tests {
             "For example, force is a vector quantity. A vector is an arrow with length and direction.";
         let form = induce_with_negatives(&[positive], &[negative]).expect("prose negatives");
         assert!(form.validate_text(negative).is_err());
-        assert!(form.order.excluded.contains(&moves(negative)));
+        assert!(form.validate_text(negative).is_err());
         let contradiction = induce_with_negatives(&[positive], &[positive]).expect_err("same");
         assert!(contradiction.contains("negative example 0"), "{contradiction}");
     }

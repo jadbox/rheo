@@ -8,7 +8,7 @@
 //! source. Unmatched learned forms never change a build.
 
 use crate::program_plan::{ComponentKind, ProgramPlan};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LearnedForm {
@@ -19,6 +19,8 @@ pub struct LearnedForm {
     pub phases: Vec<String>,
     /// Generic operation/effect labels extracted from the learned pattern.
     pub tokens: Vec<String>,
+    /// Optional expression for domain rules/laws learned from books.
+    pub expression: String,
     /// Distinct library source keys, prefixed `library:`.
     pub sources: Vec<String>,
     pub provenance: Vec<String>,
@@ -335,6 +337,61 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             }
         }
     }
+    // Domain model rules/laws: merge identical rules across books and match
+    // their predicate words against the plan's component/effect vocabulary.
+    let mut law_demand = BTreeSet::new();
+    for component in &plan.components {
+        law_demand.insert(component.kind.label());
+    }
+    for word in ["component", "effect", "role", "form", "structure", "state", "input", "render", "loop"] {
+        law_demand.insert(word);
+    }
+    #[derive(Default)]
+    struct LawGroup {
+        sources: BTreeSet<String>,
+        matched: usize,
+    }
+    let mut law_groups: BTreeMap<(String, String), LawGroup> = BTreeMap::new();
+    for form in context
+        .forms
+        .iter()
+        .filter(|form| form.scheme == "law" && !form.expression.trim().is_empty())
+    {
+        let matched = form
+            .tokens
+            .iter()
+            .filter(|token| law_demand.contains(token.as_str()))
+            .count();
+        if matched == 0 {
+            continue;
+        }
+        let entry = law_groups
+            .entry((form.name.clone(), form.expression.clone()))
+            .or_default();
+        entry.sources.extend(form.sources.iter().cloned());
+        entry.matched = entry.matched.max(matched);
+    }
+    let mut laws = law_groups.into_iter().collect::<Vec<_>>();
+    laws.sort_by(|left, right| {
+        right
+            .1
+            .matched
+            .cmp(&left.1.matched)
+            .then_with(|| right.1.sources.len().cmp(&left.1.sources.len()))
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    for ((name, expression), group) in laws.into_iter().take(3) {
+        contributions.push(LearnedContribution {
+            scheme: "law".to_string(),
+            form: if name.is_empty() {
+                "law".to_string()
+            } else {
+                name
+            },
+            obligation: expression,
+            sources: group.sources.into_iter().take(4).collect(),
+        });
+    }
     contributions
 }
 
@@ -359,6 +416,7 @@ mod tests {
             slots: slots.iter().map(|item| (*item).to_string()).collect(),
             phases: phases.iter().map(|item| (*item).to_string()).collect(),
             tokens: tokens.iter().map(|item| (*item).to_string()).collect(),
+            expression: String::new(),
             sources: vec![source.to_string()],
             provenance: vec![source.to_string()],
         }
@@ -405,6 +463,18 @@ mod tests {
                     &["input"],
                     "library:books/rust_book.pdf",
                 ),
+                LearnedForm {
+                    expression: "provides_role(?x, ?role) :- has_effect(?x, ?effect), effect_role(?effect, ?role).".to_string(),
+                    ..form(
+                        "law",
+                        "provides_role",
+                        &[],
+                        &[],
+                        &[],
+                        &["provides", "role", "has", "effect", "effect", "role"],
+                        "library:books/rust_book.pdf",
+                    )
+                },
             ],
         };
         let request = "a 28x31 maze with pellets, ghosts, score, arrows and tunnels";
@@ -424,6 +494,10 @@ mod tests {
             .learned
             .iter()
             .any(|item| item.scheme == "operation" && item.obligation.contains("input")));
+        assert!(plan
+            .learned
+            .iter()
+            .any(|item| item.scheme == "law" && item.obligation.contains("provides_role")));
         assert!(!plan.learned.iter().any(|item| item.form == "output_only"));
         assert!(plan
             .learned
