@@ -459,3 +459,30 @@ receipts missing witnesses. Tests prove a guarded kinetic candidate admits, a
 comment-only form refuses at assemble, an incompatible construction form
 refuses at plan, and a seeded mutant targets numeric behavior rather than a
 type literal.
+
+
+**Phase 3 / T40: learned atomic template composition and book-to-app/CLI
+dogfood (2026-12-16).** `template::LearnedTemplate` composes declared atoms
+only: each atom names a template in `TEMPLATES` and maps its holes to outer
+ports or validated constants; `validate_learned_template` refuses raw source
+structure, unknown atoms, undeclared ports, and missing bindings. A learned
+template may replace one emitted template (`replaces`). `learned::resolve_templates`
+validates and attaches replacements used by the composed plan and records
+`template` contributions; `assemble` and `assemble_lines_with_learned` resolve
+replacements, emitting a learned-template comment and atom source. A fresh
+digest fixture (`tmpagents/t40-book-digest.md`, `digest:...#
+46926c77ada8324a`) taught `compact_power_window` (`timed_window +
+window_mode_rule`, binding `window_ticks=12`) and `nonempty_line_filter`
+(`lines_main` with `!line.trim().is_empty()`). Model-removal dogfood:
+Pac-Man 2/2 matched with model (`WINDOW_TICKS=12`, 12 tests) and empty model
+(`WINDOW_TICKS=24`, 11 tests), reports `.rheo/reports/d86d777a96dfe1ac.json`
+vs `.rheo/reports/f77353ec3eda0be0.json`; line CLI tests pass both ways and
+`a\n\nb\n` counts 2 (model) vs 3 (empty model). Admission gate accepts a
+`LearnedTemplate` candidate through all stages.
+
+**Mutation wording (2026-12-16).** A **mutant** is a deterministic variant of
+generated code with one planted semantic fault—for example `score_for` changes
+`10 * cleared` to `11 * cleared`. To **kill** a mutant means the gate's tests
+fail on that fault, proving they observe the behavior; a **surviving** mutant
+means the tests still pass and therefore do not witness it, so admission is
+refused. Mutation is an anti-vacuity check, not a confidence score.

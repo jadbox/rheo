@@ -11,6 +11,7 @@ use crate::form_spec::{FormDemand, FormScheme, FormSpec};
 use crate::kinetic::GuardedKinetic;
 use crate::program_plan::{ComponentKind, ProgramPlan, Realization};
 use crate::spatial::SpatialComposition;
+use crate::template::{LearnedTemplate, validate_learned_template};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,8 @@ pub struct LearnedContext {
     pub spatial: Vec<LearnedSpatial>,
     /// Guarded transition machines induced from learned transition examples.
     pub kinetic: Vec<LearnedKinetic>,
+    /// Learned template compositions replacing declared templates with bound atoms.
+    pub templates: Vec<LearnedTemplate>,
 }
 
 impl LearnedContext {
@@ -81,6 +84,11 @@ impl LearnedContext {
             self.kinetic
                 .iter()
                 .map(|form| FormSpec::from_learned_kinetic(form, self.model_id.as_deref())),
+        );
+        forms.extend(
+            self.templates
+                .iter()
+                .map(|form| FormSpec::from_learned_template(form, self.model_id.as_deref())),
         );
         forms
     }
@@ -304,6 +312,73 @@ fn construction_obligation(form: &LearnedForm, demand: &PlanDemand) -> String {
     } else {
         parts.join("; ")
     }
+}
+
+/// Collect the declared template names a plan emits (realizations + support).
+fn plan_template_names(plan: &ProgramPlan) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for component in &plan.components {
+        if let Realization::Template(name) = &component.realization {
+            names.insert((*name).to_string());
+        }
+        for support in &component.support {
+            names.insert((*support).to_string());
+        }
+    }
+    names
+}
+
+/// Resolve learned template compositions against the plan's emitted templates.
+/// A composition may only replace a declared template used by this plan; its
+/// atoms are validated by the declared-template registry, never raw source.
+pub fn resolve_templates(
+    plan: &mut ProgramPlan,
+    context: &LearnedContext,
+) -> Result<Vec<LearnedContribution>, String> {
+    if context.templates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let used = plan_template_names(plan);
+    let mut templates: Vec<&LearnedTemplate> = context.templates.iter().collect();
+    templates.sort_by(|left, right| {
+        right
+            .sources
+            .len()
+            .cmp(&left.sources.len())
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    let mut contributions = Vec::new();
+    let mut targets = BTreeSet::new();
+    for template in templates {
+        validate_learned_template(template)
+            .map_err(|reason| format!("learned template conflict: {reason}"))?;
+        let Some(replaces) = &template.replaces else {
+            return Err(format!(
+                "learned template conflict: `{}` has no replacement target",
+                template.name
+            ));
+        };
+        if !used.contains(replaces.as_str()) {
+            continue;
+        }
+        if !targets.insert(replaces.clone()) {
+            return Err(format!(
+                "learned template conflict: multiple templates replace `{replaces}`"
+            ));
+        }
+        plan.learned_templates.push(template.clone());
+        contributions.push(LearnedContribution {
+            scheme: "template".to_string(),
+            form: template.name.clone(),
+            obligation: format!(
+                "composes atoms [{}] replacing `{replaces}`",
+                template.atom_names().join(" + ")
+            ),
+            sources: template.sources.iter().take(4).cloned().collect(),
+            replay: None,
+        });
+    }
+    Ok(contributions)
 }
 
 /// Apply learned structural forms to the composed plan. A learned spatial

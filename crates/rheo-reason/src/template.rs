@@ -880,6 +880,188 @@ pub fn instantiate(name: &str, bindings: &BTreeMap<&str, String>) -> Result<Stri
     Ok(source)
 }
 
+/// A value bound into an atom template when a learned template is composed.
+/// `Port` forwards one outer hole; `Const` is a literal that must pass the same
+/// no-structure binding check as `instantiate`. Raw source is never admitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TemplateBinding {
+    Port(String),
+    Const(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearnedTemplateAtom {
+    pub template: String,
+    pub bindings: BTreeMap<String, TemplateBinding>,
+}
+
+/// A learned template is a named composition of declared templates (atoms)
+/// with hole forwarding and literal constants. It may replace one emitted
+/// template; it cannot carry source text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearnedTemplate {
+    pub name: String,
+    pub replaces: Option<String>,
+    pub params: Vec<String>,
+    pub atoms: Vec<LearnedTemplateAtom>,
+    pub sources: Vec<String>,
+    pub provenance: Vec<String>,
+}
+
+impl LearnedTemplate {
+    pub fn atom_names(&self) -> Vec<&str> {
+        self.atoms.iter().map(|atom| atom.template.as_str()).collect()
+    }
+}
+
+fn valid_binding_value(value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err("value is empty".to_string());
+    }
+    if value.contains(['{', '}', '"', ';']) || value.len() > 200 || value.contains('\n') {
+        return Err("value has expression structure".to_string());
+    }
+    Ok(())
+}
+
+/// Validate a learned template composition without instantiating it.
+pub fn validate_learned_template(template: &LearnedTemplate) -> Result<(), String> {
+    if template.name.trim().is_empty() {
+        return Err("learned template needs a name".to_string());
+    }
+    if template.atoms.is_empty() {
+        return Err(format!("learned template `{}` has no atoms", template.name));
+    }
+    let mut seen_params: BTreeMap<&str, ()> = BTreeMap::new();
+    for param in &template.params {
+        if param.trim().is_empty() {
+            return Err(format!("learned template `{}` has an empty param", template.name));
+        }
+        if seen_params.insert(param.as_str(), ()).is_some() {
+            return Err(format!(
+                "learned template `{}` repeats param `{param}`",
+                template.name
+            ));
+        }
+    }
+    for atom in &template.atoms {
+        let declared = get(&atom.template).ok_or_else(|| {
+            format!(
+                "learned template `{}` names unknown atom `{}`",
+                template.name, atom.template
+            )
+        })?;
+        for key in atom.bindings.keys() {
+            if !declared.params.contains(&key.as_str()) {
+                return Err(format!(
+                    "learned template `{}`: atom `{}` has no hole `{key}`",
+                    template.name, atom.template
+                ));
+            }
+        }
+        for param in declared.params {
+            match atom.bindings.get(*param) {
+                Some(TemplateBinding::Const(value)) => {
+                    valid_binding_value(value).map_err(|reason| {
+                        format!(
+                            "learned template `{}`: atom `{}` hole `{param}` {reason}",
+                            template.name, atom.template
+                        )
+                    })?;
+                }
+                Some(TemplateBinding::Port(port)) => {
+                    if !seen_params.contains_key(port.as_str()) {
+                        return Err(format!(
+                            "learned template `{}`: atom `{}` forwards undeclared port `{port}`",
+                            template.name, atom.template
+                        ));
+                    }
+                }
+                None => {
+                    if !seen_params.contains_key(*param) {
+                        return Err(format!(
+                            "learned template `{}`: atom `{}` has no binding for `{param}`",
+                            template.name, atom.template
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(replaces) = &template.replaces
+        && get(replaces).is_none()
+    {
+        return Err(format!(
+            "learned template `{}` replaces unknown template `{replaces}`",
+            template.name
+        ));
+    }
+    Ok(())
+}
+
+/// Instantiate a learned template from outer hole values, concatenating its
+/// declared atoms. Each atom binding is resolved and validated by
+/// `instantiate`; no raw source can enter through a learned template.
+pub fn instantiate_learned(
+    template: &LearnedTemplate,
+    outer: &BTreeMap<&'static str, String>,
+) -> Result<String, String> {
+    validate_learned_template(template)?;
+    for param in &template.params {
+        let value = outer
+            .get(param.as_str())
+            .ok_or_else(|| format!("learned template `{}` needs `{param}`", template.name))?;
+        valid_binding_value(value).map_err(|reason| {
+            format!("learned template `{}` hole `{param}` {reason}", template.name)
+        })?;
+    }
+    let mut parts = Vec::new();
+    for atom in &template.atoms {
+        let declared = get(&atom.template).ok_or_else(|| {
+            format!(
+                "learned template `{}` names unknown atom `{}`",
+                template.name, atom.template
+            )
+        })?;
+        let mut bindings = BTreeMap::new();
+        for param in declared.params {
+            let resolved = match atom.bindings.get(*param) {
+                Some(TemplateBinding::Const(value)) => value.clone(),
+                Some(TemplateBinding::Port(port)) => outer
+                    .get(port.as_str())
+                    .cloned()
+                    .ok_or_else(|| format!("learned template `{}` needs `{port}`", template.name))?,
+                None => outer
+                    .get(*param)
+                    .cloned()
+                    .ok_or_else(|| format!("learned template `{}` needs `{param}`", template.name))?,
+            };
+            bindings.insert(*param, resolved);
+        }
+        parts.push(instantiate(&atom.template, &bindings)?);
+    }
+    Ok(parts.join("\n\n"))
+}
+
+/// Find the single learned template that replaces `target`, if any.
+pub fn learned_replacement<'a>(
+    target: &str,
+    templates: &'a [LearnedTemplate],
+) -> Result<Option<&'a LearnedTemplate>, String> {
+    let matches: Vec<&LearnedTemplate> = templates
+        .iter()
+        .filter(|template| template.replaces.as_deref() == Some(target))
+        .collect();
+    match matches.len() {
+        0 => Ok(None),
+        1 => Ok(Some(matches[0])),
+        _ => Err(format!(
+            "learned template conflict: {} templates replace `{target}`",
+            matches.len()
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -974,5 +1156,68 @@ mod tests {
         let quoted = instantiate("hud_line", &bindings(&[("left", "a\"b"), ("right", "c")]))
             .expect_err("quote");
         assert!(quoted.contains("structure"), "{quoted}");
+    }
+
+    #[test]
+    fn learned_template_composes_atoms_and_refuses_raw_source() {
+        let template = LearnedTemplate {
+            name: "compact_window".to_string(),
+            replaces: Some("timed_window".to_string()),
+            params: vec![
+                "state".to_string(),
+                "state_ty".to_string(),
+                "open_window".to_string(),
+                "advance_window".to_string(),
+                "transition_mode".to_string(),
+                "window_ticks".to_string(),
+            ],
+            atoms: vec![
+                LearnedTemplateAtom {
+                    template: "timed_window".to_string(),
+                    bindings: BTreeMap::from([
+                        ("window_ticks".to_string(), TemplateBinding::Const("12".to_string())),
+                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
+                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
+                        ("open_window".to_string(), TemplateBinding::Port("open_window".to_string())),
+                        ("advance_window".to_string(), TemplateBinding::Port("advance_window".to_string())),
+                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
+                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                    ]),
+                },
+                LearnedTemplateAtom {
+                    template: "window_mode_rule".to_string(),
+                    bindings: BTreeMap::from([
+                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
+                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
+                        ("transition_mode".to_string(), TemplateBinding::Port("transition_mode".to_string())),
+                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
+                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                    ]),
+                },
+            ],
+            sources: vec!["digest:test".to_string()],
+            provenance: vec!["digest:test#1".to_string()],
+        };
+        let outer = BTreeMap::from([
+            ("state", "game".to_string()),
+            ("state_ty", "Game".to_string()),
+            ("open_window", "open_window".to_string()),
+            ("advance_window", "advance_window".to_string()),
+            ("transition_mode", "transition_mode".to_string()),
+            ("window_ticks", "24".to_string()),
+        ]);
+        let source = instantiate_learned(&template, &outer).expect("compose");
+        assert!(source.contains("const WINDOW_TICKS: u32 = 12;"), "{source}");
+        assert!(source.contains("fn learned_open(game: &mut Game)"), "{source}");
+        assert_eq!(source.matches("fn open_window").count(), 1);
+        assert!(learned_replacement("timed_window", std::slice::from_ref(&template)).unwrap().is_some());
+        let mut injected = template.clone();
+        injected.atoms[0]
+            .bindings
+            .insert("window_ticks".to_string(), TemplateBinding::Const("12; panic!()".to_string()));
+        assert!(validate_learned_template(&injected).is_err());
+        let mut unknown = template;
+        unknown.atoms[0].template = "not_a_template".to_string();
+        assert!(validate_learned_template(&unknown).is_err());
     }
 }

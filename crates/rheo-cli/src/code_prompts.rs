@@ -3267,6 +3267,7 @@ pub(crate) fn maybe_build(
 /// Select and assemble the deterministic program family for one request.
 fn assemble_request_program(request: &str) -> Result<(rheo_code::assemble::GeneratedProgram, bool), String> {
     let typescript = rheo_code::assemble::is_marks_ts(request);
+    let learned = crate::library::learned_context();
     let program = if typescript {
         rheo_code::assemble::assemble_marks_ts(request)?
     } else if rheo_code::assemble::is_connect(request) {
@@ -3284,16 +3285,13 @@ fn assemble_request_program(request: &str) -> Result<(rheo_code::assemble::Gener
     } else if rheo_code::assemble::is_retry(request) {
         rheo_code::assemble::assemble_retry(request)?
     } else {
-        match rheo_reason::program_plan::plan_program_with_learned(
-            request,
-            &crate::library::learned_context(),
-        ) {
+        match rheo_reason::program_plan::plan_program_with_learned(request, &learned) {
             Ok(plan) => rheo_code::assemble::assemble(&plan, request)?,
             // A request that names a terminal program, in the words a person
             // uses ("command line", "CLI"), is a line-stream program, not a
             // grid. The cue is about how the request speaks, not one word.
             Err(reason) if reason.contains("grid") && is_line_stream_cli_request(request) => {
-                rheo_code::assemble::assemble_lines(request)?
+                rheo_code::assemble::assemble_lines_with_learned(request, &learned)?
             }
             Err(reason) => return Err(reason),
         }

@@ -7,13 +7,19 @@
 use crate::{domain, model};
 use rheo_reason::form_spec::FormCatalog;
 use rheo_reason::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
+use rheo_reason::template::{LearnedTemplate, LearnedTemplateAtom, TemplateBinding};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 pub const STRUCTURAL_FILE: &str = "structural-model.rheom";
 
-pub type StructuralModel = (Option<String>, Vec<LearnedSpatial>, Vec<LearnedKinetic>);
+pub type StructuralModel = (
+    Option<String>,
+    Vec<LearnedSpatial>,
+    Vec<LearnedKinetic>,
+    Vec<LearnedTemplate>,
+);
 
 /// Compiled model layers: the context consumed by planning plus its catalog.
 #[derive(Clone, Debug, Default)]
@@ -196,7 +202,7 @@ pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
             }
         }
     }
-    let (structural_id, spatial, kinetic) =
+    let (structural_id, spatial, kinetic, templates) =
         load_structural_model(&dir.join(STRUCTURAL_FILE))?;
     let base_model_id = match (shape_id, domain_id) {
         (Some(shape), Some(domain)) => Some(format!("shape:{shape} domain:{domain}")),
@@ -215,6 +221,7 @@ pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
         forms,
         spatial,
         kinetic,
+        templates,
     })
 }
 
@@ -232,7 +239,7 @@ pub fn load_structural_model(path: &Path) -> Result<StructuralModel, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((None, Vec::new(), Vec::new()));
+            return Ok((None, Vec::new(), Vec::new(), Vec::new()));
         }
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
@@ -343,7 +350,67 @@ pub fn load_structural_model(path: &Path) -> Result<StructuralModel, String> {
             provenance: string_list(entry.get("provenance")),
         });
     }
-    Ok((model_id, spatial, kinetic))
+    let mut templates = Vec::new();
+    for entry in value
+        .get("templates")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = entry
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("structural template needs a name")?
+            .to_string();
+        let replaces = entry
+            .get("replaces")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        let params = string_list(entry.get("params"));
+        let mut atoms = Vec::new();
+        for atom in entry
+            .get("atoms")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let template = atom
+                .get("template")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| format!("structural template `{name}` atom needs a template"))?
+                .to_string();
+            let mut bindings = std::collections::BTreeMap::new();
+            for (hole, value) in atom
+                .get("bindings")
+                .and_then(serde_json::Value::as_object)
+                .into_iter()
+                .flatten()
+            {
+                let binding = if let Some(port) = value.get("port").and_then(serde_json::Value::as_str) {
+                    TemplateBinding::Port(port.to_string())
+                } else if let Some(constant) =
+                    value.get("const").and_then(serde_json::Value::as_str)
+                {
+                    TemplateBinding::Const(constant.to_string())
+                } else {
+                    return Err(format!(
+                        "structural template `{name}` atom `{template}` binding `{hole}` needs `port` or `const`"
+                    ));
+                };
+                bindings.insert(hole.clone(), binding);
+            }
+            atoms.push(LearnedTemplateAtom { template, bindings });
+        }
+        templates.push(LearnedTemplate {
+            name,
+            replaces,
+            params,
+            atoms,
+            sources: string_list(entry.get("sources")),
+            provenance: string_list(entry.get("provenance")),
+        });
+    }
+    Ok((model_id, spatial, kinetic, templates))
 }
 
 fn push_words(text: &str, out: &mut BTreeSet<String>) {
@@ -409,21 +476,33 @@ mod tests {
                 "negatives": [{"role":"adversary","state":"evade","event":"contact","features":{"window":"unknown"},"next":"return"}],
                 "sources": ["structural:test"],
                 "provenance": ["structural:test#1"]
+            }],
+            "templates": [{
+                "name": "nonempty_line_filter",
+                "replaces": "lines_main",
+                "params": [],
+                "atoms": [{"template": "lines_main", "bindings": {"predicate": {"const": "!line.trim().is_empty()"}}}],
+                "sources": ["structural:test"],
+                "provenance": ["structural:test#2"]
             }]
         });
         fs::write(&path, serde_json::to_string_pretty(&body).unwrap()).unwrap();
-        let (id, spatial, kinetic) = load_structural_model(&path).expect("structural");
+        let (id, spatial, kinetic, templates) = load_structural_model(&path).expect("structural");
         assert_eq!(id.as_deref(), Some("structural_test"));
         assert!(spatial.is_empty());
         assert_eq!(kinetic.len(), 1);
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].name, "nonempty_line_filter");
         let context = LearnedContext {
             model_id: id,
             kinetic,
+            templates,
             ..Default::default()
         };
         let catalog = FormCatalog::from_context(&context);
         assert!(catalog.find("guarded_modes").is_some());
-        assert_eq!(catalog.summary().1, 1);
+        assert!(catalog.find("nonempty_line_filter").is_some());
+        assert_eq!(catalog.summary().1, 2);
         let compiled = load_compiled(Some(&dir)).expect("compiled model");
         assert_eq!(
             compiled.context.model_id.as_deref(),

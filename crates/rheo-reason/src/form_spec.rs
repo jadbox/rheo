@@ -9,7 +9,7 @@ use crate::form::{CONCEPTS, CORE_FORMS, ConceptForm, ConceptRealization, CoreFor
 use crate::kinetic::{self, KineticFormSpec};
 use crate::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use crate::spatial::{self, SpatialFormSpec};
-use crate::template::{EffectKind, TEMPLATES, Template};
+use crate::template::{EffectKind, LearnedTemplate, TEMPLATES, Template};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -452,6 +452,33 @@ impl FormSpec {
         spec.effects = events;
         spec.guards = guards;
         spec.obligations = form.kinetic.form.obligations.clone();
+        spec.provenance = FormProvenance {
+            model_id: model_id.map(str::to_string),
+            sources: form.sources.clone(),
+            locators: form.provenance.clone(),
+        };
+        spec
+    }
+
+    pub fn from_learned_template(form: &LearnedTemplate, model_id: Option<&str>) -> Self {
+        let atoms: Vec<String> = form.atom_names().iter().map(|name| (*name).to_string()).collect();
+        let mut spec = Self::new(
+            form.name.clone(),
+            FormScheme::Composite,
+            FormBody::Learned {
+                constraints: form.replaces.iter().cloned().collect(),
+                phases: Vec::new(),
+                tokens: atoms.clone(),
+                expression: format!("learned template atoms: {}", atoms.join(" + ")),
+            },
+            FormTier::Inferred,
+        );
+        spec.slots = form.params.clone();
+        spec.effects = atoms;
+        if let Some(replaces) = &form.replaces {
+            spec.requires = vec![replaces.clone()];
+            spec.order = vec![("template".to_string(), replaces.clone())];
+        }
         spec.provenance = FormProvenance {
             model_id: model_id.map(str::to_string),
             sources: form.sources.clone(),

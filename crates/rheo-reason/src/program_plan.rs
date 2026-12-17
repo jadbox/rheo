@@ -15,6 +15,7 @@ use crate::kinetic::KineticPlan;
 use crate::learned::{LearnedContext, LearnedContribution};
 use crate::presentation::Presentation;
 use crate::spatial::Layout;
+use crate::template::LearnedTemplate;
 
 /// Generic tick/state parameters supplied by the request. They change
 /// constants, never the composed form set.
@@ -93,6 +94,8 @@ pub struct ProgramPlan {
     pub learned_model: Option<String>,
     /// Learned library forms that contributed to this plan.
     pub learned: Vec<LearnedContribution>,
+    /// Validated learned template compositions that override emitted templates.
+    pub learned_templates: Vec<LearnedTemplate>,
     /// The request's grid, once parsed.
     pub width: u32,
     pub height: u32,
@@ -221,6 +224,7 @@ pub fn plan_program_with_learned(
 ) -> Result<ProgramPlan, String> {
     let mut plan = plan_program(request)?;
     let mut contributions = crate::learned::apply_structure(&mut plan, learned)?;
+    contributions.extend(crate::learned::resolve_templates(&mut plan, learned)?);
     contributions.extend(crate::learned::match_plan(&plan, learned)?);
     plan.learned = contributions;
     plan.learned_model = learned.model_id.clone();

@@ -952,6 +952,7 @@ pub fn compose_plan(
         kinetic,
         learned_model: None,
         learned: Vec::new(),
+        learned_templates: Vec::new(),
         width,
         height,
         controls,

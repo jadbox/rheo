@@ -688,6 +688,9 @@
   assembled, compiled, tested, law-replayed, and mutant-killed before admission
   to the model. Refuse with named causes by stage; record source digest,
   generated diff, test report, and refusals in the model/manifest receipt.
+  *Mutation wording:* a mutant is a planted semantic fault in generated code;
+  the gate kills it when tests fail on that fault. A surviving mutant means
+  tests passed despite the defect and blocks admission.
   *Falsifier:* an unvalidated book form changes generated output; a failing
   candidate is admitted or only cited; the receipt omits a stage.
   *Done (2026-12-16):* `rheo_host::form_admission::{admit_candidate,
@@ -700,7 +703,7 @@
   incompatible construction candidate refuses at plan, and forged admitted
   receipts fail manifest verification.
 
-- [ ] **Phase 3 / T40 — Learned atomic template composition and book-to-app/doc dogfood.**
+- [x] **Phase 3 / T40 — Learned atomic template composition and book-to-app/doc dogfood.**
   Let learned forms propose new templates by composing existing atoms
   (`timed_window + window_mode_rule`, schedules, resource pools, renderers,
   prose section forms) with no raw source injection. Demonstrate a fresh book
@@ -709,3 +712,14 @@
   *Falsifier:* book learning can only add comments/provenance; a learned
   template requires hand-editing `template.rs`; a product-specific rule enters
   the engine instead of the composition.
+  *Done (2026-12-16):* `template::LearnedTemplate` composes declared atoms with
+  port forwarding or validated constants; raw source is refused. Plan and
+  line-CLI assembly resolve learned replacements (`timed_window`,
+  `lines_main`), emitting learned provenance and atom source. Fresh digest
+  `tmpagents/t40-book-digest.md` (`46926c77ada8324a`) produced two learned
+  templates: `compact_power_window` (`timed_window + window_mode_rule`,
+  `WINDOW_TICKS=12`) and `nonempty_line_filter` (`lines_main`, filtered blank
+  lines). Dogfood with model vs empty model: Pac-Man 2/2 matched both,
+  `WINDOW_TICKS` 12 vs 24 (12 vs 11 generated tests); line CLI compiles/tests
+  both, count on `a\n\nb\n` is 2 vs 3. Admission gate admits the template
+  candidate through all stages.

@@ -1,9 +1,14 @@
 //! Candidate learned-form admission gate.
 //!
 //! A book-trained form is only admitted after it is instantiated into a plan,
-//! assembled, compiled, tested, law-replayed, and killed by a seeded mutant.
-//! Every stage records a named refusal or digest on the admission receipt, and
-//! admitted receipts can be attached to the shape manifest.
+//! assembled, compiled, tested, law-replayed, and exposed to a planted fault.
+//!
+//! Mutation wording: a **mutant** is a deterministic variant of the generated
+//! program with one deliberate semantic defect (here, a changed score step or
+//! constant). The **gate kills** the mutant when its tests fail on that fault;
+//! a mutant that **survives** means the tests still passed and therefore do not
+//! witness the behavior. Every stage records a named refusal or digest on the
+//! admission receipt, and admitted receipts can be attached to the manifest.
 
 use crate::model::ShapeManifest;
 use crate::test_runner::TestRunner;
@@ -13,6 +18,7 @@ use rheo_reason::learned::{
     LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial,
 };
 use rheo_reason::program_plan::{ProgramPlan, plan_program_with_learned};
+use rheo_reason::template::LearnedTemplate;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -34,7 +40,10 @@ pub struct AdmissionReceipt {
     pub test_plan_id: Option<String>,
     pub report_digest: Option<String>,
     pub law_replay_matched: Option<bool>,
+    /// Planted faults tested against the generated program.
     pub mutants_total: usize,
+    /// Planted faults the gate detected (tests failed); surviving faults block
+    /// admission.
     pub mutants_killed: usize,
 }
 
@@ -112,6 +121,7 @@ pub enum CandidateForm {
     Form(LearnedForm),
     Spatial(LearnedSpatial),
     Kinetic(LearnedKinetic),
+    Template(LearnedTemplate),
 }
 
 impl CandidateForm {
@@ -126,6 +136,7 @@ impl CandidateForm {
             }
             Self::Spatial(form) => form.name.clone(),
             Self::Kinetic(form) => form.name.clone(),
+            Self::Template(form) => form.name.clone(),
         }
     }
 
@@ -139,6 +150,7 @@ impl CandidateForm {
             Self::Form(form) => context.forms.push(form.clone()),
             Self::Spatial(form) => context.spatial.push(form.clone()),
             Self::Kinetic(form) => context.kinetic.push(form.clone()),
+            Self::Template(form) => context.templates.push(form.clone()),
         }
         let previous = context.model_id.take().unwrap_or_default();
         let sep = if previous.is_empty() { "" } else { " " };
@@ -161,6 +173,10 @@ impl CandidateForm {
                 .kinetic
                 .as_ref()
                 .is_some_and(|kinetic| kinetic.learned_form.as_deref() == Some(id.as_str())),
+            Self::Template(_) => plan
+                .learned
+                .iter()
+                .any(|item| item.scheme == "template" && item.form == id),
         }
     }
 }
@@ -673,6 +689,56 @@ mod tests {
         assert_eq!(label, "score-step");
         assert!(mutated.contains("11 * cleared"), "{mutated}");
         assert!(mutated.contains("i64"), "{mutated}");
+    }
+
+    #[test]
+    fn a_learned_template_candidate_passes_all_stages() {
+        use rheo_reason::template::{LearnedTemplate, LearnedTemplateAtom, TemplateBinding};
+        let candidate = CandidateForm::Template(LearnedTemplate {
+            name: "compact_power_window".to_string(),
+            replaces: Some("timed_window".to_string()),
+            params: vec![
+                "state".to_string(),
+                "state_ty".to_string(),
+                "open_window".to_string(),
+                "advance_window".to_string(),
+                "transition_mode".to_string(),
+                "window_ticks".to_string(),
+            ],
+            atoms: vec![
+                LearnedTemplateAtom {
+                    template: "timed_window".to_string(),
+                    bindings: BTreeMap::from([
+                        ("window_ticks".to_string(), TemplateBinding::Const("12".to_string())),
+                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
+                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
+                        ("open_window".to_string(), TemplateBinding::Port("open_window".to_string())),
+                        ("advance_window".to_string(), TemplateBinding::Port("advance_window".to_string())),
+                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
+                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                    ]),
+                },
+                LearnedTemplateAtom {
+                    template: "window_mode_rule".to_string(),
+                    bindings: BTreeMap::from([
+                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
+                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
+                        ("transition_mode".to_string(), TemplateBinding::Port("transition_mode".to_string())),
+                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
+                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                    ]),
+                },
+            ],
+            sources: vec!["digest:test".to_string()],
+            provenance: vec!["digest:test#1".to_string()],
+        });
+        let receipt = admit_candidate(
+            "a 20x20 maze with ghosts, pellets, score, arrow keys",
+            &baseline_context(),
+            &candidate,
+        );
+        assert!(receipt.admitted(), "{receipt:?}");
+        assert_eq!(receipt.mutants_killed, 1);
     }
 
     #[test]

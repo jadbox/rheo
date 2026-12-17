@@ -42,6 +42,24 @@ impl GeneratedProgram {
 /// predicate admits, count them, print the count. The predicate is the only
 /// derived part; the IO and the main loop are declared templates.
 pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
+    assemble_lines_with_learned(
+        request,
+        &rheo_reason::learned::LearnedContext::default(),
+    )
+}
+
+/// Assemble the line-stream CLI with learned template overrides applied.
+pub fn assemble_lines_with_learned(
+    request: &str,
+    learned: &rheo_reason::learned::LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    assemble_lines_using(request, &learned.templates)
+}
+
+fn assemble_lines_using(
+    request: &str,
+    templates: &[rheo_reason::template::LearnedTemplate],
+) -> Result<GeneratedProgram, String> {
     // "command line" names the program, not what it counts: a word-count
     // request that says "command line tool" must not be read as counting lines.
     let lower = request
@@ -64,8 +82,8 @@ pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
     bindings.insert("binary", binary.to_string());
     bindings.insert("sample", sample.to_string());
     bindings.insert("expected", expected.to_string());
-    let main = bind("lines_main", &bindings)?;
-    let test = bind("lines_test", &bindings)?;
+    let (main, main_name) = bind_with_learned("lines_main", &bindings, templates)?;
+    let (test, test_name) = bind_with_learned("lines_test", &bindings, templates)?;
     let cargo = format!(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
@@ -79,7 +97,10 @@ pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
             ("tests/run.rs".to_string(), test),
         ],
         derived: vec!["predicate".to_string()],
-        templated: vec!["lines_main".to_string(), "lines_test".to_string()],
+        templated: vec![
+            main_name.unwrap_or_else(|| "lines_main".to_string()),
+            test_name.unwrap_or_else(|| "lines_test".to_string()),
+        ],
         test_plan: None,
     })
 }
@@ -706,7 +727,13 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
                 ));
             }
             Realization::Template(name) => {
-                emit_template(name, &bindings, &mut templated, &mut parts)?;
+                emit_template(
+                    name,
+                    &plan.learned_templates,
+                    &bindings,
+                    &mut templated,
+                    &mut parts,
+                )?;
             }
             Realization::Derived(law) => {
                 let text = derive_law(plan, component, law, &mut derived)?;
@@ -716,7 +743,13 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
             }
         }
         for support in &component.support {
-            emit_template(support, &bindings, &mut templated, &mut parts)?;
+            emit_template(
+                support,
+                &plan.learned_templates,
+                &bindings,
+                &mut templated,
+                &mut parts,
+            )?;
         }
     }
     if templated.is_empty() {
@@ -768,17 +801,41 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
 
 fn emit_template(
     name: &str,
+    learned_templates: &[rheo_reason::template::LearnedTemplate],
     bindings: &BTreeMap<&'static str, String>,
     templated: &mut Vec<String>,
     parts: &mut Vec<String>,
 ) -> Result<(), String> {
-    if templated.iter().any(|seen| seen == name) {
+    let replacement = rheo_reason::template::learned_replacement(name, learned_templates)?;
+    let emitted_name = replacement.map(|template| template.name.as_str());
+    if templated
+        .iter()
+        .any(|seen| seen == name || emitted_name.is_some_and(|learned| seen == learned))
+    {
         return Ok(());
     }
-    let text = bind(name, bindings)?;
-    templated.push(name.to_string());
+    let (text, learned_name) = bind_with_learned(name, bindings, learned_templates)?;
+    templated.push(learned_name.unwrap_or_else(|| name.to_string()));
     parts.push(text);
     Ok(())
+}
+
+fn bind_with_learned(
+    name: &str,
+    bindings: &BTreeMap<&'static str, String>,
+    learned_templates: &[rheo_reason::template::LearnedTemplate],
+) -> Result<(String, Option<String>), String> {
+    if let Some(learned) = rheo_reason::template::learned_replacement(name, learned_templates)? {
+        let source = rheo_reason::template::instantiate_learned(learned, bindings)?;
+        let header = format!(
+            "// Learned template `{}` replaces `{name}` (atoms: {})\n",
+            learned.name,
+            learned.atom_names().join(" + ")
+        );
+        Ok((format!("{header}{source}"), Some(learned.name.clone())))
+    } else {
+        Ok((bind(name, bindings)?, None))
+    }
 }
 
 /// Emit the derived function a law realization names, if it has a body.
@@ -1221,6 +1278,102 @@ mod tests {
         assert!(!code.contains("player"));
         assert!(!code.contains("pellets"));
         assert!(!code.contains("ghost"));
+    }
+
+    fn compact_window_template() -> rheo_reason::template::LearnedTemplate {
+        use rheo_reason::template::{LearnedTemplate, LearnedTemplateAtom, TemplateBinding};
+        LearnedTemplate {
+            name: "compact_power_window".to_string(),
+            replaces: Some("timed_window".to_string()),
+            params: vec![
+                "state".to_string(),
+                "state_ty".to_string(),
+                "open_window".to_string(),
+                "advance_window".to_string(),
+                "transition_mode".to_string(),
+                "window_ticks".to_string(),
+            ],
+            atoms: vec![
+                LearnedTemplateAtom {
+                    template: "timed_window".to_string(),
+                    bindings: BTreeMap::from([
+                        ("window_ticks".to_string(), TemplateBinding::Const("12".to_string())),
+                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
+                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
+                        ("open_window".to_string(), TemplateBinding::Port("open_window".to_string())),
+                        ("advance_window".to_string(), TemplateBinding::Port("advance_window".to_string())),
+                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
+                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                    ]),
+                },
+                LearnedTemplateAtom {
+                    template: "window_mode_rule".to_string(),
+                    bindings: BTreeMap::from([
+                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
+                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
+                        ("transition_mode".to_string(), TemplateBinding::Port("transition_mode".to_string())),
+                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
+                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                    ]),
+                },
+            ],
+            sources: vec!["digest:test".to_string()],
+            provenance: vec!["digest:test#1".to_string()],
+        }
+    }
+
+    #[test]
+    fn learned_template_composition_changes_game_and_cli_without_raw_source() {
+        use rheo_reason::learned::LearnedContext;
+        let request = "a 20x20 maze with ghosts, pellets, score, arrows";
+        let plain = rheo_reason::program_plan::plan_program(request).expect("plain");
+        let plain_source = assemble(&plain, request).expect("assemble plain").file("src/main.rs").unwrap().to_string();
+        let context = LearnedContext {
+            model_id: Some("digest_test".to_string()),
+            templates: vec![compact_window_template()],
+            ..Default::default()
+        };
+        let plan = rheo_reason::program_plan::plan_program_with_learned(request, &context).expect("learned plan");
+        assert!(plan.learned.iter().any(|item| item.scheme == "template" && item.form == "compact_power_window"));
+        let program = assemble(&plan, request).expect("assemble learned");
+        let source = program.file("src/main.rs").unwrap();
+        assert!(source.contains("// Learned template `compact_power_window` replaces `timed_window`"), "{source}");
+        assert!(source.contains("const WINDOW_TICKS: u32 = 12;"), "{source}");
+        assert!(source.contains("fn learned_open(game: &mut Game)"), "{source}");
+        assert!(!source.contains("const WINDOW_TICKS: u32 = 24;"), "{source}");
+        assert_ne!(source, plain_source);
+        assert!(program.templated.iter().any(|name| name == "compact_power_window"));
+
+        let lines_context = LearnedContext {
+            model_id: Some("digest_test".to_string()),
+            templates: vec![rheo_reason::template::LearnedTemplate {
+                name: "nonempty_line_filter".to_string(),
+                replaces: Some("lines_main".to_string()),
+                params: Vec::new(),
+                atoms: vec![rheo_reason::template::LearnedTemplateAtom {
+                    template: "lines_main".to_string(),
+                    bindings: BTreeMap::from([(
+                        "predicate".to_string(),
+                        rheo_reason::template::TemplateBinding::Const(
+                            "!line.trim().is_empty()".to_string(),
+                        ),
+                    )]),
+                }],
+                sources: vec!["digest:test".to_string()],
+                provenance: vec!["digest:test#2".to_string()],
+            }],
+            ..Default::default()
+        };
+        let lines_request = "a cli that counts lines from stdin";
+        let baseline = assemble_lines(lines_request).expect("baseline lines");
+        let learned = assemble_lines_with_learned(lines_request, &lines_context).expect("learned lines");
+        let baseline_source = baseline.file("src/main.rs").unwrap();
+        let learned_source = learned.file("src/main.rs").unwrap();
+        assert!(baseline_source.contains("if true {"), "{baseline_source}");
+        assert!(learned_source.contains("if !line.trim().is_empty() {"), "{learned_source}");
+        assert!(learned_source.contains("Learned template `nonempty_line_filter`"), "{learned_source}");
+        assert_ne!(baseline_source, learned_source);
+        assert!(learned.templated.iter().any(|name| name == "nonempty_line_filter"));
     }
 
     #[test]
