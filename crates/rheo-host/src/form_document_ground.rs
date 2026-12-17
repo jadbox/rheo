@@ -88,14 +88,54 @@ fn push_finding(
     });
 }
 
+fn sentence(mut text: String) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut chars = trimmed.chars();
+    if let Some(first) = chars.next() {
+        text = format!("{}{}", first.to_ascii_uppercase(), chars.as_str());
+    } else {
+        text = trimmed.to_string();
+    }
+    if !text.ends_with(['.', '!', '?', ':', ';']) {
+        text.push('.');
+    }
+    text
+}
+
 fn finding_text(finding: &Finding) -> String {
     let key = finding.key.trim().trim_end_matches('.');
     if finding.form == "term" {
         let kind = humanize(&finding.kind);
-        return format!("{} is {}.", humanize(&finding.key), with_article(&kind));
+        if matches!(finding.kind.as_str(), "relation" | "property" | "entity") {
+            return sentence(format!("The term {} has kind {kind}.", finding.key.trim()));
+        }
+        return sentence(format!(
+            "{} is {}.",
+            humanize(&finding.key),
+            with_article(&kind)
+        ));
     }
-    let form = humanize(&finding.form);
-    format!("{}: {key}.", capitalized(&form))
+    match finding.kind.as_str() {
+        "rule" => {
+            let name = key
+                .split(|ch: char| ch == '(' || ch.is_whitespace())
+                .next()
+                .unwrap_or("")
+                .trim();
+            if name.is_empty() {
+                sentence(format!("Rule: {key}."))
+            } else {
+                sentence(format!("The {} rule states: {key}.", humanize(name)))
+            }
+        }
+        "equation" => sentence(format!("Equation: {key}.")),
+        "law" => sentence(format!("Law: {key}.")),
+        "claim" => sentence(format!("It is attested that {key}.")),
+        _ => sentence(format!("{}: {key}.", capitalized(&humanize(&finding.form)))),
+    }
 }
 
 fn finding_kind(finding: &Finding) -> SlotKind {
@@ -127,7 +167,7 @@ fn push_domain_record(
         topic,
         "domain",
         SlotKind::Claim,
-        format!("{label} is {}.", with_article(&kind)),
+        sentence(format!("{label} is {}.", with_article(&kind))),
         span.clone(),
         tier,
     );
@@ -145,13 +185,14 @@ fn push_domain_record(
         let to = humanize(&relation.to);
         let text = match relation.kind.as_str() {
             "has_component" => match concept_kinds.get(relation.to.as_str()) {
-                Some(component_kind) if humanize(component_kind) != to => {
-                    format!("{from} has component {to} ({}).", humanize(component_kind))
-                }
-                _ => format!("{from} has component {to}."),
+                Some(component_kind) if humanize(component_kind) != to => sentence(format!(
+                    "{from} has component {to} ({}).",
+                    humanize(component_kind)
+                )),
+                _ => sentence(format!("{from} has component {to}.")),
             },
-            "specializes" => format!("{from} specializes {to}."),
-            other => format!("{from} {} {to}.", humanize(other)),
+            "specializes" => sentence(format!("{from} specializes {to}.")),
+            other => sentence(format!("{from} {} {to}.", humanize(other))),
         };
         push_finding(
             out,
@@ -169,12 +210,12 @@ fn push_domain_record(
             topic,
             "signature",
             SlotKind::Claim,
-            format!(
+            sentence(format!(
                 "{label} provides {}({}) -> {}.",
                 signature.name,
                 signature.inputs.join(", "),
                 signature.output
-            ),
+            )),
             span.clone(),
             tier,
         );
@@ -188,11 +229,11 @@ fn push_domain_record(
             topic,
             "law",
             SlotKind::Evidence,
-            format!(
+            sentence(format!(
                 "{}: {}.",
                 capitalized(&humanize(&law.kind)),
                 law.formula.trim().trim_end_matches('.')
-            ),
+            )),
             span.clone(),
             tier,
         );

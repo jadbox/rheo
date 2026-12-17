@@ -360,7 +360,13 @@ pub const TEMPLATES: &[Template] = &[
         name: "collect_special",
         effect: EffectKind::Turn,
         backend: TemplateBackend::Rust,
-        params: &["collect_special", "open_window", "state", "state_ty", "score"],
+        params: &[
+            "collect_special",
+            "open_window",
+            "state",
+            "state_ty",
+            "score",
+        ],
         fields: &["sparse", "actor", "score"],
         source: include_str!("../templates/collect_special.rs"),
     },
@@ -535,8 +541,16 @@ pub const TEMPLATES: &[Template] = &[
         backend: TemplateBackend::Rust,
         params: &["state", "state_ty"],
         fields: &[
-            "actor", "sparse", "dir", "width", "collectibles", "adversaries", "modes",
-            "mode_window", "lives", "released",
+            "actor",
+            "sparse",
+            "dir",
+            "width",
+            "collectibles",
+            "adversaries",
+            "modes",
+            "mode_window",
+            "lives",
+            "released",
         ],
         source: include_str!("../templates/role_fixture.rs"),
     },
@@ -937,6 +951,14 @@ pub const TEMPLATES: &[Template] = &[
         source: "println!(\"{left} | {right}\");",
     },
     Template {
+        name: "doc_title",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["text"],
+        fields: &[],
+        source: "# {text}\n",
+    },
+    Template {
         name: "doc_heading",
         effect: EffectKind::Write,
         backend: TemplateBackend::DocumentGrammar,
@@ -958,7 +980,7 @@ pub const TEMPLATES: &[Template] = &[
         backend: TemplateBackend::DocumentGrammar,
         params: &["text", "citation"],
         fields: &[],
-        source: "Evidence: {text} [{citation}]",
+        source: "{text} [{citation}]",
     },
     Template {
         name: "doc_explanation",
@@ -966,7 +988,7 @@ pub const TEMPLATES: &[Template] = &[
         backend: TemplateBackend::DocumentGrammar,
         params: &["text", "citation"],
         fields: &[],
-        source: "Explanation: {text} [{citation}]",
+        source: "{text} [{citation}]",
     },
     Template {
         name: "doc_paragraph",
@@ -975,6 +997,14 @@ pub const TEMPLATES: &[Template] = &[
         params: &["text", "citation"],
         fields: &[],
         source: "{text} [{citation}]",
+    },
+    Template {
+        name: "doc_source_entry",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["number", "citation"],
+        fields: &[],
+        source: "{number}. {citation}",
     },
     Template {
         name: "doc_poem_line",
@@ -1043,9 +1073,8 @@ pub fn instantiate(name: &str, bindings: &BTreeMap<&str, String>) -> Result<Stri
         if value.trim().is_empty() {
             return Err(format!("template `{name}` binds `{{{param}}}` to nothing"));
         }
-        validate_binding(template.backend, value).map_err(|reason| {
-            format!("template `{name}` binds `{{{param}}}` to {reason}")
-        })?;
+        validate_binding(template.backend, value)
+            .map_err(|reason| format!("template `{name}` binds `{{{param}}}` to {reason}"))?;
         source = source.replace(&format!("{{{param}}}"), value.trim());
     }
     Ok(source)
@@ -1081,7 +1110,10 @@ pub struct LearnedTemplate {
 
 impl LearnedTemplate {
     pub fn atom_names(&self) -> Vec<&str> {
-        self.atoms.iter().map(|atom| atom.template.as_str()).collect()
+        self.atoms
+            .iter()
+            .map(|atom| atom.template.as_str())
+            .collect()
     }
 
     /// Literal binding an atom sets for one hole, if any.
@@ -1111,7 +1143,10 @@ pub fn validate_learned_template(template: &LearnedTemplate) -> Result<(), Strin
     let mut seen_params: BTreeMap<&str, ()> = BTreeMap::new();
     for param in &template.params {
         if param.trim().is_empty() {
-            return Err(format!("learned template `{}` has an empty param", template.name));
+            return Err(format!(
+                "learned template `{}` has an empty param",
+                template.name
+            ));
         }
         if seen_params.insert(param.as_str(), ()).is_some() {
             return Err(format!(
@@ -1185,7 +1220,10 @@ pub fn instantiate_learned(
     validate_learned_template(template)?;
     for param in &template.params {
         if !outer.contains_key(param.as_str()) {
-            return Err(format!("learned template `{}` needs `{param}`", template.name));
+            return Err(format!(
+                "learned template `{}` needs `{param}`",
+                template.name
+            ));
         }
     }
     let mut parts = Vec::new();
@@ -1200,14 +1238,14 @@ pub fn instantiate_learned(
         for param in declared.params {
             let resolved = match atom.bindings.get(*param) {
                 Some(TemplateBinding::Const(value)) => value.clone(),
-                Some(TemplateBinding::Port(port)) => outer
-                    .get(port.as_str())
-                    .cloned()
-                    .ok_or_else(|| format!("learned template `{}` needs `{port}`", template.name))?,
-                None => outer
-                    .get(*param)
-                    .cloned()
-                    .ok_or_else(|| format!("learned template `{}` needs `{param}`", template.name))?,
+                Some(TemplateBinding::Port(port)) => {
+                    outer.get(port.as_str()).cloned().ok_or_else(|| {
+                        format!("learned template `{}` needs `{port}`", template.name)
+                    })?
+                }
+                None => outer.get(*param).cloned().ok_or_else(|| {
+                    format!("learned template `{}` needs `{param}`", template.name)
+                })?,
             };
             bindings.insert(*param, resolved);
         }
@@ -1336,7 +1374,10 @@ mod tests {
         let claim = instantiate(
             "doc_claim",
             &bindings(&[
-                ("text", "Clifford algebras unify reflections. \"Quote\"; yes."),
+                (
+                    "text",
+                    "Clifford algebras unify reflections. \"Quote\"; yes.",
+                ),
                 ("citation", "library:test#line:1"),
             ]),
         )
@@ -1375,8 +1416,14 @@ mod tests {
         ]);
         let rendered = instantiate_learned(&template, &outer).expect("doc learned atom");
         assert!(rendered.contains("A claim; with punctuation."));
-        assert_eq!(get("doc_claim").unwrap().backend, TemplateBackend::DocumentGrammar);
-        assert_eq!(get("doc_poem_line").unwrap().backend, TemplateBackend::Style);
+        assert_eq!(
+            get("doc_claim").unwrap().backend,
+            TemplateBackend::DocumentGrammar
+        );
+        assert_eq!(
+            get("doc_poem_line").unwrap().backend,
+            TemplateBackend::Style
+        );
     }
 
     #[test]
@@ -1396,23 +1443,59 @@ mod tests {
                 LearnedTemplateAtom {
                     template: "timed_window".to_string(),
                     bindings: BTreeMap::from([
-                        ("window_ticks".to_string(), TemplateBinding::Const("12".to_string())),
-                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
-                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
-                        ("open_window".to_string(), TemplateBinding::Port("open_window".to_string())),
-                        ("advance_window".to_string(), TemplateBinding::Port("advance_window".to_string())),
-                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
-                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                        (
+                            "window_ticks".to_string(),
+                            TemplateBinding::Const("12".to_string()),
+                        ),
+                        (
+                            "on_window_open".to_string(),
+                            TemplateBinding::Const("learned_open".to_string()),
+                        ),
+                        (
+                            "on_window_close".to_string(),
+                            TemplateBinding::Const("learned_close".to_string()),
+                        ),
+                        (
+                            "open_window".to_string(),
+                            TemplateBinding::Port("open_window".to_string()),
+                        ),
+                        (
+                            "advance_window".to_string(),
+                            TemplateBinding::Port("advance_window".to_string()),
+                        ),
+                        (
+                            "state".to_string(),
+                            TemplateBinding::Port("state".to_string()),
+                        ),
+                        (
+                            "state_ty".to_string(),
+                            TemplateBinding::Port("state_ty".to_string()),
+                        ),
                     ]),
                 },
                 LearnedTemplateAtom {
                     template: "window_mode_rule".to_string(),
                     bindings: BTreeMap::from([
-                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
-                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
-                        ("transition_mode".to_string(), TemplateBinding::Port("transition_mode".to_string())),
-                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
-                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                        (
+                            "on_window_open".to_string(),
+                            TemplateBinding::Const("learned_open".to_string()),
+                        ),
+                        (
+                            "on_window_close".to_string(),
+                            TemplateBinding::Const("learned_close".to_string()),
+                        ),
+                        (
+                            "transition_mode".to_string(),
+                            TemplateBinding::Port("transition_mode".to_string()),
+                        ),
+                        (
+                            "state".to_string(),
+                            TemplateBinding::Port("state".to_string()),
+                        ),
+                        (
+                            "state_ty".to_string(),
+                            TemplateBinding::Port("state_ty".to_string()),
+                        ),
                     ]),
                 },
             ],
@@ -1429,13 +1512,21 @@ mod tests {
         ]);
         let source = instantiate_learned(&template, &outer).expect("compose");
         assert!(source.contains("const WINDOW_TICKS: u32 = 12;"), "{source}");
-        assert!(source.contains("fn learned_open(game: &mut Game)"), "{source}");
+        assert!(
+            source.contains("fn learned_open(game: &mut Game)"),
+            "{source}"
+        );
         assert_eq!(source.matches("fn open_window").count(), 1);
-        assert!(learned_replacement("timed_window", std::slice::from_ref(&template)).unwrap().is_some());
+        assert!(
+            learned_replacement("timed_window", std::slice::from_ref(&template))
+                .unwrap()
+                .is_some()
+        );
         let mut injected = template.clone();
-        injected.atoms[0]
-            .bindings
-            .insert("window_ticks".to_string(), TemplateBinding::Const("12; panic!()".to_string()));
+        injected.atoms[0].bindings.insert(
+            "window_ticks".to_string(),
+            TemplateBinding::Const("12; panic!()".to_string()),
+        );
         assert!(validate_learned_template(&injected).is_err());
         let mut unknown = template;
         unknown.atoms[0].template = "not_a_template".to_string();

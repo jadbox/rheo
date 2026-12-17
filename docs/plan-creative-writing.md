@@ -442,6 +442,26 @@ the same learned-form pipeline as programs:
   cover alias resolution (`Clifford math` → `clifford_algebra`), library/model
   spans, three-paragraph planning/parse-back, and unresolved-topic refusal.
 
+- [x] **CW10 — Readable rendered documents with end-of-answer sources.**
+  Polish the deterministic document form: group per-instance prose slots into one
+  paragraph, remove structural `Evidence:`/`Explanation:` labels, use compact
+  numbered inline citations, place the `## Sources` list at the end, and add a
+  document title when no heading slot owns one.
+  *Falsifier:* sources are interleaved with prose; a missing or unresolved
+  citation marker still parses back; a missing paragraph block survives the
+  admission mutant gate.
+  *Done (2026-12-17):* `render_document` groups prose slots per instance,
+  numbers unique sources in encounter order (`[1]`), renders a final
+  `## Sources` block through `doc_title`/`doc_heading`/`doc_source_entry`
+  atoms, and omits inline long spans and slot labels. `parse_document` parses
+  grouped paragraphs, validates marker counts against expected slot
+  cardinality, resolves markers against the sources block, rejects unresolved
+  or unattested markers, and reports `sources` in `ParseReceipt`. Resolver
+  text is sentence-polished (capitalized, `The square law rule states: ...`,
+  meta terms phrased honestly), and the text receipt shows guide basenames.
+  Tests cover grouped paragraph plan/render/parse-back, source count, unresolved
+  marker refusal, and admission mutants still killed.
+
 Falsifier (plan-wide): a generated paragraph makes an ungrounded claim; a shape
 or style name requires a code change; a missing slot is filled by invention;
 render output does not parse back to its shape; a learned template contains raw

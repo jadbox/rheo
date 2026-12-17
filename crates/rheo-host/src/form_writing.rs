@@ -25,6 +25,14 @@ fn is_explicit_writing_cue(question: &str) -> bool {
         .any(|prefix| lower.starts_with(prefix))
 }
 
+fn guide_label(id: &str) -> String {
+    Path::new(id)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| id.to_string())
+}
+
 fn refusal(
     reason_code: &str,
     reason: String,
@@ -45,7 +53,7 @@ fn refusal(
         .catalog
         .guide_digests
         .iter()
-        .map(|(id, digest)| format!("{id}={digest}"))
+        .map(|(id, digest)| format!("{}={digest}", guide_label(id)))
         .collect();
     let text = format!(
         "refused: {reason}\nshape: {shape}\ntopic: {topic}\nreceipt: catalog_digest={} guides={}\n",
@@ -213,7 +221,7 @@ pub fn write_document(
         .catalog
         .guide_digests
         .iter()
-        .map(|(id, digest)| format!("{id}={digest}"))
+        .map(|(id, digest)| format!("{}={digest}", guide_label(id)))
         .collect();
     let report = json!({
         "status": "ok",
@@ -229,7 +237,8 @@ pub fn write_document(
         "guide_digests": compiled.catalog.guide_digests,
     });
     let text_out = format!(
-        "{text}receipt: shape={} instances={} parse_ok={} findings={} catalog_digest={} guides={}\n",
+        "{}\n\nreceipt: shape={} instances={} parse_ok={} findings={} catalog_digest={} guides={}\n",
+        text.trim_end(),
         plan.form.id,
         plan.instances.len(),
         parse_value
@@ -466,10 +475,13 @@ renderer: paragraph_default
         assert_eq!(outcome.report["instances"], 3);
         assert_eq!(outcome.report["parse"]["ok"], true);
         let answer = outcome.report["answer"].as_str().unwrap();
+        assert!(answer.contains("## Sources"), "{answer}");
         assert!(
-            answer.contains("[blessed:clifford-algebra#pack:1]"),
+            answer.contains("blessed:clifford-algebra (pack:1)"),
             "{answer}"
         );
+        assert!(answer.contains(" [1]"), "{answer}");
+        assert!(!answer.contains("Evidence:"), "{answer}");
         assert!(
             !outcome.report["catalog_digest"]
                 .as_str()

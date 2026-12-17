@@ -358,8 +358,9 @@ fn chat_writing_requests_return_cited_text_not_resource_json() {
         content.contains("receipt: shape=paragraph instances=3 parse_ok=true"),
         "{content}"
     );
+    assert!(content.contains("## Sources"), "{content}");
     assert!(
-        content.contains("blessed:clifford-algebra#pack:1"),
+        content.contains("blessed:clifford-algebra (pack:1)"),
         "{content}"
     );
     assert!(!content.contains("\"status\":\"resources\""), "{content}");

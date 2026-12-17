@@ -56,11 +56,14 @@ fn mutate_first_citation(text: &str) -> Option<String> {
 
 fn mutate_missing_block(text: &str) -> Option<String> {
     let blocks: Vec<&str> = text.split("\n\n").collect();
-    if blocks.len() < 2 {
-        return None;
-    }
-    let mut kept = blocks.clone();
-    kept.remove(0);
+    let index = blocks.iter().position(|block| {
+        let block = block.trim();
+        !block.is_empty()
+            && !block.starts_with("## Sources")
+            && !(block.starts_with("# ") && !block.starts_with("## "))
+    })?;
+    let mut kept = blocks;
+    kept.remove(index);
     Some(format!("{}\n", kept.join("\n\n")))
 }
 
@@ -83,7 +86,11 @@ impl AdmissionBackend for DocumentAdmissionBackend {
         let form = form.as_ref();
         let mut catalog = self.catalog.clone();
         catalog
-            .add_guide(format!("candidate:{}", form.id), candidate.source_digest(), vec![form.clone()])
+            .add_guide(
+                format!("candidate:{}", form.id),
+                candidate.source_digest(),
+                vec![form.clone()],
+            )
             .map_err(|reason| StageFailure::new("plan", reason))?;
         let mut goal = PlanGoal::new("generate").shape(form.id.clone());
         if let Some(topic) = &self.topic {
@@ -114,11 +121,14 @@ impl AdmissionBackend for DocumentAdmissionBackend {
         if plan.plan.hypothetical || !plan.plan.missing.is_empty() {
             return Err(StageFailure::new(
                 "assemble",
-                format!("document has missing slots: {}", plan.plan.missing.join(", ")),
+                format!(
+                    "document has missing slots: {}",
+                    plan.plan.missing.join(", ")
+                ),
             ));
         }
-        let text = render_document(&plan.plan)
-            .map_err(|reason| StageFailure::new("assemble", reason))?;
+        let text =
+            render_document(&plan.plan).map_err(|reason| StageFailure::new("assemble", reason))?;
         Ok(DocumentArtifact {
             form: plan.form.clone(),
             plan: plan.plan.clone(),
@@ -180,11 +190,7 @@ impl AdmissionBackend for DocumentAdmissionBackend {
                 report_digest: Some(report_digest),
                 law_replay_matched: Some(false),
             };
-            return Err(StageFailure::new(
-                "style",
-                style.violations.join("; "),
-            )
-            .with_verify(verify));
+            return Err(StageFailure::new("style", style.violations.join("; ")).with_verify(verify));
         }
         Ok(VerifyReport {
             report_digest: Some(report_digest),
@@ -389,7 +395,9 @@ renderer: paragraph_default
             findings,
             topic: Some("clifford".to_string()),
             count: None,
-            training_sources: vec!["unrelated training source about geometry and light".to_string()],
+            training_sources: vec![
+                "unrelated training source about geometry and light".to_string(),
+            ],
             similarity_window: 6,
             held_out: HeldOutEvidence {
                 held_out_cases: 2,
@@ -408,7 +416,12 @@ renderer: paragraph_default
         let form = pack.forms.into_iter().next().expect("paragraph");
         let findings = vec![
             DocumentFinding::claim("c", "clifford", "Reflections compose cleanly.", "src:1"),
-            DocumentFinding::evidence("e", "clifford", "The product witnesses the rotation.", "src:2"),
+            DocumentFinding::evidence(
+                "e",
+                "clifford",
+                "The product witnesses the rotation.",
+                "src:2",
+            ),
         ];
         let dir = root("ok");
         fs::create_dir_all(&dir).unwrap();
@@ -419,12 +432,14 @@ renderer: paragraph_default
         assert_eq!(receipt.law_replay_matched, Some(true));
         assert_eq!(receipt.mutants_total, 2);
         assert_eq!(receipt.mutants_killed, 2);
-        let (_, proposal) =
-            admit_and_propose_guide_edit(&dir, &dir.join("work"), &form, &backend).expect("proposal");
+        let (_, proposal) = admit_and_propose_guide_edit(&dir, &dir.join("work"), &form, &backend)
+            .expect("proposal");
         assert_eq!(proposal.form_id, "paragraph");
         assert_eq!(proposal.held_out_passed, 2);
         assert_eq!(proposal.mutants_killed, 2);
-        let manifest = crate::model::load_manifest(&dir).unwrap().expect("manifest");
+        let manifest = crate::model::load_manifest(&dir)
+            .unwrap()
+            .expect("manifest");
         assert_eq!(manifest.form_admissions.len(), 1);
         let ledger = crate::ledger::load(&dir).unwrap().expect("ledger");
         assert!(ledger.events.iter().any(|record| matches!(
@@ -450,10 +465,12 @@ renderer: paragraph_default
         let receipt = admit_document_candidate(&dir, &form, &missing);
         assert!(!receipt.admitted(), "{receipt:?}");
         assert_eq!(receipt.stage, "plan");
-        assert!(receipt
-            .refused_cause
-            .as_deref()
-            .is_some_and(|cause| cause.contains("missing required slot")));
+        assert!(
+            receipt
+                .refused_cause
+                .as_deref()
+                .is_some_and(|cause| cause.contains("missing required slot"))
+        );
 
         let findings = vec![
             DocumentFinding::claim("c", "clifford", "A grounded claim.", "src:1"),

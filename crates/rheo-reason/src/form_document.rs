@@ -467,16 +467,103 @@ fn atom_for_slot(slot: &FormSlot) -> &'static str {
     }
 }
 
+fn flush_paragraph(paragraph: &mut Vec<String>, blocks: &mut Vec<String>) {
+    if !paragraph.is_empty() {
+        blocks.push(paragraph.join(" "));
+        paragraph.clear();
+    }
+}
+
+fn sentence_text(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.ends_with(['.', '!', '?', ':', ';']) {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}.")
+    }
+}
+
+fn display_source(span: &str) -> String {
+    match span.split_once('#') {
+        Some((source, locator)) if !locator.is_empty() => format!("{source} ({locator})"),
+        _ => span.to_string(),
+    }
+}
+
+fn render_finding(
+    atom: &str,
+    finding: &DocumentFinding,
+    sources: &mut Vec<String>,
+    source_index: &mut BTreeMap<String, usize>,
+) -> Result<String, String> {
+    let template =
+        template::get(atom).ok_or_else(|| format!("document atom `{atom}` is not declared"))?;
+    let mut bindings = BTreeMap::new();
+    let text_only = template.params.len() == 1 && template.params[0] == "text";
+    let text = if text_only {
+        finding.text.trim().to_string()
+    } else {
+        sentence_text(&finding.text)
+    };
+    bindings.insert("text", text);
+    if template.params.contains(&"citation") {
+        let span = finding
+            .span
+            .clone()
+            .ok_or_else(|| format!("finding `{}` has no source span", finding.id))?;
+        let number = match source_index.get(&span).copied() {
+            Some(number) => number,
+            None => {
+                let number = sources.len() + 1;
+                sources.push(span.clone());
+                source_index.insert(span, number);
+                number
+            }
+        };
+        bindings.insert("citation", number.to_string());
+    }
+    let rendered = template::instantiate(atom, &bindings)?;
+    Ok(rendered.trim_end_matches('\n').to_string())
+}
+
 /// Deterministically render a planned document from declared document atoms.
+/// Prose slots in one instance form one readable paragraph; headings and
+/// paragraph slots stay distinct blocks. Citations are compact inline markers
+/// (`[1]`) with the numbered source list at the end of the document.
 pub fn render_document(plan: &DocumentPlan) -> Result<String, String> {
     let mut blocks = Vec::new();
+    let mut sources = Vec::new();
+    let mut source_index = BTreeMap::new();
+    let has_heading_slot = plan
+        .form
+        .slots
+        .iter()
+        .any(|slot| matches!(slot.kind, SlotKind::Section | SlotKind::Term));
+    if !has_heading_slot && let Some(topic) = plan.demand.bindings.get("topic") {
+        let label = topic
+            .replace('_', " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !label.is_empty() {
+            let mut chars = label.chars();
+            let title = match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => label,
+            };
+            let rendered = template::instantiate("doc_title", &BTreeMap::from([("text", title)]))?;
+            blocks.push(rendered.trim_end_matches('\n').to_string());
+        }
+    }
     if plan.hypothetical {
         blocks.push("# Hypothetical outline".to_string());
     }
     let ordered = ordered_slots(&plan.form);
     for instance in &plan.instances {
+        let mut paragraph: Vec<String> = Vec::new();
         for slot in &ordered {
             if instance.hypothetical.contains(&slot.name) {
+                flush_paragraph(&mut paragraph, &mut blocks);
                 let needed = target_count(slot, &plan.demand);
                 for _ in 0..needed.max(1) {
                     blocks.push(format!("[Hypothetical: {}]", slot.name));
@@ -486,23 +573,48 @@ pub fn render_document(plan: &DocumentPlan) -> Result<String, String> {
             let Some(findings) = instance.slots.get(&slot.name) else {
                 continue;
             };
+            let atom = atom_for_slot(slot);
+            let heading = matches!(slot.kind, SlotKind::Section | SlotKind::Term);
+            let own_paragraph = matches!(slot.kind, SlotKind::Paragraph);
             for finding in findings {
-                let atom = atom_for_slot(slot);
-                let template = template::get(atom)
-                    .ok_or_else(|| format!("document atom `{atom}` is not declared"))?;
-                let mut bindings = BTreeMap::new();
-                bindings.insert("text", finding.text.clone());
-                if template.params.contains(&"citation") {
-                    let span = finding
-                        .span
-                        .clone()
-                        .ok_or_else(|| format!("finding `{}` has no source span", finding.id))?;
-                    bindings.insert("citation", span);
+                if heading || own_paragraph {
+                    flush_paragraph(&mut paragraph, &mut blocks);
+                    blocks.push(render_finding(
+                        atom,
+                        finding,
+                        &mut sources,
+                        &mut source_index,
+                    )?);
+                } else {
+                    paragraph.push(render_finding(
+                        atom,
+                        finding,
+                        &mut sources,
+                        &mut source_index,
+                    )?);
                 }
-                let rendered = template::instantiate(atom, &bindings)?;
-                blocks.push(rendered.trim_end_matches('\n').to_string());
             }
         }
+        flush_paragraph(&mut paragraph, &mut blocks);
+    }
+    if !sources.is_empty() {
+        let heading = template::instantiate(
+            "doc_heading",
+            &BTreeMap::from([("text", "Sources".to_string())]),
+        )?;
+        let mut section = heading.trim_end_matches('\n').to_string();
+        for (index, span) in sources.iter().enumerate() {
+            let entry = template::instantiate(
+                "doc_source_entry",
+                &BTreeMap::from([
+                    ("number", (index + 1).to_string()),
+                    ("citation", display_source(span)),
+                ]),
+            )?;
+            section.push('\n');
+            section.push_str(entry.trim_end_matches('\n'));
+        }
+        blocks.push(section);
     }
     if blocks.is_empty() {
         return Err("document rendered no blocks".to_string());
@@ -514,6 +626,7 @@ pub fn render_document(plan: &DocumentPlan) -> Result<String, String> {
 pub struct ParseReceipt {
     pub form: String,
     pub slots: BTreeMap<String, usize>,
+    pub sources: usize,
     pub missing: Vec<String>,
     pub extra: usize,
     pub ungrounded: usize,
@@ -527,6 +640,7 @@ impl ParseReceipt {
         serde_json::json!({
             "form": self.form,
             "slots": self.slots,
+            "sources": self.sources,
             "missing": self.missing,
             "extra": self.extra,
             "ungrounded": self.ungrounded,
@@ -537,69 +651,163 @@ impl ParseReceipt {
     }
 }
 
+#[derive(Clone, Debug)]
+struct ProseSlot {
+    name: String,
+    target: usize,
+    required: bool,
+    grounded: bool,
+}
+
+#[derive(Clone, Debug)]
+enum ExpectedItem {
+    Heading {
+        slot: String,
+        min: usize,
+        max: usize,
+        grounded: bool,
+    },
+    Paragraph {
+        slot: String,
+        min: usize,
+        max: usize,
+        grounded: bool,
+    },
+    Prose {
+        slots: Vec<ProseSlot>,
+        min: usize,
+        max: usize,
+        grounded: bool,
+    },
+}
+
+fn flush_prose(items: &mut Vec<ExpectedItem>, prose: &mut Vec<ProseSlot>) {
+    if prose.is_empty() {
+        return;
+    }
+    let slots = std::mem::take(prose);
+    let min = slots
+        .iter()
+        .filter(|slot| slot.required)
+        .map(|slot| slot.target)
+        .sum();
+    let max = slots.iter().map(|slot| slot.target).sum();
+    let grounded = slots.iter().any(|slot| slot.grounded);
+    items.push(ExpectedItem::Prose {
+        slots,
+        min,
+        max,
+        grounded,
+    });
+}
+
+fn expected_items(form: &FormSpec, demand: &FormDemand) -> Vec<ExpectedItem> {
+    let mut items = Vec::new();
+    let mut prose = Vec::new();
+    for slot in ordered_slots(form) {
+        let target = target_count(&slot, demand);
+        if target == 0 {
+            continue;
+        }
+        let min = if slot.required { target } else { 0 };
+        let max = target;
+        let grounded = slot.grounding != Grounding::None;
+        match slot.kind {
+            SlotKind::Section | SlotKind::Term => {
+                flush_prose(&mut items, &mut prose);
+                items.push(ExpectedItem::Heading {
+                    slot: slot.name,
+                    min,
+                    max,
+                    grounded,
+                });
+            }
+            SlotKind::Paragraph => {
+                flush_prose(&mut items, &mut prose);
+                items.push(ExpectedItem::Paragraph {
+                    slot: slot.name,
+                    min,
+                    max,
+                    grounded,
+                });
+            }
+            _ => prose.push(ProseSlot {
+                name: slot.name,
+                target,
+                required: slot.required,
+                grounded,
+            }),
+        }
+    }
+    flush_prose(&mut items, &mut prose);
+    items
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum ParsedBlock {
-    Heading { text: String },
-    Evidence { span: Option<String> },
-    Explanation { span: Option<String> },
-    Plain { span: Option<String> },
-    Hypothetical { slot: String },
+enum BodyBlock {
+    Heading,
+    Title,
+    Prose(String),
 }
 
-fn parse_block(block: &str) -> ParsedBlock {
-    let block = block.trim();
-    if let Some(slot) = block
-        .strip_prefix("[Hypothetical: ")
-        .and_then(|rest| rest.strip_suffix(']'))
-    {
-        return ParsedBlock::Hypothetical {
-            slot: slot.trim().to_string(),
-        };
+fn source_entries(block: &str, order_ok: &mut bool) -> Option<Vec<String>> {
+    let mut lines = block.lines();
+    if lines.next()?.trim() != "## Sources" {
+        return None;
     }
-    if let Some(text) = block.strip_prefix("## ") {
-        return ParsedBlock::Heading {
-            text: text.trim().to_string(),
-        };
-    }
-    if let Some(rest) = block.strip_prefix("Evidence: ") {
-        return ParsedBlock::Evidence {
-            span: trailing_span(rest),
-        };
-    }
-    if let Some(rest) = block.strip_prefix("Explanation: ") {
-        return ParsedBlock::Explanation {
-            span: trailing_span(rest),
-        };
-    }
-    ParsedBlock::Plain {
-        span: trailing_span(block),
-    }
-}
-
-fn trailing_span(text: &str) -> Option<String> {
-    let text = text.trim_end();
-    let open = text.rfind(" [")?;
-    let bracket = &text[open + 2..];
-    let span = bracket.strip_suffix(']')?.trim();
-    if span.is_empty() || span == "unattested" {
-        None
-    } else {
-        Some(span.to_string())
-    }
-}
-
-fn block_matches_slot(block: &ParsedBlock, slot: &FormSlot) -> bool {
-    match block {
-        ParsedBlock::Heading { .. } => matches!(slot.kind, SlotKind::Section | SlotKind::Term),
-        ParsedBlock::Evidence { .. } => slot.name == "evidence" || slot.kind == SlotKind::Evidence,
-        ParsedBlock::Explanation { .. } => {
-            slot.name == "explanation" || slot.kind == SlotKind::Explanation
+    let mut entries = Vec::new();
+    for line in lines {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
         }
-        ParsedBlock::Plain { .. } => {
-            matches!(slot.kind, SlotKind::Claim | SlotKind::Paragraph) && slot.name != "explanation"
+        let Some((number, rest)) = line.split_once(". ") else {
+            *order_ok = false;
+            continue;
+        };
+        let expected = entries.len() + 1;
+        if number.trim().parse::<usize>().ok() != Some(expected) || rest.trim().is_empty() {
+            *order_ok = false;
         }
-        ParsedBlock::Hypothetical { slot: named } => canonical(named) == slot.name,
+        entries.push(rest.trim().to_string());
     }
+    Some(entries)
+}
+
+/// Scan compact citation markers (`[1]`, `[unattested]`) and count total
+/// markers and invalid/unresolved ones.
+fn citation_scan(text: &str, sources: &[String]) -> (usize, usize) {
+    let bytes = text.as_bytes();
+    let mut total = 0usize;
+    let mut invalid = 0usize;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] != b'[' {
+            index += 1;
+            continue;
+        }
+        let Some(close) = text[index + 1..].find(']') else {
+            break;
+        };
+        let content = text[index + 1..index + 1 + close].trim();
+        if !content.is_empty() && content.chars().all(|ch| ch.is_ascii_digit()) {
+            total += 1;
+            let number = content.parse::<usize>().unwrap_or(0);
+            if number == 0 || number > sources.len() || sources[number - 1].trim().is_empty() {
+                invalid += 1;
+            }
+            index += close + 2;
+            continue;
+        }
+        if content == "unattested" {
+            total += 1;
+            invalid += 1;
+            index += close + 2;
+            continue;
+        }
+        index += 1;
+    }
+    (total, invalid)
 }
 
 /// Parse rendered text back against the planned form and expected slot counts.
@@ -609,18 +817,49 @@ pub fn parse_document(
     demand: &FormDemand,
     expected_instances: usize,
 ) -> ParseReceipt {
-    let mut receipt = ParseReceipt {
-        form: form.id.clone(),
-        order_ok: true,
-        ..Default::default()
-    };
-    let blocks: Vec<ParsedBlock> = text
+    let mut order_ok = true;
+    let raw_blocks: Vec<&str> = text
         .split("\n\n")
         .map(str::trim)
         .filter(|block| !block.is_empty() && !block.starts_with("# Hypothetical outline"))
-        .map(parse_block)
         .collect();
-    let ordered = ordered_slots(form);
+    let mut end = raw_blocks.len();
+    let mut sources = Vec::new();
+    if let Some(last) = raw_blocks.last()
+        && last.trim_start().starts_with("## Sources")
+    {
+        end -= 1;
+        sources = source_entries(last, &mut order_ok).unwrap_or_default();
+    }
+    let mut body = Vec::new();
+    let mut hypothetical = Vec::new();
+    for block in &raw_blocks[..end] {
+        let block = block.trim();
+        if let Some(slot) = block
+            .strip_prefix("[Hypothetical: ")
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            let slot = slot.trim();
+            if form.slot(slot).is_none() {
+                order_ok = false;
+            }
+            hypothetical.push(slot.to_string());
+        } else if block.starts_with("## ") {
+            body.push(BodyBlock::Heading);
+        } else if block.starts_with("# ") {
+            body.push(BodyBlock::Title);
+        } else {
+            body.push(BodyBlock::Prose(block.to_string()));
+        }
+    }
+    let mut receipt = ParseReceipt {
+        form: form.id.clone(),
+        sources: sources.len(),
+        hypothetical,
+        order_ok,
+        ..Default::default()
+    };
+    let items = expected_items(form, demand);
     let slot_count_bound = form
         .slots
         .iter()
@@ -630,53 +869,132 @@ pub fn parse_document(
     } else {
         expected_instances.max(1)
     };
+    let has_heading_slot = form
+        .slots
+        .iter()
+        .any(|slot| matches!(slot.kind, SlotKind::Section | SlotKind::Term));
     let mut cursor = 0usize;
+    if !has_heading_slot && matches!(body.first(), Some(BodyBlock::Title)) {
+        cursor = 1;
+    }
     for _ in 0..instance_count {
-        for slot in &ordered {
-            let expected = target_count(slot, demand);
-            let mut consumed = 0usize;
-            while cursor < blocks.len()
-                && consumed < expected
-                && block_matches_slot(&blocks[cursor], slot)
-            {
-                match &blocks[cursor] {
-                    ParsedBlock::Hypothetical { slot: named } => {
-                        if canonical(named) == slot.name {
-                            receipt.hypothetical.push(named.clone());
+        for item in &items {
+            match item {
+                ExpectedItem::Heading {
+                    slot,
+                    min,
+                    max,
+                    grounded,
+                } => {
+                    let mut consumed = 0usize;
+                    while cursor < body.len()
+                        && consumed < *max
+                        && matches!(body[cursor], BodyBlock::Heading)
+                    {
+                        consumed += 1;
+                        cursor += 1;
+                    }
+                    if consumed > 0 {
+                        *receipt.slots.entry(slot.clone()).or_insert(0) += consumed;
+                        if *grounded {
+                            receipt.ungrounded += consumed;
+                        }
+                    }
+                    if consumed < *min {
+                        receipt.missing.push(slot.clone());
+                    }
+                }
+                ExpectedItem::Paragraph {
+                    slot,
+                    min,
+                    max,
+                    grounded,
+                } => {
+                    let mut consumed = 0usize;
+                    while cursor < body.len() && consumed < *max {
+                        let BodyBlock::Prose(block) = &body[cursor] else {
+                            break;
+                        };
+                        let (total, invalid) = citation_scan(block, &sources);
+                        if *grounded {
+                            if total == 0 {
+                                receipt.ungrounded += 1;
+                            } else {
+                                receipt.ungrounded += invalid;
+                            }
                         } else {
+                            receipt.ungrounded += invalid;
+                        }
+                        if total > 1 {
                             receipt.order_ok = false;
                         }
+                        consumed += 1;
+                        cursor += 1;
                     }
-                    ParsedBlock::Heading { .. } => {
-                        if slot.grounding != Grounding::None {
-                            receipt.ungrounded += 1;
+                    if consumed > 0 {
+                        *receipt.slots.entry(slot.clone()).or_insert(0) += consumed;
+                    }
+                    if consumed < *min {
+                        receipt.missing.push(slot.clone());
+                    }
+                }
+                ExpectedItem::Prose {
+                    slots,
+                    min,
+                    max,
+                    grounded,
+                } => {
+                    let mut total = 0usize;
+                    let mut invalid = 0usize;
+                    let mut consumed_block = false;
+                    if cursor < body.len()
+                        && let BodyBlock::Prose(block) = &body[cursor]
+                    {
+                        let (tokens, bad) = citation_scan(block, &sources);
+                        if *min > 0 || (tokens > 0 && tokens <= *max) {
+                            total = tokens;
+                            invalid = bad;
+                            consumed_block = true;
+                            cursor += 1;
                         }
                     }
-                    block => {
-                        let span = match block {
-                            ParsedBlock::Evidence { span }
-                            | ParsedBlock::Explanation { span }
-                            | ParsedBlock::Plain { span } => span.clone(),
-                            _ => None,
-                        };
-                        if slot.grounding != Grounding::None && span.is_none() {
+                    if *grounded {
+                        if consumed_block && total == 0 {
                             receipt.ungrounded += 1;
+                        } else {
+                            receipt.ungrounded += invalid;
+                        }
+                    } else {
+                        receipt.ungrounded += invalid;
+                    }
+                    if total > *max {
+                        receipt.extra += total - *max;
+                        receipt.order_ok = false;
+                    }
+                    let mut remaining = total.min(*max);
+                    for slot in slots.iter().filter(|slot| slot.required) {
+                        let take = remaining.min(slot.target);
+                        remaining -= take;
+                        if take > 0 {
+                            *receipt.slots.entry(slot.name.clone()).or_insert(0) += take;
+                        }
+                        if take < slot.target {
+                            receipt.missing.push(slot.name.clone());
+                        }
+                    }
+                    for slot in slots.iter().filter(|slot| !slot.required) {
+                        let take = remaining.min(slot.target);
+                        remaining -= take;
+                        if take > 0 {
+                            *receipt.slots.entry(slot.name.clone()).or_insert(0) += take;
                         }
                     }
                 }
-                consumed += 1;
-                cursor += 1;
-            }
-            if consumed > 0 {
-                *receipt.slots.entry(slot.name.clone()).or_insert(0) += consumed;
-            }
-            if consumed < expected && !matches!(slot.cardinality, Cardinality::Optional) {
-                receipt.missing.push(slot.name.clone());
             }
         }
     }
-    if cursor < blocks.len() {
-        receipt.extra = blocks.len() - cursor;
+    if cursor < body.len() {
+        receipt.extra += body.len() - cursor;
         receipt.order_ok = false;
     }
     receipt.ok = receipt.missing.is_empty()
@@ -772,10 +1090,16 @@ renderer: paper_sections
         let text = render_document(&plan).expect("render");
         assert_eq!(text.matches("Claim number").count(), 4);
         assert_eq!(text.matches("Evidence number").count(), 4);
+        assert!(text.contains("## Sources"), "{text}");
+        assert!(!text.contains("Evidence:"), "{text}");
         let receipt = parse_document(&text, &plan.form, &plan.demand, 4);
         assert!(receipt.ok, "{receipt:?}\n{text}");
         assert_eq!(receipt.slots.get("claim"), Some(&4));
         assert_eq!(receipt.slots.get("evidence"), Some(&4));
+        assert_eq!(receipt.sources, 8);
+        let unresolved = text.replace("[1]", "[99]");
+        let bad = parse_document(&unresolved, &plan.form, &plan.demand, 4);
+        assert!(!bad.ok && bad.ungrounded > 0, "{bad:?}\n{unresolved}");
     }
 
     #[test]
@@ -866,7 +1190,7 @@ renderer: paper_sections
         let text = render_document(&plan).expect("render");
         let receipt = parse_document(&text, &plan.form, &plan.demand, 1);
         assert!(receipt.ok, "{receipt:?}");
-        let mutated = text.replace("Evidence: ", "Claim after evidence: ");
+        let mutated = format!("## {}", text.trim_start());
         let bad = parse_document(&mutated, &plan.form, &plan.demand, 1);
         assert!(!bad.ok, "{bad:?}");
         assert!(!bad.order_ok || bad.ungrounded > 0 || !bad.missing.is_empty());
