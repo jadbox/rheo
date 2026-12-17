@@ -1,0 +1,230 @@
+{
+  "semantics": "rheo-structural-model/v1",
+  "model_id": "structural_2924b414e64afc84",
+  "spatial": [
+    {
+      "name": "learned_portal_layout",
+      "examples": [
+        [
+          "####################",
+          "#..................#",
+          "#..................#",
+          "#.#....#....#....#.#",
+          "#.#....#....#....#.#",
+          "#..................#",
+          "#..................#",
+          "#.#...###..###...#.#",
+          "#.#...#......#...#.#",
+          "#.....#......#.....#",
+          "#.....#......#.....#",
+          "#.#...########...#.#",
+          "#.#..............#.#",
+          "....................",
+          "#..................#",
+          "#.#....#....#....#.#",
+          "#.#....#....#....#.#",
+          "#..................#",
+          "#..................#",
+          "####################"
+        ],
+        [
+          "############################",
+          "#..........................#",
+          "#..........................#",
+          "#.#....#....#..#....#....#.#",
+          "#.#....#....#..#....#....#.#",
+          "#..........................#",
+          "#..........................#",
+          "#.#....#....#..#....#....#.#",
+          "#.#....#....#..#....#....#.#",
+          "#..........................#",
+          "#..........................#",
+          "#.#....#....#..#....#....#.#",
+          "#.#....#............#....#.#",
+          "#.........###..###.........#",
+          "#.........#......#.........#",
+          "#.#....#..#......#..#....#.#",
+          "#.#....#..#......#..#....#.#",
+          "#.........########.........#",
+          "#..........................#",
+          "............................",
+          "#.#....#....#..#....#....#.#",
+          "#..........................#",
+          "#..........................#",
+          "#.#....#....#..#....#....#.#",
+          "#.#....#....#..#....#....#.#",
+          "#..........................#",
+          "#..........................#",
+          "#.#....#....#..#....#....#.#",
+          "#.#....#....#..#....#....#.#",
+          "#..........................#",
+          "############################"
+        ]
+      ],
+      "sources": [
+        "fixture:demo-model/structural-model.rheom"
+      ],
+      "provenance": [
+        "fixture:demo-model/structural-model.rheom"
+      ]
+    }
+  ],
+  "kinetic": [
+    {
+      "name": "guarded_role_modes",
+      "positives": [
+        {
+          "role": "adversary",
+          "state": "pursue",
+          "event": "special",
+          "features": {
+            "window": "open"
+          },
+          "next": "evade"
+        },
+        {
+          "role": "adversary",
+          "state": "evade",
+          "event": "contact",
+          "features": {
+            "window": "open"
+          },
+          "next": "return"
+        },
+        {
+          "role": "adversary",
+          "state": "evade",
+          "event": "contact",
+          "features": {
+            "window": "closed"
+          },
+          "next": "pursue"
+        },
+        {
+          "role": "adversary",
+          "state": "evade",
+          "event": "window_expire",
+          "features": {
+            "window": "closed"
+          },
+          "next": "pursue"
+        },
+        {
+          "role": "adversary",
+          "state": "return",
+          "event": "home",
+          "features": {
+            "window": "closed"
+          },
+          "next": "pursue"
+        }
+      ],
+      "negatives": [
+        {
+          "role": "adversary",
+          "state": "evade",
+          "event": "contact",
+          "features": {
+            "window": "unknown"
+          },
+          "next": "return"
+        }
+      ],
+      "sources": [
+        "fixture:demo-model/structural-model.rheom"
+      ],
+      "provenance": [
+        "fixture:demo-model/structural-model.rheom"
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "name": "compact_power_window",
+      "replaces": "timed_window",
+      "params": [
+        "state",
+        "state_ty",
+        "open_window",
+        "advance_window",
+        "transition_mode",
+        "window_ticks"
+      ],
+      "atoms": [
+        {
+          "template": "timed_window",
+          "bindings": {
+            "window_ticks": {
+              "const": "12"
+            },
+            "on_window_open": {
+              "const": "learned_open"
+            },
+            "on_window_close": {
+              "const": "learned_close"
+            },
+            "open_window": {
+              "port": "open_window"
+            },
+            "advance_window": {
+              "port": "advance_window"
+            },
+            "state": {
+              "port": "state"
+            },
+            "state_ty": {
+              "port": "state_ty"
+            }
+          }
+        },
+        {
+          "template": "window_mode_rule",
+          "bindings": {
+            "on_window_open": {
+              "const": "learned_open"
+            },
+            "on_window_close": {
+              "const": "learned_close"
+            },
+            "transition_mode": {
+              "port": "transition_mode"
+            },
+            "state": {
+              "port": "state"
+            },
+            "state_ty": {
+              "port": "state_ty"
+            }
+          }
+        }
+      ],
+      "sources": [
+        "fixture:demo-model/structural-model.rheom"
+      ],
+      "provenance": [
+        "fixture:demo-model/structural-model.rheom"
+      ]
+    },
+    {
+      "name": "nonempty_line_filter",
+      "replaces": "lines_main",
+      "params": [],
+      "atoms": [
+        {
+          "template": "lines_main",
+          "bindings": {
+            "predicate": {
+              "const": "!line.trim().is_empty()"
+            }
+          }
+        }
+      ],
+      "sources": [
+        "fixture:demo-model/structural-model.rheom"
+      ],
+      "provenance": [
+        "fixture:demo-model/structural-model.rheom"
+      ]
+    }
+  ]
+}

@@ -542,3 +542,26 @@ requires both `cargo test` and the new form marker (so the old tree is
 red-before, new tree green-after), applies through `heal::apply_heal`, re-reads
 the file, and returns the form contract projection. Tests cover all four update
 kinds (including vector sprite asset replacement) and unchanged-update refusal.
+
+
+**Phase 2 / T35: reproducible demo harness (2026-12-16).**
+Added `rheo demo-pacman --out DIR [--model-dir DIR] [--json]` and
+`scripts/pacman-demo.sh`. The command runs one fixed vector Pac-Man prompt
+(asset manifest fixture) through: model compilation + file/model digests;
+plan with spatial/kinetic/learned forms; codegen; runtime plan cases +
+generated crate tests; six rule mutants; generated SVG frames → PNG
+screenshot → MP4 video; deterministic advisory media note; and writes
+`demo-report.json` with model/library provenance, plan forms, learned
+contributions/templates, runtime law replay, mutants killed, media digests,
+and refusals. A tracked fixture model
+(`crates/rheo-reason/tests/fixtures/demo-model/*.json`, shape law + structural
+spatial/kinetic/two learned templates) reproduces clean-checkout behavior;
+local `models/` includes full global-library provenance. Fixture run:
+model `model_4b9d58673a54f7e3 structural:structural_2924b414e64afc84`, digest
+`e5797d20a7bf9f19`, 10/10 tests, law replay matched, 6/6 mutants, 3 frames +
+screenshot + video, 0 refusals. Full local-model run:
+`tmpagents/pacman-demo-test/demo-report.json` (37 learned contributions,
+model digest `55fbd03fdcabbc2b`, 10/10 tests, law replay matched, 6/6 mutants,
+media produced). `form_model` shape compilation now also carries
+`pattern.expression`/`formula` into learned law expressions so shape laws
+replay.

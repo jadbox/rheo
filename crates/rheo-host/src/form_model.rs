@@ -94,6 +94,13 @@ pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
                 .unwrap_or_default();
             let mut tokens = BTreeSet::new();
             collect_pattern_tokens(&shape.pattern, &mut tokens);
+            let expression = shape
+                .pattern
+                .get("expression")
+                .or_else(|| shape.pattern.get("formula"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_string();
             forms.push(LearnedForm {
                 scheme: shape.scheme.clone(),
                 name,
@@ -101,7 +108,7 @@ pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
                 slots: shape.slots.keys().cloned().collect(),
                 phases,
                 tokens: tokens.into_iter().collect(),
-                expression: String::new(),
+                expression,
                 sources,
                 provenance,
             });

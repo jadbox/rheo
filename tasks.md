@@ -406,13 +406,28 @@
   contract marker + tests oracle, applies through `heal::apply_heal`, re-reads
   and projects contract; tests cover all four updates and unchanged refusal.
 
-- [ ] **Phase 2 / T35 — Reproducible measured demo harness.**
+- [x] **Phase 2 / T35 — Reproducible measured demo harness.**
   One command runs the fixed prompt/doc + model digest + library provenance +
   codegen + generated/runtime tests + screenshots/video + advisory media
   review; report records forms composed, learned contributions, runtime-replayed
   laws, mutants killed, refusals, and digests. Clean checkout reproduces it.
   *Falsifier:* demo depends on mutable local state without digest; reports omit
   provenance; removing a layer cannot be seen in the receipt.
+  *Done (2026-12-16):* `rheo demo-pacman` and `scripts/pacman-demo.sh` run a
+  fixed vector Pac-Man prompt through model compilation/digest, codegen,
+  runtime plan tests + generated crate tests, six rule mutants, SVG frames,
+  PNG screenshot, MP4 video, deterministic advisory media note, and
+  `demo-report.json`. Report records model id/file digests, spatial/kinetic
+  forms, learned contributions/templates, library source count, runtime
+  `law_replay`, mutants killed, media digests, and refusals. Tracked fixture
+  model `crates/rheo-reason/tests/fixtures/demo-model/*.json` (shape law + structural
+  spatial/kinetic/templates) reproduces on clean checkout; local `models/`
+  adds full book-library provenance. Fixture run: model
+  `model_4b9d58673a54f7e3 structural:structural_2924b414e64afc84`, digest
+  `e5797d20a7bf9f19`, 10/10 tests, law replay matched, 6/6 mutants killed,
+  3 frames + screenshot + video, 0 refusals. Full local-model run:
+  `tmpagents/pacman-demo-test/demo-report.json` (37 learned contributions,
+  model digest `55fbd03fdcabbc2b`, 10/10, 6/6, media produced).
 
 ## Measurements (2026-12-16)
 

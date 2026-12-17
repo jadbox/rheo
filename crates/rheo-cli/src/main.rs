@@ -40,6 +40,7 @@ mod logs;
 mod mcp;
 mod operations;
 mod optimize;
+mod pacman_demo;
 mod plan;
 mod plugin_host;
 mod policy;
@@ -309,6 +310,7 @@ fn run() -> Result<ExitCode, String> {
         Some("generate") => return generate::command(&raw[1..]),
         Some("summarize") => return summary::summary_command(&raw[1..]),
         Some("demo") => return demo::demo_command(&raw[1..]),
+        Some("demo-pacman" | "demo_pacman") => return pacman_demo::demo_command(&raw[1..]),
         Some("mcp") => return mcp::command(&raw[1..]),
         Some("logs") => return logs::logs_command(&raw[1..]),
         Some("suggest") => {
@@ -1246,6 +1248,7 @@ Library:
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]
+  rheo demo-pacman [--out DIR] [--model-dir DIR] [--json]
   rheo mcp serve                       the stdio MCP server (tools are rheo_*)
   rheo logs tail [PATTERN] [-f]        read/follow today's trace log
 
