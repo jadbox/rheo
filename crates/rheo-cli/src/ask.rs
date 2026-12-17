@@ -1110,6 +1110,23 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     if rheo_build::code_request(&prompt) {
         return Ok(None);
     }
+    if let Some(answer) = rheo_host::environment::answer(&prompt, build_root.as_deref()) {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "status": "ok",
+                    "kind": "environment",
+                    "basis": "Observed",
+                    "answer": answer,
+                }))
+                .map_err(|error| error.to_string())?
+            );
+        } else {
+            println!("{answer}");
+        }
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     let registry = crate::plugin_host::CliRegistry::load();
     let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext {
         question: &prompt,

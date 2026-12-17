@@ -91,6 +91,9 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
     let Some(parsed) = parse_args(args) else {
         return Ok(None);
     };
+    if rheo_build::code_request(&parsed.question) {
+        return Ok(None);
+    }
     let Some(outcome) = write_document(
         &parsed.question,
         parsed.model_dir.as_deref(),
@@ -129,5 +132,14 @@ mod tests {
         assert_eq!(parsed.question, "what is Clifford math in 3 paragraphs");
         let with_doc = vec!["doc.md".to_string(), "what is X".to_string()];
         assert!(parse_args(&with_doc).is_none());
+    }
+
+    #[test]
+    fn code_generation_prompts_are_not_prose_shapes() {
+        assert!(
+            maybe_answer(&["write a hello world program in Rust".to_string()])
+                .unwrap()
+                .is_none()
+        );
     }
 }

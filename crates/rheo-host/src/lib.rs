@@ -12,6 +12,7 @@ pub mod doc_outline;
 pub mod docdrift;
 mod documents;
 pub mod domain;
+pub mod environment;
 pub mod domain_induct;
 pub mod explore;
 pub mod finding;

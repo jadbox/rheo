@@ -93,3 +93,25 @@
     plans `server.js` with `Bun.serve`; existing unrelated-listing refusal
     still passes; `rheo-host --lib program_creation_prompts_plan_from_their_books`
     passes.
+- `[x]` **U1 — General-purpose local environment answers.** OS/kernel/arch,
+  working directory, hostname, user, home, shell, CPU, RAM, local date/time are
+  answered from observed host state in OpenAI chat, CLI `ask`, and MCP `ask`,
+  with place-scoped or generic definition questions left to normal routing.
+  - Measured: OpenAI chat replies in ~0.02s warm (first request warms snapshot);
+    MCP `ask` returns `operating system: CachyOS ...`; tests in
+    `rheo-host::environment::tests` and `rheo-serve` pragmatic route.
+- `[x]` **U2 — OpenAI service reply polish.** Code-generation requests no
+  longer misroute through document writing; unknown library answers no longer
+  carry a misleading `source: global library` prefix; snapshot digest is cached
+  by model-file metadata (0.02s warm vs ~2.8s cold).
+  - Falsifier: `rheo-cli::writing::tests::code_generation_prompts_are_not_prose_shapes`,
+    serve pragmatic test (`write a hello world program in Rust` has no
+    `missing shape`), and `chat_json_receipts_report_the_verified_model_snapshot`
+    still detects edited model files.
+- `[ ]` **U3 — Library retrieval latency and ambiguity (open).** General
+  library questions still take ~11–20s because the whole-library reader scans
+  29 documents per query; `what is Rust?` ranks the medical-dictionary coating
+  first instead of the Rust book, and `what is a closure in Rust?` returns
+  unknown. Next: add a bounded reader budget/cancellation, title/context-aware
+  source ranking, and measure coverage on general questions without changing
+  decision 0134's whole-library default.

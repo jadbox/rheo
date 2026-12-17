@@ -27,7 +27,7 @@ use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_BIND: &str = "127.0.0.1:8787";
@@ -1816,8 +1816,7 @@ impl Server {
             }
             Intent::Refuse(message) => Completion::text(reflect_answer(&message, reflect)),
         };
-        let model_snapshot =
-            rheo_host::form_model::receipt_snapshot_digest(self.host.root());
+        let model_snapshot = cached_model_snapshot(self.host.root());
         let completion = if json_answer {
             let mut completion = completion.into_json();
             if let Some(digest) = model_snapshot.as_deref() {
@@ -2370,22 +2369,9 @@ impl Server {
             });
         }
         profile_mark("before_form", &intent_t0);
-        // A form request ("tell me a Rumi poem") retrieves an attested form —
-        // a story, a fable — from the source, rather than querying for a
-        // relation. Retrieval, never generation.
-        if rheo_host::form::recognizes(&user) {
-            return Ok(match self.form_answer(&user) {
-                Ok(answer) => Intent::Observed(answer),
-                Err(error) => Intent::Final(format!("unknown: {error}")),
-            });
-        }
-        if shared_intent(&user) == rheo_effect::Intent::Compact {
-            return Ok(Intent::Refuse(
-                "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
-            ));
-        }
         // A recognized construction request is built, not read: the typed
-        // grammar renders a deterministic artifact.
+        // grammar renders a deterministic artifact. Code requests are owned
+        // here before a form lookup can mistake `program` for a book form.
         if rheo_build::recognizes(&user) {
             match rheo_build::parse_request(&user) {
                 Ok(Some(request)) => {
@@ -2409,13 +2395,27 @@ impl Server {
         }
         // A construction request outside the typed goal set refuses by name
         // instead of being read as prose.
-        if rheo_build::code_request(&user) && !rheo_build::recognizes(&user) {
+        if rheo_build::code_request(&user) {
             return Ok(Intent::Refuse(format!(
                 "construction: `{}` is outside the typed goal set ({}); a web server is a \
                  multi-file artifact. Name a supported artifact or ask for a plan.",
                 user.trim(),
                 rheo_build::GOAL_BOUNDARY
             )));
+        }
+        if shared_intent(&user) == rheo_effect::Intent::Compact {
+            return Ok(Intent::Refuse(
+                "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
+            ));
+        }
+        // A form request ("tell me a Rumi poem") retrieves an attested form —
+        // a story, a fable — from the source, rather than querying for a
+        // relation. Retrieval, never generation.
+        if rheo_host::form::recognizes(&user) {
+            return Ok(match self.form_answer(&user) {
+                Ok(answer) => Intent::Observed(answer),
+                Err(error) => Intent::Final(format!("unknown: {error}")),
+            });
         }
         if self.profile.is_some() {
             let answer = self.profile_answer(question, documents, target.as_deref(), json);
@@ -2506,9 +2506,17 @@ impl Server {
                             "source": source,
                         })))
                     }
-                    Ok(answer) => Ok(Intent::Observed(format!(
-                        "source: global library\n{answer}"
-                    ))),
+                    Ok(answer) => {
+                        let answer = answer.trim().to_string();
+                        if answer.starts_with("unknown:")
+                            || answer.starts_with("no:")
+                            || answer.starts_with("refused:")
+                        {
+                            Ok(Intent::Refuse(answer))
+                        } else {
+                            Ok(Intent::Observed(format!("source: global library\n{answer}")))
+                        }
+                    }
                     Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
                 };
             }
@@ -2550,6 +2558,11 @@ impl Server {
         // names a roll: `make a rust web server ... [Roll 2d6]` is a server.
         if rheo_build::recognizes(user) {
             return None;
+        }
+        // Local host facts are observed directly, never searched as prose:
+        // `what is my current operating system?` should not scan 29 books.
+        if let Some(answer) = rheo_host::environment::answer(user, Some(self.host.root())) {
+            return Some(Ok(answer));
         }
         // A profile question about Rheo is answered before any document or
         // calculation, as the CLI's personality pre-plugin does. Without this
@@ -3785,6 +3798,12 @@ impl Server {
     }
 
     fn writing_answer(&self, user: &str, json: bool) -> Option<Intent> {
+        // A program/code request belongs to the code path, not to the prose
+        // shape writer: `write a hello world program in Rust` is not a
+        // document shape `hello world program in rust`.
+        if rheo_build::code_request(user) {
+            return None;
+        }
         let model_dir = if std::env::var_os("RHEO_MODEL_DIR").is_some() {
             None
         } else {
@@ -5086,6 +5105,58 @@ struct Completion {
     content: Option<String>,
     tool_calls: Vec<Value>,
     finish_reason: &'static str,
+}
+
+/// The verified snapshot digest, cached by model-directory file metadata.
+/// Loading and replaying the 7 MB ledger on every chat turn costs seconds;
+/// model files change only on training, and an edit changes size or mtime.
+type ModelStamp = Vec<(String, u64, u128)>;
+type ModelSnapshotCache = std::collections::BTreeMap<PathBuf, (ModelStamp, Option<String>)>;
+
+fn cached_model_snapshot(root: &Path) -> Option<String> {
+    static CACHE: OnceLock<Mutex<ModelSnapshotCache>> = OnceLock::new();
+    let dir = match std::env::var_os("RHEO_MODEL_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => root.join(rheo_host::model::MODEL_DIR_DEFAULT),
+    };
+    let stamp = model_dir_stamp(&dir);
+    let cache = CACHE.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some((known, digest)) = guard.get(&dir)
+        && *known == stamp
+    {
+        return digest.clone();
+    }
+    let digest = rheo_host::form_model::receipt_snapshot_digest(root);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(dir, (stamp, digest.clone()));
+    }
+    digest
+}
+
+fn model_dir_stamp(dir: &Path) -> Vec<(String, u64, u128)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut stamp = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        stamp.push((
+            entry.file_name().to_string_lossy().to_string(),
+            metadata.len(),
+            modified,
+        ));
+    }
+    stamp.sort();
+    stamp
 }
 
 /// Check constructed prose against the writing book. An observed quote never
@@ -8177,6 +8248,13 @@ mod tests {
             chat("describe main in a.rs"),
             "main: `main` then `println!(\"hi\")`.\n"
         );
+        let os = chat("what is my current operating system?");
+        assert!(os.contains("operating system:"), "{os}");
+        assert!(os.contains("kernel:"), "{os}");
+        let cwd = chat("what is my current working directory?");
+        assert!(cwd.starts_with("current directory:"), "{cwd}");
+        let write = chat("write a hello world program in Rust");
+        assert!(!write.contains("missing shape"), "{write}");
         // The boundary is unchanged: general knowledge still refuses.
         assert!(
             chat("what is the capital of France").contains("exact engine"),
