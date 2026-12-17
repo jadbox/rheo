@@ -373,6 +373,27 @@ fn chat_writing_requests_return_cited_text_not_resource_json() {
 }
 
 #[test]
+fn prompt_json_directive_returns_json_while_plain_prompt_returns_text() {
+    let service = Service::start("prompt-json");
+    wait_for_health(&service);
+    let plain = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content":"What is 2 + 2?"}]),
+    );
+    let plain_text = chat_text(&plain);
+    assert!(!plain_text.trim_start().starts_with('{'), "{plain_text}");
+    let json_turn = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content":"What is 2 + 2? respond in json"}]),
+    );
+    let value: Value = serde_json::from_str(chat_text(&json_turn)).expect("json reply");
+    assert!(value.is_object(), "{value}");
+    service.stop();
+}
+
+#[test]
 fn unrelated_question_with_historical_attachment_returns_text_not_json() {
     let service = Service::start("historical-attachment");
     wait_for_health(&service);

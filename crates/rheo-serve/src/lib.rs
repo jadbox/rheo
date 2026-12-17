@@ -5337,9 +5337,16 @@ fn apply_soft_facts(
         let prompt_head = prompt_text(content);
         // A prompt-only complex question/riddle is a self-contained prompt:
         // its declarative premises are premises of the question, not session
-        // soft facts to strip out of the turn.
-        let preserve_prompt = rheo_reason::logic_question::parse_logic_question(&prompt_head)
-            .is_some()
+        // soft facts to strip out of the turn. A single-premise yes/no over a
+        // declared fact is the soft-assertion path, not a detective riddle.
+        let logic_prompt = match rheo_reason::logic_question::parse_logic_question(&prompt_head) {
+            Some(rheo_reason::logic_question::LogicQuestion::Deduction(question)) => {
+                question.premises.len() > 1
+            }
+            Some(_) => true,
+            None => false,
+        };
+        let preserve_prompt = logic_prompt
             || rheo_reason::inquiry::parse_choice_question(&prompt_head).is_some()
             || !matches!(
                 plugin_linalg::answer(&prompt_head),
@@ -8628,7 +8635,10 @@ mod tests {
         assert!(after.contains("values.iter().copied().sum()"), "{after}");
         let refused =
             chat("update function total in src/lib.rs to return the product of xs and overwrite");
-        assert!(refused.contains("cargo test failed"), "{refused}");
+        assert!(
+            refused.contains("reverted") && refused.contains("new failing tests"),
+            "{refused}"
+        );
         let restored = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
         assert!(restored.contains(".sum()"), "{restored}");
         assert!(!restored.contains(".product()"), "{restored}");
