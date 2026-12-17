@@ -26,12 +26,47 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_BIND: &str = "127.0.0.1:8787";
+const DEFAULT_DRAIN_TIMEOUT_SECS: u64 = 120;
+
+static SERVE_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_serve_shutdown(_signal: libc::c_int) {
+    SERVE_SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+fn install_serve_shutdown() {
+    unsafe {
+        libc::signal(libc::SIGTERM, request_serve_shutdown as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, request_serve_shutdown as *const () as libc::sighandler_t);
+    }
+}
+
+fn drain_timeout_secs() -> u64 {
+    std::env::var("RHEO_SERVE_DRAIN_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(DEFAULT_DRAIN_TIMEOUT_SECS)
+}
+
+struct ActiveRequestGuard {
+    active: Arc<(Mutex<usize>, Condvar)>,
+}
+
+impl Drop for ActiveRequestGuard {
+    fn drop(&mut self) {
+        let (lock, ready) = &*self.active;
+        if let Ok(mut count) = lock.lock() {
+            *count = count.saturating_sub(1);
+            ready.notify_all();
+        }
+    }
+}
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_HEADER: usize = 64 * 1024;
 /// A chat turn may carry at most this many extracted documents and this many
@@ -560,11 +595,16 @@ fn stop(args: &[String]) -> Result<ExitCode, String> {
         if !status.success() {
             return Err(format!("could not stop pid {pid}"));
         }
-        for _ in 0..100 {
-            if !alive(pid) {
-                break;
-            }
+        let timeout = Duration::from_secs(drain_timeout_secs());
+        let started = std::time::Instant::now();
+        while alive(pid) && started.elapsed() < timeout {
             std::thread::sleep(Duration::from_millis(50));
+        }
+        if alive(pid) {
+            return Err(format!(
+                "rheo-serve pid {pid} is still draining after {}s; not killing it (set RHEO_SERVE_DRAIN_TIMEOUT_SECS to wait longer)",
+                timeout.as_secs()
+            ));
         }
     }
     let _ = fs::remove_file(&pid_file);
@@ -835,8 +875,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             options.bind
         ));
     }
+    install_serve_shutdown();
     let listener =
         TcpListener::bind(&options.bind).map_err(|error| format!("{}: {error}", options.bind))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| format!("nonblocking listener: {error}"))?;
     let addr = listener
         .local_addr()
         .map_err(|error| format!("local address: {error}"))?;
@@ -878,17 +922,37 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         mcp: Mutex::new(mcp),
         counter: AtomicU64::new(1),
     });
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
+    let active: Arc<(Mutex<usize>, Condvar)> = Arc::new((Mutex::new(0usize), Condvar::new()));
+    loop {
+        if SERVE_SHUTDOWN.load(Ordering::SeqCst) {
+            eprintln!("rheo-serve draining in-flight requests");
+            break;
+        }
+        match listener.accept() {
+            Ok((stream, _)) => {
+                if let Ok(mut count) = active.0.lock() {
+                    *count += 1;
+                }
                 let server = Arc::clone(&server);
+                let active = Arc::clone(&active);
                 std::thread::spawn(move || {
+                    let _guard = ActiveRequestGuard { active };
                     let _ = server.handle(stream);
                 });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(20));
             }
             Err(error) => eprintln!("accept: {error}"),
         }
     }
+    drop(listener);
+    let (lock, ready) = &*active;
+    let mut in_flight = lock.lock().unwrap_or_else(|error| error.into_inner());
+    while *in_flight > 0 {
+        in_flight = ready.wait(in_flight).unwrap_or_else(|error| error.into_inner());
+    }
+    let _ = fs::remove_file(&pid_file);
     Ok(ExitCode::SUCCESS)
 }
 

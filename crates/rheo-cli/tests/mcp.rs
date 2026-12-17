@@ -2,7 +2,7 @@
 //! prefixed `rheo_`; a read-only report is the smoke test.
 
 use serde_json::{Value, json};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 #[test]
@@ -1740,4 +1740,37 @@ fn read_screenshot_routes_an_existing_absolute_image_to_vision() {
         assert!(text.contains("advisory, not attested"), "{name}: {text}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn mcp_serve_flushes_and_exits_cleanly_on_sigterm() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let pid = child.id();
+    let mut stdin = child.stdin.take().expect("stdin");
+    let stdout = child.stdout.take().expect("stdout");
+    let mut reader = BufReader::new(stdout);
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})
+    )
+    .expect("initialize");
+    stdin.flush().expect("flush");
+    let mut line = String::new();
+    reader.read_line(&mut line).expect("initialize response");
+    let response: Value = serde_json::from_str(line.trim()).expect("json");
+    assert_eq!(response["id"], 1, "{response}");
+    let status = Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .status()
+        .expect("signal mcp");
+    assert!(status.success());
+    let output = child.wait_with_output().expect("wait mcp");
+    assert!(output.status.success(), "mcp exit: {:?}", output.status);
 }

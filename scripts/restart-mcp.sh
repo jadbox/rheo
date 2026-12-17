@@ -8,6 +8,8 @@
 #   RHEO_BIN          binary to run (default: target/debug/rheo)
 #   RHEO_MCP_NAME     OpenCode MCP server name (default: rheo)
 #   RHEO_MCP_DIRS     extra directory-scoped connections (space-separated)
+#   RHEO_MCP_DRAIN_TIMEOUT_SECS
+#                     wait for in-flight MCP requests before SIGKILL (default 120)
 #   RHEO_SKIP_SERVE   set 1 to leave `rheo serve` alone
 set -euo pipefail
 
@@ -47,17 +49,26 @@ mapfile -t PIDS < <(ps -eo pid=,args= | awk -v bin="$BIN" 'index($0, bin) && / m
 if ((${#PIDS[@]})); then
     echo "stopping ${#PIDS[@]} rheo mcp server(s): ${PIDS[*]}"
     kill -TERM "${PIDS[@]}" 2>/dev/null || true
-    for _ in {1..20}; do
+    DRAIN_TIMEOUT="${RHEO_MCP_DRAIN_TIMEOUT_SECS:-120}"
+    DRAIN_TENTHS=$((DRAIN_TIMEOUT * 10))
+    drained=1
+    for ((i = 0; i < DRAIN_TENTHS; i++)); do
         alive=0
         for pid in "${PIDS[@]}"; do
             kill -0 "$pid" 2>/dev/null && alive=1
         done
-        ((alive)) || break
+        if ((!alive)); then
+            drained=0
+            break
+        fi
         sleep 0.1
     done
-    for pid in "${PIDS[@]}"; do
-        kill -KILL "$pid" 2>/dev/null || true
-    done
+    if ((drained)); then
+        echo "warning: MCP drain timeout after ${DRAIN_TIMEOUT}s; killing ${PIDS[*]}" >&2
+        for pid in "${PIDS[@]}"; do
+            kill -KILL "$pid" 2>/dev/null || true
+        done
+    fi
 else
     echo "no running rheo mcp server for $BIN"
 fi
