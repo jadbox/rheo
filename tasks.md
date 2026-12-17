@@ -1,80 +1,132 @@
 # Tasks — Rheo
 
-> **Fresh list, 2026-12-17.** The completed architectural elegance checklist
-> (`E1`–`E7`) and its measurements are archived at
-> [`docs/archive/tasks-2026-12-17-architecture.md`](./docs/archive/tasks-2026-12-17-architecture.md).
+> **Fresh list, 2026-12-17.** The completed application-plan checklist
+> (`C2`–`C5`, `G1`–`G4`) is archived at
+> [`docs/archive/tasks-2026-12-17-application-plans.md`](./docs/archive/tasks-2026-12-17-application-plans.md).
+>
+> **Working thesis — the Holomovement of form and domain.** Following Bohm &
+> Hiley, *The Undivided Universe* (§15.3–15.6, §15.11–15.13): the implicate
+> order is the movement in which distinctions are enfolded; the explicate order
+> is any temporary stable projection (prose, code, plan, test, answer). A form
+> is **active information** (§3.2): a small cited organization that directs a
+> larger activity of planning, generation, retrieval and verification. Form
+> knowledge and domain insight must therefore be two projections of one
+> re-enfoldable ledger, not two stores joined by a manual sync hook. Each
+> projection is a limited mirror; the whole remains in the movement that
+> produces, tests and revises it.
 >
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier.
 
 ## Tasks
 
-- `[x]` **C2 — Split collect-only surface from role support.** A collectible-only
-  surface assembles its own state, pickup, goal, render, loop, fixture and
-  contract tests without adversary, schedule, window or sparse templates.
-  - Falsifier: `a_collectible_grid_is_assembled_without_role_support` refuses
-    any leaked `advance_adversaries`, `release_adversaries`, `mode_window`,
-    `lives`, `collect_special`, or unused spatial constants.
-- `[x]` **C3 — Demand-driven chase surface and minimal spatial exports.** The
-  `chase_surface` composes walled motion, collect/pickup/goal, pursuit,
-  placement, contact, render, loop, fixture and contract tests without
-  unrequested lives, schedules, modes or window. Advanced role forms are
-  selected only by their cues/config; the `collect` core form plans
-  collect-only tests; spatial exports only constants emitted code names.
-  - Falsifier: default Pac-Man emits 14 templated with no `START_LIVES`,
-    `RELEASE_INTERVAL`, `WAVE_INTERVAL`, `WINDOW_TICKS` or `MODE_TRANSITIONS`;
-    `a_collectible_grid_is_assembled_without_role_support` and
-    `a_collect_only_plan_uses_the_collect_form_without_adversary_cases` refuse
-    leaked role templates/cases; `layout_source_used_exports_only_named_constants`
-    refuses unused geometry.
-  - Measured: fresh Pac-Man `1 derived, 14 templated`, 6 tests, 5/5 cases;
-    dungeon two ghosts `adversaries:2`, 7 tests, 6/6 cases; gems 7 tests, 5/5
-    cases; coins 10 templated, 4 tests, 3/3 or 4/4 cases; advanced role prose
-    retains 26 templated, 12 tests, 9/9 cases. `rheo-reason` lib 830,
-    `rheo-code` lib 131, CLI build 10 pass (1 ignored); clippy clean.
+- `[ ]` **H1 — One holomovement ledger for form and domain.** Replace the
+  parallel shape/domain/structural/guide stores as independent authorities with
+  one canonical event/derivation log. `FormSpec`, `LearnedContext`,
+  `DomainModel`, `FormCatalog` and `CompiledModelSnapshot` become verified
+  projections of that log; one event carries source span, transformation,
+  falsifier and tier, and one digest covers both form and domain views. No
+  module writes a second truth or a sync hook.
+  - Falsifier: adding a form without an evidence/domain event (or editing a
+    domain insight) leaves the unified digest unchanged; two projection views
+    disagree on a key; a manual sync path is required to keep forms and domain
+    insights aligned.
 
-- `[x]` **C4 — Fix residual project-scan and changelog issues.** Session snapshot
-  scanning now uses the shared skipped-directory policy (including `tests` and
-  `tmpagent`); duplicate helpers were collapsed; cross-crate duplicate hoists
-  are named refusals, not executable Update rows.
-  - Falsifier: `proposal::tests::the_real_changelog_is_zero_delete_update_with_named_refusals`
-    and `cargo test -p rheo-cli --bin rheo` pass (178 tests).
-- `[x]` **C5 — Rust game user-test battery and generality assessment.** See
-  [`docs/experiments/2026-12-17-rust-game-user-testing.md`](./docs/experiments/2026-12-17-rust-game-user-testing.md).
-  Also fixed spatial lattice off-by-one, collectible-noun pickup selection and
-  surface `fixed_score` dependencies found during testing.
-  - Falsifier: the battery's accepted prompts build and pass their plans; the
-    recorded plain-wall/zero-learned gaps were closed by G1–G4 below.
-- `[x]` **G1 — Unified application plan IR.** Route board/CLI/HTTP/storage
-  backends through `ProgramPlan` so learned forms contribute to every app kind.
-  - Falsifier: `application_plan::learned_templates_change_non_game_code_and_record_causal_witnesses`
-    proves removing the model changes counts/HTTP/board/storage plans and
-    templates (and `generate_feature_with_learned` emits the learned source),
-    not only comments/citations.
-  - Measured: board, lines/word/counts/tasks/neighbour/retry, HTTP and SQLite
-    plans share `PlanSurface`; CLI build tests 10 pass (1 ignored).
-- `[x]` **G2 — Generic stage/capability demand.** Replace fixed
-  `input/logic/render` phases with capability partial orders shared by CLI,
-  HTTP, game and workflow forms; test with construction forms from non-game
-  books.
-  - Falsifier: `application_plan::generic_construction_forms_match_capability_partial_orders`
-    matches a parse→validate→persist→respond book form on storage, an
-    ingest→resolve→respond form on CLI, and refuses a persist pipeline on a
-    board plan.
-  - Measured: reason lib learned tests green; legacy game phases still map
-    through synonyms.
-- `[x]` **G3 — Causal learned-form receipts.** Report which learned
-  contributions changed plan/template/layout/code/test digests versus
-  commentary; require a causal witness for claimed gains.
-  - Falsifier: `application_plan::learned_structure_has_layout_and_test_witnesses`
-    checks layout/kinetic/test scopes; the template test checks template
-    before≠after digests and `learned_code_receipt` separates causal code
-    changes from `operations(...)` commentary; commentary has no witness.
-- `[x]` **G4 — Obligation-driven concept selection.** Add typed requirement
-  extraction and missing concepts (walled movement without pickups/adversaries,
-  path-following agents, projectiles, resource placement) with named refusals
-  for unsupported domain nouns.
-  - Falsifier: `requirements` tests + `application_plan::walled_movement_without_pickups_builds_and_missing_concepts_refuse_by_name`:
-    plain walled movement builds `move_surface`; path/projectile/placement
-    requests refuse naming the missing law; `tower defense` refuses as an
-    unsupported domain noun.
+- `[ ]` **H2 — Enfold and unfold as one certified round-trip.** Add explicit
+  `enfold` (source example / prose passage / observed code → canonical form and
+  domain key, with provenance) and `unfold` (key → prose, code, plan, test,
+  answer) operations. Enfoldment preserves the whole in each projection;
+  unfoldment reconstructs a named surface without losing relation, span or
+  counterexample; `unfold` then `enfold` must return the same key and the same
+  admitted distinctions.
+  - Falsifier: any `unfold` output cannot be `enfold`ed back to the same key /
+    source spans / relations; a round-trip drops a distinction that changes a
+    plan or answer; or one surface needs a private parser that bypasses the
+    shared `Body`/`Spec`/`FormSpec` key.
+
+- `[ ]` **H3 — Active-information graph and participation receipts.** Extend
+  causal learned-form receipts into directed activity: demand/requirements →
+  active forms and domain laws → templates, operations, derived functions,
+  tests and answers. Record latent applicable forms and domain insights that
+  did not activate, with their activation conditions or conflict causes. Every
+  emitted part cites the active form/domain premise that guided it; every
+  cited form either changed the output digest or is marked advisory.
+  - Falsifier: an emitted template, derived function, test or answer has no
+    active premise; a cited form has no causal edge; a latent applicable form
+    is hidden; or deleting one premise leaves the output/test digest unchanged
+    while the receipt still claims it was active.
+
+- `[ ]` **H4 — Internal relations: the whole is in the part.** Give every form
+  and domain insight its relational field in one graph view: requires,
+  conflicts, provides, used-by, paired prose/code exemplars, counterexamples,
+  provenance tiers and touched domains. Admission, retrieval, planning and
+  answering consult the closure, so an accepted part cannot appear as an
+  isolated atom; changing or retracting one node updates its dependents.
+  - Falsifier: an admitted form or domain law has no provenance/relation edge;
+    a query returning a form/law omits its conflict/requirement closure; or a
+    retraction leaves a dependent plan, proof or answer unchanged.
+
+- `[ ]` **H5 — Order of orders: similar differences and higher forms.** Give
+  forms a canonical structural difference key (slots, effects, capability
+  order, obligations) and derive higher-order forms by anti-unifying pairs of
+  forms across domains (e.g. game loop, CLI pipeline, HTTP route; state machine
+  and kinetic mode machine). A higher form parameterizes lower differences and
+  must reconstruct both parents with exact keys and spans.
+  - Falsifier: two structurally identical forms from different domains remain
+    unrelatable; a derived higher form cannot regenerate both parents with
+    their original keys/spans; or it erases a difference that changes a plan,
+    contract or answer.
+
+- `[ ]` **H6 — Two-way subtle levels (super-implicate feedback).** Close the
+  loop between levels: higher forms/domain policies constrain and organize
+  lower retrieval, templates and plans, while lower verified outcomes (tests,
+  contradictions, counterexamples, new source spans) re-enfold and can retract
+  or revise the responsible higher form or domain insight through one tiered
+  ledger. Add at least one explicit higher-level form-of-forms and prove
+  two-way propagation.
+  - Falsifier: a failed test or contradiction can only add a comment and cannot
+    revise/retract the governing form or domain insight; a lower-level edit
+    never changes a higher form's activation; or retracting an entry does not
+    remove its dependent answers.
+
+- `[ ]` **H7 — Participatory queries and named latent potentials.** Make the
+  query an observer event in the same movement: every plan/answer/receipt
+  records the active demand, selected forms, latent eligible forms, rejected
+  conflicts and missing requirements; refusals and `Unknown` carry the latent
+  forms and the exact evidence that would activate them. Idempotent replay over
+  the same ledger must produce the same participation report.
+  - Falsifier: an eligible form is silently dropped; a refusal gives no latent
+    form/activation condition; replay produces a different participation
+    report without a ledger change; or the report cites a form not derivable
+    from the ledger.
+
+- `[ ]` **H8 — Limited mirrors: explicit abstraction scope and revision
+  triggers.** Every `FormSpec`, domain law and generated projection declares
+  its abstraction/scope, named refusals, and a revision trigger (a witness
+  that would falsify it); planning/answering must refuse or downgrade to
+  `Unknown` outside that scope rather than generalizing by resemblance. Emit a
+  mirror report naming what the projection omits (unread spans, unverified
+  premises, surface-specific assumptions).
+  - Falsifier: an out-of-scope request is admitted as a known answer; a form
+    or domain law has no scope/falsifier; or the mirror report hides an
+    omission that a counterexample later shows changed the answer.
+
+- `[ ]` **H9 — One domain insight, many unfoldings.** Take one domain insight
+  learned from prose/examples and unfold it through several application
+  surfaces (CLI pipeline, HTTP route, storage flow, game loop) with one shared
+  form/domain key and one provenance chain. A change to the insight must
+  re-enfold all surfaces and change their plans/tests without per-surface
+  duplication.
+  - Falsifier: the same insight needs hand-written per-surface restatements; a
+    change to it updates one surface but leaves another stale; or surface
+    differences change the domain meaning/key.
+
+- `[ ]` **H10 — Holomovement measurement receipt.** Measure the whole movement
+  on a mixed corpus (books, prose, code, games, CLI, HTTP, storage): count
+  distinct source distinctions enfolded, forms/domain insights activated,
+  projected surfaces, re-enfoldments, causal digests, retractions and named
+  refusals. Publish denominators and a stable movement digest with no
+  provenance-free claim.
+  - Falsifier: any movement claim lacks a cited source or projection digest; a
+    form/domain insight appears without provenance; or the movement digest
+    changes when only volatile paths/timings change.
