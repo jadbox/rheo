@@ -46,6 +46,7 @@ pub mod form_document;
 pub mod form_guide;
 pub mod form_phrase;
 pub mod form_spec;
+pub mod higher_form;
 pub mod form_style;
 pub mod egraph;
 pub mod error;

@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FormScheme {
+    Higher,
     Core,
     Composite,
     Atom,
@@ -34,6 +35,7 @@ pub enum FormScheme {
 impl FormScheme {
     pub fn from_label(label: &str) -> Self {
         match label {
+            "higher" => Self::Higher,
             "core" => Self::Core,
             "composite" | "concept" => Self::Composite,
             "atom" | "template" => Self::Atom,
@@ -51,6 +53,7 @@ impl FormScheme {
 
     pub fn label(&self) -> &str {
         match self {
+            Self::Higher => "higher",
             Self::Core => "core",
             Self::Composite => "composite",
             Self::Atom => "atom",
@@ -730,8 +733,12 @@ impl FormSpec {
         spec.slots = core
             .requirements
             .iter()
-            .chain(core.optional.iter())
             .map(|requirement| FormSlot::new(requirement.slot.to_string()))
+            .chain(
+                core.optional
+                    .iter()
+                    .map(|requirement| FormSlot::new(requirement.slot.to_string()).optional()),
+            )
             .collect();
         spec.requires = core.parent.map(|parent| vec![parent.to_string()]).unwrap_or_default();
         spec.obligations = core
@@ -935,14 +942,16 @@ impl FormSpec {
             .iter()
             .filter(|slot| slot.required)
             .map(|slot| slot.name.as_str())
-            .filter(|slot| !matches!(*slot, "running" | "rules"))
+            .filter(|slot| !matches!(*slot, "running" | "rules" | "logic"))
             .collect();
-        let slots_ok = self.shared_slots(demand) > 0
-            || self
-                .slots
-                .iter()
-                .any(|slot| demand.has_slot(&slot.name))
-            || required_slots.is_empty();
+        let required_missing = required_slots.iter().any(|slot| !demand.has_slot(slot));
+        let slots_ok = !required_missing
+            && (self.shared_slots(demand) > 0
+                || self
+                    .slots
+                    .iter()
+                    .any(|slot| demand.has_slot(&slot.name))
+                || required_slots.is_empty());
         let order_ok = self.order.iter().all(|(left, right)| {
             let position = |value: &str| demand.phases.iter().position(|phase| phase == value);
             match (position(left), position(right)) {
@@ -1067,6 +1076,144 @@ pub fn render_contract(lines: &[FormContractLine]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// One form that could participate in a query but did not activate, with the
+/// exact missing requirement or conflict named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LatentForm {
+    pub id: String,
+    pub scheme: String,
+    pub cause: String,
+    pub missing_slots: Vec<String>,
+    pub missing_effects: Vec<String>,
+    pub missing_phases: Vec<String>,
+    pub missing_requires: Vec<String>,
+    pub blocked_by_conflicts: Vec<String>,
+}
+
+/// Participatory query receipt: the demand is the observer, active forms are
+/// what the movement actualized, and latent forms are the potentials it did
+/// not actualize (with the evidence that would activate them).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct FormParticipation {
+    pub demand_slots: Vec<String>,
+    pub demand_effects: Vec<String>,
+    pub demand_phases: Vec<String>,
+    pub active: Vec<String>,
+    pub latent: Vec<LatentForm>,
+    pub rejected_conflicts: Vec<String>,
+}
+
+impl FormCatalog {
+    /// Record the active demand, selected/active forms, and latent eligible
+    /// forms for one query. A latent form is any form sharing at least one
+    /// slot/effect/phase/requirement with the demand but not applicable; its
+    /// cause names every missing slot, effect, phase, requirement or conflict.
+    pub fn participation(&self, demand: &FormDemand) -> FormParticipation {
+        let mut active = Vec::new();
+        for form in self.all() {
+            if form.applicable(demand) {
+                active.push(form.id.clone());
+            }
+        }
+        active.sort();
+        active.dedup();
+        let active_set: BTreeSet<&str> = active.iter().map(String::as_str).collect();
+        let demand_phases: BTreeSet<&str> = demand.phases.iter().map(String::as_str).collect();
+        let mut latent = Vec::new();
+        let mut rejected_conflicts = BTreeSet::new();
+        for form in self.all() {
+            if active_set.contains(form.id.as_str()) {
+                continue;
+            }
+            let missing_slots: Vec<String> = form
+                .slots
+                .iter()
+                .filter(|slot| slot.required && !demand.has_slot(&slot.name))
+                .map(|slot| canonical(&slot.name).to_string())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let missing_effects: Vec<String> = form
+                .effects
+                .iter()
+                .filter(|effect| !demand.has_effect(effect))
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let form_phases: BTreeSet<String> = form
+                .order
+                .iter()
+                .flat_map(|(left, right)| [left.clone(), right.clone()])
+                .collect();
+            let missing_phases: Vec<String> = form_phases
+                .iter()
+                .filter(|phase| !demand_phases.contains(phase.as_str()))
+                .cloned()
+                .collect();
+            let missing_requires: Vec<String> = form
+                .requires
+                .iter()
+                .filter(|required| !active_set.contains(required.as_str()))
+                .cloned()
+                .collect();
+            let blocked_by_conflicts: Vec<String> = form
+                .conflicts
+                .iter()
+                .filter(|conflict| active_set.contains(conflict.as_str()))
+                .cloned()
+                .collect();
+            let overlap = form.shared_slots(demand) > 0
+                || form.shared_effects(demand) > 0
+                || form_phases.iter().any(|phase| demand_phases.contains(phase.as_str()))
+                || !missing_requires.is_empty()
+                || !blocked_by_conflicts.is_empty();
+            if !overlap {
+                continue;
+            }
+            let mut causes = Vec::new();
+            if !missing_slots.is_empty() {
+                causes.push(format!("missing slot(s): {}", missing_slots.join(", ")));
+            }
+            if !missing_effects.is_empty() {
+                causes.push(format!("missing effect(s): {}", missing_effects.join(", ")));
+            }
+            if !missing_phases.is_empty() {
+                causes.push(format!("missing phase(s): {}", missing_phases.join(", ")));
+            }
+            if !missing_requires.is_empty() {
+                causes.push(format!("requires inactive form(s): {}", missing_requires.join(", ")));
+            }
+            if !blocked_by_conflicts.is_empty() {
+                causes.push(format!("blocked by conflict(s): {}", blocked_by_conflicts.join(", ")));
+            }
+            if causes.is_empty() {
+                causes.push("not applicable".to_string());
+            }
+            rejected_conflicts.extend(blocked_by_conflicts.iter().cloned());
+            latent.push(LatentForm {
+                id: form.id.clone(),
+                scheme: form.scheme.label().to_string(),
+                cause: causes.join("; "),
+                missing_slots,
+                missing_effects,
+                missing_phases,
+                missing_requires,
+                blocked_by_conflicts,
+            });
+        }
+        latent.sort_by(|left, right| left.id.cmp(&right.id));
+        FormParticipation {
+            demand_slots: demand.slots.iter().cloned().collect(),
+            demand_effects: demand.effects.iter().cloned().collect(),
+            demand_phases: demand.phases.clone(),
+            active,
+            latent,
+            rejected_conflicts: rejected_conflicts.into_iter().collect(),
+        }
+    }
 }
 
 /// One catalog of built-in and learned forms projected into the shared IR.
@@ -1372,5 +1519,80 @@ mod tests {
         let mut changed = catalog.clone();
         changed.guide_digests.insert("writing".to_string(), "guide-digest-2".to_string());
         assert_ne!(before, changed.digest());
+    }
+
+    #[test]
+    fn participation_records_active_latent_forms_and_activation_reasons() {
+        let learned = LearnedForm {
+            scheme: "operation".to_string(),
+            name: "needs_persist".to_string(),
+            constraints: Vec::new(),
+            slots: vec!["state".to_string()],
+            phases: Vec::new(),
+            tokens: vec!["persist".to_string()],
+            expression: String::new(),
+            sources: vec!["library:books/storage.pdf".to_string()],
+            provenance: vec!["library:books/storage.pdf#1".to_string()],
+        };
+        let context = LearnedContext {
+            model_id: Some("participation_test".to_string()),
+            forms: vec![learned],
+            ..Default::default()
+        };
+        let mut catalog = FormCatalog::from_context(&context);
+        let mut missing_slot = FormSpec::new(
+            "needs_store",
+            FormScheme::Operation,
+            FormBody::Composite { members: Vec::new() },
+            FormTier::Observed,
+        );
+        missing_slot.slots = vec![FormSlot::new("state"), FormSlot::new("inventory")];
+        missing_slot.effects = vec!["bind".to_string(), "persist".to_string()];
+        missing_slot.order = vec![("input".to_string(), "logic".to_string())];
+        missing_slot.provenance = FormProvenance {
+            model_id: Some("participation_test".to_string()),
+            sources: vec!["library:books/store.pdf".to_string()],
+            locators: vec!["library:books/store.pdf#1".to_string()],
+        };
+        catalog.learned.push(missing_slot);
+
+        let demand = FormDemand::new()
+            .slot("state")
+            .slot("input")
+            .slot("render")
+            .effect("bind")
+            .effect("loop")
+            .phase("input")
+            .phase("logic")
+            .phase("render");
+        let report = catalog.participation(&demand);
+        assert!(report.active.iter().any(|id| id == "game_loop"));
+        assert_eq!(report.demand_slots, vec!["input", "render", "state"]);
+        let persist = report
+            .latent
+            .iter()
+            .find(|form| form.id == "needs_persist")
+            .expect("persist form latent");
+        assert!(persist.cause.contains("missing effect(s): persist"), "{persist:?}");
+        assert!(persist.missing_effects.contains(&"persist".to_string()));
+        let store = report
+            .latent
+            .iter()
+            .find(|form| form.id == "needs_store")
+            .expect("store form latent");
+        assert!(store.cause.contains("missing slot(s): inventory"), "{store:?}");
+        assert!(store.missing_slots.contains(&"inventory".to_string()));
+
+        let plan = crate::program_plan::plan_program_with_learned(
+            "a 12x12 maze where a player moves with arrow keys and avoids walls",
+            &context,
+        )
+        .expect("plan");
+        assert!(!plan.participation.active.is_empty());
+        assert!(plan
+            .participation
+            .latent
+            .iter()
+            .any(|form| form.id == "needs_persist" && form.cause.contains("persist")));
     }
 }

@@ -1232,6 +1232,7 @@ pub fn compose_plan(
         spatial,
         kinetic,
         learned_model: None,
+        participation: crate::form_spec::FormParticipation::default(),
         learned: Vec::new(),
         learned_templates: Vec::new(),
         width,

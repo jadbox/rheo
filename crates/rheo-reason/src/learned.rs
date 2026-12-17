@@ -160,6 +160,11 @@ struct PlanDemand {
     typed: FormDemand,
 }
 
+/// Typed form demand for any application plan (used by participation receipts).
+pub fn plan_form_demand(plan: &ProgramPlan) -> crate::form_spec::FormDemand {
+    demand_for(plan).typed
+}
+
 fn demand_for(plan: &ProgramPlan) -> PlanDemand {
     let kinds: BTreeSet<ComponentKind> = plan
         .components

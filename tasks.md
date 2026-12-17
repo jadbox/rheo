@@ -66,7 +66,7 @@
     a query returning a form/law omits its conflict/requirement closure; or a
     retraction leaves a dependent plan, proof or answer unchanged.
 
-- `[ ]` **H5 — Order of orders: similar differences and higher forms.** Give
+- `[x]` **H5 — Order of orders: similar differences and higher forms.** Give
   forms a canonical structural difference key (slots, effects, capability
   order, obligations) and derive higher-order forms by anti-unifying pairs of
   forms across domains (e.g. game loop, CLI pipeline, HTTP route; state machine
@@ -76,6 +76,9 @@
     unrelatable; a derived higher form cannot regenerate both parents with
     their original keys/spans; or it erases a difference that changes a plan,
     contract or answer.
+  - Landed slice: `rheo_reason::higher_form::{form_key, anti_unify, HigherForm}`
+    with `FormScheme::Higher`; tests reconstruct both parents with equal
+    structural keys/provenance and prove erasing a difference changes the key.
 
 - `[ ]` **H6 — Two-way subtle levels (super-implicate feedback).** Close the
   loop between levels: higher forms/domain policies constrain and organize
@@ -89,7 +92,7 @@
     never changes a higher form's activation; or retracting an entry does not
     remove its dependent answers.
 
-- `[ ]` **H7 — Participatory queries and named latent potentials.** Make the
+- `[~]` **H7 — Participatory queries and named latent potentials.** Make the
   query an observer event in the same movement: every plan/answer/receipt
   records the active demand, selected forms, latent eligible forms, rejected
   conflicts and missing requirements; refusals and `Unknown` carry the latent
@@ -99,6 +102,12 @@
     form/activation condition; replay produces a different participation
     report without a ledger change; or the report cites a form not derivable
     from the ledger.
+  - Landed slice: `FormCatalog::participation` records demand slots/effects/
+    phases, active forms, latent forms with missing slots/effects/phases/
+    requirements/conflicts, and `ProgramPlan.participation` is populated by
+    `plan_program`/`attach_learned`; test covers latent activation causes.
+    Remaining: ledger observer events for query replay and refusal/Unknown
+    participation envelopes.
 
 - `[ ]` **H8 — Limited mirrors: explicit abstraction scope and revision
   triggers.** Every `FormSpec`, domain law and generated projection declares

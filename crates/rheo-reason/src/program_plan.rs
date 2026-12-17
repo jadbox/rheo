@@ -184,6 +184,9 @@ pub struct ProgramPlan {
     pub kinetic: Option<KineticPlan>,
     /// Global-library model id, when learned forms are attached.
     pub learned_model: Option<String>,
+    /// Participatory query receipt: active demand, selected forms and latent
+    /// eligible forms with their activation conditions.
+    pub participation: crate::form_spec::FormParticipation,
     /// Learned library forms that contributed to this plan.
     pub learned: Vec<LearnedContribution>,
     /// Validated learned template compositions that override emitted templates.
@@ -348,6 +351,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     let mut plan =
         crate::form::compose_plan(request, &name, width, height, keys, families, presentation)?;
     plan.config = PlanConfig::parse(&lower);
+    refresh_participation(&mut plan, &LearnedContext::default());
     Ok(plan)
 }
 
@@ -437,6 +441,7 @@ pub fn attach_learned(
     }
     plan.learned = with_match;
     plan.learned_model = learned.model_id.clone();
+    refresh_participation(plan, learned);
     Ok(plan.learned.clone())
 }
 
@@ -448,7 +453,7 @@ pub fn application_plan(
     mut components: Vec<ProgramComponent>,
 ) -> ProgramPlan {
     components.sort_by_key(|component| component.kind);
-    ProgramPlan {
+    let mut plan = ProgramPlan {
         name: name.to_string(),
         surface,
         presentation: Presentation::terminal(),
@@ -456,6 +461,7 @@ pub fn application_plan(
         spatial: None,
         kinetic: None,
         learned_model: None,
+        participation: crate::form_spec::FormParticipation::default(),
         learned: Vec::new(),
         learned_templates: Vec::new(),
         width: 0,
@@ -465,7 +471,9 @@ pub fn application_plan(
         start: (0, 0),
         score_step: 0,
         components,
-    }
+    };
+    refresh_participation(&mut plan, &LearnedContext::default());
+    plan
 }
 
 /// Attach learned forms to an already constructed application plan.
@@ -475,6 +483,13 @@ pub fn apply_learned(
 ) -> Result<ProgramPlan, String> {
     attach_learned(&mut plan, learned)?;
     Ok(plan)
+}
+
+/// Recompute the plan's participatory query receipt from the active catalog.
+fn refresh_participation(plan: &mut ProgramPlan, learned: &LearnedContext) {
+    let demand = crate::learned::plan_form_demand(plan);
+    let catalog = crate::form_spec::FormCatalog::from_context(learned);
+    plan.participation = catalog.participation(&demand);
 }
 
 /// Deterministic digest of the plan's structural surface (used in causal
