@@ -5901,35 +5901,7 @@ fn check_support_row(
 
 /// `RHEO_LEXICONS`, the working directory, or the checkout above the binary.
 pub(crate) fn find_lexicons() -> Option<(std::path::PathBuf, Option<std::path::PathBuf>)> {
-    let mut starts: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
-        starts.push(std::path::PathBuf::from(dir));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Some(exe) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
-    {
-        starts.push(exe);
-    }
-    for start in starts {
-        let mut current = Some(start.as_path());
-        while let Some(dir) = current {
-            let roots = [dir.to_path_buf(), dir.join("training/lexicons")];
-            if let Some(root) = roots
-                .into_iter()
-                .find(|root| root.join("wordnet-3.1/dict").is_dir())
-            {
-                let wordnet = root.join("wordnet-3.1/dict");
-                let verbnet = root.join("verbnet-3.3");
-                return Some((wordnet, verbnet.is_dir().then_some(verbnet)));
-            }
-            current = dir.parent();
-        }
-    }
-    None
+    rheo_host::paths::find_lexicons()
 }
 
 fn rest_cache(args: &[String]) -> Option<String> {

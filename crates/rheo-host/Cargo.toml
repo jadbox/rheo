@@ -16,6 +16,7 @@ rheo-ts = { path = "../rheo-ts" }
 rheo-rust = { path = "../rheo-rust" }
 rheo-census = { path = "../rheo-census" }
 rheo-go = { path = "../rheo-go" }
+plugin-api = { path = "../plugin-api" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }
 rheo-library = { path = "../rheo-library" }

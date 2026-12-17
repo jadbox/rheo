@@ -7,6 +7,7 @@
 
 use rheo_reason::adapter::{
     fence, guard_operator, identifier as simple, opens_regex, pascal_case, skip_regex,
+    spell_argmin_key, strip_outer_parens,
 };
 
 
@@ -504,31 +505,6 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<rheo_reason::adapter::B
 }
 
 pub(crate) use rheo_syntax::{named_children, text};
-
-/// The engine's condition is the expression, not the `if` syntax's parentheses.
-fn strip_outer_parens(text: &str) -> &str {
-    let text = text.trim();
-    let Some(inner) = text
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return text;
-    };
-    let mut depth = 0i32;
-    for (at, ch) in text.char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 && at + ch.len_utf8() < text.len() {
-                    return text;
-                }
-            }
-            _ => {}
-        }
-    }
-    inner.trim()
-}
 
 pub(crate) fn has_token(source: &str, node: tree_sitter::Node, token: &str) -> bool {
     (0..node.child_count())
@@ -6125,52 +6101,6 @@ fn ts_sequence_with_tail(
         }
     }
     Ok(out)
-}
-
-/// A key's arithmetic method in the adapter's own spelling. The shared
-/// sentence is Rust-shaped (`(x).abs()`); a method outside this closed set
-/// refuses rather than emitting one language's syntax into another.
-fn unparen(text: &str) -> &str {
-    let text = text.trim();
-    if let Some(inner) = text
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
-    {
-        let mut depth = 0i32;
-        for (at, ch) in text.char_indices() {
-            match ch {
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 && at + 1 < text.len() {
-                        return text;
-                    }
-                }
-                _ => {}
-            }
-        }
-        return inner.trim();
-    }
-    text
-}
-
-fn spell_argmin_key(expression: &str, language: &str) -> Result<String, String> {
-    if let Some(at) = expression.find(".abs()") {
-        let rest = &expression[at + ".abs()".len()..];
-        let receiver = unparen(expression[..at].trim());
-        if !rest.trim().is_empty() || expression[..at].contains(".abs()") || receiver.is_empty() {
-            return Err(format!("the key method is not declared for {language}"));
-        }
-        return Ok(match language {
-            "TypeScript" => format!("Math.abs({receiver})"),
-            "Python" => format!("abs({receiver})"),
-            _ => expression.to_string(),
-        });
-    }
-    if expression.contains(".(") {
-        return Err(format!("the key method is not declared for {language}"));
-    }
-    Ok(expression.to_string())
 }
 
 fn ts_type(ty: rheo_reason::adapter::Type) -> &'static str {

@@ -618,85 +618,54 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
     let (model_path, manifest_path) = model::model_paths(&dir);
     match action.as_str() {
         "verify" => {
-            let shape = model::load(&dir)?;
-            let domain_model = rheo_host::domain::load_domain_model(&dir)?;
-            if shape.is_none() && domain_model.is_none() {
+            let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            if snapshot.shape_model.is_none() && snapshot.domain_model.is_none() {
                 return Err(format!("no shape or domain model at {}", dir.display()));
             }
-            if let Some(model) = &shape {
-                model.verify()?;
-                if let Some(manifest) = model::load_manifest(&dir)? {
-                    manifest.verify()?;
-                    if !manifest.model_id.is_empty() && manifest.model_id != model.model_id {
-                        return Err(format!(
-                            "shape manifest model_id `{}` does not match model `{}`",
-                            manifest.model_id, model.model_id
-                        ));
-                    }
-                }
-            }
-            let ledger = rheo_host::ledger::load(&dir)?;
-            if let Some(domain_model) = &domain_model {
-                domain_model.verify()?;
-                domain_model.verify_links(shape.as_ref())?;
-                if let Some(manifest) = rheo_host::domain::load_domain_manifest(&dir)? {
-                    manifest.verify()?;
-                    if !manifest.model_id.is_empty() && manifest.model_id != domain_model.model_id {
-                        return Err(format!(
-                            "domain manifest model_id `{}` does not match model `{}`",
-                            manifest.model_id, domain_model.model_id
-                        ));
-                    }
-                }
-            }
-            if let Some(ledger) = &ledger {
-                if let Some(domain_model) = &domain_model
-                    && let Some(domain_manifest) =
-                        rheo_host::domain::load_domain_manifest(&dir)?
-                {
-                    ledger.verify_domain_projection(domain_model, &domain_manifest)?;
-                }
-                if shape.is_some()
-                    && let Some(shape_manifest) = model::load_manifest(&dir)?
-                {
-                    ledger.verify_shape_projection(&shape_manifest)?;
-                }
-                if let Some(shape) = &shape {
-                    ledger.verify_shape_model_projection(shape)?;
-                }
-            }
+            let shape = snapshot.shape_model.as_ref();
+            let domain_model = snapshot.domain_model.as_ref();
+            let ledger = snapshot.learning_ledger.as_ref();
             if json_out {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "status": "ok",
-                        "model_id": shape.as_ref().map(|model| model.model_id.clone()),
-                        "parent_id": shape.as_ref().and_then(|model| model.parent_id.clone()),
-                        "shapes": shape.as_ref().map(|model| model.shapes.len()),
-                        "relations": shape.as_ref().map(|model| model.relations.len()),
-                        "sections": shape.as_ref().map(|model| model.sections.len()),
-                        "manifest": shape.is_some() && model::load_manifest(&dir)?.is_some(),
-                        "domain_model_id": domain_model.as_ref().map(|model| model.model_id.clone()),
-                        "domain_parent_id": domain_model.as_ref().and_then(|model| model.parent_id.clone()),
-                        "domains": domain_model.as_ref().map(|model| model.domains.len()),
-                        "candidates": domain_model.as_ref().map(|model| model.candidates.len()),
-                        "expectations": domain_model.as_ref().map(|model| model.expectations.len()),
-                        "plans": domain_model.as_ref().map(|model| model.plans.len()),
-                        "links": domain_model.as_ref().map(|model| model.links.len()),
-                        "retracted": domain_model.as_ref().map(|model| model.retracted.len()),
-                        "terms": domain_model.as_ref().map(|model| model.terms.len()),
-                        "fingerprints": domain_model.as_ref().map(|model| model.fingerprints.len()),
-                        "conflict_receipts": domain_model.as_ref().map(|model| model.conflict_receipts.len()),
-                        "contributions": domain_model.as_ref().map(|model| model.contributions.len()),
-                        "ledger_id": ledger.as_ref().map(|ledger| ledger.ledger_id.clone()),
-                        "ledger_events": ledger.as_ref().map(|ledger| ledger.events.len()),
-                        "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
+                        "snapshot_digest": &snapshot.snapshot_digest,
+                        "catalog_digest": snapshot.catalog_digest(),
+                        "layers": {
+                            "shape": &snapshot.shape,
+                            "domain": &snapshot.domain,
+                            "structural": &snapshot.structural,
+                            "guide": &snapshot.guide,
+                            "ledger": &snapshot.ledger,
+                        },
+                        "model_id": shape.map(|model| model.model_id.clone()),
+                        "parent_id": shape.and_then(|model| model.parent_id.clone()),
+                        "shapes": shape.map(|model| model.shapes.len()),
+                        "relations": shape.map(|model| model.relations.len()),
+                        "sections": shape.map(|model| model.sections.len()),
+                        "manifest": snapshot.shape_manifest.is_some(),
+                        "domain_model_id": domain_model.map(|model| model.model_id.clone()),
+                        "domain_parent_id": domain_model.and_then(|model| model.parent_id.clone()),
+                        "domains": domain_model.map(|model| model.domains.len()),
+                        "candidates": domain_model.map(|model| model.candidates.len()),
+                        "expectations": domain_model.map(|model| model.expectations.len()),
+                        "plans": domain_model.map(|model| model.plans.len()),
+                        "links": domain_model.map(|model| model.links.len()),
+                        "retracted": domain_model.map(|model| model.retracted.len()),
+                        "terms": domain_model.map(|model| model.terms.len()),
+                        "fingerprints": domain_model.map(|model| model.fingerprints.len()),
+                        "conflict_receipts": domain_model.map(|model| model.conflict_receipts.len()),
+                        "contributions": domain_model.map(|model| model.contributions.len()),
+                        "ledger_id": ledger.map(|ledger| ledger.ledger_id.clone()),
+                        "ledger_events": ledger.map(|ledger| ledger.events.len()),
+                        "domain_manifest": snapshot.domain_manifest.is_some(),
                         "model": model_path.display().to_string(),
                     }))
                     .map_err(|error| error.to_string())?
                 );
             } else {
-                if let Some(model) = &shape {
+                if let Some(model) = shape {
                     println!(
                         "verified {} ({} shapes, {} relations, {})",
                         model_path.display(),
@@ -705,7 +674,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         model.model_id
                     );
                 }
-                if let Some(domain_model) = &domain_model {
+                if let Some(domain_model) = domain_model {
                     println!(
                         "verified {} ({} domains, {} candidates, {} expectations, {})",
                         rheo_host::domain::domain_paths(&dir).0.display(),
@@ -715,7 +684,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         domain_model.model_id
                     );
                 }
-                if let Some(ledger) = &ledger {
+                if let Some(ledger) = ledger {
                     println!(
                         "verified {} ({} events, {})",
                         rheo_host::ledger::ledger_path(&dir).display(),
@@ -723,6 +692,25 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         ledger.ledger_id
                     );
                 }
+                if snapshot.structural.present {
+                    println!(
+                        "verified {} ({} spatial, {} kinetic, {} templates, {})",
+                        dir.join(rheo_host::form_model::STRUCTURAL_FILE).display(),
+                        snapshot.structural.spatial,
+                        snapshot.structural.kinetic,
+                        snapshot.structural.templates,
+                        snapshot.structural.model_id.as_deref().unwrap_or("no model_id"),
+                    );
+                }
+                if snapshot.guide.present {
+                    println!(
+                        "verified {} ({} forms, {})",
+                        dir.join(rheo_host::form_model::GUIDE_FILE).display(),
+                        snapshot.guide.forms,
+                        snapshot.guide.digest.as_deref().unwrap_or("?"),
+                    );
+                }
+                println!("model snapshot: {}", snapshot.snapshot_digest);
             }
             Ok(ExitCode::SUCCESS)
         }

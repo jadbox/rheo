@@ -650,6 +650,7 @@ name = "rheo-host"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "plugin-api",
  "plugin-bash",
  "plugin-lsp",
  "regex",

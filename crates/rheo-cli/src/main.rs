@@ -181,6 +181,16 @@ where
     let err_fd = err_file.as_raw_fd();
     let saved_out = unsafe { libc::dup(libc::STDOUT_FILENO) };
     let saved_err = unsafe { libc::dup(libc::STDERR_FILENO) };
+    // Saved descriptors are for this process only: children spawned during an
+    // action (notably `serve start`) must not inherit the original stdout/stderr
+    // pipes, or a caller capturing this CLI's output waits forever for EOF.
+    for fd in [saved_out, saved_err] {
+        if fd >= 0 {
+            unsafe {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+        }
+    }
     if saved_out < 0 || saved_err < 0 {
         if saved_out >= 0 {
             unsafe { libc::close(saved_out) };

@@ -123,9 +123,115 @@ pub fn split_commas(text: &str, backticks: bool) -> Vec<&str> {
     crate::sequence::split_commas(text, backticks)
 }
 
+/// Strip one balanced pair of outer parentheses and trim the result. A closing
+/// parenthesis before the end means the pair does not wrap the whole text, so
+/// `(a) + (b)` is left intact.
+pub fn strip_outer_parens(text: &str) -> &str {
+    let text = text.trim();
+    if let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let mut depth = 0i32;
+        for (at, ch) in text.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 && at + 1 < text.len() {
+                        return text;
+                    }
+                }
+                _ => {}
+            }
+        }
+        return inner.trim();
+    }
+    text
+}
+
+/// A key's arithmetic method in the adapter's own spelling. The shared
+/// sentence is Rust-shaped (`(x).abs()`); a method outside this closed set
+/// refuses rather than emitting one language's syntax into another.
+pub fn spell_argmin_key(expression: &str, language: &str) -> Result<String, String> {
+    if let Some(at) = expression.find(".abs()") {
+        let rest = &expression[at + ".abs()".len()..];
+        let receiver = strip_outer_parens(expression[..at].trim());
+        if !rest.trim().is_empty() || expression[..at].contains(".abs()") || receiver.is_empty() {
+            return Err(format!("the key method is not declared for {language}"));
+        }
+        return Ok(match language {
+            "TypeScript" => format!("Math.abs({receiver})"),
+            "Python" => format!("abs({receiver})"),
+            _ => expression.to_string(),
+        });
+    }
+    if expression.contains(".(") {
+        return Err(format!("the key method is not declared for {language}"));
+    }
+    Ok(expression.to_string())
+}
+
 /// Whether a directory name is outside the project's own source. A dot
 /// directory (`.git`, `.venv`) is skipped by the same rule.
 /// Returns `true` when `name` starts with `.` or `SKIP_DIRS` contains `name`.
 pub fn skipped_dir(name: &str) -> bool {
     name.starts_with('.') || SKIP_DIRS.contains(&name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{spell_argmin_key, strip_outer_parens};
+
+    #[test]
+    fn strip_outer_parens_strips_one_balanced_outer_pair() {
+        assert_eq!(strip_outer_parens("(sample - time)"), "sample - time");
+        assert_eq!(strip_outer_parens("  ( sample - time )  "), "sample - time");
+        assert_eq!(strip_outer_parens("((sample - time))"), "(sample - time)");
+        assert_eq!(strip_outer_parens("(a) + (b)"), "(a) + (b)");
+        assert_eq!(strip_outer_parens("(a)(b)"), "(a)(b)");
+        assert_eq!(strip_outer_parens("sample - time"), "sample - time");
+    }
+
+    #[test]
+    fn spell_argmin_key_renders_abs_in_each_language() {
+        assert_eq!(
+            spell_argmin_key("(sample - time).abs()", "TypeScript").unwrap(),
+            "Math.abs(sample - time)"
+        );
+        assert_eq!(
+            spell_argmin_key("(sample - time).abs()", "Python").unwrap(),
+            "abs(sample - time)"
+        );
+        assert_eq!(
+            spell_argmin_key("x.abs()", "TypeScript").unwrap(),
+            "Math.abs(x)"
+        );
+        assert_eq!(
+            spell_argmin_key("((sample - time)).abs()", "Python").unwrap(),
+            "abs((sample - time))"
+        );
+    }
+
+    #[test]
+    fn spell_argmin_key_passes_through_plain_and_refuses_undeclared_methods() {
+        assert_eq!(
+            spell_argmin_key("(sample - time)", "TypeScript").unwrap(),
+            "(sample - time)"
+        );
+        assert_eq!(
+            spell_argmin_key("item.score", "Python").unwrap(),
+            "item.score"
+        );
+        for expression in ["x.abs().abs()", "x.abs() + y", ".abs()", "x.(y)"] {
+            assert!(
+                spell_argmin_key(expression, "Python").is_err(),
+                "expected refusal for {expression}"
+            );
+        }
+        assert_eq!(
+            spell_argmin_key("(x).abs()", "Rust").unwrap(),
+            "(x).abs()"
+        );
+    }
 }

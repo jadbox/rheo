@@ -7,6 +7,105 @@
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier.
 
-## Tasks
+## Architectural elegance checklist
 
-No open tasks.
+- [~] **E1 — One shared turn pipeline.** Move prompt classification, attachment/
+  scope resolution, library/model selection, routing, and response shaping into
+  one `rheo-host` turn API returning one typed `TurnOutcome`; CLI, MCP, and OpenAI
+  service become renderers only and `rheo-serve` stops self-spawning `rheo`.
+  *Falsifier:* a surface adds a route/scope rule the others do not share; a
+  normal service turn requires locating the CLI binary.
+  *Landed slice (2026-12-17):* shared structured-to-text response shaping moved
+  from `rheo-serve` into `rheo_host::turn` (`direct_value_text`,
+  `document_report_text`); remaining routes still live in the two surface
+  dispatchers. Fixed `rheo` trace fd capture leaking saved stdout/stderr fds
+  into spawned `serve run` daemons (`FD_CLOEXEC`), which hung callers capturing
+  `rheo serve start` output.
+
+- [~] **E2 — Surface parity gate.** Add a portable prompt matrix exercised
+  through CLI, MCP, and `/v1/chat/completions`, comparing normalized outcomes
+  (status, refusal code, answer/body, citations) including JSON-only-on-request,
+  attachment scope, writing, and soft-assertion turns.
+  *Falsifier:* one surface returns JSON for a prose prompt or a different
+  refusal/answer shape while the parity gate stays green.
+  *Landed slice (2026-12-17):* `crates/rheo-cli/tests/surface_parity.rs` runs
+  plain, JSON-directive, and soft-assertion prompts across CLI, stdio MCP, and
+  OpenAI service. It caught an existing soft-assertion divergence (service
+  answers Declared, CLI/MCP refuse as missing premise), documented rather than
+  hidden. Remaining: include attachment-scope and writing prompts; unify the
+  soft-assertion surface law.
+
+- [~] **E3 — One verified model snapshot.** Compile shape, domain, structural,
+  guide, learning-ledger projection, and form admissions into one
+  `CompiledModelSnapshot` with one canonical digest; `rheo model verify` verifies
+  every layer and every answer/receipt reports the same snapshot digest.
+  *Falsifier:* a guide/structural edit changes answers without changing the
+  reported digest; `model verify` passes a corrupt guide/structural layer.
+  *Landed slice (2026-12-17):* `CompiledModelSnapshot` + `load_snapshot` in
+  `form_model.rs` verifies all five layers, admissions/ledger projections, and
+  computes one snapshot digest; `model verify` uses it and reports
+  `snapshot_digest`/`catalog_digest`/layer metadata; guide/structural corruption
+  refuses. Remaining: thread the snapshot digest into every ask/serve/demo
+  receipt.
+
+- [ ] **E4 — Shared finding/span/tier/refusal vocabulary and ledger taxonomy.**
+  Consolidate `Finding`, `Span`, `Tier`, and `Refusal` across domain, prose,
+  code, and document forms; classify stores explicitly as evidence/learning
+  ledgers versus disposable indexes, caches, and session logs.
+  *Falsifier:* a new finding producer invents a parallel span/tier/refusal form;
+  a disposable cache is treated as an authoritative ledger.
+  *Audit (2026-12-17):* distinct types/tables identified in
+  `host::{finding::Finding,domain::ClaimSpan}`, `form_document::DocumentFinding`,
+  `read::query::reply::{Row,Witness}`, `effect::Envelope`/`ResponseTier`, with
+  five separate tier encodings. Authoritative stores: reasoner evidence ledger,
+  host learning ledger, shape/domain models + manifests/receipts. Derived:
+  reader ask/index/graph/knowledge caches; library `ledger.json` (index);
+  session manifests, clarify JSONL, trace logs, witness/cut certificates.
+  Next slice: one tier conversion table and rename cache types/docs away from
+  “ledger” without changing JSON keys.
+
+- [ ] **E5 — Split pure host logic from host I/O.** Extract pure model/form/
+  finding/derivation logic out of `rheo-host` into a dependency-clean core
+  module/crate family; `rheo-host` owns filesystem, process, session, and
+  runtime policy only.
+  *Falsifier:* a pure law or form compiler cannot be used without host filesystem
+  or process dependencies; `rheo-reason` gains I/O dependencies.
+
+- [ ] **E6 — Adapter thinness and plugin boundary.** Audit language adapters
+  (`rheo-ts`, `rheo-py`, `rheo-rust`, `rheo-go`, `rheo-wgsl`) for duplicated
+  core spec/contract/rewrite laws and move language-independent laws upward;
+  keep `rheo-read` free of application plugin dispatch.
+  *Falsifier:* a language adapter owns a law already defined in `rheo-reason`;
+  adding a plugin capability changes the reader crate.
+  *Audit (2026-12-17):* top extraction candidates are duplicated
+  `spell_argmin_key`/`unparen` in TS/Py, clause-level digit-count/code-fence
+  compensation, composed-device synthesis loops (`synth_composed` in all three
+  emitters), delimiter/identifier/reindent helpers, and per-adapter comment/
+  normalization scanners. `rheo-read` directly dispatches
+  `plugin-calc`/`plugin-linalg`/`plugin-lp`/`plugin-formalities` in
+  `plugin.rs`, `query/mod.rs`, `cli.rs`, `ops.rs`, `query/consistency.rs`.
+  *Landed slice (2026-12-17):* `rheo_reason::adapter::{strip_outer_parens,
+  spell_argmin_key}` now owns the duplicated TS/Py argmin spelling and single
+  outer-paren stripping; Rust tests pass (reason/ts/py).
+
+- [~] **E7 — Centralize path/env/hash helpers and remove machine-specific
+  defaults.** One helper module for lexicons, model dirs, cache/state dirs, and
+  content hashes; replace hardcoded machine paths in runtime code and tests with
+  configuration/root-relative resolution.
+  *Falsifier:* two crates disagree on lexicon/cache/model resolution or hash
+  spelling; a runtime default names one user's filesystem path.
+  *Landed slice (2026-12-17):* `plugin-api::paths` owns XDG cache/state roots
+  (host documents, reader ask cache, service state now share it);
+  `rheo-host::paths` owns shared lexicon discovery for CLI and service;
+  `rheo-reason::canonical::fnv1a64` delegates to `plugin-api::fnv1a64`, and
+  serve/lint use the shared hash. Remaining: remove machine-specific vision
+  defaults and root-relative test corpus paths.
+
+## Measurements
+
+- (2026-12-17) `plugin-api` path-root test passes; clippy clean with
+  `-D warnings` across `plugin-api`, `rheo-reason`, `rheo-host`, `rheo-serve`,
+  `rheo-cli`, `rheo-ts`, `rheo-py`, `rheo-lint`, `rheo-read`.
+- Surface parity test passes; `rheo-host::form_model` snapshot tests 3 pass;
+  `rheo-reason::adapter` extraction tests 3 pass; serve integration 67 pass;
+  reason/ts/py tests pass (ts 143, py 55); `rheo-lint` 35 pass.

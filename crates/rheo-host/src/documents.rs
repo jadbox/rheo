@@ -229,13 +229,7 @@ fn load_pdf_to<W: Write>(
 }
 
 pub fn default_cache_dir() -> PathBuf {
-    if let Some(cache) = std::env::var_os("XDG_CACHE_HOME") {
-        return PathBuf::from(cache).join("rheo-llm");
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".cache/rheo-llm");
-    }
-    std::env::temp_dir().join("rheo-llm-cache")
+    plugin_api::paths::cache_dir("rheo-llm")
 }
 
 fn sanitize(value: &str) -> String {

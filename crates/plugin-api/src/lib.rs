@@ -7,6 +7,8 @@
 //! new hook does not grow a grab-bag trait on every plugin. Contexts here carry
 //! only host-neutral types; a plugin crate never depends on another plugin.
 
+pub mod paths;
+
 use std::path::Path;
 
 /// How a command step is isolated.

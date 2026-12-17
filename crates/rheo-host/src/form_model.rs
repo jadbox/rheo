@@ -4,16 +4,20 @@
 //! compile into one `LearnedContext` and one `FormCatalog`. Provenance is kept
 //! per form; no adapter reconstructs model ids differently.
 
-use crate::{domain, model};
+use crate::learn;
+use crate::{domain, ledger, model};
 use rheo_reason::form_spec::FormCatalog;
 use rheo_reason::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use rheo_reason::template::{LearnedTemplate, LearnedTemplateAtom, TemplateBinding};
-use std::collections::BTreeSet;
+use serde::Serialize;
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const STRUCTURAL_FILE: &str = "structural-model.rheom";
 pub const GUIDE_FILE: &str = "writing-guide.md";
+pub const SNAPSHOT_SCHEMA: &str = "rheo-model-snapshot/v1";
 
 pub type StructuralModel = (
     Option<String>,
@@ -35,14 +39,430 @@ impl CompiledFormModel {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ShapeLayerSnapshot {
+    pub present: bool,
+    pub model_id: Option<String>,
+    pub model_digest: Option<String>,
+    pub manifest_present: bool,
+    pub manifest_model_id: Option<String>,
+    pub manifest_digest: Option<String>,
+    pub form_admission_count: usize,
+    pub form_admissions_digest: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DomainLayerSnapshot {
+    pub present: bool,
+    pub model_id: Option<String>,
+    pub model_digest: Option<String>,
+    pub manifest_present: bool,
+    pub manifest_model_id: Option<String>,
+    pub manifest_digest: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StructuralLayerSnapshot {
+    pub present: bool,
+    pub model_id: Option<String>,
+    pub digest: Option<String>,
+    pub spatial: usize,
+    pub kinetic: usize,
+    pub templates: usize,
+    pub generated_forms: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GuideLayerSnapshot {
+    pub present: bool,
+    pub digest: Option<String>,
+    pub digests: BTreeMap<String, String>,
+    pub forms: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LedgerLayerSnapshot {
+    pub present: bool,
+    pub ledger_id: Option<String>,
+    pub events: usize,
+    pub events_digest: Option<String>,
+}
+
+/// One verified snapshot of every learned model layer and its canonical digest.
+#[derive(Clone, Debug)]
+pub struct CompiledModelSnapshot {
+    pub dir: PathBuf,
+    pub compiled: CompiledFormModel,
+    pub snapshot_digest: String,
+    pub shape: ShapeLayerSnapshot,
+    pub domain: DomainLayerSnapshot,
+    pub structural: StructuralLayerSnapshot,
+    pub guide: GuideLayerSnapshot,
+    pub ledger: LedgerLayerSnapshot,
+    pub shape_model: Option<model::ShapeModel>,
+    pub shape_manifest: Option<model::ShapeManifest>,
+    pub domain_model: Option<domain::DomainModel>,
+    pub domain_manifest: Option<domain::DomainManifest>,
+    pub learning_ledger: Option<ledger::LearningLedger>,
+    pub structural_value: Option<serde_json::Value>,
+    pub guide_source: Option<String>,
+}
+
+impl CompiledModelSnapshot {
+    pub fn catalog_digest(&self) -> String {
+        self.compiled.catalog_digest()
+    }
+
+    /// Re-verify all embedded layers and the canonical snapshot digest.
+    pub fn verify(&self) -> Result<(), String> {
+        if let Some(model) = &self.shape_model {
+            model.verify()?;
+        }
+        if let Some(manifest) = &self.shape_manifest {
+            manifest.verify()?;
+            if let Some(model) = &self.shape_model
+                && !manifest.model_id.is_empty()
+                && manifest.model_id != model.model_id
+            {
+                return Err(format!(
+                    "shape manifest model_id `{}` does not match model `{}`",
+                    manifest.model_id, model.model_id
+                ));
+            }
+        }
+        if let Some(domain_model) = &self.domain_model {
+            domain_model.verify()?;
+            domain_model.verify_links(self.shape_model.as_ref())?;
+        }
+        if let Some(manifest) = &self.domain_manifest {
+            manifest.verify()?;
+            if let Some(model) = &self.domain_model
+                && !manifest.model_id.is_empty()
+                && manifest.model_id != model.model_id
+            {
+                return Err(format!(
+                    "domain manifest model_id `{}` does not match model `{}`",
+                    manifest.model_id, model.model_id
+                ));
+            }
+        }
+        if let Some(ledger) = &self.learning_ledger {
+            ledger.verify()?;
+            if let (Some(domain_model), Some(manifest)) =
+                (&self.domain_model, &self.domain_manifest)
+            {
+                ledger.verify_domain_projection(domain_model, manifest)?;
+            }
+            if self.shape_model.is_some()
+                && let Some(manifest) = &self.shape_manifest
+            {
+                ledger.verify_shape_projection(manifest)?;
+            }
+            if let Some(shape) = &self.shape_model {
+                ledger.verify_shape_model_projection(shape)?;
+            }
+        }
+        let expected_shape =
+            shape_layer_snapshot(self.shape_model.as_ref(), self.shape_manifest.as_ref())?;
+        if expected_shape != self.shape {
+            return Err("model snapshot: shape layer metadata mismatch".to_string());
+        }
+        let expected_domain =
+            domain_layer_snapshot(self.domain_model.as_ref(), self.domain_manifest.as_ref())?;
+        if expected_domain != self.domain {
+            return Err("model snapshot: domain layer metadata mismatch".to_string());
+        }
+        let structural_model = match &self.structural_value {
+            Some(value) => compile_structural_value(value)?,
+            None => (None, Vec::new(), Vec::new(), Vec::new()),
+        };
+        let expected_structural = structural_layer_snapshot(
+            self.structural_value.is_some(),
+            self.structural_value.as_ref(),
+            &structural_model,
+        )?;
+        if expected_structural != self.structural {
+            return Err("model snapshot: structural layer metadata mismatch".to_string());
+        }
+        let expected_guide = match &self.guide_source {
+            Some(source) => {
+                let guide_path = self.dir.join(GUIDE_FILE);
+                let pack = rheo_reason::form_guide::parse_guide(
+                    source,
+                    Some(&guide_path.display().to_string()),
+                )?;
+                let mut digests = BTreeMap::new();
+                digests.insert(pack.id(), pack.digest.clone());
+                GuideLayerSnapshot {
+                    present: true,
+                    digest: Some(pack.digest),
+                    digests,
+                    forms: pack.forms.len(),
+                }
+            }
+            None => GuideLayerSnapshot {
+                present: false,
+                digest: None,
+                digests: BTreeMap::new(),
+                forms: 0,
+            },
+        };
+        if expected_guide != self.guide {
+            return Err("model snapshot: guide layer metadata mismatch".to_string());
+        }
+        if self.compiled.catalog.guide_digests != self.guide.digests {
+            return Err("model snapshot: catalog guide digests mismatch".to_string());
+        }
+        let expected = compute_snapshot_digest(
+            &self.compiled,
+            &self.shape,
+            &self.domain,
+            &self.structural,
+            &self.guide,
+            &self.ledger,
+        );
+        if expected != self.snapshot_digest {
+            return Err(format!(
+                "model snapshot: digest `{}` does not match payload `{expected}`",
+                self.snapshot_digest
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn value_digest<T: Serialize>(value: &T) -> Result<String, String> {
+    let value = serde_json::to_value(value).map_err(|error| error.to_string())?;
+    Ok(learn::short_digest(&learn::canonical_json(&value)))
+}
+
+fn shape_layer_snapshot(
+    model: Option<&model::ShapeModel>,
+    manifest: Option<&model::ShapeManifest>,
+) -> Result<ShapeLayerSnapshot, String> {
+    Ok(ShapeLayerSnapshot {
+        present: model.is_some(),
+        model_id: model.map(|model| model.model_id.clone()),
+        model_digest: model.map(value_digest).transpose()?,
+        manifest_present: manifest.is_some(),
+        manifest_model_id: manifest.map(|manifest| manifest.model_id.clone()),
+        manifest_digest: manifest.map(value_digest).transpose()?,
+        form_admission_count: manifest
+            .map(|manifest| manifest.form_admissions.len())
+            .unwrap_or(0),
+        form_admissions_digest: manifest
+            .map(|manifest| value_digest(&manifest.form_admissions))
+            .transpose()?,
+    })
+}
+
+fn domain_layer_snapshot(
+    model: Option<&domain::DomainModel>,
+    manifest: Option<&domain::DomainManifest>,
+) -> Result<DomainLayerSnapshot, String> {
+    Ok(DomainLayerSnapshot {
+        present: model.is_some(),
+        model_id: model.map(|model| model.model_id.clone()),
+        model_digest: model.map(value_digest).transpose()?,
+        manifest_present: manifest.is_some(),
+        manifest_model_id: manifest.map(|manifest| manifest.model_id.clone()),
+        manifest_digest: manifest.map(value_digest).transpose()?,
+    })
+}
+
+fn structural_layer_snapshot(
+    present: bool,
+    value: Option<&serde_json::Value>,
+    model: &StructuralModel,
+) -> Result<StructuralLayerSnapshot, String> {
+    let (model_id, spatial, kinetic, templates) = model;
+    let mut generated_forms = Vec::new();
+    generated_forms.extend(spatial.iter().map(|form| form.name.clone()));
+    generated_forms.extend(kinetic.iter().map(|form| form.name.clone()));
+    generated_forms.extend(templates.iter().map(|form| form.name.clone()));
+    Ok(StructuralLayerSnapshot {
+        present,
+        model_id: model_id.clone(),
+        digest: value.map(|value| learn::short_digest(&learn::canonical_json(value))),
+        spatial: spatial.len(),
+        kinetic: kinetic.len(),
+        templates: templates.len(),
+        generated_forms,
+    })
+}
+
+fn compute_snapshot_digest(
+    compiled: &CompiledFormModel,
+    shape: &ShapeLayerSnapshot,
+    domain: &DomainLayerSnapshot,
+    structural: &StructuralLayerSnapshot,
+    guide: &GuideLayerSnapshot,
+    ledger: &LedgerLayerSnapshot,
+) -> String {
+    let payload = json!({
+        "schema": SNAPSHOT_SCHEMA,
+        "model_id": &compiled.context.model_id,
+        "catalog_digest": compiled.catalog_digest(),
+        "shape": shape,
+        "domain": domain,
+        "structural": structural,
+        "guide": guide,
+        "ledger": ledger,
+    });
+    learn::short_digest(&learn::canonical_json(&payload))
+}
+
+/// Load and verify one snapshot of all model layers.
+pub fn load_snapshot(explicit: Option<&Path>) -> Result<CompiledModelSnapshot, String> {
+    let dir = model::model_dir(explicit)?;
+    let shape_model = model::load(&dir)?;
+    let shape_manifest = model::load_manifest(&dir)?;
+    if let (Some(model), Some(manifest)) = (&shape_model, &shape_manifest)
+        && !manifest.model_id.is_empty()
+        && manifest.model_id != model.model_id
+    {
+        return Err(format!(
+            "shape manifest model_id `{}` does not match model `{}`",
+            manifest.model_id, model.model_id
+        ));
+    }
+
+    let domain_model = domain::load_domain_model(&dir)?;
+    let domain_manifest = domain::load_domain_manifest(&dir)?;
+    if let (Some(model), Some(manifest)) = (&domain_model, &domain_manifest)
+        && !manifest.model_id.is_empty()
+        && manifest.model_id != model.model_id
+    {
+        return Err(format!(
+            "domain manifest model_id `{}` does not match model `{}`",
+            manifest.model_id, model.model_id
+        ));
+    }
+    if let Some(domain_model) = &domain_model {
+        domain_model.verify_links(shape_model.as_ref())?;
+    }
+
+    let learning_ledger = ledger::load(&dir)?;
+    if let Some(ledger) = &learning_ledger {
+        if let (Some(domain_model), Some(manifest)) = (&domain_model, &domain_manifest) {
+            ledger.verify_domain_projection(domain_model, manifest)?;
+        }
+        if shape_model.is_some()
+            && let Some(manifest) = &shape_manifest
+        {
+            ledger.verify_shape_projection(manifest)?;
+        }
+        if let Some(shape) = &shape_model {
+            ledger.verify_shape_model_projection(shape)?;
+        }
+    }
+
+    let structural_value = read_structural_value(&dir.join(STRUCTURAL_FILE))?;
+    let structural_model = match &structural_value {
+        Some(value) => compile_structural_value(value)?,
+        None => (None, Vec::new(), Vec::new(), Vec::new()),
+    };
+    let structural = structural_layer_snapshot(
+        structural_value.is_some(),
+        structural_value.as_ref(),
+        &structural_model,
+    )?;
+
+    let context = compile_context(
+        shape_model.as_ref(),
+        domain_model.as_ref(),
+        &structural_model,
+    );
+    let mut catalog = FormCatalog::from_context(&context);
+    let guide_path = dir.join(GUIDE_FILE);
+    let (guide, guide_source) = match fs::read_to_string(&guide_path) {
+        Ok(source) => {
+            let pack = rheo_reason::form_guide::parse_guide(
+                &source,
+                Some(&guide_path.display().to_string()),
+            )?;
+            let forms = pack.forms.len();
+            let digest = pack.digest.clone();
+            let id = pack.id();
+            catalog.add_guide(id, digest.clone(), pack.forms)?;
+            let guide = GuideLayerSnapshot {
+                present: true,
+                digest: Some(digest),
+                digests: catalog.guide_digests.clone(),
+                forms,
+            };
+            (guide, Some(source))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+            GuideLayerSnapshot {
+                present: false,
+                digest: None,
+                digests: catalog.guide_digests.clone(),
+                forms: 0,
+            },
+            None,
+        ),
+        Err(error) => return Err(format!("guide `{}`: {error}", guide_path.display())),
+    };
+
+    let shape = shape_layer_snapshot(shape_model.as_ref(), shape_manifest.as_ref())?;
+    let domain = domain_layer_snapshot(domain_model.as_ref(), domain_manifest.as_ref())?;
+    let ledger = LedgerLayerSnapshot {
+        present: learning_ledger.is_some(),
+        ledger_id: learning_ledger.as_ref().map(|ledger| ledger.ledger_id.clone()),
+        events: learning_ledger
+            .as_ref()
+            .map(|ledger| ledger.events.len())
+            .unwrap_or(0),
+        events_digest: learning_ledger
+            .as_ref()
+            .map(|ledger| value_digest(&ledger.events))
+            .transpose()?,
+    };
+    let compiled = CompiledFormModel { context, catalog };
+    let snapshot_digest =
+        compute_snapshot_digest(&compiled, &shape, &domain, &structural, &guide, &ledger);
+    Ok(CompiledModelSnapshot {
+        dir,
+        compiled,
+        snapshot_digest,
+        shape,
+        domain,
+        structural,
+        guide,
+        ledger,
+        shape_model,
+        shape_manifest,
+        domain_model,
+        domain_manifest,
+        learning_ledger,
+        structural_value,
+        guide_source,
+    })
+}
+
 /// Load and compile every form layer from the model directory.
 pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
     let dir = model::model_dir(explicit)?;
+    let shape_model = model::load(&dir)?;
+    let domain_model = domain::load_domain_model(&dir)?;
+    let structural = load_structural_model(&dir.join(STRUCTURAL_FILE))?;
+    Ok(compile_context(
+        shape_model.as_ref(),
+        domain_model.as_ref(),
+        &structural,
+    ))
+}
+
+fn compile_context(
+    shape_model: Option<&model::ShapeModel>,
+    domain_model: Option<&domain::DomainModel>,
+    structural: &StructuralModel,
+) -> LearnedContext {
     let mut forms = Vec::new();
     let mut shape_id: Option<String> = None;
     let mut domain_id: Option<String> = None;
-    let shape_model = model::load(&dir)?;
-    if let Some(model) = &shape_model {
+    if let Some(model) = shape_model {
         shape_id = Some(model.model_id.clone());
         for shape in &model.shapes {
             let library_provenance: Vec<&model::ShapeProvenance> = shape
@@ -121,7 +541,7 @@ pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
             });
         }
     }
-    if let Some(domain_model) = domain::load_domain_model(&dir)? {
+    if let Some(domain_model) = domain_model {
         domain_id = Some(domain_model.model_id.clone());
         for term in &domain_model.terms {
             let abstract_kind = matches!(
@@ -216,27 +636,26 @@ pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
             }
         }
     }
-    let (structural_id, spatial, kinetic, templates) =
-        load_structural_model(&dir.join(STRUCTURAL_FILE))?;
+    let (structural_id, spatial, kinetic, templates) = structural;
     let base_model_id = match (shape_id, domain_id) {
         (Some(shape), Some(domain)) => Some(format!("shape:{shape} domain:{domain}")),
         (Some(shape), None) => Some(shape),
         (None, Some(domain)) => Some(format!("domain:{domain}")),
         (None, None) => None,
     };
-    let model_id = match (base_model_id, structural_id) {
+    let model_id = match (base_model_id, structural_id.clone()) {
         (Some(base), Some(structural)) => Some(format!("{base} structural:{structural}")),
         (Some(base), None) => Some(base),
         (None, Some(structural)) => Some(format!("structural:{structural}")),
         (None, None) => None,
     };
-    Ok(LearnedContext {
+    LearnedContext {
         model_id,
         forms,
-        spatial,
-        kinetic,
-        templates,
-    })
+        spatial: spatial.clone(),
+        kinetic: kinetic.clone(),
+        templates: templates.clone(),
+    }
 }
 
 /// Load every form layer and expose one shared-IR catalog alongside context.
@@ -255,15 +674,24 @@ pub fn load_compiled(explicit: Option<&Path>) -> Result<CompiledFormModel, Strin
 /// example set is induced through the generic spatial/kinetic inducers; a
 /// malformed or inconsistent example set refuses by name.
 pub fn load_structural_model(path: &Path) -> Result<StructuralModel, String> {
+    let Some(value) = read_structural_value(path)? else {
+        return Ok((None, Vec::new(), Vec::new(), Vec::new()));
+    };
+    compile_structural_value(&value)
+}
+
+fn read_structural_value(path: &Path) -> Result<Option<serde_json::Value>, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((None, Vec::new(), Vec::new(), Vec::new()));
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
-    let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    let value = serde_json::from_str(&text)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(Some(value))
+}
+
+fn compile_structural_value(value: &serde_json::Value) -> Result<StructuralModel, String> {
     let model_id = value
         .get("model_id")
         .and_then(serde_json::Value::as_str)
@@ -405,7 +833,9 @@ pub fn load_structural_model(path: &Path) -> Result<StructuralModel, String> {
                 .into_iter()
                 .flatten()
             {
-                let binding = if let Some(port) = value.get("port").and_then(serde_json::Value::as_str) {
+                let binding = if let Some(port) =
+                    value.get("port").and_then(serde_json::Value::as_str)
+                {
                     TemplateBinding::Port(port.to_string())
                 } else if let Some(constant) =
                     value.get("const").and_then(serde_json::Value::as_str)
@@ -470,6 +900,64 @@ fn collect_pattern_tokens(value: &serde_json::Value, out: &mut BTreeSet<String>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-form-model-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn base_guide() -> &'static str {
+        "# Writing Shapes\nlicense: CC-BY-4.0\n\n```rheo-form paragraph\nslots: claim: claim required, evidence: span* required\norder: claim -> evidence\ngrounding: claim => finding; span => source-span\nrenderer: paragraph_default\n```\n"
+    }
+
+    fn base_structural() -> serde_json::Value {
+        serde_json::json!({
+            "model_id": "structural_test",
+            "kinetic": [{
+                "name": "guarded_modes",
+                "positives": [
+                    {"role":"adversary","state":"pursue","event":"special","features":{"window":"open"},"next":"evade"},
+                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"open"},"next":"return"},
+                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"closed"},"next":"pursue"}
+                ],
+                "negatives": [{"role":"adversary","state":"evade","event":"contact","features":{"window":"unknown"},"next":"return"}],
+                "sources": ["structural:test"],
+                "provenance": ["structural:test#1"]
+            }]
+        })
+    }
+
+    fn write_base_layers(dir: &Path) -> (model::ShapeModel, domain::DomainModel) {
+        let shape = model::ShapeModel::empty();
+        let shape_manifest = model::ShapeManifest {
+            model_id: shape.model_id.clone(),
+            ..Default::default()
+        };
+        model::save(dir, &shape, &shape_manifest).unwrap();
+        let domain_model = domain::DomainModel::empty();
+        let domain_manifest = domain::DomainManifest {
+            model_id: domain_model.model_id.clone(),
+            ..Default::default()
+        };
+        domain::save_domain_model(dir, &domain_model, &domain_manifest).unwrap();
+        let ledger = ledger::LearningLedger::default();
+        ledger::save(dir, &ledger).unwrap();
+        fs::write(dir.join(GUIDE_FILE), base_guide()).unwrap();
+        fs::write(
+            dir.join(STRUCTURAL_FILE),
+            serde_json::to_string_pretty(&base_structural()).unwrap(),
+        )
+        .unwrap();
+        (shape, domain_model)
+    }
 
     #[test]
     fn structural_model_compiles_through_one_path() {
@@ -542,6 +1030,106 @@ mod tests {
         .unwrap();
         let changed = load_compiled(Some(&dir)).expect("changed model");
         assert_ne!(digest, changed.catalog_digest());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn snapshot_digest_covers_every_layer_and_distinguishes_absence() {
+        let dir = scratch("snapshot-layers");
+        let (shape, domain_model) = write_base_layers(&dir);
+        let base = load_snapshot(Some(&dir)).expect("snapshot");
+        base.verify().expect("snapshot verifies");
+        assert!(base.shape.present);
+        assert!(base.domain.present);
+        assert!(base.structural.present);
+        assert!(base.guide.present);
+        assert!(base.ledger.present);
+        assert_eq!(base.shape.form_admission_count, 0);
+
+        fs::write(dir.join(GUIDE_FILE), base_guide().replace("paragraph_default", "paragraph_alt"))
+            .unwrap();
+        let guide_changed = load_snapshot(Some(&dir)).expect("guide changed");
+        assert_ne!(base.snapshot_digest, guide_changed.snapshot_digest);
+
+        let mut structural = base_structural();
+        structural["model_id"] = serde_json::json!("structural_alt");
+        fs::write(
+            dir.join(STRUCTURAL_FILE),
+            serde_json::to_string_pretty(&structural).unwrap(),
+        )
+        .unwrap();
+        let structural_changed = load_snapshot(Some(&dir)).expect("structural changed");
+        assert_ne!(guide_changed.snapshot_digest, structural_changed.snapshot_digest);
+        assert_eq!(
+            structural_changed.structural.model_id.as_deref(),
+            Some("structural_alt")
+        );
+
+        let mut shape_changed = shape.clone();
+        shape_changed.parent_id = Some("shape_parent".to_string());
+        let shape_manifest = model::ShapeManifest {
+            model_id: shape_changed.model_id.clone(),
+            ..Default::default()
+        };
+        model::save(&dir, &shape_changed, &shape_manifest).unwrap();
+        let after_shape = load_snapshot(Some(&dir)).expect("shape changed");
+        assert_ne!(structural_changed.snapshot_digest, after_shape.snapshot_digest);
+
+        let mut domain_changed = domain_model.clone();
+        domain_changed.parent_id = Some("domain_parent".to_string());
+        let domain_manifest = domain::DomainManifest {
+            model_id: domain_changed.model_id.clone(),
+            ..Default::default()
+        };
+        domain::save_domain_model(&dir, &domain_changed, &domain_manifest).unwrap();
+        let after_domain = load_snapshot(Some(&dir)).expect("domain changed");
+        assert_ne!(after_shape.snapshot_digest, after_domain.snapshot_digest);
+
+        let mut learning = ledger::load(&dir).unwrap().unwrap();
+        learning.append(ledger::LearningEvent::Unresolved {
+            query_key: "snapshot probe".to_string(),
+            tokens: vec!["snapshot".to_string(), "probe".to_string()],
+            reason: "snapshot_test".to_string(),
+            model_id: "model_probe".to_string(),
+        });
+        ledger::save(&dir, &learning).unwrap();
+        let after_ledger = load_snapshot(Some(&dir)).expect("ledger changed");
+        assert_ne!(after_domain.snapshot_digest, after_ledger.snapshot_digest);
+
+        fs::remove_file(dir.join(GUIDE_FILE)).unwrap();
+        fs::remove_file(dir.join(STRUCTURAL_FILE)).unwrap();
+        let absent = load_snapshot(Some(&dir)).expect("absent optional layers");
+        absent.verify().expect("absent snapshot verifies");
+        assert!(!absent.guide.present);
+        assert!(absent.guide.digests.is_empty());
+        assert!(!absent.structural.present);
+        assert!(absent.structural.generated_forms.is_empty());
+        assert_ne!(after_ledger.snapshot_digest, absent.snapshot_digest);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn snapshot_refuses_corrupt_guide_and_structural_layers() {
+        let dir = scratch("snapshot-corrupt");
+        write_base_layers(&dir);
+        fs::write(dir.join(GUIDE_FILE), "```rheo-form broken\nslots: x: claim required\n").unwrap();
+        let guide_error = load_snapshot(Some(&dir)).expect_err("corrupt guide must refuse");
+        assert!(guide_error.contains("guide"), "{guide_error}");
+
+        fs::write(dir.join(GUIDE_FILE), base_guide()).unwrap();
+        fs::write(dir.join(STRUCTURAL_FILE), "{\"spatial\":[{}]}").unwrap();
+        let structural_error =
+            load_snapshot(Some(&dir)).expect_err("corrupt structural must refuse");
+        assert!(structural_error.contains("structural"), "{structural_error}");
+
+        fs::write(
+            dir.join(STRUCTURAL_FILE),
+            serde_json::to_string_pretty(&base_structural()).unwrap(),
+        )
+        .unwrap();
+        let mut snapshot = load_snapshot(Some(&dir)).expect("restored snapshot");
+        snapshot.structural.model_id = Some("tampered".to_string());
+        assert!(snapshot.verify().is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }

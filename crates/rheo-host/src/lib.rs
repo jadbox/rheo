@@ -30,6 +30,7 @@ mod help;
 pub mod improve;
 pub mod model;
 pub mod ocr;
+pub mod paths;
 mod plan;
 mod program;
 mod query;
@@ -42,6 +43,7 @@ pub mod surface;
 pub mod telos;
 pub mod test_runner;
 pub mod trace;
+pub mod turn;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod update;
