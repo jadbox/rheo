@@ -302,9 +302,8 @@ fn generic_question(question: &str) -> bool {
     )
 }
 
-/// A panel split assesses two independent crops; each prompt says the other
-/// panel is not visible. A comparison question is unanswerable, so it refuses
-/// instead of returning two descriptions as a verdict.
+/// A comparison question across a two-panel sheet uses the full sheet once, so
+/// both panels are visible; independent panel assessment keeps crops separate.
 fn asks_for_panel_comparison(question: &str) -> bool {
     let lower = question.to_lowercase();
     [
@@ -394,6 +393,11 @@ fn build_prompt(
         );
     }
     prompt.push_str(SECTIONS);
+    push_review_rules(&mut prompt, question);
+    prompt
+}
+
+fn push_review_rules(prompt: &mut String, question: &str) {
     if !question.is_empty() && !generic_question(question) {
         prompt.push_str(
             "\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain; cite a location when present.",
@@ -404,6 +408,40 @@ fn build_prompt(
             "\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check: (1) hard-edged flat-color blocks, bars, or patches that float, cut across the surface grid, or do not follow perspective; (2) solid black irregular/rectangular cutouts in a lit scene = holes or missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips = tearing or seams. Do not dismiss these as intentional low-poly/UI style unless they are clearly integral and coherent. Put the most serious defects under ODDITIES. If you report any of (1)-(3), floating/misaligned tiles, clipping, or broken geometry, the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor lighting/aliasing with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.",
         );
     }
+}
+
+fn build_comparison_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    grid: Grid,
+    roles: &[String],
+) -> String {
+    let mut prompt = String::from(ROLE);
+    prompt.push_str("\n\n");
+    if let Some((width, height)) = dimensions {
+        let cell_width = width / grid.cols.max(1) as u32;
+        let left = roles.first().map(String::as_str).unwrap_or("left panel");
+        let right = roles.get(1).map(String::as_str).unwrap_or("right panel");
+        prompt.push_str(&format!(
+            "Image size: {width}x{height} (width={width}px, height={height}px). This is a two-panel comparison sheet: both panels are visible. LEFT panel (x=0..{cell_width}) role: `{left}`. RIGHT panel (x={cell_width}..{width}) role: `{right}`. Compare the panels directly; name each side as LEFT or RIGHT and cite boxes in full-image pixels. Do not merge both panels into one scene.\n\n"
+        ));
+    } else if !roles.is_empty() {
+        prompt.push_str(&format!(
+            "This is a two-panel comparison sheet: LEFT role `{}`, RIGHT role `{}`. Both panels are visible; compare them directly and name each side.\n\n",
+            roles.first().map(String::as_str).unwrap_or("left panel"),
+            roles.get(1).map(String::as_str).unwrap_or("right panel"),
+        ));
+    }
+    let question = question.trim();
+    if !question.is_empty() && !generic_question(question) {
+        prompt.push_str("The reviewer asks:\n");
+        prompt.push_str(question);
+        prompt.push_str(
+            "\n\nAddress that question within the four sections below; compare the panels side by side rather than repeating one overall summary.\n\n",
+        );
+    }
+    prompt.push_str(SECTIONS);
+    push_review_rules(&mut prompt, question);
     prompt
 }
 
@@ -733,17 +771,16 @@ fn run(
                 grid.count()
             ));
         }
-        if asks_for_panel_comparison(question) {
-            return Err(
-                "`--panels` assesses each crop on its own (the other panel is not visible); a pairwise comparison is not supported. Ask one question per panel, or pass the full sheet without `--panels`."
-                    .to_string(),
-            );
-        }
         let Some((width, height)) = dimensions else {
             return Err(format!(
                 "panel mode needs a readable image size; `{shown}` has no PNG/JPEG header"
             ));
         };
+        if asks_for_panel_comparison(question) {
+            return run_panel_comparison(
+                &file, &shown, width, height, grid, question, roles, json, timeout, &backend,
+            );
+        }
         return run_panels(
             &file, &shown, width, height, grid, question, roles, json, timeout, &backend,
         );
@@ -1410,9 +1447,19 @@ fn assess_image(
     role: Option<&str>,
 ) -> Result<(String, Option<BoxStats>), String> {
     let prompt = build_prompt(question, dimensions, panel, region, role);
+    assess_image_with_prompt(image, dimensions, &prompt, backend, timeout)
+}
+
+fn assess_image_with_prompt(
+    image: &Path,
+    dimensions: Option<(u32, u32)>,
+    prompt: &str,
+    backend: &Backend,
+    timeout: u64,
+) -> Result<(String, Option<BoxStats>), String> {
     let assessment = match backend {
-        Backend::Server(url) => request_server(url, image, &prompt, timeout)?,
-        Backend::Cli(vision) => run_cli(vision, image, &prompt, timeout)?,
+        Backend::Server(url) => request_server(url, image, prompt, timeout)?,
+        Backend::Cli(vision) => run_cli(vision, image, prompt, timeout)?,
     };
     if assessment.trim().is_empty() {
         return Err("the vision model returned no text".to_string());
@@ -1661,6 +1708,72 @@ fn boxes_json(boxes: &Option<BoxStats>) -> serde_json::Value {
             })
         })
         .unwrap_or(serde_json::Value::Null)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_panel_comparison(
+    file: &Path,
+    shown: &str,
+    width: u32,
+    height: u32,
+    grid: Grid,
+    question: &str,
+    roles: &[String],
+    json: bool,
+    timeout: u64,
+    backend: &Backend,
+) -> Result<ExitCode, String> {
+    let Grid { cols, rows } = grid;
+    let cell_width = width / cols.max(1) as u32;
+    let cell_height = height / rows.max(1) as u32;
+    let prompt = build_comparison_prompt(question, Some((width, height)), grid, roles);
+    let (assessment, boxes) = assess_image_with_prompt(
+        file,
+        Some((width, height)),
+        &prompt,
+        backend,
+        timeout,
+    )?;
+    if json {
+        crate::json_out::print(
+            serde_json::json!({
+                "status": "assessed",
+                "image": shown,
+                "width": width,
+                "height": height,
+                "cols": cols,
+                "rows": rows,
+                "panel_width": cell_width,
+                "panel_height": cell_height,
+                "mode": "pairwise_comparison",
+                "roles": roles,
+                "model": "Gemma-4-12B",
+                "runtime": "llama.cpp",
+                "advisory": true,
+                "question": question,
+                "boxes": boxes_json(&boxes),
+                "assessment": assessment,
+            }),
+            file,
+        )
+        .map_err(|error| format!("image: {error}"))?;
+    } else {
+        println!("image: {shown} ({width}x{height})");
+        println!("panels: {} ({cell_width}x{cell_height})", grid.count());
+        println!("mode: pairwise comparison (full sheet)");
+        if !roles.is_empty() {
+            println!("roles: {}", roles.join(", "));
+        }
+        if !question.trim().is_empty() {
+            println!("question: {}", question.trim());
+        }
+        println!(
+            "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
+        );
+        println!();
+        println!("{assessment}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -338,37 +338,41 @@ fn panels_split_a_contact_sheet() {
 }
 
 #[test]
-fn a_panel_comparison_is_refused_by_name() {
+fn a_panel_comparison_uses_the_full_sheet_and_roles() {
     let (dir, _image, model, mmproj) = fixture("panel-compare");
     let image = dir.join("sheet.png");
     fs::write(&image, PANELS).expect("image");
-    for question in [
-        "compare the two panels",
-        "Are these the same place?",
-        "Do the two crops match?",
-        "How do they contrast?",
-    ] {
-        let output = Command::new(binary())
-            .args([
-                "ask",
-                &format!("assess {} {question}", image.display()),
-                "--panels",
-                "2",
-            ])
-            .env("RHEO_VISION_SERVER", "0")
-            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
-            .env("RHEO_VISION_MODEL", &model)
-            .env("RHEO_VISION_MMPROJ", &mmproj)
-            .output()
-            .expect("assess");
-        let text = String::from_utf8_lossy(&output.stdout).into_owned()
-            + &String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(3), "{question}: {text}");
-        assert!(
-            text.contains("a pairwise comparison is not supported"),
-            "{question}: {text}"
-        );
-    }
+    let capture = dir.join("compare-args.txt");
+    let question = "Compare the game source frame vs inferred render: room variety, wall/floor/lighting, artifacts, glitches, holes, or posterization.";
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {} {question}", image.display()),
+            "--panels",
+            "2",
+            "--roles",
+            "source,render",
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("mode: pairwise comparison (full sheet)"), "{text}");
+    assert!(text.contains("roles: source, render"), "{text}");
+    assert!(text.contains("A test scene"), "{text}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("sheet.png"), "{seen}");
+    assert!(!seen.contains("panel-1.png"), "{seen}");
+    assert!(seen.contains("LEFT panel"), "{seen}");
+    assert!(seen.contains("role: `source`"), "{seen}");
+    assert!(seen.contains("role: `render`"), "{seen}");
+    assert!(seen.contains(question), "{seen}");
     let _ = fs::remove_dir_all(&dir);
 }
 
