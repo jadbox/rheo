@@ -98,6 +98,21 @@ pub(crate) fn library_documents() -> Vec<rheo_host::finding::LibraryDocument> {
         .collect()
 }
 
+fn print_json(mut value: serde_json::Value, model_snapshot: Option<&str>) -> Result<(), String> {
+    if let Some(digest) = model_snapshot
+        && let Some(object) = value.as_object_mut()
+    {
+        object
+            .entry("model_snapshot".to_string())
+            .or_insert_with(|| serde_json::json!(digest));
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+    );
+    Ok(())
+}
+
 fn finding_answer(
     model_id: &str,
     finding: &rheo_host::finding::Finding,
@@ -167,6 +182,7 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
         }
         return Ok(None);
     };
+    let model_snapshot = rheo_host::form_model::verified_snapshot_digest(Some(&dir));
     let documents = if crate::library::has_books() {
         library_documents()
     } else {
@@ -190,11 +206,7 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                         value["reason"] =
                             serde_json::json!("conflicting canonical kinds or claims");
                         value["rows"] = serde_json::json!([]);
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&value)
-                                .map_err(|error| error.to_string())?
-                        );
+                        print_json(value, model_snapshot.as_deref())?;
                     } else {
                         println!(
                             "refused: finding_conflict: `{}` has conflicting canonical evidence",
@@ -210,10 +222,7 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     "finding_derived",
                 );
                 if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                    );
+                    print_json(value, model_snapshot.as_deref())?;
                 } else {
                     println!(
                         "{} [{}] {} support={} spans={}",
@@ -242,10 +251,7 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     "shape_span_derived",
                 );
                 if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                    );
+                    print_json(value, model_snapshot.as_deref())?;
                 } else {
                     println!(
                         "{} [{}] {} support={} spans={}",
@@ -275,13 +281,10 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                         "next": [],
                         "rows": [],
                         "model_id": model.model_id,
-                        "tier": "Inferred",
+                        "tier": plugin_api::Tier::Inferred.title(),
                         "basis": "model",
                     });
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                    );
+                    print_json(value, model_snapshot.as_deref())?;
                 } else {
                     println!("refused: model_unmatched: no model-derived answer for this question");
                 }
@@ -297,10 +300,7 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                 value["library_spans_attached"] = serde_json::json!(library_spans);
             }
             if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                );
+                print_json(value, model_snapshot.as_deref())?;
             } else {
                 print!("{text}");
             }
@@ -322,13 +322,10 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     "next": [],
                     "rows": [],
                     "model_id": model_id,
-                    "tier": "Inferred",
+                    "tier": plugin_api::Tier::Inferred.title(),
                     "basis": "model",
                 });
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                );
+                print_json(value, model_snapshot.as_deref())?;
             } else {
                 println!("refused: {code}: {reason}");
             }

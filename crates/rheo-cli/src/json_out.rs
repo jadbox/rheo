@@ -1,10 +1,12 @@
 //! One exit for machine-readable answers: every JSON object carries the
-//! project snapshot and policy digest it was derived from.
+//! project snapshot, policy digest, and verified model snapshot it was derived
+//! from.
 
 use serde_json::Value;
 use std::path::Path;
 
-/// Pin `snapshot` and `policy_digest` on a JSON value for `target`.
+/// Pin `snapshot`, `policy_digest`, and `model_snapshot` on a JSON value for
+/// `target`.
 pub(crate) fn pin(value: &mut Value, target: &Path) {
     rheo_host::session::pin_snapshot(value, target);
 }

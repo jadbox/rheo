@@ -5,7 +5,7 @@
 //! rule mutants killed → media frames/digests → JSON report.
 
 use rheo_code::assemble::assemble;
-use rheo_host::form_model::load_compiled;
+use rheo_host::form_model::load_snapshot;
 use rheo_host::form_mutation::run_rule_mutants;
 use rheo_host::test_runner::TestRunner;
 use rheo_reason::canonical::fnv1a64;
@@ -82,8 +82,9 @@ fn run_demo(out: &Path, explicit_model: Option<&Path>) -> Result<Value, String> 
             }
         });
     let model_dir = prepare_model_dir(&requested, &out.join("model"))?;
-    let model = load_compiled(Some(&model_dir)).unwrap_or_default();
-    let model_digest = model_dir_digest(&model_dir);
+    let snapshot = load_snapshot(Some(&model_dir))?;
+    let snapshot_digest = snapshot.snapshot_digest;
+    let model = snapshot.compiled;
     let catalog_digest = model.catalog_digest();
     let guide_digests = model.catalog.guide_digests.clone();
     let prompt = format!(
@@ -178,10 +179,12 @@ fn run_demo(out: &Path, explicit_model: Option<&Path>) -> Result<Value, String> 
     Ok(json!({
         "schema": "pacman-demo/v1",
         "prompt": prompt,
+        "model_snapshot": &snapshot_digest,
         "model": {
             "dir": model_dir.display().to_string(),
             "model_id": model.context.model_id,
-            "digest": model_digest,
+            "digest": &snapshot_digest,
+            "snapshot_digest": &snapshot_digest,
             "catalog_digest": catalog_digest,
             "guide_digests": guide_digests,
             "files": model_files,
@@ -266,20 +269,6 @@ fn prepare_model_dir(candidate: &Path, target: &Path) -> Result<PathBuf, String>
             candidate.display()
         ))
     }
-}
-
-fn model_dir_digest(dir: &Path) -> String {
-    let mut text = String::new();
-    for name in ["shape-model.rheom", "domain-model.rheom", "structural-model.rheom"] {
-        let path = dir.join(name);
-        if let Ok(bytes) = fs::read(&path) {
-            text.push_str(name);
-            text.push(':');
-            text.push_str(&format!("{:016x}", fnv1a64(&bytes)));
-            text.push('\n');
-        }
-    }
-    format!("{:016x}", fnv1a64(text.as_bytes()))
 }
 
 fn file_json(path: &Path) -> Value {

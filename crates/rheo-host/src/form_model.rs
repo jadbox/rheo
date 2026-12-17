@@ -113,6 +113,17 @@ impl CompiledModelSnapshot {
         self.compiled.catalog_digest()
     }
 
+    /// Whether any model layer file is present in the snapshot directory.
+    pub fn has_layers(&self) -> bool {
+        self.shape.present
+            || self.shape.manifest_present
+            || self.domain.present
+            || self.domain.manifest_present
+            || self.structural.present
+            || self.guide.present
+            || self.ledger.present
+    }
+
     /// Re-verify all embedded layers and the canonical snapshot digest.
     pub fn verify(&self) -> Result<(), String> {
         if let Some(model) = &self.shape_model {
@@ -312,9 +323,36 @@ fn compute_snapshot_digest(
     learn::short_digest(&learn::canonical_json(&payload))
 }
 
+/// The verified snapshot digest for `explicit` or the default model directory
+/// (`$RHEO_MODEL_DIR`, else `./models`). Missing optional layers are part of
+/// the digest; a missing directory yields the deterministic empty snapshot.
+pub fn snapshot_digest(explicit: Option<&Path>) -> Result<String, String> {
+    Ok(load_snapshot(explicit)?.snapshot_digest)
+}
+
+/// The verified snapshot digest when at least one model layer is present.
+/// Absent or unverifiable local models yield `None` so receipts stay
+/// deterministic and ordinary answers never fail for a missing model.
+pub fn verified_snapshot_digest(explicit: Option<&Path>) -> Option<String> {
+    let snapshot = load_snapshot(explicit).ok()?;
+    snapshot.has_layers().then_some(snapshot.snapshot_digest)
+}
+
+/// The receipt digest for a project rooted at `root`: `$RHEO_MODEL_DIR` when
+/// set, else `root/models`. `None` when no layer is present or verification
+/// fails.
+pub fn receipt_snapshot_digest(root: &Path) -> Option<String> {
+    let dir = match std::env::var_os("RHEO_MODEL_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => root.join(crate::learn::MODEL_DIR_DEFAULT),
+    };
+    verified_snapshot_digest(Some(&dir))
+}
+
 /// Load and verify one snapshot of all model layers.
 pub fn load_snapshot(explicit: Option<&Path>) -> Result<CompiledModelSnapshot, String> {
     let dir = model::model_dir(explicit)?;
+    let dir = fs::canonicalize(&dir).unwrap_or(dir);
     let shape_model = model::load(&dir)?;
     let shape_manifest = model::load_manifest(&dir)?;
     if let (Some(model), Some(manifest)) = (&shape_model, &shape_manifest)
@@ -1106,6 +1144,31 @@ mod tests {
         assert!(absent.structural.generated_forms.is_empty());
         assert_ne!(after_ledger.snapshot_digest, absent.snapshot_digest);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn receipt_snapshot_digest_is_absent_without_layers_and_matches_snapshot() {
+        let root = scratch("receipt-digest");
+        let dir = root.join("models");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(verified_snapshot_digest(Some(&dir)), None);
+        write_base_layers(&dir);
+        let snapshot = load_snapshot(Some(&dir)).expect("snapshot");
+        assert_eq!(
+            verified_snapshot_digest(Some(&dir)),
+            Some(snapshot.snapshot_digest.clone())
+        );
+        assert_eq!(
+            snapshot_digest(Some(&dir)).expect("digest"),
+            snapshot.snapshot_digest
+        );
+        if std::env::var_os("RHEO_MODEL_DIR").is_none() {
+            assert_eq!(
+                receipt_snapshot_digest(&root),
+                Some(snapshot.snapshot_digest.clone())
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

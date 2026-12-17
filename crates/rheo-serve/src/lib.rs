@@ -415,6 +415,13 @@ fn canonical_root(root: &Path) -> Result<PathBuf, String> {
         .map_err(|error| format!("{}: {error}", root.display()))
 }
 
+fn find_program(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
 fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     let options = match parse_options(args, true) {
         Ok(options) => options,
@@ -443,8 +450,8 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     let exe = std::env::current_exe().map_err(|error| format!("current exe: {error}"))?;
     // Detach from the invoking terminal. Without `setsid`, a service started
     // from a shell can receive SIGHUP when that shell exits.
-    let mut command = if Path::new("/usr/bin/setsid").is_file() {
-        let mut command = Command::new("/usr/bin/setsid");
+    let mut command = if let Some(setsid) = find_program("setsid") {
+        let mut command = Command::new(setsid);
         command.arg(&exe);
         command
     } else {
@@ -1738,15 +1745,27 @@ impl Server {
             }
             Intent::Refuse(message) => Completion::text(reflect_answer(&message, reflect)),
         };
+        let model_snapshot =
+            rheo_host::form_model::receipt_snapshot_digest(self.host.root());
         let completion = if json_answer {
-            completion.into_json()
+            let mut completion = completion.into_json();
+            if let Some(digest) = model_snapshot.as_deref() {
+                completion.pin_model_snapshot(digest);
+            }
+            completion
         } else {
             completion
         };
         if stream {
-            Reply::Stream(completion.sse(&model, now()))
+            Reply::Stream(completion.sse(&model, now(), model_snapshot.as_deref()))
         } else {
-            Reply::Json(200, completion.json(&model, now()))
+            let mut value = completion.json(&model, now());
+            if let Some(digest) = &model_snapshot
+                && let Some(object) = value.as_object_mut()
+            {
+                object.insert("model_snapshot".to_string(), json!(digest));
+            }
+            Reply::Json(200, value)
         }
     }
 
@@ -5025,6 +5044,26 @@ impl Completion {
         self
     }
 
+    /// Pin the verified model snapshot on a JSON answer object without
+    /// changing a text answer's shape.
+    fn pin_model_snapshot(&mut self, digest: &str) {
+        let Some(content) = self.content.as_mut() else {
+            return;
+        };
+        let Ok(mut value) = serde_json::from_str::<Value>(content) else {
+            return;
+        };
+        let Some(object) = value.as_object_mut() else {
+            return;
+        };
+        object
+            .entry("model_snapshot".to_string())
+            .or_insert_with(|| json!(digest));
+        if let Ok(text) = serde_json::to_string(&value) {
+            *content = text;
+        }
+    }
+
     fn tool_call(id: String, name: String, arguments: Value) -> Self {
         Self {
             content: None,
@@ -5063,7 +5102,7 @@ impl Completion {
         })
     }
 
-    fn sse(&self, model: &str, created: u64) -> Vec<String> {
+    fn sse(&self, model: &str, created: u64, model_snapshot: Option<&str>) -> Vec<String> {
         let id = format!("chatcmpl-{created}");
         let mut chunks = Vec::new();
         let delta = if self.tool_calls.is_empty() {
@@ -5071,26 +5110,26 @@ impl Completion {
         } else {
             json!({"role":"assistant","content":null,"tool_calls":self.tool_calls})
         };
-        chunks.push(
-            json!({
-                "id": id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [{"index":0,"delta":delta,"finish_reason":null}],
-            })
-            .to_string(),
-        );
-        chunks.push(
-            json!({
-                "id": id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [{"index":0,"delta":{},"finish_reason":self.finish_reason}],
-            })
-            .to_string(),
-        );
+        let mut first = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index":0,"delta":delta,"finish_reason":null}],
+        });
+        let mut last = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index":0,"delta":{},"finish_reason":self.finish_reason}],
+        });
+        if let Some(digest) = model_snapshot {
+            first["model_snapshot"] = json!(digest);
+            last["model_snapshot"] = json!(digest);
+        }
+        chunks.push(first.to_string());
+        chunks.push(last.to_string());
         chunks
     }
 }

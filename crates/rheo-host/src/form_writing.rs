@@ -2,9 +2,8 @@
 //! resolve attested findings, plan from those findings, render deterministically
 //! through the shared document atoms, and parse the result back.
 
-use crate::domain::load_domain_model;
 use crate::form_document_ground::{ResolvedDocumentTopic, resolve_document_topic};
-use crate::form_model::{self, load_compiled};
+use crate::form_model;
 use rheo_reason::form_document::{
     parse_document, parse_writing_goal, plan_document, render_document,
 };
@@ -39,6 +38,7 @@ fn refusal(
     shape: &str,
     topic: &str,
     compiled: &form_model::CompiledFormModel,
+    snapshot_digest: &str,
 ) -> WritingOutcome {
     let report = json!({
         "status": "refused",
@@ -46,6 +46,7 @@ fn refusal(
         "reason": reason,
         "shape": shape,
         "topic": topic,
+        "model_snapshot": snapshot_digest,
         "catalog_digest": compiled.catalog.digest(),
         "guide_digests": compiled.catalog.guide_digests,
     });
@@ -56,7 +57,7 @@ fn refusal(
         .map(|(id, digest)| format!("{}={digest}", guide_label(id)))
         .collect();
     let text = format!(
-        "refused: {reason}\nshape: {shape}\ntopic: {topic}\nreceipt: catalog_digest={} guides={}\n",
+        "refused: {reason}\nshape: {shape}\ntopic: {topic}\nreceipt: catalog_digest={} guides={} model_snapshot={snapshot_digest}\n",
         compiled.catalog_digest(),
         guides.join(",")
     );
@@ -103,7 +104,12 @@ pub fn write_document(
         .clone()
         .ok_or_else(|| "writing goal has no shape".to_string())?;
     let topic = goal.topic.clone().unwrap_or_default();
-    let compiled = load_compiled(explicit_model)?;
+    let form_model::CompiledModelSnapshot {
+        compiled,
+        snapshot_digest,
+        domain_model,
+        ..
+    } = form_model::load_snapshot(explicit_model)?;
     if compiled.catalog.find(&shape).is_none() {
         if is_explicit_writing_cue(question) {
             return Ok(Some(refusal(
@@ -112,12 +118,11 @@ pub fn write_document(
                 &shape,
                 &topic,
                 &compiled,
+                &snapshot_digest,
             )));
         }
         return Ok(None);
     }
-    let dir = crate::model::model_dir(explicit_model)?;
-    let domain_model = load_domain_model(&dir)?;
     let documents = if include_library {
         library_documents()
     } else {
@@ -140,6 +145,7 @@ pub fn write_document(
             &shape,
             &topic,
             &compiled,
+            &snapshot_digest,
         )));
     }
     let goal = goal.topic(resolved.canonical.clone());
@@ -157,6 +163,7 @@ pub fn write_document(
                 &shape,
                 &resolved.canonical,
                 &compiled,
+                &snapshot_digest,
             )));
         }
     };
@@ -173,6 +180,7 @@ pub fn write_document(
                     &shape,
                     &resolved.canonical,
                     &compiled,
+                    &snapshot_digest,
                 )));
             }
         };
@@ -184,6 +192,7 @@ pub fn write_document(
                 &shape,
                 &resolved.canonical,
                 &compiled,
+                &snapshot_digest,
             )));
         }
         let parse = json!({
@@ -202,6 +211,7 @@ pub fn write_document(
                     &shape,
                     &resolved.canonical,
                     &compiled,
+                    &snapshot_digest,
                 )));
             }
         };
@@ -213,6 +223,7 @@ pub fn write_document(
                 &shape,
                 &resolved.canonical,
                 &compiled,
+                &snapshot_digest,
             )));
         }
         (text, parse.to_json(), Value::Null)
@@ -228,7 +239,7 @@ pub fn write_document(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let receipt = format!(
-        "shape={} · instances={} · parse_ok={} · findings={} · catalog={} · guide={}",
+        "shape={} · instances={} · parse_ok={} · findings={} · catalog={} · guide={} · model_snapshot={snapshot_digest}",
         plan.form.id,
         plan.instances.len(),
         parse_ok,
@@ -246,6 +257,7 @@ pub fn write_document(
         "parse": parse_value,
         "style": style_value,
         "findings": resolved.findings.len(),
+        "model_snapshot": snapshot_digest,
         "catalog_digest": compiled.catalog_digest(),
         "guide_digests": compiled.catalog.guide_digests,
         "meta": {
@@ -253,6 +265,7 @@ pub fn write_document(
             "instances": plan.instances.len(),
             "parse_ok": parse_ok,
             "findings": resolved.findings.len(),
+            "model_snapshot": snapshot_digest,
             "catalog_digest": compiled.catalog_digest(),
             "guide_digests": compiled.catalog.guide_digests,
             "receipt": receipt,
@@ -513,6 +526,16 @@ renderer: paragraph_default
                 .is_empty()
         );
         assert!(outcome.report["guide_digests"].is_object());
+        let snapshot =
+            form_model::load_snapshot(Some(&dir)).expect("writing model snapshot");
+        assert_eq!(
+            outcome.report["model_snapshot"],
+            snapshot.snapshot_digest
+        );
+        assert_eq!(
+            outcome.report["meta"]["model_snapshot"],
+            snapshot.snapshot_digest
+        );
 
         let too_many = write_document("what is Clifford math in 99 paragraphs", Some(&dir), false)
             .expect("write")

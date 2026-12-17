@@ -685,8 +685,9 @@ fn session_root(target: &Path) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Pin `snapshot` and `policy_digest` on a JSON object for a CLI/MCP answer.
-/// `target` may be the project root, a file inside it, or a document path.
+/// Pin `snapshot`, `policy_digest`, and the verified `model_snapshot` on a JSON
+/// object for a CLI/MCP answer. `target` may be the project root, a file inside
+/// it, or a document path.
 pub fn pin_snapshot(value: &mut serde_json::Value, target: &Path) {
     let Ok(session) = ProjectSession::open(&session_root(target)) else {
         return;
@@ -703,7 +704,28 @@ pub fn pin_snapshot_session(value: &mut serde_json::Value, session: &ProjectSess
         object
             .entry("policy_digest".to_string())
             .or_insert_with(|| serde_json::json!(session.policy_digest()));
+        if let Some(digest) = crate::form_model::receipt_snapshot_digest(session.root()) {
+            object
+                .entry("model_snapshot".to_string())
+                .or_insert_with(|| serde_json::json!(digest));
+        }
     }
+}
+
+/// Pin the verified `model_snapshot` for the project containing `target`.
+/// Returns whether the field was inserted.
+pub fn pin_model_snapshot(value: &mut serde_json::Value, target: &Path) -> bool {
+    let Some(digest) = crate::form_model::receipt_snapshot_digest(&session_root(target)) else {
+        return false;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return false;
+    };
+    let inserted = !object.contains_key("model_snapshot");
+    object
+        .entry("model_snapshot".to_string())
+        .or_insert_with(|| serde_json::json!(digest));
+    inserted
 }
 
 fn read_stamp(path: &Path) -> Result<Option<FileStamp>, String> {

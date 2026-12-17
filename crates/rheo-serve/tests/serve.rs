@@ -373,6 +373,60 @@ fn chat_writing_requests_return_cited_text_not_resource_json() {
 }
 
 #[test]
+fn chat_json_receipts_report_the_verified_model_snapshot() {
+    let fixture = rheo_host::test_support::writing_model_dir("serve-model-snapshot-fixture");
+    let service = Service::start("model-snapshot");
+    wait_for_health(&service);
+    let models = service.root.join("models");
+    fs::create_dir_all(&models).expect("models dir");
+    for name in ["writing-guide.md", "domain-model.rheom"] {
+        fs::copy(fixture.join(name), models.join(name)).expect("copy model");
+    }
+    let expected = rheo_host::form_model::snapshot_digest(Some(&models)).expect("snapshot");
+    let request = |content: &str| {
+        service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo-llm",
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": content}]
+            })),
+        )
+    };
+    let (status, answer) = request("What is 2 + 2?");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["model_snapshot"], expected, "{answer}");
+    let body: Value = serde_json::from_str(
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content"),
+    )
+    .expect("json content");
+    assert_eq!(body["model_snapshot"], expected, "{body}");
+
+    let guide = models.join("writing-guide.md");
+    let text = fs::read_to_string(&guide).expect("guide");
+    fs::write(&guide, text.replace("paragraph_default", "paragraph_alt")).expect("edit guide");
+    let changed = rheo_host::form_model::snapshot_digest(Some(&models)).expect("changed snapshot");
+    assert_ne!(changed, expected);
+    let (status, answer) = request("What is 2 + 2?");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["model_snapshot"], changed, "{answer}");
+    let body: Value = serde_json::from_str(
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content"),
+    )
+    .expect("json content");
+    assert_eq!(body["model_snapshot"], changed, "{body}");
+    assert_ne!(answer["model_snapshot"], expected);
+
+    service.stop();
+    let _ = fs::remove_dir_all(&fixture);
+}
+
+#[test]
 fn prompt_json_directive_returns_json_while_plain_prompt_returns_text() {
     let service = Service::start("prompt-json");
     wait_for_health(&service);

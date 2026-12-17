@@ -5808,29 +5808,37 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     {
         println!("source: {}", name.to_string_lossy());
     }
-    write_reader_output(&output, json, model_id.as_deref())?;
+    write_reader_output(&output, json, model_id.as_deref(), Path::new(&document))?;
     std::io::stderr()
         .write_all(&output.stderr)
         .map_err(|error| format!("stderr: {error}"))?;
     Ok(code as u8)
 }
 
-/// Relay a reader answer; when the shape model proposed the library candidate,
-/// pin `model_id` on the machine answer.
+/// Relay a reader answer; pin the verified model snapshot, and when the shape
+/// model proposed the library candidate, pin `model_id` on the machine answer.
 fn write_reader_output(
     output: &std::process::Output,
     json: bool,
     model_id: Option<&str>,
+    target: &Path,
 ) -> Result<(), String> {
     if json
-        && let Some(model_id) = model_id
         && let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&output.stdout)
-        && let Some(object) = value.as_object_mut()
     {
-        object.insert("model_id".to_string(), serde_json::json!(model_id));
-        let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
-        println!("{text}");
-        return Ok(());
+        let mut changed =
+            rheo_host::session::pin_model_snapshot(&mut value, target);
+        if let Some(model_id) = model_id
+            && let Some(object) = value.as_object_mut()
+        {
+            object.insert("model_id".to_string(), serde_json::json!(model_id));
+            changed = true;
+        }
+        if changed {
+            let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+            println!("{text}");
+            return Ok(());
+        }
     }
     std::io::stdout()
         .write_all(&output.stdout)
