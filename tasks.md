@@ -66,12 +66,16 @@
   Next slice: one tier conversion table and rename cache types/docs away from
   “ledger” without changing JSON keys.
 
-- [ ] **E5 — Split pure host logic from host I/O.** Extract pure model/form/
+- [~] **E5 — Split pure host logic from host I/O.** Extract pure model/form/
   finding/derivation logic out of `rheo-host` into a dependency-clean core
   module/crate family; `rheo-host` owns filesystem, process, session, and
   runtime policy only.
   *Falsifier:* a pure law or form compiler cannot be used without host filesystem
   or process dependencies; `rheo-reason` gains I/O dependencies.
+  *Landed slice (2026-12-17):* new dependency-free `rheo-core` crate owns the
+  pure soft-fact, sentence-improvement, and answer-reflection laws; `rheo-host`
+  re-exports them so callers keep the same paths. Remaining: move model/form/
+  finding compilers out of `rheo-host`.
 
 - [ ] **E6 — Adapter thinness and plugin boundary.** Audit language adapters
   (`rheo-ts`, `rheo-py`, `rheo-rust`, `rheo-go`, `rheo-wgsl`) for duplicated

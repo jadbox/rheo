@@ -629,6 +629,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-core"
+version = "0.1.0"
+
+[[package]]
 name = "rheo-effect"
 version = "0.1.0"
 dependencies = [
@@ -656,6 +660,7 @@ dependencies = [
  "regex",
  "rheo-census",
  "rheo-code",
+ "rheo-core",
  "rheo-go",
  "rheo-host",
  "rheo-library",
