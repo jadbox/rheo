@@ -311,7 +311,7 @@
   *Falsifier:* generated source still contains `player`, `pellets`, `ghosts`,
   `scatter`, `chase`, or `maze` symbols; renaming labels changes forms.
 
-- [ ] **Phase 2 / T30 — Learned library forms must be causal.**
+- [~] **Phase 2 / T30 — Learned library forms must be causal.**
   Make learned forms select or constrain generated structure: induced spatial
   compositions drive layout generation, learned guarded transitions drive mode
   machines, construction forms choose/validate phase order, and learned laws
@@ -319,6 +319,10 @@
   must change or refuse the plan in a measured way, not only remove comments.
   *Falsifier:* without the model the generated plan/source is identical; a
   learned form affects only citations; an incompatible learned form is ignored.
+  *Progress (2026-12-16):* construction forms now veto incompatible phase
+  orders; plan-fact laws are required and refuse when their bodies cannot
+  derive; learned law replay module and citations change generated source and
+  plan. Spatial/guarded structural selection remains open.
 
 - [ ] **Phase 2 / T31 — Complete gameplay kinetics as generic composed forms.**
   Add generic forms for lives/resource pools, enclosure release schedules,
@@ -550,3 +554,28 @@
   `ADVERSARY_STARTS`/`SPARSE_CELLS`/`ENCLOSURE_*`, with no game-shaped code
   identifiers. Tests: build 9/10, generate 7, template 5, spatial 9, form 7,
   rheo-code lib 121, pacman_corpus 1; clippy clean.
+
+
+### Phase 2 / T30 progress — learned constraints and causal replay (2026-12-16)
+
+- `learned::match_plan` now returns `Result` and enforces two causal constraints:
+  - if a learned model supplies construction forms and none matches the plan's
+    phase order, the plan refuses (`learned form conflict: no construction form
+    matches plan phases ...`);
+  - a law whose body uses only plan-fact predicates is **required**; if its
+    head cannot derive even with runtime potential facts, the plan refuses
+    (`learned law conflict`).
+- Synthetic tests cover both refusals and require all learned contribution
+  families; without a model `ProgramPlan.learned` is empty and generated source
+  has no replay module.
+- Dogfood comparison:
+  - with model: `tmpagents/pacman-causal-model` -> 3/3 matched, report
+    `.rheo/reports/2e4bb66b22e8002e.json`, 10 generated tests (9 contract +
+    learned_law_replay), neutral role symbols.
+  - with `RHEO_MODEL_DIR` empty: `tmpagents/pacman-causal-empty` -> 3/3 matched,
+    report `.rheo/reports/ace078c441eebab3.json`, 9 tests; generated source
+    differs structurally (no replay test module; source/citations/plan learned
+    fields absent).
+- Still open for T30 completion: learned induced spatial composition must choose
+  layout generation, and learned guarded transitions must select/configure the
+  kinetic mode machine rather than only appearing as plan provenance/replay.

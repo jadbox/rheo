@@ -1203,6 +1203,15 @@ mod tests {
         assert!(source.contains("library:books/Improve_your_Writing_Skills.pdf"), "{source}");
         assert!(source.contains("mod learned_law_replay"), "{source}");
         assert!(source.contains("learned_laws_replay"), "{source}");
+        let plain = rheo_reason::program_plan::plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows",
+        )
+        .expect("plain plan");
+        let plain_program = assemble(&plain, "maze").expect("assemble plain");
+        let plain_source = plain_program.file("src/main.rs").expect("main");
+        assert_ne!(plain_source, source, "learned model must change generated code");
+        assert!(!plain_source.contains("mod learned_law_replay"));
+        assert!(!plain_source.contains("Learned forms"));
     }
 
     #[test]

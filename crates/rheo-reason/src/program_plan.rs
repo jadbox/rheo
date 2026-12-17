@@ -142,7 +142,7 @@ pub fn plan_program_with_learned(
     learned: &LearnedContext,
 ) -> Result<ProgramPlan, String> {
     let mut plan = plan_program(request)?;
-    plan.learned = crate::learned::match_plan(&plan, learned);
+    plan.learned = crate::learned::match_plan(&plan, learned)?;
     plan.learned_model = learned.model_id.clone();
     Ok(plan)
 }

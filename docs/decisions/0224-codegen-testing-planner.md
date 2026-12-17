@@ -364,3 +364,18 @@ or `ghosts` outside provenance comments; the Pac-Man feature fixture cites the
 neutral identifiers and still reviews all features implemented. Dogfood
 `tmpagents/pacman-role-neutral` matched 3/3 (report
 `.rheo/reports/b8c5992acc622622.json`) with neutral generated code symbols.
+
+
+**Phase 2 / T30 progress: causal learned constraints (2026-12-16).** Learned
+library forms now act as plan gates, not only provenance. `learned::match_plan`
+returns a refusal when a model supplies construction forms and none matches the
+plan phase order, and when a required plan-fact law cannot derive from plan +
+potential runtime facts. Learned laws that match remain replayed in generated
+`learned_law_replay` code and TestPlan/TestRunner runtime checks. Dogfood
+comparison: with model `tmpagents/pacman-causal-model` (3/3 matched, report
+`.rheo/reports/2e4bb66b22e8002e.json`, 10 generated tests) vs empty
+`RHEO_MODEL_DIR` `tmpagents/pacman-causal-empty` (3/3 matched, report
+`.rheo/reports/ace078c441eebab3.json`, 9 tests, no learned replay module or
+learned plan fields). Remaining T30 work: induced spatial composition must
+choose the layout and learned guarded transitions must configure the kinetic
+mode machine.

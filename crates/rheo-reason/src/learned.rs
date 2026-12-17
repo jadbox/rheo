@@ -229,9 +229,14 @@ fn construction_obligation(form: &LearnedForm, demand: &PlanDemand) -> String {
 }
 
 /// Match learned library forms to the composed program plan.
-pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedContribution> {
+/// Construction forms constrain the plan's phase order; applicable law forms
+/// whose plan-fact bodies cannot derive refuse the plan by name.
+pub fn match_plan(
+    plan: &ProgramPlan,
+    context: &LearnedContext,
+) -> Result<Vec<LearnedContribution>, String> {
     if context.forms.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let demand = demand_for(plan);
     let mut contributions = Vec::new();
@@ -249,7 +254,13 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
                 .then_with(|| left.name.cmp(&right.name))
                 .then_with(|| left.constraints.cmp(&right.constraints))
         });
+        let construction_forms = context
+            .forms
+            .iter()
+            .filter(|form| form.scheme == "construction")
+            .count();
         let mut seen = BTreeSet::new();
+        let mut matched = 0usize;
         for form in forms {
             let key = (
                 form.name.clone(),
@@ -259,6 +270,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             if !seen.insert(key) {
                 continue;
             }
+            matched += 1;
             contributions.push(LearnedContribution {
                 scheme: "construction".to_string(),
                 form: if form.name.is_empty() {
@@ -278,6 +290,12 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             {
                 break;
             }
+        }
+        if construction_forms > 0 && matched == 0 {
+            return Err(format!(
+                "learned form conflict: no construction form matches plan phases {}",
+                demand.phases.join(" -> ")
+            ));
         }
     }
     if demand.has_kinetic {
@@ -520,7 +538,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
     for word in [
         "component", "effect", "role", "form", "structure", "state", "input",
         "render", "loop", "proof", "rule", "law", "valid", "claim",
-        "conclusion", "premise",
+        "conclusion", "premise", "uses", "output", "executed",
     ] {
         law_demand.insert(word);
     }
@@ -579,6 +597,25 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
             .find(|fact| fact.starts_with(&prefix) && !base_set.contains(*fact))
             .cloned()
     };
+    let plan_fact_predicates = [
+        "has_component",
+        "has_effect",
+        "effect_role",
+        "has_valid_form",
+        "has_true_premises",
+        "has_runtime_witness",
+        "executed",
+        "passed",
+    ];
+    let required_law = |expression: &str| -> bool {
+        let Some((_, body)) = parse_horn_rule(expression) else {
+            return false;
+        };
+        !body.is_empty()
+            && body
+                .iter()
+                .all(|atom| plan_fact_predicates.contains(&atom.pred.as_str()))
+    };
     let mut law_count = 0usize;
     for ((name, expression), group) in laws {
         if law_count >= 8 {
@@ -589,6 +626,11 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
         } else if let Some(fact) = head_fact(&runtime_closure, &expression) {
             (fact, true)
         } else {
+            if required_law(&expression) {
+                return Err(format!(
+                    "learned law conflict: `{expression}` requires plan facts that do not derive"
+                ));
+            }
             continue;
         };
         contributions.push(LearnedContribution {
@@ -612,7 +654,7 @@ pub fn match_plan(plan: &ProgramPlan, context: &LearnedContext) -> Vec<LearnedCo
         });
         law_count += 1;
     }
-    contributions
+    Ok(contributions)
 }
 
 fn merged_sources(forms: &[&LearnedForm]) -> Vec<String> {
@@ -1214,5 +1256,44 @@ mod tests {
             .learned
             .iter()
             .all(|item| item.sources.iter().all(|source| source.starts_with("library:"))));
+    }
+
+    #[test]
+    fn learned_forms_constrain_plans_and_refuse_conflicts() {
+        let request = "a 20x20 maze with ghosts, pellets, score, arrows";
+        // A learned construction form whose phases do not fit the plan refuses.
+        let incompatible = LearnedContext {
+            model_id: Some("model_bad".to_string()),
+            forms: vec![form(
+                "construction",
+                "output_only",
+                &["phases_sequential"],
+                &["state"],
+                &["output"],
+                &[],
+                "library:books/rust_book.pdf",
+            )],
+        };
+        let error = plan_program_with_learned(request, &incompatible)
+            .expect_err("construction conflict");
+        assert!(error.contains("learned form conflict"), "{error}");
+        // A required law whose plan-fact body cannot derive refuses.
+        let unmet = LearnedContext {
+            model_id: Some("model_law".to_string()),
+            forms: vec![LearnedForm {
+                expression: "observed(?x) :- executed(?x, ?y).".to_string(),
+                ..form(
+                    "law",
+                    "observed",
+                    &[],
+                    &[],
+                    &[],
+                    &["observed", "executed"],
+                    "library:books/rust_book.pdf",
+                )
+            }],
+        };
+        let error = plan_program_with_learned(request, &unmet).expect_err("law conflict");
+        assert!(error.contains("learned law conflict"), "{error}");
     }
 }
