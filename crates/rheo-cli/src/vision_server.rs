@@ -11,7 +11,7 @@
 //! under `<vision-dir>/queue`. The queue is file-backed so every Rheo process
 //! shares the cap; extra calls wait in FIFO order until a slot frees.
 
-use crate::image::{command_exists, env_path};
+use crate::image::{command_exists, env_path, vision_setting};
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::fd::AsRawFd;
@@ -219,7 +219,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 }
 
 fn dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("RHEO_VISION_DIR") {
+    if let Some(dir) = vision_setting("RHEO_VISION_DIR") {
         return PathBuf::from(dir);
     }
     let home = std::env::var_os("HOME")
@@ -229,8 +229,7 @@ fn dir() -> PathBuf {
 }
 
 fn port() -> u16 {
-    std::env::var("RHEO_VISION_PORT")
-        .ok()
+    vision_setting("RHEO_VISION_PORT")
         .and_then(|value| value.parse::<u16>().ok())
         .filter(|port| *port > 0)
         .unwrap_or(PORT)
@@ -241,18 +240,14 @@ fn url() -> String {
 }
 
 fn idle() -> u64 {
-    std::env::var("RHEO_VISION_IDLE_SECS")
-        .ok()
+    vision_setting("RHEO_VISION_IDLE_SECS")
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(IDLE)
 }
 
 fn external() -> Option<String> {
-    std::env::var("RHEO_VISION_URL")
-        .ok()
-        .filter(|url| !url.trim().is_empty())
-        .map(|url| url.trim_end_matches('/').to_string())
+    vision_setting("RHEO_VISION_URL").map(|url| url.trim_end_matches('/').to_string())
 }
 
 fn ensure() -> Result<String, String> {
@@ -331,7 +326,7 @@ fn touch(dir: &Path) {
 }
 
 fn start_server(dir: &Path, url: &str) -> Result<(), String> {
-    let bin = std::env::var("RHEO_VISION_SERVER_BIN").unwrap_or_else(|_| SERVER_BIN.to_string());
+    let bin = vision_setting("RHEO_VISION_SERVER_BIN").unwrap_or_else(|| SERVER_BIN.to_string());
     if !command_exists(&bin) {
         return Err(format!(
             "the shared vision server needs `{bin}` (install llama.cpp; or set RHEO_VISION_SERVER_BIN, RHEO_VISION_URL, or RHEO_VISION_SERVER=0 for the one-shot CLI)"
@@ -341,10 +336,10 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
     // unset model or projector refuses by name; an unset draft disables MTP.
     let model = env_path("RHEO_VISION_MODEL");
     let mmproj = env_path("RHEO_VISION_MMPROJ");
-    let draft = match std::env::var("RHEO_VISION_DRAFT") {
-        Ok(path) if matches!(path.trim(), "" | "0" | "off") => None,
-        Ok(path) => Some(path.trim().to_string()),
-        Err(_) => None,
+    let draft = match vision_setting("RHEO_VISION_DRAFT") {
+        Some(path) if matches!(path.as_str(), "0" | "off") => None,
+        Some(path) => Some(path),
+        None => None,
     };
     let mut missing = Vec::new();
     match &model {

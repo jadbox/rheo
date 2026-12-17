@@ -802,7 +802,9 @@ shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
-Set `RHEO_VISION_MODEL` and `RHEO_VISION_MMPROJ` (there is no machine default);
+Set `RHEO_VISION_MODEL` and `RHEO_VISION_MMPROJ` (or place the keys in
+`~/.config/rheo-llm/vision.env`, overridden by the environment; there is no
+machine default);
 `RHEO_VISION_BIN` and `RHEO_VISION_SERVER_BIN` override the binaries,
 `RHEO_VISION_DRAFT` optionally selects the MTP draft head (`off` disables it),
 `RHEO_VISION_URL` uses an external server, `RHEO_VISION_PORT` sets the shared

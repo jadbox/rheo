@@ -232,6 +232,7 @@ fn a_missing_model_env_names_the_override_without_a_machine_default() {
         .args(["ask", &format!("assess {}", image.display())])
         .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_CONFIG", "off")
         .env_remove("RHEO_VISION_MODEL")
         .env_remove("RHEO_VISION_MMPROJ")
         .output()
@@ -258,6 +259,7 @@ fn the_shared_server_requires_model_and_mmproj_env() {
         .env("RHEO_VISION_DIR", dir.join("vision"))
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_SERVER_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_CONFIG", "off")
         .env_remove("RHEO_VISION_SERVER")
         .env_remove("RHEO_VISION_URL")
         .env_remove("RHEO_VISION_MODEL")
@@ -632,5 +634,35 @@ fn a_global_queue_runs_two_inspections_and_holds_the_rest() {
         leftovers, 0,
         "completed inspections must leave no queue entries"
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn a_vision_config_file_supplies_assets_when_env_is_absent() {
+    let (dir, image, model, mmproj) = fixture("vision-config");
+    let config = dir.join("vision.env");
+    fs::write(
+        &config,
+        format!(
+            "# explicit user config\nexport RHEO_VISION_MODEL=\"{}\"\nRHEO_VISION_MMPROJ={}\n",
+            model.display(),
+            mmproj.display()
+        ),
+    )
+    .expect("config");
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_CONFIG", &config)
+        .env_remove("RHEO_VISION_MODEL")
+        .env_remove("RHEO_VISION_MMPROJ")
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("A test scene"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }

@@ -505,8 +505,7 @@ fn timeout_seconds(args: &[String]) -> u64 {
     {
         return seconds;
     }
-    std::env::var("RHEO_VISION_TIMEOUT")
-        .ok()
+    vision_setting("RHEO_VISION_TIMEOUT")
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(DEFAULT_TIMEOUT)
@@ -526,7 +525,7 @@ fn region_arg(args: &[String]) -> Result<Option<Region>, String> {
         .rev()
         .find(|pair| pair[0] == "--region")
         .map(|pair| pair[1].clone())
-        .or_else(|| std::env::var("RHEO_VISION_REGION").ok());
+        .or_else(|| vision_setting("RHEO_VISION_REGION"));
     let Some(value) = value else {
         return Ok(None);
     };
@@ -551,7 +550,7 @@ fn roles_arg(args: &[String]) -> Result<Vec<String>, String> {
         .rev()
         .find(|pair| pair[0] == "--roles")
         .map(|pair| pair[1].clone())
-        .or_else(|| std::env::var("RHEO_VISION_ROLES").ok());
+        .or_else(|| vision_setting("RHEO_VISION_ROLES"));
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -587,7 +586,7 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
         .rev()
         .find(|pair| pair[0] == "--panels")
         .map(|pair| pair[1].clone())
-        .or_else(|| std::env::var("RHEO_VISION_PANELS").ok());
+        .or_else(|| vision_setting("RHEO_VISION_PANELS"));
     let Some(value) = value else {
         return Ok(Grid::ONE);
     };
@@ -619,14 +618,67 @@ pub(crate) fn command_exists(program: &str) -> bool {
         .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
 
+/// Resolve one vision setting: process environment first, then the optional
+/// user config file `$RHEO_VISION_CONFIG` or
+/// `$XDG_CONFIG_HOME/rheo-llm/vision.env`. There is no machine default; an
+/// absent key still names its override.
+pub(crate) fn vision_setting(name: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(name) {
+        let value = value.trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    vision_config_value(name)
+}
+
+fn vision_config_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("RHEO_VISION_CONFIG") {
+        let path = PathBuf::from(path);
+        if matches!(path.to_str(), Some("0" | "off" | "none")) {
+            return None;
+        }
+        return Some(path);
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(base.join("rheo-llm").join("vision.env"))
+}
+
+fn vision_config_value(name: &str) -> Option<String> {
+    let path = vision_config_path()?;
+    let text = fs::read_to_string(path).ok()?;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line).trim();
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() != name {
+            continue;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+            .unwrap_or(value)
+            .trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
 /// Resolve a vision asset from `name`. An unset or blank variable means no
 /// path is configured; there is no machine-specific default.
 pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    vision_setting(name).map(PathBuf::from)
 }
 
 struct Vision {
@@ -636,7 +688,7 @@ struct Vision {
 }
 
 fn vision() -> Result<Vision, String> {
-    let bin = std::env::var("RHEO_VISION_BIN").unwrap_or_else(|_| "llama-mtmd-cli".to_string());
+    let bin = vision_setting("RHEO_VISION_BIN").unwrap_or_else(|| "llama-mtmd-cli".to_string());
     let model = env_path("RHEO_VISION_MODEL");
     let mmproj = env_path("RHEO_VISION_MMPROJ");
     let mut missing = Vec::new();
@@ -683,12 +735,12 @@ enum Backend {
 }
 
 fn server_enabled() -> bool {
-    if std::env::var("RHEO_VISION_URL").is_ok_and(|url| !url.trim().is_empty()) {
+    if vision_setting("RHEO_VISION_URL").is_some() {
         return true;
     }
     !matches!(
-        std::env::var("RHEO_VISION_SERVER").as_deref(),
-        Ok("0") | Ok("off")
+        vision_setting("RHEO_VISION_SERVER").as_deref(),
+        Some("0" | "off")
     )
 }
 
