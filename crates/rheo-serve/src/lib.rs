@@ -370,8 +370,11 @@ fn reader_binary() -> Option<PathBuf> {
     rheo_binary()
 }
 
-/// The profile binary: `RHEO_BIN`, or a `rheo` sibling found by walking up
-/// from this executable. The CLI is the one profile writer.
+/// Locate the `rheo` binary for the explicit CLI-only delegated operations:
+/// `report`, `check` (file/attached), codegen/update-function, spec generation,
+/// profile answers, image assessment, and prompt-only inquiry. Normal chat/ask
+/// turns (soft assertions, writing, exact/reading answers, attachment scope)
+/// must not call this; the E1 scope boundary keeps those in-process.
 fn rheo_binary() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("RHEO_BIN") {
         let path = PathBuf::from(path);

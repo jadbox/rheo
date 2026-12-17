@@ -26,9 +26,14 @@
   `serve run` daemons (`FD_CLOEXEC`), which hung callers capturing
   `rheo serve start` output. Falsifier test: with `RHEO_BIN` pointing at a
   missing binary, the service still answers calculation and soft-assertion
-  turns. Explicit CLI-delegated operations (`report`, `check`, codegen, profile,
-  image assessment, inquiry) remain named delegated boundaries, not normal
-  turns.
+  turns. **Explicit E1 scope boundary (2026-12-17):** E1 governs the normal
+  turn pipeline (classification, soft assertions, scope/document attachment,
+  writing, exact/reading answers, response shaping). CLI-only operations whose
+  implementation lives in the `rheo` binary — `report`, `check` (file and
+  attached), codegen/update-function (`run_cli_ask`), spec generation, profile
+  answers, image assessment, and prompt-only inquiry — remain explicitly
+  delegated self-spawn boundaries in `rheo-serve`; they are out of E1 scope and
+  keep their own integration tests. `rheo_binary()` documents that list.
 
 - [x] **E2 — Surface parity gate.** Add a portable prompt matrix exercised
   through CLI, MCP, and `/v1/chat/completions`, comparing normalized outcomes
@@ -146,6 +151,9 @@
 - Surface parity test passes; `rheo-host::form_model` snapshot tests 4 pass;
   `rheo-reason::adapter` extraction tests 4 pass; serve integration 67 pass;
   reason/ts/py tests pass (ts 143, py 55); `rheo-lint` 35 pass.
+- Normal service turn passes with `RHEO_BIN` missing (`cargo test -p rheo-serve
+  --test serve a_normal_turn_does_not_require_the_cli_binary`); surface parity
+  passes after the reader-plugin split.
 - `rheo-read` lib 283 pass (2 ignored); `rheo-read-plugins` calc/linalg/optimize/
   behaviour/review/prose_compact/query/contract pass; `rheo-prose-audit` 29
   pass; `plugin-api` vocabulary test pass; `plugin-lp` pass; service no-CLI
