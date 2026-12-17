@@ -36,45 +36,41 @@ and learned forms. No Rust branch knows the names `paper` or `paragraph`.
 
 Human explanation of the guide...
 
-```rheo-shape paragraph
+```rheo-form paragraph
 slots: claim: claim required, evidence: span* required, explanation: claim optional
 requires: claim.required
 order: claim -> evidence -> explanation
 grounding: claim => finding; span => source-span
-renderer: claim -> evidence -> explanation
+renderer: paragraph_default
 ```
 
-```rheo-shape paper
+```rheo-form paper
 slots: title: term required, thesis: claim required, body: paragraph* required, conclusion: claim required
 requires: body.count >= 1
 order: title -> thesis -> body -> conclusion
 grounding: every claim slot resolves to a finding span
+cardinality: body.paragraphs = 4
 renderer: paper_sections
-```
-
-```rheo-cardinality paper
-default: body.paragraphs = 4
-```
-
-```rheo-renderer paper_sections
-atoms: title_block, thesis_block, paragraph_block, conclusion_block
 ```
 ````
 
 ### Compilation into the shared form IR
 
-The guide is a **source adapter**, not a parallel model. It emits `FormSpec`
-entries into `FormCatalog` alongside built-in and learned forms.
+The guide is a **source adapter**, not a parallel model. One `rheo-form` block
+type compiles to `FormSpec` entries in `FormCatalog` alongside built-in and
+learned forms. Named renderers resolve to atoms in the shared atom registry;
+the guide does not declare a second template language. The guide digest enters
+the catalog/model digest chain so any guide edit changes the receipt.
 
 | Guide field | Shared representation |
 |---|---|
-| `rheo-shape` name | `FormSpec.id`, `FormScheme::Composite` |
+| `rheo-form` name | `FormSpec.id`, `FormScheme::Composite` |
 | `slots` + kinds + bounds | `FormSpec.slots` as typed `FormSlot` records |
 | `requires` | `FormSpec.requires` |
 | `order` | `FormSpec.order` phase pairs |
 | `grounding` | `FormSpec.obligations` / `guards` |
-| `renderer`/atoms | `FormSpec.effects` / `FormBody` atom composition |
-| `rheo-cardinality` | typed slot cardinality constraint routed into `FormDemand` bindings |
+| `renderer` | `FormSpec.effects` resolving to shared atom ids |
+| `cardinality` | typed slot bound routed into `FormDemand` bindings |
 | guide hash/license | `FormSpec.provenance` with guide digest and tier |
 
 New genres (`memo`, `lesson`, `RFC`, `theorem-proof-note`) are guide data, not
@@ -160,38 +156,36 @@ do not add a second document parser or LGG subsystem.
 
 ## 5. Shared oracle and admission architecture
 
-The existing code admission gate is program-shaped. Before adding document
-admission, split the shared skeleton from the backend oracle:
+The existing code admission gate is program-shaped. Keep one host admission
+runner and one `AdmissionReceipt` schema; parameterize the runner by a backend
+oracle instead of duplicating the gate:
 
-```rust
-trait FormOracle {
-    fn instantiate(...);          // plan -> rendered artifact/files
-    fn verify(...);               // compile+tests OR parse-back+grounding
-    fn law_replay(...);           // runtime/derived form obligations
-    fn mutants(...);              // planted faults must be killed
-}
-```
-
-- **Code oracle**: compiler, generated tests, runtime plan tests, rule mutants.
-- **Document oracle**: parse-back shape conformance, grounding, cardinality,
-  contradiction checks, planted ungrounded/misordered/missing-slot mutants.
-- Both use the same `AdmissionReceipt`, manifest recording, stage names,
-  digests, and named refusal causes.
+- **Code oracle**: instantiate via existing planner/assembler; verify via
+  compiler, generated tests, and runtime plan tests; replay laws; kill planted
+  rule mutants.
+- **Document oracle**: instantiate via document renderer; verify via parse-back
+  shape receipt + grounding + cardinality + contradiction checks; replay
+  applicable form laws; kill planted ungrounded/misordered/missing-slot
+  mutants.
+- Both use the same stage names, digests, named refusal causes, manifest
+  receipts, and model/catalog digest fields.
 - Move generic contract projection into `rheo-reason::form_spec`; code and
   document adapters attach concrete symbols/spans.
 - Generalize `form_heal` over a renderer strategy: code uses `form_heal`
   today; document updates use the same red-before/green-after update gate.
 
-Code and document oracles are not equivalent: compilation/tests are exact for
-code; documents need parse-back plus grounding plus editorial acceptance.
+Parse-back should produce a structured receipt (form id, slot spans, grounding
+witnesses, missing/extra slots), not just pass/fail. Code and document oracles
+are not equivalent: compilation/tests are exact for code; documents need
+parse-back plus grounding plus editorial acceptance.
 
 ## 6. One atom registry for code and document renderers
 
-`LearnedTemplate` must not remain only a Rust-template replacement mechanism.
-Introduce a backend-tagged atom spec shared by code templates and document
-renderer atoms:
+Extend the existing `Template` / `FormBody::Atom` rather than inventing a
+parallel atom type: add a backend tag and let the same registry hold code and
+document renderer atoms.
 
-- `AtomSpec { id, backend: Rust | DocumentGrammar | ..., params, fields, body }`
+- `Template { id, backend: Rust | DocumentGrammar | ..., params, fields, source/body }`
 - `FormBody::Composite` / `LearnedTemplate` compose declared atoms with port
   forwarding and validated constants; raw source is always refused.
 - Learned composites can be named forms used by forms, not only replacements
@@ -204,16 +198,18 @@ line renderer in the same composition/validation/learning pipeline.
 
 ## 7. Generalizing to poetry and code writing style
 
-The shared IR supports three layers without conflating them:
+The shared IR supports three layers without conflating them or adding a new
+top-level type for style:
 
 1. **Structural forms** — slots, order, cardinality, grounding:
    `paper`, `paragraph`, `function`, `CLI`, `memo`.
-2. **Style forms** — constraints on the renderer/templates:
+2. **Style constraints on the same `FormSpec`** — typed constraints consumed by
+   renderer/template binding:
    - prose/poetry: sentence/line grammar, stanza count, rhyme scheme, meter,
      line length, repetition/refrain, tone registers;
    - code: naming conventions, module layout, doc-comment contract shape,
      error-handling idiom, function size, test organization.
-3. **Renderer atoms** — backend emitters parameterized by style forms.
+3. **Renderer atoms** — backend emitters parameterized by style constraints.
 
 ### Poetry
 
@@ -277,7 +273,10 @@ witness. Never copy book code bodies into templates.
 
 `generate --review` can require both a form guide and evidence ledger before
 emitting. Document generation needs the guide plus editorial acceptance
-criteria; code generation remains anchored by compiler/tests.
+criteria; code generation remains anchored by compiler/tests. Reuse the single
+`rheo generate` / demo harness receipt pattern (as in `rheo demo-pacman`) so
+catalog/model/guide digests and refusals share one schema rather than adding a
+second report format.
 
 ## 9. Learning shapes and styles from books
 
@@ -305,12 +304,12 @@ the same learned-form pipeline as programs:
 1. **Shared typed form IR** — add typed `FormSlot` kinds/cardinality/grounding
    to `FormSpec`, extend `FormDemand`, and add one `PlanGoal` → `FormDemand`
    compiler path for code and documents.
-2. **Generic oracle/admission/contract/heal** — extract `FormOracle` and move
-   current code admission/contract/update onto it with no behavior change;
-   add document oracle stages later.
-3. **Guide adapter** — parse `rheo-shape` / cardinality / renderer blocks into
-   `FormSpec` via the unified model compiler and `FormCatalog`; tests for
-   shape addition without code changes and named parse/refusal errors.
+2. **Generic oracle/admission/contract/heal** — extract the backend oracle
+   boundary and move current code admission/contract/update onto the shared
+   runner with no behavior change; add document oracle stages later.
+3. **Guide adapter** — parse `rheo-form` blocks into `FormSpec` via the unified
+   model compiler and `FormCatalog`; include guide digests in catalog/receipts;
+   tests for shape addition without code changes and named parse/refusal errors.
 4. **Shared atom registry** — backend-tagged atom specs, composite
    `LearnedTemplate` bodies usable by forms, port/constant validation, and
    no raw source.
