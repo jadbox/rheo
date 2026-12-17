@@ -594,7 +594,7 @@ pub fn match_plan(
             .filter(|form| {
                 let spec = FormSpec::from_learned(form, None);
                 spec.scheme == FormScheme::Conditional
-                    && (spec.slots.iter().any(|slot| slot == "premise" || slot == "conclusion")
+                    && (spec.slots.iter().any(|slot| slot.name == "premise" || slot.name == "conclusion")
                         || spec.effects.iter().any(|token| token == "conditional")
                         || !spec.guards.is_empty())
             })

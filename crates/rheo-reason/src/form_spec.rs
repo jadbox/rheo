@@ -10,7 +10,7 @@ use crate::kinetic::{self, KineticFormSpec};
 use crate::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use crate::spatial::{self, SpatialFormSpec};
 use crate::template::{EffectKind, LearnedTemplate, TEMPLATES, Template};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FormScheme {
@@ -90,6 +90,244 @@ pub struct FormProvenance {
     pub locators: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SlotKind {
+    State,
+    Input,
+    Logic,
+    Render,
+    Role,
+    Guard,
+    Event,
+    Transition,
+    Window,
+    Resource,
+    Schedule,
+    Power,
+    Goal,
+    Layout,
+    Statement,
+    Claim,
+    Evidence,
+    Explanation,
+    Paragraph,
+    Section,
+    Term,
+    TemplateParam,
+    Other(String),
+}
+
+impl SlotKind {
+    pub fn from_slot_name(name: &str) -> Self {
+        match name.trim_end_matches(['*', '?', '+']) {
+            "state" | "bind" | "store" => Self::State,
+            "input" | "controls" | "keys" => Self::Input,
+            "logic" | "rules" | "resolve" => Self::Logic,
+            "output" | "render" | "display" => Self::Render,
+            "role" | "actor" | "adversary" | "collectible" | "wall" => Self::Role,
+            "guard" | "predicate" | "conditional" => Self::Guard,
+            "event" | "when" | "otherwise" => Self::Event,
+            "transition" | "step" | "motion" => Self::Transition,
+            "window" | "timer" | "duration" => Self::Window,
+            "resource" | "lives" | "pool" | "life" => Self::Resource,
+            "schedule" | "wave" | "release" => Self::Schedule,
+            "power" | "pickup" => Self::Power,
+            "goal" | "win" | "lose" => Self::Goal,
+            "layout" | "board" | "grid" => Self::Layout,
+            "statement" | "stmt" | "return" | "op" => Self::Statement,
+            "claim" | "thesis" => Self::Claim,
+            "evidence" | "span" | "source-span" => Self::Evidence,
+            "explanation" => Self::Explanation,
+            "paragraph" | "paragraphs" | "body" | "line" | "stanza" => Self::Paragraph,
+            "section" | "title" | "conclusion" | "intro" | "outline" => Self::Section,
+            "term" | "topic" | "constant" => Self::Term,
+            other => match canonical(other) {
+                "state" => Self::State,
+                "input" => Self::Input,
+                "logic" => Self::Logic,
+                "render" => Self::Render,
+                "role" => Self::Role,
+                "guard" => Self::Guard,
+                "event" => Self::Event,
+                "transition" => Self::Transition,
+                "window" => Self::Window,
+                "resource" => Self::Resource,
+                "schedule" => Self::Schedule,
+                "power" => Self::Power,
+                "goal" => Self::Goal,
+                "statement" => Self::Statement,
+                _ => Self::Other(other.to_string()),
+            },
+        }
+    }
+
+    pub fn label(&self) -> &str {
+        match self {
+            Self::State => "state",
+            Self::Input => "input",
+            Self::Logic => "logic",
+            Self::Render => "render",
+            Self::Role => "role",
+            Self::Guard => "guard",
+            Self::Event => "event",
+            Self::Transition => "transition",
+            Self::Window => "window",
+            Self::Resource => "resource",
+            Self::Schedule => "schedule",
+            Self::Power => "power",
+            Self::Goal => "goal",
+            Self::Layout => "layout",
+            Self::Statement => "statement",
+            Self::Claim => "claim",
+            Self::Evidence => "evidence",
+            Self::Explanation => "explanation",
+            Self::Paragraph => "paragraph",
+            Self::Section => "section",
+            Self::Term => "term",
+            Self::TemplateParam => "param",
+            Self::Other(other) => other,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Cardinality {
+    One,
+    Optional,
+    Many { min: usize, max: Option<usize> },
+    Exact(usize),
+}
+
+impl Cardinality {
+    pub fn label(&self) -> String {
+        match self {
+            Self::One => "one".to_string(),
+            Self::Optional => "optional".to_string(),
+            Self::Many { min, max: None } => format!("{min}..*"),
+            Self::Many { min, max: Some(max) } => format!("{min}..={max}"),
+            Self::Exact(count) => format!("={count}"),
+        }
+    }
+
+    pub fn from_marker(marker: &str) -> Option<Self> {
+        match marker {
+            "" => Some(Self::One),
+            "?" => Some(Self::Optional),
+            "*" => Some(Self::Many { min: 0, max: None }),
+            "+" => Some(Self::Many { min: 1, max: None }),
+            _ => None,
+        }
+    }
+
+    pub fn allows_count(&self, count: usize) -> bool {
+        match self {
+            Self::One => count == 1,
+            Self::Optional => count <= 1,
+            Self::Many { min, max } => count >= *min && max.is_none_or(|max| count <= max),
+            Self::Exact(exact) => count == *exact,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Grounding {
+    #[default]
+    None,
+    Finding,
+    SourceSpan,
+    Named(String),
+}
+
+impl Grounding {
+    pub fn label(&self) -> &str {
+        match self {
+            Self::None => "none",
+            Self::Finding => "finding",
+            Self::SourceSpan => "source-span",
+            Self::Named(name) => name,
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "" | "none" => Self::None,
+            "finding" => Self::Finding,
+            "span" | "source-span" | "source_span" => Self::SourceSpan,
+            other => Self::Named(other.to_string()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FormSlot {
+    pub name: String,
+    pub kind: SlotKind,
+    pub cardinality: Cardinality,
+    pub required: bool,
+    pub grounding: Grounding,
+}
+
+impl FormSlot {
+    pub fn new(name: impl Into<String>) -> Self {
+        let name = name.into();
+        let trimmed = name.trim();
+        let (base, marker) = if let Some(base) = trimmed.strip_suffix('*') {
+            (base, "*")
+        } else if let Some(base) = trimmed.strip_suffix('?') {
+            (base, "?")
+        } else if let Some(base) = trimmed.strip_suffix('+') {
+            (base, "+")
+        } else {
+            (trimmed, "")
+        };
+        let cardinality = Cardinality::from_marker(marker).unwrap_or(Cardinality::One);
+        let required = !matches!(cardinality, Cardinality::Optional | Cardinality::Many { min: 0, .. });
+        Self {
+            name: canonical(base).to_string(),
+            kind: SlotKind::from_slot_name(base),
+            cardinality,
+            required,
+            grounding: Grounding::None,
+        }
+    }
+
+    pub fn typed(name: impl Into<String>, kind: SlotKind) -> Self {
+        let mut slot = Self::new(name);
+        slot.kind = kind;
+        slot
+    }
+
+    pub fn typed_kind(mut self, kind: SlotKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn optional(mut self) -> Self {
+        self.required = false;
+        self.cardinality = Cardinality::Optional;
+        self
+    }
+
+    pub fn cardinality(mut self, cardinality: Cardinality) -> Self {
+        self.required = !matches!(cardinality, Cardinality::Optional | Cardinality::Many { min: 0, .. });
+        self.cardinality = cardinality;
+        self
+    }
+
+    pub fn grounding(mut self, grounding: Grounding) -> Self {
+        self.grounding = grounding;
+        self
+    }
+
+    pub fn slot_key(&self) -> String {
+        if self.cardinality == Cardinality::One {
+            self.name.clone()
+        } else {
+            format!("{}:{}", self.name, self.cardinality.label())
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FormMember {
     pub component: String,
@@ -128,7 +366,7 @@ pub enum FormBody {
 pub struct FormSpec {
     pub id: String,
     pub scheme: FormScheme,
-    pub slots: Vec<String>,
+    pub slots: Vec<FormSlot>,
     pub requires: Vec<String>,
     pub conflicts: Vec<String>,
     pub order: Vec<(String, String)>,
@@ -144,6 +382,9 @@ pub struct FormSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct FormDemand {
     pub slots: BTreeSet<String>,
+    pub slot_kinds: BTreeMap<String, SlotKind>,
+    pub cardinalities: BTreeMap<String, usize>,
+    pub bindings: BTreeMap<String, String>,
     pub effects: BTreeSet<String>,
     pub phases: Vec<String>,
 }
@@ -155,7 +396,33 @@ impl FormDemand {
 
     pub fn slot(mut self, slot: impl Into<String>) -> Self {
         let slot = slot.into();
-        self.slots.insert(canonical(&slot).to_string());
+        let canonical_slot = canonical(&slot).to_string();
+        self.slot_kinds
+            .entry(canonical_slot.clone())
+            .or_insert_with(|| SlotKind::from_slot_name(&slot));
+        self.slots.insert(canonical_slot);
+        self
+    }
+
+    pub fn typed_slot(mut self, slot: FormSlot) -> Self {
+        let name = canonical(&slot.name).to_string();
+        self.slot_kinds.insert(name.clone(), slot.kind);
+        if let Cardinality::Exact(count) = slot.cardinality {
+            self.cardinalities.insert(name.clone(), count);
+        }
+        self.slots.insert(name);
+        self
+    }
+
+    pub fn cardinality(mut self, slot: impl Into<String>, count: usize) -> Self {
+        let name = canonical(&slot.into()).to_string();
+        self.cardinalities.insert(name.clone(), count);
+        self.slots.insert(name);
+        self
+    }
+
+    pub fn binding(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.bindings.insert(key.into(), value.into());
         self
     }
 
@@ -177,8 +444,103 @@ impl FormDemand {
         self.slots.contains(canonical(slot))
     }
 
+    pub fn slot_kind(&self, slot: &str) -> Option<&SlotKind> {
+        self.slot_kinds.get(canonical(slot))
+    }
+
+    pub fn cardinality_of(&self, slot: &str) -> Option<usize> {
+        self.cardinalities.get(canonical(slot)).copied()
+    }
+
     pub fn has_effect(&self, effect: &str) -> bool {
         self.effects.contains(effect)
+    }
+}
+
+/// A goal before form selection: action, shape, topic, count, and bindings.
+/// Code and document requests compile to this one intermediate and project to
+/// `FormDemand` through `FormCatalog`; both planners consume the same demand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanGoal {
+    pub action: String,
+    pub shape: Option<String>,
+    pub topic: Option<String>,
+    pub count: Option<usize>,
+    pub bindings: BTreeMap<String, String>,
+}
+
+impl PlanGoal {
+    pub fn new(action: impl Into<String>) -> Self {
+        Self {
+            action: action.into(),
+            shape: None,
+            topic: None,
+            count: None,
+            bindings: BTreeMap::new(),
+        }
+    }
+
+    pub fn shape(mut self, shape: impl Into<String>) -> Self {
+        self.shape = Some(shape.into());
+        self
+    }
+
+    pub fn topic(mut self, topic: impl Into<String>) -> Self {
+        self.topic = Some(topic.into());
+        self
+    }
+
+    pub fn count(mut self, count: usize) -> Self {
+        self.count = Some(count);
+        self
+    }
+
+    pub fn binding(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.bindings.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn demand(&self, catalog: &FormCatalog) -> FormDemand {
+        let mut demand = FormDemand::new();
+        if let Some(action) = self.action.strip_prefix("generate") {
+            let action = action.trim();
+            if !action.is_empty() {
+                demand = demand.binding("action", action);
+            }
+        } else if !self.action.is_empty() {
+            demand = demand.binding("action", self.action.clone());
+        }
+        if let Some(topic) = &self.topic {
+            demand = demand.binding("topic", topic.clone());
+        }
+        if let Some(count) = self.count {
+            demand = demand.cardinality("count", count);
+        }
+        for (key, value) in &self.bindings {
+            demand = demand.binding(key.clone(), value.clone());
+        }
+        if let Some(shape) = &self.shape {
+            demand = demand.slot(canonical(shape).to_string());
+            if let Some(spec) = catalog.find(shape) {
+                for slot in &spec.slots {
+                    demand = demand.typed_slot(slot.clone());
+                }
+                for effect in &spec.effects {
+                    demand = demand.effect(effect.clone());
+                }
+                for (before, after) in &spec.order {
+                    demand = demand.phase(before.clone()).phase(after.clone());
+                }
+                if let Some(count) = self.count {
+                    for slot in &spec.slots {
+                        if let Cardinality::Many { .. } = slot.cardinality {
+                            demand = demand.cardinality(slot.name.clone(), count);
+                        }
+                    }
+                }
+            }
+        }
+        demand
     }
 }
 
@@ -228,14 +590,14 @@ impl FormSpec {
     }
 
     pub fn from_concept(concept: &ConceptForm) -> Self {
-        let mut slots = Vec::new();
+        let mut slots: Vec<FormSlot> = Vec::new();
         let mut effects = Vec::new();
         let mut obligations = Vec::new();
         let mut members = Vec::new();
         for provided in concept.provides {
             let component = provided.kind.label().to_string();
-            if !slots.contains(&component) {
-                slots.push(component.clone());
+            if !slots.iter().any(|slot| slot.name == component) {
+                slots.push(FormSlot::new(component.clone()));
             }
             let (realization, declaration) = match provided.realization {
                 ConceptRealization::Derived(law) => {
@@ -290,7 +652,11 @@ impl FormSpec {
             },
             FormTier::Builtin,
         );
-        spec.slots = template.params.iter().map(|name| (*name).to_string()).collect();
+        spec.slots = template
+            .params
+            .iter()
+            .map(|name| FormSlot::typed((*name).to_string(), SlotKind::TemplateParam))
+            .collect();
         spec.effects = vec![template.effect.label().to_string()];
         spec
     }
@@ -319,7 +685,7 @@ impl FormSpec {
             .requirements
             .iter()
             .chain(core.optional.iter())
-            .map(|requirement| requirement.slot.to_string())
+            .map(|requirement| FormSlot::new(requirement.slot.to_string()))
             .collect();
         spec.requires = core.parent.map(|parent| vec![parent.to_string()]).unwrap_or_default();
         spec.obligations = core
@@ -333,7 +699,7 @@ impl FormSpec {
 
     pub fn from_spatial(spec: &SpatialFormSpec) -> Self {
         let mut form = Self::new(spec.name, FormScheme::Spatial, FormBody::Spatial, FormTier::Builtin);
-        form.slots = vec!["layout".to_string()];
+        form.slots = vec![FormSlot::typed("layout", SlotKind::Layout)];
         form.obligations = spec.obligations.iter().map(|text| (*text).to_string()).collect();
         form
     }
@@ -343,7 +709,9 @@ impl FormSpec {
         form.slots = spec
             .states
             .iter()
-            .map(|(role, state)| format!("{role}.{state}"))
+            .map(|(role, state)| {
+                FormSlot::typed(format!("{role}.{state}"), SlotKind::Transition)
+            })
             .collect();
         form.obligations = spec.obligations.iter().map(|text| (*text).to_string()).collect();
         form
@@ -367,7 +735,7 @@ impl FormSpec {
             },
             FormTier::Inferred,
         );
-        spec.slots = form.slots.iter().map(|slot| canonical(slot).to_string()).collect();
+        spec.slots = form.slots.iter().map(|slot| FormSlot::new(slot.clone())).collect();
         spec.effects = form.tokens.clone();
         for window in form.phases.windows(2) {
             spec.order.push((window[0].clone(), window[1].clone()));
@@ -407,7 +775,7 @@ impl FormSpec {
             },
             FormTier::Inferred,
         );
-        spec.slots = vec!["layout".to_string()];
+        spec.slots = vec![FormSlot::typed("layout", SlotKind::Layout)];
         spec.effects = atoms.clone();
         spec.obligations = form
             .composition
@@ -448,7 +816,7 @@ impl FormSpec {
             },
             FormTier::Inferred,
         );
-        spec.slots = vec!["transition".to_string()];
+        spec.slots = vec![FormSlot::typed("transition", SlotKind::Transition)];
         spec.effects = events;
         spec.guards = guards;
         spec.obligations = form.kinetic.form.obligations.clone();
@@ -473,7 +841,11 @@ impl FormSpec {
             },
             FormTier::Inferred,
         );
-        spec.slots = form.params.clone();
+        spec.slots = form
+            .params
+            .iter()
+            .map(|name| FormSlot::typed(name.clone(), SlotKind::TemplateParam))
+            .collect();
         spec.effects = atoms;
         if let Some(replaces) = &form.replaces {
             spec.requires = vec![replaces.clone()];
@@ -491,8 +863,13 @@ impl FormSpec {
     pub fn shared_slots(&self, demand: &FormDemand) -> usize {
         self.slots
             .iter()
-            .filter(|slot| demand.has_slot(slot))
+            .filter(|slot| demand.has_slot(&slot.name))
             .count()
+    }
+
+    pub fn slot(&self, name: &str) -> Option<&FormSlot> {
+        let name = canonical(name);
+        self.slots.iter().find(|slot| slot.name == name)
     }
 
     /// Number of effects shared between this form and a plan demand.
@@ -510,14 +887,15 @@ impl FormSpec {
         let required_slots: Vec<&str> = self
             .slots
             .iter()
-            .map(String::as_str)
+            .filter(|slot| slot.required)
+            .map(|slot| slot.name.as_str())
             .filter(|slot| !matches!(*slot, "running" | "rules"))
             .collect();
         let slots_ok = self.shared_slots(demand) > 0
             || self
                 .slots
                 .iter()
-                .any(|slot| demand.has_slot(slot))
+                .any(|slot| demand.has_slot(&slot.name))
             || required_slots.is_empty();
         let order_ok = self.order.iter().all(|(left, right)| {
             let position = |value: &str| demand.phases.iter().position(|phase| phase == value);
@@ -703,5 +1081,71 @@ mod tests {
         assert!(catalog.find("loop_when").is_some());
         assert!(catalog.find("role_state").is_some());
         assert_eq!(catalog.learned_applicable(&demand).len(), 1);
+    }
+
+    #[test]
+    fn typed_slots_and_plan_goal_compile_one_demand_for_code_and_documents() {
+        let claim = FormSlot::typed("claim", SlotKind::Claim)
+            .cardinality(Cardinality::One)
+            .grounding(Grounding::Finding);
+        let evidence = FormSlot::typed("evidence", SlotKind::Evidence)
+            .cardinality(Cardinality::Many { min: 0, max: None })
+            .grounding(Grounding::SourceSpan);
+        let explanation = FormSlot::new("explanation?")
+            .typed_kind(SlotKind::Explanation)
+            .grounding(Grounding::Finding);
+        assert!(!explanation.required);
+        assert_eq!(explanation.cardinality, Cardinality::Optional);
+        assert!(Cardinality::Many { min: 0, max: None }.allows_count(4));
+        assert!(!Cardinality::Exact(2).allows_count(3));
+
+        let mut catalog = FormCatalog::from_context(&LearnedContext::default());
+        let paragraph = FormSpec {
+            slots: vec![claim, evidence, explanation],
+            ..FormSpec::new(
+                "paragraph",
+                FormScheme::Composite,
+                FormBody::Composite { members: Vec::new() },
+                FormTier::Observed,
+            )
+        };
+        let paragraph = FormSpec {
+            effects: vec!["paragraph_default".to_string()],
+            obligations: vec!["claim => finding".to_string()],
+            ..paragraph
+        };
+        catalog.builtin.push(paragraph);
+
+        let code_demand = PlanGoal::new("generate")
+            .shape("maze_surface")
+            .topic("maze")
+            .demand(&catalog);
+        assert!(code_demand.has_slot("state"));
+        assert!(code_demand.has_effect("role_state"));
+        assert_eq!(code_demand.slot_kind("state"), Some(&SlotKind::State));
+        assert_eq!(
+            code_demand.bindings.get("topic").map(String::as_str),
+            Some("maze")
+        );
+        let code_form = catalog.find("maze_surface").expect("code form");
+        assert!(code_form.applicable(&code_demand));
+
+        let writing_demand = PlanGoal::new("generate")
+            .shape("paragraph")
+            .topic("clifford_algebra")
+            .count(4)
+            .demand(&catalog);
+        assert_eq!(writing_demand.slot_kind("claim"), Some(&SlotKind::Claim));
+        assert_eq!(writing_demand.slot_kind("evidence"), Some(&SlotKind::Evidence));
+        assert_eq!(writing_demand.cardinality_of("evidence"), Some(4));
+        assert_eq!(
+            writing_demand.bindings.get("topic").map(String::as_str),
+            Some("clifford_algebra")
+        );
+        assert!(writing_demand.has_effect("paragraph_default"));
+        let doc_form = catalog.find("paragraph").expect("doc form");
+        assert_eq!(doc_form.slot("evidence").expect("evidence").cardinality, Cardinality::Many { min: 0, max: None });
+        assert_eq!(doc_form.slot("explanation").expect("explanation").grounding, Grounding::Finding);
+        assert!(doc_form.applicable(&writing_demand));
     }
 }

@@ -299,32 +299,63 @@ the same learned-form pipeline as programs:
   guide edit after admission and held-out utility/grounding/style ablations.
   Learned patterns remain proposals/witnesses until then.
 
-## 10. Reordered implementation slices
+## 10. Implementation task checklist
 
-1. **Shared typed form IR** — add typed `FormSlot` kinds/cardinality/grounding
-   to `FormSpec`, extend `FormDemand`, and add one `PlanGoal` → `FormDemand`
-   compiler path for code and documents.
-2. **Generic oracle/admission/contract/heal** — extract the backend oracle
-   boundary and move current code admission/contract/update onto the shared
-   runner with no behavior change; add document oracle stages later.
-3. **Guide adapter** — parse `rheo-form` blocks into `FormSpec` via the unified
-   model compiler and `FormCatalog`; include guide digests in catalog/receipts;
-   tests for shape addition without code changes and named parse/refusal errors.
-4. **Shared atom registry** — backend-tagged atom specs, composite
-   `LearnedTemplate` bodies usable by forms, port/constant validation, and
-   no raw source.
-5. **Finding planner + deterministic document renderer + parse-back gate** —
-   slot allocation, dedup, cardinality, grounding obligations, missing-slot
-   named refusals, hypothetical outline, reuse readers/inducers.
-6. **Poetry and code style forms** — style constraints and style renderer
-   atoms; editorial/style oracles; similarity/non-copy gate; held-out ablations;
-   form-level update/heal.
-7. **Admission and curation** — book-induced writing/style forms/templates
-   pass the same admission gate; receipts and held-out results become
-   guide-edit proposals in the ledger.
+- [x] **CW1 — Shared typed form IR.**
+  Add typed `FormSlot` kinds/cardinality/grounding to `FormSpec`, extend
+  `FormDemand`, and add one `PlanGoal` → `FormDemand` compiler path for code
+  and documents.
+  *Done (2026-12-17):* `FormSlot { name, kind: SlotKind, cardinality,
+  required, grounding }`, `Cardinality`, and `Grounding` are in
+  `rheo_reason::form_spec`; `FormSpec.slots` uses them; `FormDemand` carries
+  slot kinds, cardinalities, and bindings; `PlanGoal::demand(&FormCatalog)`
+  compiles code and document goals through one path. Tests cover typed slots,
+  cardinality bounds, grounding, and code/document demands.
 
-Falsifier: a generated paragraph makes an ungrounded claim; a shape or style
-name requires a code change; a missing slot is filled by invention; render
-output does not parse back to its shape; a learned template contains raw source
-or copied lines; a style update breaks tests/contract; a candidate is blessed
-without an admission receipt or held-out utility/style gate.
+- [ ] **CW2 — Generic oracle/admission/contract/heal.**
+  Extract the backend oracle boundary and move current code
+  admission/contract/update onto the shared runner with no behavior change;
+  add document oracle stages later.
+  *Falsifier:* code and document paths duplicate the admission stage loop or
+  receipt schema; a code gate behavior changes during the extraction.
+
+- [ ] **CW3 — Guide adapter.**
+  Parse `rheo-form` blocks into `FormSpec` via the unified model compiler and
+  `FormCatalog`; include guide digests in catalog/receipts; tests for shape
+  addition without code changes and named parse/refusal errors.
+  *Falsifier:* a guide shape name requires a Rust branch; a malformed block
+  falls back silently; guide edits do not change catalog/receipt digests.
+
+- [ ] **CW4 — Shared atom registry.**
+  Backend-tagged atom specs, composite `LearnedTemplate` bodies usable by
+  forms, port/constant validation, and no raw source.
+  *Falsifier:* document renderer atoms use a parallel template registry; a
+  learned composition cannot be referenced by a form; raw source is admitted.
+
+- [ ] **CW5 — Finding planner, deterministic document renderer, parse-back gate.**
+  Slot allocation, dedup, cardinality, grounding obligations, missing-slot
+  named refusals, hypothetical outline; reuse readers/inducers; renderer atoms
+  and structured parse-back receipt.
+  *Falsifier:* a generated paragraph makes an ungrounded claim; a missing slot
+  is filled by invention; render output does not parse back to its shape; a
+  second document parser/inducer is introduced.
+
+- [ ] **CW6 — Poetry and code style forms.**
+  Style constraints and style renderer atoms; editorial/style oracles;
+  similarity/non-copy gate; held-out ablations; form-level update/heal.
+  *Falsifier:* a style name requires a new engine branch; a style update
+  breaks tests/contract; a learned style copies source lines or is blessed
+  without held-out/style and similarity gates.
+
+- [ ] **CW7 — Admission and curation.**
+  Book-induced writing/style forms/templates pass the same admission gate;
+  receipts and held-out results become guide-edit proposals in the ledger.
+  *Falsifier:* a book candidate changes output without an admission receipt;
+  a learned form is blessed without a guide edit and held-out utility/style
+  evidence; the receipt omits provenance or a stage.
+
+Falsifier (plan-wide): a generated paragraph makes an ungrounded claim; a shape
+or style name requires a code change; a missing slot is filled by invention;
+render output does not parse back to its shape; a learned template contains raw
+source or copied lines; a style update breaks tests/contract; a candidate is
+blessed without an admission receipt or held-out utility/style gate.
