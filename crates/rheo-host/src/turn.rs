@@ -5,6 +5,90 @@
 use crate::Document;
 use serde_json::Value;
 
+/// The one typed outcome a surface renders. Routes classify, resolve scopes,
+/// and answer here; CLI/MCP/OpenAI render only the text or the JSON receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnStatus {
+    Answered,
+    Refused,
+    Unknown,
+}
+
+impl TurnStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Answered => "answered",
+            Self::Refused => "refused",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnOutcome {
+    pub status: TurnStatus,
+    pub tier: Option<plugin_api::Tier>,
+    pub text: String,
+    pub json: Value,
+}
+
+impl TurnOutcome {
+    pub fn answer(
+        tier: Option<plugin_api::Tier>,
+        text: String,
+        json: Value,
+    ) -> Self {
+        Self {
+            status: TurnStatus::Answered,
+            tier,
+            text,
+            json,
+        }
+    }
+
+    pub fn refused(tier: Option<plugin_api::Tier>, text: String, json: Value) -> Self {
+        Self {
+            status: TurnStatus::Refused,
+            tier,
+            text,
+            json,
+        }
+    }
+
+    /// The surface's only rendering choice: prose or the receipt JSON.
+    pub fn render(&self, json: bool) -> String {
+        if json {
+            self.json.to_string()
+        } else {
+            self.text.clone()
+        }
+    }
+}
+
+/// The one declared-answer outcome shared by CLI, MCP, and the service.
+pub fn soft_declared_outcome(
+    assertion: &crate::soft::SoftAssertion,
+    agrees: bool,
+    turn: usize,
+    question: &str,
+) -> TurnOutcome {
+    let verdict = if agrees { "yes" } else { "no" };
+    let text = format!(
+        "answer: {verdict} — declared by you (session turn {turn}; soft fact: {})",
+        assertion.sentence
+    );
+    let json = serde_json::json!({
+        "status": "answer",
+        "answer": agrees,
+        "tier": plugin_api::Tier::Declared.title(),
+        "turn": turn,
+        "soft_fact": assertion.sentence,
+        "question": question,
+        "rows": [],
+    });
+    TurnOutcome::answer(Some(plugin_api::Tier::Declared), text, json)
+}
+
 /// Canonical text for an answer declared by the user (a soft assertion). The
 /// service and CLI render the same sentence; the turn index is provenance.
 pub fn soft_declared_text(
@@ -12,11 +96,7 @@ pub fn soft_declared_text(
     agrees: bool,
     turn: usize,
 ) -> String {
-    let verdict = if agrees { "yes" } else { "no" };
-    format!(
-        "answer: {verdict} — declared by you (session turn {turn}; soft fact: {})",
-        assertion.sentence
-    )
+    soft_declared_outcome(assertion, agrees, turn, "").text
 }
 
 /// Canonical JSON for a declared soft answer. `tier` is the shared
@@ -27,15 +107,7 @@ pub fn soft_declared_json(
     turn: usize,
     question: &str,
 ) -> Value {
-    serde_json::json!({
-        "status": "answer",
-        "answer": agrees,
-        "tier": "Declared",
-        "turn": turn,
-        "soft_fact": assertion.sentence,
-        "question": question,
-        "rows": [],
-    })
+    soft_declared_outcome(assertion, agrees, turn, question).json
 }
 
 pub fn document_report_text(documents: &[Document]) -> String {
@@ -226,6 +298,30 @@ pub fn direct_value_text(value: &Value) -> String {
             .join("\n"),
         Value::Null => String::new(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declared_outcome_renders_one_text_and_one_receipt() {
+        let assertion = crate::soft::SoftAssertion {
+            subject: "Germany".to_string(),
+            predicate: "fun place".to_string(),
+            polarity: "positive".to_string(),
+            sentence: "Germany is a fun place.".to_string(),
+            turn: 2,
+        };
+        let outcome = soft_declared_outcome(&assertion, true, 2, "Is Germany a fun place?");
+        assert_eq!(outcome.status, TurnStatus::Answered);
+        assert_eq!(outcome.tier, Some(plugin_api::Tier::Declared));
+        assert!(outcome.render(false).contains("declared by you"));
+        let receipt: Value = serde_json::from_str(&outcome.render(true)).expect("json");
+        assert_eq!(receipt["tier"], "Declared");
+        assert_eq!(receipt["answer"], true);
+        assert_eq!(receipt["turn"], 2);
     }
 }
 

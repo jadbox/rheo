@@ -2821,13 +2821,7 @@ fn py_declared_signature(signature: &str, name: &str) -> Option<(String, Option<
 /// of the absolute value, stated as the count of its text form. A non-int
 /// subject returns None and the clause refuses.
 fn py_integer_digit_count(clause: &str, params: &str) -> Option<String> {
-    let rest = clause.trim().strip_prefix("returns how many digits ")?;
-    let owner = rest
-        .trim()
-        .strip_suffix(" has")?
-        .trim()
-        .trim_matches('`')
-        .trim();
+    let owner = rheo_reason::adapter::digit_count_owner(clause)?;
     let declared = params.split(',').find_map(|param| {
         let (name, ty) = param.split_once(':')?;
         (name.trim() == owner).then(|| ty.trim().to_string())

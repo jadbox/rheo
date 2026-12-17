@@ -172,6 +172,19 @@ pub fn spell_argmin_key(expression: &str, language: &str) -> Result<String, Stri
     Ok(expression.to_string())
 }
 
+/// The owner named by a digit-count clause: `returns how many digits `n` has`
+/// yields `n`. Adapters add only their own declared-type check and spelling.
+pub fn digit_count_owner(clause: &str) -> Option<&str> {
+    let rest = clause.trim().strip_prefix("returns how many digits ")?;
+    let owner = rest
+        .trim()
+        .strip_suffix(" has")?
+        .trim()
+        .trim_matches('`')
+        .trim();
+    (!owner.is_empty()).then_some(owner)
+}
+
 /// Whether a directory name is outside the project's own source. A dot
 /// directory (`.git`, `.venv`) is skipped by the same rule.
 /// Returns `true` when `name` starts with `.` or `SKIP_DIRS` contains `name`.
@@ -181,7 +194,7 @@ pub fn skipped_dir(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{spell_argmin_key, strip_outer_parens};
+    use super::{digit_count_owner, spell_argmin_key, strip_outer_parens};
 
     #[test]
     fn strip_outer_parens_strips_one_balanced_outer_pair() {
@@ -233,5 +246,19 @@ mod tests {
             spell_argmin_key("(x).abs()", "Rust").unwrap(),
             "(x).abs()"
         );
+    }
+
+    #[test]
+    fn digit_count_owner_parses_only_the_declared_clause() {
+        assert_eq!(
+            digit_count_owner("returns how many digits `n` has"),
+            Some("n")
+        );
+        assert_eq!(
+            digit_count_owner(" returns how many digits value has "),
+            Some("value")
+        );
+        assert_eq!(digit_count_owner("returns how many digits  has"), None);
+        assert_eq!(digit_count_owner("returns the length of `n`"), None);
     }
 }

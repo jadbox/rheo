@@ -17,13 +17,16 @@
   normal service turn requires locating the CLI binary.
   *Landed slice (2026-12-17):* shared structured-to-text response shaping moved
   from `rheo-serve` into `rheo_host::turn` (`direct_value_text`,
-  `document_report_text`), and declared soft answers share one text/JSON
-  renderer (`soft_declared_text`/`soft_declared_json`) with tier `Declared`.
-  Remaining routes still live in the two surface dispatchers. Fixed `rheo` trace
+  `document_report_text`), declared soft answers share one text/JSON renderer
+  (`soft_declared_text`/`soft_declared_json`) with tier `Declared`, and one
+  typed `TurnOutcome` (`TurnStatus`, `plugin_api::Tier`, text, receipt, one
+  `render`) now carries the shared declared-answer outcome. Fixed `rheo` trace
   fd capture leaking saved stdout/stderr fds into spawned `serve run` daemons
   (`FD_CLOEXEC`), which hung callers capturing `rheo serve start` output.
+  Remaining: move the special delegated routes (`report`, `check`, codegen,
+  profile, image assessment, inquiry) off CLI self-spawn.
 
-- [~] **E2 — Surface parity gate.** Add a portable prompt matrix exercised
+- [x] **E2 — Surface parity gate.** Add a portable prompt matrix exercised
   through CLI, MCP, and `/v1/chat/completions`, comparing normalized outcomes
   (status, refusal code, answer/body, citations) including JSON-only-on-request,
   attachment scope, writing, and soft-assertion turns.
@@ -36,9 +39,10 @@
   renderers with tier `Declared` (CLI/MCP also answer a bare declaration/yes-no
   prompt without a source, matching the service). A grounded writing prompt now
   runs on all three surfaces using the authored `models/` copied into scratch.
-  Remaining: include an attachment-scope prompt.
+  The attachment-scope turn uploads a Markdown glossary and checks all three
+  surfaces answer in prose, cite the attachment, and keep the term in scope.
 
-- [~] **E3 — One verified model snapshot.** Compile shape, domain, structural,
+- [x] **E3 — One verified model snapshot.** Compile shape, domain, structural,
   guide, learning-ledger projection, and form admissions into one
   `CompiledModelSnapshot` with one canonical digest; `rheo model verify` verifies
   every layer and every answer/receipt reports the same snapshot digest.
@@ -48,10 +52,12 @@
   `form_model.rs` verifies all five layers, admissions/ledger projections, and
   computes one snapshot digest; `model verify` uses it and reports
   `snapshot_digest`/`catalog_digest`/layer metadata; guide/structural corruption
-  refuses. Remaining: thread the snapshot digest into every ask/serve/demo
-  receipt.
+  refuses. The `model_snapshot` field now pins on CLI/MCP JSON answers, writing
+  and domain receipts, service JSON/SSE completions, and the pacman demo; the
+  digest matches `model verify` and is omitted deterministically when no local
+  layer exists.
 
-- [ ] **E4 — Shared finding/span/tier/refusal vocabulary and ledger taxonomy.**
+- [~] **E4 — Shared finding/span/tier/refusal vocabulary and ledger taxonomy.**
   Consolidate `Finding`, `Span`, `Tier`, and `Refusal` across domain, prose,
   code, and document forms; classify stores explicitly as evidence/learning
   ledgers versus disposable indexes, caches, and session logs.
@@ -64,8 +70,11 @@
   host learning ledger, shape/domain models + manifests/receipts. Derived:
   reader ask/index/graph/knowledge caches; library `ledger.json` (index);
   session manifests, clarify JSONL, trace logs, witness/cut certificates.
-  Next slice: one tier conversion table and rename cache types/docs away from
-  “ledger” without changing JSON keys.
+  *Landed slice (2026-12-17):* `plugin_api::tier::Tier` is the canonical tier
+  table (labels, titles, parsing); response/reason/reader/form/host/CLI tier
+  spellings route through it and a cross-crate falsifier covers label/parse
+  agreement. Remaining: shared Finding/Span/Refusal records and the explicit
+  store taxonomy (evidence/learning ledgers vs caches/indexes/session logs).
 
 - [~] **E5 — Split pure host logic from host I/O.** Extract pure model/form/
   finding/derivation logic out of `rheo-host` into a dependency-clean core
@@ -92,10 +101,12 @@
   `plugin-calc`/`plugin-linalg`/`plugin-lp`/`plugin-formalities` in
   `plugin.rs`, `query/mod.rs`, `cli.rs`, `ops.rs`, `query/consistency.rs`.
   *Landed slice (2026-12-17):* `rheo_reason::adapter::{strip_outer_parens,
-  spell_argmin_key}` now owns the duplicated TS/Py argmin spelling and single
-  outer-paren stripping; Rust tests pass (reason/ts/py).
+  spell_argmin_key, digit_count_owner}` now owns the duplicated TS/Py argmin
+  spelling, single outer-paren stripping, and digit-count clause parsing; Rust
+  tests pass (reason/ts/py). Remaining: reader plugin-dispatch boundary and the
+  remaining adapter synthesis loops.
 
-- [~] **E7 — Centralize path/env/hash helpers and remove machine-specific
+- [x] **E7 — Centralize path/env/hash helpers and remove machine-specific
   defaults.** One helper module for lexicons, model dirs, cache/state dirs, and
   content hashes; replace hardcoded machine paths in runtime code and tests with
   configuration/root-relative resolution.
@@ -105,8 +116,10 @@
   (host documents, reader ask cache, service state now share it);
   `rheo-host::paths` owns shared lexicon discovery for CLI and service;
   `rheo-reason::canonical::fnv1a64` delegates to `plugin-api::fnv1a64`, and
-  serve/lint use the shared hash. Remaining: remove machine-specific vision
-  defaults and root-relative test corpus paths.
+  serve/lint use the shared hash. Vision model/projector defaults now require
+  `RHEO_VISION_*` env vars; `setsid`/`bwrap` resolve from `PATH` (or env);
+  hardcoded test corpus paths resolve from env/workspace roots and skip when
+  absent.
 
 ## Measurements
 
@@ -115,6 +128,9 @@
   `rheo-cli`, `rheo-ts`, `rheo-py`, `rheo-lint`, `rheo-read`.
 - Soft-assertion parity passes across CLI/MCP/service with `Declared` tier;
   `rheo-host` soft tests 9 pass; CLI ask integration 52 pass.
-- Surface parity test passes; `rheo-host::form_model` snapshot tests 3 pass;
+- Surface parity matrix passes with plain/JSON/soft/writing/attachment turns;
+  tier vocabulary 3 pass; model snapshot receipts 2 pass; `rheo_host::turn` 1
+  pass; `rheo_reason::adapter` 4 pass; `model verify` reports snapshot digest.
+- Surface parity test passes; `rheo-host::form_model` snapshot tests 4 pass;
   `rheo-reason::adapter` extraction tests 3 pass; serve integration 67 pass;
   reason/ts/py tests pass (ts 143, py 55); `rheo-lint` 35 pass.

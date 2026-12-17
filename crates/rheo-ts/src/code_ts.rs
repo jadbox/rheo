@@ -4828,13 +4828,7 @@ fn camel_words(name: &str) -> String {
 /// the absolute value's text form. A non-number subject returns None and the
 /// clause goes to the string class (or refuses).
 fn ts_integer_digit_count(clause: &str, signature: &str) -> Option<String> {
-    let rest = clause.trim().strip_prefix("returns how many digits ")?;
-    let owner = rest
-        .trim()
-        .strip_suffix(" has")?
-        .trim()
-        .trim_matches('`')
-        .trim();
+    let owner = rheo_reason::adapter::digit_count_owner(clause)?;
     let inner = signature.strip_prefix('(')?;
     let close = inner.find(')')?;
     let mut declared = None;

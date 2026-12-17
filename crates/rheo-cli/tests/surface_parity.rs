@@ -28,6 +28,8 @@ const PLAIN_PROMPT: &str = "What is 2 + 2?";
 const JSON_PROMPT: &str = "What is 2 + 2? respond in json";
 const SOFT_PROMPT: &str = "Germany is a fun place. Is Germany a fun place?";
 const WRITING_PROMPT: &str = "what is Clifford math in 3 paragraphs";
+const ATTACH_PROMPT: &str = "What is zephyrion?";
+const ATTACH_DOC: &str = "# Glossary\n**zephyrion** is a wind instrument used to measure pressure.\n";
 
 fn binary() -> &'static str {
     BINARY
@@ -198,6 +200,24 @@ impl Service {
             .expect("chat content")
             .to_string()
     }
+
+    fn chat_with_document(&self, name: &str, text: &str, prompt: &str) -> String {
+        let data = base64(text.as_bytes());
+        let body = json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": [
+                {"type": "input_file", "filename": name, "file_data": data},
+                {"type": "text", "text": prompt}
+            ]}],
+            "tools": [],
+        });
+        let (status, answer) = self.request("POST", "/v1/chat/completions", Some(body));
+        assert_eq!(status, 200, "chat attachment status: {answer}");
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("chat attachment content")
+            .to_string()
+    }
 }
 
 impl Drop for Service {
@@ -241,7 +261,7 @@ fn run_cli_json(scratch: &Scratch, prompt: &str) -> (i32, Value, String) {
     (code, value, stderr)
 }
 
-fn mcp_ask(scratch: &Scratch, prompts: &[&str]) -> Vec<Value> {
+fn mcp_ask(scratch: &Scratch, prompts: &[(&str, Option<&str>)]) -> Vec<Value> {
     let mut child = Command::new(binary())
         .current_dir(&scratch.dir)
         .env("HOME", scratch.home())
@@ -261,7 +281,11 @@ fn mcp_ask(scratch: &Scratch, prompts: &[&str]) -> Vec<Value> {
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})
     )
     .expect("initialize");
-    for (index, prompt) in prompts.iter().enumerate() {
+    for (index, (prompt, source)) in prompts.iter().enumerate() {
+        let mut arguments = json!({"question": prompt, "root": scratch.dir});
+        if let Some(source) = source {
+            arguments["source"] = json!(source);
+        }
         writeln!(
             stdin,
             "{}",
@@ -271,7 +295,7 @@ fn mcp_ask(scratch: &Scratch, prompts: &[&str]) -> Vec<Value> {
                 "method":"tools/call",
                 "params":{
                     "name":"ask",
-                    "arguments":{"question": prompt, "root": scratch.dir}
+                    "arguments": arguments
                 }
             })
         )
@@ -322,6 +346,29 @@ fn mcp_text(response: &Value) -> String {
 
 fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let value = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(TABLE[((value >> 18) & 63) as usize] as char);
+        out.push(TABLE[((value >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((value >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(value & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
 }
 
 fn is_json_value(text: &str) -> bool {
@@ -393,9 +440,16 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
     eprintln!("stage: service");
 
     // One MCP session for all three prompts; each call is isolated.
+    fs::write(scratch.dir.join("glossary.md"), ATTACH_DOC).expect("glossary");
     let mcp = mcp_ask(
         &scratch,
-        &[PLAIN_PROMPT, JSON_PROMPT, SOFT_PROMPT, WRITING_PROMPT],
+        &[
+            (PLAIN_PROMPT, None),
+            (JSON_PROMPT, None),
+            (SOFT_PROMPT, None),
+            (WRITING_PROMPT, None),
+            (ATTACH_PROMPT, Some("glossary.md")),
+        ],
     );
     eprintln!("stage: mcp");
 
@@ -553,6 +607,35 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
     assert!(
         !is_json_value(&service_writing) && service_writing.contains("Clifford algebra"),
         "service writing answer drifted: {service_writing:?}"
+    );
+
+    // 5. Attachment scope: the same document is in scope on every surface, is
+    // cited by name, and the answer stays prose unless JSON was requested.
+    let (attach_code, attach_cli, attach_cli_err) =
+        cli_ask(&scratch, &["glossary.md", ATTACH_PROMPT]);
+    assert_eq!(
+        attach_code, 0,
+        "CLI attachment ask: {attach_cli}{attach_cli_err}"
+    );
+    assert!(
+        !is_json_value(&attach_cli)
+            && attach_cli.contains("zephyrion")
+            && attach_cli.contains("glossary.md"),
+        "CLI attachment answer drifted: {attach_cli:?}"
+    );
+    let mcp_attach = mcp_text(mcp_response(&mcp, 6));
+    assert!(
+        !is_json_value(&mcp_attach)
+            && mcp_attach.contains("zephyrion")
+            && mcp_attach.contains("glossary.md"),
+        "MCP attachment answer drifted: {mcp_attach:?}"
+    );
+    let service_attach = service.chat_with_document("glossary.md", ATTACH_DOC, ATTACH_PROMPT);
+    assert!(
+        !is_json_value(&service_attach)
+            && service_attach.contains("zephyrion")
+            && service_attach.contains("glossary.md"),
+        "service attachment answer drifted: {service_attach:?}"
     );
 
     drop(service);
