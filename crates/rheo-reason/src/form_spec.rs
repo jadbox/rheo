@@ -346,6 +346,7 @@ pub enum FormBody {
     },
     Atom {
         effect: String,
+        backend: String,
         params: Vec<String>,
         fields: Vec<String>,
     },
@@ -377,6 +378,8 @@ pub struct FormSpec {
     pub effects: Vec<String>,
     /// Named slot defaults from a guide (for example `body.paragraphs = 4`).
     pub defaults: BTreeMap<String, String>,
+    /// Renderer style constraints (poetry meter/rhyme, code naming/layout).
+    pub styles: BTreeMap<String, String>,
     pub body: FormBody,
     pub obligations: Vec<String>,
     pub provenance: FormProvenance,
@@ -390,6 +393,7 @@ pub struct FormDemand {
     pub slot_kinds: BTreeMap<String, SlotKind>,
     pub cardinalities: BTreeMap<String, usize>,
     pub bindings: BTreeMap<String, String>,
+    pub styles: BTreeMap<String, String>,
     pub effects: BTreeSet<String>,
     pub phases: Vec<String>,
 }
@@ -429,6 +433,15 @@ impl FormDemand {
     pub fn binding(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.bindings.insert(key.into(), value.into());
         self
+    }
+
+    pub fn style(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.styles.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn has_style(&self, key: &str) -> bool {
+        self.styles.contains_key(key)
     }
 
     pub fn effect(mut self, effect: impl Into<String>) -> Self {
@@ -533,21 +546,21 @@ impl PlanGoal {
                 for effect in &spec.effects {
                     demand = demand.effect(effect.clone());
                 }
+                for (key, value) in &spec.styles {
+                    demand = demand.style(key.clone(), value.clone());
+                }
                 for (before, after) in &spec.order {
                     demand = demand.phase(before.clone()).phase(after.clone());
                 }
-                if let Some(count) = self.count {
-                    for slot in &spec.slots {
-                        if let Cardinality::Many { .. } = slot.cardinality {
-                            demand = demand.cardinality(slot.name.clone(), count);
-                        }
-                    }
-                } else {
-                    for (key, value) in &spec.defaults {
-                        let slot = key.split('.').next().unwrap_or(key.as_str());
-                        if let Ok(count) = value.parse::<usize>() {
-                            demand = demand.cardinality(slot.to_string(), count);
-                        }
+                for (key, value) in &spec.defaults {
+                    let slot = key.split('.').next().unwrap_or(key.as_str());
+                    let count = if let Some(count) = self.count {
+                        Some(count)
+                    } else {
+                        value.parse::<usize>().ok()
+                    };
+                    if let Some(count) = count {
+                        demand = demand.cardinality(slot.to_string(), count);
                     }
                 }
             }
@@ -595,6 +608,7 @@ impl FormSpec {
             guards: Vec::new(),
             effects: Vec::new(),
             defaults: BTreeMap::new(),
+            styles: BTreeMap::new(),
             body,
             obligations: Vec::new(),
             provenance: FormProvenance::default(),
@@ -660,6 +674,7 @@ impl FormSpec {
             FormScheme::Atom,
             FormBody::Atom {
                 effect: template.effect.label().to_string(),
+                backend: template.backend.label().to_string(),
                 params: template.params.iter().map(|name| (*name).to_string()).collect(),
                 fields: template.fields.iter().map(|name| (*name).to_string()).collect(),
             },
@@ -1174,8 +1189,14 @@ mod tests {
                 .find(|form| form.id == template.name && form.scheme == FormScheme::Atom)
                 .unwrap_or_else(|| panic!("missing template {}", template.name));
             match &spec.body {
-                FormBody::Atom { effect, params, fields } => {
+                FormBody::Atom {
+                    effect,
+                    backend,
+                    params,
+                    fields,
+                } => {
                     assert_eq!(effect, template.effect.label());
+                    assert_eq!(backend, template.backend.label());
                     assert_eq!(params.len(), template.params.len());
                     assert_eq!(fields.len(), template.fields.len());
                 }
@@ -1280,7 +1301,7 @@ mod tests {
             .demand(&catalog);
         assert_eq!(writing_demand.slot_kind("claim"), Some(&SlotKind::Claim));
         assert_eq!(writing_demand.slot_kind("evidence"), Some(&SlotKind::Evidence));
-        assert_eq!(writing_demand.cardinality_of("evidence"), Some(4));
+        assert_eq!(writing_demand.cardinality_of("count"), Some(4));
         assert_eq!(
             writing_demand.bindings.get("topic").map(String::as_str),
             Some("clifford_algebra")

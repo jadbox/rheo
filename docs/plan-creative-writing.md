@@ -1,8 +1,9 @@
 # Creative Writing, Style, and Document Forms — Deferred Proposal
 
-Status: deferred design note (2026-12-17). Not active work. Builds on the
-shared `FormSpec` IR, unified model compiler, learned template composition,
-form admission gate, form contracts, and append-only learning ledger.
+Status: checklist implemented in the shared form layers (2026-12-17); CLI
+surface remains deferred. Builds on the shared `FormSpec` IR, unified model
+compiler, learned template composition, form admission gate, form contracts,
+and append-only learning ledger.
 
 ## Goal
 
@@ -343,33 +344,68 @@ the same learned-form pipeline as programs:
   refusals, empty/closed blocks, invalid order/grounding/cardinality/kind,
   defaults/overrides through `PlanGoal`, and loader digest changes.
 
-- [ ] **CW4 — Shared atom registry.**
+- [x] **CW4 — Shared atom registry.**
   Backend-tagged atom specs, composite `LearnedTemplate` bodies usable by
   forms, port/constant validation, and no raw source.
   *Falsifier:* document renderer atoms use a parallel template registry; a
   learned composition cannot be referenced by a form; raw source is admitted.
+  *Done (2026-12-17):* `template::TemplateBackend::{Rust, DocumentGrammar,
+  Style}` tags the one `TEMPLATES` registry; document atoms (`doc_heading`,
+  `doc_claim`, `doc_evidence`, `doc_explanation`, `doc_paragraph`) and
+  `doc_poem_line` live there. Backend-aware binding validation allows prose
+  punctuation for document/style atoms while retaining strict Rust expression
+  checks; `LearnedTemplate` composes document atoms with validation and still
+  refuses raw source; `FormBody::Atom` carries the backend.
 
-- [ ] **CW5 — Finding planner, deterministic document renderer, parse-back gate.**
+- [x] **CW5 — Finding planner, deterministic document renderer, parse-back gate.**
   Slot allocation, dedup, cardinality, grounding obligations, missing-slot
   named refusals, hypothetical outline; reuse readers/inducers; renderer atoms
   and structured parse-back receipt.
   *Falsifier:* a generated paragraph makes an ungrounded claim; a missing slot
   is filled by invention; render output does not parse back to its shape; a
   second document parser/inducer is introduced.
+  *Done (2026-12-17):* `rheo_reason::form_document` implements
+  `parse_writing_goal`, deterministic slot allocation over typed slots
+  (required pass then optional pass, exact-kind preference, text/id dedup,
+  cardinality/defaults, grounding, Hypothetical outlines), deterministic
+  rendering through shared document atoms, and a structured `ParseReceipt`
+  round-trip check (missing/extra/ungrounded/hypothetical/order). Tests cover
+  `4 paragraphs`, paper defaults/paragraph clusters, duplicate claims,
+  missing/outline behavior, reordered-output refusal, and generic guide shape
+  parsing. No parallel general reader/inducer is added.
 
-- [ ] **CW6 — Poetry and code style forms.**
+- [x] **CW6 — Poetry and code style forms.**
   Style constraints and style renderer atoms; editorial/style oracles;
   similarity/non-copy gate; held-out ablations; form-level update/heal.
   *Falsifier:* a style name requires a new engine branch; a style update
   breaks tests/contract; a learned style copies source lines or is blessed
   without held-out/style and similarity gates.
+  *Done (2026-12-17):* `FormSpec.styles` and guide `style:` constraints flow
+  into `FormDemand.styles`; `form_style` implements `render_poem` /
+  `check_poem_style` (lines/stanza_lines/rhyme using `doc_poem_line`),
+  `check_code_style` (`naming_case`, `line_width`, `top_doc`,
+  `test_layout`), `check_non_copy` windowed similarity gate,
+  `HeldOutEvidence`, and combined `evaluate_style_admission`. A custom style
+  `FormUpdateOracle` test proves the shared red/green heal loop. Tests cover
+  poem render/rhyme/stanza, code naming/width/doc checks, copied-window
+  refusal, and held-out failures.
 
-- [ ] **CW7 — Admission and curation.**
+- [x] **CW7 — Admission and curation.**
   Book-induced writing/style forms/templates pass the same admission gate;
   receipts and held-out results become guide-edit proposals in the ledger.
   *Falsifier:* a book candidate changes output without an admission receipt;
   a learned form is blessed without a guide edit and held-out utility/style
   evidence; the receipt omits provenance or a stage.
+  *Done (2026-12-17):* `CandidateForm::Guide(FormSpec)` and
+  `DocumentAdmissionBackend` implement the shared `AdmissionBackend` /
+  `run_admission` stage loop for documents: plan shape/slot allocation,
+  render, parse-back + style/non-copy/held-out verify, and planted
+  ungrounded-citation/missing-block mutants (both killed in tests).
+  `admit_document_candidate` returns the same `AdmissionReceipt`, records in
+  manifest, and `propose_guide_edit` appends a `LearningEvent::Propose`
+  hypothesis to the learning ledger only when the receipt is admitted and
+  held-out evidence accepted; tests cover admitted proposal, missing-slot
+  refusal, style/editorial refusal, manifest and ledger receipts.
 
 Falsifier (plan-wide): a generated paragraph makes an ungrounded claim; a shape
 or style name requires a code change; a missing slot is filled by invention;

@@ -19,6 +19,7 @@ pub mod schema;
 pub mod shape_schema;
 pub mod form;
 pub mod form_admission;
+pub mod form_document_admission;
 pub mod form_model;
 pub mod form_mutation;
 pub mod learn;

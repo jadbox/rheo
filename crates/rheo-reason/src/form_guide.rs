@@ -103,6 +103,7 @@ fn parse_form(
     let mut order = Vec::new();
     let mut effects = Vec::new();
     let mut defaults = BTreeMap::new();
+    let mut styles = BTreeMap::new();
     let mut grounding_rules: Vec<(String, Grounding)> = Vec::new();
     let mut seen_keys = std::collections::BTreeSet::new();
     for raw in body {
@@ -196,6 +197,41 @@ fn parse_form(
                     effects.push(renderer.to_string());
                 }
             }
+            "style" => {
+                for item in value.split([';', ',']) {
+                    let item = item.trim();
+                    if item.is_empty() {
+                        continue;
+                    }
+                    let (key, style_value) = item
+                        .split_once('=')
+                        .or_else(|| item.split_once(':'))
+                        .ok_or_else(|| {
+                            format!("guide form `{id}`: style `{item}` needs `key = value`")
+                        })?;
+                    let key = key.trim();
+                    let style_value = style_value.trim();
+                    if key.is_empty()
+                        || !key
+                            .chars()
+                            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+                    {
+                        return Err(format!(
+                            "guide form `{id}`: style key `{key}` is invalid"
+                        ));
+                    }
+                    if style_value.is_empty() {
+                        return Err(format!(
+                            "guide form `{id}`: style `{key}` is empty"
+                        ));
+                    }
+                    if styles.insert(key.to_string(), style_value.to_string()).is_some() {
+                        return Err(format!(
+                            "guide form `{id}`: duplicate style key `{key}`"
+                        ));
+                    }
+                }
+            }
             "cardinality" => {
                 for item in value.split([';', ',']) {
                     let item = item.trim();
@@ -280,6 +316,7 @@ fn parse_form(
     spec.order = order;
     spec.effects = effects;
     spec.defaults = defaults;
+    spec.styles = styles;
     spec.obligations = spec
         .slots
         .iter()

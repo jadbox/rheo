@@ -31,11 +31,33 @@ impl EffectKind {
     }
 }
 
-/// One declared template.
+/// Backend that consumes an atom's declared source template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TemplateBackend {
+    /// Rust source emitted into a generated program.
+    Rust,
+    /// Deterministic document/grammar atom rendered to prose.
+    DocumentGrammar,
+    /// Deterministic style atom (poetry/code layout) rendered by its backend.
+    Style,
+}
+
+impl TemplateBackend {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Rust => "rust",
+            Self::DocumentGrammar => "document-grammar",
+            Self::Style => "style",
+        }
+    }
+}
+
+/// One declared template (atom) in the shared code/document registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Template {
     pub name: &'static str,
     pub effect: EffectKind,
+    pub backend: TemplateBackend,
     /// The holes in `source`, written `{name}`.
     pub params: &'static [&'static str],
     /// The state fields the template reads, so a component that does not
@@ -50,6 +72,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "grid_state",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state_ty", "body", "point", "spawn"],
         fields: &[],
         source: include_str!("../templates/grid_state.rs"),
@@ -57,6 +80,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "grid_step",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["step", "point", "wrap"],
         fields: &[],
         source: include_str!("../templates/grid_step.rs"),
@@ -64,6 +88,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "input_delta",
         effect: EffectKind::Read,
+        backend: TemplateBackend::Rust,
         params: &["delta", "point", "up", "down", "left", "right"],
         fields: &[],
         source: include_str!("../templates/input_delta.rs"),
@@ -71,6 +96,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "prng_not_on_entity",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["spawn_fn", "body", "point", "multiplier", "increment"],
         fields: &[],
         source: include_str!("../templates/prng_not_on_entity.rs"),
@@ -78,6 +104,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "terminal_render",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[
             "render",
             "state",
@@ -96,6 +123,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "tick_loop",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "demo_var",
             "state_ty",
@@ -120,6 +148,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "grid_contract_tests",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "width",
             "height",
@@ -134,6 +163,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "falling_state",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state_ty"],
         fields: &[],
         source: include_str!("../templates/falling_state.rs"),
@@ -141,6 +171,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "falling_shape",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state", "state_ty", "kinds"],
         fields: &["width", "height", "cells"],
         source: include_str!("../templates/falling_shape.rs"),
@@ -148,6 +179,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "gravity_step",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["step", "state", "state_ty", "lock", "spawn"],
         fields: &["kind", "rot", "px", "py"],
         source: include_str!("../templates/gravity_step.rs"),
@@ -155,6 +187,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "piece_spawn",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "spawn",
             "state",
@@ -169,6 +202,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "piece_lock",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["lock", "state", "state_ty", "clear", "score"],
         fields: &[
             "kind", "rot", "px", "py", "height", "width", "cells", "score",
@@ -178,6 +212,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "line_clear",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["clear", "state", "state_ty"],
         fields: &["width", "cells", "height"],
         source: include_str!("../templates/line_clear.rs"),
@@ -185,6 +220,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "falling_render",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["render", "state", "state_ty", "controls"],
         fields: &[
             "width", "height", "kind", "rot", "cells", "px", "py", "score",
@@ -194,6 +230,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "falling_loop",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "demo_var",
             "state",
@@ -212,6 +249,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "falling_contract_tests",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "state_ty",
             "width",
@@ -230,6 +268,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_state",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state_ty"],
         fields: &[],
         source: include_str!("../templates/role_state.rs"),
@@ -237,6 +276,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_walls",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state", "state_ty"],
         fields: &["walls", "width", "height"],
         source: include_str!("../templates/role_walls.rs"),
@@ -244,6 +284,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_step",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["move_actor", "state", "state_ty"],
         fields: &["actor", "dir", "width"],
         source: include_str!("../templates/role_step.rs"),
@@ -251,6 +292,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "spawn_collectibles",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["spawn", "state", "state_ty"],
         fields: &["collectibles", "sparse", "height", "width", "actor"],
         source: include_str!("../templates/spawn_collectibles.rs"),
@@ -258,6 +300,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_placement",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["place_adversaries", "state", "state_ty"],
         fields: &["adversaries", "modes", "released"],
         source: include_str!("../templates/role_placement.rs"),
@@ -265,6 +308,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_paths",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state", "state_ty"],
         fields: &["width", "height", "walls"],
         source: include_str!("../templates/role_paths.rs"),
@@ -272,6 +316,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "advance_adversaries",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "advance_adversaries",
             "transition_mode",
@@ -292,6 +337,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "collect_at_actor",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "collect_at_actor",
             "collect_common",
@@ -305,6 +351,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "collect_common",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["collect_common", "state", "state_ty", "score"],
         fields: &["collectibles", "actor", "score"],
         source: include_str!("../templates/collect_common.rs"),
@@ -312,6 +359,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "collect_special",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["collect_special", "open_window", "state", "state_ty", "score"],
         fields: &["sparse", "actor", "score"],
         source: include_str!("../templates/collect_special.rs"),
@@ -319,6 +367,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "resolve_contact",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "resolve_contact",
             "on_mode_contact",
@@ -332,6 +381,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "mode_contact",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "on_mode_contact",
             "transition_mode",
@@ -345,6 +395,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "harm_contact",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "on_harm_contact",
             "lose_life",
@@ -358,6 +409,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_render",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[
             "render",
             "state",
@@ -404,6 +456,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_render_vector",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[
             "render",
             "state",
@@ -421,6 +474,7 @@ pub const TEMPLATES: &[Template] = &[
             "walls",
             "actor",
             "adversaries",
+            "modes",
             "collectibles",
             "sparse",
             "score",
@@ -431,6 +485,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_loop",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "demo_var",
             "state",
@@ -477,6 +532,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_fixture",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state", "state_ty"],
         fields: &[
             "actor", "sparse", "dir", "width", "collectibles", "adversaries", "modes",
@@ -487,6 +543,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "role_contract_tests",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "state_ty",
             "width",
@@ -529,6 +586,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "tick_clock",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["advance_clock", "state", "state_ty"],
         fields: &["tick"],
         source: include_str!("../templates/tick_clock.rs"),
@@ -536,6 +594,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "release_schedule",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "release_adversaries",
             "state",
@@ -548,6 +607,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "wave_clock",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["advance_wave_clock", "state", "state_ty", "wave_interval"],
         fields: &["wave_clock", "wave"],
         source: include_str!("../templates/wave_clock.rs"),
@@ -555,6 +615,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "wave_mode_rule",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "apply_wave_mode",
             "transition_mode",
@@ -568,6 +629,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "timed_window",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "open_window",
             "advance_window",
@@ -583,6 +645,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "window_mode_rule",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "on_window_open",
             "on_window_close",
@@ -596,6 +659,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "resource_pool",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["lose_life", "state", "state_ty", "start_lives"],
         fields: &["lives"],
         source: include_str!("../templates/resource_pool.rs"),
@@ -603,6 +667,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "respawn",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["respawn_actor", "state", "state_ty"],
         fields: &["actor", "dir", "mode_window", "modes"],
         source: include_str!("../templates/respawn.rs"),
@@ -610,6 +675,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "exhaustion_goal",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["goal_met", "state", "state_ty"],
         fields: &["collectibles", "sparse"],
         source: include_str!("../templates/exhaustion_goal.rs"),
@@ -617,6 +683,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "ball_state",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state_ty"],
         fields: &[],
         source: include_str!("../templates/ball_state.rs"),
@@ -624,6 +691,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "ball_motion",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state", "state_ty", "paddle_move", "step"],
         fields: &["paddle_x", "paddle_w", "width", "ball", "dir", "height"],
         source: include_str!("../templates/ball_motion.rs"),
@@ -631,6 +699,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "center_spawn",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state", "state_ty", "spawn"],
         fields: &["paddle_x", "paddle_w", "width", "ball", "height", "dir"],
         source: include_str!("../templates/center_spawn.rs"),
@@ -638,6 +707,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "brick_collision",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &["state", "state_ty", "bricks_fill", "collide", "score"],
         fields: &[
             "width", "height", "ball", "dir", "bricks", "score", "won", "paddle_x", "paddle_w",
@@ -648,6 +718,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "paddle_render",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["render", "state", "state_ty", "controls"],
         fields: &[
             "width", "height", "paddle_x", "paddle_w", "ball", "bricks", "score", "won", "over",
@@ -657,6 +728,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "paddle_loop",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "demo_var",
             "state",
@@ -678,6 +750,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "brick_contract_tests",
         effect: EffectKind::Turn,
+        backend: TemplateBackend::Rust,
         params: &[
             "state_ty",
             "width",
@@ -698,6 +771,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "lines_main",
         effect: EffectKind::Read,
+        backend: TemplateBackend::Rust,
         params: &["predicate"],
         fields: &[],
         source: include_str!("../templates/lines_main.rs"),
@@ -705,6 +779,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "lines_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["binary", "sample", "expected"],
         fields: &[],
         source: include_str!("../templates/lines_test.rs"),
@@ -712,6 +787,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "words_main",
         effect: EffectKind::Read,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/words_main.rs"),
@@ -719,6 +795,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "words_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["binary", "sample", "expected"],
         fields: &[],
         source: include_str!("../templates/lines_test.rs"),
@@ -726,6 +803,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "task_lib",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/task_lib.rs"),
@@ -733,6 +811,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "task_store",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/task_store.rs"),
@@ -740,6 +819,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "task_main",
         effect: EffectKind::Read,
+        backend: TemplateBackend::Rust,
         params: &["binary"],
         fields: &[],
         source: include_str!("../templates/task_main.rs"),
@@ -747,6 +827,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "task_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["binary"],
         fields: &[],
         source: include_str!("../templates/task_test.rs"),
@@ -754,6 +835,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "marks_ts_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/marks_ts_test.ts"),
@@ -761,6 +843,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "connect_main",
         effect: EffectKind::Read,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/connect_main.rs"),
@@ -768,6 +851,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "connect_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/connect_test.rs"),
@@ -775,6 +859,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "marks_render",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/marks_render.rs"),
@@ -782,6 +867,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "marks_main",
         effect: EffectKind::Read,
+        backend: TemplateBackend::Rust,
         params: &["cells"],
         fields: &[],
         source: include_str!("../templates/marks_main.rs"),
@@ -789,6 +875,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "marks_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: include_str!("../templates/marks_test.rs"),
@@ -796,6 +883,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "marks_rect_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["cells", "run"],
         fields: &[],
         source: include_str!("../templates/marks_rect_test.rs"),
@@ -803,6 +891,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "counts_main",
         effect: EffectKind::Read,
+        backend: TemplateBackend::Rust,
         params: &["limit"],
         fields: &[],
         source: include_str!("../templates/counts_main.rs"),
@@ -810,6 +899,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "counts_test",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["binary", "sample", "expected"],
         fields: &[],
         source: include_str!("../templates/counts_test.rs"),
@@ -817,6 +907,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "tick_sleep",
         effect: EffectKind::Sleep,
+        backend: TemplateBackend::Rust,
         params: &["ms"],
         fields: &[],
         source: "std::thread::sleep(std::time::Duration::from_millis({ms}));",
@@ -824,6 +915,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "frame_home",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: "print!(\"\\x1b[H\");",
@@ -831,6 +923,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "screen_clear",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &[],
         fields: &[],
         source: "print!(\"\\x1b[2J\");",
@@ -838,9 +931,58 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "hud_line",
         effect: EffectKind::Write,
+        backend: TemplateBackend::Rust,
         params: &["left", "right"],
         fields: &[],
         source: "println!(\"{left} | {right}\");",
+    },
+    Template {
+        name: "doc_heading",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["text"],
+        fields: &[],
+        source: "## {text}\n",
+    },
+    Template {
+        name: "doc_claim",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["text", "citation"],
+        fields: &[],
+        source: "{text} [{citation}]",
+    },
+    Template {
+        name: "doc_evidence",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["text", "citation"],
+        fields: &[],
+        source: "Evidence: {text} [{citation}]",
+    },
+    Template {
+        name: "doc_explanation",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["text", "citation"],
+        fields: &[],
+        source: "Explanation: {text} [{citation}]",
+    },
+    Template {
+        name: "doc_paragraph",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::DocumentGrammar,
+        params: &["text", "citation"],
+        fields: &[],
+        source: "{text} [{citation}]",
+    },
+    Template {
+        name: "doc_poem_line",
+        effect: EffectKind::Write,
+        backend: TemplateBackend::Style,
+        params: &["text"],
+        fields: &[],
+        source: "{text}\n",
     },
 ];
 
@@ -852,6 +994,31 @@ pub fn get(name: &str) -> Option<&'static Template> {
 /// Every declared name, for a refusal message.
 pub fn names() -> Vec<&'static str> {
     TEMPLATES.iter().map(|template| template.name).collect()
+}
+
+/// Validate one binding value against the atom's backend. Rust bindings keep
+/// the strict expression check; document/style atoms allow prose punctuation
+/// but forbid template structure (braces/newlines).
+pub fn validate_binding(backend: TemplateBackend, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err("nothing".to_string());
+    }
+    match backend {
+        TemplateBackend::Rust => {
+            if value.contains(['{', '}', '"', ';']) || value.len() > 200 || value.contains('\n') {
+                Err("an expression with structure".to_string())
+            } else {
+                Ok(())
+            }
+        }
+        TemplateBackend::DocumentGrammar | TemplateBackend::Style => {
+            if value.contains(['{', '}']) || value.contains('\n') || value.len() > 4000 {
+                Err("template structure".to_string())
+            } else {
+                Ok(())
+            }
+        }
+    }
 }
 
 /// Bind every hole. A missing binding, an extra binding, or an unbindable
@@ -876,11 +1043,9 @@ pub fn instantiate(name: &str, bindings: &BTreeMap<&str, String>) -> Result<Stri
         if value.trim().is_empty() {
             return Err(format!("template `{name}` binds `{{{param}}}` to nothing"));
         }
-        if value.contains(['{', '}', '"', ';']) || value.len() > 200 || value.contains('\n') {
-            return Err(format!(
-                "template `{name}` binds `{{{param}}}` to an expression with structure"
-            ));
-        }
+        validate_binding(template.backend, value).map_err(|reason| {
+            format!("template `{name}` binds `{{{param}}}` to {reason}")
+        })?;
         source = source.replace(&format!("{{{param}}}"), value.trim());
     }
     Ok(source)
@@ -931,14 +1096,8 @@ impl LearnedTemplate {
     }
 }
 
-fn valid_binding_value(value: &str) -> Result<(), String> {
-    if value.trim().is_empty() {
-        return Err("value is empty".to_string());
-    }
-    if value.contains(['{', '}', '"', ';']) || value.len() > 200 || value.contains('\n') {
-        return Err("value has expression structure".to_string());
-    }
-    Ok(())
+fn valid_binding_value(backend: TemplateBackend, value: &str) -> Result<(), String> {
+    validate_binding(backend, value)
 }
 
 /// Validate a learned template composition without instantiating it.
@@ -979,7 +1138,7 @@ pub fn validate_learned_template(template: &LearnedTemplate) -> Result<(), Strin
         for param in declared.params {
             match atom.bindings.get(*param) {
                 Some(TemplateBinding::Const(value)) => {
-                    valid_binding_value(value).map_err(|reason| {
+                    valid_binding_value(declared.backend, value).map_err(|reason| {
                         format!(
                             "learned template `{}`: atom `{}` hole `{param}` {reason}",
                             template.name, atom.template
@@ -1025,12 +1184,9 @@ pub fn instantiate_learned(
 ) -> Result<String, String> {
     validate_learned_template(template)?;
     for param in &template.params {
-        let value = outer
-            .get(param.as_str())
-            .ok_or_else(|| format!("learned template `{}` needs `{param}`", template.name))?;
-        valid_binding_value(value).map_err(|reason| {
-            format!("learned template `{}` hole `{param}` {reason}", template.name)
-        })?;
+        if !outer.contains_key(param.as_str()) {
+            return Err(format!("learned template `{}` needs `{param}`", template.name));
+        }
     }
     let mut parts = Vec::new();
     for atom in &template.atoms {
@@ -1173,6 +1329,54 @@ mod tests {
         let quoted = instantiate("hud_line", &bindings(&[("left", "a\"b"), ("right", "c")]))
             .expect_err("quote");
         assert!(quoted.contains("structure"), "{quoted}");
+    }
+
+    #[test]
+    fn document_atoms_share_the_registry_and_accept_prose_bindings() {
+        let claim = instantiate(
+            "doc_claim",
+            &bindings(&[
+                ("text", "Clifford algebras unify reflections. \"Quote\"; yes."),
+                ("citation", "library:test#line:1"),
+            ]),
+        )
+        .expect("document atom");
+        assert!(claim.contains("library:test#line:1"), "{claim}");
+        let rejected = instantiate(
+            "doc_claim",
+            &bindings(&[("text", "bad {brace}"), ("citation", "s")]),
+        );
+        assert!(rejected.is_err());
+        let code_rejected = instantiate("tick_sleep", &bindings(&[("ms", "1; 2")]));
+        assert!(code_rejected.is_err());
+        let template = LearnedTemplate {
+            name: "doc_claim_atom".to_string(),
+            replaces: None,
+            params: vec!["text".to_string(), "citation".to_string()],
+            atoms: vec![LearnedTemplateAtom {
+                template: "doc_claim".to_string(),
+                bindings: BTreeMap::from([
+                    (
+                        "text".to_string(),
+                        TemplateBinding::Port("text".to_string()),
+                    ),
+                    (
+                        "citation".to_string(),
+                        TemplateBinding::Port("citation".to_string()),
+                    ),
+                ]),
+            }],
+            sources: vec!["guide:test".to_string()],
+            provenance: vec![],
+        };
+        let outer = BTreeMap::from([
+            ("text", "A claim; with punctuation.".to_string()),
+            ("citation", "span:1".to_string()),
+        ]);
+        let rendered = instantiate_learned(&template, &outer).expect("doc learned atom");
+        assert!(rendered.contains("A claim; with punctuation."));
+        assert_eq!(get("doc_claim").unwrap().backend, TemplateBackend::DocumentGrammar);
+        assert_eq!(get("doc_poem_line").unwrap().backend, TemplateBackend::Style);
     }
 
     #[test]

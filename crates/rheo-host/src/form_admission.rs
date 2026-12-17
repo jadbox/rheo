@@ -17,6 +17,7 @@ use rheo_reason::canonical::fnv1a64;
 use rheo_reason::learned::{
     LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial,
 };
+use rheo_reason::form_spec::FormSpec;
 use rheo_reason::program_plan::{ProgramPlan, plan_program_with_learned};
 use rheo_reason::template::LearnedTemplate;
 use serde::{Deserialize, Serialize};
@@ -99,6 +100,7 @@ pub enum CandidateForm {
     Spatial(LearnedSpatial),
     Kinetic(LearnedKinetic),
     Template(LearnedTemplate),
+    Guide(Box<FormSpec>),
 }
 
 impl CandidateForm {
@@ -114,6 +116,7 @@ impl CandidateForm {
             Self::Spatial(form) => form.name.clone(),
             Self::Kinetic(form) => form.name.clone(),
             Self::Template(form) => form.name.clone(),
+            Self::Guide(form) => form.id.clone(),
         }
     }
 
@@ -128,6 +131,7 @@ impl CandidateForm {
             Self::Spatial(form) => context.spatial.push(form.clone()),
             Self::Kinetic(form) => context.kinetic.push(form.clone()),
             Self::Template(form) => context.templates.push(form.clone()),
+            Self::Guide(_) => {}
         }
         let previous = context.model_id.take().unwrap_or_default();
         let sep = if previous.is_empty() { "" } else { " " };
@@ -154,6 +158,10 @@ impl CandidateForm {
                 .learned
                 .iter()
                 .any(|item| item.scheme == "template" && item.form == id),
+            Self::Guide(form) => plan
+                .learned
+                .iter()
+                .any(|item| item.form == form.id),
         }
     }
 }
