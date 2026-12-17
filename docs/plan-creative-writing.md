@@ -312,19 +312,36 @@ the same learned-form pipeline as programs:
   compiles code and document goals through one path. Tests cover typed slots,
   cardinality bounds, grounding, and code/document demands.
 
-- [ ] **CW2 — Generic oracle/admission/contract/heal.**
+- [x] **CW2 — Generic oracle/admission/contract/heal.**
   Extract the backend oracle boundary and move current code
   admission/contract/update onto the shared runner with no behavior change;
   add document oracle stages later.
   *Falsifier:* code and document paths duplicate the admission stage loop or
   receipt schema; a code gate behavior changes during the extraction.
+  *Done (2026-12-17):* `AdmissionBackend` + shared `run_admission` stage loop
+  (`ArtifactMeta`, `VerifyReport`, `MutantReport`, `StageFailure`) in
+  `rheo-host::form_admission`; `CodeAdmissionBackend` preserves all existing
+  code behavior/tests and a stub backend proves one runner/receipt schema.
+  Contract projection moved to `rheo_reason::form_spec::contract_lines`, with
+  `form_contract` delegating. `FormUpdateOracle` + `heal_form_with` share the
+  red/green update loop while `FormUpdate` is the code backend.
 
-- [ ] **CW3 — Guide adapter.**
+- [x] **CW3 — Guide adapter.**
   Parse `rheo-form` blocks into `FormSpec` via the unified model compiler and
   `FormCatalog`; include guide digests in catalog/receipts; tests for shape
   addition without code changes and named parse/refusal errors.
   *Falsifier:* a guide shape name requires a Rust branch; a malformed block
   falls back silently; guide edits do not change catalog/receipt digests.
+  *Done (2026-12-17):* `rheo_reason::form_guide` parses `rheo-form` blocks
+  (slots/kinds/cardinality/grounding/order/requires/renderer/cardinality
+  defaults) into `FormSpec`s with guide digest/license provenance and named
+  parse refusals. `FormCatalog::add_guide` refuses duplicate ids and tracks
+  `guide_digests`; `FormCatalog::digest()` changes on guide edits.
+  `form_model::load_compiled` loads `writing-guide.md`; tracked demo guide
+  included and `rheo demo-pacman` reports `catalog_digest`/`guide_digests`.
+  Tests cover shape addition without code changes, duplicate/malformed guide
+  refusals, empty/closed blocks, invalid order/grounding/cardinality/kind,
+  defaults/overrides through `PlanGoal`, and loader digest changes.
 
 - [ ] **CW4 — Shared atom registry.**
   Backend-tagged atom specs, composite `LearnedTemplate` bodies usable by

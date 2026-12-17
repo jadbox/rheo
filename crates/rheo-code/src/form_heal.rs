@@ -64,6 +64,51 @@ impl FormUpdate {
     }
 }
 
+/// Backend boundary for a form-level update: document/style backends can
+/// implement the same trait and go through `heal_form_with` without copying the
+/// red-before/green-after update loop.
+pub trait FormUpdateOracle {
+    fn label(&self) -> String;
+    fn marker(&self) -> String;
+    fn apply_to_request(&self, request: &str) -> String;
+    fn render_update(
+        &self,
+        updated_request: &str,
+        learned: &LearnedContext,
+    ) -> Result<(String, Vec<FormContractLine>), String>;
+}
+
+impl FormUpdateOracle for FormUpdate {
+    fn label(&self) -> String {
+        FormUpdate::label(self)
+    }
+
+    fn marker(&self) -> String {
+        FormUpdate::marker(self)
+    }
+
+    fn apply_to_request(&self, request: &str) -> String {
+        FormUpdate::apply_to_request(self, request)
+    }
+
+    fn render_update(
+        &self,
+        updated_request: &str,
+        learned: &LearnedContext,
+    ) -> Result<(String, Vec<FormContractLine>), String> {
+        let plan = plan_program_with_learned(updated_request, learned)
+            .map_err(|reason| format!("form update plan: {reason}"))?;
+        let program = assemble(&plan, updated_request)
+            .map_err(|reason| format!("form update assemble: {reason}"))?;
+        let after = program
+            .file("src/main.rs")
+            .ok_or_else(|| "updated program has no src/main.rs".to_string())?
+            .to_string();
+        let contract = form_contract::explain_program(&plan, &after)?;
+        Ok((after, contract))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FormHealReceipt {
     pub update: String,
@@ -73,10 +118,19 @@ pub struct FormHealReceipt {
     pub contract_lines: Vec<FormContractLine>,
 }
 
-/// Heal an existing generated game with a form-level update.
+/// Heal an existing generated artifact with a form-level update through the
+/// shared red-before/green-after loop.
 pub fn heal_form(
     root: &Path,
     update: &FormUpdate,
+    learned: &LearnedContext,
+) -> Result<FormHealReceipt, Refusal> {
+    heal_form_with(root, update, learned)
+}
+
+pub fn heal_form_with<O: FormUpdateOracle>(
+    root: &Path,
+    update: &O,
     learned: &LearnedContext,
 ) -> Result<FormHealReceipt, Refusal> {
     let path = root.join("src/main.rs");
@@ -95,14 +149,10 @@ pub fn heal_form(
         })?
         .to_string();
     let updated_request = update.apply_to_request(&request);
-    let plan = plan_program_with_learned(&updated_request, learned)
+    let (after, contract_lines) = update
+        .render_update(&updated_request, learned)
         .map_err(|reason| Refusal::new("form_plan", reason))?;
-    let program = assemble(&plan, &updated_request)
-        .map_err(|reason| Refusal::new("form_assemble", reason))?;
-    let after = program.file("src/main.rs").ok_or_else(|| {
-        Refusal::new("form_assemble", "updated program has no src/main.rs".to_string())
-    })?;
-    if semantic_body(after) == semantic_body(&before) {
+    if semantic_body(&after) == semantic_body(&before) {
         return Err(Refusal::new(
             "form_unchanged",
             format!("form update `{}` did not change src/main.rs", update.label()),
@@ -125,7 +175,7 @@ pub fn heal_form(
         root,
         &feature,
         "src/main.rs",
-        after,
+        &after,
         Oracle::Command(oracle.clone()),
     )
     .map_err(|reason| Refusal::new("form_change", reason))?;
@@ -139,8 +189,6 @@ pub fn heal_form(
             "healed source does not match the regenerated form output".to_string(),
         ));
     }
-    let contract_lines = form_contract::explain_program(&plan, &written)
-        .map_err(|reason| Refusal::new("form_contract", reason))?;
     Ok(FormHealReceipt {
         update: update.label(),
         red_witness: healed.witness,

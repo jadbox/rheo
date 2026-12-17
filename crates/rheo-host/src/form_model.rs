@@ -13,6 +13,7 @@ use std::fs;
 use std::path::Path;
 
 pub const STRUCTURAL_FILE: &str = "structural-model.rheom";
+pub const GUIDE_FILE: &str = "writing-guide.md";
 
 pub type StructuralModel = (
     Option<String>,
@@ -26,6 +27,12 @@ pub type StructuralModel = (
 pub struct CompiledFormModel {
     pub context: LearnedContext,
     pub catalog: FormCatalog,
+}
+
+impl CompiledFormModel {
+    pub fn catalog_digest(&self) -> String {
+        self.catalog.digest()
+    }
 }
 
 /// Load and compile every form layer from the model directory.
@@ -234,8 +241,13 @@ pub fn load_context(explicit: Option<&Path>) -> Result<LearnedContext, String> {
 
 /// Load every form layer and expose one shared-IR catalog alongside context.
 pub fn load_compiled(explicit: Option<&Path>) -> Result<CompiledFormModel, String> {
+    let dir = model::model_dir(explicit)?;
     let context = load_context(explicit)?;
-    let catalog = FormCatalog::from_context(&context);
+    let mut catalog = FormCatalog::from_context(&context);
+    let guide = dir.join(GUIDE_FILE);
+    if guide.is_file() {
+        catalog = rheo_reason::form_guide::load_into_catalog(catalog, &guide)?;
+    }
     Ok(CompiledFormModel { context, catalog })
 }
 
@@ -494,6 +506,8 @@ mod tests {
             }]
         });
         fs::write(&path, serde_json::to_string_pretty(&body).unwrap()).unwrap();
+        let guide = "# Writing Shapes\nlicense: CC-BY-4.0\n\n```rheo-form paragraph\nslots: claim: claim required, evidence: span* required\norder: claim -> evidence\ngrounding: claim => finding; span => source-span\nrenderer: paragraph_default\n```\n";
+        fs::write(dir.join(GUIDE_FILE), guide).unwrap();
         let (id, spatial, kinetic, templates) = load_structural_model(&path).expect("structural");
         assert_eq!(id.as_deref(), Some("structural_test"));
         assert!(spatial.is_empty());
@@ -517,7 +531,17 @@ mod tests {
         );
         assert!(compiled.catalog.find("guarded_modes").is_some());
         assert!(compiled.catalog.find("role_state").is_some());
+        assert!(compiled.catalog.find("paragraph").is_some());
+        assert_eq!(compiled.catalog.guide_digests.len(), 1);
         assert!(compiled.catalog.summary().0 > 10);
+        let digest = compiled.catalog_digest();
+        fs::write(
+            dir.join(GUIDE_FILE),
+            guide.replace("renderer: paragraph_default", "renderer: paragraph_alt"),
+        )
+        .unwrap();
+        let changed = load_compiled(Some(&dir)).expect("changed model");
+        assert_ne!(digest, changed.catalog_digest());
         let _ = fs::remove_dir_all(&dir);
     }
 }

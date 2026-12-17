@@ -84,6 +84,8 @@ fn run_demo(out: &Path, explicit_model: Option<&Path>) -> Result<Value, String> 
     let model_dir = prepare_model_dir(&requested, &out.join("model"))?;
     let model = load_compiled(Some(&model_dir)).unwrap_or_default();
     let model_digest = model_dir_digest(&model_dir);
+    let catalog_digest = model.catalog_digest();
+    let guide_digests = model.catalog.guide_digests.clone();
     let prompt = format!(
         "a 28x31 maze with pellets, ghosts, score, arrow keys and wasd with wrap tunnels graphics: vector-svg assets: {}",
         src_manifest.display()
@@ -180,6 +182,8 @@ fn run_demo(out: &Path, explicit_model: Option<&Path>) -> Result<Value, String> 
             "dir": model_dir.display().to_string(),
             "model_id": model.context.model_id,
             "digest": model_digest,
+            "catalog_digest": catalog_digest,
+            "guide_digests": guide_digests,
             "files": model_files,
             "learned_forms": model.context.forms.len(),
             "learned_templates": model.context.templates.len(),

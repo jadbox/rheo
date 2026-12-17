@@ -48,29 +48,6 @@ pub struct AdmissionReceipt {
 }
 
 impl AdmissionReceipt {
-    fn refused(
-        candidate: &str,
-        source_digest: &str,
-        stage: &str,
-        cause: String,
-    ) -> Self {
-        Self {
-            candidate: candidate.to_string(),
-            source_digest: source_digest.to_string(),
-            stage: stage.to_string(),
-            status: "refused".to_string(),
-            refused_cause: Some(format!("{stage}: {cause}")),
-            changed_output: false,
-            generated_digest: None,
-            diff: Vec::new(),
-            test_plan_id: None,
-            report_digest: None,
-            law_replay_matched: None,
-            mutants_total: 0,
-            mutants_killed: 0,
-        }
-    }
-
     pub fn admitted(&self) -> bool {
         self.status == "admitted" && self.stage == "admitted"
     }
@@ -181,6 +158,409 @@ impl CandidateForm {
     }
 }
 
+/// Metadata produced by the assemble/render stage, shared by every backend.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArtifactMeta {
+    pub changed_output: bool,
+    pub generated_digest: Option<String>,
+    pub diff: Vec<String>,
+    pub test_plan_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerifyReport {
+    pub report_digest: Option<String>,
+    pub law_replay_matched: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MutantReport {
+    pub total: usize,
+    pub killed: usize,
+    pub survived: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageFailure {
+    pub stage: String,
+    pub cause: String,
+    meta: Option<Box<ArtifactMeta>>,
+    verify: Option<Box<VerifyReport>>,
+    mutants: Option<Box<MutantReport>>,
+}
+
+impl StageFailure {
+    pub fn new(stage: impl Into<String>, cause: impl Into<String>) -> Self {
+        Self {
+            stage: stage.into(),
+            cause: cause.into(),
+            meta: None,
+            verify: None,
+            mutants: None,
+        }
+    }
+
+    pub fn with_meta(mut self, meta: ArtifactMeta) -> Self {
+        self.meta = Some(Box::new(meta));
+        self
+    }
+
+    pub fn with_verify(mut self, verify: VerifyReport) -> Self {
+        self.verify = Some(Box::new(verify));
+        self
+    }
+
+    pub fn with_mutants(mut self, mutants: MutantReport) -> Self {
+        self.mutants = Some(Box::new(mutants));
+        self
+    }
+}
+
+/// The shared admission runner is parameterized by one backend oracle. Code
+/// and document adapters implement only their stage operations; stage order,
+/// refusal naming, receipt shape, and manifest verification stay shared.
+pub trait AdmissionBackend {
+    type Plan;
+    type Artifact;
+
+    fn plan(
+        &self,
+        request: &str,
+        baseline: &LearnedContext,
+        candidate: &CandidateForm,
+    ) -> Result<Self::Plan, StageFailure>;
+    fn applied(&self, plan: &Self::Plan, candidate: &CandidateForm) -> bool;
+    fn assemble(
+        &self,
+        root: &Path,
+        plan: &Self::Plan,
+        request: &str,
+        baseline: &LearnedContext,
+    ) -> Result<Self::Artifact, StageFailure>;
+    fn artifact_meta(&self, artifact: &Self::Artifact) -> ArtifactMeta;
+    fn verify(
+        &self,
+        root: &Path,
+        plan: &Self::Plan,
+        artifact: &Self::Artifact,
+    ) -> Result<VerifyReport, StageFailure>;
+    fn mutants(
+        &self,
+        root: &Path,
+        plan: &Self::Plan,
+        artifact: &Self::Artifact,
+    ) -> Result<MutantReport, StageFailure>;
+}
+
+impl AdmissionReceipt {
+    fn pending(candidate: &str, source_digest: &str) -> Self {
+        Self {
+            candidate: candidate.to_string(),
+            source_digest: source_digest.to_string(),
+            stage: "plan".to_string(),
+            status: "refused".to_string(),
+            refused_cause: None,
+            changed_output: false,
+            generated_digest: None,
+            diff: Vec::new(),
+            test_plan_id: None,
+            report_digest: None,
+            law_replay_matched: None,
+            mutants_total: 0,
+            mutants_killed: 0,
+        }
+    }
+
+    fn apply_meta(&mut self, meta: &ArtifactMeta) {
+        self.changed_output = meta.changed_output;
+        self.generated_digest = meta.generated_digest.clone();
+        self.diff = meta.diff.clone();
+        self.test_plan_id = meta.test_plan_id.clone();
+    }
+
+    fn apply_verify(&mut self, verify: &VerifyReport) {
+        self.report_digest = verify.report_digest.clone();
+        self.law_replay_matched = verify.law_replay_matched;
+    }
+
+    fn apply_mutants(&mut self, mutants: &MutantReport) {
+        self.mutants_total = mutants.total;
+        self.mutants_killed = mutants.killed;
+    }
+
+    fn apply_failure(mut self, failure: StageFailure) -> Self {
+        if let Some(meta) = &failure.meta {
+            self.apply_meta(meta);
+        }
+        if let Some(verify) = &failure.verify {
+            self.apply_verify(verify);
+        }
+        if let Some(mutants) = &failure.mutants {
+            self.apply_mutants(mutants);
+        }
+        self.stage = failure.stage.clone();
+        self.status = "refused".to_string();
+        self.refused_cause = Some(format!("{}: {}", failure.stage, failure.cause));
+        self
+    }
+}
+
+/// Run the shared admission stage loop with a backend oracle.
+pub fn run_admission<B: AdmissionBackend>(
+    root: &Path,
+    request: &str,
+    baseline: &LearnedContext,
+    candidate: &CandidateForm,
+    backend: &B,
+) -> AdmissionReceipt {
+    let id = candidate.id();
+    let source_digest = candidate.source_digest();
+    let mut receipt = AdmissionReceipt::pending(&id, &source_digest);
+    let plan = match backend.plan(request, baseline, candidate) {
+        Ok(plan) => plan,
+        Err(failure) => return receipt.apply_failure(failure),
+    };
+    if !backend.applied(&plan, candidate) {
+        return receipt.apply_failure(StageFailure::new(
+            "plan",
+            "candidate form did not match any plan demand",
+        ));
+    }
+    let artifact = match backend.assemble(root, &plan, request, baseline) {
+        Ok(artifact) => artifact,
+        Err(failure) => return receipt.apply_failure(failure),
+    };
+    receipt.apply_meta(&backend.artifact_meta(&artifact));
+    let verify = match backend.verify(root, &plan, &artifact) {
+        Ok(verify) => verify,
+        Err(failure) => return receipt.apply_failure(failure),
+    };
+    receipt.apply_verify(&verify);
+    let mutants = match backend.mutants(root, &plan, &artifact) {
+        Ok(mutants) => mutants,
+        Err(failure) => return receipt.apply_failure(failure),
+    };
+    receipt.apply_mutants(&mutants);
+    if mutants.total == 0 || mutants.killed != mutants.total {
+        let cause = if mutants.survived.is_empty() {
+            format!("{} of {} mutants killed", mutants.killed, mutants.total)
+        } else {
+            format!(
+                "seeded mutant(s) survived: {}",
+                mutants.survived.join(", ")
+            )
+        };
+        return receipt.apply_failure(
+            StageFailure::new("mutant", cause).with_mutants(mutants),
+        );
+    }
+    receipt.stage = "admitted".to_string();
+    receipt.status = "admitted".to_string();
+    receipt.refused_cause = None;
+    receipt
+}
+
+struct CodePlan {
+    baseline_plan: ProgramPlan,
+    plan: ProgramPlan,
+}
+
+struct CodeArtifact {
+    program: GeneratedProgram,
+    source: String,
+    baseline_program: GeneratedProgram,
+}
+
+struct CodeAdmissionBackend;
+
+impl AdmissionBackend for CodeAdmissionBackend {
+    type Plan = CodePlan;
+    type Artifact = CodeArtifact;
+
+    fn plan(
+        &self,
+        request: &str,
+        baseline: &LearnedContext,
+        candidate: &CandidateForm,
+    ) -> Result<Self::Plan, StageFailure> {
+        let baseline_plan = plan_program_with_learned(request, baseline)
+            .map_err(|reason| StageFailure::new("plan", format!("baseline plan failed: {reason}")))?;
+        let context = candidate.with_candidate(baseline);
+        let plan = plan_program_with_learned(request, &context)
+            .map_err(|reason| StageFailure::new("plan", reason))?;
+        Ok(CodePlan { baseline_plan, plan })
+    }
+
+    fn applied(&self, plan: &Self::Plan, candidate: &CandidateForm) -> bool {
+        candidate.applied_in(&plan.plan)
+    }
+
+    fn assemble(
+        &self,
+        root: &Path,
+        plan: &Self::Plan,
+        request: &str,
+        _baseline: &LearnedContext,
+    ) -> Result<Self::Artifact, StageFailure> {
+        let baseline_program = assemble(&plan.baseline_plan, request)
+            .map_err(|reason| StageFailure::new("assemble", format!("baseline assemble failed: {reason}")))?;
+        let program = assemble(&plan.plan, request)
+            .map_err(|reason| StageFailure::new("assemble", reason))?;
+        let source = program.file("src/main.rs").unwrap_or_default().to_string();
+        let baseline_source = baseline_program
+            .file("src/main.rs")
+            .unwrap_or_default();
+        let code_changed = strip_comments(&source) != strip_comments(baseline_source);
+        let other_files_changed = program.files.iter().any(|(path, body)| {
+            path != "src/main.rs" && baseline_program.file(path) != Some(body.as_str())
+        });
+        if !code_changed && !other_files_changed {
+            return Err(StageFailure::new(
+                "assemble",
+                "candidate only changes provenance comments/citations",
+            ));
+        }
+        if program.test_plan.is_none() {
+            return Err(StageFailure::new(
+                "assemble",
+                "generated program has no test plan",
+            ));
+        }
+        write_program(root, &program)
+            .map_err(|reason| StageFailure::new("assemble", reason))?;
+        Ok(CodeArtifact {
+            program,
+            source,
+            baseline_program,
+        })
+    }
+
+    fn artifact_meta(&self, artifact: &Self::Artifact) -> ArtifactMeta {
+        ArtifactMeta {
+            changed_output: true,
+            generated_digest: Some(generated_digest(&artifact.program)),
+            diff: program_diff(&artifact.baseline_program, &artifact.program),
+            test_plan_id: artifact.program.test_plan.as_ref().map(|plan| plan.id()),
+        }
+    }
+
+    fn verify(
+        &self,
+        root: &Path,
+        _plan: &Self::Plan,
+        artifact: &Self::Artifact,
+    ) -> Result<VerifyReport, StageFailure> {
+        let test_plan = artifact
+            .program
+            .test_plan
+            .as_ref()
+            .ok_or_else(|| StageFailure::new("assemble", "generated program has no test plan"))?;
+        let compile = run_cargo(root, &["test", "--no-run", "--quiet"]);
+        if let Err(output) = compile {
+            return Err(StageFailure::new(
+                "compile",
+                format!("cargo test --no-run failed: {}", tail(&output)),
+            ));
+        }
+        let runner = TestRunner::new(root);
+        let report = match runner.run(test_plan) {
+            Ok(report) => report,
+            Err(reason) => {
+                let stage = if reason.contains("build_failed") {
+                    "compile"
+                } else {
+                    "test"
+                };
+                return Err(StageFailure::new(stage, reason));
+            }
+        };
+        let report_digest = Some(report.stable_digest());
+        if report.status() != rheo_code::test_plan::CaseStatus::Matched {
+            let verify = VerifyReport {
+                report_digest: report_digest.clone(),
+                law_replay_matched: report.law_replay.as_ref().map(|replay| replay.matched),
+            };
+            return Err(StageFailure::new(
+                "test",
+                format!(
+                    "plan cases failed: matched {} failed {} refused {}",
+                    report.counts().0,
+                    report.counts().1,
+                    report.counts().2
+                ),
+            )
+            .with_verify(verify));
+        }
+        if let Err(output) = run_cargo(root, &["test", "--quiet"]) {
+            let verify = VerifyReport {
+                report_digest: report_digest.clone(),
+                law_replay_matched: None,
+            };
+            return Err(StageFailure::new(
+                "test",
+                format!("generated crate tests failed: {}", tail(&output)),
+            )
+            .with_verify(verify));
+        }
+        let law_replay_matched = report.law_replay.as_ref().map(|replay| replay.matched);
+        let verify = VerifyReport {
+            report_digest,
+            law_replay_matched,
+        };
+        if law_replay_matched != Some(true) {
+            return Err(StageFailure::new(
+                "law_replay",
+                "no matched runtime law replay in test report",
+            )
+            .with_verify(verify));
+        }
+        Ok(verify)
+    }
+
+    fn mutants(
+        &self,
+        root: &Path,
+        _plan: &Self::Plan,
+        artifact: &Self::Artifact,
+    ) -> Result<MutantReport, StageFailure> {
+        let test_plan = artifact
+            .program
+            .test_plan
+            .as_ref()
+            .ok_or_else(|| StageFailure::new("assemble", "generated program has no test plan"))?;
+        let Some((label, mutant)) = mutate_source(&artifact.source) else {
+            return Err(StageFailure::new(
+                "mutant",
+                "no seeded mutation site in generated source",
+            ));
+        };
+        let mutant_path = root.join("src/main.rs");
+        fs::write(&mutant_path, &mutant)
+            .map_err(|error| StageFailure::new("mutant", format!("write mutant: {error}")))?;
+        let runner = TestRunner::new(root);
+        let mutant_report = runner.run(test_plan);
+        let killed_by_plan = match &mutant_report {
+            Ok(report) => report.status() != rheo_code::test_plan::CaseStatus::Matched,
+            Err(_) => true,
+        };
+        let killed = if killed_by_plan {
+            true
+        } else {
+            run_cargo(root, &["test", "--quiet"]).is_err()
+        };
+        let _ = fs::write(&mutant_path, &artifact.source);
+        let mut survived = Vec::new();
+        if !killed {
+            survived.push(label);
+        }
+        Ok(MutantReport {
+            total: 1,
+            killed: usize::from(killed),
+            survived,
+        })
+    }
+}
+
 /// Run the admission gate in a temporary project root.
 pub fn admit_candidate(
     request: &str,
@@ -188,238 +568,12 @@ pub fn admit_candidate(
     candidate: &CandidateForm,
 ) -> AdmissionReceipt {
     let root = unique_root("admit");
-    let receipt = admit_in(&root, request, baseline, candidate);
+    let backend = CodeAdmissionBackend;
+    let receipt = run_admission(&root, request, baseline, candidate, &backend);
     if std::env::var_os("RHEO_KEEP_ADMISSION_ROOT").is_none() {
         let _ = fs::remove_dir_all(&root);
     }
     receipt
-}
-
-fn admit_in(
-    root: &Path,
-    request: &str,
-    baseline: &LearnedContext,
-    candidate: &CandidateForm,
-) -> AdmissionReceipt {
-    let id = candidate.id();
-    let source_digest = candidate.source_digest();
-    let baseline_plan = match plan_program_with_learned(request, baseline) {
-        Ok(plan) => plan,
-        Err(reason) => {
-            return AdmissionReceipt::refused(
-                &id,
-                &source_digest,
-                "plan",
-                format!("baseline plan failed: {reason}"),
-            );
-        }
-    };
-    let context = candidate.with_candidate(baseline);
-    let plan = match plan_program_with_learned(request, &context) {
-        Ok(plan) => plan,
-        Err(reason) => return AdmissionReceipt::refused(&id, &source_digest, "plan", reason),
-    };
-    if !candidate.applied_in(&plan) {
-        return AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "plan",
-            "candidate form did not match any plan demand".to_string(),
-        );
-    }
-    let baseline_program = match assemble(&baseline_plan, request) {
-        Ok(program) => program,
-        Err(reason) => {
-            return AdmissionReceipt::refused(
-                &id,
-                &source_digest,
-                "assemble",
-                format!("baseline assemble failed: {reason}"),
-            );
-        }
-    };
-    let program = match assemble(&plan, request) {
-        Ok(program) => program,
-        Err(reason) => return AdmissionReceipt::refused(&id, &source_digest, "assemble", reason),
-    };
-    let diff = program_diff(&baseline_program, &program);
-    let source = program.file("src/main.rs").unwrap_or_default().to_string();
-    let baseline_source = baseline_program.file("src/main.rs").unwrap_or_default();
-    let code_changed = strip_comments(&source) != strip_comments(baseline_source);
-    let other_files_changed = program.files.iter().any(|(path, body)| {
-        path != "src/main.rs" && baseline_program.file(path) != Some(body.as_str())
-    });
-    let changed_output = code_changed || other_files_changed;
-    if !changed_output {
-        return AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "assemble",
-            "candidate only changes provenance comments/citations".to_string(),
-        );
-    }
-    let generated_digest = generated_digest(&program);
-    if let Err(reason) = write_program(root, &program) {
-        return AdmissionReceipt::refused(&id, &source_digest, "assemble", reason);
-    }
-    let Some(test_plan) = program.test_plan.clone() else {
-        return AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "assemble",
-            "generated program has no test plan".to_string(),
-        );
-    };
-    let test_plan_id = Some(test_plan.id());
-    let compile = run_cargo(root, &["test", "--no-run", "--quiet"]);
-    if let Err(output) = compile {
-        let mut receipt = AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "compile",
-            format!("cargo test --no-run failed: {}", tail(&output)),
-        );
-        receipt.changed_output = true;
-        receipt.generated_digest = Some(generated_digest);
-        receipt.diff = diff;
-        receipt.test_plan_id = test_plan_id;
-        return receipt;
-    }
-    let runner = TestRunner::new(root);
-    let report = match runner.run(&test_plan) {
-        Ok(report) => report,
-        Err(reason) => {
-            let stage = if reason.contains("build_failed") {
-                "compile"
-            } else {
-                "test"
-            };
-            let mut receipt = AdmissionReceipt::refused(&id, &source_digest, stage, reason);
-            receipt.changed_output = true;
-            receipt.generated_digest = Some(generated_digest);
-            receipt.diff = diff;
-            receipt.test_plan_id = test_plan_id;
-            return receipt;
-        }
-    };
-    let report_digest = Some(report.stable_digest());
-    if report.status() != rheo_code::test_plan::CaseStatus::Matched {
-        let mut receipt = AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "test",
-            format!(
-                "plan cases failed: matched {} failed {} refused {}",
-                report.counts().0,
-                report.counts().1,
-                report.counts().2
-            ),
-        );
-        receipt.changed_output = true;
-        receipt.generated_digest = Some(generated_digest);
-        receipt.diff = diff;
-        receipt.test_plan_id = test_plan_id;
-        receipt.report_digest = report_digest;
-        receipt.law_replay_matched = report.law_replay.as_ref().map(|replay| replay.matched);
-        return receipt;
-    }
-    if let Err(output) = run_cargo(root, &["test", "--quiet"]) {
-        let mut receipt = AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "test",
-            format!("generated crate tests failed: {}", tail(&output)),
-        );
-        receipt.changed_output = true;
-        receipt.generated_digest = Some(generated_digest);
-        receipt.diff = diff;
-        receipt.test_plan_id = test_plan_id;
-        receipt.report_digest = report_digest;
-        return receipt;
-    }
-    let law_replay_matched = report.law_replay.as_ref().map(|replay| replay.matched);
-    if law_replay_matched != Some(true) {
-        let mut receipt = AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "law_replay",
-            "no matched runtime law replay in test report".to_string(),
-        );
-        receipt.changed_output = true;
-        receipt.generated_digest = Some(generated_digest);
-        receipt.diff = diff;
-        receipt.test_plan_id = test_plan_id;
-        receipt.report_digest = report_digest;
-        receipt.law_replay_matched = law_replay_matched;
-        return receipt;
-    }
-    let Some((label, mutant)) = mutate_source(&source) else {
-        let mut receipt = AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "mutant",
-            "no seeded mutation site in generated source".to_string(),
-        );
-        receipt.changed_output = true;
-        receipt.generated_digest = Some(generated_digest);
-        receipt.diff = diff;
-        receipt.test_plan_id = test_plan_id;
-        receipt.report_digest = report_digest;
-        receipt.law_replay_matched = law_replay_matched;
-        return receipt;
-    };
-    let mutant_path = root.join("src/main.rs");
-    if let Err(error) = fs::write(&mutant_path, &mutant) {
-        return AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "mutant",
-            format!("write mutant: {error}"),
-        );
-    }
-    let mutant_report = runner.run(&test_plan);
-    let killed_by_plan = match &mutant_report {
-        Ok(report) => report.status() != rheo_code::test_plan::CaseStatus::Matched,
-        Err(_) => true,
-    };
-    let killed = if killed_by_plan {
-        true
-    } else {
-        run_cargo(root, &["test", "--quiet"]).is_err()
-    };
-    let _ = fs::write(&mutant_path, &source);
-    if !killed {
-        let mut receipt = AdmissionReceipt::refused(
-            &id,
-            &source_digest,
-            "mutant",
-            format!("seeded `{label}` mutant survived tests"),
-        );
-        receipt.changed_output = true;
-        receipt.generated_digest = Some(generated_digest);
-        receipt.diff = diff;
-        receipt.test_plan_id = test_plan_id;
-        receipt.report_digest = report_digest;
-        receipt.law_replay_matched = law_replay_matched;
-        receipt.mutants_total = 1;
-        receipt.mutants_killed = 0;
-        return receipt;
-    }
-    AdmissionReceipt {
-        candidate: id,
-        source_digest,
-        stage: "admitted".to_string(),
-        status: "admitted".to_string(),
-        refused_cause: None,
-        changed_output: true,
-        generated_digest: Some(generated_digest),
-        diff,
-        test_plan_id,
-        report_digest,
-        law_replay_matched,
-        mutants_total: 1,
-        mutants_killed: 1,
-    }
 }
 
 fn unique_root(label: &str) -> PathBuf {
@@ -549,15 +703,14 @@ fn first_number(line: &str) -> Option<(u32, (usize, usize))> {
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index].is_ascii_digit()
-            && (index == 0 || !(bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_'))
+            && (index == 0
+                || !(bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_'))
         {
             let start = index;
             while index < bytes.len() && bytes[index].is_ascii_digit() {
                 index += 1;
             }
-            if index < bytes.len()
-                && (bytes[index].is_ascii_alphabetic() || bytes[index] == b'_')
-            {
+            if index < bytes.len() && (bytes[index].is_ascii_alphabetic() || bytes[index] == b'_') {
                 continue;
             }
             if let Ok(number) = line[start..index].parse::<u32>() {
@@ -660,6 +813,92 @@ mod tests {
             sources: vec!["library:test".to_string()],
             provenance: vec!["library:test#line:2".to_string()],
         })
+    }
+
+    struct StubBackend;
+    impl AdmissionBackend for StubBackend {
+        type Plan = ();
+        type Artifact = ();
+        fn plan(
+            &self,
+            _request: &str,
+            _baseline: &LearnedContext,
+            _candidate: &CandidateForm,
+        ) -> Result<(), StageFailure> {
+            Ok(())
+        }
+        fn applied(&self, _plan: &(), _candidate: &CandidateForm) -> bool {
+            true
+        }
+        fn assemble(
+            &self,
+            _root: &Path,
+            _plan: &(),
+            _request: &str,
+            _baseline: &LearnedContext,
+        ) -> Result<(), StageFailure> {
+            Ok(())
+        }
+        fn artifact_meta(&self, _artifact: &()) -> ArtifactMeta {
+            ArtifactMeta {
+                changed_output: true,
+                generated_digest: Some("stub-generated".to_string()),
+                diff: vec!["changed stub".to_string()],
+                test_plan_id: Some("stub-plan".to_string()),
+            }
+        }
+        fn verify(
+            &self,
+            _root: &Path,
+            _plan: &(),
+            _artifact: &(),
+        ) -> Result<VerifyReport, StageFailure> {
+            Ok(VerifyReport {
+                report_digest: Some("stub-report".to_string()),
+                law_replay_matched: Some(true),
+            })
+        }
+        fn mutants(
+            &self,
+            _root: &Path,
+            _plan: &(),
+            _artifact: &(),
+        ) -> Result<MutantReport, StageFailure> {
+            Ok(MutantReport {
+                total: 1,
+                killed: 1,
+                survived: Vec::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn the_shared_runner_drives_any_backend_through_one_receipt_schema() {
+        let candidate = CandidateForm::Form(LearnedForm {
+            scheme: "law".to_string(),
+            name: "uses_component".to_string(),
+            constraints: Vec::new(),
+            slots: Vec::new(),
+            phases: Vec::new(),
+            tokens: vec!["uses".to_string(), "component".to_string()],
+            expression: "uses_component(?x, ?y) :- has_component(?x, ?y).".to_string(),
+            sources: vec!["library:test".to_string()],
+            provenance: vec!["library:test#line:1".to_string()],
+        });
+        let root = unique_root("stub-backend");
+        let receipt = run_admission(
+            &root,
+            "ignored",
+            &LearnedContext::default(),
+            &candidate,
+            &StubBackend,
+        );
+        assert!(receipt.admitted(), "{receipt:?}");
+        assert_eq!(receipt.generated_digest.as_deref(), Some("stub-generated"));
+        assert_eq!(receipt.test_plan_id.as_deref(), Some("stub-plan"));
+        assert_eq!(receipt.report_digest.as_deref(), Some("stub-report"));
+        assert_eq!(receipt.mutants_killed, 1);
+        assert!(receipt.verify().is_ok());
     }
 
     #[test]

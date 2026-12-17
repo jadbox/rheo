@@ -5,9 +5,12 @@
 //! and effects instead of parallel keyword vocabularies; provenance and tier
 //! travel with the form.
 
-use crate::form::{CONCEPTS, CORE_FORMS, ConceptForm, ConceptRealization, CoreFormSpec};
+use crate::form::{
+    CONCEPTS, CORE_FORMS, ConceptForm, ConceptRealization, CoreFormSpec, match_forms,
+};
 use crate::kinetic::{self, KineticFormSpec};
 use crate::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
+use crate::program_plan::ProgramPlan;
 use crate::spatial::{self, SpatialFormSpec};
 use crate::template::{EffectKind, LearnedTemplate, TEMPLATES, Template};
 use std::collections::{BTreeMap, BTreeSet};
@@ -372,6 +375,8 @@ pub struct FormSpec {
     pub order: Vec<(String, String)>,
     pub guards: Vec<String>,
     pub effects: Vec<String>,
+    /// Named slot defaults from a guide (for example `body.paragraphs = 4`).
+    pub defaults: BTreeMap<String, String>,
     pub body: FormBody,
     pub obligations: Vec<String>,
     pub provenance: FormProvenance,
@@ -537,6 +542,13 @@ impl PlanGoal {
                             demand = demand.cardinality(slot.name.clone(), count);
                         }
                     }
+                } else {
+                    for (key, value) in &spec.defaults {
+                        let slot = key.split('.').next().unwrap_or(key.as_str());
+                        if let Ok(count) = value.parse::<usize>() {
+                            demand = demand.cardinality(slot.to_string(), count);
+                        }
+                    }
                 }
             }
         }
@@ -582,6 +594,7 @@ impl FormSpec {
             order: Vec::new(),
             guards: Vec::new(),
             effects: Vec::new(),
+            defaults: BTreeMap::new(),
             body,
             obligations: Vec::new(),
             provenance: FormProvenance::default(),
@@ -933,11 +946,103 @@ impl FormSpec {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormContractLine {
+    pub form: String,
+    pub slot: String,
+    pub obligation: String,
+    pub realization: String,
+}
+
+/// Project a composed plan to form-based contract lines. Backend adapters may
+/// attach concrete symbols/spans; the obligation projection is shared.
+pub fn contract_lines(plan: &ProgramPlan) -> Vec<FormContractLine> {
+    let mut lines = Vec::new();
+    let mut seen = BTreeSet::new();
+    for matched in match_forms(plan) {
+        for (slot, component) in &matched.slots {
+            let key = (
+                matched.form.name.to_string(),
+                (*slot).to_string(),
+                component.obligation.clone(),
+            );
+            if seen.insert(key) {
+                lines.push(FormContractLine {
+                    form: matched.form.name.to_string(),
+                    slot: (*slot).to_string(),
+                    obligation: component.obligation.clone(),
+                    realization: component.realization_label(),
+                });
+            }
+        }
+    }
+    for component in &plan.components {
+        let key = (
+            "component".to_string(),
+            component.kind.label().to_string(),
+            component.obligation.clone(),
+        );
+        if seen.insert(key) {
+            lines.push(FormContractLine {
+                form: "component".to_string(),
+                slot: component.kind.label().to_string(),
+                obligation: component.obligation.clone(),
+                realization: component.realization_label(),
+            });
+        }
+    }
+    if let Some(spatial) = &plan.spatial {
+        for obligation in &spatial.obligations {
+            lines.push(FormContractLine {
+                form: spatial.form.to_string(),
+                slot: "spatial".to_string(),
+                obligation: obligation.clone(),
+                realization: format!("atoms: {}", spatial.form_names().join(" + ")),
+            });
+        }
+    }
+    if let Some(kinetic) = &plan.kinetic {
+        let form_name = kinetic.forms.join(" + ");
+        for obligation in &kinetic.obligations {
+            lines.push(FormContractLine {
+                form: form_name.clone(),
+                slot: "kinetic".to_string(),
+                obligation: obligation.clone(),
+                realization: format!("{} states", kinetic.states.len()),
+            });
+        }
+    }
+    for learned in &plan.learned {
+        lines.push(FormContractLine {
+            form: format!("{}/{}", learned.scheme, learned.form),
+            slot: "learned".to_string(),
+            obligation: learned.obligation.clone(),
+            realization: learned.sources.join(", "),
+        });
+    }
+    lines
+}
+
+pub fn render_contract(lines: &[FormContractLine]) -> String {
+    lines
+        .iter()
+        .map(|line| {
+            format!(
+                "{}::{}: {} [{}]",
+                line.form, line.slot, line.obligation, line.realization
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// One catalog of built-in and learned forms projected into the shared IR.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct FormCatalog {
     pub builtin: Vec<FormSpec>,
     pub learned: Vec<FormSpec>,
+    /// Guide pack digests participating in this catalog.
+    pub guide_digests: BTreeMap<String, String>,
 }
 
 impl FormCatalog {
@@ -945,6 +1050,7 @@ impl FormCatalog {
         Self {
             builtin: builtin_forms(),
             learned: context.all_form_specs(),
+            guide_digests: BTreeMap::new(),
         }
     }
 
@@ -952,7 +1058,35 @@ impl FormCatalog {
         Self {
             builtin: Vec::new(),
             learned: context.all_form_specs(),
+            guide_digests: BTreeMap::new(),
         }
+    }
+
+    /// Add compiled guide forms with duplicate-id refusal and digest tracking.
+    pub fn add_guide(
+        &mut self,
+        guide_id: impl Into<String>,
+        digest: impl Into<String>,
+        forms: Vec<FormSpec>,
+    ) -> Result<(), String> {
+        let guide_id = guide_id.into();
+        let mut known: BTreeSet<String> = self
+            .builtin
+            .iter()
+            .chain(self.learned.iter())
+            .map(|form| form.id.clone())
+            .collect();
+        for form in &forms {
+            if !known.insert(form.id.clone()) {
+                return Err(format!(
+                    "guide `{guide_id}`: duplicate form id `{}`",
+                    form.id
+                ));
+            }
+        }
+        self.guide_digests.insert(guide_id, digest.into());
+        self.builtin.extend(forms);
+        Ok(())
     }
 
     pub fn find(&self, id: &str) -> Option<&FormSpec> {
@@ -975,6 +1109,15 @@ impl FormCatalog {
 
     pub fn summary(&self) -> (usize, usize) {
         (self.builtin.len(), self.learned.len())
+    }
+
+    /// Stable digest over forms and guide digests; a guide edit changes it.
+    pub fn digest(&self) -> String {
+        let payload = format!(
+            "{:?}|{:?}|{:?}",
+            self.builtin, self.learned, self.guide_digests
+        );
+        format!("{:016x}", crate::canonical::fnv1a64(payload.as_bytes()))
     }
 }
 
@@ -1147,5 +1290,48 @@ mod tests {
         assert_eq!(doc_form.slot("evidence").expect("evidence").cardinality, Cardinality::Many { min: 0, max: None });
         assert_eq!(doc_form.slot("explanation").expect("explanation").grounding, Grounding::Finding);
         assert!(doc_form.applicable(&writing_demand));
+    }
+
+    #[test]
+    fn guide_defaults_and_digests_enter_the_shared_catalog() {
+        let mut catalog = FormCatalog::from_context(&LearnedContext::default());
+        let paper = FormSpec {
+            slots: vec![
+                FormSlot::typed("body", SlotKind::Paragraph)
+                    .cardinality(Cardinality::Many { min: 1, max: None }),
+                FormSlot::typed("thesis", SlotKind::Claim).grounding(Grounding::Finding),
+            ],
+            effects: vec!["paper_sections".to_string()],
+            defaults: BTreeMap::from([("body.paragraphs".to_string(), "4".to_string())]),
+            ..FormSpec::new(
+                "paper",
+                FormScheme::Composite,
+                FormBody::Composite { members: Vec::new() },
+                FormTier::Observed,
+            )
+        };
+        catalog
+            .add_guide("writing", "guide-digest-1", vec![paper])
+            .expect("guide");
+        let before = catalog.digest();
+        let default_demand = PlanGoal::new("generate")
+            .shape("paper")
+            .topic("clifford_algebra")
+            .demand(&catalog);
+        assert_eq!(default_demand.cardinality_of("body"), Some(4));
+        let override_demand = PlanGoal::new("generate")
+            .shape("paper")
+            .count(2)
+            .demand(&catalog);
+        assert_eq!(override_demand.cardinality_of("body"), Some(2));
+        let duplicate = catalog.add_guide(
+            "writing-2",
+            "guide-digest-2",
+            vec![catalog.find("paper").unwrap().clone()],
+        );
+        assert!(duplicate.is_err());
+        let mut changed = catalog.clone();
+        changed.guide_digests.insert("writing".to_string(), "guide-digest-2".to_string());
+        assert_ne!(before, changed.digest());
     }
 }
