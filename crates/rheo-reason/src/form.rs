@@ -734,9 +734,13 @@ pub fn compose_named(selected: &[&str]) -> Result<Vec<&'static ConceptForm>, Str
 pub fn select_concepts(request: &str, has_controls: bool) -> Vec<&'static str> {
     let lower = crate::presentation::planning_text(request);
     let mut selected = vec!["grid_board"];
-    let adversary = ["ghost", "enem", "adversar"]
+    let pickup = ["pellet", "dot", "coin", "collect"]
         .iter()
         .any(|cue| lower.contains(cue));
+    let adversary = pickup
+        || ["ghost", "enem", "adversar", "monster"]
+            .iter()
+            .any(|cue| lower.contains(cue));
     let falling = ["falling", "gravity", "falls", "drops"]
         .iter()
         .any(|cue| lower.contains(cue));
@@ -1033,6 +1037,26 @@ mod tests {
         assert!(closure.iter().any(|form| form.name == "collectible_field"));
         let conflict = compose_named(&["wrap_motion", "paddle_motion"]).expect_err("conflict");
         assert!(conflict.contains("conflicting form concepts"), "{conflict}");
+    }
+
+    #[test]
+    fn descriptive_collect_and_monster_prose_selects_the_role_surface() {
+        for request in [
+            "a 12x12 grid game where a player collects gems, avoids monsters, and keeps score with arrow keys",
+            "a 12x12 grid game where a player collects coins and keeps score with arrow keys",
+        ] {
+            let plan = plan_program(request).expect("collectible game plan");
+            let names = select_concepts(request, true);
+            assert!(names.contains(&"maze_surface"), "{names:?}");
+            assert!(
+                plan.components.iter().any(|component| {
+                    component.kind == ComponentKind::State
+                        && component.realization == Realization::Template("role_state")
+                }),
+                "{request}: {:?}",
+                plan.components
+            );
+        }
     }
 
     #[test]
