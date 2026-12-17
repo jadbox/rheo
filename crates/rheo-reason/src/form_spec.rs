@@ -7,7 +7,7 @@
 
 use crate::form::{CONCEPTS, CORE_FORMS, ConceptForm, ConceptRealization, CoreFormSpec};
 use crate::kinetic::{self, KineticFormSpec};
-use crate::learned::{LearnedForm, LearnedKinetic, LearnedSpatial};
+use crate::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use crate::spatial::{self, SpatialFormSpec};
 use crate::template::{EffectKind, TEMPLATES, Template};
 use std::collections::BTreeSet;
@@ -528,6 +528,51 @@ impl FormSpec {
     }
 }
 
+/// One catalog of built-in and learned forms projected into the shared IR.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct FormCatalog {
+    pub builtin: Vec<FormSpec>,
+    pub learned: Vec<FormSpec>,
+}
+
+impl FormCatalog {
+    pub fn from_context(context: &LearnedContext) -> Self {
+        Self {
+            builtin: builtin_forms(),
+            learned: context.all_form_specs(),
+        }
+    }
+
+    pub fn from_learned_only(context: &LearnedContext) -> Self {
+        Self {
+            builtin: Vec::new(),
+            learned: context.all_form_specs(),
+        }
+    }
+
+    pub fn find(&self, id: &str) -> Option<&FormSpec> {
+        self.learned
+            .iter()
+            .chain(self.builtin.iter())
+            .find(|form| form.id == id)
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &FormSpec> {
+        self.builtin.iter().chain(self.learned.iter())
+    }
+
+    pub fn learned_applicable(&self, demand: &FormDemand) -> Vec<&FormSpec> {
+        self.learned
+            .iter()
+            .filter(|form| form.applicable(demand))
+            .collect()
+    }
+
+    pub fn summary(&self) -> (usize, usize) {
+        (self.builtin.len(), self.learned.len())
+    }
+}
+
 /// Project every built-in concept, template, core, spatial, and kinetic form.
 pub fn builtin_forms() -> Vec<FormSpec> {
     let mut forms = Vec::new();
@@ -621,5 +666,15 @@ mod tests {
         assert_eq!(spec.shared_effects(&demand), 2);
         assert!(spec.applicable(&demand));
         assert!(!FormSpec::from_template(&TEMPLATES[0]).applicable(&FormDemand::new()));
+        let context = LearnedContext {
+            model_id: Some("model_test".to_string()),
+            forms: vec![learned],
+            ..Default::default()
+        };
+        let catalog = FormCatalog::from_context(&context);
+        assert_eq!(catalog.summary().1, 1);
+        assert!(catalog.find("loop_when").is_some());
+        assert!(catalog.find("role_state").is_some());
+        assert_eq!(catalog.learned_applicable(&demand).len(), 1);
     }
 }

@@ -433,3 +433,14 @@ token lists alone. `LearnedContext::all_form_specs` exposes every model layer
 in one catalog view; the CLI still loads shape/domain/structural files
 separately (T38 open). Tests: `form_spec::` 2, `learned::` 3, `form::` 7,
 `rheo-code` 122, CLI build 9/10 + generate 7; clippy clean.
+
+
+**Phase 3 / T38: one model compiler and form catalog (2026-12-16).**
+`rheo-host::form_model` now owns the single path from
+`shape-model.rheom`, `domain-model.rheom`, and `structural-model.rheom` into
+one `LearnedContext` plus `CompiledFormModel { context, catalog }`; the CLI
+`library::learned_context` delegates to `load_compiled`. `FormCatalog` in
+`rheo-reason::form_spec` exposes built-in and learned forms in the shared IR
+with lookup and typed demand filtering. Model id composition works with any
+subset of shape/domain/structural layers, and a temp-directory test verifies
+structural-only compilation and builtin+learned catalog lookup.

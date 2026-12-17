@@ -667,7 +667,7 @@
   operation forms through shared slots/effects; existing learned-form tests
   remain green.
 
-- [~] **Phase 3 / T38 — One model compiler path for shape, domain, and structural forms.**
+- [x] **Phase 3 / T38 — One model compiler path for shape, domain, and structural forms.**
   Compile `shape-model.rheom`, `domain-model.rheom`, and
   `structural-model.rheom` through one form compiler into `FormSpec`s (schemes:
   construction/conditional/operation/term/law/spatial/kinetic), preserving
@@ -676,9 +676,12 @@
   *Falsifier:* a model layer bypasses the form IR; removing a form source does
   not remove its typed form/digest; provenance is reconstructed differently in
   CLI and reasoner.
-  *Progress (2026-12-16):* `LearnedContext::all_form_specs` now projects every
-  shape/domain/spatial/kinetic form with model provenance; CLI still loads the
-  three model files separately and needs the single compiler/catalog.
+  *Done (2026-12-16):* `rheo_host::form_model::{load_context,load_compiled}`
+  compiles shape/domain/structural models through one path and builds
+  `CompiledFormModel { context, catalog }` over `FormCatalog`; CLI
+  `library::learned_context` now delegates to `load_compiled`. Tests cover a
+  temp structural model with no shape/domain files and assert catalog lookup
+  of both learned and built-in forms.
 
 - [ ] **Phase 3 / T39 — Candidate learned-form admission gate.**
   A candidate learned form/template from books must be instantiated into a plan,
