@@ -4002,6 +4002,7 @@ pub fn retract_domain(dir: &Path, domain_id: &str, reason: &str) -> Result<Domai
     crate::ledger::append_domain_projection(&mut ledger, &model)?;
     crate::ledger::save(dir, &ledger)?;
     save_domain_model(dir, &model, &manifest)?;
+    let _ = crate::form_model::refresh_holon_projections(Some(dir));
     Ok(model)
 }
 

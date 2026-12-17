@@ -3202,11 +3202,89 @@ pub(crate) fn maybe_remove_impact(
     Ok(Some(ExitCode::SUCCESS))
 }
 
+/// Record a program plan/build query in the model ledger when one exists,
+/// using the plan's own participation receipt rather than re-deriving a
+/// prompt-only demand.
+fn record_program_query(
+    request: &str,
+    participation: &rheo_reason::form_spec::FormParticipation,
+    refusal: Option<&str>,
+) {
+    let Ok(dir) = rheo_host::model::model_dir(None) else {
+        return;
+    };
+    if !rheo_host::ledger::ledger_path(&dir).exists() {
+        return;
+    }
+    let _ = rheo_host::ledger::record_query_participation(
+        &dir,
+        &format!("query:{}", request.trim()),
+        participation,
+        refusal.map(str::to_string),
+    );
+}
+
+fn record_program_refusal(request: &str, refusal: &str) {
+    let Ok(dir) = rheo_host::model::model_dir(None) else {
+        return;
+    };
+    if !rheo_host::ledger::ledger_path(&dir).exists() {
+        return;
+    }
+    let learned = crate::library::learned_context();
+    let catalog = rheo_reason::form_spec::FormCatalog::from_context(&learned);
+    let participation = catalog.participation_from_prompt(request);
+    let _ = rheo_host::ledger::record_query_participation(
+        &dir,
+        &format!("query:{}", request.trim()),
+        &participation,
+        Some(refusal.to_string()),
+    );
+}
+
+fn movement_json(program: &rheo_code::assemble::GeneratedProgram) -> serde_json::Value {
+    serde_json::json!({
+        "participation": program.participation.to_json(),
+        "active_information": program.active_information.as_ref().map(|graph| graph.to_json()),
+        "mirror_report": program.mirror_report.as_ref().map(|mirror| mirror.to_json()),
+    })
+}
+
+fn print_build_json(program: &rheo_code::assemble::GeneratedProgram, dir: &std::path::Path) {
+    let mut value = movement_json(program);
+    if let Some(object) = value.as_object_mut() {
+        object.insert("status".to_string(), serde_json::json!("ok"));
+        object.insert(
+            "built".to_string(),
+            serde_json::json!(dir.display().to_string()),
+        );
+        object.insert("derived".to_string(), serde_json::json!(program.derived));
+        object.insert("templated".to_string(), serde_json::json!(program.templated));
+        object.insert("files".to_string(), serde_json::json!(program
+            .files
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>()));
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&value) {
+        println!("{text}");
+    }
+}
+
+fn build_say(json: bool, message: &str) {
+    if json {
+        eprintln!("{message}");
+    } else {
+        println!("{message}");
+    }
+}
+
 /// `build <feature sentence> into <dir>`: assemble the plan, write the files,
 /// then verify with the target crate's tests and its demo.
 pub(crate) fn maybe_build(
     prompt: &str,
     root: Option<&std::path::Path>,
+    json: bool,
 ) -> Result<Option<ExitCode>, String> {
     // A literal named-file action owns its payload; code words inside the
     // payload (`cli`, `for`, `match`) must not select a program build.
@@ -3229,7 +3307,7 @@ pub(crate) fn maybe_build(
                 "a build needs a target directory: `build <sentence> into <dir>`".to_string(),
             );
         }
-        return build_into(request, dir).map(Some);
+        return build_into(request, dir, json).map(Some);
     }
     // `create/make <sentence>` assembles into the current directory when
     // the sentence selects a program family; anything else falls through
@@ -3260,7 +3338,7 @@ pub(crate) fn maybe_build(
                 dir.display()
             ));
         }
-        return build_into(request, dir).map(Some);
+        return build_into(request, dir, json).map(Some);
     }
     Ok(None)
 }
@@ -3303,11 +3381,18 @@ fn assemble_request_program(request: &str) -> Result<(rheo_code::assemble::Gener
 /// Assemble one sentence into a program under `dir`, then verify it with
 /// the target's own tests and demo. Shared by `build … into <dir>` and
 /// the `create/make …` form (current directory).
-fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> {
+fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCode, String> {
     // The sentence selects the family. A ranked frequency is its own
     // mechanism; a sentence with no grid may still be a line-stream CLI;
     // anything else refuses.
-    let (program, typescript) = assemble_request_program(request)?;
+    let (program, typescript) = match assemble_request_program(request) {
+        Ok(program) => program,
+        Err(reason) => {
+            record_program_refusal(request, "build_refused");
+            return Err(reason);
+        }
+    };
+    record_program_query(request, &program.participation, None);
     let plan_name = "cli";
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     for (path, source) in &program.files {
@@ -3319,18 +3404,21 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
         std::fs::write(&target, source)
             .map_err(|error| format!("{}: {error}", target.display()))?;
     }
-    println!(
-        "built `{}` into {}: {} derived, {} templated",
-        plan_name,
-        dir.display(),
-        program.derived.len(),
-        program.templated.len()
+    build_say(
+        json,
+        &format!(
+            "built `{}` into {}: {} derived, {} templated",
+            plan_name,
+            dir.display(),
+            program.derived.len(),
+            program.templated.len()
+        ),
     );
     for name in &program.derived {
-        println!("  derived   {name}");
+        build_say(json, &format!("  derived   {name}"));
     }
     for name in &program.templated {
-        println!("  template  {name}");
+        build_say(json, &format!("  template  {name}"));
     }
     if let Some(test_plan) = &program.test_plan {
         for citation in &test_plan.acceptance {
@@ -3339,7 +3427,7 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
                 .strip_prefix("<learned-form:")
                 .and_then(|form| form.strip_suffix('>'))
             {
-                println!("  learned   {form}: {}", citation.sentence);
+                build_say(json, &format!("  learned   {form}: {}", citation.sentence));
             }
         }
     }
@@ -3370,7 +3458,7 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
         .map(str::to_string)
         .collect::<Vec<_>>()
         .join("; ");
-    println!("{passed}");
+    build_say(json, &passed);
     if let Some(test_plan) = &program.test_plan {
         let runner = rheo_host::test_runner::TestRunner::new(dir);
         let max_iterations = std::env::var("RHEO_TEST_ITERATIONS")
@@ -3402,7 +3490,7 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
                     }
                 }
                 if changed {
-                    println!("revision after failed pass: templates re-emitted");
+                    build_say(json, "revision after failed pass: templates re-emitted");
                 } else {
                     eprintln!("revision found no template delta; keeping failure report");
                     let _ = report;
@@ -3411,23 +3499,32 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
             },
         )
         .map_err(|error| format!("test plan: {error}"))?;
-        print!("{}", outcome.report.render_text());
-        println!(
-            "iterations: {}/{}",
-            outcome.iterations, max_iterations
-        );
-        println!("test report: {}", outcome.report_path.display());
+        if json {
+            eprintln!("{}", outcome.report.render_text());
+            eprintln!("iterations: {}/{}", outcome.iterations, max_iterations);
+            eprintln!("test report: {}", outcome.report_path.display());
+        } else {
+            print!("{}", outcome.report.render_text());
+            println!("iterations: {}/{}", outcome.iterations, max_iterations);
+            println!("test report: {}", outcome.report_path.display());
+        }
         if outcome.report.status() != rheo_code::test_plan::CaseStatus::Matched {
             return Err(format!(
                 "the generated program did not match its test plan:\n{}",
                 outcome.report.render_text()
             ));
         }
+        if json {
+            print_build_json(&program, dir);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     // A TypeScript crate is a library: its node tests are the demonstration.
     if typescript {
-        println!("node --test: ok");
+        build_say(json, "node --test: ok");
+        if json {
+            print_build_json(&program, dir);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     // A CLI reads its sample from stdin; a game renders demo frames.
@@ -3454,7 +3551,13 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
                 String::from_utf8_lossy(&demo.stderr)
             ));
         }
-        println!("cli: {}", String::from_utf8_lossy(&demo.stdout).trim());
+        build_say(
+            json,
+            &format!("cli: {}", String::from_utf8_lossy(&demo.stdout).trim()),
+        );
+        if json {
+            print_build_json(&program, dir);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let demo = command
@@ -3473,13 +3576,16 @@ fn build_into(request: &str, dir: &std::path::Path) -> Result<ExitCode, String> 
         .find(|line| line.starts_with("demo:"))
         .unwrap_or("demo ran")
         .to_string();
-    println!("{last}");
+    build_say(json, &last);
+    if json {
+        print_build_json(&program, dir);
+    }
     Ok(ExitCode::SUCCESS)
 }
 
 /// `plan <feature sentence>`: a program plan whose components are selected by
 /// effect signature. A feature sentence without a grid is not a plan prompt.
-pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, String> {
+pub(crate) fn maybe_program_plan(prompt: &str, json: bool) -> Result<Option<ExitCode>, String> {
     let lower = prompt.trim().to_lowercase();
     let Some(rest) = lower.strip_prefix("plan ") else {
         return Ok(None);
@@ -3496,8 +3602,50 @@ pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, Strin
                 .to_string(),
         );
     }
-    let plan = rheo_reason::program_plan::plan_program(rest)?;
+    let plan = match rheo_host::model::model_dir(None) {
+        Ok(dir) => match rheo_host::form_model::load_snapshot(Some(&dir)) {
+            Ok(snapshot)
+                if snapshot
+                    .learning_ledger
+                    .as_ref()
+                    .is_some_and(|ledger| !ledger.feedback_removed().is_empty()) =>
+            {
+                snapshot.plan_program(rest)?
+            }
+            _ => rheo_reason::program_plan::plan_program(rest)?,
+        },
+        Err(_) => rheo_reason::program_plan::plan_program(rest)?,
+    };
+    record_program_query(rest, &plan.participation, None);
     let (derived, templates, missing) = plan.summary();
+    if json {
+        let value = serde_json::json!({
+            "status": "ok",
+            "plan": {
+                "name": plan.name,
+                "surface": plan.surface.label(),
+                "derived": derived,
+                "templates": templates,
+                "missing": missing,
+                "components": plan.components.iter().map(|component| serde_json::json!({
+                    "kind": component.kind.label(),
+                    "realization": component.realization.label(),
+                    "obligation": component.obligation,
+                    "params": component.params,
+                    "support": component.support,
+                })).collect::<Vec<_>>(),
+                "fingerprint": rheo_reason::program_plan::plan_fingerprint(&plan),
+            },
+            "participation": plan.participation.to_json(),
+            "active_information": plan.active_information().ok().map(|graph| graph.to_json()),
+            "mirror_report": plan.mirror_report().to_json(),
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+        );
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     println!(
         "plan `{}`: {derived} derived, {templates} template, {missing} missing",
         plan.name

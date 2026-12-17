@@ -558,6 +558,13 @@ pub fn receipt_snapshot_digest(root: &Path) -> Option<String> {
 
 /// Load and verify one snapshot of all model layers.
 pub fn load_snapshot(explicit: Option<&Path>) -> Result<CompiledModelSnapshot, String> {
+    load_snapshot_inner(explicit, true)
+}
+
+fn load_snapshot_inner(
+    explicit: Option<&Path>,
+    verify_holon: bool,
+) -> Result<CompiledModelSnapshot, String> {
     let dir = model::model_dir(explicit)?;
     let dir = fs::canonicalize(&dir).unwrap_or(dir);
     let learning_ledger = ledger::load(&dir)?;
@@ -757,8 +764,30 @@ pub fn load_snapshot(explicit: Option<&Path>) -> Result<CompiledModelSnapshot, S
         structural_value,
         guide_source,
     };
-    snapshot.verify_holon_projections()?;
+    if verify_holon {
+        snapshot.verify_holon_projections()?;
+    }
     Ok(snapshot)
+}
+
+/// Refresh the ledger's derived holon projections and distinction events from
+/// the current model layers. This is an append-only derivation, not a second
+/// store: a subsequent `load_snapshot` verifies the same views from the log.
+pub fn refresh_holon_projections(explicit: Option<&Path>) -> Result<bool, String> {
+    let snapshot = load_snapshot_inner(explicit, false)?;
+    let mut ledger_model = ledger::load(&snapshot.dir)?.unwrap_or_default();
+    let mut added = false;
+    if let Some(shape) = &snapshot.shape_model {
+        added |= ledger::append_shape_projection(&mut ledger_model, shape)?;
+    }
+    if let Some(domain) = &snapshot.domain_model {
+        added |= ledger::append_domain_projection(&mut ledger_model, domain)?;
+    }
+    added |= snapshot.append_holon_projections(&mut ledger_model)?;
+    if added {
+        ledger::save(&snapshot.dir, &ledger_model)?;
+    }
+    Ok(added)
 }
 
 /// Load and compile every form layer from the model directory.

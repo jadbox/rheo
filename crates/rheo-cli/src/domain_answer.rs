@@ -295,11 +295,10 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                         "source": {"kind": "model", "model_id": model.model_id},
                         "reason_code": "model_unmatched",
                         "reason": "no model-derived answer for this question",
-                        "next": participation
-                            .latent
-                            .iter()
-                            .map(|latent| format!("activate {}: {}", latent.id, latent.cause))
-                            .collect::<Vec<_>>(),
+                        "next": [format!(
+                            "rephrase the question or add evidence: {} latent form(s) in `participation.latent`",
+                            participation.latent.len()
+                        )],
                         "rows": [],
                         "model_id": model.model_id,
                         "tier": plugin_api::Tier::Inferred.title(),

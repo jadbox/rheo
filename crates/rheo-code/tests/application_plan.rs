@@ -2,9 +2,11 @@
 //! and obligation-driven refusals.
 
 use rheo_code::assemble::{
-    assemble, assemble_board_with_learned, assemble_counts, assemble_counts_from_plan,
-    assemble_http_with_learned, assemble_retry_with_learned, learned_code_receipt,
-    plan_board_request, plan_counts, plan_http, plan_lines, plan_retry,
+    GeneratedProgram, assemble, assemble_board_with_learned, assemble_counts,
+    assemble_counts_from_plan, assemble_http, assemble_http_with_learned, assemble_lines,
+    assemble_marks_ts, assemble_neighbour_count, assemble_retry, assemble_retry_with_learned,
+    assemble_task_list, assemble_word_count, learned_code_receipt, plan_board_request,
+    plan_counts, plan_http, plan_lines, plan_retry,
 };
 use rheo_code::feature_spec::parse_prompt;
 use rheo_code::generator::generate_feature_with_learned;
@@ -575,4 +577,137 @@ fn emitted_program_carries_active_information_graph_and_limited_mirror() {
     // gone, the artifact now cites nothing and verification refuses.
     assert_eq!(before_artifacts, stripped.artifact_digest());
     assert!(stripped.verify().is_err());
+}
+
+fn assert_surface_receipt(label: &str, program: &GeneratedProgram) {
+    let graph = program
+        .active_information
+        .as_ref()
+        .unwrap_or_else(|| panic!("{label}: missing active information graph"));
+    graph
+        .verify()
+        .unwrap_or_else(|error| panic!("{label}: active graph: {error}"));
+    assert!(
+        !graph.artifacts.is_empty(),
+        "{label}: no emitted artifact citation"
+    );
+    let mirror = program
+        .mirror_report
+        .as_ref()
+        .unwrap_or_else(|| panic!("{label}: missing mirror report"));
+    assert!(
+        !mirror.omissions.is_empty(),
+        "{label}: mirror omitted nothing"
+    );
+    let code_files: Vec<&(String, String)> = program
+        .files
+        .iter()
+        .filter(|(path, _)| path.ends_with(".rs") || path.ends_with(".ts"))
+        .collect();
+    assert!(!code_files.is_empty(), "{label}: no code files");
+    for (path, source) in &code_files {
+        assert!(
+            source.contains("Movement premise:") || source.contains("Active information:"),
+            "{label}: {path} lacks premise citation:\n{source}"
+        );
+    }
+    for (path, source) in &code_files {
+        if path.contains("test") {
+            assert!(
+                source.contains("Movement premise:"),
+                "{label}: test {path} lacks premise citation:\n{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_surface_assembler_carries_premise_and_mirror_receipts() {
+    let cases: Vec<(&str, GeneratedProgram)> = vec![
+        (
+            "grid",
+            assemble(
+                &plan_program("a 20x20 maze with ghosts, pellets, score, arrows").expect("grid"),
+                "maze",
+            )
+            .expect("grid program"),
+        ),
+        (
+            "lines",
+            assemble_lines("a cli that counts lines from stdin").expect("lines"),
+        ),
+        (
+            "task_list",
+            assemble_task_list("a task list cli").expect("tasks"),
+        ),
+        (
+            "word_count",
+            assemble_word_count("a cli that counts words from stdin").expect("words"),
+        ),
+        (
+            "counts",
+            assemble_counts("a cli that reads words from stdin and prints the ten most common ones")
+                .expect("counts"),
+        ),
+        (
+            "board",
+            assemble_board_with_learned(
+                "a 3x3 tic tac toe with X and O and win detection",
+                &LearnedContext::default(),
+            )
+            .expect("board"),
+        ),
+        (
+            "marks_ts",
+            assemble_marks_ts("a 3x3 tic tac toe with X and O in typescript").expect("ts"),
+        ),
+        (
+            "neighbour",
+            assemble_neighbour_count("a 5x5 grid that counts neighbours").expect("neighbour"),
+        ),
+        (
+            "http",
+            assemble_http("a Rust HTTP server with GET /hello that returns hello").expect("http"),
+        ),
+        (
+            "retry",
+            assemble_retry(
+                "a program that connects to a TCP server and retries five times with doubling delay",
+            )
+            .expect("retry"),
+        ),
+        (
+            "storage",
+            rheo_code::sqlite_kv::generate_and_plan(&sqlite_feature())
+                .expect("storage")
+                .0,
+        ),
+        (
+            "construction",
+            rheo_code::construction::generate_game_loop(
+                &rheo_code::construction::ConstructionPlan {
+                    shape_id: "game_loop".to_string(),
+                    name: "game_loop".to_string(),
+                    slots: std::collections::BTreeMap::new(),
+                    constraints: vec![
+                        "input_before_logic".to_string(),
+                        "logic_before_render".to_string(),
+                    ],
+                    roles: vec![
+                        "state".to_string(),
+                        "input".to_string(),
+                        "rules".to_string(),
+                        "render".to_string(),
+                        "running".to_string(),
+                    ],
+                    surface: "rust:manual_loop".to_string(),
+                },
+                "game loop",
+            )
+            .expect("construction"),
+        ),
+    ];
+    for (label, program) in &cases {
+        assert_surface_receipt(label, program);
+    }
 }

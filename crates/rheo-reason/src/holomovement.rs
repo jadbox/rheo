@@ -125,6 +125,10 @@ impl EnfoldedForm {
         serde_json::to_string(&self.to_value()).expect("holon value serializes")
     }
 
+    pub fn to_json(&self) -> Value {
+        self.to_value()
+    }
+
     pub fn from_projection(text: &str) -> Result<Self, String> {
         let line = text
             .lines()
@@ -216,7 +220,7 @@ impl EnfoldedForm {
                     .and_then(Value::as_str)
                     .unwrap_or("none");
                 let mut slot = FormSlot::new(name.to_string());
-                slot.kind = SlotKind::from_slot_name(kind);
+                slot.kind = SlotKind::from_label(kind);
                 slot.cardinality = parse_cardinality(cardinality)?;
                 slot.required = required;
                 slot.grounding = Grounding::parse(grounding);
@@ -657,8 +661,11 @@ pub fn enfold(form: &FormSpec, source: EnfoldSource) -> Result<EnfoldedForm, Str
     }
     let mut enfolded = EnfoldedForm::from_form(&cited);
     enfolded.counterexamples.push(format!(
-        "source witness: {} `{}` [{}]",
-        source.kind, source.source, source.span
+        "source witness: {} `{}` [{}]: {}",
+        source.kind,
+        source.source,
+        source.span,
+        source.text.trim()
     ));
     Ok(enfolded)
 }
@@ -1147,6 +1154,27 @@ impl ActiveInformationGraph {
         before != self.premises.len()
     }
 
+    pub fn to_json(&self) -> Value {
+        json!({
+            "demand": self.demand,
+            "premises": self.premises.iter().map(|premise| json!({
+                "id": premise.id,
+                "causal": premise.causal,
+                "witness": premise.witness,
+            })).collect::<Vec<_>>(),
+            "artifacts": self.artifacts.iter().map(|artifact| json!({
+                "id": artifact.id,
+                "premise": artifact.premise,
+                "witness": artifact.witness,
+            })).collect::<Vec<_>>(),
+            "advisory": self.advisory,
+            "edges": self.edges.iter().map(|(from, to)| json!([from, to])).collect::<Vec<_>>(),
+            "output_digest": self.output_digest,
+            "artifact_digest": self.artifact_digest(),
+            "digest": self.digest(),
+        })
+    }
+
     pub fn causal_count(&self) -> usize {
         self.premises
             .iter()
@@ -1334,6 +1362,28 @@ pub struct MirrorReport {
     pub falsifiers: Vec<(String, String)>,
     pub omissions: Vec<String>,
     pub revision_triggers: Vec<String>,
+}
+
+impl MirrorReport {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "active_forms": self.active_forms,
+            "omitted_forms": self.omitted_forms.iter().map(|form| json!({
+                "id": form.id,
+                "scheme": form.scheme,
+                "cause": form.cause,
+                "missing_slots": form.missing_slots,
+                "missing_effects": form.missing_effects,
+                "missing_phases": form.missing_phases,
+                "missing_requires": form.missing_requires,
+                "blocked_by_conflicts": form.blocked_by_conflicts,
+                "out_of_scope": form.out_of_scope,
+            })).collect::<Vec<_>>(),
+            "falsifiers": self.falsifiers,
+            "omissions": self.omissions,
+            "revision_triggers": self.revision_triggers,
+        })
+    }
 }
 
 pub fn mirror_report(catalog: &FormCatalog, demand: &FormDemand) -> MirrorReport {
@@ -2156,6 +2206,53 @@ mod tests {
                 after.re_enfold().expect("after re-enfold").provenance,
                 after_enfolded.provenance
             );
+        }
+    }
+
+    #[test]
+    fn every_catalog_form_unfolds_to_every_surface_and_re_enfolds_exactly() {
+        let catalog = FormCatalog::from_context(&LearnedContext::default());
+        let surfaces = [
+            ProjectionSurface::Prose,
+            ProjectionSurface::Code,
+            ProjectionSurface::Plan,
+            ProjectionSurface::Test,
+            ProjectionSurface::Answer,
+            ProjectionSurface::GameLoop,
+            ProjectionSurface::CliPipeline,
+            ProjectionSurface::HttpRoute,
+            ProjectionSurface::StorageFlow,
+        ];
+        let mut count = 0usize;
+        for form in catalog.all() {
+            let mut enfolded = EnfoldedForm::from_form(form);
+            enfolded.counterexamples.push(format!("probe:{}", form.id));
+            for surface in surfaces {
+                let projection = unfold_form(&enfolded, surface);
+                let refolded = projection
+                    .re_enfold()
+                    .unwrap_or_else(|error| panic!("{}:{}: {error}", form.id, surface.label()));
+                assert_eq!(refolded, enfolded, "{} failed {}", form.id, surface.label());
+                assert_eq!(refolded.key, form_key(form).0);
+                assert_eq!(refolded.provenance, form.provenance);
+                assert_eq!(refolded.body, form.body);
+                assert_eq!(refolded.slots, form.slots);
+                assert_eq!(refolded.requires, form.requires);
+                assert_eq!(refolded.conflicts, form.conflicts);
+                assert_eq!(refolded.scope, form.scope);
+                assert_eq!(refolded.counterexamples, enfolded.counterexamples);
+            }
+            let by_key = unfold_key(&catalog, &enfolded.key, ProjectionSurface::Plan)
+                .unwrap_or_else(|error| panic!("{}: {error}", form.id));
+            assert_eq!(by_key.key, enfolded.key);
+            assert_eq!(by_key.surface, ProjectionSurface::Plan);
+            count += 1;
+        }
+        assert!(count > 0);
+        let graph = FormGraph::from_catalog(&catalog);
+        graph.verify().expect("every builtin form has provenance and a relation edge");
+        for form in catalog.all() {
+            assert!(graph.closure(form.id.as_str()).is_some(), "closure missing {}", form.id);
         }
     }
 }

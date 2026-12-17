@@ -825,6 +825,7 @@ pub fn record_movement_feedback(
     if added {
         save(dir, &ledger)?;
     }
+    let _ = crate::form_model::refresh_holon_projections(Some(dir));
     Ok(Some(event_id))
 }
 

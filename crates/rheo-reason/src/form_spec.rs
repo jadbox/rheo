@@ -185,6 +185,34 @@ impl SlotKind {
         }
     }
 
+    pub fn from_label(label: &str) -> Self {
+        match label {
+            "state" => Self::State,
+            "input" => Self::Input,
+            "logic" => Self::Logic,
+            "render" => Self::Render,
+            "role" => Self::Role,
+            "guard" => Self::Guard,
+            "event" => Self::Event,
+            "transition" => Self::Transition,
+            "window" => Self::Window,
+            "resource" => Self::Resource,
+            "schedule" => Self::Schedule,
+            "power" => Self::Power,
+            "goal" => Self::Goal,
+            "layout" => Self::Layout,
+            "statement" => Self::Statement,
+            "claim" => Self::Claim,
+            "evidence" => Self::Evidence,
+            "explanation" => Self::Explanation,
+            "paragraph" => Self::Paragraph,
+            "section" => Self::Section,
+            "term" => Self::Term,
+            "param" | "template_param" | "template-param" => Self::TemplateParam,
+            other => Self::Other(other.to_string()),
+        }
+    }
+
     pub fn label(&self) -> &str {
         match self {
             Self::State => "state",
@@ -1208,6 +1236,32 @@ pub fn render_contract(lines: &[FormContractLine]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+impl FormParticipation {
+    /// Canonical JSON view used by CLI answers/receipts.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "demand_slots": self.demand_slots,
+            "demand_effects": self.demand_effects,
+            "demand_phases": self.demand_phases,
+            "active": self.active,
+            "active_keys": self.active_keys,
+            "latent": self.latent.iter().map(|form| serde_json::json!({
+                "id": form.id,
+                "scheme": form.scheme,
+                "cause": form.cause,
+                "missing_slots": form.missing_slots,
+                "missing_effects": form.missing_effects,
+                "missing_phases": form.missing_phases,
+                "missing_requires": form.missing_requires,
+                "blocked_by_conflicts": form.blocked_by_conflicts,
+                "out_of_scope": form.out_of_scope,
+            })).collect::<Vec<_>>(),
+            "rejected_conflicts": self.rejected_conflicts,
+            "falsifiers": self.falsifiers,
+        })
+    }
 }
 
 /// One form that could participate in a query but did not activate, with the

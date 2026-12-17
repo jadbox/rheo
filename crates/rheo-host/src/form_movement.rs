@@ -9,7 +9,7 @@ use rheo_reason::holomovement::{
     unfold_form,
 };
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const ALL_SURFACES: [ProjectionSurface; 9] = [
     ProjectionSurface::Prose,
@@ -29,9 +29,10 @@ pub struct MovementDenominators {
     pub builtin_forms: usize,
     pub learned_forms: usize,
     pub guide_forms: usize,
-    pub domains: usize,
-    pub active_domains: usize,
-    pub domain_laws: usize,
+    pub domains_declared: usize,
+    pub domains_active: usize,
+    pub laws_declared: usize,
+    pub laws_active: usize,
     pub ledger_events: usize,
     pub surfaces: usize,
 }
@@ -44,6 +45,9 @@ pub struct MovementReport {
     pub holomovement_digest: String,
     pub movement_digest: String,
     pub denominators: MovementDenominators,
+    /// Plain-language definitions for each denominator so declared and active
+    /// counts cannot be confused.
+    pub denominator_notes: BTreeMap<String, String>,
     pub sources_enfolded: usize,
     pub distinct_distinctions: usize,
     pub forms_activated: usize,
@@ -84,7 +88,7 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
     let domain_model = snapshot.domain_model.as_ref();
     let domain_counts = domain_counts(domain_model);
     let forms_activated = enfolded.len();
-    let domain_insights = domain_counts.1;
+    let domain_insights = domain_counts.3;
     let ledger = snapshot.learning_ledger.as_ref();
     let causal_digests = ledger
         .map(|ledger| {
@@ -100,7 +104,7 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
                 .count()
         })
         .unwrap_or(0);
-    let retractions = domain_counts.2
+    let retractions = domain_counts.4
         + ledger
             .map(|ledger| ledger.feedback().len() + ledger.retractions().len())
             .unwrap_or(0);
@@ -125,6 +129,36 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
     )?;
     let ledger_events = ledger.map(|ledger| ledger.events.len()).unwrap_or(0);
     let guide_forms = snapshot.guide.forms;
+    let denominator_notes = BTreeMap::from([
+        (
+            "forms_activated".to_string(),
+            "all catalog forms measured in this projection".to_string(),
+        ),
+        (
+            "sources_enfolded".to_string(),
+            "catalog forms with non-empty provenance that entered the movement".to_string(),
+        ),
+        (
+            "distinct_distinctions".to_string(),
+            "unique structural form keys among the enfolded forms".to_string(),
+        ),
+        (
+            "domain_insights".to_string(),
+            "active domain laws after retraction (not declared law count)".to_string(),
+        ),
+        (
+            "laws_declared".to_string(),
+            "all laws present in the domain model, including retracted domains".to_string(),
+        ),
+        (
+            "laws_active".to_string(),
+            "laws in active, non-retracted domains".to_string(),
+        ),
+        (
+            "projected_surfaces".to_string(),
+            "named unfold surfaces: prose, code, plan, test, answer, game_loop, cli_pipeline, http_route, storage_flow".to_string(),
+        ),
+    ]);
     Ok(MovementReport {
         schema: "rheo-holomovement-report/v1".to_string(),
         camera: "one_ledger_many_projections".to_string(),
@@ -136,14 +170,14 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
             builtin_forms: catalog.builtin.len(),
             learned_forms: catalog.learned.len(),
             guide_forms,
-            domains: domain_model.map(|model| model.domains.len()).unwrap_or(0),
-            active_domains: domain_counts.0,
-            domain_laws: domain_model
-                .map(|model| model.domains.iter().map(|domain| domain.laws.len()).sum())
-                .unwrap_or(0),
+            domains_declared: domain_counts.0,
+            domains_active: domain_counts.1,
+            laws_declared: domain_counts.2,
+            laws_active: domain_counts.3,
             ledger_events,
             surfaces: ALL_SURFACES.len(),
         },
+        denominator_notes,
         sources_enfolded: receipt.sources_enfolded,
         distinct_distinctions: distinctions.len(),
         forms_activated: receipt.forms_activated,
@@ -158,21 +192,28 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
     })
 }
 
-fn domain_counts(model: Option<&DomainModel>) -> (usize, usize, usize) {
+/// `(domains_declared, domains_active, laws_declared, laws_active, retracted)`
+fn domain_counts(model: Option<&DomainModel>) -> (usize, usize, usize, usize, usize) {
     let Some(model) = model else {
-        return (0, 0, 0);
+        return (0, 0, 0, 0, 0);
     };
+    let domains_declared = model.domains.len();
     let active_domains = model
         .domains
         .iter()
         .filter(|domain| !model.is_retracted(&domain.id))
         .count();
-    let laws = model
+    let laws_declared = model
+        .domains
+        .iter()
+        .map(|domain| domain.laws.len())
+        .sum();
+    let laws_active = model
         .domains
         .iter()
         .filter(|domain| !model.is_retracted(&domain.id))
         .map(|domain| domain.laws.len())
         .sum();
     let retracted = model.retracted.len();
-    (active_domains, laws, retracted)
+    (domains_declared, active_domains, laws_declared, laws_active, retracted)
 }

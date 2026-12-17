@@ -171,7 +171,7 @@ pub fn generate_and_plan_with_learned(
         bind_with_learned("sqlite_kv_main", &bindings, &plan.learned_templates)?;
     let header = learned_application_header(feature.claim.trim(), &plan);
     let main = append_replay(format!("{header}\n{main}"), &plan);
-    let program = GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), CARGO.to_string()),
             ("src/db.rs".to_string(), db),
@@ -187,6 +187,7 @@ pub fn generate_and_plan_with_learned(
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
     };
+    program.cite_movement();
     Ok((program, test_plan))
 }
 

@@ -50,6 +50,44 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     fs::write(sources.join("seed.md"), SEED).unwrap();
     fs::write(sources.join("clifford.md"), CLIFFORD).unwrap();
     fs::write(sources.join("movie.md"), MOVIE).unwrap();
+    // Mixed-corpus fixture: prose guide and observed-code structural forms live
+    // alongside books/domain insights before training, so the automatic holon
+    // projection covers all of them.
+    fs::create_dir_all(&models).unwrap();
+    // Mixed corpus: books/domain insights plus prose guide and observed
+    // code/structural forms share the same model directory.
+    fs::write(
+        models.join("writing-guide.md"),
+        "# Writing Shapes\nlicense: CC-BY-4.0\n\n```rheo-form paragraph\nslots: claim: claim required, evidence: span* required\norder: claim -> evidence\ngrounding: claim => finding; span => source-span\nrenderer: paragraph_default\n```\n",
+    )
+    .unwrap();
+    fs::write(
+        models.join("structural-model.rheom"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "model_id": "structural_mixed",
+            "kinetic": [{
+                "name": "guarded_modes",
+                "positives": [
+                    {"role":"adversary","state":"pursue","event":"special","features":{"window":"open"},"next":"evade"},
+                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"open"},"next":"return"},
+                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"closed"},"next":"pursue"}
+                ],
+                "negatives": [],
+                "sources": ["structural:code"],
+                "provenance": ["structural:code#1"]
+            }],
+            "templates": [{
+                "name": "nonempty_line_filter",
+                "replaces": "lines_main",
+                "params": [],
+                "atoms": [{"template": "lines_main", "bindings": {"predicate": {"const": "!line.trim().is_empty()"}}}],
+                "sources": ["structural:code"],
+                "provenance": ["structural:code#2"]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
 
     let trained = run(
         &[
@@ -492,11 +530,10 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         "{refused_json}"
     );
     assert!(
-        refused_json["next"]
-            .as_array()
-            .is_some_and(|next| next.iter().any(|step| step
+        refused_json["next"].as_array().is_some_and(|next| next.len() == 1
+            && next[0]
                 .as_str()
-                .is_some_and(|text| text.starts_with("activate ") && text.contains("missing")))),
+                .is_some_and(|text| text.contains("latent form(s)") && !text.contains("activate "))),
         "{refused_json}"
     );
     let ledger_after = run(
@@ -560,41 +597,6 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         "identical query replay must not append a second event: {ledger_replay_json}"
     );
 
-    // Mixed corpus: books/domain insights plus prose guide and observed
-    // code/structural forms share the same model directory.
-    fs::write(
-        models.join("writing-guide.md"),
-        "# Writing Shapes\nlicense: CC-BY-4.0\n\n```rheo-form paragraph\nslots: claim: claim required, evidence: span* required\norder: claim -> evidence\ngrounding: claim => finding; span => source-span\nrenderer: paragraph_default\n```\n",
-    )
-    .unwrap();
-    fs::write(
-        models.join("structural-model.rheom"),
-        serde_json::to_string_pretty(&serde_json::json!({
-            "model_id": "structural_mixed",
-            "kinetic": [{
-                "name": "guarded_modes",
-                "positives": [
-                    {"role":"adversary","state":"pursue","event":"special","features":{"window":"open"},"next":"evade"},
-                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"open"},"next":"return"},
-                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"closed"},"next":"pursue"}
-                ],
-                "negatives": [],
-                "sources": ["structural:code"],
-                "provenance": ["structural:code#1"]
-            }],
-            "templates": [{
-                "name": "nonempty_line_filter",
-                "replaces": "lines_main",
-                "params": [],
-                "atoms": [{"template": "lines_main", "bindings": {"predicate": {"const": "!line.trim().is_empty()"}}}],
-                "sources": ["structural:code"],
-                "provenance": ["structural:code#2"]
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-
     // Holomovement measurement publishes denominators, no provenance-free
     // claim, a stable digest and the domain limited-mirror report.
     let movement = run(
@@ -629,12 +631,28 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         "{movement_json}"
     );
     let forms = movement_json["denominators"]["forms"].as_u64().unwrap();
-    let laws = movement_json["denominators"]["domain_laws"]
-        .as_u64()
-        .unwrap();
+    let laws = movement_json["denominators"]["laws_active"].as_u64().unwrap();
     assert!(forms > 0 && laws >= 2, "{movement_json}");
     assert_eq!(
         movement_json["denominators"]["surfaces"], 9,
+        "{movement_json}"
+    );
+    assert_eq!(
+        movement_json["denominators"]["laws_declared"], laws,
+        "{movement_json}"
+    );
+    assert_eq!(
+        movement_json["denominators"]["domains_declared"], 1,
+        "{movement_json}"
+    );
+    assert_eq!(
+        movement_json["denominators"]["domains_active"], 1,
+        "{movement_json}"
+    );
+    assert!(
+        movement_json["denominator_notes"]["domain_insights"]
+            .as_str()
+            .is_some_and(|note| note.contains("active") && note.contains("declared")),
         "{movement_json}"
     );
     assert_eq!(
@@ -1000,7 +1018,8 @@ fn model_verify_checks_cross_links_between_shape_and_domain_models() {
     let verified_json = json(&verified);
     assert_eq!(verified_json["links"], 1, "{verified_json}");
     assert_eq!(verified_json["domains"], 2, "{verified_json}");
-    // Removing the shape model leaves the cross-link unverifiable, not stale.
+    // Removing the shape model file still verifies from the ledger's derived
+    // projection: the log is canonical and the file is a projection.
     fs::remove_file(models.join("shape-model.rheom")).unwrap();
     let missing = run(
         &[
@@ -1012,11 +1031,18 @@ fn model_verify_checks_cross_links_between_shape_and_domain_models() {
         ],
         &[],
     );
-    assert!(!missing.status.success());
     assert!(
-        String::from_utf8_lossy(&missing.stderr).contains("shape model"),
-        "{}",
+        missing.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&missing.stdout),
         String::from_utf8_lossy(&missing.stderr)
+    );
+    let missing_json = json(&missing);
+    assert_eq!(missing_json["links"], 1, "{missing_json}");
+    assert_eq!(missing_json["snapshot_digest"], verified_json["snapshot_digest"]);
+    assert_eq!(
+        missing_json["holomovement_digest"],
+        verified_json["holomovement_digest"]
     );
     let _ = fs::remove_dir_all(&root);
 }

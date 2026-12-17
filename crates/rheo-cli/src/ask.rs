@@ -1079,7 +1079,11 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
         .windows(2)
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
-    if let Some(code) = crate::code_prompts::maybe_build(&prompt, build_root.as_deref())? {
+    let json = args.iter().any(|arg| arg == "--json")
+        || crate::agent::prompt(&args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt));
+    if let Some(code) =
+        crate::code_prompts::maybe_build(&prompt, build_root.as_deref(), json)?
+    {
         return Ok(Some(code));
     }
     if let Some(code) = crate::code_prompts::maybe_update_function(&args, &prompt)? {
@@ -1091,7 +1095,7 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     if let Some(code) = crate::code_prompts::maybe_remove_impact(&args, &prompt)? {
         return Ok(Some(code));
     }
-    if let Some(code) = crate::code_prompts::maybe_program_plan(&prompt)? {
+    if let Some(code) = crate::code_prompts::maybe_program_plan(&prompt, json)? {
         return Ok(Some(code));
     }
     // A typed construction request owns the sentence, even when its page names
@@ -1113,9 +1117,7 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     }) else {
         return Ok(None);
     };
-    if args.iter().any(|arg| arg == "--json")
-        || crate::agent::prompt(&args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt))
-    {
+    if json {
         println!("{}", output.json);
     } else {
         println!("{}", output.text);
@@ -1524,6 +1526,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             }
         }
         let code = ask_one(&mut options)?;
+        if !options.json && code == 0 {
+            let _ = observe_options_prompt(&options, None);
+        }
         failed |= code != 0;
         severity = severity.max(code);
     }
@@ -1971,11 +1976,57 @@ fn envelope_target(options: &Options) -> &Path {
 }
 
 fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
-    crate::json_out::print_envelope_with_model(
+    let refused = envelope.status() != rheo_effect::Status::Ok;
+    let refusal = refused.then_some(envelope.reason_code.as_str());
+    let observed = observe_options_prompt(options, refusal);
+    let participation = if refused {
+        observed
+            .as_ref()
+            .map(|(participation, event)| {
+                rheo_host::ledger::participation_json(
+                    participation,
+                    event.as_deref(),
+                    refusal,
+                )
+            })
+    } else {
+        None
+    };
+    crate::json_out::print_envelope_with_participation(
         envelope,
         envelope_target(options),
         options.model_id.as_deref(),
+        participation,
     );
+}
+
+/// Derive the observer participation for the current question and append one
+/// idempotent query event when a model ledger is present.
+fn observe_options_prompt(
+    options: &Options,
+    refusal: Option<&str>,
+) -> Option<(
+    rheo_reason::form_spec::FormParticipation,
+    Option<String>,
+)> {
+    let prompt = options.question().trim();
+    if prompt.is_empty() {
+        return None;
+    }
+    let learned = crate::library::learned_context();
+    if let Ok(dir) = rheo_host::model::model_dir(None)
+        && rheo_host::ledger::ledger_path(&dir).exists()
+    {
+        return rheo_host::ledger::observe_prompt_participation(
+            &dir,
+            prompt,
+            &learned,
+            refusal.map(str::to_string),
+        )
+        .ok();
+    }
+    let catalog = rheo_reason::form_spec::FormCatalog::from_context(&learned);
+    Some((catalog.participation_from_prompt(prompt), None))
 }
 
 /// S11 first slice: a similarity question over admitted kinds. The facts
@@ -8320,6 +8371,7 @@ fn unknown(options: &Options, message: &str) -> u8 {
         envelope.reason = message.to_string();
         emit_envelope(&envelope, options);
     } else {
+        let _ = observe_options_prompt(options, Some("no_attested_answer"));
         println!("unknown: {message}");
     }
     1
@@ -8335,6 +8387,7 @@ fn refuse(options: &Options, message: &str) -> u8 {
         );
         emit_envelope(&envelope, options);
     } else {
+        let _ = observe_options_prompt(options, Some("unsupported_request"));
         println!("refused: {message}");
     }
     1
@@ -8360,29 +8413,12 @@ fn refusal_envelope(
     envelope.reason_code = code.to_string();
     envelope.reason = reason.to_string();
     envelope.next = vec!["rephrase the question or add a source".to_string()];
-    let prompt = options.question().trim();
-    if !prompt.is_empty() {
-        let learned = crate::library::learned_context();
-        let catalog = rheo_reason::form_spec::FormCatalog::from_context(&learned);
-        let participation = catalog.participation_from_prompt(prompt);
-        if let Ok(dir) = rheo_host::model::model_dir(None)
-            && rheo_host::ledger::ledger_path(&dir).exists()
-        {
-            let _ = rheo_host::ledger::record_query_participation(
-                &dir,
-                &format!("query:{prompt}"),
-                &participation,
-                Some(code.to_string()),
-            );
-        }
-        for latent in &participation.latent {
-            envelope
-                .next
-                .push(format!("activate {}: {}", latent.id, latent.cause));
-        }
-        for (id, trigger) in &participation.falsifiers {
-            envelope.next.push(format!("revise {id}: {trigger}"));
-        }
+    if let Some((participation, _)) = observe_options_prompt(options, Some(code)) {
+        envelope.next.push(format!(
+            "{} latent form(s) and {} revision trigger(s) recorded in `participation`",
+            participation.latent.len(),
+            participation.falsifiers.len()
+        ));
     }
     envelope
 }

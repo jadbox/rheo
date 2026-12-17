@@ -214,3 +214,122 @@
     movement digest; `rheo model movement [--json]` publishes it and refuses
     provenance-free forms. Tests: `holomovement::tests::mixed_corpus_movement_receipt_is_provenanced_and_path_stable`
     and CLI `domain_learning.rs` mixed-corpus report/replay assertions.
+
+## Polish checklist — user testing follow-up (2026-12-17)
+
+- `[x]` **P1 — Ledger refresh is automatic on training write paths.** Training
+  must derive and append holon projections/distinctions into the ledger
+  automatically; no caller may need a manual sync after `train` to make the
+  snapshot ledger-authoritative.
+  - Falsifier: a freshly trained model has no `form-catalog`/`form-guide`/
+    `structural-model`/`domain-insights` projections or distinction events; a
+    second training run leaves stale projections that make `load_snapshot`
+    disagree; or removing model files after train cannot reconstruct the
+    snapshot from the ledger.
+  - Landed slice: `form_model::refresh_holon_projections` refreshes shape/domain
+    projections, holon layers and distinction events; called by shape/domain
+    training, domain retraction and feedback mutation; snapshots reconstruct
+    layers from ledger projections when files are absent. Tests:
+    `holomovement.rs` train/second-train/ledger-only reconstruction and
+    `form_model::tests::ledger_reconstructs_every_layer_and_carries_provenanced_distinction_events`.
+
+
+- `[x]` **P2 — Every answer path records query participation.** Bare `ask`,
+  `plan`, `build`/`create`, and domain answers must append the same idempotent
+  `Query` event when a model ledger is present; replay must not duplicate it.
+  - Falsifier: a plan/build/ask answer has participation fields but no `Query`
+    event in the ledger; changing the surface changes the event for the same
+    prompt without a ledger change; or replay appends a second identical event.
+  - Landed slice: `code_prompts::record_program_query` stores the plan/program's
+    own participation for `plan`/`build`; `ask` records through
+    `observe_options_prompt` on JSON and non-JSON paths; domain answers keep
+    their existing observer events. Tests: `holomovement.rs` plan/build query
+    records and plan replay idempotence; `domain_learning.rs` answered/refused
+    query replay.
+
+
+- `[x]` **P3 — Refusal envelopes stay concise while carrying full latent
+  evidence.** Keep `next` short (summary + actionable step) and put exact
+  active/latent forms, activation causes, conflicts and falsifiers in one
+  `participation` object without dumping every builtin into `next`.
+  - Falsifier: a refusal's `next` lists all latent builtin forms; or the full
+    latent evidence is missing from the JSON/ledger; or replay changes the
+    refusal report.
+  - Landed slice: `refusal_envelope` keeps `next` to actionable/rephrase plus a
+    one-line count summary; `emit_envelope` attaches the full `participation`
+    object (active/latent causes/conflicts/falsifiers/event id) for refusals and
+    `Unknown`; domain-answer refusals use one concise `next` line. Tests:
+    `holomovement.rs` refusal assertions and `domain_learning.rs` replay checks.
+
+
+- `[x]` **P4 — Mirror reports are fully exposed, not summarized away.** Plan
+  and build JSON output must expose the complete mirror report (omissions,
+  revision triggers, surface assumptions); generated source headers stay short
+  but link to the receipt.
+  - Falsifier: a mirror omission or revision trigger exists in the receipt but
+    is absent from plan/build JSON; or the header hides a contradiction that
+    changes the plan.
+  - Landed slice: `maybe_program_plan` and `build_into` emit complete
+    `mirror_report`, `participation` and `active_information` JSON (`--json`);
+    generated headers stay short and cite the receipt digest; build progress
+    moves to stderr in JSON mode. Tests: `holomovement.rs` plan/build JSON
+    assertions and generated test premise citation.
+
+
+- `[x]` **P5 — Simple user verbs for enfold and feedback.** Add minimal,
+  well-scoped CLI verbs for source attachment (`model enfold <form> ...`) and
+  verified lower-level retraction (`model feedback <target> ...`), reusing the
+  same reason/host operations and ledger events; keep flags obvious and
+  refusals named.
+  - Falsifier: either operation is API-only; an enfold verb loses the source
+    span/relations/falsifier; a feedback verb accepts an unknown target, drops
+    dependents, or does not update snapshot/plan/answer on reload.
+  - Landed slice: `rheo model enfold <form|key> --source --span [--kind]
+    [--text]` attaches a cited passage, preserves span/relations/scope/falsifier
+    and records a `Distinction`; `rheo model feedback <form> --outcome --witness`
+    computes dependent closure, appends `Feedback`, refreshes projections, and
+    accepts idempotent replay; unknown targets and missing flags refuse by name.
+    Tests: `holomovement.rs` enfold/unfold/feedback/refusal/replay assertions.
+
+
+- `[x]` **P6 — Active-information parity across every assembler and generated
+  test.** Every surface assembler (`marks_ts`, lines, tasks, word-count,
+  counts, board, neighbour, HTTP, retry, construction, sqlite_kv) carries an
+  active-information graph/premise citation and mirror receipt, including the
+  generated test artifacts.
+  - Falsifier: any assembled program has no active premise/artifact citation
+    or mirror receipt; a generated test lacks its premise citation; or a
+    surface emits a graph that fails `verify`.
+  - Landed slice: every `GeneratedProgram` carries a verified
+    `active_information` graph and mirror receipt; `cite_movement` stamps code
+    and generated test artifacts with their premise/receipt citation;
+    prompt-only surfaces (`marks_ts`, construction) construct a verified prompt
+    graph; `rheo model` surfaces retain their own graph. Tests:
+    `application_plan::every_surface_assembler_carries_premise_and_mirror_receipts`
+    (grid, lines, tasks, words, counts, board, marks_ts, neighbour, http, retry,
+    storage, construction) and `holomovement.rs` generated test citation.
+
+
+- `[x]` **P7 — Denominator names are unambiguous.** Separate declared vs
+  active domain/law counts and publish denominator notes in the movement
+  report so `domain_insights` cannot be mistaken for declared laws.
+  - Falsifier: `domain_insights` is reported without distinguishing declared
+    vs active laws; or two snapshots with the same declared laws but different
+    active (retracted) laws report identical active denominators.
+  - Landed slice: `MovementDenominators` separates `domains_declared`/
+    `domains_active` and `laws_declared`/`laws_active`; `domain_insights` is
+    explicitly active laws; `denominator_notes` documents each count. Tests:
+    `holomovement.rs` active-law denominators before/after `model retract` and
+    `domain_learning.rs` movement report assertions.
+
+
+- `[x]` **P8 — End-to-end and property regression lock.** Add an end-to-end
+  CLI test covering P1–P7 plus a property test that every catalog form unfolds
+  to every surface and re-enfolds to the same key, spans, relations, scope,
+  body and counterexamples.
+  - Falsifier: any catalog form fails a surface round-trip; or the end-to-end
+    user flow breaks without a named red-before witness.
+  - Landed slice: `holomovement::tests::every_catalog_form_unfolds_to_every_surface_and_re_enfolds_exactly`
+    covers every catalog form across all nine surfaces (key, spans, relations,
+    scope, body, counterexamples); `crates/rheo-cli/tests/holomovement.rs`
+    exercises P1–P7 end-to-end through the CLI binary.

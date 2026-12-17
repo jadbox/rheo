@@ -13,7 +13,8 @@
 
 use rheo_reason::form_spec::{FormCatalog, FormParticipation};
 use rheo_reason::holomovement::{
-    ActiveInformationGraph, MirrorReport, mirror_report_from_participation,
+    ActiveArtifact, ActiveInformationGraph, ActivePremise, MirrorReport,
+    mirror_report_from_participation,
 };
 use rheo_reason::learned::LearnedContext;
 use rheo_reason::presentation::Role;
@@ -53,6 +54,46 @@ impl GeneratedProgram {
             .find(|(name, _)| name == path)
             .map(|(_, source)| source.as_str())
     }
+
+    /// Cite the active premise and mirror receipt in every emitted source and
+    /// test artifact that does not already carry the full header.
+    pub fn cite_movement(&mut self) {
+        let Some(graph) = &self.active_information else {
+            return;
+        };
+        let Some(mirror) = &self.mirror_report else {
+            return;
+        };
+        let premise = graph
+            .premises
+            .iter()
+            .find(|premise| premise.causal)
+            .map(|premise| premise.id.clone())
+            .unwrap_or_else(|| "demand:prompt".to_string());
+        let artifact = graph
+            .artifacts
+            .first()
+            .map(|artifact| artifact.id.clone())
+            .unwrap_or_else(|| "program".to_string());
+        let line = format!(
+            "//! Movement premise: {premise} -> {artifact}; mirror receipt: {} omission(s), {} revision trigger(s); graph {}\n",
+            mirror.omissions.len(),
+            mirror.revision_triggers.len(),
+            graph.digest()
+        );
+        for (path, source) in &mut self.files {
+            if !(path.ends_with(".rs") || path.ends_with(".ts")) {
+                continue;
+            }
+            if source.contains("Active information:")
+                || source.contains("Limited mirror:")
+                || source.contains("Movement premise:")
+            {
+                continue;
+            }
+            *source = format!("{line}{source}");
+        }
+    }
 }
 
 fn derived_component(kind: ComponentKind, obligation: &str, law: &'static str) -> ProgramComponent {
@@ -80,9 +121,72 @@ fn template_component(
     }
 }
 
-fn movement_for_prompt(
+pub(crate) fn prompt_graph(
+    participation: &FormParticipation,
+    output_digest: String,
+    surface: &str,
+) -> Option<ActiveInformationGraph> {
+    let mut ids: Vec<String> = participation.active.to_vec();
+    if ids.is_empty() {
+        ids.push("demand:prompt".to_string());
+    }
+    let mut premises = Vec::new();
+    let mut artifacts = Vec::new();
+    let mut edges = Vec::new();
+    for (index, id) in ids.into_iter().enumerate() {
+        let premise_id = if id.starts_with("form:") || id.starts_with("demand:") {
+            id
+        } else {
+            format!("form:{id}")
+        };
+        premises.push(ActivePremise {
+            id: premise_id.clone(),
+            causal: true,
+            witness: Some(format!(
+                "prompt:{surface}:{}",
+                participation.demand_effects.join(",")
+            )),
+        });
+        let artifact_id = format!("program:{surface}:{index}");
+        artifacts.push(ActiveArtifact {
+            id: artifact_id.clone(),
+            premise: premise_id.clone(),
+            witness: Some(format!("output:{output_digest}")),
+        });
+        edges.push(("demand".to_string(), premise_id.clone()));
+        edges.push((premise_id, artifact_id));
+    }
+    let graph = ActiveInformationGraph {
+        demand: participation.demand_effects.clone(),
+        premises,
+        artifacts,
+        advisory: Vec::new(),
+        edges,
+        output_digest,
+    };
+    graph.verify().ok()?;
+    Some(graph)
+}
+
+fn files_digest(files: &[(String, String)]) -> String {
+    let mut text = String::new();
+    for (path, source) in files {
+        text.push_str(path);
+        text.push('\0');
+        text.push_str(source);
+        text.push('\0');
+    }
+    format!(
+        "{:016x}",
+        rheo_reason::canonical::fnv1a64(text.as_bytes())
+    )
+}
+
+pub(crate) fn movement_for_prompt(
     request: &str,
     learned: &LearnedContext,
+    files: &[(String, String)],
+    surface: &str,
 ) -> (
     FormParticipation,
     Option<ActiveInformationGraph>,
@@ -92,15 +196,17 @@ fn movement_for_prompt(
     let participation = catalog.participation_from_prompt(request);
     let mirror = Some(mirror_report_from_participation(
         &participation,
-        "typescript",
+        surface,
     ));
-    (participation, None, mirror)
+    let graph = prompt_graph(&participation, files_digest(files), surface);
+    (participation, graph, mirror)
 }
 
 /// Header lines citing active premises, artifacts and the limited mirror.
 pub(crate) fn movement_header(plan: &ProgramPlan) -> String {
     let mut out = String::new();
-    if let Ok(graph) = plan.active_information() {
+    let graph = plan.active_information().ok();
+    if let Some(graph) = &graph {
         out.push_str("//!\n//! Active information:\n");
         for premise in &graph.premises {
             if !premise.causal {
@@ -124,8 +230,12 @@ pub(crate) fn movement_header(plan: &ProgramPlan) -> String {
     }
     let mirror = plan.mirror_report();
     if !mirror.omissions.is_empty() || !mirror.revision_triggers.is_empty() {
+        let receipt = graph
+            .as_ref()
+            .map(|graph| graph.digest())
+            .unwrap_or_default();
         out.push_str(&format!(
-            "//!\n//! Limited mirror: surface `{}` omits {} latent form(s); {} revision trigger(s) in receipt\n",
+            "//!\n//! Limited mirror: surface `{}` omits {} latent form(s); {} revision trigger(s); receipt {receipt}\n",
             plan.surface.label(),
             mirror.omissions.len(),
             mirror.revision_triggers.len()
@@ -294,7 +404,7 @@ pub fn assemble_lines_from_plan(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
     let header = learned_application_header(request, plan);
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             (
@@ -312,7 +422,9 @@ pub fn assemble_lines_from_plan(
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// A persistent task list: a command-line store with add/list/done/pending,
@@ -389,7 +501,7 @@ pub fn assemble_task_list_from_plan(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nname = \"{binary}\"\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
     let header = learned_application_header(request, plan);
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             ("src/lib.rs".to_string(), format!("{header}\n{lib}")),
@@ -414,7 +526,9 @@ pub fn assemble_task_list_from_plan(
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// Whether the request asks for a word-frequency report over a stream.
@@ -502,7 +616,7 @@ pub fn assemble_word_count_from_plan(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
     let header = learned_application_header(request, plan);
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             (
@@ -520,7 +634,9 @@ pub fn assemble_word_count_from_plan(
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// The counting family: a map from token to count, ordered by count and cut
@@ -605,7 +721,7 @@ pub fn assemble_counts_from_plan(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
     let header = learned_application_header(request, plan);
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             (
@@ -623,7 +739,9 @@ pub fn assemble_counts_from_plan(
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// The constant the derived functions quote, for any rectangular run board.
@@ -750,21 +868,28 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
     let package =
         "{\n  \"name\": \"tictactoe\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n"
             .to_string();
-    let (participation, active_information, mirror_report) =
-        movement_for_prompt(request, &LearnedContext::default());
-    Ok(GeneratedProgram {
-        files: vec![
-            ("package.json".to_string(), package),
-            ("src/game.ts".to_string(), game),
-            ("src/game.test.ts".to_string(), test),
-        ],
+    let files = vec![
+        ("package.json".to_string(), package),
+        ("src/game.ts".to_string(), game),
+        ("src/game.test.ts".to_string(), test),
+    ];
+    let (participation, active_information, mirror_report) = movement_for_prompt(
+        request,
+        &LearnedContext::default(),
+        &files,
+        "typescript",
+    );
+    let mut program = GeneratedProgram {
+        files,
         derived,
         templated: vec!["marks_ts_test".to_string()],
         test_plan: None,
         participation,
         active_information,
         mirror_report,
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// The target language of a span. The laws are shared; a *declared expression*
@@ -1053,7 +1178,7 @@ fn assemble_board_game_using(
         Some(plan) => plan.mirror_report(),
         None => mirror_report_from_participation(&participation, "board"),
     });
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             ("src/main.rs".to_string(), main_source),
@@ -1067,7 +1192,9 @@ fn assemble_board_game_using(
         participation,
         active_information,
         mirror_report,
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// A `WxH` board, when the request states one.
@@ -1338,7 +1465,7 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     let test_plan = Some(crate::test_planner::plan_for_program(
         plan, &binary, request,
     )?);
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             ("src/main.rs".to_string(), source),
@@ -1349,7 +1476,9 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 fn emit_template(
@@ -2432,7 +2561,7 @@ mod tests {{
     );
     let cargo = "[package]\nname = \"neighbours\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n         [[bin]]\nname = \"neighbours\"\npath = \"src/main.rs\"\n\n[workspace]\n"
         .to_string();
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             ("src/main.rs".to_string(), source),
@@ -2443,7 +2572,9 @@ mod tests {{
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 #[cfg(test)]
@@ -2603,7 +2734,7 @@ pub fn assemble_http_from_plan(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
     let header = learned_application_header(request, plan);
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             (
@@ -2617,7 +2748,9 @@ pub fn assemble_http_from_plan(
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// Whether the request asks for a connect-and-retry program: a connection to a
@@ -2807,7 +2940,7 @@ mod tests {{
     let cargo = "[package]\nname = \"retry\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
          [[bin]]\nname = \"retry\"\npath = \"src/main.rs\"\n\n[workspace]\n"
         .to_string();
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             ("src/main.rs".to_string(), source),
@@ -2818,7 +2951,9 @@ mod tests {{
         participation: plan.participation.clone(),
         active_information: plan.active_information().ok(),
         mirror_report: Some(plan.mirror_report()),
-    })
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 #[cfg(test)]
