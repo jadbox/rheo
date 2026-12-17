@@ -11,9 +11,8 @@
 //! - A refusal is normalized to status `refused`; wording differs today (the
 //!   CLI/MCP name `missing_premise`, the service names the exact-engine refusal),
 //!   so the gate compares status and shape, not the nested refusal wording.
-//! - The soft-assertion turn is checked per surface, not by equality: the
-//!   service answers it as a declared yes/no while the CLI/MCP ask path still
-//!   treats it as a missing premise. Equality there would force the wrong law.
+//! - The soft-assertion turn is compared by tier and fact citation: the
+//!   service counts conversation turns while the CLI starts at turn 0.
 
 use serde_json::{Value, json};
 use std::fs;
@@ -480,27 +479,27 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
         "JSON directive outcomes diverged: cli={json_cli} mcp={mcp_json_response} service={service_json}"
     );
 
-    // 3. Soft assertion: service answers from the soft fact, CLI/MCP refuse
-    // on the current ask path. Do not force equality; assert each surface's
-    // documented shape so a regression in either law is visible.
+    // 3. Soft assertion: every surface answers from the declared fact with the
+    // same `Declared` tier and the same fact citation.
     let (soft_code, soft_cli, soft_cli_err) = cli_ask(&scratch, &[SOFT_PROMPT]);
-    assert_eq!(soft_code, 1, "CLI soft assertion: {soft_cli}{soft_cli_err}");
+    assert_eq!(soft_code, 0, "CLI soft assertion: {soft_cli}{soft_cli_err}");
     assert!(
-        soft_cli
-            .to_ascii_lowercase()
-            .contains("the premises do not settle"),
-        "CLI soft-assertion refusal drifted: {soft_cli:?}"
+        soft_cli.contains("declared by you")
+            && soft_cli.contains("Germany is a fun place"),
+        "CLI soft-assertion answer drifted: {soft_cli:?}"
     );
     let (_, soft_cli_json, _) = run_cli_json(&scratch, SOFT_PROMPT);
-    assert_eq!(soft_cli_json["status"], "refused", "{soft_cli_json}");
-    assert_eq!(
-        soft_cli_json["reason_code"], "missing_premise",
-        "{soft_cli_json}"
-    );
+    assert_eq!(soft_cli_json["status"], "answer", "{soft_cli_json}");
+    assert_eq!(soft_cli_json["tier"], "Declared", "{soft_cli_json}");
     let mcp_soft_response = mcp_response(&mcp, 4);
     let mcp_soft = mcp_text(mcp_soft_response);
+    let mcp_soft_body: String = mcp_soft
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("soft fact:"))
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(
-        collapse(&mcp_soft),
+        collapse(&mcp_soft_body),
         collapse(&soft_cli),
         "MCP diverged from CLI on the soft-assertion ask"
     );

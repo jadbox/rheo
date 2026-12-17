@@ -1411,16 +1411,17 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         )
         .ok();
         for question in &mut options.questions {
-            let Some(fact) = rheo_host::soft::match_assertion(question, &assertions) else {
+            let Some(matched) = rheo_host::soft::match_question(question, &assertions) else {
                 continue;
             };
+            let fact = matched.assertion;
             if source
                 .as_deref()
                 .is_some_and(|text| rheo_host::soft::known_or_conflict(text, fact))
             {
                 continue;
             }
-            print_soft_answer(question, fact, options.json, &options.document);
+            print_soft_answer(question, fact, matched.agrees, options.json, &options.document);
             *question = String::new();
         }
     }
@@ -1736,6 +1737,11 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         let path = root.join(first);
         (path.is_file() && is_document_file(&path)).then(|| (path, prompt.clone()))
     });
+    // A prompt that declares an assertion and asks its own yes/no question
+    // belongs to the soft-assertion route, not to workspace compaction.
+    if document.is_none() && rheo_host::soft::has_declared_match(&prompt) {
+        return Ok(None);
+    }
     // The shared request grammar classifies `.rhl` as a document (the
     // reader answers over programs too), so the rhl arm must accept both
     // target shapes — a File-only arm is unreachable for bare/@ targets
@@ -3897,6 +3903,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 model_id = proposed_model;
                 path
             }
+            None if questions
+                .iter()
+                .any(|question| rheo_host::soft::has_declared_match(question)) =>
+            {
+                // A declared assertion answers its own yes/no question without
+                // an attachment; the service applies the same law.
+                String::new()
+            }
             None => {
                 return Err("no source named. Point at one:\n  \
                      rheo ask <file|folder> \"<question>\"\n  \
@@ -5221,19 +5235,13 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
 fn print_soft_answer(
     question: &str,
     fact: &rheo_host::soft::SoftAssertion,
+    agrees: bool,
     json: bool,
     document: &str,
 ) {
     if json {
-        let rendered = Json::object(vec![
-            ("question", Json::string(question)),
-            ("status", Json::string("answer")),
-            ("reason", Json::Null),
-            ("tier", Json::string("user_asserted")),
-            ("soft_fact", Json::string(&fact.sentence)),
-            ("rows", Json::Array(Vec::new())),
-        ])
-        .render();
+        let rendered =
+            rheo_host::turn::soft_declared_json(fact, agrees, fact.turn, question).to_string();
         let target = if document.is_empty() {
             Path::new(".")
         } else {
@@ -5241,7 +5249,7 @@ fn print_soft_answer(
         };
         crate::json_out::print_json_text(&rendered, target);
     } else {
-        println!("answer: yes — user asserted (soft fact: {})", fact.sentence);
+        println!("{}", rheo_host::turn::soft_declared_text(fact, agrees, fact.turn));
     }
 }
 

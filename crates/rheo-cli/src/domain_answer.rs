@@ -143,6 +143,9 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
     let Some((question, json, model_only, library_only)) = parsed else {
         return Ok(None);
     };
+    if rheo_host::soft::has_declared_match(&question) {
+        return Ok(None);
+    }
     if model_only && library_only {
         return Err("`--model-only` and `--library-only` are mutually exclusive".to_string());
     }

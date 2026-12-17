@@ -5,6 +5,39 @@
 use crate::Document;
 use serde_json::Value;
 
+/// Canonical text for an answer declared by the user (a soft assertion). The
+/// service and CLI render the same sentence; the turn index is provenance.
+pub fn soft_declared_text(
+    assertion: &crate::soft::SoftAssertion,
+    agrees: bool,
+    turn: usize,
+) -> String {
+    let verdict = if agrees { "yes" } else { "no" };
+    format!(
+        "answer: {verdict} — declared by you (session turn {turn}; soft fact: {})",
+        assertion.sentence
+    )
+}
+
+/// Canonical JSON for a declared soft answer. `tier` is the shared
+/// `ResponseTier` spelling `Declared`; never `Observed`.
+pub fn soft_declared_json(
+    assertion: &crate::soft::SoftAssertion,
+    agrees: bool,
+    turn: usize,
+    question: &str,
+) -> Value {
+    serde_json::json!({
+        "status": "answer",
+        "answer": agrees,
+        "tier": "Declared",
+        "turn": turn,
+        "soft_fact": assertion.sentence,
+        "question": question,
+        "rows": [],
+    })
+}
+
 pub fn document_report_text(documents: &[Document]) -> String {
     let mut lines = vec!["Uploaded documents are available as resources:".to_string()];
     for document in documents {

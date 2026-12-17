@@ -1689,21 +1689,18 @@ impl Server {
                 }
                 // A positive match is the document's own answer; fall through.
             } else {
-                let verdict = if matched.agrees { "yes" } else { "no" };
                 intent = if json_answer {
-                    Intent::Direct(json!({
-                        "status": "answer",
-                        "answer": matched.agrees,
-                        "tier": "Declared",
-                        "turn": turn,
-                        "soft_fact": fact.sentence,
-                        "question": user,
-                        "rows": [],
-                    }))
+                    Intent::Direct(rheo_host::turn::soft_declared_json(
+                        fact,
+                        matched.agrees,
+                        turn,
+                        &user,
+                    ))
                 } else {
-                    Intent::Final(format!(
-                        "answer: {verdict} — declared by you (session turn {turn}; soft fact: {})",
-                        fact.sentence
+                    Intent::Final(rheo_host::turn::soft_declared_text(
+                        fact,
+                        matched.agrees,
+                        turn,
                     ))
                 };
             }

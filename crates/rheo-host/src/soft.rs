@@ -33,6 +33,14 @@ pub struct SoftMatch<'a> {
     pub agrees: bool,
 }
 
+/// True when the prompt declares an assertion and then asks a yes/no question
+/// about it. Surfaces use this to defer to the declared-answer route before
+/// prompt-only logic or model inquiries claim the same sentence.
+pub fn has_declared_match(question: &str) -> bool {
+    let (remaining, _, assertions) = extract_all(question);
+    match_question(&remaining, &assertions).is_some()
+}
+
 /// The source sentence that states or denies a soft assertion. `negated`
 /// distinguishes an observed denial from a known fact; the receipt names both
 /// spans.

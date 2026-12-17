@@ -17,10 +17,11 @@
   normal service turn requires locating the CLI binary.
   *Landed slice (2026-12-17):* shared structured-to-text response shaping moved
   from `rheo-serve` into `rheo_host::turn` (`direct_value_text`,
-  `document_report_text`); remaining routes still live in the two surface
-  dispatchers. Fixed `rheo` trace fd capture leaking saved stdout/stderr fds
-  into spawned `serve run` daemons (`FD_CLOEXEC`), which hung callers capturing
-  `rheo serve start` output.
+  `document_report_text`), and declared soft answers share one text/JSON
+  renderer (`soft_declared_text`/`soft_declared_json`) with tier `Declared`.
+  Remaining routes still live in the two surface dispatchers. Fixed `rheo` trace
+  fd capture leaking saved stdout/stderr fds into spawned `serve run` daemons
+  (`FD_CLOEXEC`), which hung callers capturing `rheo serve start` output.
 
 - [~] **E2 — Surface parity gate.** Add a portable prompt matrix exercised
   through CLI, MCP, and `/v1/chat/completions`, comparing normalized outcomes
@@ -30,10 +31,11 @@
   refusal/answer shape while the parity gate stays green.
   *Landed slice (2026-12-17):* `crates/rheo-cli/tests/surface_parity.rs` runs
   plain, JSON-directive, and soft-assertion prompts across CLI, stdio MCP, and
-  OpenAI service. It caught an existing soft-assertion divergence (service
-  answers Declared, CLI/MCP refuse as missing premise), documented rather than
-  hidden. Remaining: include attachment-scope and writing prompts; unify the
-  soft-assertion surface law.
+  OpenAI service. The soft-assertion divergence is closed: all three now answer
+  through the shared `rheo_host::turn::{soft_declared_text,soft_declared_json}`
+  renderers with tier `Declared` (CLI/MCP also answer a bare declaration/yes-no
+  prompt without a source, matching the service). Remaining: include
+  attachment-scope and writing prompts.
 
 - [~] **E3 — One verified model snapshot.** Compile shape, domain, structural,
   guide, learning-ledger projection, and form admissions into one
@@ -106,6 +108,8 @@
 - (2026-12-17) `plugin-api` path-root test passes; clippy clean with
   `-D warnings` across `plugin-api`, `rheo-reason`, `rheo-host`, `rheo-serve`,
   `rheo-cli`, `rheo-ts`, `rheo-py`, `rheo-lint`, `rheo-read`.
+- Soft-assertion parity passes across CLI/MCP/service with `Declared` tier;
+  `rheo-host` soft tests 9 pass; CLI ask integration 52 pass.
 - Surface parity test passes; `rheo-host::form_model` snapshot tests 3 pass;
   `rheo-reason::adapter` extraction tests 3 pass; serve integration 67 pass;
   reason/ts/py tests pass (ts 143, py 55); `rheo-lint` 35 pass.
