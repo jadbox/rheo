@@ -63,25 +63,33 @@ impl Tier {
         matches!(self, Self::Hypothesized | Self::Hypothetical)
     }
 
-    pub fn from_label(label: &str) -> Option<Self> {
-        match label {
-            "predicted" => Some(Self::Predicted),
-            "inferred" => Some(Self::Inferred),
-            "observed" => Some(Self::Observed),
-            "hypothesized" => Some(Self::Hypothesized),
-            "hypothetical" => Some(Self::Hypothetical),
+    pub fn canonical(self) -> plugin_api::Tier {
+        match self {
+            Self::Predicted => plugin_api::Tier::Predicted,
+            Self::Inferred => plugin_api::Tier::Inferred,
+            Self::Observed => plugin_api::Tier::Observed,
+            Self::Hypothesized => plugin_api::Tier::Hypothesized,
+            Self::Hypothetical => plugin_api::Tier::Hypothetical,
+        }
+    }
+
+    pub fn from_canonical(tier: plugin_api::Tier) -> Option<Self> {
+        match tier {
+            plugin_api::Tier::Predicted => Some(Self::Predicted),
+            plugin_api::Tier::Inferred => Some(Self::Inferred),
+            plugin_api::Tier::Observed => Some(Self::Observed),
+            plugin_api::Tier::Hypothesized => Some(Self::Hypothesized),
+            plugin_api::Tier::Hypothetical => Some(Self::Hypothetical),
             _ => None,
         }
     }
 
+    pub fn from_label(label: &str) -> Option<Self> {
+        Self::from_canonical(plugin_api::Tier::from_label(label)?)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Predicted => "predicted",
-            Self::Inferred => "inferred",
-            Self::Observed => "observed",
-            Self::Hypothesized => "hypothesized",
-            Self::Hypothetical => "hypothetical",
-        }
+        self.canonical().label()
     }
 }
 

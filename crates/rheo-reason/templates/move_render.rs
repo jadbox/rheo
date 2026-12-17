@@ -1,0 +1,33 @@
+fn {render}({state}: &{state_ty}) {
+    let mut out = String::with_capacity(({state}.width * {state}.height) as usize * 20 + 128);
+    out.push_str("\x1b[H");
+    let actor_glyph = match {state}.dir {
+        (0, -1) => '{actor_up_glyph}',
+        (0, 1) => '{actor_down_glyph}',
+        (-1, 0) => '{actor_left_glyph}',
+        (1, 0) => '{actor_right_glyph}',
+        _ => '{actor_glyph}',
+    };
+    for y in 0..{state}.height {
+        for x in 0..{state}.width {
+            let at = (x, y);
+            let (color, ch) = if {state}.walls[(y * {state}.width + x) as usize] != 0 {
+                ("\x1b[38;2;{wall_r};{wall_g};{wall_b}m", '{wall_glyph}')
+            } else if {state}.actor == at {
+                ("\x1b[1;38;2;{actor_r};{actor_g};{actor_b}m", actor_glyph)
+            } else {
+                ("\x1b[38;2;16;16;32m", ' ')
+            };
+            out.push_str(color);
+            out.push(ch);
+            out.push_str("\x1b[0m");
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "\x1b[1mMOVE {:04}\x1b[0m | {controls}\n",
+        {state}.score
+    ));
+    print!("{out}");
+    let _ = std::io::stdout().flush();
+}

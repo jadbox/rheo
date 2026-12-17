@@ -4,7 +4,7 @@
 //! A body outside the shapes refuses with a name. This is an adapter, not a
 //! third law.
 
-use rheo_reason::adapter::identifier as simple;
+use rheo_reason::adapter::{identifier as simple, spell_argmin_key};
 
 /// Explain the function `name` in `source` (a `.py` file).
 pub mod core_ast;
@@ -2821,13 +2821,7 @@ fn py_declared_signature(signature: &str, name: &str) -> Option<(String, Option<
 /// of the absolute value, stated as the count of its text form. A non-int
 /// subject returns None and the clause refuses.
 fn py_integer_digit_count(clause: &str, params: &str) -> Option<String> {
-    let rest = clause.trim().strip_prefix("returns how many digits ")?;
-    let owner = rest
-        .trim()
-        .strip_suffix(" has")?
-        .trim()
-        .trim_matches('`')
-        .trim();
+    let owner = rheo_reason::adapter::digit_count_owner(clause)?;
     let declared = params.split(',').find_map(|param| {
         let (name, ty) = param.split_once(':')?;
         (name.trim() == owner).then(|| ty.trim().to_string())
@@ -2876,51 +2870,6 @@ pub fn with_header_comment(source: &str, comment: Option<&str>) -> String {
     };
     let (head, rest) = source.split_at(newline);
     format!("{head}  {comment}{rest}")
-}
-
-/// A key's arithmetic method in Python's own spelling. The shared sentence is
-/// Rust-shaped (`(x).abs()`); a method outside this closed set refuses.
-fn unparen(text: &str) -> &str {
-    let text = text.trim();
-    if let Some(inner) = text
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
-    {
-        let mut depth = 0i32;
-        for (at, ch) in text.char_indices() {
-            match ch {
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 && at + 1 < text.len() {
-                        return text;
-                    }
-                }
-                _ => {}
-            }
-        }
-        return inner.trim();
-    }
-    text
-}
-
-fn spell_argmin_key(expression: &str, language: &str) -> Result<String, String> {
-    if let Some(at) = expression.find(".abs()") {
-        let rest = &expression[at + ".abs()".len()..];
-        let receiver = unparen(expression[..at].trim());
-        if !rest.trim().is_empty() || expression[..at].contains(".abs()") || receiver.is_empty() {
-            return Err(format!("the key method is not declared for {language}"));
-        }
-        return Ok(match language {
-            "TypeScript" => format!("Math.abs({receiver})"),
-            "Python" => format!("abs({receiver})"),
-            _ => expression.to_string(),
-        });
-    }
-    if expression.contains(".(") {
-        return Err(format!("the key method is not declared for {language}"));
-    }
-    Ok(expression.to_string())
 }
 
 /// A collection the emitter may spell: one Python expression rooted at a

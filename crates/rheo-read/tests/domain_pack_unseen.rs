@@ -21,10 +21,14 @@ fn wordnet() -> Option<WordNet> {
 }
 
 fn hiley() -> Option<String> {
-    std::fs::read_to_string(
-        "/mnt/storage/jdunlap/.cache/rheo-llm/procress_clifford_algebra-hiley-paper-ac17d68961474570.txt",
-    )
-    .ok()
+    if let Some(path) = std::env::var_os("RHEO_HILEY_TEXT")
+        && let Ok(text) = std::fs::read_to_string(path)
+    {
+        return Some(text);
+    }
+    let cache = plugin_api::paths::cache_dir("rheo-llm")
+        .join("procress_clifford_algebra-hiley-paper-ac17d68961474570.txt");
+    std::fs::read_to_string(cache).ok()
 }
 
 fn dzog() -> Option<String> {

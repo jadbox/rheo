@@ -10,11 +10,11 @@ use rheo_host::{DocProgress, load_document_to};
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
 
-/// A scratch directory under the storage gate area, never `/tmp`.
+/// A scratch directory under `RHEO_GATE_DIR`, or the system temp directory.
 fn scratch(name: &str) -> PathBuf {
     let base = std::env::var_os("RHEO_GATE_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/mnt/storage/opencode/rheo-llm/gate"));
+        .unwrap_or_else(std::env::temp_dir);
     let unique = SERIAL.fetch_add(1, Ordering::Relaxed);
     let dir = base.join(format!(
         "pdf-progress-{}-{}-{unique}-{name}",

@@ -1622,11 +1622,7 @@ fn the_undivided_closure_derives_nothing() {
     // The book is not a taxonomy: no class chain. It does state arguments;
     // the 18 demonstrative conclusions are stated, the rest are forms.
     assert_eq!(report.entailed_count, 0, "no cuttable chain");
-    assert_eq!(
-        report.derivations.len(),
-        542,
-        "the book's argument forms"
-    );
+    assert_eq!(report.derivations.len(), 542, "the book's argument forms");
     let stated = report.derivations.iter().filter(|d| d.stated).count();
     assert_eq!(stated, 18, "the demonstrative conclusions are stated");
     // The book's proposed "general order" is the implicate order, labelled
@@ -1736,12 +1732,9 @@ fn a_description_with_a_candidate_modifier_is_a_hypothetical_alias() {
         report.closure.aliases
     );
     assert!(
-        report
-            .closure
-            .properties
-            .iter()
-            .any(|property| property.contains("explicate order is universal via general order")
-                && property.contains("hypothetical")),
+        report.closure.properties.iter().any(|property| property
+            .contains("explicate order is universal via general order")
+            && property.contains("hypothetical")),
         "{:?}",
         report.closure.properties
     );
@@ -1753,8 +1746,8 @@ fn a_frame_complement_is_the_claim_with_its_tier() {
         return;
     };
     let text = "We say that the implicate order is universal.\n\nWe propose that the implicate order has general necessity.\n\nBohr says that the implicate order is local.\n\nIt is clear that the explicate order is universal.\n";
-    let report = compact_prose(text, wordnet, None, CompactOptions::default())
-        .expect("frame corpus");
+    let report =
+        compact_prose(text, wordnet, None, CompactOptions::default()).expect("frame corpus");
     let status = |subject: &str, object: &str| {
         report
             .claims
@@ -1813,7 +1806,11 @@ fn an_ambiguous_description_is_refused() {
         "{:?}",
         report.closure.refused_aliases
     );
-    assert!(report.closure.aliases.is_empty(), "{:?}", report.closure.aliases);
+    assert!(
+        report.closure.aliases.is_empty(),
+        "{:?}",
+        report.closure.aliases
+    );
 }
 
 #[test]
@@ -1963,15 +1960,18 @@ fn the_go_book_is_sound() {
     let Some(wordnet) = wordnet() else {
         return;
     };
-    let path = std::env::var_os("RHEO_GO_TEXT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from("/mnt/storage/opencode/rheo-llm/go/the-go-programming-language.txt")
-        });
-    if !path.is_file() {
-        eprintln!("skip: Go book not found");
+    let configured = std::env::var_os("RHEO_GO_TEXT").map(PathBuf::from);
+    let data = std::env::var_os("RHEO_DATA")
+        .map(|root| PathBuf::from(root).join("go/the-go-programming-language.txt"));
+    let local = root().join("corpora/text/the-go-programming-language.txt");
+    let Some(path) = [configured, data, Some(local)]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
+    else {
+        eprintln!("skip: Go book not found; set RHEO_GO_TEXT or RHEO_DATA");
         return;
-    }
+    };
     let text = fs::read_to_string(&path).expect("Go book");
     let report =
         compact_prose(&text, wordnet, None, CompactOptions::default()).expect("compact Go book");

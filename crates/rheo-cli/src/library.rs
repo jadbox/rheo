@@ -14,6 +14,7 @@
 use crate::ask;
 use rheo_library as lib;
 use rheo_reason::json::Json;
+use rheo_reason::learned::LearnedContext;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,13 @@ use std::process::ExitCode;
 
 pub(crate) fn library_dir() -> PathBuf {
     lib::library_dir()
+}
+
+/// Forms learned from the global library model through the one host compiler.
+pub(crate) fn learned_context() -> LearnedContext {
+    rheo_host::form_model::load_compiled(None)
+        .map(|compiled| compiled.context)
+        .unwrap_or_default()
 }
 
 pub(crate) fn has_books() -> bool {
@@ -924,6 +932,11 @@ fn reorder_candidates_by_shape(outcome: &mut lib::AskOutcome, question: &str) ->
     let mut matching: BTreeMap<String, usize> = BTreeMap::new();
     let mut total: BTreeMap<String, usize> = BTreeMap::new();
     for shape in &model.shapes {
+        // Document block forms steer document/codegen structure; they are not
+        // discourse shapes and must not dilute the question-form ratio.
+        if shape.scheme == rheo_host::form_blocks::DOCUMENT_SCHEME {
+            continue;
+        }
         for item in &shape.provenance {
             let Some(source) = item.source.strip_prefix("library:") else {
                 continue;

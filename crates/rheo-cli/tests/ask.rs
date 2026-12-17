@@ -1334,7 +1334,7 @@ fn a_novel_soft_assertion_answers_a_yes_no_question() {
         stderr.contains("soft fact: Germany is a fun place"),
         "{stderr}"
     );
-    assert!(stdout.contains("user asserted"), "{stdout}");
+    assert!(stdout.contains("declared by you"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 

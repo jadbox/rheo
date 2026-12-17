@@ -8,18 +8,20 @@
 //! oracle. A feature with no backend is a named gap, not a template guess.
 
 use crate::assemble::{GeneratedProgram, assemble};
+use crate::test_plan::TestPlan;
 use crate::feature_spec::{FeatureSpec, FeatureStatus};
 use crate::proposal::{
     Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
 };
 use crate::transform::Refusal;
-use rheo_reason::program_plan::plan_program;
+use rheo_reason::learned::LearnedContext;
+use rheo_reason::program_plan::plan_program_with_learned;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// One feature's deterministic generation result.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Generation {
     pub feature_id: String,
     pub changes: Vec<Change>,
@@ -28,6 +30,8 @@ pub struct Generation {
     pub templated: Vec<String>,
     /// Why no code was proposed; `None` for a ready generation.
     pub gap: Option<String>,
+    /// Deterministic behavior plan, when the backend provides one.
+    pub test_plan: Option<TestPlan>,
 }
 
 impl Generation {
@@ -43,6 +47,14 @@ impl Generation {
 /// claim the plan cannot read, or a component the assembler cannot discharge,
 /// is a gap.
 pub fn generate_feature(feature: &FeatureSpec) -> Generation {
+    generate_feature_with_learned(feature, &LearnedContext::default())
+}
+
+/// Generate a feature with learned library forms attached to the plan.
+pub fn generate_feature_with_learned(
+    feature: &FeatureSpec,
+    learned: &LearnedContext,
+) -> Generation {
     if feature.status != FeatureStatus::Defined {
         return gap(
             feature,
@@ -53,7 +65,95 @@ pub fn generate_feature(feature: &FeatureSpec) -> Generation {
     if request.is_empty() {
         return gap(feature, "feature claim is empty".to_string());
     }
-    let plan = match plan_program(request) {
+    if crate::sqlite_kv::matches(feature) {
+        return match crate::sqlite_kv::generate_and_plan_with_learned(feature, learned) {
+            Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_http(request)
+        || feature
+            .surface
+            .as_deref()
+            .is_some_and(|surface| surface.eq_ignore_ascii_case("http"))
+    {
+        return match crate::assemble::assemble_http_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "http_route"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_connect(request) || crate::assemble::is_marks(request) {
+        return match crate::assemble::assemble_board_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "board"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_counting(request) {
+        return match crate::assemble::assemble_counts_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "wordcount"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_task_list(request) {
+        return match crate::assemble::assemble_task_list_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "tasklist"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_word_count(request) {
+        return match crate::assemble::assemble_word_count_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "wordcount"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_neighbour_count(request) {
+        return match crate::assemble::assemble_neighbour_count_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "neighbours"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_retry(request) {
+        return match crate::assemble::assemble_retry_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "retry"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::plan_lines(request).is_ok() {
+        return match crate::assemble::assemble_lines_with_learned(request, learned) {
+            Ok(program) => changes_from_program(feature, &program, "linecount"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if let Some(storage) = &feature.storage {
+        return gap(feature, format!("unsupported storage: {storage}"));
+    }
+    if !feature.commands.is_empty()
+        || feature
+            .surface
+            .as_deref()
+            .is_some_and(|surface| surface.eq_ignore_ascii_case("cli"))
+    {
+        return gap(feature, "missing storage: sqlite".to_string());
+    }
+    let mut planning_text = request.to_string();
+    for definition in &feature.definitions {
+        planning_text.push('\n');
+        planning_text.push_str(definition);
+    }
+    for rule in &feature.rules {
+        planning_text.push('\n');
+        planning_text.push_str(rule);
+    }
+    if let Some(graphics) = &feature.graphics {
+        planning_text.push_str(&format!(" graphics: {graphics}"));
+    }
+    if let Some(assets) = &feature.assets {
+        planning_text.push_str(&format!(" assets: {assets}"));
+    }
+    if let Some(level) = &feature.level {
+        planning_text.push_str(&format!(" level: {level}"));
+    }
+    let plan = match plan_program_with_learned(&planning_text, learned) {
         Ok(plan) => plan,
         Err(reason) => return gap(feature, reason),
     };
@@ -108,6 +208,7 @@ fn changes_from_program(
         derived: program.derived.clone(),
         templated: program.templated.clone(),
         gap: None,
+        test_plan: program.test_plan.clone(),
     }
 }
 
@@ -118,6 +219,7 @@ fn gap(feature: &FeatureSpec, reason: impl Into<String>) -> Generation {
         derived: Vec::new(),
         templated: Vec::new(),
         gap: Some(reason.into()),
+        test_plan: None,
     }
 }
 
@@ -256,6 +358,88 @@ mod tests {
     }
 
     #[test]
+    fn a_level_field_supplies_the_rendered_layout() {
+        let mut feature = feature("a 6x4 maze with ghosts, pellets, score, and arrows");
+        feature.level = Some("######|#@...#|#.#.E#|######".to_string());
+        let generation = generate_feature(&feature);
+        assert!(generation.ready(), "{generation:?}");
+        let source = generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        assert!(source.contains("// Spatial form: declared_level"), "{source}");
+        assert!(
+            source.contains("const ACTOR_START: (i32, i32) = (1, 1);"),
+            "{source}"
+        );
+        assert!(source.contains("const LAYOUT: [&str; 4]"), "{source}");
+    }
+
+    #[test]
+    fn prose_definitions_and_rules_drive_forms_and_code() {
+        let text = "Feature: a 20x20 maze with ghosts, pellets, score, and arrows\nInputs: a grid\nOutputs: a game\nAcceptance: the suite passes\nDefinition: spatial: portal\nRules: lives=2, release=4, window=12, wave_evade=0\n";
+        let feature = parse_document("docs/feature.md", text).remove(0);
+        assert_eq!(feature.definitions, vec!["spatial: portal"]);
+        assert_eq!(feature.rules.len(), 4);
+        let generation = generate_feature(&feature);
+        assert!(generation.ready(), "{generation:?}");
+        let source = generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        for part in [
+            "// Spatial form: portal_maze",
+            "const START_LIVES: u32 = 2;",
+            "const RELEASE_INTERVAL: u32 = 4;",
+            "const WINDOW_TICKS: u32 = 12;",
+        ] {
+            assert!(source.contains(part), "missing `{part}` in:\n{source}");
+        }
+        let plain = parse_document(
+            "docs/feature.md",
+            "Feature: a 20x20 maze with ghosts, pellets, score, and arrows\nInputs: a grid\nOutputs: a game\nAcceptance: the suite passes\n",
+        )
+        .remove(0);
+        let plain_generation = generate_feature(&plain);
+        let plain_source = plain_generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        assert!(plain_source.contains("// Spatial form: pillar_maze"));
+        assert!(!plain_source.contains("const START_LIVES"));
+        assert!(!plain_source.contains("MODE_TRANSITIONS"));
+        assert!(plain_source.contains("fn advance_adversaries"));
+        assert_ne!(source, plain_source);
+    }
+
+    #[test]
+    fn a_graphics_field_selects_the_declared_vector_renderer() {
+        let mut feature = feature("a 20x20 maze with ghosts, pellets, score, and arrows");
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../rheo-reason/tests/fixtures/vector/manifest.json"
+        );
+        feature.graphics = Some(format!("vector-svg; assets={manifest}"));
+        let generation = generate_feature(&feature);
+        assert!(generation.ready(), "{generation:?}");
+        assert!(generation.templated.iter().any(|name| name == "chase_render_vector"));
+        let source = generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        assert!(source.contains("fn presentation_asset"), "{source}");
+        assert!(!source.contains("ADVERSARY_SHAPE"), "{source}");
+    }
+
+    #[test]
     fn a_missing_backend_is_a_named_gap() {
         let feature = feature("a 20x20 pong with two paddles, a bouncing ball, and score");
         let generation = generate_feature(&feature);
@@ -381,6 +565,7 @@ mod tests {
             derived: Vec::new(),
             templated: Vec::new(),
             gap: None,
+            test_plan: None,
         }
     }
 
@@ -469,6 +654,7 @@ mod tests {
             derived: Vec::new(),
             templated: Vec::new(),
             gap: None,
+            test_plan: None,
         };
         let root = std::env::temp_dir().join(format!(
             "rheo-generation-escape-{}",

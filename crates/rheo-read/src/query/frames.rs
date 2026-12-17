@@ -33,7 +33,7 @@ pub(crate) fn reply(
 ) -> Option<Reply> {
     let parsed = parse_question(question, wordnet)?;
     let pack = FramePack::declared();
-    let frames = project_with_document(graph, document, wordnet);
+    let frames = project_with_document(graph, document, wordnet, &parsed);
     let matched: Vec<&ClauseFrame> = frames
         .iter()
         .filter(|frame| frame.polarity == parsed.polarity)
@@ -483,15 +483,14 @@ fn predicate_matches(frame: &ClauseFrame, question_predicate: &str, wordnet: &Wo
 
 fn project(graph: &GraphReport, wordnet: &WordNet) -> Vec<ClauseFrame> {
     let mut frames = Vec::new();
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
     for claim in graph
         .claims
         .iter()
         .filter(|claim| claim.status == "admitted")
     {
         for frame in frames_from_claim(claim, wordnet) {
-            if !frames.iter().any(|known: &ClauseFrame| {
-                known.id == frame.id && known.predicate == frame.predicate
-            }) {
+            if seen.insert((frame.id.clone(), frame.predicate.clone())) {
                 frames.push(frame);
             }
         }
@@ -502,15 +501,69 @@ fn project(graph: &GraphReport, wordnet: &WordNet) -> Vec<ClauseFrame> {
         .filter(|event| event.status == "admitted")
     {
         let frame = frame_from_event(event, wordnet);
-        if !frame.subject.is_empty()
-            && !frames.iter().any(|known: &ClauseFrame| {
-                known.id == frame.id && known.predicate == frame.predicate
-            })
-        {
+        if !frame.subject.is_empty() && seen.insert((frame.id.clone(), frame.predicate.clone())) {
             frames.push(frame);
         }
     }
     frames
+}
+
+/// The content tokens a matching frame's sentence must contain. A subject
+/// match may use a frame subject contained in the wanted phrase (`france` in
+/// `capital of france`), so any content token is enough; an object match
+/// requires the whole wanted phrase, so every content token is required.
+fn question_match_tokens(parsed: &ParsedQuestion) -> Option<(&'static str, Vec<String>)> {
+    let (phrase, mode) = if !parsed.subject.is_empty() {
+        (&parsed.subject, "any")
+    } else if let Some(object) = &parsed.object {
+        (object, "all")
+    } else {
+        return None;
+    };
+    let tokens: Vec<String> = normalize_phrase(phrase)
+        .split_whitespace()
+        .filter(|token| token.len() >= 2 && !crate::reader::stopword(token))
+        .map(str::to_string)
+        .collect();
+    (!tokens.is_empty()).then_some((mode, tokens))
+}
+
+/// Whether a document can contain a frame matching the parsed question's
+/// subject (or object for a reverse lookup). A frame's subject/object comes
+/// from the document sentence, so no matching token in the text means no
+/// matching frame; skipping the full-document parse is exact.
+fn document_may_match_question(document: &str, parsed: &ParsedQuestion) -> bool {
+    let Some((mode, tokens)) = question_match_tokens(parsed) else {
+        return true;
+    };
+    let lower = document.to_lowercase();
+    if mode == "all" {
+        tokens.iter().all(|token| lower.contains(token))
+    } else {
+        tokens.iter().any(|token| lower.contains(token))
+    }
+}
+
+fn sentence_may_match_question(sentence: &str, parsed: &ParsedQuestion) -> bool {
+    let Some((mode, tokens)) = question_match_tokens(parsed) else {
+        return true;
+    };
+    let lower = sentence.to_lowercase();
+    if mode == "all" {
+        tokens.iter().all(|token| lower.contains(token))
+    } else {
+        tokens.iter().any(|token| lower.contains(token))
+    }
+}
+
+fn frame_verbs(wordnet: &WordNet) -> std::collections::BTreeSet<String> {
+    let mut verbs = wordnet.verb_forms().clone();
+    for lemma in wordnet.verb_lemmas() {
+        for form in crate::cues::forms(lemma) {
+            verbs.insert(form);
+        }
+    }
+    verbs
 }
 
 /// Project the compact graph frames plus explicit negative clauses from the
@@ -520,27 +573,78 @@ fn project_with_document(
     graph: &GraphReport,
     document: Option<&str>,
     wordnet: &WordNet,
+    parsed: &ParsedQuestion,
 ) -> Vec<ClauseFrame> {
     let mut frames = project(graph, wordnet);
     let Some(document) = document else {
         return frames;
     };
-    for frame in project_document(document, wordnet) {
+    if !document_may_match_question(document, parsed) {
+        return frames;
+    }
+    let mut seen: std::collections::BTreeSet<(usize, String, String, String, String, bool)> =
+        frames
+            .iter()
+            .map(|frame| {
+                (
+                    frame.page,
+                    frame.sentence.clone(),
+                    frame.subject.clone(),
+                    frame.predicate.clone(),
+                    frame.object.clone(),
+                    frame.polarity,
+                )
+            })
+            .collect();
+    for frame in project_document_matching(document, wordnet, parsed) {
         if frame.polarity && frame.attribute.is_none() {
             continue;
         }
-        if !frames.iter().any(|known: &ClauseFrame| {
-            known.page == frame.page
-                && known.sentence == frame.sentence
-                && known.subject == frame.subject
-                && known.predicate == frame.predicate
-                && known.object == frame.object
-                && known.polarity == frame.polarity
-        }) {
+        if seen.insert((
+            frame.page,
+            frame.sentence.clone(),
+            frame.subject.clone(),
+            frame.predicate.clone(),
+            frame.object.clone(),
+            frame.polarity,
+        )) {
             frames.push(frame);
         }
     }
     frames
+}
+
+/// Project only the document sentences that can produce a frame matching
+/// `parsed`. The pages and sentences are still split by the reader's one
+/// segmenter; only the sentence scan is narrowed to candidates, so a 7 MB
+/// dictionary does not parse its whole contents to answer one capital
+/// question. The parser and frame projection are the same as
+/// `project_document`, so the returned frames agree on every matched
+/// sentence.
+fn project_document_matching(
+    text: &str,
+    wordnet: &WordNet,
+    parsed: &ParsedQuestion,
+) -> Vec<ClauseFrame> {
+    let verbs = frame_verbs(wordnet);
+    let mut parses = Vec::new();
+    for page in crate::reader::pages(text) {
+        if !document_may_match_question(&page.text, parsed) {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            if !sentence_may_match_question(&sentence, parsed) {
+                continue;
+            }
+            parses.extend(crate::patterns::parse_sentence_with_wordnet(
+                &sentence,
+                page.number,
+                &verbs,
+                wordnet,
+            ));
+        }
+    }
+    frames_from_parses(&parses, wordnet)
 }
 
 pub(crate) fn project_scoped(
@@ -555,13 +659,15 @@ pub(crate) fn project_scoped(
 /// clauses (`The liver is not brown.`) that the compact claim graph does not
 /// retain. The existing pattern parse is the only parser; no second grammar.
 pub(crate) fn project_document(text: &str, wordnet: &WordNet) -> Vec<ClauseFrame> {
-    let mut verbs = wordnet.verb_forms().clone();
-    for lemma in wordnet.verb_lemmas() {
-        for form in crate::cues::forms(lemma) {
-            verbs.insert(form);
-        }
-    }
+    let verbs = frame_verbs(wordnet);
     let parses = crate::patterns::parse_text_with_wordnet(text, &verbs, wordnet);
+    frames_from_parses(&parses, wordnet)
+}
+
+fn frames_from_parses(
+    parses: &[crate::patterns::PatternParse],
+    wordnet: &WordNet,
+) -> Vec<ClauseFrame> {
     let mut frames = Vec::new();
     for (index, parse) in parses.iter().enumerate() {
         if parse

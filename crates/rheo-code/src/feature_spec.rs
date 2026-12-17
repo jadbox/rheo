@@ -39,6 +39,20 @@ pub struct FeatureSpec {
     pub status: FeatureStatus,
     /// Why the row is not `Defined`; `None` for `Defined`.
     pub reason: Option<String>,
+    /// Optional declared capability fields; absent means a gap, not a guess.
+    pub storage: Option<String>,
+    pub commands: Vec<String>,
+    pub surface: Option<String>,
+    /// Explicit presentation/style request; never inferred from the claim.
+    pub graphics: Option<String>,
+    /// Explicit level rows joined by `|` (`@` actor, `E` adversary, `#` wall).
+    pub level: Option<String>,
+    /// Prose definitions acting as form/config constraints.
+    pub definitions: Vec<String>,
+    /// Prose rules acting as form/config constraints.
+    pub rules: Vec<String>,
+    /// Explicit presentation asset manifest path.
+    pub assets: Option<String>,
 }
 
 impl FeatureSpec {
@@ -61,6 +75,14 @@ impl FeatureSpec {
             acceptance,
             status: FeatureStatus::Defined,
             reason: None,
+            storage: None,
+            commands: Vec::new(),
+            surface: None,
+            graphics: None,
+            level: None,
+            definitions: Vec::new(),
+            rules: Vec::new(),
+            assets: None,
         }
     }
 
@@ -76,6 +98,14 @@ impl FeatureSpec {
             acceptance: Vec::new(),
             status: FeatureStatus::Ambiguous,
             reason: Some(reason.to_string()),
+            storage: None,
+            commands: Vec::new(),
+            surface: None,
+            graphics: None,
+            level: None,
+            definitions: Vec::new(),
+            rules: Vec::new(),
+            assets: None,
         }
     }
 
@@ -90,6 +120,14 @@ impl FeatureSpec {
             acceptance: Vec::new(),
             status: FeatureStatus::Missing,
             reason: Some(reason.to_string()),
+            storage: None,
+            commands: Vec::new(),
+            surface: None,
+            graphics: None,
+            level: None,
+            definitions: Vec::new(),
+            rules: Vec::new(),
+            assets: None,
         }
     }
 
@@ -111,6 +149,14 @@ impl FeatureSpec {
             "acceptance": self.acceptance,
             "status": self.status.label(),
             "reason": self.reason,
+            "storage": self.storage,
+            "commands": self.commands,
+            "surface": self.surface,
+            "graphics": self.graphics,
+            "level": self.level,
+            "definitions": self.definitions,
+            "rules": self.rules,
+            "assets": self.assets,
         })
     }
 }
@@ -150,6 +196,14 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                     inputs: Vec::new(),
                     outputs: Vec::new(),
                     acceptance: Vec::new(),
+                    storage: None,
+                    commands: Vec::new(),
+                    surface: None,
+                    graphics: None,
+                    level: None,
+                    definitions: Vec::new(),
+                    rules: Vec::new(),
+                    assets: None,
                 });
             } else if let Some(value) = field(part, "inputs:")
                 && let Some(builder) = current.as_mut()
@@ -163,6 +217,42 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                 && let Some(builder) = current.as_mut()
             {
                 builder.acceptance.extend(split_items(value));
+            } else if let Some(value) = field(part, "storage:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.storage = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "commands:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.commands.extend(split_commands(value));
+            } else if let Some(value) = field(part, "surface:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.surface = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "graphics:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.graphics = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "assets:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.assets = Some(value.trim().to_string());
+            } else if let Some(value) = field(part, "definition:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.definitions.push(value.trim().to_string());
+            } else if let Some(value) = field(part, "rule:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.rules.extend(split_rules(value));
+            } else if let Some(value) = field(part, "rules:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.rules.extend(split_rules(value));
+            } else if let Some(value) = field(part, "level:")
+                && let Some(builder) = current.as_mut()
+            {
+                builder.level = Some(value.trim().to_string());
             }
         }
     }
@@ -220,6 +310,14 @@ struct Builder {
     inputs: Vec<String>,
     outputs: Vec<String>,
     acceptance: Vec<String>,
+    storage: Option<String>,
+    commands: Vec<String>,
+    surface: Option<String>,
+    graphics: Option<String>,
+    level: Option<String>,
+    definitions: Vec<String>,
+    rules: Vec<String>,
+    assets: Option<String>,
 }
 
 impl Builder {
@@ -249,16 +347,33 @@ impl Builder {
             row.inputs = self.inputs;
             row.outputs = self.outputs;
             row.acceptance = self.acceptance;
+            row.storage = self.storage;
+            row.commands = self.commands;
+            row.surface = self.surface;
+            row.graphics = self.graphics;
+            row.level = self.level;
+            row.definitions = self.definitions;
+            row.rules = self.rules;
+            row.assets = self.assets;
             return row;
         }
-        FeatureSpec::defined(
+        let mut row = FeatureSpec::defined(
             source,
             self.line,
             &self.claim,
             self.inputs,
             self.outputs,
             self.acceptance,
-        )
+        );
+        row.storage = self.storage;
+        row.commands = self.commands;
+        row.surface = self.surface;
+        row.graphics = self.graphics;
+        row.level = self.level;
+        row.definitions = self.definitions;
+        row.rules = self.rules;
+        row.assets = self.assets;
+        row
     }
 }
 
@@ -274,7 +389,7 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 
 fn field_count(line: &str) -> usize {
     let lower = line.to_ascii_lowercase();
-    ["feature:", "inputs:", "outputs:", "acceptance:"]
+    ["feature:", "inputs:", "outputs:", "acceptance:", "storage:", "commands:", "surface:", "graphics:", "level:"]
         .iter()
         .filter(|key| lower.contains(*key))
         .count()
@@ -289,9 +404,49 @@ fn split_items(value: &str) -> Vec<String> {
         .collect()
 }
 
+fn split_rules(value: &str) -> Vec<String> {
+    value
+        .split([',', ';'])
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn split_commands(value: &str) -> Vec<String> {
+    value
+        .split([',', ';'])
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_graphics_field_is_parsed_as_explicit_presentation() {
+        let rows = parse_document(
+            "doc.md",
+            "Feature: a 20x20 maze with ghosts\nInputs: arrows\nOutputs: a game\nAcceptance: it runs\nGraphics: vector-svg; adversary=ghost\n",
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, FeatureStatus::Defined);
+        assert_eq!(rows[0].graphics.as_deref(), Some("vector-svg; adversary=ghost"));
+    }
+
+    #[test]
+    fn a_level_field_is_parsed_as_explicit_layout() {
+        let rows = parse_document(
+            "doc.md",
+            "Feature: a 6x4 maze with ghosts\nInputs: arrows\nOutputs: a game\nAcceptance: it runs\nLevel: ######|#@...#|#.#.E#|######\n",
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, FeatureStatus::Defined);
+        assert_eq!(rows[0].level.as_deref(), Some("######|#@...#|#.#.E#|######"));
+    }
 
     #[test]
     fn a_complete_block_is_defined_and_cited() {

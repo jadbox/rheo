@@ -63,9 +63,7 @@ pub fn default_cache_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("RHEO_ASK_CACHE") {
         return PathBuf::from(dir);
     }
-    std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(".cache/rheo-llm/ask"))
-        .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"))
+    plugin_api::paths::cache_dir("rheo-llm").join("ask")
 }
 
 /// A cache read's three outcomes. `Invalid` is a refusal, never a rebuild: a

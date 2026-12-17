@@ -15,12 +15,20 @@ fn binary() -> &'static str {
 }
 
 const PNG: [u8; 24] = [
-    0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R', 0, 0,
-    0, 1, 0, 0, 0, 1,
+    0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R', 0, 0, 0,
+    1, 0, 0, 0, 1,
 ];
 
 const PANELS: [u8; 144] = [
-    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x20, 0x08, 0x02, 0x00, 0x00, 0x00, 0x2D, 0xFF, 0xE9, 0xD3, 0x00, 0x00, 0x00, 0x57, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0xD5, 0xCE, 0x01, 0x0D, 0xC0, 0x30, 0x10, 0x80, 0x40, 0x8A, 0x90, 0x97, 0x55, 0x91, 0x53, 0x32, 0x59, 0x15, 0xB1, 0x34, 0x0B, 0x27, 0x80, 0xB0, 0xDE, 0x19, 0x6E, 0xDA, 0x3C, 0x57, 0xFB, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0xFE, 0x3D, 0xF0, 0xD5, 0x01, 0x5B, 0xEB, 0x02, 0x44, 0x38, 0xC2, 0xB0, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x20, 0x08, 0x02, 0x00, 0x00, 0x00, 0x2D, 0xFF, 0xE9,
+    0xD3, 0x00, 0x00, 0x00, 0x57, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0xD5, 0xCE, 0x01, 0x0D, 0xC0,
+    0x30, 0x10, 0x80, 0x40, 0x8A, 0x90, 0x97, 0x55, 0x91, 0x53, 0x32, 0x59, 0x15, 0xB1, 0x34, 0x0B,
+    0x27, 0x80, 0xB0, 0xDE, 0x19, 0x6E, 0xDA, 0x3C, 0x57, 0xFB, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71,
+    0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12,
+    0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27,
+    0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0xFE, 0x3D, 0xF0, 0xD5, 0x01, 0x5B, 0xEB, 0x02, 0x44,
+    0x38, 0xC2, 0xB0, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
 fn fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
@@ -53,7 +61,7 @@ fn assess_reads_an_image_with_the_local_tool() {
         let output = Command::new(binary())
             .args(["ask", &prompt])
             .env("RHEO_VISION_SERVER", "0")
-        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
             .env("RHEO_VISION_MODEL", &model)
             .env("RHEO_VISION_MMPROJ", &mmproj)
             .output()
@@ -61,7 +69,10 @@ fn assess_reads_an_image_with_the_local_tool() {
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{prompt}: {text}");
-        assert!(text.contains("A test scene: a red door and a window."), "{text}");
+        assert!(
+            text.contains("A test scene: a red door and a window."),
+            "{text}"
+        );
         assert!(text.contains("advisory, not attested"), "{text}");
         assert!(text.contains("(1x1)"), "{text}");
     }
@@ -89,10 +100,7 @@ fn assess_reads_an_image_with_the_local_tool() {
     assert!(seen.contains("FOCUS CHECK"), "{seen}");
     let capture = dir.join("verb-args.txt");
     let verb_first = Command::new(binary())
-        .args([
-            "ask",
-            &format!("assess {} for clipping", image.display()),
-        ])
+        .args(["ask", &format!("assess {} for clipping", image.display())])
         .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
@@ -163,7 +171,10 @@ fn a_region_focuses_the_assessment() {
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
     let seen = fs::read_to_string(&capture).expect("capture");
-    assert!(seen.contains("region of interest is [0, 0, 1, 1]"), "{seen}");
+    assert!(
+        seen.contains("region of interest is [0, 0, 1, 1]"),
+        "{seen}"
+    );
     assert!(seen.contains("outside the region"), "{seen}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -205,9 +216,70 @@ fn a_missing_vision_tool_names_the_install() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("image assessment needs llama.cpp and Gemma-4-12B"), "{text}");
+    assert!(
+        text.contains("image assessment needs llama.cpp and Gemma-4-12B"),
+        "{text}"
+    );
     assert!(text.contains("missing binary"), "{text}");
     assert!(text.contains("RHEO_VISION_BIN"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_model_env_names_the_override() {
+    let (dir, image, _model, _mmproj) = fixture("no-model-env");
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_CONFIG", "off")
+        .env("RHEO_VISION_MODEL", dir.join("missing-model.gguf"))
+        .env("RHEO_VISION_MMPROJ", dir.join("missing-mmproj.gguf"))
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("missing model"), "{text}");
+    assert!(text.contains("missing mmproj"), "{text}");
+    assert!(text.contains("RHEO_VISION_MODEL"), "{text}");
+    assert!(text.contains("RHEO_VISION_MMPROJ"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_shared_server_requires_model_and_mmproj_env() {
+    let (dir, image, _model, _mmproj) = fixture("server-no-model-env");
+    let missing_model = dir.join("missing-model.gguf");
+    let missing_mmproj = dir.join("missing-mmproj.gguf");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("addr").port();
+    drop(listener);
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_PORT", port.to_string())
+        .env("RHEO_VISION_DIR", dir.join("vision"))
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_SERVER_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_CONFIG", "off")
+        .env_remove("RHEO_VISION_SERVER")
+        .env_remove("RHEO_VISION_URL")
+        .env("RHEO_VISION_MODEL", &missing_model)
+        .env("RHEO_VISION_MMPROJ", &missing_mmproj)
+        .env_remove("RHEO_VISION_DRAFT")
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(
+        text.contains("the shared vision server needs Gemma-4-12B"),
+        "{text}"
+    );
+    assert!(text.contains("missing model"), "{text}");
+    assert!(text.contains("missing mmproj"), "{text}");
+    assert!(text.contains("RHEO_VISION_MODEL"), "{text}");
+    assert!(text.contains("RHEO_VISION_MMPROJ"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -262,42 +334,49 @@ fn panels_split_a_contact_sheet() {
     let seen = fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("panel-1.png"), "{seen}");
     assert!(seen.contains("panel-2.png"), "{seen}");
-    assert!(seen.contains("coordinates are relative to this panel"), "{seen}");
+    assert!(
+        seen.contains("coordinates are relative to this panel"),
+        "{seen}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn a_panel_comparison_is_refused_by_name() {
+fn a_panel_comparison_uses_the_full_sheet_and_roles() {
     let (dir, _image, model, mmproj) = fixture("panel-compare");
     let image = dir.join("sheet.png");
     fs::write(&image, PANELS).expect("image");
-    for question in [
-        "compare the two panels",
-        "Are these the same place?",
-        "Do the two crops match?",
-        "How do they contrast?",
-    ] {
-        let output = Command::new(binary())
-            .args([
-                "ask",
-                &format!("assess {} {question}", image.display()),
-                "--panels",
-                "2",
-            ])
-            .env("RHEO_VISION_SERVER", "0")
-            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
-            .env("RHEO_VISION_MODEL", &model)
-            .env("RHEO_VISION_MMPROJ", &mmproj)
-            .output()
-            .expect("assess");
-        let text = String::from_utf8_lossy(&output.stdout).into_owned()
-            + &String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(3), "{question}: {text}");
-        assert!(
-            text.contains("a pairwise comparison is not supported"),
-            "{question}: {text}"
-        );
-    }
+    let capture = dir.join("compare-args.txt");
+    let question = "Compare the game source frame vs inferred render: room variety, wall/floor/lighting, artifacts, glitches, holes, or posterization.";
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {} {question}", image.display()),
+            "--panels",
+            "2",
+            "--roles",
+            "source,render",
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("mode: pairwise comparison (full sheet)"), "{text}");
+    assert!(text.contains("roles: source, render"), "{text}");
+    assert!(text.contains("A test scene"), "{text}");
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("sheet.png"), "{seen}");
+    assert!(!seen.contains("panel-1.png"), "{seen}");
+    assert!(seen.contains("LEFT panel"), "{seen}");
+    assert!(seen.contains("role: `source`"), "{seen}");
+    assert!(seen.contains("role: `render`"), "{seen}");
+    assert!(seen.contains(question), "{seen}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -385,7 +464,6 @@ fn more_than_two_panels_is_refused() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-
 #[test]
 fn a_composite_of_more_than_two_frames_is_refused() {
     let (dir, _image, model, mmproj) = fixture("composite");
@@ -395,12 +473,7 @@ fn a_composite_of_more_than_two_frames_is_refused() {
     let tiled = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(&panels)
-        .args([
-            "-vf",
-            "tile=2x2",
-            "-frames:v",
-            "1",
-        ])
+        .args(["-vf", "tile=2x2", "-frames:v", "1"])
         .arg(&grid)
         .output();
     match tiled {
@@ -422,10 +495,7 @@ fn a_composite_of_more_than_two_frames_is_refused() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(
-        text.contains("one or two frames max per request"),
-        "{text}"
-    );
+    assert!(text.contains("one or two frames max per request"), "{text}");
     assert!(text.contains("composite"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -565,6 +635,80 @@ fn a_global_queue_runs_two_inspections_and_holds_the_rest() {
     assert_eq!(
         leftovers, 0,
         "completed inspections must leave no queue entries"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn a_vision_config_file_supplies_assets_when_env_is_absent() {
+    let (dir, image, model, mmproj) = fixture("vision-config");
+    let config = dir.join("vision.env");
+    fs::write(
+        &config,
+        format!(
+            "# explicit user config\nexport RHEO_VISION_MODEL=\"{}\"\nRHEO_VISION_MMPROJ={}\n",
+            model.display(),
+            mmproj.display()
+        ),
+    )
+    .expect("config");
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_CONFIG", &config)
+        .env_remove("RHEO_VISION_MODEL")
+        .env_remove("RHEO_VISION_MMPROJ")
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("A test scene"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn default_vision_assets_are_used_without_env_or_config() {
+    let dir = std::env::temp_dir().join(format!("rheo-image-defaults-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let image = dir.join("shot.png");
+    fs::write(&image, PNG).expect("image");
+    let script = dir.join("vision.sh");
+    fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
+    if !std::path::Path::new(
+        "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
+    )
+    .is_file()
+    {
+        eprintln!("skip: default Gemma model not installed");
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", &script)
+        .env("RHEO_VISION_CONFIG", "off")
+        .env_remove("RHEO_VISION_MODEL")
+        .env_remove("RHEO_VISION_MMPROJ")
+        .env_remove("RHEO_VISION_DRAFT")
+        .output()
+        .expect("assess");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains("/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf"),
+        "{text}"
+    );
+    assert!(
+        text.contains("/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf"),
+        "{text}"
     );
     let _ = fs::remove_dir_all(&dir);
 }

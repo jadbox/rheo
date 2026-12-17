@@ -20,11 +20,16 @@ when `RHEO_VISION_SERVER=0`) and prints a scene assessment.
   `assess` is a named refusal, not a prose fallback.
 - **A missing dependency names itself.** The shared path needs `llama-server`,
   the Gemma-4-12B model, and its projector; the one-shot fallback needs
-  `llama-mtmd-cli`. Overrides: `RHEO_VISION_SERVER_BIN`, `RHEO_VISION_BIN`,
-  `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, `RHEO_VISION_URL`,
-  `RHEO_VISION_PORT`, `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT` (default
-  180 s), `RHEO_VISION_DIR`. Defaults: `Gemma-4-12B-Instruct-Q4_K_M` and its Q8
-  projector.
+  `llama-mtmd-cli`. Configuration: `RHEO_VISION_SERVER_BIN`, `RHEO_VISION_BIN`,
+  `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, `RHEO_VISION_DRAFT` (`off`
+  disables speculation), `RHEO_VISION_URL`, `RHEO_VISION_PORT`,
+  `RHEO_VISION_IDLE_SECS`, `RHEO_VISION_TIMEOUT` (default 180 s),
+  `RHEO_VISION_DIR`. The same keys may be placed in
+  `$RHEO_VISION_CONFIG` or `$XDG_CONFIG_HOME/rheo-llm/vision.env`; the
+  environment overrides the file. When neither names the model or projector,
+  the built-in Gemma-4-12B paths under
+  `/mnt/storage/models/llama.cpp/gemma4/` are used; a missing file still
+  refuses by name.
 - **Boxes are estimates.** The model can report a box outside the frame. The
   header says so; the numbers are not measurements.
 

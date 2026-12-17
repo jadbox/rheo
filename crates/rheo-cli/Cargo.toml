@@ -38,6 +38,7 @@ plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }
 rheo-repair = { path = "../rheo-repair" }
 rheo-read = { path = "../rheo-read" }
+rheo-read-plugins = { path = "../rheo-read-plugins" }
 rheo-simplify = { path = "../rheo-simplify" }
 plugin-calc = { path = "../plugin-calc" }
 plugin-lp = { path = "../plugin-lp" }

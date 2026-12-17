@@ -5,20 +5,43 @@
 //! kind word; every group is printed so a human can check it.
 
 use rheo_read::exclusive::discover;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-fn book() -> Option<String> {
-    let path = Path::new("/mnt/storage/opencode/rheo-llm/rust/rust_book.txt");
-    match std::fs::read_to_string(path) {
+fn read_book(env: &str, data_relative: &str, local_relative: Option<&str>) -> Option<String> {
+    let local = local_relative.map(|relative| {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(relative)
+    });
+    let path = [
+        std::env::var_os(env).map(PathBuf::from),
+        std::env::var_os("RHEO_DATA").map(|root| PathBuf::from(root).join(data_relative)),
+        local,
+    ]
+    .into_iter()
+    .flatten()
+    .find(|path| path.is_file());
+    let Some(path) = path else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing {env} or RHEO_DATA/{data_relative}");
+        }
+        eprintln!("skip: {data_relative} not present");
+        return None;
+    };
+    match std::fs::read_to_string(&path) {
         Ok(text) => Some(text),
-        Err(_) => {
+        Err(error) => {
             if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
-                panic!("missing {}", path.display());
+                panic!("cannot read {}: {error}", path.display());
             }
-            eprintln!("skip: Rust book not present");
+            eprintln!("skip: cannot read {}: {error}", path.display());
             None
         }
     }
+}
+
+fn book() -> Option<String> {
+    read_book("RHEO_RUST_BOOK_TEXT", "rust/rust_book.txt", None)
 }
 
 #[test]
@@ -51,17 +74,11 @@ fn the_rust_book_partitions_are_derived() {
 }
 
 fn go_book() -> Option<String> {
-    let path = Path::new("/mnt/storage/opencode/rheo-llm/go/the-go-programming-language.txt");
-    match std::fs::read_to_string(path) {
-        Ok(text) => Some(text),
-        Err(_) => {
-            if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
-                panic!("missing {}", path.display());
-            }
-            eprintln!("skip: Go book not present");
-            None
-        }
-    }
+    read_book(
+        "RHEO_GO_TEXT",
+        "go/the-go-programming-language.txt",
+        Some("corpora/text/the-go-programming-language.txt"),
+    )
 }
 
 #[test]

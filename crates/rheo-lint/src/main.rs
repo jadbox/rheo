@@ -907,18 +907,6 @@ fn matching_ts_brace(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// Cut a quoted duplicate: the defs must have the same params and the same
-/// normalized body. The shared module is `<dir>/<name>.ts`; every member keeps
-/// its import and the receipt cites both sides.
-fn fnv1a(text: &str) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in text.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
-
 /// The one behavior oracle rule: a write is lawful only when a suite names it.
 /// A preview writes nothing and is free. The proof (compiler deadness, the
 /// import census, the body key) is not a behavior oracle by itself.
@@ -1012,7 +1000,7 @@ fn cut_ts_duplicate(
         "duplicate {name}: {} -> {}\nproof: body {:016x} equal across {} definitions\ninterior: {} copies -> 1 helper ({}.{}% fewer duplicate definitions)\n",
         cites.join(", "),
         shared.display(),
-        fnv1a(&body),
+        rheo_reason::canonical::fnv1a64(body.as_bytes()),
         found.len(),
         found.len(),
         interior / 10,

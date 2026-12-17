@@ -7,6 +7,7 @@ license.workspace = true
 description = "Shared host policy for the rheo CLI and the local service."
 
 [dependencies]
+libc = "0.2"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -15,10 +16,12 @@ rheo-ts = { path = "../rheo-ts" }
 rheo-rust = { path = "../rheo-rust" }
 rheo-census = { path = "../rheo-census" }
 rheo-go = { path = "../rheo-go" }
+plugin-api = { path = "../plugin-api" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }
 rheo-library = { path = "../rheo-library" }
 rheo-reason = { path = "../rheo-reason" }
+rheo-core = { path = "../rheo-core" }
 rheo-py = { path = "../rheo-py" }
 rheo-read = { path = "../rheo-read" }
 

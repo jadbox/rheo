@@ -40,6 +40,7 @@ mod logs;
 mod mcp;
 mod operations;
 mod optimize;
+mod pacman_demo;
 mod plan;
 mod plugin_host;
 mod policy;
@@ -60,6 +61,7 @@ mod sarif;
 mod undo;
 mod update_cmd;
 mod worktree;
+mod writing;
 
 mod plugins;
 
@@ -82,11 +84,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    rheo_read_plugins::install();
     // `rheo` embeds the reader CLI so the OpenAI service always has a reader
     // even when only `cargo build -p rheo-cli` was run. The service sets this
     // marker when it resolves the reader to the `rheo` binary itself.
     if std::env::var_os("RHEO_READER_MODE").is_some() {
-        return rheo_read::cli::main_entry();
+        return rheo_read_plugins::cli_main_entry();
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let params = serde_json::json!(args);
@@ -179,6 +182,16 @@ where
     let err_fd = err_file.as_raw_fd();
     let saved_out = unsafe { libc::dup(libc::STDOUT_FILENO) };
     let saved_err = unsafe { libc::dup(libc::STDERR_FILENO) };
+    // Saved descriptors are for this process only: children spawned during an
+    // action (notably `serve start`) must not inherit the original stdout/stderr
+    // pipes, or a caller capturing this CLI's output waits forever for EOF.
+    for fd in [saved_out, saved_err] {
+        if fd >= 0 {
+            unsafe {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+        }
+    }
     if saved_out < 0 || saved_err < 0 {
         if saved_out >= 0 {
             unsafe { libc::close(saved_out) };
@@ -309,6 +322,7 @@ fn run() -> Result<ExitCode, String> {
         Some("generate") => return generate::command(&raw[1..]),
         Some("summarize") => return summary::summary_command(&raw[1..]),
         Some("demo") => return demo::demo_command(&raw[1..]),
+        Some("demo-pacman" | "demo_pacman") => return pacman_demo::demo_command(&raw[1..]),
         Some("mcp") => return mcp::command(&raw[1..]),
         Some("logs") => return logs::logs_command(&raw[1..]),
         Some("suggest") => {
@@ -1246,6 +1260,7 @@ Library:
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]
+  rheo demo-pacman [--out DIR] [--model-dir DIR] [--json]
   rheo mcp serve                       the stdio MCP server (tools are rheo_*)
   rheo logs tail [PATTERN] [-f]        read/follow today's trace log
 

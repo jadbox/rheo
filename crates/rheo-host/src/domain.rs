@@ -12,9 +12,9 @@
 use crate::learn::{self, TrainInput, canonical_json, short_digest};
 use rheo_reason::domain_pack::DomainPack;
 use serde::{Deserialize, Serialize};
-use std::fs;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DOMAIN_FILE: &str = "domain-model.rheom";
@@ -22,20 +22,20 @@ pub const DOMAIN_MANIFEST_FILE: &str = "domain-model.manifest.json";
 pub const DOMAIN_MANIFEST_VERSION: u32 = 1;
 pub const DOMAIN_SEMANTICS: &str = "rheo-domain-model/v1";
 pub const DOMAIN_EXTRACTOR: &str = "domain-extractor/v34";
-pub const DOMAIN_TIER_INFERRED: &str = "Inferred";
-pub const DOMAIN_TIER_DECLARED: &str = "Declared";
+pub const DOMAIN_TIER_INFERRED: &str = plugin_api::Tier::Inferred.title();
+pub const DOMAIN_TIER_DECLARED: &str = plugin_api::Tier::Declared.title();
 
 mod answer;
 mod compile;
 mod store;
 
 pub use answer::DomainAnswer;
+pub use answer::answer_question;
 use compile::{build_domain_pack, build_lexicon_pack, generic_domain_kind, law_is_anchored};
 use store::domain_dir;
-pub use answer::answer_question;
 pub use store::{
-    domain_paths, load_domain_manifest, load_domain_model, save_domain_model, DomainManifest,
-    DomainReceipt, DomainTrainReport, DomainTrainedSource,
+    DomainManifest, DomainReceipt, DomainTrainReport, DomainTrainedSource, domain_paths,
+    load_domain_manifest, load_domain_model, save_domain_model,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -66,6 +66,43 @@ pub struct DomainLaw {
     pub name: String,
     pub formula: String,
     pub kind: String,
+}
+
+impl DomainLaw {
+    /// Explicit abstraction boundary of this law. A law only ranges over its
+    /// anchored domain's declared concept vocabulary and pack.
+    pub fn scope_label(&self) -> String {
+        format!(
+            "law `{}` ({}) over its anchored domain concept vocabulary and pack",
+            self.name, self.kind
+        )
+    }
+
+    /// The witness that would revise or retract this law.
+    pub fn falsifier(&self) -> String {
+        format!(
+            "a cited source span, failed replay or counterexample contradicting `{}` revises law `{}`",
+            self.formula, self.name
+        )
+    }
+}
+
+/// A limited-mirror report for a domain model: every law's scope and revision
+/// trigger plus what the model omits (retracted and quarantined insights).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DomainMirrorReport {
+    pub active_domains: Vec<String>,
+    pub laws: Vec<DomainLawMirror>,
+    pub omissions: Vec<String>,
+    pub revision_triggers: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DomainLawMirror {
+    pub domain: String,
+    pub law: String,
+    pub scope: String,
+    pub falsifier: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -512,11 +549,7 @@ fn build_term_ledger(domains: &[DomainRecord], retracted: &[Retraction]) -> Vec<
             observed.insert(concept.name.clone());
         }
     }
-    type TermBucket = (
-        BTreeSet<String>,
-        BTreeSet<String>,
-        BTreeSet<String>,
-    );
+    type TermBucket = (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>);
     let mut grouped: BTreeMap<String, BTreeMap<String, TermBucket>> = BTreeMap::new();
     for domain in &active {
         let sources: BTreeSet<String> = domain
@@ -577,13 +610,9 @@ fn build_term_ledger(domains: &[DomainRecord], retracted: &[Retraction]) -> Vec<
 }
 
 /// One exact source span for a canonical claim/rule fingerprint.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ClaimSpan {
-    pub source: String,
-    pub source_hash: String,
-    pub locator: String,
-    pub domain_id: String,
-}
+/// A domain claim span is the shared provenance span; one shape across
+/// prose, code, and knowledge records.
+pub type ClaimSpan = plugin_api::Span;
 
 /// One canonical explicit claim, rule, or equation shared across active
 /// domains. Identity is `(kind, normalized template, slot names)`; support is
@@ -731,7 +760,10 @@ fn normalize_claim_formula(formula: &str) -> (String, Vec<String>) {
     let mut variables: BTreeMap<String, String> = BTreeMap::new();
     let mut slots = Vec::new();
     for token in &mut tokens {
-        if token.starts_with('?') && token.len() > 1 && token[1..].chars().any(|ch| ch.is_ascii_alphanumeric()) {
+        if token.starts_with('?')
+            && token.len() > 1
+            && token[1..].chars().any(|ch| ch.is_ascii_alphanumeric())
+        {
             if let Some(canonical) = variables.get(token.as_str()) {
                 *token = canonical.clone();
             } else {
@@ -743,8 +775,8 @@ fn normalize_claim_formula(formula: &str) -> (String, Vec<String>) {
         }
     }
     let binary = [
-        ":-", "->", "<-", ">=", "<=", "!=", "==", "=", "+", "-", "*", "/", "^", "&&", "||",
-        "<", ">", ":",
+        ":-", "->", "<-", ">=", "<=", "!=", "==", "=", "+", "-", "*", "/", "^", "&&", "||", "<",
+        ">", ":",
     ];
     let mut out = String::new();
     for token in &tokens {
@@ -989,9 +1021,7 @@ pub(crate) fn term_spans(
         .collect();
     let mut spans = BTreeSet::new();
     for domain in domains {
-        if retracted_ids.contains(domain.id.as_str())
-            || !term.domains.contains(&domain.id)
-        {
+        if retracted_ids.contains(domain.id.as_str()) || !term.domains.contains(&domain.id) {
             continue;
         }
         let mut found = false;
@@ -1331,8 +1361,7 @@ impl EvidenceOverlap {
             && ((self.terms_shared >= MIN_OVERLAP_SHARED_TERMS
                 && Self::ratio_bps(self.terms_shared, self.terms_union) >= MIN_OVERLAP_BPS)
                 || (self.claims_shared >= MIN_OVERLAP_SHARED_CLAIMS
-                    && Self::ratio_bps(self.claims_shared, self.claims_union)
-                        >= MIN_OVERLAP_BPS))
+                    && Self::ratio_bps(self.claims_shared, self.claims_union) >= MIN_OVERLAP_BPS))
     }
 
     pub fn witness(&self) -> String {
@@ -1379,10 +1408,9 @@ pub(crate) fn evidence_overlap(
         .admission
         .as_deref()
         .and_then(|id| model.evidence.get(id));
-    let target_claims: BTreeSet<(String, String)> =
-        domain_claim_entries(target, target_evidence)
-            .into_iter()
-            .collect();
+    let target_claims: BTreeSet<(String, String)> = domain_claim_entries(target, target_evidence)
+        .into_iter()
+        .collect();
     let claims_shared = candidate_claims.intersection(&target_claims).count();
     let claims_union = candidate_claims.union(&target_claims).count();
     EvidenceOverlap {
@@ -1516,10 +1544,7 @@ impl DomainModel {
                 .or_default() += 1;
         }
         for receipt in &self.conflict_receipts {
-            *stats
-                .receipt_kinds
-                .entry(receipt.kind.clone())
-                .or_default() += 1;
+            *stats.receipt_kinds.entry(receipt.kind.clone()).or_default() += 1;
             *stats
                 .receipt_actions
                 .entry(receipt.action.clone())
@@ -1750,9 +1775,10 @@ impl DomainModel {
                 ));
             }
             if domain.laws.is_empty()
-                || !domain.laws.iter().any(|law| {
-                    law_is_anchored(&domain.name, &domain.kind, &domain.concepts, law)
-                })
+                || !domain
+                    .laws
+                    .iter()
+                    .any(|law| law_is_anchored(&domain.name, &domain.kind, &domain.concepts, law))
             {
                 return Err(format!(
                     "domain model: domain `{}` has no anchored law",
@@ -1842,7 +1868,9 @@ impl DomainModel {
         if !self.fingerprints.is_empty() {
             let expected = build_claim_ledger(&self.domains, &self.retracted, &self.evidence);
             if self.fingerprints != expected {
-                return Err("domain model: claim fingerprint ledger is stale or tampered".to_string());
+                return Err(
+                    "domain model: claim fingerprint ledger is stale or tampered".to_string(),
+                );
             }
             let mut fingerprint_ids = BTreeSet::new();
             for fingerprint in &self.fingerprints {
@@ -1881,7 +1909,9 @@ impl DomainModel {
                 &self.candidates,
             );
             if self.conflict_receipts != expected {
-                return Err("domain model: conflict receipt ledger is stale or tampered".to_string());
+                return Err(
+                    "domain model: conflict receipt ledger is stale or tampered".to_string()
+                );
             }
             let mut receipt_ids = BTreeSet::new();
             for receipt in &self.conflict_receipts {
@@ -1963,7 +1993,10 @@ impl DomainModel {
                 })?;
                 if candidate.status == "promoted" || candidate.status == "covered_by" {
                     crate::domain_induct::verify_admission(admission).map_err(|reason| {
-                        format!("domain model: candidate `{}` admission: {reason}", candidate.id)
+                        format!(
+                            "domain model: candidate `{}` admission: {reason}",
+                            candidate.id
+                        )
                     })?;
                 } else if admission.schema.trim().is_empty()
                     || admission.source_hash.trim().is_empty()
@@ -2131,7 +2164,10 @@ impl DomainModel {
                 if !evidence.admitted
                     || evidence.source != contribution.source
                     || evidence.source_hash != contribution.source_hash
-                    || !evidence.units.iter().any(|unit| unit.locator == contribution.locator)
+                    || !evidence
+                        .units
+                        .iter()
+                        .any(|unit| unit.locator == contribution.locator)
                     || !witness_ok
                 {
                     return Err(format!(
@@ -2170,7 +2206,10 @@ impl DomainModel {
     /// Verify cross-artifact links and shape-derived expectations against the
     /// current shape model. Shape IDs are content-addressed and append-only,
     /// so a missing ID is a real dangling/stale origin, not a version change.
-    pub fn verify_links(&self, shape_model: Option<&crate::model::ShapeModel>) -> Result<(), String> {
+    pub fn verify_links(
+        &self,
+        shape_model: Option<&crate::model::ShapeModel>,
+    ) -> Result<(), String> {
         let needs_shape = !self.links.is_empty()
             || self
                 .expectations
@@ -2250,7 +2289,9 @@ impl DomainModel {
             return Err(format!("domain model: domain `{domain_id}` not found"));
         }
         if self.is_retracted(domain_id) {
-            return Err(format!("domain model: domain `{domain_id}` is already retracted"));
+            return Err(format!(
+                "domain model: domain `{domain_id}` is already retracted"
+            ));
         }
         let reason = reason.trim();
         let reason = if reason.is_empty() {
@@ -2271,6 +2312,62 @@ impl DomainModel {
             receipt_id: receipt_id.clone(),
         });
         Ok(receipt_id)
+    }
+
+    /// Emit the domain model's limited-mirror report: the active domains and
+    /// laws with scope/falsifier, retracted/quarantined omissions, and every
+    /// revision trigger.
+    pub fn mirror_report(&self) -> DomainMirrorReport {
+        let mut active_domains = Vec::new();
+        let mut laws = Vec::new();
+        let mut omissions = Vec::new();
+        let mut revision_triggers = Vec::new();
+        for domain in &self.domains {
+            if self.is_retracted(&domain.id) {
+                omissions.push(format!(
+                    "retracted domain `{}` omitted from answers",
+                    domain.id
+                ));
+                continue;
+            }
+            active_domains.push(domain.id.clone());
+            for law in &domain.laws {
+                let falsifier = law.falsifier();
+                laws.push(DomainLawMirror {
+                    domain: domain.id.clone(),
+                    law: law.name.clone(),
+                    scope: law.scope_label(),
+                    falsifier: falsifier.clone(),
+                });
+                revision_triggers.push(format!("{}/{}: {falsifier}", domain.id, law.name));
+            }
+            omissions.push(format!(
+                "domain `{}` omits any request outside its declared kind `{}` and anchored pack",
+                domain.id, domain.kind
+            ));
+        }
+        for candidate in &self.candidates {
+            if candidate.status != "promoted" {
+                omissions.push(format!(
+                    "candidate `{}` ({}) omitted: {}",
+                    candidate.id,
+                    candidate.status,
+                    candidate.cause.as_deref().unwrap_or("unpromoted")
+                ));
+            }
+        }
+        for receipt in &self.conflict_receipts {
+            revision_triggers.push(format!(
+                "conflict `{}`: {}",
+                receipt.subject, receipt.witness
+            ));
+        }
+        DomainMirrorReport {
+            active_domains,
+            laws,
+            omissions,
+            revision_triggers,
+        }
     }
 
     pub fn answer_question(&self, question: &str) -> DomainAnswer {
@@ -2441,9 +2538,11 @@ fn plausible_subject(subject: &str) -> Option<String> {
             .chars()
             .next()
             .is_some_and(|ch| ch.is_uppercase() || ch.is_ascii_digit())
-        || ["the ", "a ", "an ", "this ", "that ", "these ", "those ", "in this "]
-            .iter()
-            .any(|prefix| lower.starts_with(prefix))
+        || [
+            "the ", "a ", "an ", "this ", "that ", "these ", "those ", "in this ",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
         || [" who ", " which ", " that ", " where ", " when ", " whose "]
             .iter()
             .any(|cue| lower.contains(cue))
@@ -2503,13 +2602,69 @@ fn prose_term_ok(id: &str) -> bool {
     }
     let first = id.split('_').next().unwrap_or("");
     let rejected = [
-        "it", "its", "they", "them", "their", "he", "him", "his", "she", "her", "we",
-        "us", "you", "your", "i", "this", "that", "these", "those", "there", "here",
-        "one", "which", "what", "who", "where", "when", "something", "everything",
-        "anything", "nothing", "although", "because", "therefore", "thus", "however",
-        "usually", "everyone", "anyone", "someone", "thi", "a", "an", "the", "and",
-        "or", "but", "if", "then", "than", "also", "only", "very", "just", "been",
-        "being", "was", "were", "is", "are", "has", "have", "had",
+        "it",
+        "its",
+        "they",
+        "them",
+        "their",
+        "he",
+        "him",
+        "his",
+        "she",
+        "her",
+        "we",
+        "us",
+        "you",
+        "your",
+        "i",
+        "this",
+        "that",
+        "these",
+        "those",
+        "there",
+        "here",
+        "one",
+        "which",
+        "what",
+        "who",
+        "where",
+        "when",
+        "something",
+        "everything",
+        "anything",
+        "nothing",
+        "although",
+        "because",
+        "therefore",
+        "thus",
+        "however",
+        "usually",
+        "everyone",
+        "anyone",
+        "someone",
+        "thi",
+        "a",
+        "an",
+        "the",
+        "and",
+        "or",
+        "but",
+        "if",
+        "then",
+        "than",
+        "also",
+        "only",
+        "very",
+        "just",
+        "been",
+        "being",
+        "was",
+        "were",
+        "is",
+        "are",
+        "has",
+        "have",
+        "had",
     ];
     if rejected.contains(&first) || rejected.contains(&id) {
         return false;
@@ -2570,13 +2725,7 @@ fn parse_prose_atom(text: &str) -> Option<ParsedProseAtom> {
 fn strip_condition_lead(text: &str) -> &str {
     let trimmed = text.trim();
     let lower = trimmed.to_ascii_lowercase();
-    for cue in [
-        "if ",
-        "when ",
-        "whenever ",
-        "provided that ",
-        "given that ",
-    ] {
+    for cue in ["if ", "when ", "whenever ", "provided that ", "given that "] {
         if lower.starts_with(cue) {
             return trimmed[cue.len()..].trim();
         }
@@ -2708,7 +2857,11 @@ fn extract_source_at(
     let mut main_name: Option<String> = None;
     let mut license: Option<String> = None;
     let mut quote: Option<String> = None;
-    let narrative_head: String = text.chars().take(4000).collect::<String>().to_ascii_lowercase();
+    let narrative_head: String = text
+        .chars()
+        .take(4000)
+        .collect::<String>()
+        .to_ascii_lowercase();
     let narrative = [
         "in this movie",
         "in this film",
@@ -2724,10 +2877,7 @@ fn extract_source_at(
     for (index, raw) in text.lines().enumerate() {
         let line_no = index + 1 + line_offset;
         let line = raw.trim();
-        if line.is_empty()
-            || line.starts_with('#')
-            || learn::ocr_noise_reason(line).is_some()
-        {
+        if line.is_empty() || line.starts_with('#') || learn::ocr_noise_reason(line).is_some() {
             continue;
         }
         let lower = line.to_ascii_lowercase();
@@ -2795,9 +2945,9 @@ fn extract_source_at(
         // Expectation line: `<X> requires a <role> [that is a <kind>].`
         if sentence_line
             && let Some((subject, rest)) = line
-            .split_once(" requires a ")
-            .or_else(|| line.split_once(" requires an "))
-            .or_else(|| line.split_once(" requires "))
+                .split_once(" requires a ")
+                .or_else(|| line.split_once(" requires an "))
+                .or_else(|| line.split_once(" requires "))
         {
             let (role_text, kind_text) = rest
                 .split_once(" that is a ")
@@ -2838,9 +2988,7 @@ fn extract_source_at(
             continue;
         }
         // Relations: `<X> specializes <Y>.` / `<X> uses <Y>.`
-        if sentence_line
-            && let Some((subject, rest)) = line.split_once(" specializes ")
-        {
+        if sentence_line && let Some((subject, rest)) = line.split_once(" specializes ") {
             let from = plausible_subject(subject);
             let to = plausible_subject(rest);
             if let (Some(from), Some(to)) = (from, to) {
@@ -2857,8 +3005,8 @@ fn extract_source_at(
         }
         if sentence_line
             && let Some((subject, rest)) = line
-            .split_once(" uses ")
-            .filter(|(_, rest)| !rest.contains(" that is "))
+                .split_once(" uses ")
+                .filter(|(_, rest)| !rest.contains(" that is "))
         {
             let from = plausible_subject(subject);
             let to = plausible_subject(rest);
@@ -2906,9 +3054,7 @@ fn extract_source_at(
             }
             continue;
         }
-        if sentence_line
-            && let Some((subject, rest)) = line.split_once(" is defined as ")
-        {
+        if sentence_line && let Some((subject, rest)) = line.split_once(" is defined as ") {
             if let Some(kind_text) = short_kind(rest)
                 && let Some(name) = plausible_subject(subject)
             {
@@ -2932,9 +3078,9 @@ fn extract_source_at(
         // Component lines: `<X> has a <role> [that is a <kind>].`
         if sentence_line
             && let Some((subject, rest)) = line
-            .split_once(" has a ")
-            .or_else(|| line.split_once(" has an "))
-            .or_else(|| line.split_once(" has "))
+                .split_once(" has a ")
+                .or_else(|| line.split_once(" has an "))
+                .or_else(|| line.split_once(" has "))
         {
             let Some(host) = plausible_subject(subject) else {
                 continue;
@@ -3440,9 +3586,7 @@ fn extract_guided(
             .sections
             .iter()
             .filter(|section| {
-                section.source == key
-                    && section.source_hash == hash
-                    && section.has_domain_form()
+                section.source == key && section.source_hash == hash && section.has_domain_form()
             })
             .cloned()
             .collect();
@@ -3575,7 +3719,10 @@ pub fn blessed_catalog_inputs(catalog_path: &Path) -> Result<Vec<TrainInput>, St
         let pack = DomainPack::parse(&content)
             .map_err(|reason| format!("blessed pack {}: {reason}", pack_path.display()))?;
         if !pack.check() {
-            return Err(format!("blessed pack {} hash mismatch", pack_path.display()));
+            return Err(format!(
+                "blessed pack {} hash mismatch",
+                pack_path.display()
+            ));
         }
         for proof in &entry.held_out {
             let pred = proof.pred.trim();
@@ -3604,8 +3751,8 @@ fn extract_blessed_source(
     hash: &str,
     kind: &str,
 ) -> Result<ExtractedSource, String> {
-    let pack = DomainPack::parse(text)
-        .map_err(|reason| format!("blessed domain pack {key}: {reason}"))?;
+    let pack =
+        DomainPack::parse(text).map_err(|reason| format!("blessed domain pack {key}: {reason}"))?;
     if !pack.check() {
         return Err(format!("blessed domain pack {key} hash mismatch"));
     }
@@ -3808,8 +3955,8 @@ fn core_expectations(path: &Path) -> Result<Vec<TypedExpectation>, String> {
 
 mod train;
 pub use train::{
-    train_domains, train_domains_with_core, train_domains_with_seeds,
-    train_domains_with_seeds_progress, DomainTrainEvent,
+    DomainTrainEvent, train_domains, train_domains_with_core, train_domains_with_seeds,
+    train_domains_with_seeds_progress,
 };
 
 /// Collect the global library's readable text documents as domain sources.
@@ -3855,14 +4002,11 @@ pub fn retract_domain(dir: &Path, domain_id: &str, reason: &str) -> Result<Domai
     crate::ledger::append_domain_projection(&mut ledger, &model)?;
     crate::ledger::save(dir, &ledger)?;
     save_domain_model(dir, &model, &manifest)?;
+    let _ = crate::form_model::refresh_holon_projections(Some(dir));
     Ok(model)
 }
 
-fn auto_domain_from_source(
-    model: &DomainModel,
-    domain: &DomainRecord,
-    source_key: &str,
-) -> bool {
+fn auto_domain_from_source(model: &DomainModel, domain: &DomainRecord, source_key: &str) -> bool {
     domain
         .admission
         .as_ref()
@@ -4038,7 +4182,12 @@ mod tests {
         assert_eq!(candidate.cause.as_deref(), Some("no_expectation"));
         assert!(candidate.name.starts_with("n_20_"), "{}", candidate.name);
         assert!(candidate.pack_hash.is_some());
-        assert!(candidate.laws.iter().all(|law| !law.formula.contains("where")));
+        assert!(
+            candidate
+                .laws
+                .iter()
+                .all(|law| !law.formula.contains("where"))
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4061,7 +4210,11 @@ mod tests {
                 .iter()
                 .any(|shape| shape.scheme == "conditional"),
             "{:?}",
-            shape_model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+            shape_model
+                .shapes
+                .iter()
+                .map(|shape| &shape.scheme)
+                .collect::<Vec<_>>()
         );
         let report = train_domains(&models, vec![input()]).unwrap();
         assert_eq!(report.promoted, 0, "{report:?}");
@@ -4069,9 +4222,12 @@ mod tests {
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
         assert!(model.domains.is_empty());
-        assert!(model.expectations.iter().all(|expectation| {
-            expectation.kind != "conditional_rule"
-        }));
+        assert!(
+            model
+                .expectations
+                .iter()
+                .all(|expectation| { expectation.kind != "conditional_rule" })
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4081,11 +4237,7 @@ mod tests {
         let models = dir.join("models");
         let seed = "AtmosphericPhenomenon requires a sky that is wet.\n";
         let prose = "Sky is an atmospheric phenomenon.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\nFor example, if the sky is blue, then the sky is warm.\n";
-        let report = train_text(
-            &dir,
-            &models,
-            &[("seed.md", seed), ("prose.md", prose)],
-        );
+        let report = train_text(&dir, &models, &[("seed.md", seed), ("prose.md", prose)]);
         assert_eq!(report.promoted, 1, "{report:?}");
         assert_eq!(report.refused, 0, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
@@ -4096,16 +4248,15 @@ mod tests {
             law.kind == "rule"
                 && law.formula == "classified_as(sky, wet) :- classified_as(sky, dark)"
         }));
-        assert!(domain
-            .facts
-            .iter()
-            .any(|fact| fact.pred == "classified_as" && fact.args == ["sky", "dark"]));
+        assert!(
+            domain
+                .facts
+                .iter()
+                .any(|fact| fact.pred == "classified_as" && fact.args == ["sky", "dark"])
+        );
         let pack = DomainPack::parse(&domain.pack_text).unwrap();
         assert!(pack.derives("classified_as", &["sky", "wet"]));
-        assert!(!domain
-            .laws
-            .iter()
-            .any(|law| law.formula.contains("warm")));
+        assert!(!domain.laws.iter().any(|law| law.formula.contains("warm")));
         let model_text = fs::read_to_string(domain_paths(&models).0).unwrap();
         assert!(!model_text.contains("If the sky is dark"), "{model_text}");
         assert!(!model_text.contains("The sky is dark"), "{model_text}");
@@ -4135,23 +4286,20 @@ mod tests {
         let models = dir.join("models");
         let seed = "EyeDoctor requires a jean that is in france.\n";
         let example = "Priya is an eye doctor.\nIf Jean is in Paris, then Jean is in France.\nJean is in Paris.\n";
-        let report = train_text(
-            &dir,
-            &models,
-            &[("seed.md", seed), ("example.md", example)],
-        );
+        let report = train_text(&dir, &models, &[("seed.md", seed), ("example.md", example)]);
         assert_eq!(report.promoted, 0, "{report:?}");
         assert!(report.refused >= 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         assert!(model.domains.is_empty());
-        assert!(model.expectations.iter().all(|expectation| expectation.satisfied_by.is_none()));
+        assert!(
+            model
+                .expectations
+                .iter()
+                .all(|expectation| expectation.satisfied_by.is_none())
+        );
 
         let generic = "String type is a great example.\nIf the sky is dark, then the sky is wet.\nThe sky is dark.\n";
-        let generic_report = train_text(
-            &dir,
-            &models,
-            &[("generic.md", generic)],
-        );
+        let generic_report = train_text(&dir, &models, &[("generic.md", generic)]);
         assert_eq!(generic_report.promoted, 0, "{generic_report:?}");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4179,7 +4327,12 @@ mod tests {
         assert_eq!(candidate.cause.as_deref(), Some("no_laws"));
         assert!(candidate.pack_text.is_some());
         assert!(candidate.laws.is_empty());
-        assert!(candidate.concepts.iter().any(|concept| concept.name == "carrier"));
+        assert!(
+            candidate
+                .concepts
+                .iter()
+                .any(|concept| concept.name == "carrier")
+        );
         assert!(matches!(
             model.answer_question("what is Group?"),
             DomainAnswer::Unmatched
@@ -4215,7 +4368,11 @@ mod tests {
                 .iter()
                 .any(|shape| shape.scheme == "construction"),
             "{:?}",
-            shape_model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+            shape_model
+                .shapes
+                .iter()
+                .map(|shape| &shape.scheme)
+                .collect::<Vec<_>>()
         );
         let domain_inputs = vec![
             input("library:seed.md", "library", seed),
@@ -4237,19 +4394,26 @@ mod tests {
                 && expectation.satisfied_by.is_some()
         }));
         assert!(!report.exploration.curiosity.is_empty());
-        assert!(report.exploration.accepted + report.exploration.rejected
-            >= report.exploration.hypotheses.len());
+        assert!(
+            report.exploration.accepted + report.exploration.rejected
+                >= report.exploration.hypotheses.len()
+        );
         for exchange in &report.exploration.exchanges {
             exchange.verify().unwrap();
             assert_eq!(exchange.teacher, "shape-model");
             assert_eq!(exchange.student, "domain-model");
         }
-        let domain_manifest =
-            crate::domain::load_domain_manifest(&models).unwrap().unwrap();
+        let domain_manifest = crate::domain::load_domain_manifest(&models)
+            .unwrap()
+            .unwrap();
         domain_manifest.verify().unwrap();
-        assert!(report.exploration.ablations.iter().any(|ablation| {
-            ablation.kind == "form_retrieval"
-        }));
+        assert!(
+            report
+                .exploration
+                .ablations
+                .iter()
+                .any(|ablation| { ablation.kind == "form_retrieval" })
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4321,11 +4485,13 @@ mod tests {
         model.verify().unwrap();
         assert_eq!(model.domains.len(), 1);
         assert_eq!(model.domains[0].name, "clifford_algebra");
-        assert!(model
-            .expectations
-            .iter()
-            .any(|expectation| expectation.origin == "core:domain-core"
-                && expectation.satisfied_by.is_some()));
+        assert!(
+            model
+                .expectations
+                .iter()
+                .any(|expectation| expectation.origin == "core:domain-core"
+                    && expectation.satisfied_by.is_some())
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4336,14 +4502,18 @@ mod tests {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains");
         let core = base.join("core.rhl");
         let catalog = base.join("catalog.json");
-        let report = train_domains_with_seeds(&models, Vec::new(), Some(&core), Some(&catalog))
-            .unwrap();
+        let report =
+            train_domains_with_seeds(&models, Vec::new(), Some(&core), Some(&catalog)).unwrap();
         assert_eq!(report.core_expectations, 8, "{report:?}");
         assert_eq!(report.blessed_packs, 7, "{report:?}");
         assert_eq!(report.promoted, 7, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
-        let names: Vec<_> = model.domains.iter().map(|domain| domain.name.as_str()).collect();
+        let names: Vec<_> = model
+            .domains
+            .iter()
+            .map(|domain| domain.name.as_str())
+            .collect();
         for expected in [
             "formal_logic",
             "mathematics",
@@ -4353,7 +4523,10 @@ mod tests {
             "constitutional_law",
             "wgsl",
         ] {
-            assert!(names.contains(&expected), "{expected} missing from {names:?}");
+            assert!(
+                names.contains(&expected),
+                "{expected} missing from {names:?}"
+            );
         }
         let formal = model
             .domains
@@ -4385,10 +4558,7 @@ mod tests {
         let calculus_pack = DomainPack::parse(&calculus.pack_text).unwrap();
         assert!(calculus_pack.derives("continuous", &["sample_function"]));
         assert!(calculus_pack.derives("has_limit", &["sample_function"]));
-        assert!(calculus_pack.derives(
-            "integrable_on_closed_interval",
-            &["sample_function"]
-        ));
+        assert!(calculus_pack.derives("integrable_on_closed_interval", &["sample_function"]));
         assert!(calculus_pack.derives("uses", &["calculus", "derivative"]));
         let common_law = model
             .domains
@@ -4406,10 +4576,9 @@ mod tests {
         let constitutional_pack = DomainPack::parse(&constitutional.pack_text).unwrap();
         assert!(constitutional_pack.derives("has_power", &["legislature", "legislative_power"]));
         assert!(constitutional_pack.derives("separated", &["sample_constitution"]));
-        assert!(constitutional_pack.derives(
-            "uses",
-            &["constitutional_law", "written_constitution"]
-        ));
+        assert!(
+            constitutional_pack.derives("uses", &["constitutional_law", "written_constitution"])
+        );
         let wgsl = model
             .domains
             .iter()
@@ -4420,23 +4589,26 @@ mod tests {
         assert!(wgsl_pack.derives("shader_function", &["fragment_main"]));
         assert!(wgsl_pack.derives("type_resolves", &["literal_one", "i32"]));
         assert!(wgsl_pack.derives("uses", &["wgsl", "type"]));
-        assert!(model
-            .expectations
-            .iter()
-            .filter(|expectation| expectation.origin == "core:domain-core")
-            .all(|expectation| expectation.satisfied_by.is_some()));
+        assert!(
+            model
+                .expectations
+                .iter()
+                .filter(|expectation| expectation.origin == "core:domain-core")
+                .all(|expectation| expectation.satisfied_by.is_some())
+        );
         // Branch expectations come from parent packs, never self-approval.
-        assert!(model
-            .expectations
-            .iter()
-            .filter(|expectation| expectation.origin == "blessed:mathematics")
-            .all(|expectation| expectation
-                .satisfied_by
-                .as_deref()
-                .is_some_and(|id| model
-                    .domains
-                    .iter()
-                    .any(|domain| domain.id == id && domain.name == "calculus"))));
+        assert!(
+            model
+                .expectations
+                .iter()
+                .filter(|expectation| expectation.origin == "blessed:mathematics")
+                .all(
+                    |expectation| expectation.satisfied_by.as_deref().is_some_and(|id| model
+                        .domains
+                        .iter()
+                        .any(|domain| domain.id == id && domain.name == "calculus"))
+                )
+        );
         // Catalog metadata is mandatory.
         let bad = dir.join("bad-catalog.json");
         fs::write(
@@ -4449,12 +4621,13 @@ mod tests {
         let failed_proof = dir.join("failed-proof.json");
         let mut catalog_json: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&catalog).unwrap()).unwrap();
-        catalog_json["blessed"][1]["pack"] = serde_json::json!(base
-            .join("formal-logic.rhl")
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .to_string());
+        catalog_json["blessed"][1]["pack"] = serde_json::json!(
+            base.join("formal-logic.rhl")
+                .canonicalize()
+                .unwrap()
+                .to_string_lossy()
+                .to_string()
+        );
         catalog_json["blessed"][1]["held_out"] =
             serde_json::json!([{"pred": "valid", "args": ["missing_argument"]}]);
         fs::write(&failed_proof, catalog_json.to_string()).unwrap();
@@ -4518,8 +4691,7 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        let report =
-            train_domains_with_seeds(&models, Vec::new(), None, Some(&catalog)).unwrap();
+        let report = train_domains_with_seeds(&models, Vec::new(), None, Some(&catalog)).unwrap();
         assert_eq!(report.promoted, 0, "{report:?}");
         assert_eq!(report.quarantined, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
@@ -4582,10 +4754,12 @@ mod tests {
         after.verify().unwrap();
         let ledger = crate::ledger::load(&models).unwrap().unwrap();
         ledger.verify().unwrap();
-        assert!(ledger
-            .retractions()
-            .iter()
-            .any(|retraction| retraction.domain_id == domain_id));
+        assert!(
+            ledger
+                .retractions()
+                .iter()
+                .any(|retraction| retraction.domain_id == domain_id)
+        );
         let manifest = crate::domain::load_domain_manifest(&models)
             .unwrap()
             .unwrap();
@@ -4600,12 +4774,10 @@ mod tests {
 
     #[test]
     fn claim_formula_normalization_canonicalizes_slots_and_spacing() {
-        let (template, slots) =
-            normalize_claim_formula("  Uses( ?Subject ,?Object ) :- HasComponent( ?Subject , ?Object ) . ");
-        assert_eq!(
-            template,
-            "uses(?x, ?y) :- hascomponent(?x, ?y)"
+        let (template, slots) = normalize_claim_formula(
+            "  Uses( ?Subject ,?Object ) :- HasComponent( ?Subject , ?Object ) . ",
         );
+        assert_eq!(template, "uses(?x, ?y) :- hascomponent(?x, ?y)");
         assert_eq!(slots, vec!["?x".to_string(), "?y".to_string()]);
         let (renamed, renamed_slots) =
             normalize_claim_formula("uses(?a, ?b) :- hascomponent(?a, ?b).");
@@ -4725,8 +4897,7 @@ mod tests {
                 && receipt.witness.contains("contradiction:")
         }));
         assert!(receipts.iter().any(|receipt| {
-            receipt.kind == "rule_contradiction"
-                && receipt.subject == "holds(?x) :- base(?x)"
+            receipt.kind == "rule_contradiction" && receipt.subject == "holds(?x) :- base(?x)"
         }));
         assert!(receipts.iter().any(|receipt| {
             receipt.kind == "candidate_conflict"
@@ -4796,11 +4967,72 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(keys.first().is_some_and(|key| key.starts_with("blessed:")), "{keys:?}");
+        assert!(
+            keys.first().is_some_and(|key| key.starts_with("blessed:")),
+            "{keys:?}"
+        );
         assert_eq!(report.blessed_packs, 7, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn domain_mirror_report_declares_law_scope_falsifier_and_retracted_omissions() {
+        let dir = scratch("mirror-report");
+        let models = dir.join("models");
+        let seed = "AlgebraicStructure requires a carrier that is a vector space.\nAlgebraicStructure requires a quadratic form.\n";
+        let clifford = "Clifford algebra is an algebraic structure.\nClifford algebra has a carrier that is a vector space.\nClifford algebra has a quadratic form.\nRule: structured(?x) :- kind(?x, algebraic_structure), has_component(?x, ?c).\nproduct(v, v) = q(v)\n";
+        let report = train_text(
+            &dir,
+            &models,
+            &[("seed.md", seed), ("clifford.md", clifford)],
+        );
+        assert_eq!(report.promoted, 1, "{report:?}");
+        let mut model = load_domain_model(&models).unwrap().unwrap();
+        let mirror = model.mirror_report();
+        assert!(!mirror.active_domains.is_empty());
+        assert!(!mirror.laws.is_empty());
+        assert!(
+            mirror
+                .laws
+                .iter()
+                .all(|law| !law.scope.is_empty() && !law.falsifier.is_empty())
+        );
+        assert!(
+            mirror
+                .revision_triggers
+                .iter()
+                .any(|trigger| trigger.contains("conflicting") || trigger.contains("revises"))
+        );
+        let answered = model.answer_question("what is Clifford algebra?");
+        let DomainAnswer::Answered { json, .. } = answered else {
+            panic!("expected answer: {answered:?}");
+        };
+        assert!(
+            json["answer"]["scope"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        );
+        assert!(
+            json["answer"]["revision_triggers"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        );
+        let id = model.domains[0].id.clone();
+        model.retract(&id, "counterexample").unwrap();
+        let retracted_mirror = model.mirror_report();
+        assert!(
+            retracted_mirror
+                .omissions
+                .iter()
+                .any(|omission| omission.contains("retracted domain") && omission.contains(&id))
+        );
+        let after_retract = model.answer_question("what is Clifford algebra?");
+        assert!(
+            matches!(after_retract, DomainAnswer::Unmatched),
+            "retraction must remove the answer: {after_retract:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

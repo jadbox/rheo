@@ -79,7 +79,10 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 } else if target.as_deref() == Some("domains") && domain_source.is_none() {
                     domain_source = Some(other.to_string());
                 } else {
-                    return Err("train accepts one target: `library`, `dir`, or `domains [library|dir]`".to_string());
+                    return Err(
+                        "train accepts one target: `library`, `dir`, or `domains [library|dir]`"
+                            .to_string(),
+                    );
                 }
                 index += 1;
             }
@@ -183,6 +186,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
             print_exploration(&report);
             println!("manifest: {}", report.manifest_path.display());
         }
+        let _ = rheo_host::form_model::refresh_holon_projections(Some(&dir))?;
         return Ok(ExitCode::SUCCESS);
     }
     let mut domain_report: Option<rheo_host::domain::DomainTrainReport> = None;
@@ -262,10 +266,14 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
             print_domain_report(&label, domain);
         }
     }
+    let _ = rheo_host::form_model::refresh_holon_projections(Some(&dir))?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn absorb_domain_forms(dir: &Path, shape_report: &mut Option<&mut model::TrainReport>) -> Result<usize, String> {
+fn absorb_domain_forms(
+    dir: &Path,
+    shape_report: &mut Option<&mut model::TrainReport>,
+) -> Result<usize, String> {
     let Some(domain_model) = rheo_host::domain::load_domain_model(dir)? else {
         return Ok(0);
     };
@@ -282,10 +290,7 @@ fn absorb_domain_forms(dir: &Path, shape_report: &mut Option<&mut model::TrainRe
     Ok(absorbed)
 }
 
-fn print_domain_progress(
-    event: &rheo_host::domain::DomainTrainEvent,
-    accepted: &mut Vec<String>,
-) {
+fn print_domain_progress(event: &rheo_host::domain::DomainTrainEvent, accepted: &mut Vec<String>) {
     use rheo_host::domain::DomainTrainEvent;
     match event {
         DomainTrainEvent::SourceStarted {
@@ -320,7 +325,11 @@ fn print_domain_progress(
             }
             eprintln!("[domains] auto-accepted {name} [{kind}] schema={schema}");
         }
-        DomainTrainEvent::CoveredBy { name, target, schema } => {
+        DomainTrainEvent::CoveredBy {
+            name,
+            target,
+            schema,
+        } => {
             eprintln!("[domains] covered_by {name} -> {target} schema={schema}");
         }
         DomainTrainEvent::AutoQuarantined { name, cause } => {
@@ -527,9 +536,7 @@ fn report_shape_model(dir: &Path) -> Result<Option<rheo_host::model::ShapeModel>
     model::load(dir)
 }
 
-fn report_domain_model(
-    dir: &Path,
-) -> Result<Option<rheo_host::domain::DomainModel>, String> {
+fn report_domain_model(dir: &Path) -> Result<Option<rheo_host::domain::DomainModel>, String> {
     if let Some(ledger) = rheo_host::ledger::load(dir)?
         && let Some(model) = ledger.fold_domain_model()?
     {
@@ -538,10 +545,41 @@ fn report_domain_model(
     rheo_host::domain::load_domain_model(dir)
 }
 
+fn relation_closure_json(
+    catalog: &rheo_reason::form_spec::FormCatalog,
+    id: &str,
+) -> Option<Vec<serde_json::Value>> {
+    catalog.relation_closure(id).map(|fields| {
+        fields
+            .into_iter()
+            .map(|field| {
+                serde_json::json!({
+                    "id": field.id,
+                    "requires": field.requires,
+                    "conflicts": field.conflicts,
+                    "used_by": field.used_by,
+                    "provides": field.provides,
+                    "provenance": field.provenance,
+                    "tier": field.tier,
+                })
+            })
+            .collect()
+    })
+}
+
 pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
     let mut action: Option<String> = None;
     let mut retract_id: Option<String> = None;
     let mut finding_query: Option<String> = None;
+    let mut unfold_target: Option<String> = None;
+    let mut verb_target: Option<String> = None;
+    let mut surface: Option<String> = None;
+    let mut source: Option<String> = None;
+    let mut kind: Option<String> = None;
+    let mut span: Option<String> = None;
+    let mut text: Option<String> = None;
+    let mut outcome: Option<String> = None;
+    let mut witness: Option<String> = None;
     let mut code_path: Option<PathBuf> = None;
     let mut reason: Option<String> = None;
     let mut model_dir: Option<PathBuf> = None;
@@ -551,7 +589,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id> [--reason TEXT] [--model-dir DIR] [--json]\n\
+                    "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
                      Inspect the local learned shape model (`shape-model.rheom`), domain\n\
                      model (`domain-model.rheom`), and append-only learning ledger\n\
@@ -562,7 +600,14 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                      resolves an optional QUERY; `ledger` lists content-addressed\n\
                      observe/propose/judge/conflict/exchange/ablation/retract events.\n\
                      `retract` appends a retraction receipt so a false-positive domain stays\n\
-                     in history but no longer answers."
+                     in history but no longer answers; `movement` measures the whole\n\
+                     holomovement with denominators and a stable digest; `unfold <form|key>\n\
+                     --surface NAME` reconstructs prose, code, plan, test, answer, game_loop,\n\
+                     cli_pipeline, http_route or storage_flow; `enfold <form|key>\n\
+                     --source SOURCE --span SPAN` attaches a cited source span to a catalog\n\
+                     form and returns the round-trippable holon receipt; `feedback <form>\n\
+                     --outcome TEXT --witness TEXT` records a lower-level verified retraction\n\
+                     for a catalog form and its dependents (use `retract` for domains)."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -587,6 +632,55 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 reason = Some(value.clone());
                 index += 2;
             }
+            "--surface" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--surface` requires a surface name".to_string())?;
+                surface = Some(value.clone());
+                index += 2;
+            }
+            "--source" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--source` requires a source identifier or path".to_string())?;
+                source = Some(value.clone());
+                index += 2;
+            }
+            "--kind" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--kind` requires a source kind".to_string())?;
+                kind = Some(value.clone());
+                index += 2;
+            }
+            "--span" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--span` requires a source span".to_string())?;
+                span = Some(value.clone());
+                index += 2;
+            }
+            "--text" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--text` requires the cited passage".to_string())?;
+                text = Some(value.clone());
+                index += 2;
+            }
+            "--outcome" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--outcome` requires an outcome label".to_string())?;
+                outcome = Some(value.clone());
+                index += 2;
+            }
+            "--witness" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--witness` requires a witness identifier".to_string())?;
+                witness = Some(value.clone());
+                index += 2;
+            }
             "--json" => {
                 json_out = true;
                 index += 1;
@@ -601,9 +695,15 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     retract_id = Some(other.to_string());
                 } else if action.as_deref() == Some("findings") && finding_query.is_none() {
                     finding_query = Some(other.to_string());
+                } else if action.as_deref() == Some("unfold") && unfold_target.is_none() {
+                    unfold_target = Some(other.to_string());
+                } else if matches!(action.as_deref(), Some("enfold" | "feedback"))
+                    && verb_target.is_none()
+                {
+                    verb_target = Some(other.to_string());
                 } else {
                     return Err(
-                        "model accepts one action: verify, stats, show, construction, domains, findings [QUERY], ledger, or retract <domain_id>"
+                        "model accepts one action: verify, stats, show, construction, domains, findings [QUERY], ledger, retract <domain_id>, movement, unfold <form|key>, enfold <form|key>, or feedback <form>"
                             .to_string(),
                     );
                 }
@@ -612,91 +712,61 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let action = action.ok_or(
-        "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id> [--model-dir DIR] [--json]",
+        "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--model-dir DIR] [--json]",
     )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
     match action.as_str() {
         "verify" => {
-            let shape = model::load(&dir)?;
-            let domain_model = rheo_host::domain::load_domain_model(&dir)?;
-            if shape.is_none() && domain_model.is_none() {
+            let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            if snapshot.shape_model.is_none() && snapshot.domain_model.is_none() {
                 return Err(format!("no shape or domain model at {}", dir.display()));
             }
-            if let Some(model) = &shape {
-                model.verify()?;
-                if let Some(manifest) = model::load_manifest(&dir)? {
-                    manifest.verify()?;
-                    if !manifest.model_id.is_empty() && manifest.model_id != model.model_id {
-                        return Err(format!(
-                            "shape manifest model_id `{}` does not match model `{}`",
-                            manifest.model_id, model.model_id
-                        ));
-                    }
-                }
-            }
-            let ledger = rheo_host::ledger::load(&dir)?;
-            if let Some(domain_model) = &domain_model {
-                domain_model.verify()?;
-                domain_model.verify_links(shape.as_ref())?;
-                if let Some(manifest) = rheo_host::domain::load_domain_manifest(&dir)? {
-                    manifest.verify()?;
-                    if !manifest.model_id.is_empty() && manifest.model_id != domain_model.model_id {
-                        return Err(format!(
-                            "domain manifest model_id `{}` does not match model `{}`",
-                            manifest.model_id, domain_model.model_id
-                        ));
-                    }
-                }
-            }
-            if let Some(ledger) = &ledger {
-                if let Some(domain_model) = &domain_model
-                    && let Some(domain_manifest) =
-                        rheo_host::domain::load_domain_manifest(&dir)?
-                {
-                    ledger.verify_domain_projection(domain_model, &domain_manifest)?;
-                }
-                if shape.is_some()
-                    && let Some(shape_manifest) = model::load_manifest(&dir)?
-                {
-                    ledger.verify_shape_projection(&shape_manifest)?;
-                }
-                if let Some(shape) = &shape {
-                    ledger.verify_shape_model_projection(shape)?;
-                }
-            }
+            let shape = snapshot.shape_model.as_ref();
+            let domain_model = snapshot.domain_model.as_ref();
+            let ledger = snapshot.learning_ledger.as_ref();
             if json_out {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "status": "ok",
-                        "model_id": shape.as_ref().map(|model| model.model_id.clone()),
-                        "parent_id": shape.as_ref().and_then(|model| model.parent_id.clone()),
-                        "shapes": shape.as_ref().map(|model| model.shapes.len()),
-                        "relations": shape.as_ref().map(|model| model.relations.len()),
-                        "sections": shape.as_ref().map(|model| model.sections.len()),
-                        "manifest": shape.is_some() && model::load_manifest(&dir)?.is_some(),
-                        "domain_model_id": domain_model.as_ref().map(|model| model.model_id.clone()),
-                        "domain_parent_id": domain_model.as_ref().and_then(|model| model.parent_id.clone()),
-                        "domains": domain_model.as_ref().map(|model| model.domains.len()),
-                        "candidates": domain_model.as_ref().map(|model| model.candidates.len()),
-                        "expectations": domain_model.as_ref().map(|model| model.expectations.len()),
-                        "plans": domain_model.as_ref().map(|model| model.plans.len()),
-                        "links": domain_model.as_ref().map(|model| model.links.len()),
-                        "retracted": domain_model.as_ref().map(|model| model.retracted.len()),
-                        "terms": domain_model.as_ref().map(|model| model.terms.len()),
-                        "fingerprints": domain_model.as_ref().map(|model| model.fingerprints.len()),
-                        "conflict_receipts": domain_model.as_ref().map(|model| model.conflict_receipts.len()),
-                        "contributions": domain_model.as_ref().map(|model| model.contributions.len()),
-                        "ledger_id": ledger.as_ref().map(|ledger| ledger.ledger_id.clone()),
-                        "ledger_events": ledger.as_ref().map(|ledger| ledger.events.len()),
-                        "domain_manifest": domain_model.is_some() && rheo_host::domain::load_domain_manifest(&dir)?.is_some(),
+                        "snapshot_digest": &snapshot.snapshot_digest,
+                        "holomovement_digest": &snapshot.holomovement_digest,
+                        "catalog_digest": snapshot.catalog_digest(),
+                        "layers": {
+                            "shape": &snapshot.shape,
+                            "domain": &snapshot.domain,
+                            "structural": &snapshot.structural,
+                            "guide": &snapshot.guide,
+                            "ledger": &snapshot.ledger,
+                        },
+                        "model_id": shape.map(|model| model.model_id.clone()),
+                        "parent_id": shape.and_then(|model| model.parent_id.clone()),
+                        "shapes": shape.map(|model| model.shapes.len()),
+                        "relations": shape.map(|model| model.relations.len()),
+                        "sections": shape.map(|model| model.sections.len()),
+                        "manifest": snapshot.shape_manifest.is_some(),
+                        "domain_model_id": domain_model.map(|model| model.model_id.clone()),
+                        "domain_parent_id": domain_model.and_then(|model| model.parent_id.clone()),
+                        "domains": domain_model.map(|model| model.domains.len()),
+                        "candidates": domain_model.map(|model| model.candidates.len()),
+                        "expectations": domain_model.map(|model| model.expectations.len()),
+                        "plans": domain_model.map(|model| model.plans.len()),
+                        "links": domain_model.map(|model| model.links.len()),
+                        "retracted": domain_model.map(|model| model.retracted.len()),
+                        "terms": domain_model.map(|model| model.terms.len()),
+                        "fingerprints": domain_model.map(|model| model.fingerprints.len()),
+                        "conflict_receipts": domain_model.map(|model| model.conflict_receipts.len()),
+                        "contributions": domain_model.map(|model| model.contributions.len()),
+                        "ledger_id": ledger.map(|ledger| ledger.ledger_id.clone()),
+                        "ledger_events": ledger.map(|ledger| ledger.events.len()),
+                        "domain_manifest": snapshot.domain_manifest.is_some(),
                         "model": model_path.display().to_string(),
                     }))
                     .map_err(|error| error.to_string())?
                 );
             } else {
-                if let Some(model) = &shape {
+                if let Some(model) = shape {
                     println!(
                         "verified {} ({} shapes, {} relations, {})",
                         model_path.display(),
@@ -705,7 +775,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         model.model_id
                     );
                 }
-                if let Some(domain_model) = &domain_model {
+                if let Some(domain_model) = domain_model {
                     println!(
                         "verified {} ({} domains, {} candidates, {} expectations, {})",
                         rheo_host::domain::domain_paths(&dir).0.display(),
@@ -715,7 +785,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         domain_model.model_id
                     );
                 }
-                if let Some(ledger) = &ledger {
+                if let Some(ledger) = ledger {
                     println!(
                         "verified {} ({} events, {})",
                         rheo_host::ledger::ledger_path(&dir).display(),
@@ -723,6 +793,29 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         ledger.ledger_id
                     );
                 }
+                if snapshot.structural.present {
+                    println!(
+                        "verified {} ({} spatial, {} kinetic, {} templates, {})",
+                        dir.join(rheo_host::form_model::STRUCTURAL_FILE).display(),
+                        snapshot.structural.spatial,
+                        snapshot.structural.kinetic,
+                        snapshot.structural.templates,
+                        snapshot
+                            .structural
+                            .model_id
+                            .as_deref()
+                            .unwrap_or("no model_id"),
+                    );
+                }
+                if snapshot.guide.present {
+                    println!(
+                        "verified {} ({} forms, {})",
+                        dir.join(rheo_host::form_model::GUIDE_FILE).display(),
+                        snapshot.guide.forms,
+                        snapshot.guide.digest.as_deref().unwrap_or("?"),
+                    );
+                }
+                println!("model snapshot: {}", snapshot.snapshot_digest);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1273,6 +1366,9 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "ablations": ledger.ablate(),
                         "retractions": ledger.retractions(),
                         "unresolved_questions": ledger.unresolved_questions(),
+                        "queries": ledger.queries(),
+                        "feedback": ledger.feedback(),
+                        "holomovement_digest": ledger.holomovement_digest(),
                         "event_log": ledger.events,
                         "model": rheo_host::ledger::ledger_path(&dir).display().to_string(),
                     }))
@@ -1299,6 +1395,290 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         exchange.witness
                     );
                 }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "movement" | "holon" => {
+            let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            let report = rheo_host::form_movement::movement_report(&snapshot)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "holomovement {} · {} forms · {} active domain laws · {} surfaces · {} re-enfoldments",
+                    report.holomovement_digest,
+                    report.forms_activated,
+                    report.domain_insights,
+                    report.projected_surfaces,
+                    report.re_enfoldments
+                );
+                println!(
+                    "distinctions: {} · causal digests: {} · retractions: {} · refusals: {} · movement: {}",
+                    report.distinct_distinctions,
+                    report.causal_digests,
+                    report.retractions,
+                    report.refusals,
+                    report.movement_digest
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "unfold" => {
+            let target = unfold_target
+                .as_deref()
+                .ok_or("usage: rheo model unfold <form|key> --surface NAME")?;
+            let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            let catalog = &snapshot.compiled.catalog;
+            let form = catalog
+                .all()
+                .find(|form| {
+                    form.id == target || rheo_reason::higher_form::form_key(form).0 == target
+                })
+                .ok_or_else(|| format!("model unfold: form or key `{target}` not found"))?;
+            let surface_name = surface.as_deref().unwrap_or("prose");
+            let surface = match surface_name {
+                "prose" => rheo_reason::holomovement::ProjectionSurface::Prose,
+                "code" => rheo_reason::holomovement::ProjectionSurface::Code,
+                "plan" => rheo_reason::holomovement::ProjectionSurface::Plan,
+                "test" => rheo_reason::holomovement::ProjectionSurface::Test,
+                "answer" => rheo_reason::holomovement::ProjectionSurface::Answer,
+                "game_loop" => rheo_reason::holomovement::ProjectionSurface::GameLoop,
+                "cli_pipeline" => rheo_reason::holomovement::ProjectionSurface::CliPipeline,
+                "http_route" => rheo_reason::holomovement::ProjectionSurface::HttpRoute,
+                "storage_flow" => rheo_reason::holomovement::ProjectionSurface::StorageFlow,
+                other => {
+                    return Err(format!(
+                        "model unfold: unknown surface `{other}` (use prose, code, plan, test, answer, game_loop, cli_pipeline, http_route, storage_flow)"
+                    ));
+                }
+            };
+            let enfolded = rheo_reason::holomovement::EnfoldedForm::from_form(form);
+            let projection = rheo_reason::holomovement::unfold_form(&enfolded, surface);
+            let refolded = projection.re_enfold()?;
+            if refolded.key != enfolded.key {
+                return Err("model unfold: re-enfoldment lost the form key".to_string());
+            }
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "form": form.id,
+                        "key": enfolded.key,
+                        "surface": projection.surface.label(),
+                        "text": projection.text,
+                        "provenance": {
+                            "model_id": enfolded.provenance.model_id,
+                            "sources": enfolded.provenance.sources,
+                            "locators": enfolded.provenance.locators,
+                        },
+                        "relations": catalog.relation_closure(&form.id).map(|fields| {
+                            fields
+                                .into_iter()
+                                .map(|field| serde_json::json!({
+                                    "id": field.id,
+                                    "requires": field.requires,
+                                    "conflicts": field.conflicts,
+                                    "used_by": field.used_by,
+                                    "provides": field.provides,
+                                    "provenance": field.provenance,
+                                    "tier": field.tier,
+                                }))
+                                .collect::<Vec<_>>()
+                        }),
+                        "re_enfolded_key": refolded.key,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!("{}", projection.text);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "enfold" => {
+            let target = verb_target
+                .as_deref()
+                .ok_or("usage: rheo model enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]")?;
+            let source = source
+                .as_deref()
+                .ok_or("model enfold: `--source SOURCE` is required")?;
+            let span = span
+                .as_deref()
+                .ok_or("model enfold: `--span SPAN` is required")?;
+            let kind = kind.as_deref().unwrap_or("prose");
+            let passage = match text {
+                Some(text) => text,
+                None => std::fs::read_to_string(source).map_err(|error| {
+                    format!("model enfold: provide `--text` or a readable `--source` ({source}: {error})")
+                })?,
+            };
+            let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            let catalog = &snapshot.compiled.catalog;
+            let form = catalog
+                .all()
+                .find(|form| {
+                    form.id == target || rheo_reason::higher_form::form_key(form).0 == target
+                })
+                .ok_or_else(|| format!("model enfold: form or key `{target}` not found"))?;
+            let enfolded = rheo_reason::holomovement::enfold(
+                form,
+                rheo_reason::holomovement::EnfoldSource {
+                    kind: kind.to_string(),
+                    source: source.to_string(),
+                    text: passage,
+                    span: span.to_string(),
+                },
+            )?;
+            let mut event_id = None;
+            if rheo_host::ledger::ledger_path(&dir).exists() {
+                let mut ledger = rheo_host::ledger::load(&dir)?.unwrap_or_default();
+                let record = rheo_host::ledger::DistinctionRecord {
+                    key: enfolded.key.clone(),
+                    form: form.id.clone(),
+                    source: format!("{kind}:{source}"),
+                    span: format!("{source}#{span}"),
+                    transformation: format!("enfold:form`{}`->key", form.id),
+                    falsifier: form.scope.falsifier.clone(),
+                    tier: form.tier.label().to_string(),
+                };
+                let (id, added) = rheo_host::ledger::append_distinction(&mut ledger, &record)?;
+                if added {
+                    rheo_host::ledger::save(&dir, &ledger)?;
+                }
+                event_id = Some(id);
+            }
+            let relations = relation_closure_json(catalog, &form.id);
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "form": form.id,
+                        "key": enfolded.key,
+                        "kind": kind,
+                        "source": source,
+                        "span": span,
+                        "provenance": {
+                            "model_id": enfolded.provenance.model_id,
+                            "sources": enfolded.provenance.sources,
+                            "locators": enfolded.provenance.locators,
+                        },
+                        "scope": {
+                            "excludes": enfolded.scope.excludes,
+                            "falsifier": enfolded.scope.falsifier,
+                        },
+                        "relations": relations,
+                        "event_id": event_id,
+                        "receipt": enfolded.to_json(),
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "enfolded {} -> {} ({}:{} [{span}])",
+                    form.id, enfolded.key, kind, source
+                );
+                if let Some(fields) = catalog.relation_closure(&form.id) {
+                    println!(
+                        "  relations: {} node(s): {}",
+                        fields.len(),
+                        fields
+                            .iter()
+                            .map(|field| field.id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+                println!("  falsifier: {}", enfolded.scope.falsifier);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "feedback" => {
+            let target = verb_target
+                .as_deref()
+                .ok_or("usage: rheo model feedback <form> --outcome TEXT --witness TEXT")?;
+            let outcome = outcome
+                .as_deref()
+                .ok_or("model feedback: `--outcome TEXT` is required")?;
+            let witness = witness
+                .as_deref()
+                .ok_or("model feedback: `--witness TEXT` is required")?;
+            let mut ledger = rheo_host::ledger::load(&dir)?.unwrap_or_default();
+            if let Some(existing) = ledger.feedback().into_iter().find(|feedback| {
+                feedback.target == target
+                    && feedback.outcome == outcome
+                    && feedback.witness == witness
+            }) {
+                let value = serde_json::json!({
+                    "status": "ok",
+                    "target": existing.target,
+                    "outcome": existing.outcome,
+                    "witness": existing.witness,
+                    "removed": existing.removed,
+                    "replayed": true,
+                });
+                if json_out {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&value)
+                            .map_err(|error| error.to_string())?
+                    );
+                } else {
+                    println!(
+                        "feedback replay: `{target}` already retracted ({} node(s))",
+                        existing.removed.len()
+                    );
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            let mut graph =
+                rheo_reason::holomovement::FormGraph::from_catalog(&snapshot.compiled.catalog);
+            let removed = graph.retract(target);
+            if removed.is_empty() {
+                return Err(format!(
+                    "model feedback: unknown form target `{target}`; use `model retract <domain_id>` for domain insights"
+                ));
+            }
+            let removed: Vec<String> = removed.into_iter().collect();
+            let record = rheo_host::ledger::FeedbackRecord {
+                target: target.to_string(),
+                outcome: outcome.to_string(),
+                witness: witness.to_string(),
+                removed: removed.clone(),
+            };
+            let (event_id, added) = ledger.append_once(rheo_host::ledger::LearningEvent::Feedback {
+                feedback: record,
+            });
+            if added {
+                rheo_host::ledger::save(&dir, &ledger)?;
+            }
+            rheo_host::form_model::refresh_holon_projections(Some(&dir))?;
+            let refreshed = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "target": target,
+                        "outcome": outcome,
+                        "witness": witness,
+                        "removed": removed,
+                        "event_id": event_id,
+                        "replayed": !added,
+                        "holomovement_digest": refreshed.holomovement_digest,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "feedback `{target}` -> removed {} node(s): {}",
+                    removed.len(),
+                    removed.join(", ")
+                );
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1332,7 +1712,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!(
-            "model: unknown action `{other}`; use verify, stats, show, construction, domains, findings, ledger, or retract"
+            "model: unknown action `{other}`; use verify, stats, show, construction, domains, findings, ledger, retract, movement, unfold, enfold, or feedback"
         )),
     }
 }

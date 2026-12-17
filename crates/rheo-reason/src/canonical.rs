@@ -97,12 +97,7 @@ pub fn ground(atom: &Atom, binding: &BTreeMap<String, String>) -> Option<GroundA
 /// FNV-1a 64-bit. Stable across runs and dependency-free; replace with BLAKE3
 /// when the model format lands (R7).
 pub fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
+    plugin_api::fnv1a64(bytes)
 }
 
 #[cfg(test)]

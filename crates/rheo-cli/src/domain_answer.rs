@@ -80,7 +80,7 @@ fn question_and_json(args: &[String]) -> Option<(String, bool, bool, bool)> {
     Some((parts.join(" "), json, model_only, library_only))
 }
 
-fn library_documents() -> Vec<rheo_host::finding::LibraryDocument> {
+pub(crate) fn library_documents() -> Vec<rheo_host::finding::LibraryDocument> {
     let Ok(inputs) = rheo_host::learn::library_inputs() else {
         return Vec::new();
     };
@@ -96,6 +96,21 @@ fn library_documents() -> Vec<rheo_host::finding::LibraryDocument> {
             })
         })
         .collect()
+}
+
+fn print_json(mut value: serde_json::Value, model_snapshot: Option<&str>) -> Result<(), String> {
+    if let Some(digest) = model_snapshot
+        && let Some(object) = value.as_object_mut()
+    {
+        object
+            .entry("model_snapshot".to_string())
+            .or_insert_with(|| serde_json::json!(digest));
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+    );
+    Ok(())
 }
 
 fn finding_answer(
@@ -143,6 +158,9 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
     let Some((question, json, model_only, library_only)) = parsed else {
         return Ok(None);
     };
+    if rheo_host::soft::has_declared_match(&question) {
+        return Ok(None);
+    }
     if model_only && library_only {
         return Err("`--model-only` and `--library-only` are mutually exclusive".to_string());
     }
@@ -164,6 +182,8 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
         }
         return Ok(None);
     };
+    let model_snapshot = rheo_host::form_model::verified_snapshot_digest(Some(&dir));
+    let learned = rheo_host::form_model::load_context(Some(&dir)).unwrap_or_default();
     let documents = if crate::library::has_books() {
         library_documents()
     } else {
@@ -176,22 +196,26 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
         DomainAnswer::Unmatched if top_finding.is_some() || model_only => {
             if let Some(finding) = &top_finding {
                 if finding.status == "conflict" {
+                    let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                        &dir,
+                        &question,
+                        &learned,
+                        Some("finding_conflict".to_string()),
+                    )
+                    .unwrap_or_default();
                     if json {
-                        let mut value = finding_answer(
-                            &model.model_id,
-                            finding,
-                            &question,
-                            "finding_conflict",
-                        );
+                        let mut value =
+                            finding_answer(&model.model_id, finding, &question, "finding_conflict");
                         value["status"] = serde_json::json!("refused");
                         value["reason"] =
                             serde_json::json!("conflicting canonical kinds or claims");
                         value["rows"] = serde_json::json!([]);
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&value)
-                                .map_err(|error| error.to_string())?
+                        value["participation"] = rheo_host::ledger::participation_json(
+                            &participation,
+                            event.as_deref(),
+                            Some("finding_conflict"),
                         );
+                        print_json(value, model_snapshot.as_deref())?;
                     } else {
                         println!(
                             "refused: finding_conflict: `{}` has conflicting canonical evidence",
@@ -200,17 +224,16 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     }
                     return Ok(Some(ExitCode::from(1)));
                 }
-                let value = finding_answer(
-                    &model.model_id,
-                    finding,
-                    &question,
-                    "finding_derived",
-                );
+                let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                    &dir, &question, &learned, None,
+                )
+                .unwrap_or_default();
+                let mut value =
+                    finding_answer(&model.model_id, finding, &question, "finding_derived");
+                value["participation"] =
+                    rheo_host::ledger::participation_json(&participation, event.as_deref(), None);
                 if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                    );
+                    print_json(value, model_snapshot.as_deref())?;
                 } else {
                     println!(
                         "{} [{}] {} support={} spans={}",
@@ -226,23 +249,19 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
             if model_only
                 && let Ok(shape_dir) = rheo_host::domain::model_dir_for_cli()
                 && let Ok(Some(shape_model)) = rheo_host::model::load(&shape_dir)
-                && let Some(finding) = rheo_host::finding::discover_shape_finding(
-                    &shape_model,
-                    &question,
-                    &documents,
-                )
+                && let Some(finding) =
+                    rheo_host::finding::discover_shape_finding(&shape_model, &question, &documents)
             {
-                let value = finding_answer(
-                    &model.model_id,
-                    &finding,
-                    &question,
-                    "shape_span_derived",
-                );
+                let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                    &dir, &question, &learned, None,
+                )
+                .unwrap_or_default();
+                let mut value =
+                    finding_answer(&model.model_id, &finding, &question, "shape_span_derived");
+                value["participation"] =
+                    rheo_host::ledger::participation_json(&participation, event.as_deref(), None);
                 if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                    );
+                    print_json(value, model_snapshot.as_deref())?;
                 } else {
                     println!(
                         "{} [{}] {} support={} spans={}",
@@ -262,23 +281,35 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     "model_unmatched",
                     &model.model_id,
                 );
+                let (participation, event) = rheo_host::ledger::observe_prompt_participation(
+                    &dir,
+                    &question,
+                    &learned,
+                    Some("model_unmatched".to_string()),
+                )
+                .unwrap_or_default();
                 if json {
-                    let value = serde_json::json!({
+                    let mut value = serde_json::json!({
                         "status": "refused",
                         "target": question,
                         "source": {"kind": "model", "model_id": model.model_id},
                         "reason_code": "model_unmatched",
                         "reason": "no model-derived answer for this question",
-                        "next": [],
+                        "next": [format!(
+                            "rephrase the question or add evidence: {} latent form(s) in `participation.latent`",
+                            participation.latent.len()
+                        )],
                         "rows": [],
                         "model_id": model.model_id,
-                        "tier": "Inferred",
+                        "tier": plugin_api::Tier::Inferred.title(),
                         "basis": "model",
                     });
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+                    value["participation"] = rheo_host::ledger::participation_json(
+                        &participation,
+                        event.as_deref(),
+                        Some("model_unmatched"),
                     );
+                    print_json(value, model_snapshot.as_deref())?;
                 } else {
                     println!("refused: model_unmatched: no model-derived answer for this question");
                 }
@@ -289,15 +320,17 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
         DomainAnswer::Unmatched => Ok(None),
         DomainAnswer::Answered { json: value, text } => {
             let mut value = value;
+            let (participation, event) =
+                rheo_host::ledger::observe_prompt_participation(&dir, &question, &learned, None)
+                    .unwrap_or_default();
+            value["participation"] =
+                rheo_host::ledger::participation_json(&participation, event.as_deref(), None);
             if let Some(finding) = &top_finding {
                 value["finding"] = serde_json::json!(finding);
                 value["library_spans_attached"] = serde_json::json!(library_spans);
             }
             if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                );
+                print_json(value, model_snapshot.as_deref())?;
             } else {
                 print!("{text}");
             }
@@ -319,13 +352,10 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
                     "next": [],
                     "rows": [],
                     "model_id": model_id,
-                    "tier": "Inferred",
+                    "tier": plugin_api::Tier::Inferred.title(),
                     "basis": "model",
                 });
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-                );
+                print_json(value, model_snapshot.as_deref())?;
             } else {
                 println!("refused: {code}: {reason}");
             }

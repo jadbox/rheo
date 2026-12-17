@@ -3,12 +3,8 @@
 //! projections over this chain.
 
 use crate::domain::{ConflictReceipt, Retraction};
-use crate::explore::{
-    Ablation, ExchangeRecord, Hypothesis, HypothesisDecision,
-};
-use crate::learn::{
-    self, canonical_json, json_body, load_json, short_digest,
-};
+use crate::explore::{Ablation, ExchangeRecord, Hypothesis, HypothesisDecision};
+use crate::learn::{self, canonical_json, json_body, load_json, short_digest};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -37,13 +33,27 @@ pub struct ObserveEvent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LearningEvent {
-    Observe { observe: ObserveEvent },
-    Propose { hypothesis: Hypothesis },
-    Judge { decision: HypothesisDecision },
-    Conflict { receipt: ConflictReceipt },
-    Exchange { record: ExchangeRecord },
-    Ablation { ablation: Ablation },
-    Retract { retraction: Retraction },
+    Observe {
+        observe: ObserveEvent,
+    },
+    Propose {
+        hypothesis: Hypothesis,
+    },
+    Judge {
+        decision: HypothesisDecision,
+    },
+    Conflict {
+        receipt: ConflictReceipt,
+    },
+    Exchange {
+        record: ExchangeRecord,
+    },
+    Ablation {
+        ablation: Ablation,
+    },
+    Retract {
+        retraction: Retraction,
+    },
     Projection {
         model: String,
         model_id: String,
@@ -55,6 +65,88 @@ pub enum LearningEvent {
         reason: String,
         model_id: String,
     },
+    Query {
+        participation: QueryParticipation,
+    },
+    Feedback {
+        feedback: FeedbackRecord,
+    },
+    Distinction {
+        distinction: DistinctionRecord,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueryLatent {
+    pub id: String,
+    pub cause: String,
+}
+
+/// One observed query/participation event in the same holomovement ledger.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueryParticipation {
+    pub query_key: String,
+    pub demand_slots: Vec<String>,
+    pub demand_effects: Vec<String>,
+    pub demand_phases: Vec<String>,
+    pub active: Vec<String>,
+    #[serde(default)]
+    pub active_keys: Vec<(String, String)>,
+    pub latent: Vec<QueryLatent>,
+    pub rejected_conflicts: Vec<String>,
+    pub falsifiers: Vec<(String, String)>,
+    pub refusal: Option<String>,
+}
+
+impl QueryParticipation {
+    pub fn from_participation(
+        query_key: impl Into<String>,
+        participation: &rheo_reason::form_spec::FormParticipation,
+        refusal: Option<String>,
+    ) -> Self {
+        Self {
+            query_key: query_key.into(),
+            demand_slots: participation.demand_slots.clone(),
+            demand_effects: participation.demand_effects.clone(),
+            demand_phases: participation.demand_phases.clone(),
+            active: participation.active.clone(),
+            active_keys: participation.active_keys.clone(),
+            latent: participation
+                .latent
+                .iter()
+                .map(|form| QueryLatent {
+                    id: form.id.clone(),
+                    cause: form.cause.clone(),
+                })
+                .collect(),
+            rejected_conflicts: participation.rejected_conflicts.clone(),
+            falsifiers: participation.falsifiers.clone(),
+            refusal,
+        }
+    }
+}
+
+/// One canonical enfolded distinction event: source span, transformation,
+/// revision falsifier and tier travel together with the form key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DistinctionRecord {
+    pub key: String,
+    pub form: String,
+    pub source: String,
+    pub span: String,
+    pub transformation: String,
+    pub falsifier: String,
+    pub tier: String,
+}
+
+/// A lower-level verified outcome that revises/retracts higher forms or
+/// domain insights in the same tiered ledger.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeedbackRecord {
+    pub target: String,
+    pub outcome: String,
+    pub witness: String,
+    pub removed: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +312,9 @@ impl LearningLedger {
                 LearningEvent::Retract { .. } => "retract",
                 LearningEvent::Projection { .. } => "projection",
                 LearningEvent::Unresolved { .. } => "unresolved",
+                LearningEvent::Query { .. } => "query",
+                LearningEvent::Feedback { .. } => "feedback",
+                LearningEvent::Distinction { .. } => "distinction",
             };
             *counts.entry(kind.to_string()).or_default() += 1;
         }
@@ -280,7 +375,9 @@ impl LearningLedger {
             ));
         }
         if manifest.exchanges != self.exchanges(Some("domain-model")) {
-            return Err("learning ledger: domain manifest exchanges disagree with ledger".to_string());
+            return Err(
+                "learning ledger: domain manifest exchanges disagree with ledger".to_string(),
+            );
         }
         for (key, row) in &manifest.sources {
             let Some(event_id) = row.ledger_event.as_deref() else {
@@ -331,7 +428,9 @@ impl LearningLedger {
         manifest: &crate::model::ShapeManifest,
     ) -> Result<(), String> {
         if manifest.exchanges != self.exchanges(Some("shape-model")) {
-            return Err("learning ledger: shape manifest exchanges disagree with ledger".to_string());
+            return Err(
+                "learning ledger: shape manifest exchanges disagree with ledger".to_string(),
+            );
         }
         for (key, row) in &manifest.sources {
             let Some(event_id) = row.ledger_event.as_deref() else {
@@ -359,9 +458,7 @@ impl LearningLedger {
         Ok(())
     }
 
-    pub fn fold_domain_model(
-        &self,
-    ) -> Result<Option<crate::domain::DomainModel>, String> {
+    pub fn fold_domain_model(&self) -> Result<Option<crate::domain::DomainModel>, String> {
         let Some((model_id, projection)) = self.latest_projection("domain-model") else {
             return Ok(None);
         };
@@ -374,9 +471,7 @@ impl LearningLedger {
         Ok(Some(model))
     }
 
-    pub fn fold_shape_model(
-        &self,
-    ) -> Result<Option<crate::model::ShapeModel>, String> {
+    pub fn fold_shape_model(&self) -> Result<Option<crate::model::ShapeModel>, String> {
         let Some((model_id, projection)) = self.latest_projection("shape-model") else {
             return Ok(None);
         };
@@ -390,14 +485,17 @@ impl LearningLedger {
     }
 
     fn latest_projection(&self, model_name: &str) -> Option<(String, &serde_json::Value)> {
-        self.events.iter().rev().find_map(|record| match &record.event {
-            LearningEvent::Projection {
-                model,
-                model_id,
-                projection,
-            } if model == model_name => Some((model_id.clone(), projection)),
-            _ => None,
-        })
+        self.events
+            .iter()
+            .rev()
+            .find_map(|record| match &record.event {
+                LearningEvent::Projection {
+                    model,
+                    model_id,
+                    projection,
+                } if model == model_name => Some((model_id.clone(), projection)),
+                _ => None,
+            })
     }
 
     pub fn verify_shape_model_projection(
@@ -413,6 +511,96 @@ impl LearningLedger {
             ));
         }
         Ok(())
+    }
+
+    /// Fold a named holon projection layer (for example `form-catalog`,
+    /// `structural-model`, `form-guide` or `domain-model`).
+    pub fn fold_holon_projection(&self, layer: &str) -> Option<(String, serde_json::Value)> {
+        self.latest_projection(layer)
+            .map(|(id, value)| (id.clone(), value.clone()))
+    }
+
+    /// One movement digest over the event chain and every projection layer.
+    pub fn holomovement_digest(&self) -> String {
+        let mut layers = std::collections::BTreeMap::new();
+        for record in &self.events {
+            if let LearningEvent::Projection {
+                model,
+                model_id,
+                projection,
+            } = &record.event
+            {
+                layers.insert(
+                    model.clone(),
+                    format!("{model_id}:{}", short_digest(&canonical_json(projection))),
+                );
+            }
+        }
+        format!(
+            "holon_{}",
+            short_digest(&canonical_json(&json!({
+                "ledger_id": &self.ledger_id,
+                "layers": layers,
+            })))
+        )
+    }
+
+    pub fn verify_holon_projection(
+        &self,
+        layer: &str,
+        model_id: &str,
+        projection: &serde_json::Value,
+    ) -> Result<(), String> {
+        let Some((known_id, known)) = self.fold_holon_projection(layer) else {
+            return Err(format!(
+                "holomovement ledger: no projection event for layer `{layer}`"
+            ));
+        };
+        if known_id != model_id || known != *projection {
+            return Err(format!(
+                "holomovement ledger: layer `{layer}` projection disagrees with the ledger"
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn queries(&self) -> Vec<QueryParticipation> {
+        self.events
+            .iter()
+            .filter_map(|record| match &record.event {
+                LearningEvent::Query { participation } => Some(participation.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn distinctions(&self) -> Vec<DistinctionRecord> {
+        self.events
+            .iter()
+            .filter_map(|record| match &record.event {
+                LearningEvent::Distinction { distinction } => Some(distinction.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn feedback(&self) -> Vec<FeedbackRecord> {
+        self.events
+            .iter()
+            .filter_map(|record| match &record.event {
+                LearningEvent::Feedback { feedback } => Some(feedback.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Targets retracted by any recorded lower-level feedback, including
+    /// dependent higher forms and domain insights.
+    pub fn feedback_removed(&self) -> BTreeSet<String> {
+        self.feedback()
+            .into_iter()
+            .flat_map(|feedback| feedback.removed.into_iter())
+            .collect()
     }
 
     pub fn retractions(&self) -> Vec<Retraction> {
@@ -549,13 +737,148 @@ pub fn append_shape_projection(
     Ok(added)
 }
 
+/// Append any named holon projection layer to the one ledger.
+pub fn append_holon_projection(
+    ledger: &mut LearningLedger,
+    layer: &str,
+    model_id: &str,
+    projection: &serde_json::Value,
+) -> Result<bool, String> {
+    if layer.trim().is_empty() || model_id.trim().is_empty() || !projection.is_object() {
+        return Err("holomovement projection needs layer, model_id and object payload".to_string());
+    }
+    let (_, added) = ledger.append_once(LearningEvent::Projection {
+        model: layer.to_string(),
+        model_id: model_id.to_string(),
+        projection: projection.clone(),
+    });
+    Ok(added)
+}
+
+/// Append one canonical enfolded distinction event. Repeated distinctions
+/// with the same key, source span, falsifier and tier are idempotent.
+pub fn append_distinction(
+    ledger: &mut LearningLedger,
+    record: &DistinctionRecord,
+) -> Result<(String, bool), String> {
+    if record.key.trim().is_empty()
+        || record.form.trim().is_empty()
+        || record.source.trim().is_empty()
+        || record.span.trim().is_empty()
+        || record.transformation.trim().is_empty()
+        || record.falsifier.trim().is_empty()
+        || record.tier.trim().is_empty()
+    {
+        return Err(
+            "distinction needs key, form, source, span, transformation, falsifier and tier"
+                .to_string(),
+        );
+    }
+    Ok(ledger.append_once(LearningEvent::Distinction {
+        distinction: record.clone(),
+    }))
+}
+
+/// Record one participatory query event; identical queries replay idempotently.
+pub fn record_query_participation(
+    dir: &Path,
+    query_key: &str,
+    participation: &rheo_reason::form_spec::FormParticipation,
+    refusal: Option<String>,
+) -> Result<Option<String>, String> {
+    if query_key.trim().is_empty() {
+        return Ok(None);
+    }
+    let mut ledger = load(dir)?.unwrap_or_default();
+    let (event_id, added) = ledger.append_once(LearningEvent::Query {
+        participation: QueryParticipation::from_participation(query_key, participation, refusal),
+    });
+    if added {
+        save(dir, &ledger)?;
+    }
+    Ok(Some(event_id))
+}
+
+/// Apply a verified lower-level outcome to a movement field and record the
+/// retraction (of the target and its higher/domain dependents) in the same
+/// ledger. Replaying the same feedback is idempotent.
+pub fn record_movement_feedback(
+    dir: &Path,
+    field: &mut rheo_reason::holomovement::MovementField,
+    target: &str,
+    outcome: &str,
+    witness: &str,
+) -> Result<Option<String>, String> {
+    if target.trim().is_empty() || outcome.trim().is_empty() || witness.trim().is_empty() {
+        return Ok(None);
+    }
+    let removed = field.apply_feedback(target, outcome, witness)?;
+    let mut ledger = load(dir)?.unwrap_or_default();
+    let (event_id, added) = ledger.append_once(LearningEvent::Feedback {
+        feedback: FeedbackRecord {
+            target: target.to_string(),
+            outcome: outcome.to_string(),
+            witness: witness.to_string(),
+            removed: removed.into_iter().collect(),
+        },
+    });
+    if added {
+        save(dir, &ledger)?;
+    }
+    let _ = crate::form_model::refresh_holon_projections(Some(dir));
+    Ok(Some(event_id))
+}
+
+/// Observe an arbitrary prompt as a participatory query: derive the demand
+/// and active/latent forms from the catalog and append the query event when
+/// the ledger directory is available. Identical replay returns the same event.
+pub fn observe_prompt_participation(
+    dir: &Path,
+    prompt: &str,
+    learned: &rheo_reason::learned::LearnedContext,
+    refusal: Option<String>,
+) -> Result<(rheo_reason::form_spec::FormParticipation, Option<String>), String> {
+    let catalog = rheo_reason::form_spec::FormCatalog::from_context(learned);
+    let participation = catalog.participation_from_prompt(prompt);
+    let key = format!("query:{}", prompt.trim());
+    let event = record_query_participation(dir, &key, &participation, refusal)?;
+    Ok((participation, event))
+}
+
+/// Render one participation report as JSON for answer/refusal envelopes.
+pub fn participation_json(
+    participation: &rheo_reason::form_spec::FormParticipation,
+    event_id: Option<&str>,
+    refusal: Option<&str>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "demand_slots": participation.demand_slots,
+        "demand_effects": participation.demand_effects,
+        "demand_phases": participation.demand_phases,
+        "active": participation.active,
+        "active_keys": participation.active_keys,
+        "latent": participation.latent.iter().map(|form| serde_json::json!({
+            "id": form.id,
+            "scheme": form.scheme,
+            "cause": form.cause,
+            "missing_slots": form.missing_slots,
+            "missing_effects": form.missing_effects,
+            "missing_phases": form.missing_phases,
+            "missing_requires": form.missing_requires,
+            "blocked_by_conflicts": form.blocked_by_conflicts,
+            "out_of_scope": form.out_of_scope,
+        })).collect::<Vec<_>>(),
+        "rejected_conflicts": participation.rejected_conflicts,
+        "falsifiers": participation.falsifiers,
+        "refusal": refusal,
+        "event_id": event_id,
+    })
+}
+
 /// Repair a stale shape manifest after a ledger rebuild: migrate exchanges,
 /// emit observations from manifest rows when their event ids are missing, and
 /// project exchanges back from the chain.
-pub fn repair_shape_manifest(
-    dir: &Path,
-    ledger: &mut LearningLedger,
-) -> Result<bool, String> {
+pub fn repair_shape_manifest(dir: &Path, ledger: &mut LearningLedger) -> Result<bool, String> {
     let Some(mut manifest) = crate::model::load_manifest(dir)? else {
         return Ok(false);
     };
@@ -617,10 +940,7 @@ pub fn repair_shape_manifest(
 /// Repair stale domain projections after a ledger rebuild: migrate exchanges,
 /// clear stale source event ids so the next domain training re-observes them,
 /// re-project exchanges, and ensure current conflict receipts are in the chain.
-pub fn repair_domain_projection(
-    dir: &Path,
-    ledger: &mut LearningLedger,
-) -> Result<bool, String> {
+pub fn repair_domain_projection(dir: &Path, ledger: &mut LearningLedger) -> Result<bool, String> {
     let mut changed = false;
     if let Some(mut manifest) = crate::domain::load_domain_manifest(dir)? {
         for record in &manifest.exchanges {
@@ -734,10 +1054,7 @@ fn verify_event(event: &LearningEvent) -> Result<(), String> {
             model_id,
             projection,
         } => {
-            if model.trim().is_empty()
-                || model_id.trim().is_empty()
-                || !projection.is_object()
-            {
+            if model.trim().is_empty() || model_id.trim().is_empty() || !projection.is_object() {
                 return Err("learning ledger: malformed projection event".to_string());
             }
         }
@@ -753,6 +1070,36 @@ fn verify_event(event: &LearningEvent) -> Result<(), String> {
                 || model_id.trim().is_empty()
             {
                 return Err("learning ledger: malformed unresolved event".to_string());
+            }
+        }
+        LearningEvent::Query { participation } => {
+            if participation.query_key.trim().is_empty()
+                || (participation.active.is_empty()
+                    && participation.latent.is_empty()
+                    && participation.refusal.is_none())
+            {
+                return Err("learning ledger: malformed query participation event".to_string());
+            }
+        }
+        LearningEvent::Feedback { feedback } => {
+            if feedback.target.trim().is_empty()
+                || feedback.outcome.trim().is_empty()
+                || feedback.witness.trim().is_empty()
+                || feedback.removed.is_empty()
+            {
+                return Err("learning ledger: malformed feedback event".to_string());
+            }
+        }
+        LearningEvent::Distinction { distinction } => {
+            if distinction.key.trim().is_empty()
+                || distinction.form.trim().is_empty()
+                || distinction.source.trim().is_empty()
+                || distinction.span.trim().is_empty()
+                || distinction.transformation.trim().is_empty()
+                || distinction.falsifier.trim().is_empty()
+                || distinction.tier.trim().is_empty()
+            {
+                return Err("learning ledger: malformed distinction event".to_string());
             }
         }
     }
@@ -851,16 +1198,16 @@ mod tests {
             candidates: Vec::new(),
             spans: Vec::new(),
         };
-        ledger.append(LearningEvent::Conflict { receipt: receipt.clone() });
+        ledger.append(LearningEvent::Conflict {
+            receipt: receipt.clone(),
+        });
         assert_eq!(ledger.conflict_receipts(), vec![receipt]);
     }
 
     #[test]
     fn ledger_round_trips_atomically() {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-ledger-roundtrip-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-ledger-roundtrip-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let mut ledger = LearningLedger::default();
         ledger.append(observe("a"));
@@ -873,10 +1220,7 @@ mod tests {
     }
     #[test]
     fn repair_rebuilds_shape_observation_and_clears_stale_domain_rows() {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-ledger-repair-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("rheo-ledger-repair-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let model = crate::model::ShapeModel::empty();
         let mut manifest = crate::model::ShapeManifest::default();
@@ -943,4 +1287,145 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn query_participation_replays_idempotently_and_keeps_latent_causes() {
+        use rheo_reason::form_spec::{FormParticipation, LatentForm};
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-ledger-query-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let participation = FormParticipation {
+            demand_slots: vec!["state".to_string()],
+            demand_effects: vec!["bind".to_string()],
+            active: vec!["game_loop".to_string()],
+            latent: vec![LatentForm {
+                id: "storage_form".to_string(),
+                scheme: "operation".to_string(),
+                cause: "missing effect(s): persist".to_string(),
+                missing_slots: Vec::new(),
+                missing_effects: vec!["persist".to_string()],
+                missing_phases: Vec::new(),
+                missing_requires: Vec::new(),
+                blocked_by_conflicts: Vec::new(),
+                out_of_scope: None,
+            }],
+            falsifiers: vec![(
+                "game_loop".to_string(),
+                "a failed contract test".to_string(),
+            )],
+            ..Default::default()
+        };
+
+        let first = record_query_participation(&dir, "query:a 12x12 maze", &participation, None)
+            .expect("query")
+            .expect("event id");
+        let second = record_query_participation(&dir, "query:a 12x12 maze", &participation, None)
+            .expect("replay")
+            .expect("same id");
+        assert_eq!(first, second);
+        let ledger = load(&dir).unwrap().unwrap();
+        ledger.verify().unwrap();
+        let queries = ledger.queries();
+        assert_eq!(queries.len(), 1);
+        assert_eq!(queries[0].latent[0].cause, "missing effect(s): persist");
+        assert_eq!(queries[0].falsifiers[0].0, "game_loop");
+        let before = ledger.holomovement_digest();
+
+        let refused = record_query_participation(
+            &dir,
+            "query:a 12x12 maze",
+            &participation,
+            Some("missing effect(s): persist".to_string()),
+        )
+        .expect("refusal query")
+        .expect("refusal id");
+        assert_ne!(first, refused);
+        let after = load(&dir).unwrap().unwrap();
+        assert_eq!(after.queries().len(), 2);
+        assert_ne!(before, after.holomovement_digest());
+        assert_eq!(after.event_kinds().get("query"), Some(&2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn feedback_retracts_higher_and_domain_insights_through_one_ledger() {
+        use rheo_reason::form_spec::{FormBody, FormProvenance, FormScheme, FormSpec, FormTier};
+        use rheo_reason::higher_form::anti_unify;
+        use rheo_reason::holomovement::MovementField;
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-ledger-feedback-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let mut parent = FormSpec::new(
+            "parent_form",
+            FormScheme::Composite,
+            FormBody::Composite {
+                members: Vec::new(),
+            },
+            FormTier::Observed,
+        );
+        parent.obligations = vec!["keeps state".to_string()];
+        parent.provenance = FormProvenance {
+            model_id: Some("test".to_string()),
+            sources: vec!["library:parent.pdf".to_string()],
+            locators: vec!["library:parent.pdf#1".to_string()],
+        };
+        let mut other = parent.clone();
+        other.id = "other_form".to_string();
+        let higher = anti_unify(&parent, &other, "higher_of_forms");
+        let mut field = MovementField::default();
+        field.insert_form(&parent);
+        field.insert_form(&other);
+        field.insert_higher(&higher);
+        field.insert_domain(
+            "domain_child",
+            &[higher.id.as_str()],
+            "a failed lower contract test revises it",
+        );
+        let ledger_before = LearningLedger::default().holomovement_digest();
+
+        let first = record_movement_feedback(
+            &dir,
+            &mut field,
+            "parent_form",
+            "failed_test",
+            "test:contract",
+        )
+        .expect("feedback")
+        .expect("event");
+        let second = record_movement_feedback(
+            &dir,
+            &mut field,
+            "parent_form",
+            "failed_test",
+            "test:contract",
+        )
+        .expect("feedback replay")
+        .expect("same event");
+        assert_eq!(first, second);
+        let ledger = load(&dir).unwrap().unwrap();
+        ledger.verify().unwrap();
+        assert_eq!(ledger.feedback().len(), 1);
+        let removed = ledger.feedback_removed();
+        assert!(removed.contains("parent_form"));
+        assert!(removed.contains("higher_of_forms"));
+        assert!(removed.contains("domain_child"));
+        assert!(!field.active().contains("parent_form"));
+        assert!(!field.active().contains("higher_of_forms"));
+        assert!(!field.active().contains("domain_child"));
+        assert!(field.active().contains("other_form"));
+        assert_ne!(ledger_before, ledger.holomovement_digest());
+        assert_eq!(ledger.event_kinds().get("feedback"), Some(&1));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

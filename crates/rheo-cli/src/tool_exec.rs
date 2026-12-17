@@ -144,7 +144,7 @@ fn read(common: &Common, root: &Path, arguments: &Value) -> ExitCode {
             vec![rheo_effect::row("file", text.clone())],
             text,
         ),
-        Err(refusal) => refuse(common, refusal.code, &refusal.detail),
+        Err(refusal) => refuse(common, &refusal.code, &refusal.detail),
     }
 }
 

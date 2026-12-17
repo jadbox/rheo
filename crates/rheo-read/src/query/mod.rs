@@ -74,7 +74,7 @@ pub fn reply_with_text(
     flag: Option<Scope>,
     document: Option<&str>,
 ) -> Result<Reply, String> {
-    let registry = crate::plugin::Registry::with_defaults();
+    let registry = crate::plugin::default_registry();
     reply_with_plugins(
         question,
         &ReaderContext {
@@ -254,16 +254,30 @@ pub fn reply_with_plugins(
             )
             .at(answer_scope));
         }
+        // A transitive author relation (`who wrote X`) asks for an agent, not
+        // for a mention of X: without an attested relation the unknown name is
+        // an explicit refusal, never a passage list.
+        let author_relation = [
+            "who wrote ",
+            "who writes ",
+            "who write ",
+            "who authored ",
+        ]
+        .iter()
+        .any(|prefix| check_lower.starts_with(prefix));
         // A named term the document asserts is admitted as a **mention** with
         // its cited span; an absent name is an explicit refusal. The mention is
         // not a biography or a definition, and it says so.
-        if let Some(document) = document
+        if !author_relation
+            && let Some(document) = document
             && let Some(reply) = named_mention(question, &entity, document)
         {
             return Ok(reply.at(answer_scope));
         }
-        if let Some(document) = document
+        if !author_relation
+            && let Some(document) = document
             && let Some(reply) = passage_fallback(question, document)
+            && reply_mentions_term(&reply, &entity)
         {
             return Ok(reply.at(answer_scope));
         }
@@ -306,23 +320,31 @@ pub fn reply_with_plugins(
             .split_whitespace()
             .last()
             .is_some_and(|word| matches!(word, "this" | "that" | "it"));
-    let bundle = crate::chain::FactBundle::from_graph(graph, document);
     let reply_result = if let Some(reply) = frame_reply {
         Ok(reply)
     } else {
         match shape {
-            Shape::YesNo => match copula_contrast(&text, &lower, document, Some(&bundle)) {
-                Some(reply) => Ok(reply),
-                None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
-                    Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => {
-                        Ok(does_counter_fold(question, &lower, document)
-                            .or_else(|| possession_chain(question, &lower, document, Some(&bundle)))
-                            .or_else(|| negative_chain(question, document, Some(&bundle)))
-                            .unwrap_or(reply))
-                    }
-                    other => other,
-                },
-            },
+            Shape::YesNo => {
+                // The chain bundle parses every sentence's negative and rule
+                // shapes; only the yes/no chain fallback consumes it, so a
+                // definition or lookup question never pays for a full text
+                // scan it cannot use.
+                let bundle = crate::chain::FactBundle::from_graph(graph, document);
+                match copula_contrast(&text, &lower, document, Some(&bundle)) {
+                    Some(reply) => Ok(reply),
+                    None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
+                        Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => {
+                            Ok(does_counter_fold(question, &lower, document)
+                                .or_else(|| {
+                                    possession_chain(question, &lower, document, Some(&bundle))
+                                })
+                                .or_else(|| negative_chain(question, document, Some(&bundle)))
+                                .unwrap_or(reply))
+                        }
+                        other => other,
+                    },
+                }
+            }
             Shape::First => first(&text, index, graph, wordnet),
             Shape::Entity => who_is(&text, index, graph, wordnet, document),
             Shape::About => {
@@ -333,6 +355,36 @@ pub fn reply_with_plugins(
                 }
             }
             Shape::Definition => {
+                if let Some(context) = definition_context(&text)
+                    && let Some(document) = document
+                {
+                    let tokens: Vec<String> = tokenize(&context)
+                        .into_iter()
+                        .filter(|token| token.len() >= 2 && !stopword(token))
+                        .collect();
+                    if !tokens.is_empty() {
+                        // Keep apostrophes here so `Rust's` still has a word
+                        // boundary after `rust`; the folded sentence cache
+                        // strips them and turns the possessive into `rusts`.
+                        let lower = document.to_lowercase();
+                        let attested = tokens
+                            .iter()
+                            .all(|token| contains_whole_term(&lower, token));
+                        if !attested {
+                            let term = definition_term(&text);
+                            let mut reply = Reply::unknown(
+                                &text,
+                                format!(
+                                    "no definition for `{term}`: context `{context}` is not attested in this document"
+                                ),
+                            );
+                            reply.notes.push(format!(
+                                "the requested context `{context}` is not in this document"
+                            ));
+                            return Ok(reply.at(answer_scope));
+                        }
+                    }
+                }
                 let verdict = what_is(&text, index, graph);
                 let verdict = if let (Some(document), Some(field)) = (document, field.as_ref()) {
                     add_definition_candidate(verdict, &text, document, field)
@@ -969,137 +1021,6 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
         return Shape::Aggregate;
     }
     Shape::Intersection
-}
-
-/// Grounds optimization coefficients in the attached document.
-struct ReaderMeasurer<'a>(&'a str);
-
-impl plugin_lp::Measurer for ReaderMeasurer<'_> {
-    fn find(&self, subject: &str, dimension: plugin_lp::Dimension) -> Option<plugin_lp::Found> {
-        let dimension = match dimension {
-            plugin_lp::Dimension::Long => measurement::Dimension::Long,
-            plugin_lp::Dimension::Wide => measurement::Dimension::Wide,
-            plugin_lp::Dimension::High => measurement::Dimension::High,
-            plugin_lp::Dimension::Large => measurement::Dimension::Large,
-            plugin_lp::Dimension::Heavy => measurement::Dimension::Heavy,
-            plugin_lp::Dimension::Deep => measurement::Dimension::Deep,
-        };
-        let query = measurement::Query {
-            subject: subject.to_string(),
-            dimension,
-        };
-        measurement::find(self.0, &query).map(|found| plugin_lp::Found {
-            value: found.value,
-            unit: found.unit,
-            page: found.page,
-            sentence: found.sentence,
-        })
-    }
-}
-
-/// A domain-free optimization question, solved via `rheo-math::spec`.
-/// `None` falls through to the document reader.
-pub fn optimize_reply(question: &str, document: Option<&str>) -> Option<Reply> {
-    let measurer = document.map(ReaderMeasurer);
-    let outcome = plugin_lp::optimize::try_solve(
-        question,
-        measurer
-            .as_ref()
-            .map(|measurer| measurer as &dyn plugin_lp::Measurer),
-    );
-    match outcome {
-        plugin_lp::optimize::Outcome::NotOptimization => None,
-        plugin_lp::optimize::Outcome::Unknown(reason) => Some(Reply::unknown(question, reason)),
-        plugin_lp::optimize::Outcome::Refused(reason) => Some(Reply::refused(question, reason)),
-        plugin_lp::optimize::Outcome::Solved {
-            solution,
-            citations,
-        } => {
-            let rows: Vec<Row> = citations
-                .into_iter()
-                .map(|citation| Row {
-                    label: format!("{} = {} {}", citation.label, citation.value, citation.unit),
-                    page: citation.page,
-                    sentence: citation.sentence,
-                    proof: None,
-                })
-                .collect();
-            let optimization = Optimization {
-                sense: match solution.sense {
-                    rheo_math::lp::Sense::Maximize => "maximize",
-                    rheo_math::lp::Sense::Minimize => "minimize",
-                },
-                objective_label: solution.objective_label,
-                objective_unit: solution.objective_unit,
-                objective: solution.objective,
-                values: solution.values,
-                integer: solution.integer,
-                robust: solution.robust,
-                tolerance: solution.tolerance,
-                conversions: solution
-                    .conversions
-                    .into_iter()
-                    .map(|conversion| conversion.to_string())
-                    .collect(),
-                certificate: solution.certificate,
-                citations: rows,
-            };
-            let mut reply = Reply::new(question, Verdict::Optimized(optimization));
-            reply.notes.push("solved, not observed".to_string());
-            Some(reply)
-        }
-    }
-}
-
-/// An exact calculation, when the question is arithmetic. `None` falls through
-/// to the document reader; a malformed expression refuses.
-pub fn calculation_reply(question: &str) -> Option<Reply> {
-    match plugin_calc::parse(question) {
-        Ok(Some(calc)) => {
-            let mut reply = Reply::new(
-                question,
-                Verdict::Calculated {
-                    expression: calc.expression,
-                    exact: calc.exact,
-                    proof: calc.proof,
-                },
-            );
-            reply.notes.push("computed, not observed".to_string());
-            Some(reply)
-        }
-        Ok(None) => None,
-        Err(reason) => Some(Reply::refused(question, reason)),
-    }
-}
-
-/// An exact linear-algebra answer, when the question is direct algebra or a
-/// declared linear word problem. `None` falls through; a malformed or
-/// inconsistent prompt returns a named refusal.
-pub fn linalg_reply(question: &str) -> Option<Reply> {
-    match plugin_linalg::answer(question) {
-        plugin_linalg::Answer::NotLinearAlgebra => None,
-        plugin_linalg::Answer::Solved(solved) => {
-            let mut reply = Reply::new(
-                question,
-                Verdict::Calculated {
-                    expression: solved.expression,
-                    exact: solved.result,
-                    proof: solved.proof,
-                },
-            );
-            reply
-                .notes
-                .push("linear algebra: computed, not observed".to_string());
-            if !solved.spans.is_empty() {
-                reply
-                    .notes
-                    .push(format!("spans: {}", solved.spans.join(", ")));
-            }
-            Some(reply)
-        }
-        plugin_linalg::Answer::Unknown(reason) => Some(Reply::unknown(question, reason)),
-        plugin_linalg::Answer::Refused(reason) => Some(Reply::refused(question, reason)),
-    }
 }
 
 /// A measurement question, when the document states a number with a unit.
@@ -4058,12 +3979,13 @@ fn fold_separators(text: &str) -> String {
 }
 
 /// Run a per-page scan over `pages`, concatenating chunk results in page
-/// order. A page scan is independent of every other page, so the merged
-/// `found` vec is identical at any thread count (same cap as the rest of
-/// the reader); the caller ranks afterwards exactly as before.
-fn scan_pages_parallel<F>(pages: &[crate::reader::Page], scan: F) -> Vec<(usize, String, usize, u8)>
+/// order. A page scan is independent of every other page, so the flattened
+/// vec is identical at any thread count (same cap as the rest of the reader);
+/// the caller ranks afterwards exactly as before.
+fn flat_map_pages_parallel<T, F>(pages: &[crate::reader::Page], scan: F) -> Vec<T>
 where
-    F: Fn(&crate::reader::Page) -> Vec<(usize, String, usize, u8)> + Sync,
+    T: Send,
+    F: Fn(&crate::reader::Page) -> Vec<T> + Sync,
 {
     let threads = rheo_effect::max_threads();
     if threads <= 1 || pages.len() < 8 {
@@ -4074,7 +3996,7 @@ where
         return found;
     }
     let chunk = pages.len().div_ceil(threads);
-    let mut chunks: Vec<Vec<(usize, String, usize, u8)>> = Vec::new();
+    let mut chunks: Vec<Vec<T>> = Vec::new();
     std::thread::scope(|scope| {
         let mut handles = Vec::new();
         for piece in pages.chunks(chunk) {
@@ -4088,10 +4010,21 @@ where
             }));
         }
         for handle in handles {
-            chunks.push(handle.join().expect("passage scan worker"));
+            chunks.push(handle.join().expect("page scan worker"));
         }
     });
     chunks.into_iter().flatten().collect()
+}
+
+/// Run a per-page scan over `pages`, concatenating chunk results in page
+/// order. A page scan is independent of every other page, so the merged
+/// `found` vec is identical at any thread count (same cap as the rest of
+/// the reader); the caller ranks afterwards exactly as before.
+fn scan_pages_parallel<F>(pages: &[crate::reader::Page], scan: F) -> Vec<(usize, String, usize, u8)>
+where
+    F: Fn(&crate::reader::Page) -> Vec<(usize, String, usize, u8)> + Sync,
+{
+    flat_map_pages_parallel(pages, scan)
 }
 
 /// The first page (in document order) whose scan matches, as a parallel
@@ -4128,33 +4061,16 @@ where
 /// `(page, sentence, folded, folded_lowercase)`.
 type FoldedSentences = std::sync::Arc<Vec<(usize, String, String, String)>>;
 
-/// The folded sentences of one document; bounded (cleared past eight
-/// documents — a scope fold touches its documents in turn, and the cache only
-/// needs the current working set warm).
-fn folded_sentences(document: &str) -> FoldedSentences {
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<u64, FoldedSentences>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let key = crate::index::document_hash(document);
-    {
-        let guard = cache.lock().unwrap_or_else(|err| err.into_inner());
-        if let Some(hit) = guard.get(&key) {
-            return hit.clone();
-        }
-    }
-    let pages = crate::reader::pages(document);
+/// One page's folded sentences, with enumerated continuations (`(a) …`,
+/// `2. …`) joined into the sentence that governs them. Joins never cross a
+/// page boundary, so this is page-local and safe to run in parallel.
+fn fold_page_sentences(page: &crate::reader::Page) -> Vec<(usize, String, String, String)> {
     let mut built: Vec<(usize, String, String, String)> = Vec::new();
-    for page in &pages {
-        for sentence in crate::reader::sentences(&page.text) {
-            let folded = fold_separators(&fold_apostrophes(&prose_part(&sentence)));
-            let lower = folded.to_lowercase();
-            built.push((page.number, sentence, folded, lower));
-        }
+    for sentence in crate::reader::sentences(&page.text) {
+        let folded = fold_separators(&fold_apostrophes(&prose_part(&sentence)));
+        let lower = folded.to_lowercase();
+        built.push((page.number, sentence, folded, lower));
     }
-    // Enumerated continuations (`(a) …`, `2. …`) belong to the sentence
-    // that governs them: joining same-page list items into their head
-    // sentence makes the whole enumeration citable as one passage.
     let is_list_item = |sentence: &str| -> bool {
         let trimmed = sentence.trim_start();
         let bytes = trimmed.as_bytes();
@@ -4206,7 +4122,30 @@ fn folded_sentences(document: &str) -> FoldedSentences {
             merged.push(entry);
         }
     }
-    let built = merged;
+    merged
+}
+
+/// The folded sentences of one document; bounded (cleared past eight
+/// documents — a scope fold touches its documents in turn, and the cache only
+/// needs the current working set warm).
+fn folded_sentences(document: &str) -> FoldedSentences {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<u64, FoldedSentences>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = crate::index::document_hash(document);
+    {
+        let guard = cache.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(hit) = guard.get(&key) {
+            return hit.clone();
+        }
+    }
+    let pages = crate::reader::pages(document);
+    // A page's sentence extraction and folding are independent, and the
+    // merge below only joins entries on the same page, so pages can be
+    // processed in parallel and flattened in page order with the same result
+    // at any thread count.
+    let built = flat_map_pages_parallel(&pages, fold_page_sentences);
     let arc = Arc::new(built);
     let mut guard = cache.lock().unwrap_or_else(|err| err.into_inner());
     if guard.len() >= 8 {
@@ -4548,6 +4487,29 @@ mod passage_fallback_tests {
             _other => panic!("expected measurement, got a non-measurement verdict"),
         }
     }
+}
+
+/// A fallback passage for a missing named entity is only evidence when the
+/// sentence actually names that entity; otherwise a generic frame verb (e.g.
+/// `wrote` in `Who wrote Hamlet?`) would match unrelated lines.
+fn reply_mentions_term(reply: &Reply, term: &str) -> bool {
+    let needle = term.trim().to_lowercase();
+    if needle.is_empty() {
+        return false;
+    }
+    let needle_words: Vec<&str> = needle.split_whitespace().collect();
+    if needle_words.is_empty() {
+        return false;
+    }
+    reply.rows().iter().any(|row| {
+        let words: Vec<String> = crate::reader::split_words(&row.quote.to_lowercase())
+            .into_iter()
+            .map(|word| word.to_lowercase())
+            .collect();
+        words
+            .windows(needle_words.len())
+            .any(|window| window.iter().zip(&needle_words).all(|(got, want)| got == want))
+    })
 }
 
 fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
@@ -6049,6 +6011,21 @@ fn who_is(
     if clause::kind_of_question(&tokens, graph, wordnet).is_some() {
         return intersection(question, index, graph, wordnet);
     }
+    if tokens
+        .iter()
+        .any(|token| matches!(token.as_str(), "wrote" | "writes" | "write" | "authored"))
+    {
+        let term = tokens
+            .iter()
+            .rev()
+            .find(|token| !clause::is_question_word(token))
+            .cloned()
+            .unwrap_or_default();
+        return Ok(Reply::unknown(
+            question,
+            format!("no attested author relation for `{term}` in this document"),
+        ));
+    }
     let mentions =
         clause::entity_match(&tokens, &aliases(index)).map_err(|unparsed| unparsed.to_string())?;
     let Some((id, _)) = mentions else {
@@ -6719,6 +6696,78 @@ fn definitional_sentence(sentence: &str, term: &str) -> bool {
                 .any(|cue| lower.contains(cue)))
 }
 
+/// The core of a term followed by a bare context qualifier (`closure in rust`,
+/// `function in python`, `command on linux`). The full phrase is always tried
+/// first; the core is only a labelled fallback (`cited under closure, a part
+/// of closure in rust`), so a phrase with its own attested definition is
+/// never widened. Qualifiers starting with an article/determiner
+/// (`bird in the hand`) stay part of the term.
+fn definition_term_and_context(term: &str) -> Option<(String, String)> {
+    let words: Vec<&str> = term.split_whitespace().collect();
+    if words.len() < 3 {
+        return None;
+    }
+    for index in (1..words.len() - 1).rev() {
+        if !matches!(words[index], "in" | "on" | "under" | "using" | "with") {
+            continue;
+        }
+        let context = &words[index + 1..];
+        if context.len() > 4 {
+            continue;
+        }
+        if matches!(
+            context[0],
+            "a" | "an"
+                | "the"
+                | "this"
+                | "that"
+                | "these"
+                | "those"
+                | "my"
+                | "your"
+                | "his"
+                | "her"
+                | "its"
+                | "our"
+                | "their"
+                | "some"
+                | "any"
+                | "all"
+                | "no"
+        ) {
+            continue;
+        }
+        let base_end = words[index - 1];
+        if matches!(
+            base_end,
+            "a" | "an" | "the" | "of" | "and" | "or" | "in" | "on" | "under" | "using" | "with"
+        ) {
+            continue;
+        }
+        if !context
+            .iter()
+            .all(|word| word.chars().any(|ch| ch.is_alphanumeric()))
+        {
+            continue;
+        }
+        return Some((words[..index].join(" "), context.join(" ")));
+    }
+    None
+}
+
+fn definition_core_before_context(term: &str) -> Option<String> {
+    definition_term_and_context(term).map(|(core, _)| core)
+}
+
+/// The trailing context qualifier of a definition question (`closure in rust`
+/// -> `rust`), when the term parser found one. A context is a scope qualifier,
+/// not part of the defined term; callers use it to rank and filter sources
+/// without changing the answer's citations.
+pub fn definition_context(question: &str) -> Option<String> {
+    let term = definition_question(question)?;
+    definition_term_and_context(&term).map(|(_, context)| context)
+}
+
 /// The search terms for a definition: the full term first, then the head of a
 /// possessive (`X's Y` -> `Y`) or a relative (`X that ...` -> `X`). P1.4.
 fn definition_search_terms(term: &str) -> Vec<String> {
@@ -6736,6 +6785,9 @@ fn definition_search_terms(term: &str) -> Vec<String> {
         if let Some((head, _)) = term.split_once(marker) {
             push(head);
         }
+    }
+    if let Some(core) = definition_core_before_context(term) {
+        push(&core);
     }
     // `Rust language`: prose defines `Rust is a … language` without the full
     // phrase. Search the name; the category word becomes a requirement.
@@ -6973,6 +7025,7 @@ fn strip_parenthetical(mut text: &str) -> &str {
 /// `is`. Plural, appositive, and preposition cases are handled.
 fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
     let lower = fold_separators(&fold_apostrophes(sentence));
+    let raw_lower = sentence.to_lowercase();
     let term = fold_separators(&fold_apostrophes(term));
     if term.is_empty() {
         return None;
@@ -7087,12 +7140,28 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
         });
         let repeated = before.ends_with(&term);
         let subject = (before_words <= 4 || repeated) && !clause && (!preposition || repeated);
+        // `fold_apostrophes` removes the possessive apostrophe, so a
+        // possessive subject arrives as `rusts closures …`. Look back at the
+        // raw sentence for the `'s`/`’s` form rather than testing the folded
+        // prefix for an apostrophe it can never contain.
+        let possessive_before = before
+            .split_whitespace()
+            .last()
+            .and_then(|word| {
+                let stem = word.strip_suffix('s')?;
+                (!stem.is_empty()).then_some(stem)
+            })
+            .is_some_and(|stem| {
+                raw_lower.contains(&format!("{stem}'s"))
+                    || raw_lower.contains(&format!("{stem}’s"))
+                    || raw_lower.contains(&format!("{stem}s'"))
+            });
         let determiner_near = before.split_whitespace().rev().take(2).any(|word| {
             matches!(
                 word,
                 "a" | "an" | "the" | "this" | "these" | "those" | "its"
             )
-        });
+        }) || possessive_before;
         let subject_near = !clause && !preposition && determiner_near;
         let determiner = before_words == 0
             || before.split_whitespace().next().is_some_and(|word| {
@@ -7101,16 +7170,17 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                     "a" | "an" | "the" | "this" | "these" | "those" | "its" | "each"
                 )
             })
-            || (before.split_whitespace().count() == 1 && before.ends_with("'s"));
+            || (before_words == 1 && possessive_before);
         let late_subject = before_words > 4
             && !clause
             && !preposition
-            && before.split_whitespace().last().is_some_and(|word| {
-                matches!(
-                    word,
-                    "a" | "an" | "the" | "this" | "these" | "those" | "its" | "each"
-                ) || word.ends_with("'s")
-            });
+            && (possessive_before
+                || before.split_whitespace().last().is_some_and(|word| {
+                    matches!(
+                        word,
+                        "a" | "an" | "the" | "this" | "these" | "those" | "its" | "each"
+                    )
+                }));
         let cue = |cues: &[&str]| {
             cues.iter()
                 .any(|cue| after.starts_with(cue) || after_plural.starts_with(cue))
@@ -7399,6 +7469,26 @@ fn definition_candidate(
     best.map(|(_, _, candidate)| candidate)
 }
 
+/// Whether a page can contain any definition candidate for `terms`: every
+/// required word is present and one search term's tokens all occur. A page
+/// that fails cannot produce a matching sentence after sentence splitting and
+/// folding, so skipping its sentence scan is exact (false positives still run
+/// the full candidate check). Definition queries over large books spent most
+/// of their time segmenting pages where the term never occurred.
+fn definition_page_may_match(page_text: &str, terms: &[String], required: &[String]) -> bool {
+    let folded = fold_separators(&fold_apostrophes(page_text));
+    if !required.iter().all(|word| folded.contains(word)) {
+        return false;
+    }
+    terms.iter().any(|search| {
+        let folded_search = fold_separators(&fold_apostrophes(search));
+        !folded_search.is_empty()
+            && folded_search
+                .split_whitespace()
+                .all(|token| folded.contains(token))
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn definition_candidate_pages(
     pages: &[crate::reader::Page],
@@ -7412,6 +7502,9 @@ fn definition_candidate_pages(
 ) -> Option<(i32, usize, Definition)> {
     let mut best: Option<(i32, usize, Definition)> = None;
     for page in pages {
+        if !definition_page_may_match(&page.text, terms, required) {
+            continue;
+        }
         for sentence in definition_sentences(&page.text) {
             let sentence_lower = fold_separators(&fold_apostrophes(&sentence));
             if !required.iter().all(|word| sentence_lower.contains(word)) {
@@ -8355,7 +8448,7 @@ mod tests {
         );
     }
 
-    fn entry_wordnet() -> Option<WordNet> {
+    pub(super) fn entry_wordnet() -> Option<WordNet> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../training/lexicons/wordnet-3.1/dict");
         if !dir.is_dir() {
@@ -8985,6 +9078,8 @@ mod head_tests {
 #[cfg(test)]
 mod embedded_question_tests {
     use super::embedded_question;
+    use super::tests::entry_wordnet;
+    use super::{definition_context, definition_search_terms, definition_shape, reply_with_text};
 
     #[test]
     fn a_polite_frame_yields_its_complement_in_direct_order() {
@@ -9023,6 +9118,65 @@ mod embedded_question_tests {
         assert_eq!(
             embedded_question("Do you know whether the basis is pure?").as_deref(),
             Some("whether the basis is pure")
+        );
+    }
+
+    #[test]
+    fn a_definition_context_is_a_core_fallback_not_a_term_part() {
+        assert_eq!(
+            definition_context("what is a closure in Rust?"),
+            Some("rust".to_string())
+        );
+        assert_eq!(definition_context("what is a bird in the hand?"), None);
+        assert_eq!(
+            definition_search_terms("closure in rust"),
+            vec!["closure in rust".to_string(), "closure".to_string()]
+        );
+        assert_eq!(
+            definition_shape("Rust's closures are anonymous functions.", "closure"),
+            Some(7)
+        );
+    }
+
+    #[test]
+    fn a_definition_context_must_be_attested_in_the_document() {
+        let Some(wordnet) = entry_wordnet() else {
+            return;
+        };
+        let without = "=== page 1 ===\nClosures are anonymous functions.\n";
+        let index = crate::index::build(without, None);
+        let graph = crate::graph::build(without, &index, &wordnet);
+        let reply = reply_with_text(
+            "what is a closure in Rust?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(without),
+        )
+        .expect("reply");
+        let rendered = reply.to_string();
+        assert!(rendered.starts_with("unknown:"), "{rendered}");
+        assert!(
+            rendered.contains("context `rust` is not attested"),
+            "{rendered}"
+        );
+        let with = "=== page 1 ===\nRust's closures are anonymous functions.\n";
+        let index = crate::index::build(with, None);
+        let graph = crate::graph::build(with, &index, &wordnet);
+        let reply = reply_with_text(
+            "what is a closure in Rust?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(with),
+        )
+        .expect("reply");
+        let rendered = reply.to_string();
+        assert!(
+            rendered.contains("Rust's closures are anonymous functions"),
+            "{rendered}"
         );
     }
 }

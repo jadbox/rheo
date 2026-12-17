@@ -111,28 +111,8 @@ impl Certificate {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Refusal {
-    pub code: &'static str,
-    pub detail: String,
-}
-
-impl Refusal {
-    pub fn new(code: &'static str, detail: impl Into<String>) -> Self {
-        Self {
-            code,
-            detail: detail.into(),
-        }
-    }
-}
-
-impl std::fmt::Display for Refusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.code, self.detail)
-    }
-}
-
-impl std::error::Error for Refusal {}
+/// One named refusal shape shared with `plugin-api`.
+pub use plugin_api::Refusal;
 
 /// Read a file as text. A NUL byte or invalid UTF-8 is `binary`.
 pub fn read_text(path: &Path) -> Result<String, Refusal> {

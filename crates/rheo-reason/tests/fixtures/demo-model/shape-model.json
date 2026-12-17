@@ -1,0 +1,41 @@
+{
+  "semantics": "rheo-shape-model/v1",
+  "vocabulary": "rheo-shape/v1",
+  "model_id": "model_4b9d58673a54f7e3",
+  "parent_id": null,
+  "shapes": [
+    {
+      "id": "shape_085a449292d2a1cf",
+      "scheme": "law",
+      "slots": {},
+      "pattern": {
+        "form": "law",
+        "name": "uses_component",
+        "expression": "uses_component(?x, ?y) :- has_component(?x, ?y)."
+      },
+      "premises": [],
+      "conclusion": null,
+      "constraints": [],
+      "provenance": [
+        {
+          "source": "library:fixture/demo-model/shape-model.rheom",
+          "source_hash": "demo",
+          "kind": "fixture",
+          "locator": "line:1"
+        }
+      ],
+      "tier": "Inferred"
+    }
+  ],
+  "rules": [],
+  "relations": [
+    {
+      "from": "shape_085a449292d2a1cf",
+      "kind": "binds_surface",
+      "to": "vocab:law",
+      "witness": "vocabulary:law"
+    }
+  ],
+  "surface_bindings": [],
+  "sections": []
+}

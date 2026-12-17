@@ -27,6 +27,7 @@ rheo-library = { path = "../rheo-library" }
 rheo-read = { path = "../rheo-read" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-simplify = { path = "../rheo-simplify" }
+libc = "0.2"
 serde_json = "1"
 
 [dev-dependencies]

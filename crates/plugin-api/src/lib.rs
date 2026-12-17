@@ -7,6 +7,12 @@
 //! new hook does not grow a grab-bag trait on every plugin. Contexts here carry
 //! only host-neutral types; a plugin crate never depends on another plugin.
 
+pub mod paths;
+pub mod tier;
+pub mod vocabulary;
+
+pub use tier::Tier;
+
 use std::path::Path;
 
 /// How a command step is isolated.
@@ -155,6 +161,7 @@ pub use edit::{
     Applied, BatchEdit, EditStep, apply, apply_many, basis_json, coalesce, make_file_edit,
 };
 pub use json::Json;
+pub use vocabulary::{Refusal, Span};
 pub use step::{CheckReport, CommandOutput, Plan, StepHost, StepKind, StepOutcome};
 pub use text::{
     FileEdit, Position, Range, TextEdit, apply_edits, normalize_question, offset_of, position_of,

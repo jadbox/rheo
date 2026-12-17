@@ -823,6 +823,33 @@ remain aliases; `undo`, `verify`, and read-only `gate` share the same
 envelope and status vocabulary. CLI and MCP previews of the same operation
 carry the same `plan_hash`.
 
+**The testing planner is codegen's per-case oracle projection.** A codegen
+backend may attach a deterministic `TestPlan` (`rheo-code::test_plan`) of
+typed actions and assertions to its `GeneratedProgram`. One runner
+(`rheo-host::test_runner`) executes process/shell/http/display drivers and
+text/file/sqlite/frame/OCR observers in isolated case directories and emits a
+`test-report/v1` of matched/mismatch/refused observations; missing tools refuse
+before write and a skipped assertion is not a pass. OCR reuses the PDF
+Tesseract helper (`scripts/ocr-image.sh` + `rheo-host::ocr`) and the existing
+OCR normalization for HUD text. The planner consumes the same `ProgramPlan` components, obligations,
+realizations, declared controls, start cell, and score step the assembler
+consumes, and selects a scenario from the core form concepts
+(`rheo_reason::form`): `game_loop` for any stateful turn loop and its refinement
+`maze` for bounded-board/wall-blocked/collectible/adversary/score plans. Forms
+match obligations, not template or product names, and select generic trace
+contracts rather than game-specific pixels. Required capabilities are inferred
+from the plan's own steps, and every declared CLI command must be covered by a
+case. The whole report is
+previewed before write, stored under `.rheo/reports/<plan_id>.json`, and pinned
+by digest (including observations) in the `change-plan/v1` receipt so
+`receipt --verify --replay` re-runs the plan and compares the stable
+projection. A failed pass may re-emit templates through
+the same writer and re-run, capped at three iterations. A generated SQLite KV
+CLI matched its three derived cases and replayed from its receipt; a rendered
+Pac-Man probe matched render/input/pellet cases after fixing a piped-input race
+in the loop template. These are bounded authored capabilities, not general
+prose-to-program synthesis.
+
 **Game-codegen denominator and boundary.** The authored positive corpus has two
 deterministic families. A Pacman feature document with 8 explicit `FeatureSpec`
 rows (1 whole-program row selecting the maze family; the other 7 rows kept as
@@ -861,7 +888,13 @@ one entry; `--all` is the explicit scope quantifier for a multi-document scope.
 The service is the exception: `rheo serve` without `--reader` keeps the
 whole-library scope (decision 0134). An absent library is a refusal, not a
 guess. The library is the domain, not truth: every answer still carries its
-source span.
+source span. Within a multi-document scope, witness order is title- and
+context-aware without changing coverage: a source title naming the question's
+whole content term ranks first, and a trailing context qualifier (`closure in
+Rust`) scopes title-matching sources while other members stay in coverage as
+named clean negatives (decision 0225). Reader child processes are bounded by a
+wall-clock budget and killed/reaped on expiry, so a slow source cannot hold
+the reader lock forever.
 
 **The shape model is derived form, not source text.** `rheo train library`
   and `rheo train <dir>` learn the `rheo-shape-model/v1` model in the ignored

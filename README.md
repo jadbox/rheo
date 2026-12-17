@@ -802,11 +802,14 @@ shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
-Machine defaults are overridable with `RHEO_VISION_MODEL`,
-`RHEO_VISION_MMPROJ`, and `RHEO_VISION_BIN`; `RHEO_VISION_URL` uses an external
-server, `RHEO_VISION_PORT` sets the shared port (8936), and
-`RHEO_VISION_SERVER=0` selects the one-shot CLI. A missing piece names the
-override; it never falls back to prose.
+`RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, and `RHEO_VISION_DRAFT` default to
+the installed `/mnt/storage/models/llama.cpp/gemma4` assets; override via the
+environment or `~/.config/rheo-llm/vision.env` (environment wins);
+`RHEO_VISION_BIN` and `RHEO_VISION_SERVER_BIN` override the binaries,
+`RHEO_VISION_DRAFT` optionally selects the MTP draft head (`off` disables it),
+`RHEO_VISION_URL` uses an external server, `RHEO_VISION_PORT` sets the shared
+port (8936), and `RHEO_VISION_SERVER=0` selects the one-shot CLI. A missing
+piece names the override; it never falls back to prose.
 
 Measured: first image request 5.9–7.9 s cold, 3.4–3.7 s warm; a 4-panel sheet
 22.1 s; speculative decoding lifts generation from 62 to 121 tokens/s. Direct

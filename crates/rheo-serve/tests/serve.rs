@@ -332,6 +332,155 @@ fn openai_chat_and_mcp_tools_and_resources() {
 }
 
 #[test]
+fn chat_writing_requests_return_cited_text_not_resource_json() {
+    let model_dir = rheo_host::test_support::writing_model_dir("serve-writing-model");
+    let model_dir_text = model_dir.to_string_lossy().to_string();
+    let service = Service::start_args_env("writing", &[], &[("RHEO_MODEL_DIR", &model_dir_text)]);
+    wait_for_health(&service);
+    let markdown = base64(b"# Attached\n\nUnrelated reference notes.\n");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": [
+                {"type": "input_file", "filename": "attached.md", "file_data": markdown},
+                {"type": "text", "text": "what is Clifford math in 3 paragraphs"}
+            ]}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(!content.trim_start().starts_with('{'), "{content}");
+    assert!(
+        content.contains("shape=paragraph · instances=3 · parse_ok=true"),
+        "{content}"
+    );
+    assert!(
+        content.find("## Sources").unwrap() < content.find("\n---\n").unwrap(),
+        "{content}"
+    );
+    assert!(content.contains("## Sources"), "{content}");
+    assert!(
+        content.contains("blessed:clifford-algebra — pack 1"),
+        "{content}"
+    );
+    assert!(!content.contains("\"status\":\"resources\""), "{content}");
+    service.stop();
+    let _ = fs::remove_dir_all(&model_dir);
+}
+
+#[test]
+fn chat_json_receipts_report_the_verified_model_snapshot() {
+    let fixture = rheo_host::test_support::writing_model_dir("serve-model-snapshot-fixture");
+    let service = Service::start("model-snapshot");
+    wait_for_health(&service);
+    let models = service.root.join("models");
+    fs::create_dir_all(&models).expect("models dir");
+    for name in ["writing-guide.md", "domain-model.rheom"] {
+        fs::copy(fixture.join(name), models.join(name)).expect("copy model");
+    }
+    let expected = rheo_host::form_model::snapshot_digest(Some(&models)).expect("snapshot");
+    let request = |content: &str| {
+        service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo-llm",
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": content}]
+            })),
+        )
+    };
+    let (status, answer) = request("What is 2 + 2?");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["model_snapshot"], expected, "{answer}");
+    let body: Value = serde_json::from_str(
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content"),
+    )
+    .expect("json content");
+    assert_eq!(body["model_snapshot"], expected, "{body}");
+
+    let guide = models.join("writing-guide.md");
+    let text = fs::read_to_string(&guide).expect("guide");
+    fs::write(&guide, text.replace("paragraph_default", "paragraph_alt")).expect("edit guide");
+    let changed = rheo_host::form_model::snapshot_digest(Some(&models)).expect("changed snapshot");
+    assert_ne!(changed, expected);
+    let (status, answer) = request("What is 2 + 2?");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["model_snapshot"], changed, "{answer}");
+    let body: Value = serde_json::from_str(
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content"),
+    )
+    .expect("json content");
+    assert_eq!(body["model_snapshot"], changed, "{body}");
+    assert_ne!(answer["model_snapshot"], expected);
+
+    service.stop();
+    let _ = fs::remove_dir_all(&fixture);
+}
+
+#[test]
+fn prompt_json_directive_returns_json_while_plain_prompt_returns_text() {
+    let service = Service::start("prompt-json");
+    wait_for_health(&service);
+    let plain = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content":"What is 2 + 2?"}]),
+    );
+    let plain_text = chat_text(&plain);
+    assert!(!plain_text.trim_start().starts_with('{'), "{plain_text}");
+    let json_turn = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role":"user","content":"What is 2 + 2? respond in json"}]),
+    );
+    let value: Value = serde_json::from_str(chat_text(&json_turn)).expect("json reply");
+    assert!(value.is_object(), "{value}");
+    service.stop();
+}
+
+#[test]
+fn unrelated_question_with_historical_attachment_returns_text_not_json() {
+    let service = Service::start("historical-attachment");
+    wait_for_health(&service);
+    let markdown = base64(b"# Notes\n\nOld attachment notes.\n");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [
+                {"role": "user", "content": [
+                    {"type": "input_file", "filename": "attached.md", "file_data": markdown},
+                    {"type": "text", "text": "What is in attached.md?"}
+                ]},
+                {"role": "assistant", "content": "Uploaded documents are available as resources."},
+                {"role": "user", "content": "What does a kidney do?"}
+            ]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(!content.trim_start().starts_with('{'), "{content}");
+    assert!(!content.contains("\"status\":\"resources\""), "{content}");
+    assert!(
+        !content.contains("Uploaded documents are available"),
+        "{content}"
+    );
+    service.stop();
+}
+
+#[test]
 fn uploaded_documents_are_resources_and_rhl_is_knowledge() {
     let service = Service::start("documents");
     wait_for_health(&service);
@@ -363,14 +512,36 @@ fn uploaded_documents_are_resources_and_rhl_is_knowledge() {
     );
     assert_eq!(status, 200);
     let content = answer["choices"][0]["message"]["content"].as_str().unwrap();
-    let content: Value = serde_json::from_str(content).unwrap();
-    assert_eq!(content["status"], "resources");
+    assert!(!content.trim_start().starts_with('{'), "{content}");
+    assert!(content.contains("uploads/facts.md"), "{content}");
+    assert!(content.contains("rheo:///uploads/facts.md"), "{content}");
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "response_format":{"type":"json_object"},
+            "messages":[{"role":"user","content":[
+                {"type":"input_file","filename":"facts.md","file_data":markdown},
+                {"type":"text","text":"What is in facts.md?"}
+            ]}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content: Value =
+        serde_json::from_str(answer["choices"][0]["message"]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(content["status"], "resources", "{content}");
     assert!(
         content["documents"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|document| document["name"] == "uploads/facts.md")
+            .any(|document| {
+                document["name"]
+                    .as_str()
+                    .is_some_and(|name| name.starts_with("uploads/facts"))
+            })
     );
 
     let (status, answer) = service.request(
@@ -383,8 +554,8 @@ fn uploaded_documents_are_resources_and_rhl_is_knowledge() {
     );
     assert_eq!(status, 200);
     let content = answer["choices"][0]["message"]["content"].as_str().unwrap();
-    let content: Value = serde_json::from_str(content).unwrap();
-    assert_eq!(content["status"], "proven");
+    assert!(!content.trim_start().starts_with('{'), "{content}");
+    assert!(content.contains("proven"), "{content}");
 
     let (_, read) = service.request(
         "POST",
@@ -828,6 +999,87 @@ fn no_reader_answers_from_every_library_text_resource() {
     assert!(content.contains("two.md"), "{content}");
 
     let _ = fs::remove_file(&script);
+}
+
+#[test]
+fn a_hung_reader_is_killed_at_its_budget_and_the_next_turn_recovers() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-hang-{}", std::process::id()));
+    let marker = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-hang-{}.marker", std::process::id()));
+    let _ = fs::remove_file(&marker);
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nif [ -f '{marker}' ]; then printf 'reader recovered after timeout\\n'; \
+             else : > '{marker}'; exec sleep 30; fi\n",
+            marker = marker.display()
+        ),
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "reader-timeout",
+        &["--reader", "notes.txt"],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+            ("RHEO_READER_TIMEOUT_SECS", "1"),
+        ],
+    );
+    wait_for_health(&service);
+
+    let started = Instant::now();
+    let (status, answer) = service.request_timeout(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": "who was possessed?"}]
+        })),
+        Duration::from_secs(8),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the reader budget was not enforced: {:?}",
+        started.elapsed()
+    );
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(
+        content.contains("exceeded its 1s reader budget"),
+        "{content}"
+    );
+    assert!(content.contains("child was killed"), "{content}");
+
+    // Killing the child and reaping it releases the reader lock: the next
+    // turn reaches the reader and returns its answer.
+    let (status, answer) = service.request_timeout(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": "who was possessed?"}]
+        })),
+        Duration::from_secs(5),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(
+        content.contains("reader recovered after timeout"),
+        "{content}"
+    );
+
+    let _ = fs::remove_file(&script);
+    let _ = fs::remove_file(&marker);
 }
 
 #[test]
@@ -1656,16 +1908,9 @@ fn a_named_document_inherits_the_last_attachment() {
     let content = answer["choices"][0]["message"]["content"]
         .as_str()
         .expect("content");
-    let content: Value = serde_json::from_str(content).expect("resource report");
-    assert_eq!(content["status"], "resources", "{content}");
-    assert!(
-        content["documents"]
-            .as_array()
-            .expect("documents")
-            .iter()
-            .any(|document| document["name"] == "resume.md"),
-        "{content}"
-    );
+    assert!(!content.trim_start().starts_with('{'), "{content}");
+    assert!(content.contains("resume.md"), "{content}");
+    assert!(content.contains("upload://resume.md"), "{content}");
 }
 
 #[test]
@@ -2536,10 +2781,10 @@ fn a_lookup_chain_runs_fetch_then_search_then_answers() {
         ]),
     );
     assert_eq!(third["choices"][0]["finish_reason"], "stop", "{third}");
-    let envelope: Value = serde_json::from_str(chat_text(&third)).expect("envelope");
-    assert_eq!(envelope["source"]["kind"], "external", "{envelope}");
-    assert_eq!(envelope["source"]["tool"], "websearch");
-    assert_eq!(envelope["rows"][0]["detail"], "the page changed");
+    let text = chat_text(&third);
+    assert!(!text.trim_start().starts_with('{'), "{text}");
+    assert!(text.contains("source: external websearch"), "{text}");
+    assert!(text.contains("the page changed"), "{text}");
     service.stop();
 }
 
@@ -2601,15 +2846,29 @@ fn a_replace_prompt_previews_by_default_and_writes_with_overwrite() {
         json!([]),
         json!([{"role":"user","content": r#"replace "dogs" with "cats" in notes.md"#}]),
     );
-    let envelope: Value = serde_json::from_str(chat_text(&preview)).expect("envelope");
-    assert_eq!(envelope["status"], "ok", "{envelope}");
-    assert_eq!(envelope["reason_code"], "proposed", "{envelope}");
-    let spec = envelope["artifact"]["spec"].as_str().expect("spec");
-    assert!(spec.contains(r#""matches":2"#), "{spec}");
-    assert!(spec.contains(r#""applied":false"#), "{spec}");
-    let diff = envelope["artifact"]["rendered"].as_str().expect("diff");
-    assert!(diff.contains("-dog Dogs hotdogs dogs dogs"), "{diff}");
-    assert!(diff.contains("+dog Dogs hotdogs cats cats"), "{diff}");
+    let preview_text = chat_text(&preview);
+    assert!(
+        !preview_text.trim_start().starts_with('{'),
+        "{preview_text}"
+    );
+    assert!(preview_text.contains("status: ok"), "{preview_text}");
+    assert!(
+        preview_text.contains("reason_code: proposed"),
+        "{preview_text}"
+    );
+    assert!(preview_text.contains(r#""matches":2"#), "{preview_text}");
+    assert!(
+        preview_text.contains(r#""applied":false"#),
+        "{preview_text}"
+    );
+    assert!(
+        preview_text.contains("-dog Dogs hotdogs dogs dogs"),
+        "{preview_text}"
+    );
+    assert!(
+        preview_text.contains("+dog Dogs hotdogs cats cats"),
+        "{preview_text}"
+    );
     assert_eq!(
         fs::read_to_string(&path).expect("read"),
         "dog Dogs hotdogs dogs dogs\n"
@@ -2620,10 +2879,16 @@ fn a_replace_prompt_previews_by_default_and_writes_with_overwrite() {
         json!([]),
         json!([{"role":"user","content": r#"replace "dogs" with "cats" in notes.md and overwrite"#}]),
     );
-    let envelope: Value = serde_json::from_str(chat_text(&written)).expect("envelope");
-    assert_eq!(envelope["reason_code"], "rendered", "{envelope}");
-    let spec = envelope["artifact"]["spec"].as_str().expect("spec");
-    assert!(spec.contains(r#""applied":true"#), "{spec}");
+    let written_text = chat_text(&written);
+    assert!(
+        !written_text.trim_start().starts_with('{'),
+        "{written_text}"
+    );
+    assert!(
+        written_text.contains("reason_code: rendered"),
+        "{written_text}"
+    );
+    assert!(written_text.contains(r#""applied":true"#), "{written_text}");
     assert_eq!(
         fs::read_to_string(&path).expect("read"),
         "dog Dogs hotdogs cats cats\n"
@@ -3243,4 +3508,44 @@ fn complex_questions_answer_through_the_openai_service() {
         );
     }
     service.stop();
+}
+
+/// A normal turn (calculation, JSON directive, soft assertion) is answered by
+/// the host/service directly; only special CLI-delegated ops need the `rheo`
+/// binary. Writing/attachment parity is covered by `surface_parity`; this is
+/// the E1 falsifier: with no CLI binary, normal turns still answer.
+#[test]
+fn a_normal_turn_does_not_require_the_cli_binary() {
+    let service = Service::start_args_env(
+        "no-cli-normal-turn",
+        &[],
+        &[("RHEO_BIN", "/nonexistent/rheo-cli-for-normal-turn")],
+    );
+    wait_for_health(&service);
+    let ask = |prompt: &str| -> String {
+        let (status, answer) = service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model": "rheo-llm",
+                "messages": [{"role": "user", "content": prompt}],
+                "tools": [],
+            })),
+        );
+        assert_eq!(status, 200, "chat status: {answer}");
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("chat content")
+            .to_string()
+    };
+    let calc = ask("What is 2 + 2?");
+    assert!(calc.contains("= 4"), "calc turn: {calc}");
+    let json_reply = ask("What is 2 + 2? respond in json");
+    let _: Value = serde_json::from_str(json_reply.trim())
+        .unwrap_or_else(|error| panic!("JSON-directive turn did not parse: {error}: {json_reply}"));
+    let soft = ask("Germany is a fun place. Is Germany a fun place?");
+    assert!(
+        soft.contains("declared by you") && soft.contains("Germany is a fun place"),
+        "soft turn: {soft}"
+    );
 }

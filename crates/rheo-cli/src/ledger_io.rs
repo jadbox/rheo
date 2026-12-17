@@ -35,7 +35,7 @@ fn step_json(step: &Step) -> Value {
         "conclusion": atom_json(&step.conclusion),
         "observations": step.observations,
         "payload": step.payload,
-        "tier": tier_name(step.tier),
+        "tier": step.tier.label(),
     })
 }
 
@@ -46,7 +46,7 @@ fn observation_json(observation: &Observation) -> Value {
         "subject": observation.subject,
         "span": observation.span.as_ref().map(span_json),
         "digest": observation.digest,
-        "tier": tier_name(observation.tier),
+        "tier": observation.tier.label(),
         "payload": observation.payload,
     })
 }
@@ -57,16 +57,6 @@ fn atom_json(atom: &GroundAtom) -> Value {
 
 fn span_json(span: &Span) -> Value {
     json!({"source": span.source.as_ref(), "order": span.order})
-}
-
-fn tier_name(tier: Tier) -> &'static str {
-    match tier {
-        Tier::Predicted => "predicted",
-        Tier::Inferred => "inferred",
-        Tier::Observed => "observed",
-        Tier::Hypothesized => "hypothesized",
-        Tier::Hypothetical => "hypothetical",
-    }
 }
 
 /// Read a persisted ledger back. The receipt verifies it with the pack; this
@@ -230,12 +220,5 @@ fn span_from_json(value: &Value) -> Option<Span> {
 }
 
 fn tier_from_name(name: &str) -> Result<Tier, String> {
-    Ok(match name {
-        "predicted" => Tier::Predicted,
-        "inferred" => Tier::Inferred,
-        "observed" => Tier::Observed,
-        "hypothesized" => Tier::Hypothesized,
-        "hypothetical" => Tier::Hypothetical,
-        other => return Err(format!("ledger: unknown tier `{other}`")),
-    })
+    Tier::from_label(name).ok_or_else(|| format!("ledger: unknown tier `{name}`"))
 }

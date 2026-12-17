@@ -36,13 +36,12 @@ fn bohm_text() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    [
-        "/mnt/storage/opencode/rheo-llm/undivided/implicate.txt",
-        "corpora/text/undivided-implicate.txt",
-    ]
-    .iter()
-    .map(PathBuf::from)
-    .find(|path| path.is_file())
+    let mut candidates = Vec::new();
+    if let Some(data) = std::env::var_os("RHEO_DATA") {
+        candidates.push(PathBuf::from(data).join("undivided/implicate.txt"));
+    }
+    candidates.push(root().join("corpora/text/undivided-implicate.txt"));
+    candidates.into_iter().find(|path| path.is_file())
 }
 
 fn load_gold(path: &Path) -> Result<Vec<Row>, String> {

@@ -111,7 +111,7 @@ fn reply_with_roster(text: &str, question: &str, roster_tsv: &str) -> Result<Str
     .expect("wordnet");
     let index = index::build(text, Some(&roster));
     let graph = graph::build(text, &index, &wordnet);
-    let registry = rheo_read::plugin::Registry::with_defaults();
+    let registry = rheo_read::plugin::Registry::new();
     let context = query::ReaderContext {
         index: &index,
         graph: &graph,

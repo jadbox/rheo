@@ -1,6 +1,9 @@
 //! Model-only definition answers over stored domain records.
 
-use super::{normalize_id, strip_article, DomainModel, DomainRecord, DomainScope, DOMAIN_TIER_INFERRED};
+use super::{
+    DOMAIN_TIER_INFERRED, DomainLaw, DomainModel, DomainRecord, DomainScope, normalize_id,
+    strip_article,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -184,6 +187,18 @@ pub fn answer_question(model: &DomainModel, question: &str) -> DomainAnswer {
         })
         .collect();
     let laws: Vec<String> = record.laws.iter().map(|law| law.formula.clone()).collect();
+    let law_mirrors: Vec<Value> = record
+        .laws
+        .iter()
+        .map(|law| {
+            json!({
+                "law": law.name,
+                "scope": law.scope_label(),
+                "falsifier": law.falsifier(),
+            })
+        })
+        .collect();
+    let revision_triggers: Vec<String> = record.laws.iter().map(DomainLaw::falsifier).collect();
     let relations: Vec<Value> = record
         .relations
         .iter()
@@ -233,6 +248,8 @@ pub fn answer_question(model: &DomainModel, question: &str) -> DomainAnswer {
             "components": components,
             "laws": laws,
             "relations": relations,
+            "scope": law_mirrors,
+            "revision_triggers": revision_triggers,
             "basis": "model-derived",
             "tier": DOMAIN_TIER_INFERRED,
             "model_id": model.model_id,
@@ -242,4 +259,3 @@ pub fn answer_question(model: &DomainModel, question: &str) -> DomainAnswer {
     });
     DomainAnswer::Answered { json, text }
 }
-

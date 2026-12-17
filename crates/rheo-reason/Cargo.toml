@@ -28,4 +28,5 @@ rheo-algebra = { git = "https://github.com/jadbox/rheo-algebra-rs.git", rev = "e
 # links good_lp. The math theory's guard bounds are exact.
 rheo-math = { path = "../rheo-math", default-features = false }
 unicode-segmentation = "1"
+serde_json = "1"
 # Keep the test surface dependency-free.

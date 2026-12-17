@@ -191,5 +191,10 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
     let Some((question, json)) = question_and_json(args) else {
         return Ok(None);
     };
+    // A declared assertion that answers its own yes/no question belongs to the
+    // soft-assertion route, not to the prompt-only logic binder.
+    if rheo_host::soft::has_declared_match(&question) {
+        return Ok(None);
+    }
     Ok(answer_prompt(&question, json).map(ExitCode::from))
 }

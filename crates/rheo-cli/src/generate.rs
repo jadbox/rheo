@@ -13,7 +13,7 @@ use crate::feature_review::{
 };
 use crate::library::{LibraryPassage as LibraryHint, passages_for};
 use rheo_code::feature_spec::{FeatureSpec, FeatureStatus, parse_prompt};
-use rheo_code::generator::{generate_feature, run_oracle};
+use rheo_code::generator::{generate_feature_with_learned, run_oracle};
 use rheo_code::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +52,9 @@ pub(crate) struct WriteReceipt {
     pub plan_id: String,
     pub plan_hash: String,
     pub receipt: Option<PathBuf>,
+    pub test_plan_digest: Option<String>,
+    pub test_report_digest: Option<String>,
+    pub test_report_path: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -75,6 +78,12 @@ pub(crate) struct GenerationReport {
     pub model_shapes: Vec<Value>,
     /// Matched construction-shape plan, when a learned skeleton drove codegen.
     pub construction: Option<Value>,
+    /// Deterministic behavior plan preview.
+    pub test_plan: Option<Value>,
+    /// Observed run of the behavior plan after write.
+    pub test_report: Option<Value>,
+    pub test_report_text: Option<String>,
+    pub test_report_path: Option<PathBuf>,
 }
 
 impl GenerationReport {
@@ -129,6 +138,9 @@ impl GenerationReport {
                 "plan_id": receipt.plan_id,
                 "plan_hash": receipt.plan_hash,
                 "receipt": receipt.receipt.as_ref().map(|path| path.display().to_string()),
+                "test_plan_digest": receipt.test_plan_digest,
+                "test_report_digest": receipt.test_report_digest,
+                "test_report_path": receipt.test_report_path.as_ref().map(|path| path.display().to_string()),
             })
         });
         json!({
@@ -153,6 +165,9 @@ impl GenerationReport {
             "model_id": self.model_id,
             "shape_proposals": self.model_shapes,
             "construction": self.construction,
+            "test_plan": self.test_plan,
+            "test_report": self.test_report,
+            "test_report_path": self.test_report_path.as_ref().map(|path| path.display().to_string()),
             "clarify": self.clarifications.first(),
             "clarifications": self.clarifications,
             "refusals": self.refusals,
@@ -247,6 +262,23 @@ impl GenerationReport {
         }
         if !self.oracle_labels().is_empty() {
             out.push_str(&format!("oracle: {}\n", self.oracle_labels().join("; ")));
+        }
+        if let Some(plan) = &self.test_plan {
+            let cases = plan
+                .get("cases")
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(1);
+            out.push_str(&format!("test plan: {cases} case(s)\n"));
+        }
+        if let Some(report) = &self.test_report_text {
+            out.push_str(report);
+            if !report.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        if let Some(path) = &self.test_report_path {
+            out.push_str(&format!("test report: {}\n", path.display()));
         }
         match &self.receipt {
             Some(receipt) => {
@@ -511,6 +543,7 @@ pub(crate) fn run_generate(
     let mut library_cache: BTreeMap<PathBuf, String> = BTreeMap::new();
     let mut construction_plan: Option<Value> = None;
     let mut construction_mode = false;
+    let mut planned_tests: Vec<rheo_code::test_plan::TestPlan> = Vec::new();
 
     match construction_attempt(root, &text, &label) {
         Ok(Some(attempt)) => {
@@ -529,6 +562,9 @@ pub(crate) fn run_generate(
                 custom_lines: 0,
                 custom_lines_saved: 0,
             });
+            if let Some(plan) = attempt.generation.test_plan.clone() {
+                planned_tests.push(plan);
+            }
             changes.extend(attempt.generation.changes);
         }
         Ok(None) => {}
@@ -615,6 +651,10 @@ pub(crate) fn run_generate(
             model_id: None,
             model_shapes: Vec::new(),
             construction: None,
+            test_plan: None,
+            test_report: None,
+            test_report_text: None,
+            test_report_path: None,
         });
     } else {
         for row in &review.rows {
@@ -662,7 +702,7 @@ pub(crate) fn run_generate(
                     continue;
                 }
             }
-            let generation = generate_feature(&row.feature);
+            let generation = generate_feature_with_learned(&row.feature, &crate::library::learned_context());
             if !generation.ready() {
                 let gap = generation
                     .gap
@@ -724,6 +764,9 @@ pub(crate) fn run_generate(
                 });
                 continue;
             }
+            if let Some(plan) = generation.test_plan.clone() {
+                planned_tests.push(plan);
+            }
             for change in &generation.changes {
                 for file in &change.files {
                     planned_paths.insert(file.path.clone());
@@ -745,11 +788,21 @@ pub(crate) fn run_generate(
         }
     }
 
+    let test_plan_json = match planned_tests.len() {
+        0 => None,
+        1 => Some(planned_tests[0].to_json()),
+        _ => Some(Value::Array(
+            planned_tests.iter().map(|plan| plan.to_json()).collect(),
+        )),
+    };
     let status;
     let mut receipt = None;
     let mut plan_id = None;
     let mut plan_hash = None;
     let mut plan_json = None;
+    let mut test_report_json: Option<Value> = None;
+    let mut test_report_text: Option<String> = None;
+    let mut test_report_path: Option<PathBuf> = None;
     if !changes.is_empty() {
         if changes.iter().any(|change| change.kind == Kind::Delete) {
             status = "refused";
@@ -787,6 +840,34 @@ pub(crate) fn run_generate(
                     }
                     _ => None,
                 };
+                if !planned_tests.is_empty() && single.is_none() {
+                    return Err(
+                        "test plan needs one covering oracle command (got mixed oracles)"
+                            .to_string(),
+                    );
+                }
+                let reports = std::cell::RefCell::new(Vec::new());
+                let report_paths = std::cell::RefCell::new(Vec::new());
+                let check_plans = |after_root: &Path| -> Result<(), String> {
+                    let runner = rheo_host::test_runner::TestRunner::new(after_root);
+                    let mut collected = Vec::new();
+                    let mut paths_written = Vec::new();
+                    for test_plan in &planned_tests {
+                        let report = runner.run(test_plan)?;
+                        let path = runner.write_report(&report)?;
+                        paths_written.push(path);
+                        if report.status() != rheo_code::test_plan::CaseStatus::Matched {
+                            return Err(format!(
+                                "test plan failed\n{}",
+                                report.render_text()
+                            ));
+                        }
+                        collected.push(report);
+                    }
+                    *reports.borrow_mut() = collected;
+                    *report_paths.borrow_mut() = paths_written;
+                    Ok(())
+                };
                 let result = match single {
                     Some(command) => {
                         let spec = rheo_host::witness::OracleSpec::shell(
@@ -797,15 +878,28 @@ pub(crate) fn run_generate(
                             rheo_host::witness::BaselinePolicy::Strict,
                             rheo_host::witness::RedRequirement::NotRequired,
                         );
-                        crate::plan::apply_with_witness(
-                            &plan,
-                            root,
-                            None,
-                            Some(&expected),
-                            &BTreeSet::new(),
-                            &spec,
-                            Some(&[]),
-                        )
+                        if planned_tests.is_empty() {
+                            crate::plan::apply_with_witness(
+                                &plan,
+                                root,
+                                None,
+                                Some(&expected),
+                                &BTreeSet::new(),
+                                &spec,
+                                Some(&[]),
+                            )
+                        } else {
+                            crate::plan::apply_with_witness_and_check(
+                                &plan,
+                                root,
+                                None,
+                                Some(&expected),
+                                &BTreeSet::new(),
+                                &spec,
+                                Some(&[]),
+                                &check_plans,
+                            )
+                        }
                     }
                     _ => crate::plan::apply(
                         &plan,
@@ -819,6 +913,46 @@ pub(crate) fn run_generate(
                 match result {
                     Ok(applied) => {
                         status = "written";
+                        let collected = reports.borrow().clone();
+                        let first_plan = planned_tests.first().cloned();
+                        let first_report_path = report_paths.borrow().first().cloned();
+                        let plan_digest = first_plan.as_ref().map(|plan| plan.id());
+                        let report_digest = collected.first().map(|report| report.stable_digest());
+                        if !collected.is_empty() {
+                            test_report_json = Some(if collected.len() == 1 {
+                                collected[0].to_json()
+                            } else {
+                                Value::Array(collected.iter().map(|report| report.to_json()).collect())
+                            });
+                            test_report_text = Some(
+                                collected
+                                    .iter()
+                                    .map(|report| report.render_text())
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                            );
+                            test_report_path = first_report_path.clone();
+                        }
+                        {
+                            let receipt_path = &applied.receipt;
+                            if let Ok(text) = std::fs::read_to_string(receipt_path)
+                                && let Ok(mut record) = serde_json::from_str::<Value>(&text)
+                            {
+                                if let Some(plan) = &first_plan {
+                                    record["test_plan_digest"] = json!(plan.id());
+                                    record["test_plan"] = plan.to_json();
+                                }
+                                if let Some(digest) = &report_digest {
+                                    record["test_report_digest"] = json!(digest);
+                                }
+                                if let Some(path) = &first_report_path {
+                                    record["test_report_path"] = json!(path.display().to_string());
+                                }
+                                if let Ok(patched) = serde_json::to_string_pretty(&record) {
+                                    let _ = std::fs::write(receipt_path, patched);
+                                }
+                            }
+                        }
                         receipt = Some(WriteReceipt {
                             applied: applied.rows,
                             files: applied.files,
@@ -828,7 +962,10 @@ pub(crate) fn run_generate(
                                 .collect(),
                             plan_id: applied.plan_id,
                             plan_hash: applied.plan_hash,
-                            receipt: Some(applied.receipt),
+                            receipt: Some(applied.receipt.clone()),
+                            test_plan_digest: plan_digest,
+                            test_report_digest: report_digest,
+                            test_report_path: first_report_path,
                         });
                         // The receipt describes the tree after the gate wrote it.
                         review = review_document(root, &label, &text);
@@ -893,6 +1030,10 @@ pub(crate) fn run_generate(
         model_id,
         model_shapes,
         construction: construction_plan,
+        test_plan: test_plan_json,
+        test_report: test_report_json,
+        test_report_text,
+        test_report_path,
     })
 }
 
@@ -1063,6 +1204,7 @@ fn construction_attempt(
         derived: program.derived,
         templated: program.templated,
         gap: None,
+        test_plan: None,
     };
     let plan_json = json!({
         "shape_id": plan.shape_id,
@@ -1266,7 +1408,7 @@ mod tests {
     #[test]
     fn a_defined_prompt_previews_without_writing_and_writes_through_the_gate() {
         let root = scratch("prompt");
-        let prompt = "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `maze` runs and the suite passes";
+        let prompt = "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `walls` runs and the suite passes";
         let preview =
             run_generate(&root, Input::Prompt(prompt.to_string()), false).expect("preview");
         assert_eq!(preview.status, "preview");

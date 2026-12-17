@@ -119,7 +119,7 @@ impl Outcome {
 }
 
 impl Reply {
-    pub(super) fn new(question: &str, verdict: Verdict) -> Self {
+    pub fn new(question: &str, verdict: Verdict) -> Self {
         Self {
             question: question.to_string(),
             verdict,

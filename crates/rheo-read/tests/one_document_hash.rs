@@ -3,7 +3,7 @@
 #[test]
 fn the_reader_binary_uses_the_library_hash() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let bin = std::fs::read_to_string(root.join("src/bin/rheo-read.rs")).expect("binary");
+    let bin = std::fs::read_to_string(root.join("../rheo-read-plugins/src/main.rs")).expect("binary");
     let lib = std::fs::read_to_string(root.join("src/index.rs")).expect("index");
     assert!(
         !bin.contains("fn fnv("),

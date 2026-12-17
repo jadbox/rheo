@@ -1,0 +1,10 @@
+[package]
+name = "rheo-prose-audit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Numeric consistency audit over prose (units, dimensions, counts)."
+
+[dependencies]
+rheo-math = { path = "../rheo-math" }

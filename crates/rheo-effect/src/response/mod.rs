@@ -26,13 +26,31 @@ pub enum ResponseTier {
 }
 
 impl ResponseTier {
-    pub fn label(self) -> &'static str {
+    pub fn canonical(self) -> plugin_api::Tier {
         match self {
-            Self::Observed => "observed",
-            Self::Inferred => "inferred",
-            Self::Declared => "declared",
-            Self::Unknown => "unknown",
+            Self::Observed => plugin_api::Tier::Observed,
+            Self::Inferred => plugin_api::Tier::Inferred,
+            Self::Declared => plugin_api::Tier::Declared,
+            Self::Unknown => plugin_api::Tier::Unknown,
         }
+    }
+
+    pub fn from_canonical(tier: plugin_api::Tier) -> Option<Self> {
+        match tier {
+            plugin_api::Tier::Observed => Some(Self::Observed),
+            plugin_api::Tier::Inferred => Some(Self::Inferred),
+            plugin_api::Tier::Declared => Some(Self::Declared),
+            plugin_api::Tier::Unknown => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        Self::from_canonical(plugin_api::Tier::from_label(label)?)
+    }
+
+    pub fn label(self) -> &'static str {
+        self.canonical().label()
     }
 }
 

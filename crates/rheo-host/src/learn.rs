@@ -3,7 +3,6 @@
 //! indexes. Payload schemas and admission gates stay in `model` and `domain`.
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,42 +55,7 @@ pub fn resolve_model_dir(explicit: Option<&Path>) -> Result<PathBuf, String> {
         .map_err(|error| format!("cwd: {error}"))
 }
 
-/// Deterministic JSON text with sorted object keys.
-pub fn canonical_json(value: &Value) -> String {
-    match value {
-        Value::Null => "null".to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::String(value) => serde_json::to_string(value).unwrap_or_default(),
-        Value::Array(values) => format!(
-            "[{}]",
-            values
-                .iter()
-                .map(canonical_json)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Value::Object(map) => {
-            let mut keys: Vec<_> = map.keys().collect();
-            keys.sort();
-            format!(
-                "{{{}}}",
-                keys.into_iter()
-                    .map(|key| format!(
-                        "{}:{}",
-                        serde_json::to_string(key).unwrap_or_default(),
-                        canonical_json(&map[key])
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        }
-    }
-}
-
-pub fn short_digest(text: &str) -> String {
-    crate::session::content_digest(text.as_bytes())
-}
+pub use rheo_core::canonical::{canonical_json, short_digest};
 
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
     if !path.exists() {

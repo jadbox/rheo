@@ -23,8 +23,8 @@ pub const MANIFEST_FILE: &str = "shape-model.manifest.json";
 pub const MANIFEST_VERSION: u32 = 1;
 pub const MODEL_SEMANTICS: &str = "rheo-shape-model/v1";
 pub const MODEL_VOCABULARY: &str = "rheo-shape/v1";
-pub const MODEL_EXTRACTOR: &str = "shape-extractor/v9";
-pub const SHAPE_TIER: &str = "Inferred";
+pub const MODEL_EXTRACTOR: &str = "shape-extractor/v11";
+pub const SHAPE_TIER: &str = plugin_api::Tier::Inferred.title();
 
 pub const RELATION_KINDS: [&str; 8] = [
     "generalizes",
@@ -355,6 +355,9 @@ impl ShapeModel {
             if shape.scheme == "construction" {
                 verify_construction_shape(shape)?;
             }
+            if shape.scheme == crate::form_blocks::DOCUMENT_SCHEME {
+                verify_document_form_shape(shape)?;
+            }
         }
         for binding in &self.surface_bindings {
             let shape = binding
@@ -551,6 +554,8 @@ pub struct ShapeManifest {
     pub last_receipt: Option<ModelReceipt>,
     #[serde(default)]
     pub exchanges: Vec<crate::explore::ExchangeRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub form_admissions: Vec<crate::form_admission::AdmissionReceipt>,
 }
 
 impl Default for ShapeManifest {
@@ -562,6 +567,7 @@ impl Default for ShapeManifest {
             sources: BTreeMap::new(),
             last_receipt: None,
             exchanges: Vec::new(),
+            form_admissions: Vec::new(),
         }
     }
 }
@@ -576,6 +582,9 @@ impl ShapeManifest {
         }
         for exchange in &self.exchanges {
             exchange.verify()?;
+        }
+        for receipt in &self.form_admissions {
+            receipt.verify()?;
         }
         Ok(())
     }
@@ -592,6 +601,7 @@ pub struct TrainReport {
     pub shapes_merged: usize,
     pub shapes_generalized: usize,
     pub shapes_total: usize,
+    pub document_forms: usize,
     pub domain_forms_absorbed: usize,
     pub refused_causes: BTreeMap<String, usize>,
     pub model_path: PathBuf,
@@ -612,6 +622,7 @@ impl TrainReport {
             "shapes_merged": self.shapes_merged,
             "shapes_generalized": self.shapes_generalized,
             "shapes_total": self.shapes_total,
+            "document_forms": self.document_forms,
             "domain_forms_absorbed": self.domain_forms_absorbed,
             "refused_causes": self.refused_causes,
             "model": self.model_path.display().to_string(),
@@ -648,6 +659,13 @@ pub fn load_manifest(dir: &Path) -> Result<Option<ShapeManifest>, String> {
 
 /// Save the model and companion manifest atomically. Both temp files are
 /// written first, so a serialize/disk failure leaves the old pair intact.
+/// Save only the manifest after verifying it. Used by form admission receipts.
+pub fn save_manifest(dir: &Path, manifest: &ShapeManifest) -> Result<(), String> {
+    manifest.verify()?;
+    let body = learn::json_body(manifest)?;
+    learn::atomic_save(dir, MANIFEST_FILE, &body)
+}
+
 pub fn save(dir: &Path, model: &ShapeModel, manifest: &ShapeManifest) -> Result<(), String> {
     model.verify()?;
     manifest.verify()?;
@@ -867,6 +885,11 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
     report.model_id = model.model_id;
     report.parent_id = model.parent_id;
     report.shapes_total = model.shapes.len();
+    report.document_forms = model
+        .shapes
+        .iter()
+        .filter(|shape| shape.scheme == crate::form_blocks::DOCUMENT_SCHEME)
+        .count();
     Ok(report)
 }
 
@@ -1641,7 +1664,102 @@ fn extract_doc(text: &str) -> Result<Vec<ShapeDraft>, String> {
         drafts.push(draft);
     }
     drafts.extend(program_drafts(&normalized));
+    drafts.extend(document_form_drafts(&normalized));
     Ok(drafts)
+}
+
+/// Convert domain-neutral section block skeletons into shape drafts. Only
+/// block roles, slots, generic vocabulary tokens and spans are stored.
+fn document_form_drafts(text: &str) -> Vec<ShapeDraft> {
+    crate::form_blocks::extract(text)
+        .into_iter()
+        .map(|draft| {
+            let mut shape = ShapeDraft::simple(
+                crate::form_blocks::DOCUMENT_SCHEME,
+                draft.shape_slots(),
+                draft.shape_pattern(),
+                draft.locator.clone(),
+            );
+            shape.bindings = draft.token_bindings();
+            shape.constraints = draft.constraints;
+            shape
+        })
+        .collect()
+}
+
+fn verify_document_form_shape(shape: &ShapeRecord) -> Result<(), String> {
+    let object = shape
+        .pattern
+        .as_object()
+        .ok_or_else(|| format!("shape model: document form `{}` is not an object", shape.id))?;
+    for key in object.keys() {
+        if !matches!(key.as_str(), "scheme" | "name" | "blocks" | "expression") {
+            return Err(format!(
+                "shape model: document form `{}` has unexpected field `{key}`",
+                shape.id
+            ));
+        }
+    }
+    let blocks: Vec<&str> = object
+        .get("blocks")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("shape model: document form `{}` has no blocks", shape.id))?
+        .iter()
+        .map(|value| {
+            value.as_str().ok_or_else(|| {
+                format!(
+                    "shape model: document form `{}` has a non-string block",
+                    shape.id
+                )
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    if blocks.is_empty()
+        || blocks
+            .iter()
+            .any(|role| !crate::form_blocks::is_block_role(role))
+    {
+        return Err(format!(
+            "shape model: document form `{}` has an unknown block role",
+            shape.id
+        ));
+    }
+    let name = object
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("shape model: document form `{}` has no name", shape.id))?;
+    if !name.starts_with("doc_") {
+        return Err(format!(
+            "shape model: document form `{}` has invalid name `{name}`",
+            shape.id
+        ));
+    }
+    for role in &blocks {
+        if shape.slots.get(*role).map(String::as_str) != Some(*role) {
+            return Err(format!(
+                "shape model: document form `{}` is missing slot `{role}`",
+                shape.id
+            ));
+        }
+    }
+    let expected_expression = format!("blocks: {}", blocks.join(" -> "));
+    if object.get("expression").and_then(Value::as_str) != Some(expected_expression.as_str()) {
+        return Err(format!(
+            "shape model: document form `{}` expression does not match its blocks",
+            shape.id
+        ));
+    }
+    if shape
+        .constraints
+        .iter()
+        .any(|constraint| !constraint.starts_with("order:") || !constraint.contains("_before_"))
+    {
+        return Err(format!(
+            "shape model: document form `{}` has an invalid order constraint",
+            shape.id
+        ));
+    }
+    Ok(())
 }
 
 /// Learn listing-backed operation and construction shapes from a document.
@@ -2408,12 +2526,14 @@ pub fn match_source_shapes(
     let drafts = extract_text(path, "source", text)?;
     let mut out = Vec::new();
     for draft in drafts {
-        let shape = ShapeRecord::new(
+        let mut shape = ShapeRecord::new(
             draft.scheme.clone(),
             draft.slots.clone(),
             draft.pattern.clone(),
             Vec::new(),
         );
+        shape.constraints = draft.constraints.clone();
+        shape.id = shape.compute_id();
         let existing = model.shapes.iter().find(|item| item.id == shape.id);
         let relations = model
             .relations
@@ -3449,6 +3569,127 @@ Listing 1-2: Listening with a thread.\n";
         }
         assert!(generalize_family_shapes(&mut model).unwrap() >= 1);
         assert_eq!(generalize_family_shapes(&mut model).unwrap(), 0);
+    }
+
+    #[test]
+    fn document_forms_train_merge_verify_and_stay_text_free() {
+        let dir = scratch("document-forms");
+        let model_dir = dir.join("models");
+        let one = "# Validate input\n\n1. Read the input value.\n2. Check the guard.\n\nWarning: rejected input must not be persisted.\n";
+        let two = "# Parse request\n\n1. Parse the request body.\n2. Validate the guard.\n\nWarning: missing input must not be stored.\n";
+        let inputs = vec![
+            TrainInput {
+                key: "library:a.md".to_string(),
+                path: dir.join("a.md"),
+                kind: "library".to_string(),
+                content: Ok(one.to_string()),
+            },
+            TrainInput {
+                key: "library:b.md".to_string(),
+                path: dir.join("b.md"),
+                kind: "library".to_string(),
+                content: Ok(two.to_string()),
+            },
+        ];
+        let report = train_inputs(&model_dir, inputs).unwrap();
+        assert!(report.document_forms >= 1, "{report:?}");
+        let model = load(&model_dir).unwrap().unwrap();
+        model.verify().unwrap();
+        let shape = model
+            .shapes
+            .iter()
+            .find(|shape| {
+                shape.scheme == crate::form_blocks::DOCUMENT_SCHEME
+                    && shape.pattern["name"] == "doc_procedure_constraint"
+            })
+            .expect("document form");
+        assert_eq!(
+            shape.slots.get("procedure").map(String::as_str),
+            Some("procedure")
+        );
+        assert_eq!(
+            shape.slots.get("constraint").map(String::as_str),
+            Some("constraint")
+        );
+        assert_eq!(shape.provenance.len(), 2, "{:?}", shape.provenance);
+        assert_eq!(shape.constraints, vec!["order:procedure_before_constraint"]);
+        assert!(shape.provenance.iter().any(|row| row.locator == "line:1-6"));
+        let model_text = fs::read_to_string(model_paths(&model_dir).0).unwrap();
+        assert!(!model_text.contains("Read the input value"), "{model_text}");
+        assert!(!model_text.contains("rejected input"), "{model_text}");
+        assert!(!model_text.contains("request body"), "{model_text}");
+        let ledger = crate::ledger::load(&model_dir).unwrap().unwrap();
+        ledger.verify().unwrap();
+        ledger.verify_shape_model_projection(&model).unwrap();
+
+        let mut bad = model.clone();
+        let mut forged = ShapeRecord::new(
+            crate::form_blocks::DOCUMENT_SCHEME,
+            BTreeMap::from([("plot".to_string(), "plot".to_string())]),
+            json!({
+                "scheme": crate::form_blocks::DOCUMENT_SCHEME,
+                "name": "doc_plot",
+                "blocks": ["plot"],
+                "expression": "blocks: plot"
+            }),
+            vec![ShapeProvenance {
+                source: "library:bad.md".to_string(),
+                source_hash: "hash".to_string(),
+                kind: "library".to_string(),
+                locator: "line:1-1".to_string(),
+            }],
+        );
+        forged.id = forged.compute_id();
+        bad.upsert(forged);
+        bad.normalize();
+        bad.model_id = bad.compute_id();
+        assert!(
+            bad.verify().unwrap_err().contains("unknown block role"),
+            "unknown block roles must refuse"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn held_out_document_skeleton_projects_known_against_the_trained_model() {
+        let dir = scratch("held-out-blocks");
+        let model_dir = dir.join("models");
+        let training =
+            "# Do\n\n1. Read the input.\n2. Check the guard.\n\nWarning: keep the output.\n";
+        train_inputs(
+            &model_dir,
+            vec![TrainInput {
+                key: "library:a.md".to_string(),
+                path: dir.join("a.md"),
+                kind: "library".to_string(),
+                content: Ok(training.to_string()),
+            }],
+        )
+        .unwrap();
+        let model = load(&model_dir).unwrap().unwrap();
+        let held_out = "# Run\n\n1. Parse the request.\n2. Validate the guard.\n\nWarning: reject bad input.\n";
+        let matches = match_source_shapes(Path::new("held.md"), held_out, &model).unwrap();
+        let form = matches
+            .iter()
+            .find(|item| item.scheme == crate::form_blocks::DOCUMENT_SCHEME)
+            .expect("held-out document form");
+        assert_eq!(form.slots.len(), 2);
+        assert!(form.known, "{form:?}");
+        let unseen = match_source_shapes(
+            Path::new("other.md"),
+            "Only a plain paragraph with enough words appears here.",
+            &model,
+        )
+        .unwrap();
+        let form = unseen
+            .iter()
+            .find(|item| item.scheme == crate::form_blocks::DOCUMENT_SCHEME)
+            .expect("unseen document form");
+        assert!(
+            !form.known,
+            "unseen skeleton must project unknown: {form:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

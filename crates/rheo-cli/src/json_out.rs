@@ -1,10 +1,12 @@
 //! One exit for machine-readable answers: every JSON object carries the
-//! project snapshot and policy digest it was derived from.
+//! project snapshot, policy digest, and verified model snapshot it was derived
+//! from.
 
 use serde_json::Value;
 use std::path::Path;
 
-/// Pin `snapshot` and `policy_digest` on a JSON value for `target`.
+/// Pin `snapshot`, `policy_digest`, and `model_snapshot` on a JSON value for
+/// `target`.
 pub(crate) fn pin(value: &mut Value, target: &Path) {
     rheo_host::session::pin_snapshot(value, target);
 }
@@ -43,16 +45,30 @@ pub(crate) fn print_envelope_with_model(
     target: &Path,
     model_id: Option<&str>,
 ) {
+    print_envelope_with_participation(envelope, target, model_id, None);
+}
+
+/// Print one envelope with an optional participation object carrying the full
+/// active/latent form evidence outside the concise `next` steps.
+pub(crate) fn print_envelope_with_participation(
+    envelope: &rheo_effect::Envelope,
+    target: &Path,
+    model_id: Option<&str>,
+    participation: Option<Value>,
+) {
     let rendered = envelope.render();
     let Ok(mut value) = serde_json::from_str::<Value>(&rendered) else {
         println!("{rendered}");
         return;
     };
     pin(&mut value, target);
-    if let Some(model_id) = model_id
-        && let Some(object) = value.as_object_mut()
-    {
-        object.insert("model_id".to_string(), serde_json::json!(model_id));
+    if let Some(object) = value.as_object_mut() {
+        if let Some(model_id) = model_id {
+            object.insert("model_id".to_string(), serde_json::json!(model_id));
+        }
+        if let Some(participation) = participation {
+            object.insert("participation".to_string(), participation);
+        }
     }
     match serde_json::to_string(&value) {
         Ok(text) => println!("{text}"),

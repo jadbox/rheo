@@ -4,79 +4,11 @@
 //! separate answer authorities.
 
 use crate::domain::{ClaimSpan, DomainModel};
-use crate::learn::{canonical_json, short_digest};
+use crate::learn::short_digest;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Finding {
-    pub id: String,
-    pub form: String,
-    pub key: String,
-    pub kind: String,
-    pub status: String,
-    pub tier: String,
-    pub support: usize,
-    #[serde(default)]
-    pub sources: Vec<String>,
-    #[serde(default)]
-    pub domains: Vec<String>,
-    #[serde(default)]
-    pub aliases: Vec<String>,
-    #[serde(default)]
-    pub spans: Vec<ClaimSpan>,
-    #[serde(default)]
-    pub conflict_receipts: Vec<String>,
-}
-
-impl Finding {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        form: &str,
-        key: &str,
-        kind: &str,
-        status: &str,
-        tier: &str,
-        support: usize,
-        sources: Vec<String>,
-        domains: Vec<String>,
-        aliases: Vec<String>,
-        spans: Vec<ClaimSpan>,
-        conflict_receipts: Vec<String>,
-    ) -> Self {
-        let id = format!(
-            "finding_{}",
-            short_digest(&canonical_json(&json!({
-                "form": form,
-                "key": key,
-            })))
-        );
-        Self {
-            id,
-            form: form.to_string(),
-            key: key.to_string(),
-            kind: kind.to_string(),
-            status: status.to_string(),
-            tier: tier.to_string(),
-            support,
-            sources,
-            domains,
-            aliases,
-            spans,
-            conflict_receipts,
-        }
-    }
-
-    fn phrases(&self) -> Vec<String> {
-        let mut phrases = Vec::new();
-        phrases.push(self.key.replace('_', " "));
-        for alias in &self.aliases {
-            phrases.push(alias.replace('_', " "));
-        }
-        phrases
-    }
-}
+pub use rheo_core::finding::Finding;
 
 fn domain_tier(model: &DomainModel, domains: &[String]) -> String {
     if domains.is_empty() {
@@ -194,6 +126,41 @@ fn normalize_question(query: &str) -> String {
         .to_string()
 }
 
+fn is_phrase_stopword(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "an"
+            | "and"
+            | "are"
+            | "be"
+            | "by"
+            | "did"
+            | "do"
+            | "does"
+            | "for"
+            | "in"
+            | "is"
+            | "it"
+            | "of"
+            | "on"
+            | "or"
+            | "that"
+            | "the"
+            | "this"
+            | "to"
+            | "was"
+            | "were"
+            | "what"
+            | "with"
+    )
+}
+
+fn phrase_tokens(text: &str) -> BTreeSet<&str> {
+    text.split_whitespace()
+        .filter(|word| !is_phrase_stopword(word))
+        .collect()
+}
+
 fn phrase_score(query: &str, phrase: &str) -> u32 {
     let phrase = phrase.trim();
     if phrase.is_empty() {
@@ -207,10 +174,13 @@ fn phrase_score(query: &str, phrase: &str) -> u32 {
     if padded_query.contains(&padded_phrase) {
         return 800;
     }
-    let query_tokens: BTreeSet<&str> = query.split_whitespace().collect();
-    let phrase_tokens: BTreeSet<&str> = phrase.split_whitespace().collect();
+    let query_tokens = phrase_tokens(query);
+    let phrase_tokens = phrase_tokens(phrase);
     if phrase_tokens.is_empty() || query_tokens.is_empty() {
         return 0;
+    }
+    if query_tokens == phrase_tokens {
+        return 900;
     }
     let shared = query_tokens.intersection(&phrase_tokens).count();
     if shared == 0 {
@@ -297,6 +267,28 @@ fn contains_phrase(line: &str, phrase: &str) -> bool {
     false
 }
 
+/// First line (1-based) containing `phrase` as a whole token run, excluding
+/// matches that cross a newline.
+fn find_phrase_line(lower: &str, line_starts: &[usize], phrase: &str) -> Option<usize> {
+    if phrase.is_empty() {
+        return None;
+    }
+    let bytes = lower.as_bytes();
+    for (start, _) in lower.match_indices(phrase) {
+        let end = start + phrase.len();
+        let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let after_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if !before_ok || !after_ok || lower[start..end].contains('\n') {
+            continue;
+        }
+        let line_index = line_starts.partition_point(|&offset| offset <= start);
+        if line_index > 0 {
+            return Some(line_index);
+        }
+    }
+    None
+}
+
 /// Attach exact line spans from library documents to findings. One witness per
 /// document per finding is enough: form, not magnitude, and the span stays
 /// exact. Returns the number of spans added.
@@ -304,25 +296,46 @@ pub fn attach_library_spans(
     findings: &mut [Finding],
     documents: &[LibraryDocument],
 ) -> usize {
+    // Precompute each document's lowercase text and line starts once. The
+    // old per-line lowercase loop repeated the whole book for every phrase of
+    // every finding, which made a large domain (e.g. `shell`) take minutes.
+    let indexed: Vec<(String, String, Vec<usize>)> = documents
+        .iter()
+        .map(|document| {
+            let lower = document.text.to_ascii_lowercase();
+            let mut line_starts = vec![0usize];
+            for (index, byte) in document.text.bytes().enumerate() {
+                if byte == b'\n' {
+                    line_starts.push(index + 1);
+                }
+            }
+            (document.source.clone(), lower, line_starts)
+        })
+        .collect();
     let mut added = 0usize;
     for finding in findings.iter_mut() {
-        let phrases = finding_phrases(finding);
+        let phrases: Vec<String> = finding_phrases(finding)
+            .into_iter()
+            .map(|phrase| phrase.trim().to_ascii_lowercase())
+            .filter(|phrase| !phrase.is_empty())
+            .collect();
         if phrases.is_empty() {
             continue;
         }
         let mut new_spans = BTreeSet::new();
-        for document in documents {
-            for (index, line) in document.text.lines().enumerate() {
-                if !phrases.iter().any(|phrase| contains_phrase(line, phrase)) {
-                    continue;
-                }
+        for (document, (source, lower, line_starts)) in
+            documents.iter().zip(indexed.iter())
+        {
+            let line_no = phrases
+                .iter()
+                .find_map(|phrase| find_phrase_line(lower, line_starts, phrase));
+            if let Some(line_no) = line_no {
                 new_spans.insert(ClaimSpan {
-                    source: document.source.clone(),
+                    source: source.clone(),
                     source_hash: document.source_hash.clone(),
-                    locator: format!("line:{}", index + 1),
+                    locator: format!("line:{line_no}"),
                     domain_id: "library".to_string(),
                 });
-                break;
             }
         }
         let existing_spans: BTreeSet<ClaimSpan> = finding.spans.iter().cloned().collect();
@@ -534,7 +547,7 @@ pub fn code_findings(file: &std::path::Path, text: &str) -> Vec<Finding> {
             &key,
             "function_contract",
             if explained { "admitted" } else { "refused" },
-            "Observed",
+            plugin_api::Tier::Observed.title(),
             1,
             vec![source.clone()],
             Vec::new(),
@@ -548,7 +561,7 @@ pub fn code_findings(file: &std::path::Path, text: &str) -> Vec<Finding> {
                 &format!("{source}:{name}:contract"),
                 "documented_contract",
                 if explained { "admitted" } else { "refused" },
-                "Observed",
+                plugin_api::Tier::Observed.title(),
                 1,
                 vec![source.clone()],
                 Vec::new(),
@@ -601,6 +614,17 @@ impl DomainModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phrase_score_ignores_question_stopwords() {
+        assert_eq!(phrase_score("shell", "what is a shell"), 900);
+        assert_eq!(phrase_score("kidney", "what is a shell"), 0);
+        assert_eq!(phrase_score("restricted shell", "restricted shell"), 1_000);
+        assert_eq!(phrase_score("kidney", "restricted shell"), 0);
+        assert_eq!(phrase_score("clifford math", "clifford algebra"), 50);
+    }
+
+    use serde_json::json;
     use std::collections::BTreeMap;
 
     #[test]

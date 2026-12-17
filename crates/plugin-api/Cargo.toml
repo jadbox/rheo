@@ -7,3 +7,7 @@ license.workspace = true
 description = "Neutral capability traits and contexts shared by rheo CLI plugins."
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

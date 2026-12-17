@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 rheo-effect = { path = "../rheo-effect" }
+plugin-api = { path = "../plugin-api" }
 serde_json = "1"
 regex = "1"
 rheo-ts = { path = "../rheo-ts" }

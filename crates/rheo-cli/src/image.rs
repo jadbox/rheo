@@ -9,21 +9,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const DEFAULT_MODEL: &str =
-    "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
-const DEFAULT_MMPROJ: &str =
-    "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
 const DEFAULT_TIMEOUT: u64 = 180;
 /// A video is sampled, not decoded as motion: at most four seconds and four
 /// one-second frames. A longer clip refuses; trim it first.
 const MAX_VIDEO_SECONDS: f64 = 4.0;
 const MAX_VIDEO_FRAMES: usize = 4;
 const MAX_FRAMES_PER_REQUEST: usize = 2;
-const PANEL_LIMIT: &str =
-    "Rheo image assessment accepts one or two frames max per request";
+const PANEL_LIMIT: &str = "Rheo image assessment accepts one or two frames max per request";
 
-const ROLE: &str = "You are a careful visual scene analyst. Assess this image for a general reader.";
-const VIDEO_ROLE: &str = "You are a careful video analyst. Assess this short clip for a general reader.";
+const ROLE: &str =
+    "You are a careful visual scene analyst. Assess this image for a general reader.";
+const VIDEO_ROLE: &str =
+    "You are a careful video analyst. Assess this short clip for a general reader.";
 const VIDEO_SECTIONS: &str = "1. OVERALL: What kind of clip is it (screen recording, camera footage, render, animation)? Describe the setting, composition, and visual impression in 2-4 sentences.
 
 2. OBJECTS: List every clearly visible object, person, creature, text block, UI element, or region. Give a short visible-only description, relative position (left/right/foreground/background), and count when countable; omit pixel boxes, because the frames move. Always include this inventory even when the question asks only about motion, style, or defects.
@@ -97,15 +94,7 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
                             .to_string(),
                     );
                 }
-                return run_video(
-                    path,
-                    root.as_deref(),
-                    json,
-                    timeout,
-                    question,
-                    region,
-                )
-                .map(Some);
+                return run_video(path, root.as_deref(), json, timeout, question, region).map(Some);
             }
             // A non-vision file after the verb is a named refusal, not a
             // prose fall-through: the user asked for an assessment. A
@@ -313,9 +302,8 @@ fn generic_question(question: &str) -> bool {
     )
 }
 
-/// A panel split assesses two independent crops; each prompt says the other
-/// panel is not visible. A comparison question is unanswerable, so it refuses
-/// instead of returning two descriptions as a verdict.
+/// A comparison question across a two-panel sheet uses the full sheet once, so
+/// both panels are visible; independent panel assessment keeps crops separate.
 fn asks_for_panel_comparison(question: &str) -> bool {
     let lower = question.to_lowercase();
     [
@@ -388,9 +376,7 @@ fn build_prompt(
             "This panel's role: {role}. Treat it as that kind of image; a role of `observed page` or `photo` is not a 3D render. Do not infer another kind.\n\n"
         ));
     } else if panel.is_some() {
-        prompt.push_str(
-            "No panel role was supplied; infer the kind only from this crop.\n\n",
-        );
+        prompt.push_str("No panel role was supplied; infer the kind only from this crop.\n\n");
     }
     if let Some(region) = region {
         prompt.push_str(&format!(
@@ -407,6 +393,11 @@ fn build_prompt(
         );
     }
     prompt.push_str(SECTIONS);
+    push_review_rules(&mut prompt, question);
+    prompt
+}
+
+fn push_review_rules(prompt: &mut String, question: &str) {
     if !question.is_empty() && !generic_question(question) {
         prompt.push_str(
             "\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain; cite a location when present.",
@@ -417,6 +408,40 @@ fn build_prompt(
             "\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check: (1) hard-edged flat-color blocks, bars, or patches that float, cut across the surface grid, or do not follow perspective; (2) solid black irregular/rectangular cutouts in a lit scene = holes or missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips = tearing or seams. Do not dismiss these as intentional low-poly/UI style unless they are clearly integral and coherent. Put the most serious defects under ODDITIES. If you report any of (1)-(3), floating/misaligned tiles, clipping, or broken geometry, the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor lighting/aliasing with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.",
         );
     }
+}
+
+fn build_comparison_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    grid: Grid,
+    roles: &[String],
+) -> String {
+    let mut prompt = String::from(ROLE);
+    prompt.push_str("\n\n");
+    if let Some((width, height)) = dimensions {
+        let cell_width = width / grid.cols.max(1) as u32;
+        let left = roles.first().map(String::as_str).unwrap_or("left panel");
+        let right = roles.get(1).map(String::as_str).unwrap_or("right panel");
+        prompt.push_str(&format!(
+            "Image size: {width}x{height} (width={width}px, height={height}px). This is a two-panel comparison sheet: both panels are visible. LEFT panel (x=0..{cell_width}) role: `{left}`. RIGHT panel (x={cell_width}..{width}) role: `{right}`. Compare the panels directly; name each side as LEFT or RIGHT and cite boxes in full-image pixels. Do not merge both panels into one scene.\n\n"
+        ));
+    } else if !roles.is_empty() {
+        prompt.push_str(&format!(
+            "This is a two-panel comparison sheet: LEFT role `{}`, RIGHT role `{}`. Both panels are visible; compare them directly and name each side.\n\n",
+            roles.first().map(String::as_str).unwrap_or("left panel"),
+            roles.get(1).map(String::as_str).unwrap_or("right panel"),
+        ));
+    }
+    let question = question.trim();
+    if !question.is_empty() && !generic_question(question) {
+        prompt.push_str("The reviewer asks:\n");
+        prompt.push_str(question);
+        prompt.push_str(
+            "\n\nAddress that question within the four sections below; compare the panels side by side rather than repeating one overall summary.\n\n",
+        );
+    }
+    prompt.push_str(SECTIONS);
+    push_review_rules(&mut prompt, question);
     prompt
 }
 
@@ -480,8 +505,7 @@ fn timeout_seconds(args: &[String]) -> u64 {
     {
         return seconds;
     }
-    std::env::var("RHEO_VISION_TIMEOUT")
-        .ok()
+    vision_setting("RHEO_VISION_TIMEOUT")
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(DEFAULT_TIMEOUT)
@@ -501,7 +525,7 @@ fn region_arg(args: &[String]) -> Result<Option<Region>, String> {
         .rev()
         .find(|pair| pair[0] == "--region")
         .map(|pair| pair[1].clone())
-        .or_else(|| std::env::var("RHEO_VISION_REGION").ok());
+        .or_else(|| vision_setting("RHEO_VISION_REGION"));
     let Some(value) = value else {
         return Ok(None);
     };
@@ -526,7 +550,7 @@ fn roles_arg(args: &[String]) -> Result<Vec<String>, String> {
         .rev()
         .find(|pair| pair[0] == "--roles")
         .map(|pair| pair[1].clone())
-        .or_else(|| std::env::var("RHEO_VISION_ROLES").ok());
+        .or_else(|| vision_setting("RHEO_VISION_ROLES"));
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -562,7 +586,7 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
         .rev()
         .find(|pair| pair[0] == "--panels")
         .map(|pair| pair[1].clone())
-        .or_else(|| std::env::var("RHEO_VISION_PANELS").ok());
+        .or_else(|| vision_setting("RHEO_VISION_PANELS"));
     let Some(value) = value else {
         return Ok(Grid::ONE);
     };
@@ -571,9 +595,8 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
         None => (value.as_str(), "1"),
     };
     let parse = |part: &str| {
-        part.parse::<usize>().map_err(|_| {
-            format!("{PANEL_LIMIT}: `--panels` needs 1, 2, or 2x1 (got `{value}`)")
-        })
+        part.parse::<usize>()
+            .map_err(|_| format!("{PANEL_LIMIT}: `--panels` needs 1, 2, or 2x1 (got `{value}`)"))
     };
     let cols = parse(cols)?;
     let rows = parse(rows)?;
@@ -591,9 +614,92 @@ pub(crate) fn command_exists(program: &str) -> bool {
     if program.contains('/') {
         return Path::new(program).is_file();
     }
-    std::env::var_os("PATH").is_some_and(|paths| {
-        std::env::split_paths(&paths).any(|dir| dir.join(program).is_file())
-    })
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+}
+
+/// Built-in default assets for the local Gemma-4-12B vision stack, used when
+/// neither the environment nor the user config file names a path.
+pub(crate) const DEFAULT_VISION_MODEL: &str =
+    "/mnt/storage/models/llama.cpp/gemma4/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf";
+pub(crate) const DEFAULT_VISION_MMPROJ: &str =
+    "/mnt/storage/models/llama.cpp/gemma4/mmproj-BF16.gguf";
+pub(crate) const DEFAULT_VISION_DRAFT: &str =
+    "/mnt/storage/models/llama.cpp/gemma4/mtp-gemma-4-12B-it.gguf";
+
+fn vision_default(name: &str) -> Option<String> {
+    match name {
+        "RHEO_VISION_MODEL" => Some(DEFAULT_VISION_MODEL.to_string()),
+        "RHEO_VISION_MMPROJ" => Some(DEFAULT_VISION_MMPROJ.to_string()),
+        "RHEO_VISION_DRAFT" => {
+            let path = Path::new(DEFAULT_VISION_DRAFT);
+            path.is_file().then(|| DEFAULT_VISION_DRAFT.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// Resolve one vision setting: process environment first, then the optional
+/// user config file `$RHEO_VISION_CONFIG` or
+/// `$XDG_CONFIG_HOME/rheo-llm/vision.env`, then the built-in default assets.
+/// Environment and config values still override the defaults.
+pub(crate) fn vision_setting(name: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(name) {
+        let value = value.trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    vision_config_value(name).or_else(|| vision_default(name))
+}
+
+fn vision_config_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("RHEO_VISION_CONFIG") {
+        let path = PathBuf::from(path);
+        if matches!(path.to_str(), Some("0" | "off" | "none")) {
+            return None;
+        }
+        return Some(path);
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(base.join("rheo-llm").join("vision.env"))
+}
+
+fn vision_config_value(name: &str) -> Option<String> {
+    let path = vision_config_path()?;
+    let text = fs::read_to_string(path).ok()?;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line).trim();
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() != name {
+            continue;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+            .unwrap_or(value)
+            .trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+/// Resolve a vision asset from `name`. An unset or blank variable means no
+/// path is configured; there is no machine-specific default.
+pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
+    vision_setting(name).map(PathBuf::from)
 }
 
 struct Vision {
@@ -603,30 +709,33 @@ struct Vision {
 }
 
 fn vision() -> Result<Vision, String> {
-    let bin = std::env::var("RHEO_VISION_BIN").unwrap_or_else(|_| "llama-mtmd-cli".to_string());
-    let model = std::env::var("RHEO_VISION_MODEL")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(DEFAULT_MODEL));
-    let mmproj = std::env::var("RHEO_VISION_MMPROJ")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(DEFAULT_MMPROJ));
+    let bin = vision_setting("RHEO_VISION_BIN").unwrap_or_else(|| "llama-mtmd-cli".to_string());
+    let model = env_path("RHEO_VISION_MODEL");
+    let mmproj = env_path("RHEO_VISION_MMPROJ");
     let mut missing = Vec::new();
     if !command_exists(&bin) {
         missing.push(format!(
             "binary `{bin}` (install llama.cpp, or set RHEO_VISION_BIN)"
         ));
     }
-    if !model.is_file() {
-        missing.push(format!(
+    match &model {
+        Some(model) if model.is_file() => {}
+        Some(model) => missing.push(format!(
             "model `{}` (set RHEO_VISION_MODEL; Gemma-4-12B QAT UD-Q4_K_XL)",
             model.display()
-        ));
+        )),
+        None => missing.push(
+            "model (set RHEO_VISION_MODEL to the Gemma-4-12B QAT UD-Q4_K_XL GGUF)".to_string(),
+        ),
     }
-    if !mmproj.is_file() {
-        missing.push(format!(
+    match &mmproj {
+        Some(mmproj) if mmproj.is_file() => {}
+        Some(mmproj) => missing.push(format!(
             "mmproj `{}` (set RHEO_VISION_MMPROJ; the matching Gemma-4 projector)",
             mmproj.display()
-        ));
+        )),
+        None => missing
+            .push("mmproj (set RHEO_VISION_MMPROJ to the matching Gemma-4 projector)".to_string()),
     }
     if !missing.is_empty() {
         return Err(format!(
@@ -634,7 +743,11 @@ fn vision() -> Result<Vision, String> {
             missing.join("\n  missing ")
         ));
     }
-    Ok(Vision { bin, model, mmproj })
+    Ok(Vision {
+        bin,
+        model: model.expect("validated above"),
+        mmproj: mmproj.expect("validated above"),
+    })
 }
 
 enum Backend {
@@ -643,12 +756,12 @@ enum Backend {
 }
 
 fn server_enabled() -> bool {
-    if std::env::var("RHEO_VISION_URL").is_ok_and(|url| !url.trim().is_empty()) {
+    if vision_setting("RHEO_VISION_URL").is_some() {
         return true;
     }
     !matches!(
-        std::env::var("RHEO_VISION_SERVER").as_deref(),
-        Ok("0") | Ok("off")
+        vision_setting("RHEO_VISION_SERVER").as_deref(),
+        Some("0" | "off")
     )
 }
 
@@ -731,17 +844,16 @@ fn run(
                 grid.count()
             ));
         }
-        if asks_for_panel_comparison(question) {
-            return Err(
-                "`--panels` assesses each crop on its own (the other panel is not visible); a pairwise comparison is not supported. Ask one question per panel, or pass the full sheet without `--panels`."
-                    .to_string(),
-            );
-        }
         let Some((width, height)) = dimensions else {
             return Err(format!(
                 "panel mode needs a readable image size; `{shown}` has no PNG/JPEG header"
             ));
         };
+        if asks_for_panel_comparison(question) {
+            return run_panel_comparison(
+                &file, &shown, width, height, grid, question, roles, json, timeout, &backend,
+            );
+        }
         return run_panels(
             &file, &shown, width, height, grid, question, roles, json, timeout, &backend,
         );
@@ -753,7 +865,8 @@ fn run(
         &file, dimensions, question, None, &backend, timeout, region, None,
     )?;
     if json {
-        crate::json_out::print(serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "status": "assessed",
                 "image": shown,
                 "width": dimensions.map(|(width, _)| width),
@@ -764,8 +877,10 @@ fn run(
                 "question": question,
                 "boxes": boxes_json(&boxes),
                 "assessment": assessment,
-            }), &file)
-            .map_err(|error| format!("image: {error}"))?;
+            }),
+            &file,
+        )
+        .map_err(|error| format!("image: {error}"))?;
     } else {
         match dimensions {
             Some((width, height)) => println!("image: {shown} ({width}x{height})"),
@@ -788,10 +903,30 @@ const TEMPORAL_HEIGHT: usize = 90;
 const TEMPORAL_FRAME_BYTES: usize = TEMPORAL_WIDTH * TEMPORAL_HEIGHT * 3;
 const TEMPORAL_GRID: usize = 4;
 const TEMPORAL_LABELS: [[&str; TEMPORAL_GRID]; TEMPORAL_GRID] = [
-    ["top-left", "top-center-left", "top-center-right", "top-right"],
-    ["upper-left", "upper-center-left", "upper-center-right", "upper-right"],
-    ["lower-left", "lower-center-left", "lower-center-right", "lower-right"],
-    ["bottom-left", "bottom-center-left", "bottom-center-right", "bottom-right"],
+    [
+        "top-left",
+        "top-center-left",
+        "top-center-right",
+        "top-right",
+    ],
+    [
+        "upper-left",
+        "upper-center-left",
+        "upper-center-right",
+        "upper-right",
+    ],
+    [
+        "lower-left",
+        "lower-center-left",
+        "lower-center-right",
+        "lower-right",
+    ],
+    [
+        "bottom-left",
+        "bottom-center-left",
+        "bottom-center-right",
+        "bottom-right",
+    ],
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -866,8 +1001,10 @@ impl TemporalScan {
             .map(|_| Vec::with_capacity(transitions))
             .collect();
         for transition in 0..transitions {
-            let previous = &rgb[transition * TEMPORAL_FRAME_BYTES..(transition + 1) * TEMPORAL_FRAME_BYTES];
-            let current = &rgb[(transition + 1) * TEMPORAL_FRAME_BYTES..(transition + 2) * TEMPORAL_FRAME_BYTES];
+            let previous =
+                &rgb[transition * TEMPORAL_FRAME_BYTES..(transition + 1) * TEMPORAL_FRAME_BYTES];
+            let current = &rgb
+                [(transition + 1) * TEMPORAL_FRAME_BYTES..(transition + 2) * TEMPORAL_FRAME_BYTES];
             let mut total_sum = 0.0f64;
             let mut cell_sums = [0.0f64; TEMPORAL_GRID * TEMPORAL_GRID];
             let mut cell_counts = [0usize; TEMPORAL_GRID * TEMPORAL_GRID];
@@ -986,8 +1123,12 @@ impl TemporalScan {
                 .map(|region| {
                     format!(
                         "{} (mean {:.1}/255, {:.1}x global; peak {:.1} at frames {}->{});",
-                        region.region, region.mean_delta, region.ratio, region.peak_delta,
-                        region.peak_from, region.peak_to
+                        region.region,
+                        region.mean_delta,
+                        region.ratio,
+                        region.peak_delta,
+                        region.peak_from,
+                        region.peak_to
                     )
                 })
                 .collect();
@@ -1151,7 +1292,8 @@ fn run_video(
             return Err("the vision model returned no text".to_string());
         }
         if json {
-            crate::json_out::print(serde_json::json!({
+            crate::json_out::print(
+                serde_json::json!({
                     "status": "assessed",
                     "video": shown,
                     "duration_seconds": duration,
@@ -1163,7 +1305,9 @@ fn run_video(
                     "runtime": "llama.cpp",
                     "advisory": true,
                     "question": question,
-                }), &file)
+                }),
+                &file,
+            )
             .map_err(|error| format!("image: {error}"))?;
         } else {
             println!("video: {shown} ({duration:.2}s, 6 fps)");
@@ -1171,9 +1315,7 @@ fn run_video(
                 println!("question: {}", question.trim());
             }
             println!("temporal scan: {telemetry}");
-            println!(
-                "model: Gemma-4-12B via llama.cpp (local; advisory, not attested)"
-            );
+            println!("model: Gemma-4-12B via llama.cpp (local; advisory, not attested)");
             println!();
             println!("{}", assessment.trim());
         }
@@ -1198,7 +1340,13 @@ fn run_video(
             "-i",
         ])
         .arg(&file)
-        .args(["-an", "-vf", "fps=1", "-frames:v", &MAX_VIDEO_FRAMES.to_string()])
+        .args([
+            "-an",
+            "-vf",
+            "fps=1",
+            "-frames:v",
+            &MAX_VIDEO_FRAMES.to_string(),
+        ])
         .arg(&pattern)
         .output()
         .map_err(|error| format!("ffmpeg: {error}"))?;
@@ -1257,20 +1405,14 @@ fn run_video(
             telemetry
         );
         let (assessment, boxes) = assess_image(
-            frame,
-            dimensions,
-            &focus,
-            None,
-            &backend,
-            timeout,
-            region,
-            None,
+            frame, dimensions, &focus, None, &backend, timeout, region, None,
         )?;
         results.push((number, time, assessment, boxes));
     }
 
     if json {
-        crate::json_out::print(serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "status": "assessed",
                 "video": shown,
                 "duration_seconds": duration,
@@ -1287,10 +1429,15 @@ fn run_video(
                 "runtime": "llama.cpp",
                 "advisory": true,
                 "question": question,
-            }), &file)
-            .map_err(|error| format!("image: {error}"))?;
+            }),
+            &file,
+        )
+        .map_err(|error| format!("image: {error}"))?;
     } else {
-        println!("video: {shown} ({duration:.2}s, {} frame(s))", results.len());
+        println!(
+            "video: {shown} ({duration:.2}s, {} frame(s))",
+            results.len()
+        );
         if !question.trim().is_empty() {
             println!("question: {}", question.trim());
         }
@@ -1349,9 +1496,7 @@ fn video_frame_question(question: &str, number: usize, count: usize, duration: f
             "This is frame {number} of {count} sampled from a {duration:.1}s video. Describe the scene and objects, and note any motion or change from the previous frame."
         )
     } else {
-        format!(
-            "This is frame {number} of {count} sampled from a {duration:.1}s video. {question}"
-        )
+        format!("This is frame {number} of {count} sampled from a {duration:.1}s video. {question}")
     }
 }
 
@@ -1375,9 +1520,19 @@ fn assess_image(
     role: Option<&str>,
 ) -> Result<(String, Option<BoxStats>), String> {
     let prompt = build_prompt(question, dimensions, panel, region, role);
+    assess_image_with_prompt(image, dimensions, &prompt, backend, timeout)
+}
+
+fn assess_image_with_prompt(
+    image: &Path,
+    dimensions: Option<(u32, u32)>,
+    prompt: &str,
+    backend: &Backend,
+    timeout: u64,
+) -> Result<(String, Option<BoxStats>), String> {
     let assessment = match backend {
-        Backend::Server(url) => request_server(url, image, &prompt, timeout)?,
-        Backend::Cli(vision) => run_cli(vision, image, &prompt, timeout)?,
+        Backend::Server(url) => request_server(url, image, prompt, timeout)?,
+        Backend::Cli(vision) => run_cli(vision, image, prompt, timeout)?,
     };
     if assessment.trim().is_empty() {
         return Err("the vision model returned no text".to_string());
@@ -1391,12 +1546,7 @@ fn assess_image(
     })
 }
 
-fn run_cli(
-    vision: &Vision,
-    image: &Path,
-    prompt: &str,
-    timeout: u64,
-) -> Result<String, String> {
+fn run_cli(vision: &Vision, image: &Path, prompt: &str, timeout: u64) -> Result<String, String> {
     let _slot = crate::vision_server::acquire_inspect_slot()?;
     let arguments = vec![
         "-m".to_string(),
@@ -1467,12 +1617,7 @@ fn run_cli(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn request_server(
-    url: &str,
-    image: &Path,
-    prompt: &str,
-    timeout: u64,
-) -> Result<String, String> {
+fn request_server(url: &str, image: &Path, prompt: &str, timeout: u64) -> Result<String, String> {
     if !command_exists("curl") {
         return Err("the shared vision server needs `curl`".to_string());
     }
@@ -1639,6 +1784,72 @@ fn boxes_json(boxes: &Option<BoxStats>) -> serde_json::Value {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn run_panel_comparison(
+    file: &Path,
+    shown: &str,
+    width: u32,
+    height: u32,
+    grid: Grid,
+    question: &str,
+    roles: &[String],
+    json: bool,
+    timeout: u64,
+    backend: &Backend,
+) -> Result<ExitCode, String> {
+    let Grid { cols, rows } = grid;
+    let cell_width = width / cols.max(1) as u32;
+    let cell_height = height / rows.max(1) as u32;
+    let prompt = build_comparison_prompt(question, Some((width, height)), grid, roles);
+    let (assessment, boxes) = assess_image_with_prompt(
+        file,
+        Some((width, height)),
+        &prompt,
+        backend,
+        timeout,
+    )?;
+    if json {
+        crate::json_out::print(
+            serde_json::json!({
+                "status": "assessed",
+                "image": shown,
+                "width": width,
+                "height": height,
+                "cols": cols,
+                "rows": rows,
+                "panel_width": cell_width,
+                "panel_height": cell_height,
+                "mode": "pairwise_comparison",
+                "roles": roles,
+                "model": "Gemma-4-12B",
+                "runtime": "llama.cpp",
+                "advisory": true,
+                "question": question,
+                "boxes": boxes_json(&boxes),
+                "assessment": assessment,
+            }),
+            file,
+        )
+        .map_err(|error| format!("image: {error}"))?;
+    } else {
+        println!("image: {shown} ({width}x{height})");
+        println!("panels: {} ({cell_width}x{cell_height})", grid.count());
+        println!("mode: pairwise comparison (full sheet)");
+        if !roles.is_empty() {
+            println!("roles: {}", roles.join(", "));
+        }
+        if !question.trim().is_empty() {
+            println!("question: {}", question.trim());
+        }
+        println!(
+            "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
+        );
+        println!();
+        println!("{assessment}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_panels(
     file: &Path,
     shown: &str,
@@ -1719,7 +1930,8 @@ fn run_panels(
         }
     }
     if json {
-        crate::json_out::print(serde_json::json!({
+        crate::json_out::print(
+            serde_json::json!({
                 "status": "assessed",
                 "image": shown,
                 "width": width,
@@ -1741,8 +1953,10 @@ fn run_panels(
                         "assessment": assessment,
                     })
                 }).collect::<Vec<_>>(),
-            }), file)
-            .map_err(|error| format!("image: {error}"))?;
+            }),
+            file,
+        )
+        .map_err(|error| format!("image: {error}"))?;
     } else {
         println!("image: {shown} ({width}x{height})");
         if rows == 1 {
@@ -1807,7 +2021,9 @@ fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
                 Some(reason) => {
                     stats.invalid += 1;
                     if stats.examples.len() < 3 {
-                        stats.examples.push(format!("[{x1},{y1},{x2},{y2}] {reason}"));
+                        stats
+                            .examples
+                            .push(format!("[{x1},{y1},{x2},{y2}] {reason}"));
                     }
                 }
             }
@@ -1998,26 +2214,10 @@ fn detect_composite_grid(width: usize, height: usize, rgb: &[u8]) -> Option<(usi
             }
             let ok = (1..cols).all(|i| {
                 let b = width * i / cols;
-                seam_ok(
-                    b,
-                    width,
-                    2,
-                    &dc,
-                    &dc_med,
-                    &col_sep,
-                    thr_c,
-                )
+                seam_ok(b, width, 2, &dc, &dc_med, &col_sep, thr_c)
             }) && (1..rows).all(|j| {
                 let b = height * j / rows;
-                seam_ok(
-                    b,
-                    height,
-                    2,
-                    &dr,
-                    &dr_med,
-                    &row_sep,
-                    thr_r,
-                )
+                seam_ok(b, height, 2, &dr, &dr_med, &row_sep, thr_r)
             });
             if ok {
                 best = Some((cols, rows));
@@ -2091,10 +2291,7 @@ fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() >= 24
-        && &bytes[..8] == b"\x89PNG\r\n\x1a\n"
-        && &bytes[12..16] == b"IHDR"
-    {
+    if bytes.len() >= 24 && &bytes[..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR" {
         let width = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
         let height = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
         return Some((width, height));
@@ -2138,8 +2335,8 @@ mod tests {
     #[test]
     fn png_dimensions_are_read_from_the_header() {
         let bytes = [
-            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D',
-            b'R', 0, 0, 0, 7, 0, 0, 0, 5,
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R',
+            0, 0, 0, 7, 0, 0, 0, 5,
         ];
         assert_eq!(dimensions(&bytes), Some((7, 5)));
     }
@@ -2151,7 +2348,10 @@ mod tests {
         assert_eq!(stats.total, 3);
         assert_eq!(stats.valid, 1);
         assert_eq!(stats.invalid, 2);
-        assert!(checked.contains("box check: 2 of 3 boxes out of frame"), "{checked}");
+        assert!(
+            checked.contains("box check: 2 of 3 boxes out of frame"),
+            "{checked}"
+        );
         assert!(checked.contains("x2 60 > width 50"), "{checked}");
         assert!(checked.contains("y2 200 > height 50"), "{checked}");
     }
@@ -2160,7 +2360,10 @@ mod tests {
     fn compliant_boxes_get_a_clean_check() {
         let (checked, stats) = box_check("a [1, 2, 30, 40] b [0,0,50,50]", (50, 50));
         assert_eq!(stats.invalid, 0);
-        assert!(checked.contains("box check: 2 boxes, all within 50x50"), "{checked}");
+        assert!(
+            checked.contains("box check: 2 boxes, all within 50x50"),
+            "{checked}"
+        );
     }
 
     #[test]
@@ -2318,7 +2521,10 @@ mod tests {
         assert!(prompt.contains("VISUAL LANGUAGE"), "{prompt}");
         assert!(prompt.contains("1990s"), "{prompt}");
         assert!(prompt.contains("hard-edged"), "{prompt}");
-        assert!(prompt.contains("Do not use any other verdict wording"), "{prompt}");
+        assert!(
+            prompt.contains("Do not use any other verdict wording"),
+            "{prompt}"
+        );
         let neutral = build_prompt("Describe this image.", None, None, None, None);
         assert!(!neutral.contains("Critical review rule"), "{neutral}");
     }
@@ -2326,10 +2532,21 @@ mod tests {
     #[test]
     fn scene_contents_are_always_requested_alongside_vibe_and_glitches() {
         for prompt in [
-            build_prompt("What is the visual vibe?", Some((640, 360)), None, None, None),
+            build_prompt(
+                "What is the visual vibe?",
+                Some((640, 360)),
+                None,
+                None,
+                None,
+            ),
             build_prompt("Review this frame for glitches.", None, None, None, None),
         ] {
-            for section in ["1. OVERALL", "2. OBJECTS", "3. VISUAL LANGUAGE / VIBE", "4. ODDITIES"] {
+            for section in [
+                "1. OVERALL",
+                "2. OBJECTS",
+                "3. VISUAL LANGUAGE / VIBE",
+                "4. ODDITIES",
+            ] {
                 assert!(prompt.contains(section), "missing {section}: {prompt}");
             }
             assert!(prompt.contains("clearly visible object"), "{prompt}");
@@ -2338,7 +2555,13 @@ mod tests {
             assert!(prompt.contains("Always include this inventory"), "{prompt}");
         }
         let video = build_video_prompt("What is the visual vibe?", 3.0, None);
-        for section in ["1. OVERALL", "2. OBJECTS", "3. MOTION", "4. VISUAL LANGUAGE / VIBE", "5. ODDITIES"] {
+        for section in [
+            "1. OVERALL",
+            "2. OBJECTS",
+            "3. MOTION",
+            "4. VISUAL LANGUAGE / VIBE",
+            "5. ODDITIES",
+        ] {
             assert!(video.contains(section), "missing {section}: {video}");
         }
         assert!(video.contains("clearly visible object"), "{video}");

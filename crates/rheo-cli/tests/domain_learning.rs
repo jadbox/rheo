@@ -50,6 +50,44 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     fs::write(sources.join("seed.md"), SEED).unwrap();
     fs::write(sources.join("clifford.md"), CLIFFORD).unwrap();
     fs::write(sources.join("movie.md"), MOVIE).unwrap();
+    // Mixed-corpus fixture: prose guide and observed-code structural forms live
+    // alongside books/domain insights before training, so the automatic holon
+    // projection covers all of them.
+    fs::create_dir_all(&models).unwrap();
+    // Mixed corpus: books/domain insights plus prose guide and observed
+    // code/structural forms share the same model directory.
+    fs::write(
+        models.join("writing-guide.md"),
+        "# Writing Shapes\nlicense: CC-BY-4.0\n\n```rheo-form paragraph\nslots: claim: claim required, evidence: span* required\norder: claim -> evidence\ngrounding: claim => finding; span => source-span\nrenderer: paragraph_default\n```\n",
+    )
+    .unwrap();
+    fs::write(
+        models.join("structural-model.rheom"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "model_id": "structural_mixed",
+            "kinetic": [{
+                "name": "guarded_modes",
+                "positives": [
+                    {"role":"adversary","state":"pursue","event":"special","features":{"window":"open"},"next":"evade"},
+                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"open"},"next":"return"},
+                    {"role":"adversary","state":"evade","event":"contact","features":{"window":"closed"},"next":"pursue"}
+                ],
+                "negatives": [],
+                "sources": ["structural:code"],
+                "provenance": ["structural:code#1"]
+            }],
+            "templates": [{
+                "name": "nonempty_line_filter",
+                "replaces": "lines_main",
+                "params": [],
+                "atoms": [{"template": "lines_main", "bindings": {"predicate": {"const": "!line.trim().is_empty()"}}}],
+                "sources": ["structural:code"],
+                "provenance": ["structural:code#2"]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
 
     let trained = run(
         &[
@@ -72,11 +110,26 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     let trained_json = json(&trained);
     assert_eq!(trained_json["analyzed"], 3, "{trained_json}");
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");
-    assert!(trained_json["ledger"]["terms"].as_u64().unwrap() > 0, "{trained_json}");
-    assert!(trained_json["ledger"]["fingerprint_support"].is_object(), "{trained_json}");
-    assert!(trained_json["exploration"]["curiosity"].is_array(), "{trained_json}");
-    assert!(trained_json["exploration"]["ablations"].is_array(), "{trained_json}");
-    assert!(trained_json["exploration"]["exchanges"].is_array(), "{trained_json}");
+    assert!(
+        trained_json["ledger"]["terms"].as_u64().unwrap() > 0,
+        "{trained_json}"
+    );
+    assert!(
+        trained_json["ledger"]["fingerprint_support"].is_object(),
+        "{trained_json}"
+    );
+    assert!(
+        trained_json["exploration"]["curiosity"].is_array(),
+        "{trained_json}"
+    );
+    assert!(
+        trained_json["exploration"]["ablations"].is_array(),
+        "{trained_json}"
+    );
+    assert!(
+        trained_json["exploration"]["exchanges"].is_array(),
+        "{trained_json}"
+    );
     assert_eq!(
         trained_json["refused_causes"]["description_only"], 1,
         "{trained_json}"
@@ -258,7 +311,13 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         "{contradicted_json}"
     );
     let domain_view = run(
-        &["model", "domains", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[
+            "model",
+            "domains",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
         &[],
     );
     assert!(domain_view.status.success());
@@ -274,40 +333,75 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     let still_json = json(&still);
     assert_eq!(still_json["answer"]["term"], "Clifford algebra");
     let stats = run(
-        &["model", "stats", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[
+            "model",
+            "stats",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
         &[],
     );
     assert!(stats.status.success());
     let stats_json = json(&stats);
-    assert!(stats_json["domain"]["ledger"]["terms"].as_u64().unwrap() > 0, "{stats_json}");
-    assert!(stats_json["domain"]["ledger"]["covered_by"].as_u64().is_some(), "{stats_json}");
+    assert!(
+        stats_json["domain"]["ledger"]["terms"].as_u64().unwrap() > 0,
+        "{stats_json}"
+    );
+    assert!(
+        stats_json["domain"]["ledger"]["covered_by"]
+            .as_u64()
+            .is_some(),
+        "{stats_json}"
+    );
     let ledger_run = run(
-        &["model", "ledger", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[
+            "model",
+            "ledger",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
         &[],
     );
     assert!(ledger_run.status.success());
     let ledger_json = json(&ledger_run);
     assert!(ledger_json["events"].as_u64().unwrap() > 0, "{ledger_json}");
-    assert!(ledger_json["kinds"]
-        .as_object()
-        .unwrap()
-        .values()
-        .any(|count| count.as_u64().unwrap_or(0) > 0), "{ledger_json}");
+    assert!(
+        ledger_json["kinds"]
+            .as_object()
+            .unwrap()
+            .values()
+            .any(|count| count.as_u64().unwrap_or(0) > 0),
+        "{ledger_json}"
+    );
     assert!(ledger_json["event_log"].is_array(), "{ledger_json}");
     let findings_run = run(
-        &["model", "findings", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[
+            "model",
+            "findings",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
         &[],
     );
     assert!(findings_run.status.success());
     let findings_json = json(&findings_run);
-    assert!(!findings_json["findings"].as_array().unwrap().is_empty(), "{findings_json}");
-    assert!(findings_json["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|finding| finding["id"]
-            .as_str()
-            .is_some_and(|id| id.starts_with("finding_"))), "{findings_json}");
+    assert!(
+        !findings_json["findings"].as_array().unwrap().is_empty(),
+        "{findings_json}"
+    );
+    assert!(
+        findings_json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|finding| finding["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("finding_"))),
+        "{findings_json}"
+    );
     let lookup = run(
         &[
             "model",
@@ -322,7 +416,10 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     assert!(lookup.status.success());
     let lookup_json = json(&lookup);
     assert_eq!(lookup_json["findings"][0]["form"], "term", "{lookup_json}");
-    assert_eq!(lookup_json["findings"][0]["key"], "clifford_algebra", "{lookup_json}");
+    assert_eq!(
+        lookup_json["findings"][0]["key"], "clifford_algebra",
+        "{lookup_json}"
+    );
 
     // A nonempty library shadows the trained model unless --model-only is explicit.
     let shadow_library = root.join("shadow-library");
@@ -338,30 +435,75 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         ("RHEO_LEDGER_DIR", ledger.as_path()),
         ("RHEO_TEXT_DIR", text.as_path()),
     ];
-    let shadowed = run(&["ask", "--json", "what is Clifford algebra?"], &shadow_envs);
-    assert!(shadowed.status.success(), "{}", String::from_utf8_lossy(&shadowed.stderr));
+    let shadowed = run(
+        &["ask", "--json", "what is Clifford algebra?"],
+        &shadow_envs,
+    );
+    assert!(
+        shadowed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&shadowed.stderr)
+    );
     let shadowed_json = json(&shadowed);
     assert_ne!(shadowed_json["basis"], "model", "{shadowed_json}");
     let forced = run(
         &["ask", "--model-only", "--json", "what is Clifford algebra?"],
         &shadow_envs,
     );
-    assert!(forced.status.success(), "{}", String::from_utf8_lossy(&forced.stderr));
+    assert!(
+        forced.status.success(),
+        "{}",
+        String::from_utf8_lossy(&forced.stderr)
+    );
     let forced_json = json(&forced);
     assert_eq!(forced_json["basis"], "model", "{forced_json}");
-    assert_eq!(forced_json["model_id"], forced_json["answer"]["model_id"], "{forced_json}");
-    assert!(forced_json["model_id"].as_str().unwrap().starts_with("domain_model_"), "{forced_json}");
-    assert_eq!(forced_json["finding"]["form"], "term", "{forced_json}");
-    assert_eq!(forced_json["finding"]["key"], "clifford_algebra", "{forced_json}");
-    assert!(forced_json["finding"]["spans"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|span| span["source"]
+    assert!(
+        forced_json["participation"]["active"].is_array(),
+        "{forced_json}"
+    );
+    assert!(
+        forced_json["participation"]["latent"]
+            .as_array()
+            .is_some_and(|latent| !latent.is_empty()),
+        "{forced_json}"
+    );
+    assert!(
+        forced_json["participation"]["event_id"].is_string(),
+        "{forced_json}"
+    );
+    assert_eq!(
+        forced_json["model_id"], forced_json["answer"]["model_id"],
+        "{forced_json}"
+    );
+    assert!(
+        forced_json["model_id"]
             .as_str()
-            .is_some_and(|source| source.contains("shadow.md"))), "{forced_json}");
+            .unwrap()
+            .starts_with("domain_model_"),
+        "{forced_json}"
+    );
+    assert_eq!(forced_json["finding"]["form"], "term", "{forced_json}");
+    assert_eq!(
+        forced_json["finding"]["key"], "clifford_algebra",
+        "{forced_json}"
+    );
+    assert!(
+        forced_json["finding"]["spans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|span| span["source"]
+                .as_str()
+                .is_some_and(|source| source.contains("shadow.md"))),
+        "{forced_json}"
+    );
     let library_only = run(
-        &["ask", "--library-only", "--json", "what is Clifford algebra?"],
+        &[
+            "ask",
+            "--library-only",
+            "--json",
+            "what is Clifford algebra?",
+        ],
         &shadow_envs,
     );
     assert!(library_only.status.success());
@@ -373,17 +515,274 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
     );
     assert_eq!(refused.status.code(), Some(1));
     let refused_json = json(&refused);
-    assert_eq!(refused_json["reason_code"], "model_unmatched", "{refused_json}");
+    assert_eq!(
+        refused_json["reason_code"], "model_unmatched",
+        "{refused_json}"
+    );
+    assert_eq!(
+        refused_json["participation"]["refusal"], "model_unmatched",
+        "{refused_json}"
+    );
+    assert!(
+        refused_json["participation"]["latent"]
+            .as_array()
+            .is_some_and(|latent| !latent.is_empty()),
+        "{refused_json}"
+    );
+    assert!(
+        refused_json["next"].as_array().is_some_and(|next| next.len() == 1
+            && next[0]
+                .as_str()
+                .is_some_and(|text| text.contains("latent form(s)") && !text.contains("activate "))),
+        "{refused_json}"
+    );
     let ledger_after = run(
-        &["model", "ledger", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[
+            "model",
+            "ledger",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
         &[],
     );
     let ledger_after_json = json(&ledger_after);
-    assert!(ledger_after_json["unresolved_questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|row| row[0] == "absent"), "{ledger_after_json}");
+    assert!(
+        ledger_after_json["unresolved_questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row[0] == "absent"),
+        "{ledger_after_json}"
+    );
+    assert!(
+        ledger_after_json["queries"]
+            .as_array()
+            .is_some_and(|queries| queries.iter().any(|query| {
+                query["refusal"] == "model_unmatched"
+                    && query["latent"]
+                        .as_array()
+                        .is_some_and(|latent| !latent.is_empty())
+            })),
+        "{ledger_after_json}"
+    );
+    let query_count = ledger_after_json["queries"].as_array().unwrap().len();
+    let replay = run(
+        &["ask", "--model-only", "--json", "what is absent?"],
+        &shadow_envs,
+    );
+    assert_eq!(replay.status.code(), Some(1));
+    assert_eq!(
+        json(&replay)["participation"]["active"],
+        refused_json["participation"]["active"]
+    );
+    assert_eq!(
+        json(&replay)["participation"]["latent"],
+        refused_json["participation"]["latent"]
+    );
+    let ledger_replay = run(
+        &[
+            "model",
+            "ledger",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    let ledger_replay_json = json(&ledger_replay);
+    assert_eq!(
+        ledger_replay_json["queries"].as_array().unwrap().len(),
+        query_count,
+        "identical query replay must not append a second event: {ledger_replay_json}"
+    );
+
+    // Holomovement measurement publishes denominators, no provenance-free
+    // claim, a stable digest and the domain limited-mirror report.
+    let movement = run(
+        &[
+            "model",
+            "movement",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        movement.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&movement.stdout),
+        String::from_utf8_lossy(&movement.stderr)
+    );
+    let movement_json = json(&movement);
+    assert_eq!(
+        movement_json["schema"], "rheo-holomovement-report/v1",
+        "{movement_json}"
+    );
+    assert!(
+        movement_json["holomovement_digest"]
+            .as_str()
+            .is_some_and(|digest| digest.starts_with("holon_")),
+        "{movement_json}"
+    );
+    assert!(
+        movement_json["movement_digest"].is_string(),
+        "{movement_json}"
+    );
+    let forms = movement_json["denominators"]["forms"].as_u64().unwrap();
+    let laws = movement_json["denominators"]["laws_active"].as_u64().unwrap();
+    assert!(forms > 0 && laws >= 2, "{movement_json}");
+    assert_eq!(
+        movement_json["denominators"]["surfaces"], 9,
+        "{movement_json}"
+    );
+    assert_eq!(
+        movement_json["denominators"]["laws_declared"], laws,
+        "{movement_json}"
+    );
+    assert_eq!(
+        movement_json["denominators"]["domains_declared"], 1,
+        "{movement_json}"
+    );
+    assert_eq!(
+        movement_json["denominators"]["domains_active"], 1,
+        "{movement_json}"
+    );
+    assert!(
+        movement_json["denominator_notes"]["domain_insights"]
+            .as_str()
+            .is_some_and(|note| note.contains("active") && note.contains("declared")),
+        "{movement_json}"
+    );
+    assert_eq!(
+        movement_json["denominators"]["guide_forms"], 1,
+        "{movement_json}"
+    );
+    assert!(
+        movement_json["denominators"]["learned_forms"]
+            .as_u64()
+            .unwrap()
+            >= 2,
+        "{movement_json}"
+    );
+    assert_eq!(movement_json["sources_enfolded"], forms, "{movement_json}");
+    assert_eq!(movement_json["forms_activated"], forms, "{movement_json}");
+    assert_eq!(movement_json["domain_insights"], laws, "{movement_json}");
+    assert_eq!(movement_json["projected_surfaces"], 9, "{movement_json}");
+    assert_eq!(
+        movement_json["re_enfoldments"],
+        forms * 9,
+        "{movement_json}"
+    );
+    assert!(
+        movement_json["distinct_distinctions"].as_u64().unwrap() > 0,
+        "{movement_json}"
+    );
+    assert_eq!(movement_json["retractions"], 0, "{movement_json}");
+    assert!(
+        movement_json["refusals"].as_u64().unwrap() >= 1,
+        "{movement_json}"
+    );
+    assert!(
+        movement_json["domain_mirror"]["laws"]
+            .as_array()
+            .is_some_and(|laws| !laws.is_empty()
+                && laws
+                    .iter()
+                    .all(|law| law["falsifier"].as_str().is_some_and(|f| !f.is_empty()))),
+        "{movement_json}"
+    );
+    let movement_again = run(
+        &[
+            "model",
+            "movement",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &[],
+    );
+    let movement_again_json = json(&movement_again);
+    assert_eq!(
+        movement_json["movement_digest"],
+        movement_again_json["movement_digest"]
+    );
+    assert_eq!(
+        movement_json["holomovement_digest"],
+        movement_again_json["holomovement_digest"]
+    );
+
+    // Explicit unfold reconstructs a named surface with the same key, spans
+    // and relational closure; all application surfaces share that key.
+    let mut unfold_keys = Vec::new();
+    for surface in [
+        "prose",
+        "plan",
+        "test",
+        "game_loop",
+        "cli_pipeline",
+        "http_route",
+        "storage_flow",
+    ] {
+        let unfolded = run(
+            &[
+                "model",
+                "unfold",
+                "game_loop",
+                "--surface",
+                surface,
+                "--model-dir",
+                models.to_str().unwrap(),
+                "--json",
+            ],
+            &[],
+        );
+        assert!(
+            unfolded.status.success(),
+            "{}: {}{}",
+            surface,
+            String::from_utf8_lossy(&unfolded.stdout),
+            String::from_utf8_lossy(&unfolded.stderr)
+        );
+        let value = json(&unfolded);
+        assert_eq!(value["surface"], surface, "{value}");
+        assert_eq!(value["key"], value["re_enfolded_key"], "{value}");
+        assert!(
+            value["text"].as_str().unwrap().contains("holon-envelope:"),
+            "{value}"
+        );
+        assert!(
+            value["provenance"]["sources"]
+                .as_array()
+                .is_some_and(|sources| !sources.is_empty()),
+            "{value}"
+        );
+        let relations = value["relations"].as_array().expect("relations");
+        assert!(
+            relations.iter().any(|field| field["id"] == "game_loop"),
+            "{value}"
+        );
+        assert!(
+            relations.iter().any(|field| field["id"] == "maze"),
+            "{value}"
+        );
+        unfold_keys.push(value["key"].as_str().unwrap().to_string());
+    }
+    assert!(unfold_keys.windows(2).all(|pair| pair[0] == pair[1]));
+    let bad_surface = run(
+        &[
+            "model",
+            "unfold",
+            "game_loop",
+            "--surface",
+            "hologram",
+            "--model-dir",
+            models.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(!bad_surface.status.success());
 
     // Bare ask question without a library or model match is a question, not a source.
     let unmatched = run(&["ask", "--json", "what is Zrel?"], &envs);
@@ -393,8 +792,14 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         String::from_utf8_lossy(&unmatched.stdout),
         String::from_utf8_lossy(&unmatched.stderr)
     );
-    assert!(!unmatched_text.contains("`ask` requires a question"), "{unmatched_text}");
-    assert!(unmatched_text.contains("no source named"), "{unmatched_text}");
+    assert!(
+        !unmatched_text.contains("`ask` requires a question"),
+        "{unmatched_text}"
+    );
+    assert!(
+        unmatched_text.contains("no source named"),
+        "{unmatched_text}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -613,7 +1018,8 @@ fn model_verify_checks_cross_links_between_shape_and_domain_models() {
     let verified_json = json(&verified);
     assert_eq!(verified_json["links"], 1, "{verified_json}");
     assert_eq!(verified_json["domains"], 2, "{verified_json}");
-    // Removing the shape model leaves the cross-link unverifiable, not stale.
+    // Removing the shape model file still verifies from the ledger's derived
+    // projection: the log is canonical and the file is a projection.
     fs::remove_file(models.join("shape-model.rheom")).unwrap();
     let missing = run(
         &[
@@ -625,11 +1031,18 @@ fn model_verify_checks_cross_links_between_shape_and_domain_models() {
         ],
         &[],
     );
-    assert!(!missing.status.success());
     assert!(
-        String::from_utf8_lossy(&missing.stderr).contains("shape model"),
-        "{}",
+        missing.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&missing.stdout),
         String::from_utf8_lossy(&missing.stderr)
+    );
+    let missing_json = json(&missing);
+    assert_eq!(missing_json["links"], 1, "{missing_json}");
+    assert_eq!(missing_json["snapshot_digest"], verified_json["snapshot_digest"]);
+    assert_eq!(
+        missing_json["holomovement_digest"],
+        verified_json["holomovement_digest"]
     );
     let _ = fs::remove_dir_all(&root);
 }
@@ -693,11 +1106,15 @@ fn natural_prose_conditionals_can_promote_and_answer_model_only() {
     );
     let answer = json(&answered);
     assert_eq!(answer["answer"]["term"], "Sky", "{answer}");
-    assert!(answer["answer"]["laws"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|law| law.as_str().is_some_and(|text| text.contains("classified_as"))));
+    assert!(
+        answer["answer"]["laws"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|law| law
+                .as_str()
+                .is_some_and(|text| text.contains("classified_as")))
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -735,14 +1152,21 @@ fn model_retract_demotes_an_active_domain_with_a_receipt() {
     );
     assert!(trained.status.success());
     let trained_json = json(&trained);
-    let domain_id = trained_json["promoted_ids"][0].as_str().unwrap().to_string();
+    let domain_id = trained_json["promoted_ids"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
     let envs = [
         ("RHEO_MODEL_DIR", models.as_path()),
         ("RHEO_LIBRARY_DIR", library.as_path()),
         ("RHEO_LEDGER_DIR", ledger.as_path()),
         ("RHEO_TEXT_DIR", text.as_path()),
     ];
-    assert!(run(&["ask", "--json", "what is Sky?"], &envs).status.success());
+    assert!(
+        run(&["ask", "--json", "what is Sky?"], &envs)
+            .status
+            .success()
+    );
     let retracted = run(
         &[
             "model",
@@ -765,9 +1189,19 @@ fn model_retract_demotes_an_active_domain_with_a_receipt() {
     let retracted_json = json(&retracted);
     assert_eq!(retracted_json["status"], "ok", "{retracted_json}");
     assert_eq!(retracted_json["retracted"][0]["domain_id"], domain_id);
-    assert!(!run(&["ask", "--json", "what is Sky?"], &envs).status.success());
+    assert!(
+        !run(&["ask", "--json", "what is Sky?"], &envs)
+            .status
+            .success()
+    );
     let listed = run(
-        &["model", "domains", "--model-dir", models.to_str().unwrap(), "--json"],
+        &[
+            "model",
+            "domains",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
         &[],
     );
     let listed_json = json(&listed);
@@ -821,7 +1255,11 @@ fn cli_blessed_catalog_promotes_core_math_and_clifford_branches() {
     let sources = root.join("sources");
     let models = root.join("models");
     fs::create_dir_all(&sources).unwrap();
-    fs::write(sources.join("placeholder.md"), "Placeholder is an unrelated thing.\n").unwrap();
+    fs::write(
+        sources.join("placeholder.md"),
+        "Placeholder is an unrelated thing.\n",
+    )
+    .unwrap();
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains");
     let trained = run(
         &[
@@ -945,13 +1383,19 @@ fn cli_structured_book_auto_admits_without_core_catalog_or_expectation_seed() {
     assert!(progress.contains("[domains] 1/1 processing"), "{progress}");
     assert!(progress.contains("[domains] candidate zorch"), "{progress}");
     assert!(progress.contains("auto-accepted zorch"), "{progress}");
-    assert!(progress.contains("candidates=1 promoted=1 covered_by=0"), "{progress}");
+    assert!(
+        progress.contains("candidates=1 promoted=1 covered_by=0"),
+        "{progress}"
+    );
     assert!(progress.contains("accepted so far: zorch"), "{progress}");
     let trained_json = json(&trained);
     assert_eq!(trained_json["auto_admitted"], 1, "{trained_json}");
     assert_eq!(trained_json["promoted"], 1, "{trained_json}");
     assert_eq!(trained_json["covered_by_added"], 0, "{trained_json}");
-    assert!(trained_json["held_out_checked"].as_u64().unwrap() > 0, "{trained_json}");
+    assert!(
+        trained_json["held_out_checked"].as_u64().unwrap() > 0,
+        "{trained_json}"
+    );
     let listed = run(
         &[
             "model",
@@ -967,8 +1411,14 @@ fn cli_structured_book_auto_admits_without_core_catalog_or_expectation_seed() {
     assert_eq!(domain["name"], "zorch", "{listed_json}");
     assert_eq!(domain["kind"], "programming_language", "{listed_json}");
     let evidence_id = domain["admission"].as_str().expect("admission evidence id");
-    assert_eq!(listed_json["evidence"][evidence_id]["schema"], "language", "{listed_json}");
-    assert_eq!(listed_json["evidence"][evidence_id]["admitted"], true, "{listed_json}");
+    assert_eq!(
+        listed_json["evidence"][evidence_id]["schema"], "language",
+        "{listed_json}"
+    );
+    assert_eq!(
+        listed_json["evidence"][evidence_id]["admitted"], true,
+        "{listed_json}"
+    );
     assert_eq!(listed_json["summary"]["domains"], 1, "{listed_json}");
     assert_eq!(listed_json["summary"]["covered_by"], 0, "{listed_json}");
     assert_eq!(listed_json["summary"]["sources"], 1, "{listed_json}");
@@ -1053,7 +1503,10 @@ fn cli_duplicate_source_reports_covered_by_progress_and_summary() {
     let progress = String::from_utf8_lossy(&trained.stderr);
     assert!(progress.contains("[domains] candidate wgsl"), "{progress}");
     assert!(progress.contains("auto-accepted wgsl"), "{progress}");
-    assert!(progress.contains("[domains] covered_by wgsl -> wgsl"), "{progress}");
+    assert!(
+        progress.contains("[domains] covered_by wgsl -> wgsl"),
+        "{progress}"
+    );
     assert!(!progress.contains("auto-quarantined"), "{progress}");
     let trained_json = json(&trained);
     assert_eq!(trained_json["auto_admitted"], 1, "{trained_json}");
@@ -1074,8 +1527,14 @@ fn cli_duplicate_source_reports_covered_by_progress_and_summary() {
     assert_eq!(listed_json["summary"]["covered_by"], 1, "{listed_json}");
     assert_eq!(listed_json["summary"]["conflicts"], 0, "{listed_json}");
     assert_eq!(listed_json["summary"]["sources"], 3, "{listed_json}");
-    assert_eq!(listed_json["covered_by"][0]["relation"], "covered_by", "{listed_json}");
-    assert_eq!(listed_json["covered_by"][0]["term"], "wgsl", "{listed_json}");
+    assert_eq!(
+        listed_json["covered_by"][0]["relation"], "covered_by",
+        "{listed_json}"
+    );
+    assert_eq!(
+        listed_json["covered_by"][0]["term"], "wgsl",
+        "{listed_json}"
+    );
     let statuses: Vec<&str> = listed_json["source_status"]
         .as_array()
         .unwrap()
@@ -1087,7 +1546,13 @@ fn cli_duplicate_source_reports_covered_by_progress_and_summary() {
     assert!(statuses.contains(&"no_structured_surface"), "{statuses:?}");
     let manifest = fs::read_to_string(models.join("domain-model.manifest.json")).unwrap();
     assert!(manifest.contains("\"status\": \"admitted\""), "{manifest}");
-    assert!(manifest.contains("\"status\": \"covered_by\""), "{manifest}");
-    assert!(manifest.contains("\"status\": \"no_structured_surface\""), "{manifest}");
+    assert!(
+        manifest.contains("\"status\": \"covered_by\""),
+        "{manifest}"
+    );
+    assert!(
+        manifest.contains("\"status\": \"no_structured_surface\""),
+        "{manifest}"
+    );
     let _ = fs::remove_dir_all(&root);
 }

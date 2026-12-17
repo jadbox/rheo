@@ -1079,7 +1079,11 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
         .windows(2)
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
-    if let Some(code) = crate::code_prompts::maybe_build(&prompt, build_root.as_deref())? {
+    let json = args.iter().any(|arg| arg == "--json")
+        || crate::agent::prompt(&args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt));
+    if let Some(code) =
+        crate::code_prompts::maybe_build(&prompt, build_root.as_deref(), json)?
+    {
         return Ok(Some(code));
     }
     if let Some(code) = crate::code_prompts::maybe_update_function(&args, &prompt)? {
@@ -1091,7 +1095,7 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     if let Some(code) = crate::code_prompts::maybe_remove_impact(&args, &prompt)? {
         return Ok(Some(code));
     }
-    if let Some(code) = crate::code_prompts::maybe_program_plan(&prompt)? {
+    if let Some(code) = crate::code_prompts::maybe_program_plan(&prompt, json)? {
         return Ok(Some(code));
     }
     // A typed construction request owns the sentence, even when its page names
@@ -1106,6 +1110,23 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     if rheo_build::code_request(&prompt) {
         return Ok(None);
     }
+    if let Some(answer) = rheo_host::environment::answer(&prompt, build_root.as_deref()) {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "status": "ok",
+                    "kind": "environment",
+                    "basis": "Observed",
+                    "answer": answer,
+                }))
+                .map_err(|error| error.to_string())?
+            );
+        } else {
+            println!("{answer}");
+        }
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     let registry = crate::plugin_host::CliRegistry::load();
     let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext {
         question: &prompt,
@@ -1113,9 +1134,7 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     }) else {
         return Ok(None);
     };
-    if args.iter().any(|arg| arg == "--json")
-        || crate::agent::prompt(&args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt))
-    {
+    if json {
         println!("{}", output.json);
     } else {
         println!("{}", output.text);
@@ -1287,7 +1306,32 @@ fn maybe_construct(args: &[String]) -> Result<Option<ExitCode>, String> {
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     // A bare document name is resolved under `--root`, the sandbox the user
     // named; the handlers all see the absolute path.
-    let args = &absolutize_documents(args);
+    let args = absolutize_documents(args);
+    // A JSON directive is syntax, not prompt content: strip it before any
+    // route sees the sentence, and carry the mode as the `--json` flag.
+    let json_directive = args.iter().any(|arg| rheo_host::reflect::wants_json(arg));
+    let normalized: Vec<String> = if json_directive {
+        let mut out = Vec::with_capacity(args.len() + 1);
+        if !args.iter().any(|arg| arg == "--json") {
+            out.push("--json".to_string());
+        }
+        for arg in args {
+            if arg.starts_with('-') || Path::new(&arg).is_file() {
+                out.push(arg);
+            } else {
+                let stripped = rheo_host::reflect::strip_json_directive(&arg);
+                if !stripped.trim().is_empty() {
+                    out.push(stripped);
+                } else {
+                    out.push(arg);
+                }
+            }
+        }
+        out
+    } else {
+        args
+    };
+    let args = normalized.as_slice();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
         return Ok(ExitCode::SUCCESS);
@@ -1326,6 +1370,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(code);
     }
     if let Some(code) = crate::complex_answer::maybe_answer(args)? {
+        return Ok(code);
+    }
+    if let Some(code) = crate::writing::maybe_answer(args)? {
         return Ok(code);
     }
     if let Some(code) = crate::domain_answer::maybe_answer(args)? {
@@ -1408,16 +1455,23 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         )
         .ok();
         for question in &mut options.questions {
-            let Some(fact) = rheo_host::soft::match_assertion(question, &assertions) else {
+            let Some(matched) = rheo_host::soft::match_question(question, &assertions) else {
                 continue;
             };
+            let fact = matched.assertion;
             if source
                 .as_deref()
                 .is_some_and(|text| rheo_host::soft::known_or_conflict(text, fact))
             {
                 continue;
             }
-            print_soft_answer(question, fact, options.json, &options.document);
+            print_soft_answer(
+                question,
+                fact,
+                matched.agrees,
+                options.json,
+                &options.document,
+            );
             *question = String::new();
         }
     }
@@ -1489,6 +1543,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             }
         }
         let code = ask_one(&mut options)?;
+        if !options.json && code == 0 {
+            let _ = observe_options_prompt(&options, None);
+        }
         failed |= code != 0;
         severity = severity.max(code);
     }
@@ -1733,6 +1790,11 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         let path = root.join(first);
         (path.is_file() && is_document_file(&path)).then(|| (path, prompt.clone()))
     });
+    // A prompt that declares an assertion and asks its own yes/no question
+    // belongs to the soft-assertion route, not to workspace compaction.
+    if document.is_none() && rheo_host::soft::has_declared_match(&prompt) {
+        return Ok(None);
+    }
     // The shared request grammar classifies `.rhl` as a document (the
     // reader answers over programs too), so the rhl arm must accept both
     // target shapes — a File-only arm is unreachable for bare/@ targets
@@ -1931,11 +1993,57 @@ fn envelope_target(options: &Options) -> &Path {
 }
 
 fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
-    crate::json_out::print_envelope_with_model(
+    let refused = envelope.status() != rheo_effect::Status::Ok;
+    let refusal = refused.then_some(envelope.reason_code.as_str());
+    let observed = observe_options_prompt(options, refusal);
+    let participation = if refused {
+        observed
+            .as_ref()
+            .map(|(participation, event)| {
+                rheo_host::ledger::participation_json(
+                    participation,
+                    event.as_deref(),
+                    refusal,
+                )
+            })
+    } else {
+        None
+    };
+    crate::json_out::print_envelope_with_participation(
         envelope,
         envelope_target(options),
         options.model_id.as_deref(),
+        participation,
     );
+}
+
+/// Derive the observer participation for the current question and append one
+/// idempotent query event when a model ledger is present.
+fn observe_options_prompt(
+    options: &Options,
+    refusal: Option<&str>,
+) -> Option<(
+    rheo_reason::form_spec::FormParticipation,
+    Option<String>,
+)> {
+    let prompt = options.question().trim();
+    if prompt.is_empty() {
+        return None;
+    }
+    let learned = crate::library::learned_context();
+    if let Ok(dir) = rheo_host::model::model_dir(None)
+        && rheo_host::ledger::ledger_path(&dir).exists()
+    {
+        return rheo_host::ledger::observe_prompt_participation(
+            &dir,
+            prompt,
+            &learned,
+            refusal.map(str::to_string),
+        )
+        .ok();
+    }
+    let catalog = rheo_reason::form_spec::FormCatalog::from_context(&learned);
+    Some((catalog.participation_from_prompt(prompt), None))
 }
 
 /// S11 first slice: a similarity question over admitted kinds. The facts
@@ -2320,35 +2428,7 @@ fn answer_essence(options: &Options, phrase: &str) -> Option<u8> {
 }
 
 pub(crate) fn find_pack_file(name: &str) -> Option<std::path::PathBuf> {
-    let mut starts: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("RHEO_PACKS") {
-        let root = std::path::PathBuf::from(dir);
-        let path = root.join(name);
-        if path.is_file() {
-            return Some(path);
-        }
-        starts.push(root);
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Some(exe) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
-    {
-        starts.push(exe);
-    }
-    for start in starts {
-        let mut current = Some(start.as_path());
-        while let Some(dir) = current {
-            let path = dir.join("corpora/packs").join(name);
-            if path.is_file() {
-                return Some(path);
-            }
-            current = dir.parent();
-        }
-    }
-    None
+    rheo_host::paths::find_pack_file(name)
 }
 
 /// S11 choice inquiries against a versioned pack file. The pack is data;
@@ -2951,7 +3031,7 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
                 eprintln!("ledger: rebuild ({reason})");
             }
         }
-        let registry = rheo_read::plugin::Registry::with_defaults();
+        let registry = rheo_read::plugin::default_registry();
         let mut reply = rheo_read::query::reply_with_plugins(
             options.question(),
             &rheo_read::query::ReaderContext {
@@ -3893,6 +3973,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 library_implicit = true;
                 model_id = proposed_model;
                 path
+            }
+            None if questions
+                .iter()
+                .any(|question| rheo_host::soft::has_declared_match(question)) =>
+            {
+                // A declared assertion answers its own yes/no question without
+                // an attachment; the service applies the same law.
+                String::new()
             }
             None => {
                 return Err("no source named. Point at one:\n  \
@@ -5218,19 +5306,13 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
 fn print_soft_answer(
     question: &str,
     fact: &rheo_host::soft::SoftAssertion,
+    agrees: bool,
     json: bool,
     document: &str,
 ) {
+    let outcome = rheo_host::turn::soft_declared_outcome(fact, agrees, fact.turn, question);
     if json {
-        let rendered = Json::object(vec![
-            ("question", Json::string(question)),
-            ("status", Json::string("answer")),
-            ("reason", Json::Null),
-            ("tier", Json::string("user_asserted")),
-            ("soft_fact", Json::string(&fact.sentence)),
-            ("rows", Json::Array(Vec::new())),
-        ])
-        .render();
+        let rendered = outcome.json.to_string();
         let target = if document.is_empty() {
             Path::new(".")
         } else {
@@ -5238,7 +5320,7 @@ fn print_soft_answer(
         };
         crate::json_out::print_json_text(&rendered, target);
     } else {
-        println!("answer: yes — user asserted (soft fact: {})", fact.sentence);
+        println!("{}", outcome.render(false));
     }
 }
 
@@ -5797,29 +5879,34 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     {
         println!("source: {}", name.to_string_lossy());
     }
-    write_reader_output(&output, json, model_id.as_deref())?;
+    write_reader_output(&output, json, model_id.as_deref(), Path::new(&document))?;
     std::io::stderr()
         .write_all(&output.stderr)
         .map_err(|error| format!("stderr: {error}"))?;
     Ok(code as u8)
 }
 
-/// Relay a reader answer; when the shape model proposed the library candidate,
-/// pin `model_id` on the machine answer.
+/// Relay a reader answer; pin the verified model snapshot, and when the shape
+/// model proposed the library candidate, pin `model_id` on the machine answer.
 fn write_reader_output(
     output: &std::process::Output,
     json: bool,
     model_id: Option<&str>,
+    target: &Path,
 ) -> Result<(), String> {
-    if json
-        && let Some(model_id) = model_id
-        && let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&output.stdout)
-        && let Some(object) = value.as_object_mut()
-    {
-        object.insert("model_id".to_string(), serde_json::json!(model_id));
-        let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
-        println!("{text}");
-        return Ok(());
+    if json && let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
+        let mut changed = rheo_host::session::pin_model_snapshot(&mut value, target);
+        if let Some(model_id) = model_id
+            && let Some(object) = value.as_object_mut()
+        {
+            object.insert("model_id".to_string(), serde_json::json!(model_id));
+            changed = true;
+        }
+        if changed {
+            let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+            println!("{text}");
+            return Ok(());
+        }
     }
     std::io::stdout()
         .write_all(&output.stdout)
@@ -5898,35 +5985,7 @@ fn check_support_row(
 
 /// `RHEO_LEXICONS`, the working directory, or the checkout above the binary.
 pub(crate) fn find_lexicons() -> Option<(std::path::PathBuf, Option<std::path::PathBuf>)> {
-    let mut starts: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
-        starts.push(std::path::PathBuf::from(dir));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Some(exe) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
-    {
-        starts.push(exe);
-    }
-    for start in starts {
-        let mut current = Some(start.as_path());
-        while let Some(dir) = current {
-            let roots = [dir.to_path_buf(), dir.join("training/lexicons")];
-            if let Some(root) = roots
-                .into_iter()
-                .find(|root| root.join("wordnet-3.1/dict").is_dir())
-            {
-                let wordnet = root.join("wordnet-3.1/dict");
-                let verbnet = root.join("verbnet-3.3");
-                return Some((wordnet, verbnet.is_dir().then_some(verbnet)));
-            }
-            current = dir.parent();
-        }
-    }
-    None
+    rheo_host::paths::find_lexicons()
 }
 
 fn rest_cache(args: &[String]) -> Option<String> {
@@ -8329,6 +8388,7 @@ fn unknown(options: &Options, message: &str) -> u8 {
         envelope.reason = message.to_string();
         emit_envelope(&envelope, options);
     } else {
+        let _ = observe_options_prompt(options, Some("no_attested_answer"));
         println!("unknown: {message}");
     }
     1
@@ -8344,6 +8404,7 @@ fn refuse(options: &Options, message: &str) -> u8 {
         );
         emit_envelope(&envelope, options);
     } else {
+        let _ = observe_options_prompt(options, Some("unsupported_request"));
         println!("refused: {message}");
     }
     1
@@ -8369,6 +8430,13 @@ fn refusal_envelope(
     envelope.reason_code = code.to_string();
     envelope.reason = reason.to_string();
     envelope.next = vec!["rephrase the question or add a source".to_string()];
+    if let Some((participation, _)) = observe_options_prompt(options, Some(code)) {
+        envelope.next.push(format!(
+            "{} latent form(s) and {} revision trigger(s) recorded in `participation`",
+            participation.latent.len(),
+            participation.falsifiers.len()
+        ));
+    }
     envelope
 }
 

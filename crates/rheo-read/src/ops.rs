@@ -3952,7 +3952,7 @@ fn admitted_event_keys(graph: &GraphReport) -> BTreeSet<[String; 4]> {
 /// A number's identity is what it asserts (unit, dimension, value, role,
 /// subject), not the sentence that happens to carry it. A table row is data and
 /// is outside the prose number ledger.
-fn numeric_claim_keys(audit: &plugin_lp::prose::Audit) -> BTreeSet<[String; 5]> {
+fn numeric_claim_keys(audit: &rheo_prose_audit::Audit) -> BTreeSet<[String; 5]> {
     audit
         .claims
         .iter()
@@ -3970,7 +3970,7 @@ fn numeric_claim_keys(audit: &plugin_lp::prose::Audit) -> BTreeSet<[String; 5]> 
 }
 
 /// Normalize a document through `reader::pages` so markdown page-break comments
-/// and `file:///` lines are stripped before `plugin_lp::prose::audit`.
+/// and `file:///` lines are stripped before `rheo_prose_audit::audit`.
 /// One sentence for matching: whitespace is the reader's layout, not the
 /// claim. The LP audit and the sentence reader disagree on a wrapped line.
 fn sentence_key(text: &str) -> String {
@@ -4387,7 +4387,7 @@ fn invariance_base(original_slice: &str, graph: &GraphReport) -> InvarianceBase 
     InvarianceBase {
         claims: admitted_claim_keys(graph),
         events: admitted_event_keys(graph),
-        numbers: numeric_claim_keys(&plugin_lp::prose::audit(&page_normalized_text(
+        numbers: numeric_claim_keys(&rheo_prose_audit::audit(&page_normalized_text(
             original_slice,
         ))),
     }
@@ -4414,7 +4414,7 @@ fn verify_with_base(
     let after_idx = index::build_filtered(compacted_text, roster, Some(wordnet));
     let after_norm = page_normalized_text(compacted_text);
     let after_graph = graph::build(compacted_text, &after_idx, wordnet);
-    let after_lp = plugin_lp::prose::audit(&after_norm);
+    let after_lp = rheo_prose_audit::audit(&after_norm);
     if profile {
         eprintln!(
             "  verify after (index+graph+audit): {} ms",
@@ -5347,7 +5347,7 @@ fn compact_prose_inner(
     }
     let mut retained_claim_ids: BTreeSet<String> = BTreeSet::new();
     let mut allowed: BTreeSet<CanonicalClaimKey> = BTreeSet::new();
-    let lp_audit = plugin_lp::prose::audit(&page_normalized_text(&slice_text));
+    let lp_audit = rheo_prose_audit::audit(&page_normalized_text(&slice_text));
 
     // Index admitted claims, admitted events, and numeric constraints by (page, sentence) / sentence.
     let mut claims_by_span: BTreeMap<(usize, String), Vec<&crate::graph::ClaimRow>> =
@@ -5715,7 +5715,7 @@ fn compact_prose_inner(
             sentence_loop_start.elapsed().as_millis()
         );
     }
-    // Integrated illogicality weed: consistency::check + plugin_lp::prose findings.
+    // Integrated illogicality weed: consistency::check + rheo_prose_audit findings.
     let weed_start = std::time::Instant::now();
     let mut weed_findings = Vec::new();
     let (start_p, end_p) = page_range.unwrap_or((1, usize::MAX));
@@ -5795,7 +5795,7 @@ fn compact_prose_inner(
     if knowledge.is_none() {
         for finding in &lp_audit.findings {
             match finding {
-            plugin_lp::prose::Finding::DimensionError {
+            rheo_prose_audit::Finding::DimensionError {
                 section,
                 sentence,
                 left_unit,
@@ -5811,7 +5811,7 @@ fn compact_prose_inner(
                 left: None,
                 right: None,
             }),
-            plugin_lp::prose::Finding::Overrun(overrun) => weed_findings.push(WeedFinding {
+            rheo_prose_audit::Finding::Overrun(overrun) => weed_findings.push(WeedFinding {
                 kind: "overrun".to_string(),
                 page: None,
                 detail: format!(
@@ -5823,7 +5823,7 @@ fn compact_prose_inner(
                 left: None,
                 right: None,
             }),
-            plugin_lp::prose::Finding::Unattributed { unit, bounds } => {
+            rheo_prose_audit::Finding::Unattributed { unit, bounds } => {
                 weed_findings.push(WeedFinding {
                     kind: "unattributed_bound".to_string(),
                     page: None,

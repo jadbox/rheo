@@ -226,16 +226,6 @@ fn recipe_blocks(lines: &[String]) -> Vec<RecipeBlock> {
     out
 }
 
-fn next_nonempty_raw(lines: &[String], mut index: usize) -> Option<usize> {
-    while index < lines.len() {
-        if !lines[index].trim().is_empty() {
-            return Some(index);
-        }
-        index += 1;
-    }
-    None
-}
-
 fn numbered_heading_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^(\d+(?:\.\d+)+)\.?\s+(.+)$").unwrap())
@@ -278,7 +268,7 @@ fn numbered_headings(lines: &[String]) -> Vec<NumberedHeading> {
         {
             continue;
         }
-        if let Some(next) = next_nonempty_raw(lines, index + 1) {
+        if let Some(next) = next_nonempty(lines, index + 1) {
             let following = lines[next].trim();
             if following.chars().all(|ch| ch.is_ascii_digit()) || re.is_match(following) {
                 continue;
@@ -656,7 +646,7 @@ fn theory_blocks(lines: &[String]) -> Vec<TheoryBlock> {
             && block.kind != "article"
             && block.kind != "chapter"
             && block.kind != "part"
-            && let Some(next) = next_nonempty_raw(lines, index + 1)
+            && let Some(next) = next_nonempty(lines, index + 1)
         {
             block.end_line = next + 1;
         }
@@ -697,7 +687,7 @@ fn strip_code_prefixes(mut line: &str) -> &str {
     }
 }
 
-fn code_ident_after(rest: &str) -> (&str, &str) {
+pub(crate) fn code_ident_after(rest: &str) -> (&str, &str) {
     let rest = rest.trim_start();
     let ident = rest
         .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')

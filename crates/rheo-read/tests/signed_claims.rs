@@ -10,6 +10,27 @@ fn is(word: &str) -> bool {
     matches!(word, "is" | "are")
 }
 
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+fn undivided_book() -> Option<std::path::PathBuf> {
+    let root = root();
+    [
+        std::env::var_os("RHEO_UNDIVIDED_MD").map(std::path::PathBuf::from),
+        std::env::var_os("RHEO_UNDIVIDED").map(std::path::PathBuf::from),
+        Some(root.join("../The_Undivided_universe.md")),
+        Some(root.join("corpora/text/The_Undivided_universe.md")),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|path| path.is_file())
+}
+
 #[test]
 fn a_condition_scopes_the_contradiction_in_a_document() {
     let text = "When the tank is full, the pump is off.\nWhen the tank is full, the pump is not off.\nThe pump is off.\n";
@@ -40,19 +61,18 @@ fn a_known_opposite_pair_is_the_packs_contradiction() {
 
 #[test]
 fn the_undivided_claims_enter_the_pack_without_a_false_pair() {
-    let path = std::path::Path::new(
-        "/home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md",
-    );
-    if !path.exists() {
+    let Some(path) = undivided_book() else {
         assert!(
             std::env::var_os("RHEO_REQUIRE_INPUTS").is_none(),
             "RHEO_REQUIRE_INPUTS=1 set, but the Undivided book is missing"
         );
+        eprintln!(
+            "skip: Undivided book not found; set RHEO_UNDIVIDED_MD or place it under corpora/text"
+        );
         return;
-    }
-    let text = std::fs::read_to_string(path).expect("book");
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../training/lexicons/wordnet-3.1/dict");
+    };
+    let text = std::fs::read_to_string(&path).expect("book");
+    let dir = root().join("training/lexicons/wordnet-3.1/dict");
     let wordnet = rheo_read::wordnet::WordNet::load_cached(
         &dir,
         Some(&rheo_read::wordnet::shared_cache_dir()),

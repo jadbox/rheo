@@ -11,17 +11,40 @@
 //! and a tick loop. Snake is an instance; Tetris and Pac-Man need new
 //! components, not a new path.
 
-use rheo_reason::program_plan::{ComponentKind, ProgramPlan, Realization};
+use rheo_reason::form_spec::{FormCatalog, FormParticipation};
+use rheo_reason::holomovement::{
+    ActiveArtifact, ActiveInformationGraph, ActivePremise, MirrorReport,
+    mirror_report_from_participation,
+};
+use rheo_reason::learned::LearnedContext;
+use rheo_reason::presentation::Role;
+use rheo_reason::program_plan::{
+    CliSurface, ComponentKind, PlanSurface, ProgramComponent, ProgramPlan, Realization,
+    application_plan, apply_learned,
+};
+use rheo_reason::template::LearnedTemplate;
 use std::collections::BTreeMap;
 
 /// A generated program: its files, and the provenance of each part.
-#[derive(Debug, Clone, PartialEq, Eq)]
+use crate::test_plan::TestPlan;
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct GeneratedProgram {
     pub files: Vec<(String, String)>,
     /// Parts discharged by a named law.
     pub derived: Vec<String>,
     /// Parts discharged by a declared template.
     pub templated: Vec<String>,
+    /// A deterministic behavior plan; execution lives in `rheo-host`.
+    pub test_plan: Option<TestPlan>,
+    /// Participatory query receipt for the plan/prompt that produced this
+    /// program: active forms, latent forms and falsifiers.
+    pub participation: FormParticipation,
+    /// Active-information graph from demand through premises to every emitted
+    /// artifact; advisory forms are separated from causal ones.
+    pub active_information: Option<ActiveInformationGraph>,
+    /// Limited-mirror report naming omissions and revision triggers.
+    pub mirror_report: Option<MirrorReport>,
 }
 
 impl GeneratedProgram {
@@ -31,51 +54,377 @@ impl GeneratedProgram {
             .find(|(name, _)| name == path)
             .map(|(_, source)| source.as_str())
     }
+
+    /// Cite the active premise and mirror receipt in every emitted source and
+    /// test artifact that does not already carry the full header.
+    pub fn cite_movement(&mut self) {
+        let Some(graph) = &self.active_information else {
+            return;
+        };
+        let Some(mirror) = &self.mirror_report else {
+            return;
+        };
+        let premise = graph
+            .premises
+            .iter()
+            .find(|premise| premise.causal)
+            .map(|premise| premise.id.clone())
+            .unwrap_or_else(|| "demand:prompt".to_string());
+        let artifact = graph
+            .artifacts
+            .first()
+            .map(|artifact| artifact.id.clone())
+            .unwrap_or_else(|| "program".to_string());
+        let line = format!(
+            "//! Movement premise: {premise} -> {artifact}; mirror receipt: {} omission(s), {} revision trigger(s); graph {}\n",
+            mirror.omissions.len(),
+            mirror.revision_triggers.len(),
+            graph.digest()
+        );
+        for (path, source) in &mut self.files {
+            if !(path.ends_with(".rs") || path.ends_with(".ts")) {
+                continue;
+            }
+            if source.contains("Active information:")
+                || source.contains("Limited mirror:")
+                || source.contains("Movement premise:")
+            {
+                continue;
+            }
+            *source = format!("{line}{source}");
+        }
+    }
+}
+
+fn derived_component(kind: ComponentKind, obligation: &str, law: &'static str) -> ProgramComponent {
+    ProgramComponent {
+        kind,
+        obligation: obligation.to_string(),
+        realization: Realization::Derived(law),
+        params: Vec::new(),
+        support: Vec::new(),
+    }
+}
+
+fn template_component(
+    kind: ComponentKind,
+    obligation: &str,
+    template: &'static str,
+    support: &[&'static str],
+) -> ProgramComponent {
+    ProgramComponent {
+        kind,
+        obligation: obligation.to_string(),
+        realization: Realization::Template(template),
+        params: Vec::new(),
+        support: support.to_vec(),
+    }
+}
+
+pub(crate) fn prompt_graph(
+    participation: &FormParticipation,
+    output_digest: String,
+    surface: &str,
+) -> Option<ActiveInformationGraph> {
+    let mut ids: Vec<String> = participation.active.to_vec();
+    if ids.is_empty() {
+        ids.push("demand:prompt".to_string());
+    }
+    let mut premises = Vec::new();
+    let mut artifacts = Vec::new();
+    let mut edges = Vec::new();
+    for (index, id) in ids.into_iter().enumerate() {
+        let premise_id = if id.starts_with("form:") || id.starts_with("demand:") {
+            id
+        } else {
+            format!("form:{id}")
+        };
+        premises.push(ActivePremise {
+            id: premise_id.clone(),
+            causal: true,
+            witness: Some(format!(
+                "prompt:{surface}:{}",
+                participation.demand_effects.join(",")
+            )),
+        });
+        let artifact_id = format!("program:{surface}:{index}");
+        artifacts.push(ActiveArtifact {
+            id: artifact_id.clone(),
+            premise: premise_id.clone(),
+            witness: Some(format!("output:{output_digest}")),
+        });
+        edges.push(("demand".to_string(), premise_id.clone()));
+        edges.push((premise_id, artifact_id));
+    }
+    let graph = ActiveInformationGraph {
+        demand: participation.demand_effects.clone(),
+        premises,
+        artifacts,
+        advisory: Vec::new(),
+        edges,
+        output_digest,
+    };
+    graph.verify().ok()?;
+    Some(graph)
+}
+
+fn files_digest(files: &[(String, String)]) -> String {
+    let mut text = String::new();
+    for (path, source) in files {
+        text.push_str(path);
+        text.push('\0');
+        text.push_str(source);
+        text.push('\0');
+    }
+    format!(
+        "{:016x}",
+        rheo_reason::canonical::fnv1a64(text.as_bytes())
+    )
+}
+
+pub(crate) fn movement_for_prompt(
+    request: &str,
+    learned: &LearnedContext,
+    files: &[(String, String)],
+    surface: &str,
+) -> (
+    FormParticipation,
+    Option<ActiveInformationGraph>,
+    Option<MirrorReport>,
+) {
+    let catalog = FormCatalog::from_context(learned);
+    let participation = catalog.participation_from_prompt(request);
+    let mirror = Some(mirror_report_from_participation(
+        &participation,
+        surface,
+    ));
+    let graph = prompt_graph(&participation, files_digest(files), surface);
+    (participation, graph, mirror)
+}
+
+/// Header lines citing active premises, artifacts and the limited mirror.
+pub(crate) fn movement_header(plan: &ProgramPlan) -> String {
+    let mut out = String::new();
+    let graph = plan.active_information().ok();
+    if let Some(graph) = &graph {
+        out.push_str("//!\n//! Active information:\n");
+        for premise in &graph.premises {
+            if !premise.causal {
+                continue;
+            }
+            out.push_str(&format!(
+                "//! - premise {} [causal] {}\n",
+                premise.id,
+                premise.witness.as_deref().unwrap_or("")
+            ));
+        }
+        if !graph.advisory.is_empty() {
+            out.push_str(&format!("//! - advisory forms: {}\n", graph.advisory.len()));
+        }
+        for artifact in &graph.artifacts {
+            out.push_str(&format!(
+                "//! - artifact {} <- {}\n",
+                artifact.id, artifact.premise
+            ));
+        }
+    }
+    let mirror = plan.mirror_report();
+    if !mirror.omissions.is_empty() || !mirror.revision_triggers.is_empty() {
+        let receipt = graph
+            .as_ref()
+            .map(|graph| graph.digest())
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "//!\n//! Limited mirror: surface `{}` omits {} latent form(s); {} revision trigger(s); receipt {receipt}\n",
+            plan.surface.label(),
+            mirror.omissions.len(),
+            mirror.revision_triggers.len()
+        ));
+    }
+    out
+}
+
+pub(crate) fn learned_application_header(request: &str, plan: &ProgramPlan) -> String {
+    let mut header = format!("//! Generated by rheo from: {request}\n");
+    if !plan.learned.is_empty() {
+        header.push_str("//!\n//! Learned forms");
+        if let Some(model) = &plan.learned_model {
+            header.push_str(&format!(" (model {model})"));
+        }
+        header.push_str(":\n");
+        for contribution in &plan.learned {
+            header.push_str(&format!(
+                "//! - {} [{}{}]\n",
+                contribution.summary(),
+                if contribution.is_causal() {
+                    "causal "
+                } else {
+                    ""
+                },
+                contribution.causal_label()
+            ));
+        }
+    }
+    header.push_str(&movement_header(plan));
+    header
+}
+
+pub(crate) fn append_replay(mut source: String, plan: &ProgramPlan) -> String {
+    if let Some(replay) = rheo_reason::learned::replay_source(plan) {
+        if !source.ends_with('\n') {
+            source.push('\n');
+        }
+        source.push('\n');
+        source.push_str(&replay);
+    }
+    source
+}
+
+/// Code/test-digest report for learned contributions on an emitted program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnedCodeReceipt {
+    pub code_digest: String,
+    pub causal: Vec<String>,
+    pub commentary: Vec<String>,
+}
+
+pub fn learned_code_receipt(plan: &ProgramPlan, source: &str) -> LearnedCodeReceipt {
+    let mut causal = Vec::new();
+    let mut commentary = Vec::new();
+    for contribution in &plan.learned {
+        let label = format!(
+            "{}/{}:{}",
+            contribution.scheme,
+            contribution.form,
+            contribution.causal_label()
+        );
+        if contribution.is_causal() {
+            causal.push(label);
+        } else {
+            commentary.push(label);
+        }
+    }
+    LearnedCodeReceipt {
+        code_digest: format!(
+            "{:016x}",
+            rheo_reason::canonical::fnv1a64(source.as_bytes())
+        ),
+        causal,
+        commentary,
+    }
 }
 
 /// A line-stream CLI: read lines from stdin, keep the ones the request's
-/// predicate admits, count them, print the count. The predicate is the only
-/// derived part; the IO and the main loop are declared templates.
+/// predicate admits, count them, print the count.
 pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
-    // "command line" names the program, not what it counts: a word-count
-    // request that says "command line tool" must not be read as counting lines.
+    assemble_lines_with_learned(request, &LearnedContext::default())
+}
+
+fn lines_predicate(request: &str) -> Result<&'static str, String> {
     let lower = request
         .to_lowercase()
         .replace("command line", "cli")
         .replace("command-line", "cli");
-    let (predicate, sample, expected) = if lower.contains("non-empty") || lower.contains("nonempty")
-    {
-        ("!line.trim().is_empty()", "a\\n\\nb\\n", "2")
+    if lower.contains("non-empty") || lower.contains("nonempty") {
+        Ok("!line.trim().is_empty()")
     } else if lower.contains("empty") {
-        ("line.trim().is_empty()", "\\n\\na\\n", "2")
+        Ok("line.trim().is_empty()")
     } else if lower.contains("line") && lower.contains("count") {
-        ("true", "a\\nb\\n", "2")
+        Ok("true")
     } else {
-        return Err("a lines cli needs a predicate: `non-empty` or `empty`".to_string());
+        Err("a lines cli needs a predicate: `non-empty` or `empty`".to_string())
+    }
+}
+
+fn lines_fixture(predicate: &str) -> (&'static str, &'static str) {
+    if predicate.contains("!line.trim().is_empty()") {
+        ("a\\n\\nb\\n", "2")
+    } else if predicate.contains("line.trim().is_empty()") {
+        ("\\n\\na\\n", "2")
+    } else {
+        ("a\\nb\\n", "2")
+    }
+}
+
+pub fn plan_lines(request: &str) -> Result<ProgramPlan, String> {
+    let predicate = lines_predicate(request)?;
+    let components = vec![
+        derived_component(
+            ComponentKind::Parse,
+            "read lines from stdin",
+            "line stream parse",
+        ),
+        derived_component(
+            ComponentKind::Validate,
+            "keep only lines that satisfy the predicate",
+            "line predicate",
+        ),
+        template_component(
+            ComponentKind::Respond,
+            "count accepted lines and print the total",
+            "lines_main",
+            &["lines_test"],
+        ),
+    ];
+    Ok(application_plan(
+        "linecount",
+        PlanSurface::Cli(CliSurface::Lines {
+            predicate: predicate.to_string(),
+        }),
+        components,
+    ))
+}
+
+/// Assemble the line-stream CLI with learned template overrides applied.
+pub fn assemble_lines_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_lines(request)?, learned)?;
+    assemble_lines_from_plan(request, &plan)
+}
+
+pub fn assemble_lines_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
+    let PlanSurface::Cli(CliSurface::Lines { predicate }) = &plan.surface else {
+        return Err("assemble_lines_from_plan needs a lines CLI surface".to_string());
     };
-    let binary = "linecount";
+    let binary = plan.name.as_str();
+    let (sample, expected) = lines_fixture(predicate);
     let mut bindings = BTreeMap::new();
-    bindings.insert("predicate", predicate.to_string());
+    bindings.insert("predicate", predicate.clone());
     bindings.insert("binary", binary.to_string());
     bindings.insert("sample", sample.to_string());
     bindings.insert("expected", expected.to_string());
-    let main = bind("lines_main", &bindings)?;
-    let test = bind("lines_test", &bindings)?;
+    let (main, main_name) = bind_with_learned("lines_main", &bindings, &plan.learned_templates)?;
+    let (test, test_name) = bind_with_learned("lines_test", &bindings, &plan.learned_templates)?;
     let cargo = format!(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
-    Ok(GeneratedProgram {
+    let header = learned_application_header(request, plan);
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             (
                 "src/main.rs".to_string(),
-                format!("//! Generated by rheo from: {request}\n\n{main}"),
+                append_replay(format!("{header}\n{main}"), plan),
             ),
             ("tests/run.rs".to_string(), test),
         ],
         derived: vec!["predicate".to_string()],
-        templated: vec!["lines_main".to_string(), "lines_test".to_string()],
-    })
+        templated: vec![
+            main_name.unwrap_or_else(|| "lines_main".to_string()),
+            test_name.unwrap_or_else(|| "lines_test".to_string()),
+        ],
+        test_plan: None,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// A persistent task list: a command-line store with add/list/done/pending,
@@ -92,42 +441,94 @@ pub fn is_task_list(request: &str) -> bool {
     unit && cli && persist && !lower.contains("word") && !lower.contains("line count")
 }
 
+pub fn plan_task_list(_request: &str) -> Result<ProgramPlan, String> {
+    let components = vec![
+        derived_component(
+            ComponentKind::Parse,
+            "parse task commands and titles",
+            "task command parse",
+        ),
+        derived_component(
+            ComponentKind::Validate,
+            "check task command transitions",
+            "task transition law",
+        ),
+        template_component(
+            ComponentKind::Persist,
+            "persist tasks in a text store",
+            "task_store",
+            &[],
+        ),
+        template_component(
+            ComponentKind::Entry,
+            "run task commands and print results",
+            "task_main",
+            &["task_lib", "task_test"],
+        ),
+    ];
+    Ok(application_plan(
+        "tasklist",
+        PlanSurface::Cli(CliSurface::Tasks),
+        components,
+    ))
+}
+
 pub fn assemble_task_list(request: &str) -> Result<GeneratedProgram, String> {
+    let plan = plan_task_list(request)?;
+    assemble_task_list_from_plan(request, &plan)
+}
+
+pub fn assemble_task_list_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_task_list(request)?, learned)?;
+    assemble_task_list_from_plan(request, &plan)
+}
+
+pub fn assemble_task_list_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
     let binary = "tasklist";
     let mut bindings = BTreeMap::new();
     bindings.insert("binary", binary.to_string());
-    let lib = bind("task_lib", &bindings)?;
-    let store = bind("task_store", &bindings)?;
-    let main = bind("task_main", &bindings)?;
-    let test = bind("task_test", &bindings)?;
+    let (lib, lib_name) = bind_with_learned("task_lib", &bindings, &plan.learned_templates)?;
+    let (store, store_name) = bind_with_learned("task_store", &bindings, &plan.learned_templates)?;
+    let (main, main_name) = bind_with_learned("task_main", &bindings, &plan.learned_templates)?;
+    let (test, test_name) = bind_with_learned("task_test", &bindings, &plan.learned_templates)?;
     let cargo = format!(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nname = \"{binary}\"\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
-    Ok(GeneratedProgram {
+    let header = learned_application_header(request, plan);
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
-            (
-                "src/lib.rs".to_string(),
-                format!("//! Generated by rheo from: {request}\n\n{lib}"),
-            ),
+            ("src/lib.rs".to_string(), format!("{header}\n{lib}")),
             (
                 "src/store.rs".to_string(),
                 format!("//! Generated by rheo from: {request}\n\n{store}"),
             ),
             (
                 "src/main.rs".to_string(),
-                format!("//! Generated by rheo from: {request}\n\n{main}"),
+                append_replay(format!("{header}\n{main}"), plan),
             ),
             ("tests/cli.rs".to_string(), test),
         ],
         derived: Vec::new(),
         templated: vec![
-            "task_lib".to_string(),
-            "task_store".to_string(),
-            "task_main".to_string(),
-            "task_test".to_string(),
+            lib_name.unwrap_or_else(|| "task_lib".to_string()),
+            store_name.unwrap_or_else(|| "task_store".to_string()),
+            main_name.unwrap_or_else(|| "task_main".to_string()),
+            test_name.unwrap_or_else(|| "task_test".to_string()),
         ],
-    })
+        test_plan: None,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// Whether the request asks for a word-frequency report over a stream.
@@ -161,37 +562,88 @@ pub fn is_word_count(request: &str) -> bool {
 }
 
 /// The word-count family: one number, the words on the stream.
+pub fn plan_word_count(_request: &str) -> Result<ProgramPlan, String> {
+    let components = vec![
+        derived_component(
+            ComponentKind::Parse,
+            "tokenize the input stream",
+            "stream tokenization",
+        ),
+        derived_component(
+            ComponentKind::Transform,
+            "count words across the stream",
+            "word count",
+        ),
+        template_component(
+            ComponentKind::Respond,
+            "count words and print the total",
+            "words_main",
+            &["words_test"],
+        ),
+    ];
+    Ok(application_plan(
+        "wordcount",
+        PlanSurface::Cli(CliSurface::Words),
+        components,
+    ))
+}
+
 pub fn assemble_word_count(request: &str) -> Result<GeneratedProgram, String> {
+    let plan = plan_word_count(request)?;
+    assemble_word_count_from_plan(request, &plan)
+}
+
+pub fn assemble_word_count_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_word_count(request)?, learned)?;
+    assemble_word_count_from_plan(request, &plan)
+}
+
+pub fn assemble_word_count_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
     let binary = "wordcount";
     let mut bindings = BTreeMap::new();
     bindings.insert("binary", binary.to_string());
-    // Two lines, three words: the sample states the unit, not the count.
     bindings.insert("sample", "a b\\nc\\n".to_string());
     bindings.insert("expected", "3".to_string());
-    let main = bind("words_main", &bindings)?;
-    let test = bind("words_test", &bindings)?;
+    let (main, main_name) = bind_with_learned("words_main", &bindings, &plan.learned_templates)?;
+    let (test, test_name) = bind_with_learned("words_test", &bindings, &plan.learned_templates)?;
     let cargo = format!(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
-    Ok(GeneratedProgram {
+    let header = learned_application_header(request, plan);
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             (
                 "src/main.rs".to_string(),
-                format!("//! Generated by rheo from: {request}\n\n{main}"),
+                append_replay(format!("{header}\n{main}"), plan),
             ),
             ("tests/run.rs".to_string(), test),
         ],
         derived: vec!["unit".to_string()],
-        templated: vec!["words_main".to_string(), "words_test".to_string()],
-    })
+        templated: vec![
+            main_name.unwrap_or_else(|| "words_main".to_string()),
+            test_name.unwrap_or_else(|| "words_test".to_string()),
+        ],
+        test_plan: None,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// The counting family: a map from token to count, ordered by count and cut
 /// at a limit. The limit is the sentence's own number.
-pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
+fn counts_limit(request: &str) -> usize {
     let lower = request.to_lowercase();
-    let limit = [
+    [
         ("twenty", 20),
         ("ten", 10),
         ("five", 5),
@@ -207,32 +659,89 @@ pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
             .find(|digits| !digits.is_empty())
             .and_then(|digits| digits.parse::<usize>().ok())
     })
-    .unwrap_or(10);
+    .unwrap_or(10)
+}
+
+pub fn plan_counts(request: &str) -> Result<ProgramPlan, String> {
+    let limit = counts_limit(request);
+    let components = vec![
+        derived_component(
+            ComponentKind::Parse,
+            "tokenize the input stream",
+            "stream tokenization",
+        ),
+        derived_component(
+            ComponentKind::Transform,
+            "rank token frequencies and cut at the limit",
+            "frequency ranking",
+        ),
+        template_component(
+            ComponentKind::Respond,
+            "print the ranked frequency report",
+            "counts_main",
+            &["counts_test"],
+        ),
+    ];
+    Ok(application_plan(
+        "wordcount",
+        PlanSurface::Cli(CliSurface::Counts { limit }),
+        components,
+    ))
+}
+
+pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
+    let plan = plan_counts(request)?;
+    assemble_counts_from_plan(request, &plan)
+}
+
+pub fn assemble_counts_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_counts(request)?, learned)?;
+    assemble_counts_from_plan(request, &plan)
+}
+
+pub fn assemble_counts_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
+    let PlanSurface::Cli(CliSurface::Counts { limit }) = &plan.surface else {
+        return Err("assemble_counts_from_plan needs a counts CLI surface".to_string());
+    };
     let binary = "wordcount";
     let mut bindings = BTreeMap::new();
     bindings.insert("limit", limit.to_string());
     bindings.insert("binary", binary.to_string());
-    // Count order then word order, so the report is total.
     bindings.insert("sample", "a b\\nb c\\nb\\n".to_string());
     bindings.insert("expected", "3\\tb\\n1\\ta\\n1\\tc".to_string());
-    let main = bind("counts_main", &bindings)?;
-    let test = bind("counts_test", &bindings)?;
+    let (main, main_name) = bind_with_learned("counts_main", &bindings, &plan.learned_templates)?;
+    let (test, test_name) = bind_with_learned("counts_test", &bindings, &plan.learned_templates)?;
     let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
-         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
+        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
-    Ok(GeneratedProgram {
+    let header = learned_application_header(request, plan);
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             (
                 "src/main.rs".to_string(),
-                format!("//! Generated by rheo from: {request}\n\n{main}"),
+                append_replay(format!("{header}\n{main}"), plan),
             ),
             ("tests/run.rs".to_string(), test),
         ],
         derived: Vec::new(),
-        templated: vec!["counts_main".to_string(), "counts_test".to_string()],
-    })
+        templated: vec![
+            main_name.unwrap_or_else(|| "counts_main".to_string()),
+            test_name.unwrap_or_else(|| "counts_test".to_string()),
+        ],
+        test_plan: None,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// The constant the derived functions quote, for any rectangular run board.
@@ -359,15 +868,28 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
     let package =
         "{\n  \"name\": \"tictactoe\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n"
             .to_string();
-    Ok(GeneratedProgram {
-        files: vec![
-            ("package.json".to_string(), package),
-            ("src/game.ts".to_string(), game),
-            ("src/game.test.ts".to_string(), test),
-        ],
+    let files = vec![
+        ("package.json".to_string(), package),
+        ("src/game.ts".to_string(), game),
+        ("src/game.test.ts".to_string(), test),
+    ];
+    let (participation, active_information, mirror_report) = movement_for_prompt(
+        request,
+        &LearnedContext::default(),
+        &files,
+        "typescript",
+    );
+    let mut program = GeneratedProgram {
+        files,
         derived,
         templated: vec!["marks_ts_test".to_string()],
-    })
+        test_plan: None,
+        participation,
+        active_information,
+        mirror_report,
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// The target language of a span. The laws are shared; a *declared expression*
@@ -444,13 +966,117 @@ pub struct Board<'a> {
     pub run: usize,
     pub gravity: bool,
     pub binary: &'a str,
-    main: &'a str,
-    test: &'a str,
+    main: &'static str,
+    test: &'static str,
+}
+
+/// Build the application plan for one board shape.
+pub fn plan_board_game(board: &Board<'_>, _request: &str) -> Result<ProgramPlan, String> {
+    let components = vec![
+        derived_component(
+            ComponentKind::Board,
+            "board is a rectangle of cells",
+            "literal board size",
+        ),
+        derived_component(
+            ComponentKind::Place,
+            if board.gravity {
+                "a mark drops to the lowest free row"
+            } else {
+                "a mark is placed on a free cell"
+            },
+            if board.gravity {
+                "drop law"
+            } else {
+                "place law"
+            },
+        ),
+        derived_component(
+            ComponentKind::Win,
+            "a run of equal marks wins",
+            "run winner law",
+        ),
+        derived_component(ComponentKind::Turn, "the next mark alternates", "turn law"),
+        derived_component(
+            ComponentKind::Render,
+            "every board cell is rendered once",
+            "render law",
+        ),
+        template_component(
+            ComponentKind::Entry,
+            "run the board game and its tests",
+            board.main,
+            &[board.test],
+        ),
+    ];
+    Ok(application_plan(
+        board.binary,
+        PlanSurface::Board {
+            columns: board.columns,
+            rows: board.rows,
+            run: board.run,
+            gravity: board.gravity,
+            binary: board.binary.to_string(),
+            main_template: board.main.to_string(),
+            test_template: board.test.to_string(),
+        },
+        components,
+    ))
 }
 
 /// The sentences are generated from the schema: a run of four and a run of
 /// three are the same law with a different bound.
 pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<GeneratedProgram, String> {
+    let plan = plan_board_game(board, request)?;
+    assemble_board_game_using(board, request, &plan.learned_templates, Some(&plan))
+}
+
+/// Assemble a board plan through the shared plan surface and learned templates.
+pub fn assemble_board_game_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
+    let PlanSurface::Board {
+        columns,
+        rows,
+        run,
+        gravity,
+        binary,
+        main_template,
+        test_template,
+    } = &plan.surface
+    else {
+        return Err("assemble_board_game_from_plan needs a board surface".to_string());
+    };
+    let main = match main_template.as_str() {
+        "connect_main" => "connect_main",
+        "marks_main" => "marks_main",
+        other => return Err(format!("unknown board main template `{other}`")),
+    };
+    let test = match test_template.as_str() {
+        "connect_test" => "connect_test",
+        "marks_test" => "marks_test",
+        "marks_rect_test" => "marks_rect_test",
+        other => return Err(format!("unknown board test template `{other}`")),
+    };
+    let board = Board {
+        columns: *columns,
+        rows: *rows,
+        run: *run,
+        gravity: *gravity,
+        binary,
+        main,
+        test,
+    };
+    assemble_board_game_using(&board, request, &plan.learned_templates, Some(plan))
+}
+
+fn assemble_board_game_using(
+    board: &Board<'_>,
+    request: &str,
+    templates: &[LearnedTemplate],
+    plan: Option<&ProgramPlan>,
+) -> Result<GeneratedProgram, String> {
     let cells = board.columns * board.rows;
     let mut derived = Vec::new();
     let mut source = runs_const(board.columns, board.rows, board.run);
@@ -526,25 +1152,49 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
     let mut template_bindings = BTreeMap::new();
     template_bindings.insert("cells", cells.to_string());
     template_bindings.insert("run", board.run.to_string());
-    for name in [board.main, board.test] {
-        source.push_str(&bind(name, &template_bindings)?);
-        source.push('\n');
-    }
+    let (main, main_name) = bind_with_learned(board.main, &template_bindings, templates)?;
+    let (test, test_name) = bind_with_learned(board.test, &template_bindings, templates)?;
+    source.push_str(&main);
+    source.push('\n');
+    source.push_str(&test);
+    source.push('\n');
     let binary = board.binary;
     let cargo = format!(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
-    Ok(GeneratedProgram {
+    let header = match plan {
+        Some(plan) => learned_application_header(request, plan),
+        None => format!("//! Generated by rheo from: {request}\n"),
+    };
+    let main_source = match plan {
+        Some(plan) => append_replay(format!("{header}\n{source}"), plan),
+        None => format!("{header}\n{source}"),
+    };
+    let participation = plan
+        .map(|plan| plan.participation.clone())
+        .unwrap_or_default();
+    let active_information = plan.and_then(|plan| plan.active_information().ok());
+    let mirror_report = Some(match plan {
+        Some(plan) => plan.mirror_report(),
+        None => mirror_report_from_participation(&participation, "board"),
+    });
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
-            (
-                "src/main.rs".to_string(),
-                format!("//! Generated by rheo from: {request}\n\n{source}"),
-            ),
+            ("src/main.rs".to_string(), main_source),
         ],
         derived,
-        templated: vec![board.main.to_string(), board.test.to_string()],
-    })
+        templated: vec![
+            main_name.unwrap_or_else(|| board.main.to_string()),
+            test_name.unwrap_or_else(|| board.test.to_string()),
+        ],
+        test_plan: None,
+        participation,
+        active_information,
+        mirror_report,
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 /// A `WxH` board, when the request states one.
@@ -653,21 +1303,58 @@ pub fn assemble_connect(request: &str) -> Result<GeneratedProgram, String> {
     assemble_board_game(&board, request)
 }
 
-/// The grid-body family is the assembler's first shape./// The components the grid-body assembler knows how to compose.
-const GRID_BODY: &[ComponentKind] = &[
-    ComponentKind::Board,
-    ComponentKind::Motion,
-    ComponentKind::Spawn,
-    ComponentKind::Growth,
-    ComponentKind::Input,
-    ComponentKind::Score,
-    ComponentKind::Render,
-    ComponentKind::Loop,
-];
+/// Build the plan for a board-game request (marks or connect-four shape).
+pub fn plan_board_request(request: &str) -> Result<ProgramPlan, String> {
+    let lower = request.to_lowercase();
+    let board = if is_connect(request) {
+        Board {
+            columns: 7,
+            rows: 6,
+            run: 4,
+            gravity: true,
+            binary: "connectfour",
+            main: "connect_main",
+            test: "connect_test",
+        }
+    } else if is_marks(request) {
+        let (columns, rows) = board_grid(&lower).unwrap_or((3, 3));
+        let run = win_length(&lower).unwrap_or(3);
+        let classical = columns == 3 && rows == 3 && run == 3;
+        Board {
+            columns,
+            rows,
+            run,
+            gravity: false,
+            binary: if classical { "tictactoe" } else { "marks" },
+            main: "marks_main",
+            test: if classical {
+                "marks_test"
+            } else {
+                "marks_rect_test"
+            },
+        }
+    } else {
+        return Err("a board request needs marks or connect-four cues".to_string());
+    };
+    plan_board_game(&board, request)
+}
 
-/// Build the program the plan describes.
+/// Assemble a board request with learned forms attached to its plan.
+pub fn assemble_board_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_board_request(request)?, learned)?;
+    assemble_board_game_from_plan(request, &plan)
+}
+
+/// Assemble a program from the plan's composed components.
+///
+/// There is one driver: every component supplies its realization (a declared
+/// template, a law's derived function, or auxiliary support templates). There
+/// is no game-family branch; changing the composed concepts changes the
+/// emitted program and nothing here names a product.
 pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    // 1. Every component must be realized.
     for component in &plan.components {
         if let Realization::Missing(reason) = &component.realization {
             return Err(format!(
@@ -676,446 +1363,483 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
             ));
         }
     }
-    // The component set selects the family, never the game's name.
-    if realized(plan, ComponentKind::Motion, "ball_motion") {
-        return assemble_paddle(plan, request);
-    }
-    if plan
+    let bindings = bindings_for(plan)?;
+    let has_state = plan
         .components
         .iter()
-        .any(|component| component.kind == ComponentKind::Adversary)
-    {
-        return assemble_maze(plan, request);
+        .any(|component| component.kind == ComponentKind::State);
+    if !has_state {
+        return Err("the plan has no state component".to_string());
     }
-    if plan
-        .components
-        .iter()
-        .any(|component| component.kind == ComponentKind::Clear)
-    {
-        return assemble_falling(plan, request);
+
+    let mut derived = Vec::new();
+    let mut templated = Vec::new();
+    let mut parts = Vec::new();
+    if let Some(kinetic) = &plan.kinetic {
+        parts.push(rheo_reason::kinetic::source(kinetic));
     }
-    // 2. The grid-body family.
+    if let Some(presentation) = rheo_reason::presentation::asset_source(&plan.presentation) {
+        parts.push(presentation);
+    }
     for component in &plan.components {
-        if !GRID_BODY.contains(&component.kind) {
-            return Err(format!(
-                "the grid-body assembler does not build `{}`",
-                component.kind.label()
+        match &component.realization {
+            Realization::Missing(reason) => {
+                return Err(format!(
+                    "the plan is not buildable: `{}` is missing ({reason})",
+                    component.kind.label()
+                ));
+            }
+            Realization::Template(name) => {
+                emit_template(
+                    name,
+                    &plan.learned_templates,
+                    &bindings,
+                    &mut templated,
+                    &mut parts,
+                )?;
+            }
+            Realization::Derived(law) => {
+                let text = derive_law(plan, component, law, &mut derived)?;
+                if let Some(text) = text {
+                    parts.push(text);
+                }
+            }
+        }
+        for support in &component.support {
+            emit_template(
+                support,
+                &plan.learned_templates,
+                &bindings,
+                &mut templated,
+                &mut parts,
+            )?;
+        }
+    }
+    if templated.is_empty() {
+        return Err("the plan emitted no templates".to_string());
+    }
+    if let Some(spatial) = &plan.spatial {
+        let body = parts.join("\n\n");
+        parts.insert(0, rheo_reason::spatial::layout_source_used(spatial, &body));
+    }
+
+    let mut source = format!(
+        "//! Generated by rheo from: {request}\n//!\n\
+         //! The value parts are the laws' output; the effects are declared\n\
+         //! templates. Do not edit by hand: regenerate, or fix the law.\n"
+    );
+    if !plan.learned.is_empty() {
+        source.push_str("//!\n//! Learned forms");
+        if let Some(model) = &plan.learned_model {
+            source.push_str(&format!(" (model {model})"));
+        }
+        source.push_str(":\n");
+        for contribution in &plan.learned {
+            source.push_str(&format!(
+                "//! - {} [{}{}]\n",
+                contribution.summary(),
+                if contribution.is_causal() {
+                    "causal "
+                } else {
+                    ""
+                },
+                contribution.causal_label()
             ));
         }
     }
-    let motion = plan
+    source.push_str(&movement_header(plan));
+    source.push_str("\nuse std::io::{Read, Write};\n\n");
+    source.push_str(parts.join("\n\n").trim_end());
+    source.push('\n');
+    if let Some(replay) = rheo_reason::learned::replay_source(plan) {
+        source.push('\n');
+        source.push_str(&replay);
+    }
+
+    let binary = binary_name(&plan.name);
+    let cargo = format!(
+        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
+         [workspace]\n"
+    );
+    let test_plan = Some(crate::test_planner::plan_for_program(
+        plan, &binary, request,
+    )?);
+    let mut program = GeneratedProgram {
+        files: vec![
+            ("Cargo.toml".to_string(), cargo),
+            ("src/main.rs".to_string(), source),
+        ],
+        derived,
+        templated,
+        test_plan,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
+}
+
+fn emit_template(
+    name: &str,
+    learned_templates: &[rheo_reason::template::LearnedTemplate],
+    bindings: &BTreeMap<&'static str, String>,
+    templated: &mut Vec<String>,
+    parts: &mut Vec<String>,
+) -> Result<(), String> {
+    let replacement = rheo_reason::template::learned_replacement(name, learned_templates)?;
+    let emitted_name = replacement.map(|template| template.name.as_str());
+    if templated
+        .iter()
+        .any(|seen| seen == name || emitted_name.is_some_and(|learned| seen == learned))
+    {
+        return Ok(());
+    }
+    let (text, learned_name) = bind_with_learned(name, bindings, learned_templates)?;
+    templated.push(learned_name.unwrap_or_else(|| name.to_string()));
+    parts.push(text);
+    Ok(())
+}
+
+pub(crate) fn bind_with_learned(
+    name: &str,
+    bindings: &BTreeMap<&'static str, String>,
+    learned_templates: &[rheo_reason::template::LearnedTemplate],
+) -> Result<(String, Option<String>), String> {
+    if let Some(learned) = rheo_reason::template::learned_replacement(name, learned_templates)? {
+        let source = rheo_reason::template::instantiate_learned(learned, bindings)?;
+        let header = format!(
+            "// Learned template `{}` replaces `{name}` (atoms: {})\n",
+            learned.name,
+            learned.atom_names().join(" + ")
+        );
+        Ok((format!("{header}{source}"), Some(learned.name.clone())))
+    } else {
+        Ok((bind(name, bindings)?, None))
+    }
+}
+
+/// Emit the derived function a law realization names, if it has a body.
+fn derive_law(
+    plan: &ProgramPlan,
+    component: &rheo_reason::program_plan::ProgramComponent,
+    law: &str,
+    derived: &mut Vec<String>,
+) -> Result<Option<String>, String> {
+    let text = match (component.kind, law) {
+        (_, "literal board size") | (_, "literal dispatch") => return Ok(None),
+        (ComponentKind::Motion, "conditional chain") => derived_function(
+            "returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`.",
+            "fn wrap(value: i32, limit: i32) -> i32",
+            derived,
+        )?,
+        (ComponentKind::Motion, "clamp law") => derived_function(
+            "returns `0` when `value < 0`; returns `limit - 1` when `value >= limit`; otherwise `value`.",
+            "fn clamp(value: i32, limit: i32) -> i32",
+            derived,
+        )?,
+        (ComponentKind::Growth, "state mutation") => derived_function(
+            "inserts `head` at the front of `snake`; drops the last `snake` element when `grow` is false.",
+            "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool)",
+            derived,
+        )?,
+        (ComponentKind::Score, "literal arithmetic") => {
+            let grid = plan.components.iter().any(|component| {
+                component.kind == ComponentKind::State
+                    && component.realization == Realization::Template("grid_state")
+            });
+            let argument = if grid { "eaten" } else { "cleared" };
+            derived_function(
+                &format!("returns `{argument} * {}`", plan.score_step),
+                &format!("fn score_for({argument}: i64) -> i64"),
+                derived,
+            )?
+        }
+        (kind, other) => {
+            return Err(format!(
+                "the `{}` component's derived law `{other}` has no emitter",
+                kind.label()
+            ));
+        }
+    };
+    Ok(Some(text))
+}
+
+/// Hole values shared by the declared templates. The set is a naming
+/// vocabulary for template holes; it never selects or omits a form.
+fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, String> {
+    let state = plan
         .components
         .iter()
-        .find(|component| component.kind == ComponentKind::Motion)
-        .ok_or("the plan has no motion component")?;
-    // Two edge laws are declared: wrap (the head re-enters the far side) and
-    // clamp (a move stops at the wall). The law is the plan's; the assembler
-    // binds the name its template calls.
-    let clamping = match &motion.realization {
-        Realization::Derived("conditional chain") => false,
-        Realization::Derived("clamp law") => true,
+        .find(|component| component.kind == ComponentKind::State)
+        .ok_or("the plan has no state component")?;
+    let state_template = match &state.realization {
+        Realization::Template(name) => *name,
         other => {
             return Err(format!(
-                "the motion `{}` is not a declared edge law",
+                "the state component is not a declared template: {}",
                 other.label()
             ));
         }
     };
-
-    // 3. The roles every grid-body program binds.
     let mut bindings = BTreeMap::new();
-    let edge_left = if clamping {
-        "0".to_string()
-    } else {
-        format!("{} - 1", plan.width)
-    };
     let width = plan.width.to_string();
     let height = plan.height.to_string();
-    for (hole, value) in [
+    let score_step = plan.score_step.to_string();
+    let start_x = plan.start.0.to_string();
+    let start_y = plan.start.1.to_string();
+    let common: Vec<(&'static str, &str)> = vec![
         ("state", "game"),
         ("state_ty", "Game"),
-        ("point", "(i32, i32)"),
-        ("body", "snake"),
-        ("spawn", "food"),
-        ("spawn_fn", "food_at"),
-        ("step", "step"),
-        ("delta", "delta"),
-        ("advance", "advance"),
-        ("score", "score_for"),
+        ("width", &width),
+        ("height", &height),
+        ("start_x", &start_x),
+        ("start_y", &start_y),
         ("render", "render"),
-        ("wrap", if clamping { "clamp" } else { "wrap" }),
-        ("edge_left", edge_left.as_str()),
-        ("width", width.as_str()),
-        ("height", height.as_str()),
-        ("cx", &format!("{}", plan.width / 2)),
-        ("cy", &format!("{}", plan.height / 2)),
-        ("multiplier", "6364136223846793005"),
-        ("increment", "1442695040888963407"),
+        ("walls", "walls"),
+        ("score", "score_for"),
+        ("score_step", &score_step),
         ("demo_var", "RHEO_DEMO"),
         ("demo_frames", "3"),
-        ("tick_ms", "120"),
-        ("controls", "wasd/hjkl move, q quits"),
-        ("spawn_glyph", "*"),
-        ("head_glyph", "@"),
-        ("body_glyph", "o"),
-        ("empty_glyph", "."),
-        ("score_step", &plan.score_step.to_string()),
-        ("up", "b'w' | b'k'"),
-        ("down", "b's' | b'j'"),
-        ("left", "b'a' | b'h'"),
-        ("right", "b'd' | b'l'"),
-    ] {
+        ("multiplier", "6364136223846793005"),
+        ("increment", "1442695040888963407"),
+    ];
+    for (hole, value) in common {
         bindings.insert(hole, value.to_string());
     }
-
-    // 3. The state shape, then the derived parts from the laws.
-    let mut templated = vec!["grid_state".to_string()];
-    let mut main_source = bind("grid_state", &bindings)?;
-    main_source.push_str("\n\n");
-    let mut derived = Vec::new();
-    let edge_sentence = if clamping {
-        // Clamp: a move past an edge stops at it.
-        "returns `0` when `value < 0`; returns `limit - 1` when `value >= limit`; otherwise `value`."
+    let config_values = [
+        ("start_lives", plan.config.lives.max(1)),
+        ("release_interval", plan.config.release_interval.max(1)),
+        ("wave_interval", plan.config.wave_interval.max(1)),
+        ("wave_evade_ticks", plan.config.wave_evade_ticks),
+        ("window_ticks", plan.config.window_ticks),
+    ];
+    for (hole, value) in config_values {
+        bindings.insert(hole, value.to_string());
+    }
+    let adversary_count = if plan
+        .components
+        .iter()
+        .any(|component| component.kind == ComponentKind::Adversary)
+    {
+        plan.config.adversaries.to_string()
     } else {
-        "returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
+        "0".to_string()
     };
-    main_source.push_str(&derived_function(
-        edge_sentence,
-        if clamping {
-            "fn clamp(value: i32, limit: i32) -> i32"
-        } else {
-            "fn wrap(value: i32, limit: i32) -> i32"
-        },
-        &mut derived,
-    )?);
-    main_source.push_str(&derived_function(
-        "inserts `head` at the front of `snake`; drops the last `snake` element when `grow` is false.",
-        "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool)",
-        &mut derived,
-    )?);
-    main_source.push_str(&derived_function(
-        &format!("returns `eaten * {}`", plan.score_step),
-        "fn score_for(eaten: i64) -> i64",
-        &mut derived,
-    )?);
-
-    // 4. The effect parts are declared templates.
-    let mut template_source = String::new();
-    for name in [
-        "grid_step",
-        "input_delta",
-        "prng_not_on_entity",
-        "terminal_render",
-        "tick_loop",
-        "grid_contract_tests",
-    ] {
-        let text = bind(name, &bindings)?;
-        templated.push(name.to_string());
-        template_source.push_str(&text);
-        template_source.push_str("\n\n");
-    }
-
-    let mut source = format!(
-        "//! Generated by rheo from: {request}\n//!\n\
-         //! The value parts are the laws' output; the effects are declared\n\
-         //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
-         use std::io::{{Read, Write}};\n\n"
-    );
-    source.push_str(main_source.trim_end());
-    source.push_str("\n\n");
-    source.push_str(template_source.trim_end());
-    source.push('\n');
-
-    let cargo = format!(
-        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n",
-        binary_name(&plan.name),
-        binary_name(&plan.name)
-    );
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            ("src/main.rs".to_string(), source),
-        ],
-        derived,
-        templated,
-    })
-}
-
-/// Whether the plan realizes `kind` from the named template.
-fn realized(plan: &ProgramPlan, kind: ComponentKind, name: &str) -> bool {
-    plan.components.iter().any(|component| {
-        component.kind == kind
-            && matches!(&component.realization, Realization::Template(template) if *template == name)
-    })
-}
-
-/// The paddle-ball-brick family: a paddle moved by keys, a ball that moves and
-/// reflects at the edges, bricks removed and scored on contact, and win/loss.
-/// The family is selected by its motion/collision components, never by a game
-/// name.
-fn assemble_paddle(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    for (kind, name) in [
-        (ComponentKind::Motion, "ball_motion"),
-        (ComponentKind::Spawn, "center_spawn"),
-        (ComponentKind::Collision, "brick_collision"),
-        (ComponentKind::Render, "paddle_render"),
-        (ComponentKind::Loop, "paddle_loop"),
-    ] {
-        if !realized(plan, kind, name) {
+    match state_template {
+        "role_state" => {
+            for (hole, value) in [
+                ("spawn", "spawn_collectibles"),
+                ("place_adversaries", "place_adversaries"),
+                ("adversary_count", adversary_count.as_str()),
+                ("advance_clock", "advance_clock"),
+                ("release_adversaries", "release_adversaries"),
+                ("advance_wave_clock", "advance_wave_clock"),
+                ("apply_wave_mode", "apply_wave_mode"),
+                ("move_actor", "move_actor"),
+                ("advance_adversaries", "advance_adversaries"),
+                ("advance_window", "advance_window"),
+                ("resolve_contact", "resolve_contact"),
+                ("on_mode_contact", "on_mode_contact"),
+                ("on_harm_contact", "on_harm_contact"),
+                ("collect_at_actor", "collect_at_actor"),
+                ("collect_common", "collect_common"),
+                ("collect_special", "collect_special"),
+                ("open_window", "open_window"),
+                ("on_window_open", "on_window_open"),
+                ("on_window_close", "on_window_close"),
+                ("goal_met", "goal_met"),
+                ("transition_mode", "transition_mode"),
+                ("lose_life", "lose_life"),
+                ("respawn_actor", "respawn_actor"),
+                ("tick_ms", "250"),
+                ("controls", "arrows or wasd move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "grid_state" => {
+            let clamping = plan.components.iter().any(|component| {
+                component.kind == ComponentKind::Motion
+                    && component.realization == Realization::Derived("clamp law")
+            });
+            let edge_left = if clamping {
+                "0".to_string()
+            } else {
+                format!("{} - 1", plan.width)
+            };
+            let cx = (plan.width / 2).to_string();
+            let cy = (plan.height / 2).to_string();
+            let up = "b'w' | b'k'".to_string();
+            let down = "b's' | b'j'".to_string();
+            let left = "b'a' | b'h'".to_string();
+            let right = "b'd' | b'l'".to_string();
+            let grid: Vec<(&'static str, &str)> = vec![
+                ("point", "(i32, i32)"),
+                ("body", "snake"),
+                ("spawn", "food"),
+                ("spawn_fn", "food_at"),
+                ("step", "step"),
+                ("delta", "delta"),
+                ("advance", "advance"),
+                ("wrap", if clamping { "clamp" } else { "wrap" }),
+                ("edge_left", &edge_left),
+                ("cx", &cx),
+                ("cy", &cy),
+                ("tick_ms", "120"),
+                ("controls", "wasd/hjkl move, q quits"),
+                ("spawn_glyph", "*"),
+                ("head_glyph", "@"),
+                ("body_glyph", "o"),
+                ("empty_glyph", "."),
+                ("up", &up),
+                ("down", &down),
+                ("left", &left),
+                ("right", &right),
+            ];
+            for (hole, value) in grid {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "chase_state" => {
+            for (hole, value) in [
+                ("spawn", "spawn_collectibles"),
+                ("place_adversaries", "place_adversaries"),
+                ("adversary_count", adversary_count.as_str()),
+                ("move_actor", "move_actor"),
+                ("advance_adversaries", "advance_adversaries"),
+                ("resolve_contact", "resolve_contact"),
+                ("collect_at_actor", "collect_at_actor"),
+                ("goal_met", "goal_met"),
+                ("tick_ms", "180"),
+                ("controls", "arrows or wasd move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "move_state" => {
+            for (hole, value) in [
+                ("move_actor", "move_actor"),
+                ("tick_ms", "180"),
+                ("controls", "arrows or wasd move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "collect_state" => {
+            for (hole, value) in [
+                ("spawn", "spawn_collectibles"),
+                ("move_actor", "move_actor"),
+                ("collect_at_actor", "collect_at_actor"),
+                ("goal_met", "goal_met"),
+                ("tick_ms", "180"),
+                ("controls", "arrows or wasd move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "falling_state" => {
+            for (hole, value) in [
+                ("kinds", "5"),
+                ("spawn", "spawn"),
+                ("step", "step"),
+                ("lock", "lock"),
+                ("clear", "clear_lines"),
+                ("tick_ms", "400"),
+                ("controls", "arrows or h/l move, k rotate, j drop, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        "ball_state" => {
+            for (hole, value) in [
+                ("spawn", "spawn"),
+                ("bricks_fill", "bricks_fill"),
+                ("paddle_move", "paddle_move"),
+                ("step", "step"),
+                ("collide", "collide"),
+                ("tick_ms", "120"),
+                ("controls", "arrows or a/d move, q quits"),
+            ] {
+                bindings.insert(hole, value.to_string());
+            }
+        }
+        other => {
             return Err(format!(
-                "the paddle family needs `{}` from `{name}`",
-                kind.label()
+                "no binding vocabulary for state template `{other}`"
             ));
         }
     }
-
-    let mut bindings = BTreeMap::new();
-    for (hole, value) in [
-        ("state", "game"),
-        ("state_ty", "Game"),
-        ("width", plan.width.to_string().as_str()),
-        ("height", plan.height.to_string().as_str()),
-        ("spawn", "spawn"),
-        ("bricks_fill", "bricks_fill"),
-        ("paddle_move", "paddle_move"),
-        ("step", "step"),
-        ("collide", "collide"),
-        ("render", "render"),
-        ("score", "score_for"),
-        ("demo_var", "RHEO_DEMO"),
-        ("demo_frames", "3"),
-        ("tick_ms", "120"),
-        ("controls", "arrows or a/d move, q quits"),
-    ] {
-        bindings.insert(hole, value.to_string());
+    let presentation = &plan.presentation;
+    let actor = presentation.skin(Role::Actor);
+    let adversary = presentation.skin(Role::Adversary);
+    let collectible = presentation.skin(Role::Collectible);
+    let wall = presentation.skin(Role::Wall);
+    let presentation_bindings: Vec<(&'static str, String)> = vec![
+        ("actor_glyph", actor.glyph.to_string()),
+        (
+            "actor_up_glyph",
+            presentation.glyph_for(Role::Actor, "up").to_string(),
+        ),
+        (
+            "actor_down_glyph",
+            presentation.glyph_for(Role::Actor, "down").to_string(),
+        ),
+        (
+            "actor_left_glyph",
+            presentation.glyph_for(Role::Actor, "left").to_string(),
+        ),
+        (
+            "actor_right_glyph",
+            presentation.glyph_for(Role::Actor, "right").to_string(),
+        ),
+        (
+            "adversary_pursue_glyph",
+            presentation
+                .glyph_for(Role::Adversary, "pursue")
+                .to_string(),
+        ),
+        (
+            "adversary_evade_glyph",
+            presentation.glyph_for(Role::Adversary, "evade").to_string(),
+        ),
+        (
+            "adversary_return_glyph",
+            presentation
+                .glyph_for(Role::Adversary, "return")
+                .to_string(),
+        ),
+        ("collectible_glyph", collectible.glyph.to_string()),
+        (
+            "collectible_special_glyph",
+            presentation
+                .glyph_for(Role::Collectible, "special")
+                .to_string(),
+        ),
+        ("wall_glyph", wall.glyph.to_string()),
+        ("actor_r", actor.rgb.0.to_string()),
+        ("actor_g", actor.rgb.1.to_string()),
+        ("actor_b", actor.rgb.2.to_string()),
+        ("adversary_r", adversary.rgb.0.to_string()),
+        ("adversary_g", adversary.rgb.1.to_string()),
+        ("adversary_b", adversary.rgb.2.to_string()),
+        ("collectible_r", collectible.rgb.0.to_string()),
+        ("collectible_g", collectible.rgb.1.to_string()),
+        ("collectible_b", collectible.rgb.2.to_string()),
+        ("wall_r", wall.rgb.0.to_string()),
+        ("wall_g", wall.rgb.1.to_string()),
+        ("wall_b", wall.rgb.2.to_string()),
+        ("actor_fill", actor.fill.clone()),
+        ("adversary_fill", adversary.fill.clone()),
+        ("collectible_fill", collectible.fill.clone()),
+        ("wall_fill", wall.fill.clone()),
+        ("bg_fill", presentation.background().to_string()),
+    ];
+    for (hole, value) in presentation_bindings {
+        bindings.insert(hole, value);
     }
-
-    let mut derived = Vec::new();
-    let mut source = format!(
-        "//! Generated by rheo from: {request}\n//!\n\
-         //! The value parts are the laws' output; the effects are declared\n\
-         //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
-         use std::io::{{Read, Write}};\n\n"
-    );
-    source.push_str(&bind("ball_state", &bindings)?);
-    source.push_str("\n\n");
-    source.push_str(&derived_function(
-        &format!("returns `cleared * {}`", plan.score_step),
-        "fn score_for(cleared: i64) -> i64",
-        &mut derived,
-    )?);
-
-    let mut templated = vec!["ball_state".to_string()];
-    for name in [
-        "ball_motion",
-        "center_spawn",
-        "brick_collision",
-        "paddle_render",
-        "paddle_loop",
-        "brick_contract_tests",
-    ] {
-        source.push_str(&bind(name, &bindings)?);
-        source.push_str("\n\n");
-        templated.push(name.to_string());
-    }
-
-    let binary = binary_name(&plan.name);
-    let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n"
-    );
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            ("src/main.rs".to_string(), source),
-        ],
-        derived,
-        templated,
-    })
-}
-
-/// The maze family: walls, pellets, a player, and a chasing adversary. The
-/// level is a declared maze template, so the game is the components.
-fn assemble_maze(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    for (kind, name) in [
-        (ComponentKind::Motion, "maze_step"),
-        (ComponentKind::Spawn, "scatter_pellets"),
-        (ComponentKind::Collision, "pellet_collect"),
-        (ComponentKind::Adversary, "chase_step"),
-        (ComponentKind::Render, "maze_render"),
-        (ComponentKind::Loop, "maze_loop"),
-    ] {
-        if !realized(plan, kind, name) {
-            return Err(format!(
-                "the maze family needs `{}` from `{name}`",
-                kind.label()
-            ));
-        }
-    }
-
-    let mut bindings = BTreeMap::new();
-    for (hole, value) in [
-        ("state", "game"),
-        ("state_ty", "Game"),
-        ("width", plan.width.to_string().as_str()),
-        ("height", plan.height.to_string().as_str()),
-        ("spawn", "scatter"),
-        ("ghosts_start", "ghosts_start"),
-        ("ghost_count", "4"),
-        ("step", "step"),
-        ("chase", "chase"),
-        ("collect", "collect"),
-        ("won", "won"),
-        ("contact", "contact"),
-        ("render", "render"),
-        ("score", "score_for"),
-        ("demo_var", "RHEO_DEMO"),
-        ("demo_frames", "3"),
-        ("tick_ms", "250"),
-        ("controls", "arrows or wasd move, q quits"),
-        ("score_step", plan.score_step.to_string().as_str()),
-    ] {
-        bindings.insert(hole, value.to_string());
-    }
-
-    let mut derived = Vec::new();
-    let mut source = format!(
-        "//! Generated by rheo from: {request}\n//!\n\
-         //! The value parts are the laws' output; the effects are declared\n\
-         //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
-         use std::io::{{Read, Write}};\n\n"
-    );
-    source.push_str(&bind("maze_state", &bindings)?);
-    source.push_str("\n\n");
-    source.push_str(&derived_function(
-        &format!("returns `cleared * {}`", plan.score_step),
-        "fn score_for(cleared: i64) -> i64",
-        &mut derived,
-    )?);
-
-    let mut templated = vec!["maze_state".to_string()];
-    for name in [
-        "maze_walls",
-        "maze_step",
-        "scatter_pellets",
-        "chase_step",
-        "pellet_collect",
-        "adversary_contact",
-        "maze_render",
-        "maze_loop",
-        "maze_contract_tests",
-    ] {
-        source.push_str(&bind(name, &bindings)?);
-        source.push_str("\n\n");
-        templated.push(name.to_string());
-    }
-
-    let binary = binary_name(&plan.name);
-    let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n"
-    );
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            ("src/main.rs".to_string(), source),
-        ],
-        derived,
-        templated,
-    })
-}
-
-/// The falling-block family: a cell grid, a piece that falls, locks, and
-/// clears full rows. Every part is a declared template or a law.
-fn assemble_falling(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, String> {
-    for (kind, name) in [
-        (ComponentKind::Motion, "gravity_step"),
-        (ComponentKind::Spawn, "piece_spawn"),
-        (ComponentKind::Clear, "line_clear"),
-        (ComponentKind::Render, "falling_render"),
-        (ComponentKind::Loop, "falling_loop"),
-    ] {
-        if !realized(plan, kind, name) {
-            return Err(format!(
-                "the falling family needs `{}` from `{name}`",
-                kind.label()
-            ));
-        }
-    }
-
-    let mut bindings = BTreeMap::new();
-    for (hole, value) in [
-        ("state", "game"),
-        ("state_ty", "Game"),
-        ("width", plan.width.to_string().as_str()),
-        ("height", plan.height.to_string().as_str()),
-        ("kinds", "5"),
-        ("multiplier", "6364136223846793005"),
-        ("increment", "1442695040888963407"),
-        ("spawn", "spawn"),
-        ("step", "step"),
-        ("lock", "lock"),
-        ("clear", "clear_lines"),
-        ("score", "score_for"),
-        ("render", "render"),
-        ("demo_var", "RHEO_DEMO"),
-        ("demo_frames", "3"),
-        ("tick_ms", "400"),
-        ("controls", "arrows or h/l move, k rotate, j drop, q quits"),
-        ("score_step", plan.score_step.to_string().as_str()),
-    ] {
-        bindings.insert(hole, value.to_string());
-    }
-
-    let mut derived = Vec::new();
-    let mut source = format!(
-        "//! Generated by rheo from: {request}\n//!\n\
-         //! The value parts are the laws' output; the effects are declared\n\
-         //! templates. Do not edit by hand: regenerate, or fix the law.\n\n\
-         use std::io::{{Read, Write}};\n\n"
-    );
-    source.push_str(&bind("falling_state", &bindings)?);
-    source.push_str("\n\n");
-    source.push_str(&derived_function(
-        &format!("returns `cleared * {}`", plan.score_step),
-        "fn score_for(cleared: i64) -> i64",
-        &mut derived,
-    )?);
-
-    let mut templated = vec!["falling_state".to_string()];
-    for name in [
-        "falling_shape",
-        "piece_spawn",
-        "gravity_step",
-        "piece_lock",
-        "line_clear",
-        "falling_render",
-        "falling_loop",
-        "falling_contract_tests",
-    ] {
-        source.push_str(&bind(name, &bindings)?);
-        source.push_str("\n\n");
-        templated.push(name.to_string());
-    }
-
-    let binary = binary_name(&plan.name);
-    let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n\
-         [workspace]\n"
-    );
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            ("src/main.rs".to_string(), source),
-        ],
-        derived,
-        templated,
-    })
+    Ok(bindings)
 }
 
 /// Bind one template from the plan's role map: only its own holes.
@@ -1210,6 +1934,452 @@ mod tests {
     }
 
     #[test]
+    fn graphics_are_supplied_by_the_presentation_not_the_maze_template() {
+        let terminal = rheo_reason::program_plan::plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows",
+        )
+        .expect("terminal");
+        let terminal_program = assemble(&terminal, "maze").expect("assemble");
+        let terminal_source = terminal_program.file("src/main.rs").expect("main");
+        assert!(!terminal_source.contains("role_render_vector"));
+        assert!(terminal_source.contains("'E'"), "neutral adversary glyph");
+        assert!(
+            !terminal_source.contains("CLASSIC"),
+            "no canned Pac-Man level"
+        );
+        assert!(!terminal_source.contains("#............##............#"));
+
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../rheo-reason/tests/fixtures/vector/manifest.json"
+        );
+        let neutral_vector = rheo_reason::program_plan::plan_program(&format!(
+            "a 20x20 maze with ghosts, pellets, score, arrows graphics: vector-svg assets: {manifest}"
+        ))
+        .expect("vector");
+        let neutral_program = assemble(&neutral_vector, "maze").expect("assemble");
+        let neutral_source = neutral_program.file("src/main.rs").expect("main");
+        assert!(
+            neutral_source.contains("Presentation assets manifest:"),
+            "{neutral_source}"
+        );
+        assert!(
+            neutral_source.contains("fn presentation_asset"),
+            "{neutral_source}"
+        );
+        assert!(neutral_source.contains("fn draw_asset"), "{neutral_source}");
+        assert!(
+            !neutral_source.contains("fn draw_shape"),
+            "{neutral_source}"
+        );
+        assert!(
+            !neutral_source.contains("ADVERSARY_SHAPE"),
+            "{neutral_source}"
+        );
+        assert!(
+            neutral_program
+                .templated
+                .iter()
+                .any(|name| name == "chase_render_vector")
+        );
+    }
+
+    #[test]
+    fn spatial_constants_and_direction_glyphs_drive_the_maze() {
+        let plan = rheo_reason::program_plan::plan_program(
+            "a 28x31 maze with pellets, ghosts, score, arrows and wasd tunnels graphics: terminal actor=C actor.right=> adversary=M collectible=. wall=#",
+        )
+        .expect("portal plan");
+        assert_eq!(
+            plan.spatial.as_ref().map(|spatial| spatial.form),
+            Some("portal_maze")
+        );
+        let program = assemble(&plan, "maze").expect("assemble");
+        let source = program.file("src/main.rs").expect("main");
+        assert!(source.contains("const LAYOUT: [&str; 31]"));
+        assert!(source.contains("const ADVERSARY_STARTS: [(i32, i32); 4]"));
+        assert!(source.contains("const PORTAL_ROW: i32 ="));
+        assert!(source.contains("(1, 0) => '>',"), "{source}");
+        assert!(source.contains("PORTAL_ROW && game.dir.0 != 0"));
+        assert!(source.contains("ADVERSARY_STARTS[(i as usize)"));
+        let code = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//!"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!code.contains("Pac-Man"));
+        assert!(!code.contains("player"));
+        assert!(!code.contains("pellets"));
+        assert!(!code.contains("ghost"));
+    }
+
+    fn compact_window_template() -> rheo_reason::template::LearnedTemplate {
+        use rheo_reason::template::{LearnedTemplate, LearnedTemplateAtom, TemplateBinding};
+        LearnedTemplate {
+            name: "compact_power_window".to_string(),
+            replaces: Some("timed_window".to_string()),
+            params: vec![
+                "state".to_string(),
+                "state_ty".to_string(),
+                "open_window".to_string(),
+                "advance_window".to_string(),
+                "transition_mode".to_string(),
+                "window_ticks".to_string(),
+            ],
+            atoms: vec![
+                LearnedTemplateAtom {
+                    template: "timed_window".to_string(),
+                    bindings: BTreeMap::from([
+                        (
+                            "window_ticks".to_string(),
+                            TemplateBinding::Const("12".to_string()),
+                        ),
+                        (
+                            "on_window_open".to_string(),
+                            TemplateBinding::Const("learned_open".to_string()),
+                        ),
+                        (
+                            "on_window_close".to_string(),
+                            TemplateBinding::Const("learned_close".to_string()),
+                        ),
+                        (
+                            "open_window".to_string(),
+                            TemplateBinding::Port("open_window".to_string()),
+                        ),
+                        (
+                            "advance_window".to_string(),
+                            TemplateBinding::Port("advance_window".to_string()),
+                        ),
+                        (
+                            "state".to_string(),
+                            TemplateBinding::Port("state".to_string()),
+                        ),
+                        (
+                            "state_ty".to_string(),
+                            TemplateBinding::Port("state_ty".to_string()),
+                        ),
+                    ]),
+                },
+                LearnedTemplateAtom {
+                    template: "window_mode_rule".to_string(),
+                    bindings: BTreeMap::from([
+                        (
+                            "on_window_open".to_string(),
+                            TemplateBinding::Const("learned_open".to_string()),
+                        ),
+                        (
+                            "on_window_close".to_string(),
+                            TemplateBinding::Const("learned_close".to_string()),
+                        ),
+                        (
+                            "transition_mode".to_string(),
+                            TemplateBinding::Port("transition_mode".to_string()),
+                        ),
+                        (
+                            "state".to_string(),
+                            TemplateBinding::Port("state".to_string()),
+                        ),
+                        (
+                            "state_ty".to_string(),
+                            TemplateBinding::Port("state_ty".to_string()),
+                        ),
+                    ]),
+                },
+            ],
+            sources: vec!["digest:test".to_string()],
+            provenance: vec!["digest:test#1".to_string()],
+        }
+    }
+
+    #[test]
+    fn learned_template_composition_changes_game_and_cli_without_raw_source() {
+        use rheo_reason::learned::LearnedContext;
+        let request = "a 20x20 maze with power pellets, ghosts, score, arrows";
+        let plain = rheo_reason::program_plan::plan_program(request).expect("plain");
+        let plain_source = assemble(&plain, request)
+            .expect("assemble plain")
+            .file("src/main.rs")
+            .unwrap()
+            .to_string();
+        let context = LearnedContext {
+            model_id: Some("digest_test".to_string()),
+            templates: vec![compact_window_template()],
+            ..Default::default()
+        };
+        let plan = rheo_reason::program_plan::plan_program_with_learned(request, &context)
+            .expect("learned plan");
+        assert!(
+            plan.learned
+                .iter()
+                .any(|item| item.scheme == "template" && item.form == "compact_power_window")
+        );
+        let program = assemble(&plan, request).expect("assemble learned");
+        let source = program.file("src/main.rs").unwrap();
+        assert!(
+            source.contains("// Learned template `compact_power_window` replaces `timed_window`"),
+            "{source}"
+        );
+        assert!(source.contains("const WINDOW_TICKS: u32 = 12;"), "{source}");
+        assert!(
+            source.contains("fn learned_open(game: &mut Game)"),
+            "{source}"
+        );
+        assert!(
+            !source.contains("const WINDOW_TICKS: u32 = 24;"),
+            "{source}"
+        );
+        assert_ne!(source, plain_source);
+        assert!(
+            program
+                .templated
+                .iter()
+                .any(|name| name == "compact_power_window")
+        );
+
+        let lines_context = LearnedContext {
+            model_id: Some("digest_test".to_string()),
+            templates: vec![rheo_reason::template::LearnedTemplate {
+                name: "nonempty_line_filter".to_string(),
+                replaces: Some("lines_main".to_string()),
+                params: Vec::new(),
+                atoms: vec![rheo_reason::template::LearnedTemplateAtom {
+                    template: "lines_main".to_string(),
+                    bindings: BTreeMap::from([(
+                        "predicate".to_string(),
+                        rheo_reason::template::TemplateBinding::Const(
+                            "!line.trim().is_empty()".to_string(),
+                        ),
+                    )]),
+                }],
+                sources: vec!["digest:test".to_string()],
+                provenance: vec!["digest:test#2".to_string()],
+            }],
+            ..Default::default()
+        };
+        let lines_request = "a cli that counts lines from stdin";
+        let baseline = assemble_lines(lines_request).expect("baseline lines");
+        let learned =
+            assemble_lines_with_learned(lines_request, &lines_context).expect("learned lines");
+        let baseline_source = baseline.file("src/main.rs").unwrap();
+        let learned_source = learned.file("src/main.rs").unwrap();
+        assert!(baseline_source.contains("if true {"), "{baseline_source}");
+        assert!(
+            learned_source.contains("if !line.trim().is_empty() {"),
+            "{learned_source}"
+        );
+        assert!(
+            learned_source.contains("Learned template `nonempty_line_filter`"),
+            "{learned_source}"
+        );
+        assert_ne!(baseline_source, learned_source);
+        assert!(
+            learned
+                .templated
+                .iter()
+                .any(|name| name == "nonempty_line_filter")
+        );
+    }
+
+    #[test]
+    fn gameplay_mechanics_are_separate_composed_forms_configurable_without_a_branch() {
+        let default_plan = rheo_reason::program_plan::plan_program(
+            "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrow keys and wasd",
+        )
+        .expect("default plan");
+        let configured_plan = rheo_reason::program_plan::plan_program(
+            "a 28x31 maze with pellets, ghosts, score, arrow keys and wasd lives=5 release=5 wave=17 wave_evade=3 window=9",
+        )
+        .expect("configured plan");
+        assert_eq!(configured_plan.components, default_plan.components);
+        for kind in [
+            ComponentKind::Resource,
+            ComponentKind::Power,
+            ComponentKind::Goal,
+        ] {
+            assert!(
+                configured_plan
+                    .components
+                    .iter()
+                    .any(|component| component.kind == kind),
+                "missing {kind:?} component"
+            );
+        }
+        assert_eq!(
+            configured_plan
+                .components
+                .iter()
+                .filter(|component| component.kind == ComponentKind::Schedule)
+                .count(),
+            2
+        );
+        let default_program = assemble(&default_plan, "maze").expect("default assemble");
+        let configured_program = assemble(&configured_plan, "maze").expect("configured assemble");
+        assert_eq!(configured_program.templated, default_program.templated);
+        for template in [
+            "resource_pool",
+            "respawn",
+            "tick_clock",
+            "release_schedule",
+            "wave_clock",
+            "wave_mode_rule",
+            "timed_window",
+            "window_mode_rule",
+            "collect_common",
+            "collect_special",
+            "role_placement",
+            "role_paths",
+            "exhaustion_goal",
+        ] {
+            assert!(
+                configured_program
+                    .templated
+                    .iter()
+                    .any(|name| name == template),
+                "missing template {template}"
+            );
+        }
+        let source = configured_program.file("src/main.rs").expect("main");
+        for part in [
+            "const START_LIVES: u32 = 5;",
+            "const RELEASE_INTERVAL: u32 = 5;",
+            "const WAVE_INTERVAL: u32 = 17;",
+            "const WAVE_EVADE_TICKS: u32 = 3;",
+            "const WINDOW_TICKS: u32 = 9;",
+            "fn lose_life(game: &mut Game) -> bool",
+            "fn respawn_actor(game: &mut Game)",
+            "fn advance_clock(game: &mut Game)",
+            "fn release_adversaries(game: &mut Game)",
+            "fn advance_wave_clock(game: &mut Game)",
+            "fn apply_wave_mode(game: &mut Game)",
+            "fn open_window(game: &mut Game)",
+            "fn advance_window(game: &mut Game)",
+            "fn on_window_open(game: &mut Game)",
+            "fn on_window_close(game: &mut Game)",
+            "fn collect_common(game: &mut Game) -> bool",
+            "fn collect_special(game: &mut Game)",
+            "fn goal_met(game: &Game) -> bool",
+            "const MODE_TRANSITIONS:",
+        ] {
+            assert!(source.contains(part), "missing `{part}` in:\n{source}");
+        }
+        let start = source.find("fn advance_adversaries").expect("advance fn");
+        let end = start + source[start..].find("\n}\n").expect("advance end") + 3;
+        assert!(
+            !source[start..end].contains("mode_window"),
+            "window timer must live in timed_window, not advance_adversaries"
+        );
+        let start = source.find("fn resolve_contact").expect("contact fn");
+        let end = start + source[start..].find("\n}\n").expect("contact end") + 3;
+        for forbidden in [
+            "lives",
+            "lose_life",
+            "respawn_actor",
+            "score_for",
+            "mode_window",
+        ] {
+            assert!(
+                !source[start..end].contains(forbidden),
+                "resolve_contact must only detect and dispatch; found `{forbidden}`"
+            );
+        }
+        let window_start = source.find("fn open_window").expect("window fn");
+        let window_advance = window_start
+            + source[window_start..]
+                .find("fn advance_window")
+                .expect("advance window");
+        assert!(
+            !source[window_start..window_advance].contains("modes"),
+            "timed_window must own the timer, not mode transitions"
+        );
+        let rule_start = source.find("fn on_window_open").expect("window rule fn");
+        let rule_end =
+            rule_start + source[rule_start..].find("\n}\n").expect("window rule end") + 3;
+        assert!(
+            !source[rule_start..rule_end].contains("mode_window"),
+            "window_mode_rule owns transitions, not timer arithmetic"
+        );
+        assert!(!source.contains("fn maze("));
+    }
+
+    #[test]
+    fn learned_library_forms_are_provenance_in_the_generated_source() {
+        use rheo_reason::learned::{LearnedContext, LearnedForm};
+        let context = LearnedContext {
+            model_id: Some("model_test".to_string()),
+            forms: vec![
+                LearnedForm {
+                    scheme: "construction".to_string(),
+                    name: "generalized_loop".to_string(),
+                    constraints: vec!["phases_sequential".to_string()],
+                    slots: vec![
+                        "state".to_string(),
+                        "input".to_string(),
+                        "render".to_string(),
+                    ],
+                    phases: vec![],
+                    tokens: vec![],
+                    expression: String::new(),
+                    sources: vec!["library:books/rust_book.pdf".to_string()],
+                    provenance: vec![],
+                },
+                LearnedForm {
+                    scheme: "conditional".to_string(),
+                    name: "conditional".to_string(),
+                    constraints: vec![],
+                    slots: vec!["premise".to_string(), "conclusion".to_string()],
+                    phases: vec![],
+                    tokens: vec!["conditional".to_string()],
+                    expression: String::new(),
+                    sources: vec!["library:books/Improve_your_Writing_Skills.pdf".to_string()],
+                    provenance: vec![],
+                },
+                LearnedForm {
+                    scheme: "law".to_string(),
+                    name: "uses_component".to_string(),
+                    constraints: vec![],
+                    slots: vec![],
+                    phases: vec![],
+                    tokens: vec!["uses".to_string(), "component".to_string()],
+                    expression: "uses_component(?x, ?y) :- has_component(?x, ?y).".to_string(),
+                    sources: vec!["library:books/rust_book.pdf".to_string()],
+                    provenance: vec![],
+                },
+            ],
+            ..Default::default()
+        };
+        let plan = rheo_reason::program_plan::plan_program_with_learned(
+            "a 20x20 maze with ghosts, pellets, score, arrows",
+            &context,
+        )
+        .expect("plan");
+        let program = assemble(&plan, "maze").expect("assemble");
+        let source = program.file("src/main.rs").expect("main");
+        assert!(
+            source.contains("Learned forms (model model_test):"),
+            "{source}"
+        );
+        assert!(source.contains("construction/generalized_loop"), "{source}");
+        assert!(
+            source.contains("library:books/Improve_your_Writing_Skills.pdf"),
+            "{source}"
+        );
+        assert!(source.contains("mod learned_law_replay"), "{source}");
+        assert!(source.contains("learned_laws_replay"), "{source}");
+        let plain = rheo_reason::program_plan::plan_program(
+            "a 20x20 maze with ghosts, pellets, score, arrows",
+        )
+        .expect("plain plan");
+        let plain_program = assemble(&plain, "maze").expect("assemble plain");
+        let plain_source = plain_program.file("src/main.rs").expect("main");
+        assert_ne!(
+            plain_source, source,
+            "learned model must change generated code"
+        );
+        assert!(!plain_source.contains("mod learned_law_replay"));
+        assert!(!plain_source.contains("Learned forms"));
+    }
+
+    #[test]
     fn a_component_outside_the_family_refuses_by_name() {
         let mut plan = snake_plan();
         plan.components.push(ProgramComponent {
@@ -1217,6 +2387,7 @@ mod tests {
             obligation: "a contact".to_string(),
             realization: Realization::Derived("contact"),
             params: Vec::new(),
+            support: Vec::new(),
         });
         let reason = assemble(&plan, "x").expect_err("collision");
         assert!(reason.contains("collision"), "{reason}");
@@ -1273,10 +2444,54 @@ pub fn is_neighbour_count(request: &str) -> bool {
 
 /// A count-only grid: the neighbour law, its test, and a demo that prints the
 /// counts. The board size is the sentence's.
-pub fn assemble_neighbour_count(request: &str) -> Result<GeneratedProgram, String> {
+pub fn plan_neighbour_count(request: &str) -> Result<ProgramPlan, String> {
     let lower = request.to_lowercase();
     let (width, height) = rheo_reason::program_plan::grid(&lower)
         .ok_or("a neighbour count needs a grid: `<width>x<height>`")?;
+    let components = vec![
+        derived_component(
+            ComponentKind::Parse,
+            "read the live-cell grid",
+            "grid parse",
+        ),
+        derived_component(
+            ComponentKind::Transform,
+            "count live neighbours for every cell",
+            "neighbour count law",
+        ),
+        derived_component(
+            ComponentKind::Respond,
+            "print the neighbour count demo",
+            "literal output",
+        ),
+    ];
+    Ok(application_plan(
+        "neighbours",
+        PlanSurface::Cli(CliSurface::Neighbour { width, height }),
+        components,
+    ))
+}
+
+pub fn assemble_neighbour_count(request: &str) -> Result<GeneratedProgram, String> {
+    let plan = plan_neighbour_count(request)?;
+    assemble_neighbour_count_from_plan(request, &plan)
+}
+
+pub fn assemble_neighbour_count_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_neighbour_count(request)?, learned)?;
+    assemble_neighbour_count_from_plan(request, &plan)
+}
+
+pub fn assemble_neighbour_count_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
+    let PlanSurface::Cli(CliSurface::Neighbour { width, height }) = &plan.surface else {
+        return Err("assemble_neighbour_count_from_plan needs a neighbour surface".to_string());
+    };
     let source = format!(
         r#"//! Generated by rheo from: {request}
 
@@ -1335,17 +2550,31 @@ mod tests {{
 }}
 "#
     );
-    let cargo = "[package]\nname = \"neighbours\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
-         [[bin]]\nname = \"neighbours\"\npath = \"src/main.rs\"\n\n[workspace]\n"
+    let header = learned_application_header(request, plan);
+    let source = append_replay(
+        source.replacen(
+            &format!("//! Generated by rheo from: {request}\n"),
+            &header,
+            1,
+        ),
+        plan,
+    );
+    let cargo = "[package]\nname = \"neighbours\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n         [[bin]]\nname = \"neighbours\"\npath = \"src/main.rs\"\n\n[workspace]\n"
         .to_string();
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             ("src/main.rs".to_string(), source),
         ],
         derived: vec!["neighbours".to_string(), "counts".to_string()],
         templated: Vec::new(),
-    })
+        test_plan: None,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 #[cfg(test)]
@@ -1398,6 +2627,132 @@ mod marks_variant_tests {
     }
 }
 
+/// Whether the request asks for a small HTTP route server.
+pub fn is_http(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    (lower.contains("http") || lower.contains("web server") || lower.contains("web route"))
+        && (lower.contains("server") || lower.contains("route") || lower.contains("endpoint"))
+}
+
+fn http_route_parts(request: &str) -> (String, String, String) {
+    let method = if request.to_lowercase().contains("post") {
+        "POST"
+    } else {
+        "GET"
+    }
+    .to_string();
+    let path = request
+        .split_whitespace()
+        .map(|token| {
+            token.trim_matches(|ch: char| matches!(ch, '`' | '"' | '\'' | ',' | '.' | ';'))
+        })
+        .find(|token| token.starts_with('/') && token.len() > 1)
+        .unwrap_or("/hello")
+        .to_string();
+    let lower = request.to_lowercase();
+    let body = lower
+        .find("returns")
+        .or_else(|| lower.find("returning"))
+        .map(|at| {
+            let rest = request[at..]
+                .split_once(|ch: char| ch.is_whitespace())
+                .map(|(_, rest)| rest.trim())
+                .unwrap_or("");
+            rest.split_whitespace()
+                .take(4)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .map(|text| {
+            text.trim_matches(|ch: char| matches!(ch, '`' | '"' | '\'' | ',' | '.' | ';'))
+                .chars()
+                .filter(|ch| !matches!(ch, '{' | '}' | '"' | ';' | '\n'))
+                .collect::<String>()
+        })
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "hello".to_string());
+    (method, path, body)
+}
+
+pub fn plan_http(request: &str) -> Result<ProgramPlan, String> {
+    if !is_http(request) {
+        return Err("an http request needs a server/route cue".to_string());
+    }
+    let (method, path, body) = http_route_parts(request);
+    let components = vec![
+        derived_component(
+            ComponentKind::Parse,
+            "parse the HTTP request line",
+            "http request parse",
+        ),
+        derived_component(
+            ComponentKind::Route,
+            "dispatch method and path to the declared route",
+            "literal route dispatch",
+        ),
+        template_component(
+            ComponentKind::Respond,
+            "write the HTTP response and expose route_response",
+            "http_main",
+            &[],
+        ),
+    ];
+    Ok(application_plan(
+        "http_route",
+        PlanSurface::Http { method, path, body },
+        components,
+    ))
+}
+
+pub fn assemble_http(request: &str) -> Result<GeneratedProgram, String> {
+    let plan = plan_http(request)?;
+    assemble_http_from_plan(request, &plan)
+}
+
+pub fn assemble_http_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_http(request)?, learned)?;
+    assemble_http_from_plan(request, &plan)
+}
+
+pub fn assemble_http_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
+    let PlanSurface::Http { method, path, body } = &plan.surface else {
+        return Err("assemble_http_from_plan needs an HTTP surface".to_string());
+    };
+    let binary = "http_route";
+    let mut bindings = BTreeMap::new();
+    bindings.insert("method", method.clone());
+    bindings.insert("path", path.clone());
+    bindings.insert("body", body.clone());
+    let (main, main_name) = bind_with_learned("http_main", &bindings, &plan.learned_templates)?;
+    let cargo = format!(
+        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
+    );
+    let header = learned_application_header(request, plan);
+    let mut program = GeneratedProgram {
+        files: vec![
+            ("Cargo.toml".to_string(), cargo),
+            (
+                "src/main.rs".to_string(),
+                append_replay(format!("{header}\n{main}"), plan),
+            ),
+        ],
+        derived: Vec::new(),
+        templated: vec![main_name.unwrap_or_else(|| "http_main".to_string())],
+        test_plan: None,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
+}
+
 /// Whether the request asks for a connect-and-retry program: a connection to a
 /// server plus a retry law. No grid is implied.
 /// Returns `true` when `request.to_lowercase()` contains `"connect"`; `request.to_lowercase()` contains `"server"` or `"tcp"` or `"socket"`; `request.to_lowercase()` contains `"retry"` or `"retries"`.
@@ -1438,8 +2793,47 @@ fn retry_attempts(lower: &str) -> u32 {
 /// A connect-and-retry program: a generic retry law with a doubling delay, a
 /// deterministic test, and a demo that simulates two refusals. The real
 /// connection lives in `main`; tests never touch the network.
-pub fn assemble_retry(request: &str) -> Result<GeneratedProgram, String> {
+pub fn plan_retry(request: &str) -> Result<ProgramPlan, String> {
     let attempts = retry_attempts(&request.to_lowercase());
+    let components = vec![
+        derived_component(
+            ComponentKind::Retry,
+            "retry an operation with exponential backoff",
+            "doubling retry law",
+        ),
+        derived_component(
+            ComponentKind::Respond,
+            "print success or the final failure",
+            "literal output",
+        ),
+    ];
+    Ok(application_plan(
+        "retry",
+        PlanSurface::Cli(CliSurface::Retry { attempts }),
+        components,
+    ))
+}
+
+pub fn assemble_retry(request: &str) -> Result<GeneratedProgram, String> {
+    let plan = plan_retry(request)?;
+    assemble_retry_from_plan(request, &plan)
+}
+
+pub fn assemble_retry_with_learned(
+    request: &str,
+    learned: &LearnedContext,
+) -> Result<GeneratedProgram, String> {
+    let plan = apply_learned(plan_retry(request)?, learned)?;
+    assemble_retry_from_plan(request, &plan)
+}
+
+pub fn assemble_retry_from_plan(
+    request: &str,
+    plan: &ProgramPlan,
+) -> Result<GeneratedProgram, String> {
+    let PlanSurface::Cli(CliSurface::Retry { attempts }) = &plan.surface else {
+        return Err("assemble_retry_from_plan needs a retry surface".to_string());
+    };
     let source = format!(
         r#"//! Generated by rheo from: {request}
 
@@ -1534,17 +2928,32 @@ mod tests {{
 }}
 "#
     );
+    let header = learned_application_header(request, plan);
+    let source = append_replay(
+        source.replacen(
+            &format!("//! Generated by rheo from: {request}\n"),
+            &header,
+            1,
+        ),
+        plan,
+    );
     let cargo = "[package]\nname = \"retry\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
          [[bin]]\nname = \"retry\"\npath = \"src/main.rs\"\n\n[workspace]\n"
         .to_string();
-    Ok(GeneratedProgram {
+    let mut program = GeneratedProgram {
         files: vec![
             ("Cargo.toml".to_string(), cargo),
             ("src/main.rs".to_string(), source),
         ],
         derived: vec!["retry".to_string()],
         templated: Vec::new(),
-    })
+        test_plan: None,
+        participation: plan.participation.clone(),
+        active_information: plan.active_information().ok(),
+        mirror_report: Some(plan.mirror_report()),
+    };
+    program.cite_movement();
+    Ok(program)
 }
 
 #[cfg(test)]

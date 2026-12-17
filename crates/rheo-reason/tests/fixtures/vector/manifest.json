@@ -1,0 +1,41 @@
+{
+  "background": "#070712",
+  "assets": {
+    "actor": {
+      "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#ffdc50\"/>"
+    },
+    "actor.up": {
+      "svg": "<polygon points=\"12,3 4,20 20,20\" fill=\"#ffdc50\"/>"
+    },
+    "actor.down": {
+      "svg": "<polygon points=\"12,21 4,4 20,4\" fill=\"#ffdc50\"/>"
+    },
+    "actor.left": {
+      "svg": "<polygon points=\"3,12 20,4 20,20\" fill=\"#ffdc50\"/>"
+    },
+    "actor.right": {
+      "svg": "<polygon points=\"21,12 4,4 4,20\" fill=\"#ffdc50\"/>"
+    },
+    "adversary": {
+      "svg": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#ff4f4f\"/>"
+    },
+    "adversary.pursue": {
+      "svg": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#ff4f4f\"/>"
+    },
+    "adversary.evade": {
+      "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#4f9dff\"/>"
+    },
+    "adversary.return": {
+      "svg": "<polygon points=\"12,3 21,21 3,21\" fill=\"#ff9d4f\"/>"
+    },
+    "collectible": {
+      "svg": "<circle cx=\"12\" cy=\"12\" r=\"3\" fill=\"#ffe8a3\"/>"
+    },
+    "collectible.special": {
+      "svg": "<circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"none\" stroke=\"#ffe8a3\" stroke-width=\"3\"/>"
+    },
+    "wall": {
+      "svg": "<rect x=\"2\" y=\"2\" width=\"20\" height=\"20\" fill=\"#2f55ff\"/>"
+    }
+  }
+}

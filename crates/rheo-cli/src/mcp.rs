@@ -10,9 +10,10 @@
 use rheo_host::view::WorkspaceView;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -136,101 +137,167 @@ fn attach_view(mut structured: Value, stats: Option<Value>) -> Value {
     structured
 }
 
-fn serve_stdio() -> Result<ExitCode, String> {
-    let stdin = io::stdin();
-    let mut reader = stdin.lock();
-    let mut stdout = io::stdout();
-    let mut sessions = SessionCache::default();
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => break,
-        }
-        if line.trim().is_empty() {
-            continue;
-        }
-        if line.len() > MAX_FRAME {
+/// Handle one MCP JSON-RPC line and write its response. Kept separate from
+/// the blocking stdin loop so shutdown can drain requests between reads.
+fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io::Stdout) {
+    if line.trim().is_empty() {
+        return;
+    }
+    if line.len() > MAX_FRAME {
+        let _ = writeln!(
+            stdout,
+            "{}",
+            json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":format!("a request exceeds {MAX_FRAME} bytes")}})
+        );
+        let _ = stdout.flush();
+        return;
+    }
+    let request: Value = match serde_json::from_str(line) {
+        Ok(request) => request,
+        Err(error) => {
             let _ = writeln!(
                 stdout,
                 "{}",
-                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":format!("a request exceeds {MAX_FRAME} bytes")}})
+                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":error.to_string()}})
             );
             let _ = stdout.flush();
-            continue;
+            return;
         }
-        let request: Value = match serde_json::from_str(&line) {
-            Ok(request) => request,
-            Err(error) => {
-                let _ = writeln!(
-                    stdout,
-                    "{}",
-                    json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":error.to_string()}})
-                );
-                let _ = stdout.flush();
-                continue;
-            }
-        };
-        let method = request
-            .get("method")
+    };
+    let method = request
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if method.starts_with("notifications/") {
+        return;
+    }
+    let id = request.get("id").cloned();
+    let trace_started = Instant::now();
+    let response = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "rheo", "version": "0.1.0"},
+            "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `optimize` to preview a fold-aware code rewrite or a prose condensation; set `write` only for a gated code write or a labelled lossy prose copy. Use `generate_code` to preview cited additive code for a feature document or explicit feature prompt; set `write` only to apply through the gate, and expect a clarify response for ambiguous input. Use `summarize` for a read-only condensed prose projection of one document or code file. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({"tools": tools()})),
+        "tools/call" => call(&request["params"], sessions).map_err(RpcError::Params),
+        other => Err(RpcError::Method(format!("unknown method `{other}`"))),
+    };
+    let trace_sample = match &response {
+        Ok(value) if method == "tools/call" => value
+            .pointer("/content/0/text")
             .and_then(Value::as_str)
-            .unwrap_or_default();
-        if method.starts_with("notifications/") {
-            continue;
+            .map(str::to_string)
+            .unwrap_or_else(|| value.to_string()),
+        Ok(value) => value.to_string(),
+        Err(error) => error.message().to_string(),
+    };
+    let trace_error = response.is_err()
+        || response
+            .as_ref()
+            .ok()
+            .and_then(|value| value.get("isError").and_then(Value::as_bool))
+            .unwrap_or(false);
+    rheo_host::trace::log(
+        "mcp",
+        method,
+        request.get("params").unwrap_or(&Value::Null),
+        &trace_sample,
+        trace_error,
+        trace_started.elapsed().as_millis(),
+    );
+    if let Some(id) = id {
+        let message = match response {
+            Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+            Err(error) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": error.code(), "message": error.message()}
+            }),
+        };
+        let _ = writeln!(stdout, "{message}");
+        let _ = stdout.flush();
+    }
+}
+
+fn serve_stdio() -> Result<ExitCode, String> {
+    install_stdio_shutdown();
+    let mut stdout = io::stdout();
+    let mut sessions = SessionCache::default();
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let mut eof = false;
+    loop {
+        while let Some(position) = buffer.iter().position(|byte| *byte == b'\n') {
+            let line_bytes: Vec<u8> = buffer.drain(..=position).collect();
+            let line = String::from_utf8_lossy(&line_bytes);
+            handle_stdin_request(line.trim_end_matches(['\r', '\n']), &mut sessions, &mut stdout);
         }
-        let id = request.get("id").cloned();
-        let trace_started = Instant::now();
-        let response = match method {
-            "initialize" => Ok(json!({
-                "protocolVersion": "2024-11-05",
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "rheo", "version": "0.1.0"},
-                "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `optimize` to preview a fold-aware code rewrite or a prose condensation; set `write` only for a gated code write or a labelled lossy prose copy. Use `generate_code` to preview cited additive code for a feature document or explicit feature prompt; set `write` only to apply through the gate, and expect a clarify response for ambiguous input. Use `summarize` for a read-only condensed prose projection of one document or code file. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
-            })),
-            "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tools()})),
-            "tools/call" => call(&request["params"], &mut sessions).map_err(RpcError::Params),
-            other => Err(RpcError::Method(format!("unknown method `{other}`"))),
-        };
-        let trace_sample = match &response {
-            Ok(value) if method == "tools/call" => value
-                .pointer("/content/0/text")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| value.to_string()),
-            Ok(value) => value.to_string(),
-            Err(error) => error.message().to_string(),
-        };
-        let trace_error = response.is_err()
-            || response
-                .as_ref()
-                .ok()
-                .and_then(|value| value.get("isError").and_then(Value::as_bool))
-                .unwrap_or(false);
-        rheo_host::trace::log(
-            "mcp",
-            method,
-            request.get("params").unwrap_or(&Value::Null),
-            &trace_sample,
-            trace_error,
-            trace_started.elapsed().as_millis(),
-        );
-        if let Some(id) = id {
-            let message = match response {
-                Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
-                Err(error) => json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": {"code": error.code(), "message": error.message()}
-                }),
-            };
+        if buffer.len() > MAX_FRAME {
+            let message = json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":format!("a request exceeds {MAX_FRAME} bytes")}});
             let _ = writeln!(stdout, "{message}");
             let _ = stdout.flush();
+            buffer.clear();
+        }
+        if MCP_SHUTDOWN.load(Ordering::SeqCst) {
+            break;
+        }
+        if eof {
+            break;
+        }
+        let read = unsafe {
+            libc::read(
+                0,
+                chunk.as_mut_ptr() as *mut libc::c_void,
+                chunk.len(),
+            )
+        };
+        if read > 0 {
+            buffer.extend_from_slice(&chunk[..read as usize]);
+            continue;
+        }
+        if read == 0 {
+            eof = true;
+            continue;
+        }
+        let error = io::Error::last_os_error();
+        match error.kind() {
+            io::ErrorKind::Interrupted => continue,
+            io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            _ => break,
+        }
+    }
+    if !buffer.is_empty() {
+        let line = String::from_utf8_lossy(&buffer);
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            handle_stdin_request(trimmed, &mut sessions, &mut stdout);
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+static MCP_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_mcp_shutdown(_signal: libc::c_int) {
+    MCP_SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+/// Install graceful shutdown for the stdio transport: SIGTERM/SIGINT let the
+/// in-flight request finish and flush its response, then the loop exits.
+fn install_stdio_shutdown() {
+    unsafe {
+        libc::signal(libc::SIGTERM, request_mcp_shutdown as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, request_mcp_shutdown as *const () as libc::sighandler_t);
+        let flags = libc::fcntl(0, libc::F_GETFL, 0);
+        if flags >= 0 {
+            libc::fcntl(0, libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
 }
 
 /// A JSON-RPC error carries its class: an unknown method is `-32601`, a

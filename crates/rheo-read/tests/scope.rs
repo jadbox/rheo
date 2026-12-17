@@ -3,7 +3,7 @@
 use rheo_read::graph::{self, GraphReport};
 use rheo_read::index::{self, IndexReport, Roster};
 use rheo_read::query::multidoc::{
-    MAX_SCOPE_BYTES, MAX_SCOPE_MEMBERS, Quantifier, ScopedDocument, Tier, ask_scope,
+    MAX_SCOPE_BYTES, MAX_SCOPE_MEMBERS, MemberStatus, Quantifier, ScopedDocument, Tier, ask_scope,
     ask_scope_branch, check_scope_bounds, compare_documents, verify_certificate,
 };
 use rheo_read::wordnet::WordNet;
@@ -731,4 +731,150 @@ fn a_term_difference_is_not_a_document_comparison() {
     let text = compared.to_string();
     assert!(text.contains("and 3 more documents"), "{text}");
     assert!(!text.contains("doc0.txt vs doc1.txt vs doc2.txt"), "{text}");
+}
+
+#[test]
+fn a_title_matching_source_outranks_a_homonym_definition() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let medical = "=== page 1 ===\nRust is a reddish coating that forms on iron.\n";
+    let programming =
+        "=== page 1 ===\nRust is a systems programming language with memory safety.\n";
+    let built = [
+        build("medical.md", medical, &roster, &wordnet),
+        build("rust_programming.md", programming, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "what is Rust?",
+        &docs,
+        Quantifier::Any,
+        "two books",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "answer", "{reply}");
+    let first = reply.witnesses().first().expect("witness");
+    assert!(
+        first.document.ends_with("rust_programming.md"),
+        "the Rust title must outrank the medical homonym: {:?}",
+        reply.witnesses()
+    );
+    assert!(first.sentence.contains("programming language"), "{first:?}");
+}
+
+#[test]
+fn a_definition_context_scopes_title_matches_and_keeps_other_members_as_coverage() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let rust =
+        "=== page 1 ===\nRust's closures are anonymous functions you can save in a variable.\n";
+    let law = "=== page 1 ===\nClosure is the act of ending a meeting or debate.\n";
+    let built = [
+        build("rust_book.md", rust, &roster, &wordnet),
+        build("business_law.md", law, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "what is a closure in Rust?",
+        &docs,
+        Quantifier::Any,
+        "two books",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "answer", "{reply}");
+    assert_eq!(reply.answer_kind, Some("definition"), "{reply}");
+    let witnesses = reply.witnesses();
+    assert!(
+        witnesses
+            .iter()
+            .all(|w| w.document.ends_with("rust_book.md")),
+        "the law homonym must not answer a Rust question: {witnesses:?}"
+    );
+    let rendered = reply.to_string();
+    assert!(
+        rendered.contains("anonymous functions"),
+        "the possessive definition must be cited: {rendered}"
+    );
+    assert!(
+        reply.members.iter().any(|member| {
+            member.id.ends_with("business_law.md")
+                && member.status == MemberStatus::NoWitness
+                && member
+                    .reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("outside the requested context `rust`"))
+        }),
+        "the other member stays in coverage with a named reason: {:?}",
+        reply.members
+    );
+    assert_eq!(reply.coverage(), (2, 2), "{reply}");
+}
+
+#[test]
+fn a_partial_title_overlap_does_not_rename_the_subject() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let systems = "=== page 1 ===\nAn operating system is a philosophical system.\n";
+    let os = "=== page 1 ===\nAn operating system is software that manages hardware.\n";
+    let built = [
+        build("philosophical_systems.md", systems, &roster, &wordnet),
+        build("operating_system.md", os, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "what is an operating system?",
+        &docs,
+        Quantifier::Any,
+        "two books",
+        &wordnet,
+    );
+    assert_eq!(reply.status(), "answer", "{reply}");
+    let first = reply.witnesses().first().expect("witness");
+    assert!(
+        first.document.ends_with("operating_system.md"),
+        "a partial title overlap must not outrank the full term: {:?}",
+        reply.witnesses()
+    );
 }

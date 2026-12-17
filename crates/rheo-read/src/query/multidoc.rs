@@ -13,6 +13,7 @@ use crate::index::IndexReport;
 use crate::wordnet::WordNet;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quantifier {
@@ -75,12 +76,30 @@ pub enum Tier {
 }
 
 impl Tier {
-    pub fn label(self) -> &'static str {
+    pub fn canonical(self) -> plugin_api::Tier {
         match self {
-            Tier::Observed => "Observed",
-            Tier::Coverage => "Coverage",
-            Tier::Hypothetical => "Hypothetical",
+            Tier::Observed => plugin_api::Tier::Observed,
+            Tier::Coverage => plugin_api::Tier::Coverage,
+            Tier::Hypothetical => plugin_api::Tier::Hypothetical,
         }
+    }
+
+    pub fn from_canonical(tier: plugin_api::Tier) -> Option<Self> {
+        match tier {
+            plugin_api::Tier::Observed => Some(Tier::Observed),
+            plugin_api::Tier::Coverage => Some(Tier::Coverage),
+            plugin_api::Tier::Hypothetical => Some(Tier::Hypothetical),
+            _ => None,
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        Self::from_canonical(plugin_api::Tier::from_label(label)?)
+    }
+
+    /// Reader scope output keeps its historical Title-case spelling.
+    pub fn label(self) -> &'static str {
+        self.canonical().title()
     }
 }
 
@@ -468,8 +487,8 @@ pub fn verify_certificate(
         let tier = witness
             .get("tier")
             .and_then(|value| value.as_str())
-            .unwrap_or("Observed");
-        if tier == "Observed"
+            .unwrap_or(Tier::Observed.label());
+        if tier == Tier::Observed.label()
             && let Some(sources) = sources
         {
             let source = sources
@@ -546,6 +565,36 @@ fn display_document(id: &str) -> String {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| id.to_string())
+}
+
+/// Title tokens with two conservative morphology aliases: a trailing plural
+/// `s` (`poems` -> `poem`) and an alphabetic prefix before a version digit
+/// (`HTML5` -> `html`). These only rank an already-attested witness; they
+/// never turn a title into evidence or change coverage.
+fn title_terms(text: &str) -> std::collections::BTreeSet<String> {
+    let mut terms = std::collections::BTreeSet::new();
+    for token in text
+        .to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|token| token.len() >= 2)
+    {
+        terms.insert(token.to_string());
+        let alpha: String = token
+            .chars()
+            .take_while(|ch| ch.is_alphabetic())
+            .collect();
+        if alpha.len() >= 3 && alpha.len() < token.len() {
+            terms.insert(alpha);
+        }
+        if token.len() > 3
+            && token.ends_with('s')
+            && !token.ends_with("ss")
+            && token.chars().all(|ch| ch.is_alphabetic())
+        {
+            terms.insert(token[..token.len() - 1].to_string());
+        }
+    }
+    terms
 }
 
 impl fmt::Display for ScopeReply {
@@ -1793,10 +1842,44 @@ pub fn ask_scope(
     }
 
     let mut members = Vec::new();
-    let mut positives = Vec::new();
+    let mut positives: Vec<(usize, ScopeWitness)> = Vec::new();
     let mut unknown = None;
     let mut answer_kind = None;
     let mut answer_term = None;
+
+    // A context-qualified definition (`closure in Rust`) is scoped to the
+    // sources whose titles name that context when any do. Other documents
+    // remain in coverage as clean negatives instead of contributing an
+    // unrelated homonym (`closure` in a law book) to the answer.
+    let context = super::definition_context(question);
+    let context_title_docs: Option<std::collections::BTreeSet<String>> =
+        context.as_deref().and_then(|context| {
+            let wanted: Vec<String> = crate::reader::tokenize(context)
+                .into_iter()
+                .filter(|token| token.len() >= 2 && !crate::reader::stopword(token))
+                .collect();
+            if wanted.is_empty() {
+                return None;
+            }
+            let matches: std::collections::BTreeSet<String> = documents
+                .iter()
+                .filter(|document| {
+                    let stem = std::path::Path::new(&document.id)
+                        .file_stem()
+                        .and_then(|stem| stem.to_str())
+                        .unwrap_or(&document.id);
+                    let title: std::collections::BTreeSet<String> = stem
+                        .to_lowercase()
+                        .split(|ch: char| !ch.is_alphanumeric())
+                        .filter(|token| !token.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                    wanted.iter().all(|token| title.contains(token))
+                })
+                .map(|document| document.id.clone())
+                .collect();
+            (!matches.is_empty()).then_some(matches)
+        });
 
     // Per-document outcomes are independent (each query reads one book's
     // index/graph/text), so the fold parallelizes over documents and is
@@ -1827,6 +1910,17 @@ pub fn ask_scope(
             let mut outcome = no_witness(MemberStatus::Unindexed, "not indexed".to_string());
             outcome.unknown = Some(format!("`{}` is not indexed", document.id));
             return outcome;
+        }
+        if let Some(allowed) = &context_title_docs
+            && !allowed.contains(&document.id)
+        {
+            return no_witness(
+                MemberStatus::NoWitness,
+                format!(
+                    "outside the requested context `{}`",
+                    context.as_deref().unwrap_or_default()
+                ),
+            );
         }
         match reply_with_text(
             question,
@@ -1911,18 +2005,38 @@ pub fn ask_scope(
             outcomes.push(doc_outcome(document));
         }
     } else {
-        let chunk = documents.len().div_ceil(threads);
+        // Dynamic per-document scheduling keeps large and small books balanced
+        // (static chunks can put two large books in one worker), while the
+        // collected `(index, outcome)` pairs restore document order before
+        // the fold. The result is identical at any thread count.
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let results = Mutex::new(Vec::with_capacity(documents.len()));
+        let workers = threads.min(documents.len());
         std::thread::scope(|scope| {
-            let mut handles = Vec::new();
-            for piece in documents.chunks(chunk) {
+            for _ in 0..workers {
+                let next = &next;
+                let results = &results;
                 let doc_outcome = &doc_outcome;
-                handles
-                    .push(scope.spawn(move || piece.iter().map(doc_outcome).collect::<Vec<_>>()));
-            }
-            for handle in handles {
-                outcomes.extend(handle.join().expect("scope fold worker"));
+                scope.spawn(move || {
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(document) = documents.get(index) else {
+                            break;
+                        };
+                        let outcome = doc_outcome(document);
+                        results
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .push((index, outcome));
+                    }
+                });
             }
         });
+        let mut collected = results
+            .into_inner()
+            .unwrap_or_else(|error| error.into_inner());
+        collected.sort_by_key(|(index, _)| *index);
+        outcomes.extend(collected.into_iter().map(|(_, outcome)| outcome));
     }
     for outcome in outcomes {
         if answer_kind.is_none() {
@@ -1931,7 +2045,7 @@ pub fn ask_scope(
         if answer_term.is_none() {
             answer_term = outcome.term.clone();
         }
-        positives.extend(outcome.witnesses.iter().cloned());
+        positives.extend(outcome.witnesses.iter().cloned().enumerate());
         members.push(outcome.member);
         if unknown.is_none() {
             unknown = outcome.unknown.clone();
@@ -1966,16 +2080,80 @@ pub fn ask_scope(
             0
         }
     };
-    positives.sort_by(|left, right| {
-        term_tier(&right.sentence)
-            .cmp(&term_tier(&left.sentence))
+    // A source whose title names the question's term is the context the
+    // question is asking in: `what is Rust?` prefers the Rust book over a
+    // dictionary's coating entry, and `what is a closure in Rust?` prefers
+    // the Rust book's passages over unrelated books that happen to mention
+    // `closure`. Title evidence ranks before sentence overlap and witness
+    // kind, but never changes coverage or invents a witness.
+    let title_tokens: Vec<String> = crate::reader::tokenize(&question.to_lowercase())
+        .into_iter()
+        .filter(|token| token.len() >= 2 && !crate::reader::stopword(token))
+        .filter(|token| {
+            !matches!(
+                token.as_str(),
+                "who"
+                    | "whose"
+                    | "whom"
+                    | "why"
+                    | "tell"
+                    | "about"
+                    | "define"
+                    | "explain"
+                    | "compare"
+                    | "difference"
+                    | "between"
+                    | "like"
+                    | "definition"
+                    | "meaning"
+                    | "means"
+                    | "term"
+            )
+        })
+        .collect();
+    let mut title_hits_by_doc: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, witness) in &positives {
+        title_hits_by_doc
+            .entry(witness.document.clone())
+            .or_insert_with(|| {
+                let stem = std::path::Path::new(&witness.document)
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or(&witness.document);
+                let title = title_terms(stem);
+                let matched = title_tokens
+                    .iter()
+                    .filter(|token| title_terms(token).iter().any(|alias| title.contains(alias)))
+                    .count();
+                // The whole question term must appear in the title; one
+                // generic token (`system` in a philosophy title) is not the
+                // source's subject.
+                if matched == title_tokens.len() && matched > 0 {
+                    matched
+                } else {
+                    0
+                }
+            });
+    }
+    positives.sort_by(|(left_order, left), (right_order, right)| {
+        let title_hits = |witness: &ScopeWitness| -> usize {
+            title_hits_by_doc
+                .get(&witness.document)
+                .copied()
+                .unwrap_or(0)
+        };
+        title_hits(right)
+            .cmp(&title_hits(left))
+            .then_with(|| term_tier(&right.sentence).cmp(&term_tier(&left.sentence)))
             .then_with(|| kind_rank(left.kind).cmp(&kind_rank(right.kind)))
             .then_with(|| left.document.cmp(&right.document))
+            .then_with(|| left_order.cmp(right_order))
             .then_with(|| left.page.cmp(&right.page))
     });
-    if let Some(first) = positives.first() {
+    if let Some((_, first)) = positives.first() {
         answer_kind = Some(first.kind);
     }
+    let positives: Vec<ScopeWitness> = positives.into_iter().map(|(_, witness)| witness).collect();
     let verdict = if let Some(reason) = unknown {
         ScopeVerdict::Unknown { reason }
     } else {
@@ -2276,6 +2454,15 @@ fn coverage_witness(document: &str, pages: usize) -> ScopeWitness {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_terms_fold_plurals_and_version_digits() {
+        let terms = title_terms("HTML5 Cookbook poems_Book");
+        assert!(terms.contains("html"), "{terms:?}");
+        assert!(terms.contains("html5"), "{terms:?}");
+        assert!(terms.contains("poem"), "{terms:?}");
+        assert!(terms.contains("poems"), "{terms:?}");
+    }
 
     #[test]
     fn witness_kinds_rank_definition_before_evidence() {

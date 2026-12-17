@@ -819,7 +819,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "inspect_media",
-            description: "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; one or two frames max per request — `panels` splits a two-panel strip and `roles` labels it, and composite images with more than two frames refuse. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question refuses. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
+            description: "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; one or two frames max per request — `panels` splits a two-panel strip and `roles` labels it, and composite images with more than two frames refuse. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Each panel is assessed independently; a comparison question uses the full sheet with the supplied roles. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
             read_only: true,
             schema: || {
                 (

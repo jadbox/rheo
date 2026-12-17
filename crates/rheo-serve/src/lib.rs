@@ -13,6 +13,7 @@
 use rheo_host::soft::{
     SoftAssertion, SoftFact, SoftSeed, apply as apply_soft, extract_all as extract_soft_all,
 };
+use rheo_host::paths::{default_state_dir, find_lexicons};
 use rheo_host::{Document, Host, HostOptions};
 use rheo_reason::parse_atom;
 use rheo_tool::mcp::{Importance, Lookup, Registry, ServerConfig};
@@ -25,12 +26,122 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_BIND: &str = "127.0.0.1:8787";
+const DEFAULT_DRAIN_TIMEOUT_SECS: u64 = 120;
+/// A prose reader invocation is bounded so a slow or wedged document cannot
+/// hold `reader_lock` and the HTTP request forever. A cold ledger build can
+/// take longer; raise this for an operator's first index pass.
+const DEFAULT_READER_TIMEOUT_SECS: u64 = 30;
+
+static SERVE_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_serve_shutdown(_signal: libc::c_int) {
+    SERVE_SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+fn install_serve_shutdown() {
+    unsafe {
+        libc::signal(libc::SIGTERM, request_serve_shutdown as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGINT, request_serve_shutdown as *const () as libc::sighandler_t);
+    }
+}
+
+fn drain_timeout_secs() -> u64 {
+    std::env::var("RHEO_SERVE_DRAIN_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(DEFAULT_DRAIN_TIMEOUT_SECS)
+}
+
+fn reader_timeout() -> Duration {
+    let seconds = std::env::var("RHEO_READER_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(DEFAULT_READER_TIMEOUT_SECS);
+    Duration::from_secs(seconds)
+}
+
+/// Run a reader child with a wall-clock budget. Both pipes drain on their own
+/// threads so a chatty child cannot deadlock; on expiry the child is killed
+/// and reaped before the error returns, releasing the reader lock. This is
+/// the same poll-then-kill pattern as the MCP server's bounded child runner.
+fn run_bounded(
+    mut command: Command,
+    budget: Duration,
+    phase: &str,
+) -> Result<std::process::Output, String> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("{phase}: {error}"))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("{phase}: no stdout pipe"))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| format!("{phase}: no stderr pipe"))?;
+    let out_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{phase}: wait failed: {error}"));
+            }
+        }
+        if started.elapsed() >= budget {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "{phase}: exceeded its {}s reader budget; the child was killed",
+                budget.as_secs()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = out_reader.join().unwrap_or_default();
+    let stderr = err_reader.join().unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+struct ActiveRequestGuard {
+    active: Arc<(Mutex<usize>, Condvar)>,
+}
+
+impl Drop for ActiveRequestGuard {
+    fn drop(&mut self) {
+        let (lock, ready) = &*self.active;
+        if let Ok(mut count) = lock.lock() {
+            *count = count.saturating_sub(1);
+            ready.notify_all();
+        }
+    }
+}
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_HEADER: usize = 64 * 1024;
 /// A chat turn may carry at most this many extracted documents and this many
@@ -369,8 +480,13 @@ fn reader_binary() -> Option<PathBuf> {
     rheo_binary()
 }
 
-/// The profile binary: `RHEO_BIN`, or a `rheo` sibling found by walking up
-/// from this executable. The CLI is the one profile writer.
+/// Locate the `rheo` binary for the explicit CLI-only delegated operations:
+/// `report`, `check` (file/attached), codegen/update-function, spec generation,
+/// profile answers, image assessment, and prompt-only inquiry. Normal chat
+/// turns (calculation, soft assertions, writing, discourse attachment, JSON
+/// directive) must not call this; the E1 scope boundary keeps those in-process.
+/// Reader-mode prose (`reader_binary`) is a separate `rheo-read` sidecar and
+/// falls back to this helper only when no `rheo-read`/`RHEO_READ_BIN` exists.
 fn rheo_binary() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("RHEO_BIN") {
         let path = PathBuf::from(path);
@@ -386,47 +502,6 @@ fn rheo_binary() -> Option<PathBuf> {
         dir = parent.parent();
     }
     None
-}
-
-/// WordNet/VerbNet resolution shared with the CLI: `RHEO_LEXICONS`, cwd, or
-/// an ancestor's `training/lexicons`.
-fn find_lexicons() -> Option<(PathBuf, Option<PathBuf>)> {
-    let mut starts: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
-        starts.push(PathBuf::from(dir));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(parent) = exe.parent()
-    {
-        starts.push(parent.to_path_buf());
-    }
-    for start in starts {
-        for dir in start.ancestors() {
-            let roots = [dir.to_path_buf(), dir.join("training/lexicons")];
-            if let Some(root) = roots
-                .into_iter()
-                .find(|root| root.join("wordnet-3.1/dict").is_dir())
-            {
-                let wordnet = root.join("wordnet-3.1/dict");
-                let verbnet = root.join("verbnet-3.3");
-                return Some((wordnet, verbnet.is_dir().then_some(verbnet)));
-            }
-        }
-    }
-    None
-}
-
-fn default_state_dir() -> PathBuf {
-    if let Some(value) = std::env::var_os("XDG_STATE_HOME") {
-        return PathBuf::from(value).join("rheo");
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".local/state/rheo");
-    }
-    std::env::temp_dir().join("rheo")
 }
 
 fn bind_port(bind: &str) -> Result<u16, String> {
@@ -453,6 +528,13 @@ fn log_path(options: &Options) -> Result<PathBuf, String> {
 fn canonical_root(root: &Path) -> Result<PathBuf, String> {
     root.canonicalize()
         .map_err(|error| format!("{}: {error}", root.display()))
+}
+
+fn find_program(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
 fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
@@ -483,8 +565,8 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     let exe = std::env::current_exe().map_err(|error| format!("current exe: {error}"))?;
     // Detach from the invoking terminal. Without `setsid`, a service started
     // from a shell can receive SIGHUP when that shell exits.
-    let mut command = if Path::new("/usr/bin/setsid").is_file() {
-        let mut command = Command::new("/usr/bin/setsid");
+    let mut command = if let Some(setsid) = find_program("setsid") {
+        let mut command = Command::new(setsid);
         command.arg(&exe);
         command
     } else {
@@ -588,11 +670,16 @@ fn stop(args: &[String]) -> Result<ExitCode, String> {
         if !status.success() {
             return Err(format!("could not stop pid {pid}"));
         }
-        for _ in 0..100 {
-            if !alive(pid) {
-                break;
-            }
+        let timeout = Duration::from_secs(drain_timeout_secs());
+        let started = std::time::Instant::now();
+        while alive(pid) && started.elapsed() < timeout {
             std::thread::sleep(Duration::from_millis(50));
+        }
+        if alive(pid) {
+            return Err(format!(
+                "rheo-serve pid {pid} is still draining after {}s; not killing it (set RHEO_SERVE_DRAIN_TIMEOUT_SECS to wait longer)",
+                timeout.as_secs()
+            ));
         }
     }
     let _ = fs::remove_file(&pid_file);
@@ -863,8 +950,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             options.bind
         ));
     }
+    install_serve_shutdown();
     let listener =
         TcpListener::bind(&options.bind).map_err(|error| format!("{}: {error}", options.bind))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| format!("nonblocking listener: {error}"))?;
     let addr = listener
         .local_addr()
         .map_err(|error| format!("local address: {error}"))?;
@@ -906,17 +997,46 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         mcp: Mutex::new(mcp),
         counter: AtomicU64::new(1),
     });
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
+    // Warm the verified model snapshot off the accept path: the first chat
+    // turn should not pay the ledger replay, while an edited model file still
+    // invalidates the metadata-keyed cache.
+    {
+        let server = Arc::clone(&server);
+        std::thread::spawn(move || {
+            let _ = cached_model_snapshot(server.host.root());
+        });
+    }
+    let active: Arc<(Mutex<usize>, Condvar)> = Arc::new((Mutex::new(0usize), Condvar::new()));
+    loop {
+        if SERVE_SHUTDOWN.load(Ordering::SeqCst) {
+            eprintln!("rheo-serve draining in-flight requests");
+            break;
+        }
+        match listener.accept() {
+            Ok((stream, _)) => {
+                if let Ok(mut count) = active.0.lock() {
+                    *count += 1;
+                }
                 let server = Arc::clone(&server);
+                let active = Arc::clone(&active);
                 std::thread::spawn(move || {
+                    let _guard = ActiveRequestGuard { active };
                     let _ = server.handle(stream);
                 });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(20));
             }
             Err(error) => eprintln!("accept: {error}"),
         }
     }
+    drop(listener);
+    let (lock, ready) = &*active;
+    let mut in_flight = lock.lock().unwrap_or_else(|error| error.into_inner());
+    while *in_flight > 0 {
+        in_flight = ready.wait(in_flight).unwrap_or_else(|error| error.into_inner());
+    }
+    let _ = fs::remove_file(&pid_file);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1123,18 +1243,9 @@ fn session_id(body: &Value) -> String {
             Some(seed)
         });
     match seed {
-        Some(seed) if !seed.is_empty() => format!("auto-{:016x}", fnv1a(seed.as_bytes())),
+        Some(seed) if !seed.is_empty() => format!("auto-{:016x}", rheo_effect::fnv1a64(seed.as_bytes())),
         _ => "default".to_string(),
     }
-}
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
 }
 
 fn session_path(host: &Host, id: &str) -> std::path::PathBuf {
@@ -1565,6 +1676,7 @@ impl Server {
             }
         }
         chat_mark("documents", &chat_t0);
+        let turn_attached = turn_has_attachment(raw_messages);
         let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
         let mut catalog =
@@ -1595,14 +1707,21 @@ impl Server {
             );
         }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
-        let user = last_user_content(messages).unwrap_or_default();
-        let wanted_json = rheo_host::reflect::wants_json(&user);
+        let raw_user = last_user_content(messages).unwrap_or_default();
+        let wanted_json = rheo_host::reflect::wants_json(&raw_user);
+        // The directive is syntax, not content: strip it before routing, the
+        // same way the CLI plugin host does, while keeping the JSON reply mode.
+        let user = rheo_host::reflect::strip_json_directive(&raw_user)
+            .trim()
+            .to_string();
         let format_json = body
             .get("response_format")
             .and_then(|format| format.get("type"))
             .and_then(Value::as_str)
             == Some("json_object");
         let json_answer = wanted_json || format_json;
+        let structured_prompt =
+            serde_json::from_str::<Value>(raw_user.trim()).is_ok_and(|value| value.is_object());
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!(
                 "chat response_format={:?} wants_json={wanted_json} json_answer={json_answer} user={:?}",
@@ -1653,6 +1772,7 @@ impl Server {
                 &documents,
                 &images,
                 json_answer,
+                turn_attached,
             ) {
                 Ok(intent) => intent,
                 Err(error) => return json_error(400, &error),
@@ -1734,22 +1854,16 @@ impl Server {
                 }
                 // A positive match is the document's own answer; fall through.
             } else {
-                let verdict = if matched.agrees { "yes" } else { "no" };
+                let outcome = rheo_host::turn::soft_declared_outcome(
+                    fact,
+                    matched.agrees,
+                    turn,
+                    &user,
+                );
                 intent = if json_answer {
-                    Intent::Direct(json!({
-                        "status": "answer",
-                        "answer": matched.agrees,
-                        "tier": "Declared",
-                        "turn": turn,
-                        "soft_fact": fact.sentence,
-                        "question": user,
-                        "rows": [],
-                    }))
+                    Intent::Direct(outcome.json)
                 } else {
-                    Intent::Final(format!(
-                        "answer: {verdict} — declared by you (session turn {turn}; soft fact: {})",
-                        fact.sentence
-                    ))
+                    Intent::Final(outcome.render(false))
                 };
             }
         }
@@ -1768,23 +1882,44 @@ impl Server {
             Intent::ToolCall { name, arguments } => {
                 Completion::tool_call(self.new_call_id(), name, arguments)
             }
-            Intent::Direct(value) => Completion::text(match value {
-                // A already-rendered text answer (a human plan) is constructed;
-                // structured answers (queries, reads, checks) stay JSON.
-                Value::String(text) => reflect_answer(&text, reflect),
-                other => serde_json::to_string(&other).unwrap_or_else(|_| "{}".to_string()),
-            }),
+            Intent::Direct(value) => {
+                let text = if json_answer || structured_prompt {
+                    match &value {
+                        Value::String(text) => text.clone(),
+                        other => serde_json::to_string(other).unwrap_or_else(|_| "{}".to_string()),
+                    }
+                } else {
+                    rheo_host::turn::direct_value_text(&value)
+                };
+                let text = if matches!(value, Value::String(_)) {
+                    reflect_answer(&text, reflect)
+                } else {
+                    text
+                };
+                Completion::text(text)
+            }
             Intent::Refuse(message) => Completion::text(reflect_answer(&message, reflect)),
         };
+        let model_snapshot = cached_model_snapshot(self.host.root());
         let completion = if json_answer {
-            completion.into_json()
+            let mut completion = completion.into_json();
+            if let Some(digest) = model_snapshot.as_deref() {
+                completion.pin_model_snapshot(digest);
+            }
+            completion
         } else {
             completion
         };
         if stream {
-            Reply::Stream(completion.sse(&model, now()))
+            Reply::Stream(completion.sse(&model, now(), model_snapshot.as_deref()))
         } else {
-            Reply::Json(200, completion.json(&model, now()))
+            let mut value = completion.json(&model, now());
+            if let Some(digest) = &model_snapshot
+                && let Some(object) = value.as_object_mut()
+            {
+                object.insert("model_snapshot".to_string(), json!(digest));
+            }
+            Reply::Json(200, value)
         }
     }
 
@@ -1798,6 +1933,7 @@ impl Server {
         documents: &[Document],
         images: &[ImageAttachment],
         json: bool,
+        turn_attached: bool,
     ) -> Result<Intent, String> {
         let intent_t0 = std::time::Instant::now();
         let profile_mark = |stage: &str, t0: &std::time::Instant| {
@@ -1805,7 +1941,19 @@ impl Server {
                 eprintln!("profile intent {stage}: {:?}", t0.elapsed());
             }
         };
-        let prompt = last_user_content(messages).unwrap_or_default();
+        let raw_prompt = last_user_content(messages).unwrap_or_default();
+        let prompt = rheo_host::reflect::strip_json_directive(&raw_prompt)
+            .trim()
+            .to_string();
+        // Historical attachments stay in the conversation for follow-ups that
+        // refer to them, but an unrelated question is answered on its own
+        // terms rather than forced through a resource-report dead end.
+        let mut documents: &[Document] =
+            if self.reader.is_some() || documents_in_scope(&prompt, turn_attached, documents) {
+                documents
+            } else {
+                &[]
+            };
         // A tool result answers the turn that requested it. A newer user
         // message is a new turn, so an old tool result is not its answer.
         let last_tool = messages
@@ -1864,7 +2012,7 @@ impl Server {
                 .is_some_and(is_ask_user_tool_name)
                 && let Some(user_prompt) = last_user_content(messages)
                 && let Some(outcome) = self.simplify_for_chat(
-                    &user_prompt,
+                    rheo_host::reflect::strip_json_directive(&user_prompt).trim(),
                     system_program(messages).as_deref(),
                     documents,
                 )
@@ -1912,7 +2060,7 @@ impl Server {
                 Err(error) => return Err(error),
             }
         }
-        let mut user = last_user_content(messages).unwrap_or_default();
+        let mut user = prompt.clone();
         if session_command(&user) {
             return Ok(Intent::Final(
                 "cleared: this chat's documents, soft facts, and revision history before this message are ignored."
@@ -1968,6 +2116,12 @@ impl Server {
         if documents.is_empty()
             && let Some(intent) = self.codegen_answer(&user, json)
         {
+            return Ok(intent);
+        }
+        // A writing request is planned from attested model/library findings
+        // on every surface; it owns the turn even when a reference attachment
+        // is present, and renders plain text unless JSON mode was requested.
+        if let Some(intent) = self.writing_answer(&user, json) {
             return Ok(intent);
         }
         // A discourse question over a prose attachment is answered here, before
@@ -2225,6 +2379,15 @@ impl Server {
                 }
             }
         }
+        // A shaped question over a historical attachment that the attachment
+        // could not answer falls through to the configured library scope.
+        if !documents.is_empty()
+            && self.reader.is_none()
+            && !turn_attached
+            && !names_a_document(&user, documents)
+        {
+            documents = &[];
+        }
         profile_mark("direct_query", &intent_t0);
         if let Some(value) = self.direct_query(&user, system_program.as_deref(), documents) {
             let value = value?;
@@ -2254,7 +2417,10 @@ impl Server {
         // built or refused below by its own path; a resource note must never
         // stand in for code.
         if !documents.is_empty() && self.reader.is_none() && !rheo_build::code_request(&user) {
-            return Ok(Intent::Direct(self.document_report(documents)));
+            if json {
+                return Ok(Intent::Direct(self.document_report(documents)));
+            }
+            return Ok(Intent::Observed(rheo_host::turn::document_report_text(documents)));
         }
         if let Some(query) = research_request(&user)
             && let Some(name) = research_tool(catalog)
@@ -2287,22 +2453,9 @@ impl Server {
             });
         }
         profile_mark("before_form", &intent_t0);
-        // A form request ("tell me a Rumi poem") retrieves an attested form —
-        // a story, a fable — from the source, rather than querying for a
-        // relation. Retrieval, never generation.
-        if rheo_host::form::recognizes(&user) {
-            return Ok(match self.form_answer(&user) {
-                Ok(answer) => Intent::Observed(answer),
-                Err(error) => Intent::Final(format!("unknown: {error}")),
-            });
-        }
-        if shared_intent(&user) == rheo_effect::Intent::Compact {
-            return Ok(Intent::Refuse(
-                "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
-            ));
-        }
         // A recognized construction request is built, not read: the typed
-        // grammar renders a deterministic artifact.
+        // grammar renders a deterministic artifact. Code requests are owned
+        // here before a form lookup can mistake `program` for a book form.
         if rheo_build::recognizes(&user) {
             match rheo_build::parse_request(&user) {
                 Ok(Some(request)) => {
@@ -2326,13 +2479,27 @@ impl Server {
         }
         // A construction request outside the typed goal set refuses by name
         // instead of being read as prose.
-        if rheo_build::code_request(&user) && !rheo_build::recognizes(&user) {
+        if rheo_build::code_request(&user) {
             return Ok(Intent::Refuse(format!(
                 "construction: `{}` is outside the typed goal set ({}); a web server is a \
                  multi-file artifact. Name a supported artifact or ask for a plan.",
                 user.trim(),
                 rheo_build::GOAL_BOUNDARY
             )));
+        }
+        if shared_intent(&user) == rheo_effect::Intent::Compact {
+            return Ok(Intent::Refuse(
+                "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
+            ));
+        }
+        // A form request ("tell me a Rumi poem") retrieves an attested form —
+        // a story, a fable — from the source, rather than querying for a
+        // relation. Retrieval, never generation.
+        if rheo_host::form::recognizes(&user) {
+            return Ok(match self.form_answer(&user) {
+                Ok(answer) => Intent::Observed(answer),
+                Err(error) => Intent::Final(format!("unknown: {error}")),
+            });
         }
         if self.profile.is_some() {
             let answer = self.profile_answer(question, documents, target.as_deref(), json);
@@ -2423,9 +2590,17 @@ impl Server {
                             "source": source,
                         })))
                     }
-                    Ok(answer) => Ok(Intent::Observed(format!(
-                        "source: global library\n{answer}"
-                    ))),
+                    Ok(answer) => {
+                        let answer = answer.trim().to_string();
+                        if answer.starts_with("unknown:")
+                            || answer.starts_with("no:")
+                            || answer.starts_with("refused:")
+                        {
+                            Ok(Intent::Refuse(answer))
+                        } else {
+                            Ok(Intent::Observed(format!("source: global library\n{answer}")))
+                        }
+                    }
                     Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
                 };
             }
@@ -2467,6 +2642,11 @@ impl Server {
         // names a roll: `make a rust web server ... [Roll 2d6]` is a server.
         if rheo_build::recognizes(user) {
             return None;
+        }
+        // Local host facts are observed directly, never searched as prose:
+        // `what is my current operating system?` should not scan 29 books.
+        if let Some(answer) = rheo_host::environment::answer(user, Some(self.host.root())) {
+            return Some(Ok(answer));
         }
         // A profile question about Rheo is answered before any document or
         // calculation, as the CLI's personality pre-plugin does. Without this
@@ -3108,7 +3288,7 @@ impl Server {
             let Some(raw) = image_part_data(part, kind)? else {
                 continue;
             };
-            let digest = (fnv1a(&raw.bytes), raw.bytes.len());
+            let digest = (rheo_effect::fnv1a64(&raw.bytes), raw.bytes.len());
             if !seen.insert(digest) {
                 continue;
             }
@@ -3701,6 +3881,36 @@ impl Server {
         Some(format!("{}. {}", assertions.join(". "), question.trim()))
     }
 
+    fn writing_answer(&self, user: &str, json: bool) -> Option<Intent> {
+        // A program/code request belongs to the code path, not to the prose
+        // shape writer: `write a hello world program in Rust` is not a
+        // document shape `hello world program in rust`.
+        if rheo_build::code_request(user) {
+            return None;
+        }
+        let model_dir = if std::env::var_os("RHEO_MODEL_DIR").is_some() {
+            None
+        } else {
+            let candidate = self.host.root().join("models");
+            candidate.is_dir().then_some(candidate)
+        };
+        match rheo_host::form_writing::write_document(
+            user,
+            model_dir.as_deref(),
+            self.host.library_enabled(),
+        ) {
+            Ok(Some(outcome)) => Some(if json {
+                Intent::Direct(outcome.report)
+            } else if outcome.ok {
+                Intent::Observed(outcome.text.trim_end().to_string())
+            } else {
+                Intent::Refuse(outcome.text.trim_end().to_string())
+            }),
+            Ok(None) => None,
+            Err(reason) => Some(Intent::Refuse(format!("writing: {reason}"))),
+        }
+    }
+
     fn inquiry_answer(&self, user: &str) -> Option<Intent> {
         use rheo_reason::inquiry;
         let recognised = inquiry::parse_essence_question(user).is_some()
@@ -4050,8 +4260,8 @@ impl Server {
         if !codegen {
             return None;
         }
-        let apply = wants_write(text)
-            || ["apply the change"].iter().any(|word| lower.contains(word));
+        let apply =
+            wants_write(text) || ["apply the change"].iter().any(|word| lower.contains(word));
         let prompt = strip_write_suffix(text);
         let binary = rheo_binary()?;
         let mut command = std::process::Command::new(binary);
@@ -4193,9 +4403,9 @@ impl Server {
         if json {
             command.arg("--json");
         }
-        let output = command.output().map_err(|error| {
+        let output = run_bounded(command, reader_timeout(), "rheo ask").map_err(|error| {
             (
-                format!("rheo ask: {error}"),
+                error,
                 "cargo build -p rheo-cli, or set RHEO_BIN".to_string(),
             )
         })?;
@@ -4377,7 +4587,7 @@ impl Server {
             .reader_lock
             .lock()
             .map_err(|_| "reader lock poisoned".to_string())?;
-        let mut command = self.reader_command(
+        let command = self.reader_command(
             &reader,
             question,
             paths,
@@ -4386,9 +4596,7 @@ impl Server {
             json,
             library_entry,
         );
-        let output = command
-            .output()
-            .map_err(|error| format!("rheo-read: {error}"))?;
+        let output = run_bounded(command, reader_timeout(), "rheo-read")?;
         drop(_guard);
         if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
             return Err(problem);
@@ -4461,16 +4669,15 @@ impl Server {
         fs::write(&layout_path, layout).ok()?;
         let mut command = Command::new(reader);
         rheo_effect::reader_contract(&mut command);
-        let output = command
+        command
             .arg(mode)
             .arg("--layout")
             .arg(&layout_path)
             .arg("--source")
             .arg(name)
             .arg("--question")
-            .arg(question)
-            .output()
-            .ok()?;
+            .arg(question);
+        let output = run_bounded(command, reader_timeout(), "rheo-read").ok()?;
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         stdout.starts_with(prefix).then_some(stdout)
     }
@@ -4981,6 +5188,58 @@ struct Completion {
     finish_reason: &'static str,
 }
 
+/// The verified snapshot digest, cached by model-directory file metadata.
+/// Loading and replaying the 7 MB ledger on every chat turn costs seconds;
+/// model files change only on training, and an edit changes size or mtime.
+type ModelStamp = Vec<(String, u64, u128)>;
+type ModelSnapshotCache = std::collections::BTreeMap<PathBuf, (ModelStamp, Option<String>)>;
+
+fn cached_model_snapshot(root: &Path) -> Option<String> {
+    static CACHE: OnceLock<Mutex<ModelSnapshotCache>> = OnceLock::new();
+    let dir = match std::env::var_os("RHEO_MODEL_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => root.join(rheo_host::model::MODEL_DIR_DEFAULT),
+    };
+    let stamp = model_dir_stamp(&dir);
+    let cache = CACHE.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some((known, digest)) = guard.get(&dir)
+        && *known == stamp
+    {
+        return digest.clone();
+    }
+    let digest = rheo_host::form_model::receipt_snapshot_digest(root);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(dir, (stamp, digest.clone()));
+    }
+    digest
+}
+
+fn model_dir_stamp(dir: &Path) -> Vec<(String, u64, u128)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut stamp = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        stamp.push((
+            entry.file_name().to_string_lossy().to_string(),
+            metadata.len(),
+            modified,
+        ));
+    }
+    stamp.sort();
+    stamp
+}
+
 /// Check constructed prose against the writing book. An observed quote never
 /// passes through here; callers use `Intent::Observed` for evidence.
 fn reflect_answer(text: &str, enabled: bool) -> String {
@@ -5009,6 +5268,26 @@ impl Completion {
             self.content = Some(serde_json::to_string(&value).unwrap_or(content));
         }
         self
+    }
+
+    /// Pin the verified model snapshot on a JSON answer object without
+    /// changing a text answer's shape.
+    fn pin_model_snapshot(&mut self, digest: &str) {
+        let Some(content) = self.content.as_mut() else {
+            return;
+        };
+        let Ok(mut value) = serde_json::from_str::<Value>(content) else {
+            return;
+        };
+        let Some(object) = value.as_object_mut() else {
+            return;
+        };
+        object
+            .entry("model_snapshot".to_string())
+            .or_insert_with(|| json!(digest));
+        if let Ok(text) = serde_json::to_string(&value) {
+            *content = text;
+        }
     }
 
     fn tool_call(id: String, name: String, arguments: Value) -> Self {
@@ -5049,7 +5328,7 @@ impl Completion {
         })
     }
 
-    fn sse(&self, model: &str, created: u64) -> Vec<String> {
+    fn sse(&self, model: &str, created: u64, model_snapshot: Option<&str>) -> Vec<String> {
         let id = format!("chatcmpl-{created}");
         let mut chunks = Vec::new();
         let delta = if self.tool_calls.is_empty() {
@@ -5057,26 +5336,26 @@ impl Completion {
         } else {
             json!({"role":"assistant","content":null,"tool_calls":self.tool_calls})
         };
-        chunks.push(
-            json!({
-                "id": id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [{"index":0,"delta":delta,"finish_reason":null}],
-            })
-            .to_string(),
-        );
-        chunks.push(
-            json!({
-                "id": id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [{"index":0,"delta":{},"finish_reason":self.finish_reason}],
-            })
-            .to_string(),
-        );
+        let mut first = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index":0,"delta":delta,"finish_reason":null}],
+        });
+        let mut last = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index":0,"delta":{},"finish_reason":self.finish_reason}],
+        });
+        if let Some(digest) = model_snapshot {
+            first["model_snapshot"] = json!(digest);
+            last["model_snapshot"] = json!(digest);
+        }
+        chunks.push(first.to_string());
+        chunks.push(last.to_string());
         chunks
     }
 }
@@ -5271,9 +5550,16 @@ fn apply_soft_facts(
         let prompt_head = prompt_text(content);
         // A prompt-only complex question/riddle is a self-contained prompt:
         // its declarative premises are premises of the question, not session
-        // soft facts to strip out of the turn.
-        let preserve_prompt = rheo_reason::logic_question::parse_logic_question(&prompt_head)
-            .is_some()
+        // soft facts to strip out of the turn. A single-premise yes/no over a
+        // declared fact is the soft-assertion path, not a detective riddle.
+        let logic_prompt = match rheo_reason::logic_question::parse_logic_question(&prompt_head) {
+            Some(rheo_reason::logic_question::LogicQuestion::Deduction(question)) => {
+                question.premises.len() > 1
+            }
+            Some(_) => true,
+            None => false,
+        };
+        let preserve_prompt = logic_prompt
             || rheo_reason::inquiry::parse_choice_question(&prompt_head).is_some()
             || !matches!(
                 plugin_linalg::answer(&prompt_head),
@@ -6650,8 +6936,11 @@ fn document_names(target: &str, document: &Document) -> bool {
         .filter(|word| !word.is_empty())
         .collect();
     let name = document.name.to_ascii_lowercase();
-    let stem = name.split('.').next().unwrap_or(&name);
-    words.contains(&name.as_str()) || (stem.chars().count() >= 3 && words.contains(&stem))
+    let basename = name.rsplit('/').next().unwrap_or(&name);
+    let stem = basename.split('.').next().unwrap_or(basename);
+    words.contains(&name.as_str())
+        || words.contains(&basename)
+        || (stem.chars().count() >= 3 && words.contains(&stem))
 }
 
 fn code_document<'a>(target: &str, documents: &[&'a Document]) -> Option<&'a Document> {
@@ -6893,6 +7182,62 @@ fn reader_unattested(answer: &str) -> bool {
         || trimmed.contains("\"status\": \"unknown\"")
         || trimmed.contains("\"status\":\"refused\"")
         || trimmed.contains("\"status\": \"refused\"")
+}
+
+fn turn_has_attachment(messages: &[Value]) -> bool {
+    let Some(message) = messages
+        .iter()
+        .rev()
+        .find(|message| is_user_message(message))
+    else {
+        return false;
+    };
+    let Some(content) = message.get("content") else {
+        return false;
+    };
+    match content {
+        Value::String(text) => {
+            let (_, attached) = split_attached_documents(text);
+            if !attached.is_empty() {
+                return true;
+            }
+            let (_, inline) = split_inline_document(text);
+            inline.is_some()
+        }
+        Value::Array(parts) => parts.iter().any(|part| {
+            let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+            (kind == "file" || kind == "input_file") && !file_part_is_image(part)
+        }),
+        _ => false,
+    }
+}
+
+fn documents_in_scope(prompt: &str, turn_attached: bool, documents: &[Document]) -> bool {
+    if documents.is_empty() {
+        return false;
+    }
+    if turn_attached || names_a_document(prompt, documents) {
+        return true;
+    }
+    if rheo_read::discourse::is_shaped(prompt) {
+        return true;
+    }
+    if matches!(
+        rheo_simplify::classify_intent(prompt),
+        rheo_simplify::AskIntent::Compact | rheo_simplify::AskIntent::AuditLogic
+    ) {
+        return true;
+    }
+    if documents
+        .iter()
+        .any(|document| code_function_named(prompt, document))
+    {
+        return true;
+    }
+    documents.iter().any(is_code_document)
+        && CODE_VERBS
+            .iter()
+            .any(|verb| prompt.trim_start().to_ascii_lowercase().starts_with(verb))
 }
 
 fn reader_envelope_view(value: &Value) -> (String, Vec<String>) {
@@ -7429,7 +7774,7 @@ impl Server {
         for path in &paths {
             command.arg("--scope-text").arg(path);
         }
-        let output = command.output().ok()?;
+        let output = run_bounded(command, reader_timeout(), "rheo-read").ok()?;
         let parsed: Value = serde_json::from_slice(&output.stdout).ok()?;
         let signed = parsed.get("signed").and_then(Value::as_u64).unwrap_or(0) as usize;
         let scopes = parsed.get("scopes").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -7465,18 +7810,20 @@ impl Server {
             .reader_lock
             .lock()
             .map_err(|_| "reader lock poisoned".to_string())?;
-        let json_out = self
-            .compact_command(&reader, path, &wordnet, tokens, true)
-            .output()
-            .map_err(|e| format!("rheo-read: {e}"))?;
+        let json_out = run_bounded(
+            self.compact_command(&reader, path, &wordnet, tokens, true),
+            reader_timeout(),
+            "rheo-read",
+        )?;
         if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&json_out.stderr))
         {
             return Err(problem);
         }
-        let text_out = self
-            .compact_command(&reader, path, &wordnet, tokens, false)
-            .output()
-            .map_err(|e| format!("rheo-read: {e}"))?;
+        let text_out = run_bounded(
+            self.compact_command(&reader, path, &wordnet, tokens, false),
+            reader_timeout(),
+            "rheo-read",
+        )?;
         drop(_guard);
         let json_str = String::from_utf8_lossy(&json_out.stdout);
         let parsed: Value = serde_json::from_str(&json_str)
@@ -7984,6 +8331,13 @@ mod tests {
             chat("describe main in a.rs"),
             "main: `main` then `println!(\"hi\")`.\n"
         );
+        let os = chat("what is my current operating system?");
+        assert!(os.contains("operating system:"), "{os}");
+        assert!(os.contains("kernel:"), "{os}");
+        let cwd = chat("what is my current working directory?");
+        assert!(cwd.starts_with("current directory:"), "{cwd}");
+        let write = chat("write a hello world program in Rust");
+        assert!(!write.contains("missing shape"), "{write}");
         // The boundary is unchanged: general knowledge still refuses.
         assert!(
             chat("what is the capital of France").contains("exact engine"),
@@ -8312,7 +8666,10 @@ mod tests {
         assert!(after.contains("values.iter().copied().sum()"), "{after}");
         let refused =
             chat("update function total in src/lib.rs to return the product of xs and overwrite");
-        assert!(refused.contains("cargo test failed"), "{refused}");
+        assert!(
+            refused.contains("reverted") && refused.contains("new failing tests"),
+            "{refused}"
+        );
         let restored = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
         assert!(restored.contains(".sum()"), "{restored}");
         assert!(!restored.contains(".product()"), "{restored}");

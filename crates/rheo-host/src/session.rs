@@ -264,30 +264,7 @@ impl ProjectSession {
     }
 
     pub fn skipped_dir(name: &str) -> bool {
-        name.starts_with('.')
-            || matches!(
-                name,
-                "target"
-                    | "node_modules"
-                    | "__pycache__"
-                    | "dist"
-                    | "build"
-                    | "out"
-                    | "vendor"
-                    | "third_party"
-                    | "third-party"
-                    | "external"
-                    | "deps"
-                    | "generated"
-                    | "autogen"
-                    | "bower_components"
-                    | "venv"
-                    | "site-packages"
-                    | "coverage"
-                    | "Pods"
-                    | "DerivedData"
-                    | "tmpagent"
-            )
+        rheo_reason::adapter::skipped_dir(name)
     }
 
     fn relative(&self, path: &Path) -> Result<PathBuf, String> {
@@ -685,8 +662,9 @@ fn session_root(target: &Path) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Pin `snapshot` and `policy_digest` on a JSON object for a CLI/MCP answer.
-/// `target` may be the project root, a file inside it, or a document path.
+/// Pin `snapshot`, `policy_digest`, and the verified `model_snapshot` on a JSON
+/// object for a CLI/MCP answer. `target` may be the project root, a file inside
+/// it, or a document path.
 pub fn pin_snapshot(value: &mut serde_json::Value, target: &Path) {
     let Ok(session) = ProjectSession::open(&session_root(target)) else {
         return;
@@ -703,7 +681,28 @@ pub fn pin_snapshot_session(value: &mut serde_json::Value, session: &ProjectSess
         object
             .entry("policy_digest".to_string())
             .or_insert_with(|| serde_json::json!(session.policy_digest()));
+        if let Some(digest) = crate::form_model::receipt_snapshot_digest(session.root()) {
+            object
+                .entry("model_snapshot".to_string())
+                .or_insert_with(|| serde_json::json!(digest));
+        }
     }
+}
+
+/// Pin the verified `model_snapshot` for the project containing `target`.
+/// Returns whether the field was inserted.
+pub fn pin_model_snapshot(value: &mut serde_json::Value, target: &Path) -> bool {
+    let Some(digest) = crate::form_model::receipt_snapshot_digest(&session_root(target)) else {
+        return false;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return false;
+    };
+    let inserted = !object.contains_key("model_snapshot");
+    object
+        .entry("model_snapshot".to_string())
+        .or_insert_with(|| serde_json::json!(digest));
+    inserted
 }
 
 fn read_stamp(path: &Path) -> Result<Option<FileStamp>, String> {
@@ -724,14 +723,7 @@ fn read_stamp(path: &Path) -> Result<Option<FileStamp>, String> {
 }
 
 /// Stable content digest shared by session pins and witness receipts.
-pub fn content_digest(bytes: &[u8]) -> String {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
-}
+pub use rheo_core::canonical::content_digest;
 
 fn scan_snapshot(
     root: &Path,
