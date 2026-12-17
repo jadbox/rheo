@@ -3,21 +3,10 @@ fn {resolve_contact}({state}: &mut {state_ty}) {
         if {state}.adversaries[index] != {state}.actor {
             continue;
         }
-        let mode = {state}
-            .modes
-            .get(index)
-            .copied()
-            .unwrap_or(MODE_PURSUE);
-        if mode == MODE_EVADE {
-            {transition_mode}({state}, index, "contact");
-            {state}.score += {score}(2);
-        } else if mode != MODE_RETURN {
-            if {lose_life}({state}) {
-                {state}.over = true;
-            } else {
-                {respawn_actor}({state});
-            }
+        if {on_mode_contact}({state}, index) {
             return;
         }
+        {on_harm_contact}({state});
+        return;
     }
 }

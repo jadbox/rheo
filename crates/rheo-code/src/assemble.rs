@@ -890,6 +890,8 @@ fn bindings_for(plan: &ProgramPlan) -> Result<BTreeMap<&'static str, String>, St
                 ("advance_adversaries", "advance_adversaries"),
                 ("advance_window", "advance_window"),
                 ("resolve_contact", "resolve_contact"),
+                ("on_mode_contact", "on_mode_contact"),
+                ("on_harm_contact", "on_harm_contact"),
                 ("collect_at_actor", "collect_at_actor"),
                 ("open_window", "open_window"),
                 ("goal_met", "goal_met"),
@@ -1290,6 +1292,14 @@ mod tests {
             !source[start..end].contains("mode_window"),
             "power window expiry must live in power_window, not advance_adversaries"
         );
+        let start = source.find("fn resolve_contact").expect("contact fn");
+        let end = start + source[start..].find("\n}\n").expect("contact end") + 3;
+        for forbidden in ["lives", "lose_life", "respawn_actor", "score_for", "mode_window"] {
+            assert!(
+                !source[start..end].contains(forbidden),
+                "resolve_contact must only detect and dispatch; found `{forbidden}`"
+            );
+        }
         assert!(!source.contains("fn maze("));
     }
 

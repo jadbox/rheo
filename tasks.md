@@ -339,8 +339,9 @@
   *Done (2026-12-16):* `ComponentKind::{Resource,Schedule,Power,Goal}` and
   concepts/templates `resource_pool`, `respawn`, `release_schedule`,
   `wave_schedule`, `power_window`, `exhaustion_goal`, plus split
-  `collect_at_actor`/`resolve_contact`/`advance_adversaries` and generated
-  `mode_machine` transitions. `lives= release= wave= wave_evade= window=`
+  `collect_at_actor`/`advance_adversaries`, contact detection
+  (`resolve_contact`) with separate `mode_contact` and `harm_contact` rule
+  templates, and generated `mode_machine` transitions. `lives= release= wave= wave_evade= window=`
   config changes constants only; the component/template set is identical.
   Contract tests cover release order, wave alternation, lives/respawn, window
   open/expiry, and exhaustion.
@@ -617,9 +618,11 @@
   `Goal`; templates `resource_pool`, `respawn`, `release_schedule`,
   `wave_schedule`, `power_window`, `exhaustion_goal`. `role_loop` calls the
   composed tick forms explicitly; `advance_adversaries` no longer owns window
-  expiry; `resolve_contact` calls `lose_life`/`respawn_actor`; `collect_at_actor`
-  calls `open_window`. `kinetic::source` emits a generic guarded
-  `MODE_TRANSITIONS` table.
+  expiry; `resolve_contact` calls `lose_life`/`respawn_actor`. A later correction splits contact rules out of
+  `resolve_contact`: it only detects adjacent roles and dispatches to
+  `mode_contact` (evade/return mode rule) or `harm_contact` (lives/respawn
+  rule). `collect_at_actor` calls `open_window`. `kinetic::source` emits a
+  generic guarded `MODE_TRANSITIONS` table.
 - Config tokens `lives=`, `release=`, `wave=`, `wave_evade=`, `window=` change
   generated constants without changing components or template list (test
   `gameplay_mechanics_are_separate_composed_forms_configurable_without_a_branch`).

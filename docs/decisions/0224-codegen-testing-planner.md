@@ -391,8 +391,11 @@ or transitions refuse by name. Generated source emits the generic mode table
 (`MODE_TRANSITIONS`) and trace fields `lives`, `window`, `modes`, `wave`.
 Gameplay kinetics is decomposed into composed forms/templates:
 `resource_pool`, `respawn`, `release_schedule`, `wave_schedule`,
-`power_window`, `exhaustion_goal`, with `collect_at_actor`,
-`resolve_contact`, and `advance_adversaries` split by mechanic. Request config
+`power_window`, `exhaustion_goal`, with `collect_at_actor` and
+`advance_adversaries` split by mechanic. Contact is detection only:
+`resolve_contact` dispatches to `mode_contact` (evade/return transition and
+score) or `harm_contact` (lives/respawn rule), so lives/respawn never live in
+the contact template. Request config
 (`lives=`, `release=`, `wave=`, `wave_evade=`, `window=`) changes constants
 without a new branch. Dogfood: with model `tmpagents/pacman-t30-t31` 3/3
 matched (12 tests, report `.rheo/reports/2f7d14bbca42ed2b.json`, induced wall

@@ -393,6 +393,7 @@ mod tests {
                 sources: vec!["library:books/rust_book.pdf".to_string()],
                 provenance: vec![],
             }],
+            ..Default::default()
         };
         let program = rheo_reason::program_plan::plan_program_with_learned(
             "a 20x20 maze with ghosts, pellets, score, arrows",

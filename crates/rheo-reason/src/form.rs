@@ -313,7 +313,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
                 "an adversary moves one cell per turn",
                 "advance_adversaries",
             ),
-            &["resolve_contact"],
+            &["resolve_contact", "mode_contact"],
         )],
     },
     ConceptForm {
@@ -481,7 +481,7 @@ pub const CONCEPTS: &[ConceptForm] = &[
                 "a harmful contact costs one life and the last life ends the game",
                 "resource_pool",
             ),
-            &["respawn"],
+            &["respawn", "harm_contact"],
         )],
     },
     ConceptForm {
