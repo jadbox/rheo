@@ -15,7 +15,89 @@ pub enum Language {
     Go,
 }
 
+/// The syntax differences the line lexer needs, as data. A new language in
+/// this lexer is one row here, not another conditional through the loop.
+#[derive(Clone, Copy, Debug)]
+pub struct SyntaxSpec {
+    pub slash_comments: bool,
+    pub hash_comments: bool,
+    pub block_comments: bool,
+    pub raw_strings: bool,
+    pub regex_literals: bool,
+    pub fstrings: bool,
+    pub templates: bool,
+    pub go_backticks: bool,
+    pub dollar_idents: bool,
+    pub rust_lifetimes: bool,
+    pub literal_prefix: LiteralPrefix,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum LiteralPrefix {
+    None,
+    Rust,
+    Python,
+}
+
 impl Language {
+    /// The line lexer's syntax row for this language.
+    pub const fn syntax(self) -> SyntaxSpec {
+        match self {
+            Self::Rust => SyntaxSpec {
+                slash_comments: true,
+                hash_comments: false,
+                block_comments: true,
+                raw_strings: true,
+                regex_literals: false,
+                fstrings: false,
+                templates: false,
+                go_backticks: false,
+                dollar_idents: false,
+                rust_lifetimes: true,
+                literal_prefix: LiteralPrefix::Rust,
+            },
+            Self::Ts => SyntaxSpec {
+                slash_comments: true,
+                hash_comments: false,
+                block_comments: true,
+                raw_strings: false,
+                regex_literals: true,
+                fstrings: false,
+                templates: true,
+                go_backticks: false,
+                dollar_idents: true,
+                rust_lifetimes: false,
+                literal_prefix: LiteralPrefix::None,
+            },
+            Self::Python => SyntaxSpec {
+                slash_comments: false,
+                hash_comments: true,
+                block_comments: false,
+                raw_strings: false,
+                regex_literals: false,
+                fstrings: true,
+                templates: false,
+                go_backticks: false,
+                dollar_idents: false,
+                rust_lifetimes: false,
+                literal_prefix: LiteralPrefix::Python,
+            },
+            Self::Go => SyntaxSpec {
+                slash_comments: true,
+                hash_comments: false,
+                block_comments: true,
+                raw_strings: false,
+                regex_literals: false,
+                fstrings: false,
+                templates: false,
+                go_backticks: true,
+                dollar_idents: false,
+                rust_lifetimes: false,
+                literal_prefix: LiteralPrefix::None,
+            },
+        }
+    }
+
     /// Only Rust returns a bare tail expression; TypeScript, Python, and Go
     /// require an explicit `return`.
     /// Returns `true` when `self` is `Language::Rust`.
@@ -101,6 +183,7 @@ fn push(out: &mut Vec<Token>, kind: TokenKind, start: usize, end: usize) {
 }
 
 fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
+    let syntax = language.syntax();
     let bytes = text.as_bytes();
     let mut at = 0usize;
     while at < bytes.len() {
@@ -110,7 +193,7 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             continue;
         }
         // comments
-        if language != Language::Python && ch == b'/' && bytes.get(at + 1) == Some(&b'/') {
+        if syntax.slash_comments && ch == b'/' && bytes.get(at + 1) == Some(&b'/') {
             let start = at;
             while at < bytes.len() && bytes[at] != b'\n' {
                 at += 1;
@@ -118,7 +201,7 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             push(out, TokenKind::Comment, base + start, base + at);
             continue;
         }
-        if language == Language::Python && ch == b'#' {
+        if syntax.hash_comments && ch == b'#' {
             let start = at;
             while at < bytes.len() && bytes[at] != b'\n' {
                 at += 1;
@@ -126,7 +209,7 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             push(out, TokenKind::Comment, base + start, base + at);
             continue;
         }
-        if language != Language::Python && ch == b'/' && bytes.get(at + 1) == Some(&b'*') {
+        if syntax.block_comments && ch == b'/' && bytes.get(at + 1) == Some(&b'*') {
             let start = at;
             at += 2;
             while at + 1 < bytes.len() && !(bytes[at] == b'*' && bytes[at + 1] == b'/') {
@@ -137,7 +220,7 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             continue;
         }
         // Rust raw strings: `r"…"`, `r#"…"#`, `br"…"`, `cr"…"`.
-        if language == Language::Rust
+        if syntax.raw_strings
             && let Some(end) = crate::code_source::raw_string_end(bytes, at)
         {
             push(out, TokenKind::Literal, base + at, base + end);
@@ -146,14 +229,14 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
         }
         // A string's prefix (`b`, `c`, `r`, `u`) is part of the literal, not a
         // name: `bar(b"x")` must not become `bar(1"x")`.
-        if let Some(prefix) = literal_prefix(language, bytes, at) {
+        if let Some(prefix) = literal_prefix(syntax, bytes, at) {
             push(out, TokenKind::Literal, base + at, base + at + prefix);
             at = lex_string(bytes, at + prefix, base, out);
             continue;
         }
         // A TypeScript regex literal is data; a `//` inside it is not a
         // comment.
-        if language == Language::Ts
+        if syntax.regex_literals
             && ch == b'/'
             && crate::code_source::regex_start(text, at)
             && let Some(end) = crate::code_source::regex_end(bytes, at)
@@ -163,7 +246,7 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             continue;
         }
         // strings and interpolated strings
-        if language == Language::Python && fstring_start(bytes, at).is_some() {
+        if syntax.fstrings && fstring_start(bytes, at).is_some() {
             at = lex_fstring(bytes, at, base, out);
             continue;
         }
@@ -171,7 +254,7 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             // A Rust lifetime (`'a`, `'static`) is a quote plus a name, not a
             // char literal. A real char literal is `'x'` or `'\n'`.
             if ch == b'\''
-                && language == Language::Rust
+                && syntax.rust_lifetimes
                 && !crate::code_source::opens_single_quote(text, at)
             {
                 push(out, TokenKind::Op, base + at, base + at + 1);
@@ -181,11 +264,11 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             at = lex_string(bytes, at, base, out);
             continue;
         }
-        if language == Language::Ts && ch == b'`' {
+        if syntax.templates && ch == b'`' {
             at = lex_template(bytes, at, base, out);
             continue;
         }
-        if language == Language::Go && ch == b'`' {
+        if syntax.go_backticks && ch == b'`' {
             let start = at;
             at += 1;
             while at < bytes.len() && bytes[at] != b'`' {
@@ -198,11 +281,11 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             continue;
         }
         // identifiers and keywords
-        if ch.is_ascii_alphabetic() || ch == b'_' || (language == Language::Ts && ch == b'$') {
+        if ch.is_ascii_alphabetic() || ch == b'_' || (syntax.dollar_idents && ch == b'$') {
             let start = at;
             while at < bytes.len() {
                 let c = bytes[at];
-                if c.is_ascii_alphanumeric() || c == b'_' || (language == Language::Ts && c == b'$')
+                if c.is_ascii_alphanumeric() || c == b'_' || (syntax.dollar_idents && c == b'$')
                 {
                     at += 1;
                 } else {
@@ -307,11 +390,11 @@ fn operator_at(text: &str) -> Option<&'static str> {
 
 /// A string prefix immediately before its quote: Rust `b`/`c`, Python
 /// `b`/`r`/`u` and `br`/`rb`. The prefix is part of the literal.
-fn literal_prefix(language: Language, bytes: &[u8], at: usize) -> Option<usize> {
+fn literal_prefix(syntax: SyntaxSpec, bytes: &[u8], at: usize) -> Option<usize> {
     let first = *bytes.get(at)?;
-    let prefix = match language {
-        Language::Rust if matches!(first, b'b' | b'c') => 1,
-        Language::Python if matches!(first, b'b' | b'r' | b'u' | b'B' | b'R' | b'U') => {
+    let prefix = match syntax.literal_prefix {
+        LiteralPrefix::Rust if matches!(first, b'b' | b'c') => 1,
+        LiteralPrefix::Python if matches!(first, b'b' | b'r' | b'u' | b'B' | b'R' | b'U') => {
             if matches!(bytes.get(at + 1), Some(b'r' | b'R' | b'b' | b'B'))
                 && matches!(first, b'b' | b'B')
             {

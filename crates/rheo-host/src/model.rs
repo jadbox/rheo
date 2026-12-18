@@ -1930,27 +1930,6 @@ fn effect_pattern(spec: &rheo_reason::spec::Spec) -> (Value, BTreeMap<String, St
     (json!({"scheme": "effects", "effects": effects}), slots)
 }
 
-fn function_slice<'a>(
-    language: rheo_code::code_reader::Language,
-    text: &'a str,
-    name: &str,
-) -> Option<&'a str> {
-    match language {
-        rheo_code::code_reader::Language::Rust => {
-            rheo_reason::code_source::function_slice(text, name)
-        }
-        rheo_code::code_reader::Language::TypeScript => {
-            let (start, end) = rheo_ts::function_range(text, name)?;
-            Some(&text[start..end])
-        }
-        rheo_code::code_reader::Language::Python => {
-            let (start, end) = rheo_py::function_range(text, name)?;
-            Some(&text[start..end])
-        }
-        rheo_code::code_reader::Language::Wgsl => None,
-    }
-}
-
 fn role_of_call(name: &str) -> Option<&'static str> {
     let lower = name.to_ascii_lowercase();
     if lower.contains("requestanimationframe")
@@ -2464,7 +2443,7 @@ fn extract_code(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
     let mut refusals = 0usize;
     for name in names {
         let line = rheo_code::code_reader::function_line(language, text, &name).unwrap_or(1);
-        if let Some(slice) = function_slice(language, text, &name)
+        if let Some(slice) = rheo_code::code_reader::function_source(language, text, &name)
             && let Some(construction) = construction_from_slice(slice, line, language)
         {
             drafts.push(construction);

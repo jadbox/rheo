@@ -420,6 +420,21 @@
   `a_raises_section_is_a_contract_not_a_prose_claim`,
   `a_python_goal_is_checked_against_the_body`; `docstring` 3,
   `content_gate` 20; clippy clean.
+- `[~]` **M16 — Language adapter minimization.**
+  One adapter surface instead of `match language` ladders in the engine.
+  - `[x]` Slice 1: `SyntaxSpec` table in `rheo-reason/src/line.rs` replaces
+    per-language lexer conditionals; `rheo-host/model.rs` now uses shared
+    `code_reader::function_source` (duplicate `function_slice` deleted).
+    Falsifiers: `rheo-reason --lib line` 38; workspace builds; clippy clean.
+  - `[ ]` Slice 2: `Adapter` trait/table in `rheo-code`; migrate
+    `function_names`/`function_source`/`function_line`/doc contract/explain
+    dispatch to adapter methods.
+  - `[ ]` Slice 3: route optimize/update dispatch and CLI language matches
+    through adapter capabilities; remove `Language` matches outside adapter
+    crates.
+  - `[ ]` Slice 4: merge Rust/Python content gates into one adapter-driven
+    content writer; add table-driven adapter conformance fixtures per
+    capability.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized
