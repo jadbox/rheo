@@ -23,6 +23,8 @@ use std::time::{Duration, Instant, SystemTime};
 const PORT: u16 = 8936;
 const IDLE: u64 = 120;
 const MAX_PARALLEL_INSPECTIONS: usize = 2;
+const START_ATTEMPTS: usize = 4;
+const START_RETRY: Duration = Duration::from_secs(1);
 const QUEUE_POLL: Duration = Duration::from_millis(50);
 static QUEUE_ENTRIES: AtomicU64 = AtomicU64::new(0);
 const SERVER_BIN: &str = "llama-server";
@@ -371,11 +373,7 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
     }
     let model = model.expect("validated above").display().to_string();
     let mmproj = mmproj.expect("validated above").display().to_string();
-    let log = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("server.log"))
-        .map_err(|error| format!("{}: {error}", dir.join("server.log").display()))?;
+    let log_path = dir.join("server.log");
     let mut command = Command::new(&bin);
     command.args(["-m", &model, "--mmproj", &mmproj]);
     if let Some(draft) = &draft {
@@ -420,31 +418,62 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
         "--cont-batching",
     ]);
     command.stdin(Stdio::null());
-    command.stdout(log.try_clone().map_err(|error| error.to_string())?);
-    command.stderr(log);
     detach(&mut command)?;
-    let mut child = command.spawn().map_err(|error| format!("{bin}: {error}"))?;
-    fs::write(dir.join("server.pid"), child.id().to_string())
-        .map_err(|error| format!("{}: {error}", dir.join("server.pid").display()))?;
-    for _ in 0..600 {
-        if healthy(url) {
-            return Ok(());
+    'start: for attempt in 1..=START_ATTEMPTS {
+        let log_offset = fs::metadata(&log_path).map(|meta| meta.len()).unwrap_or(0);
+        let log = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .map_err(|error| format!("{}: {error}", log_path.display()))?;
+        command.stdout(log.try_clone().map_err(|error| error.to_string())?);
+        command.stderr(log);
+        let mut child = command.spawn().map_err(|error| format!("{bin}: {error}"))?;
+        fs::write(dir.join("server.pid"), child.id().to_string())
+            .map_err(|error| format!("{}: {error}", dir.join("server.pid").display()))?;
+        for _ in 0..600 {
+            if healthy(url) {
+                return Ok(());
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                let _ = fs::remove_file(dir.join("server.pid"));
+                if healthy(url) {
+                    return Ok(());
+                }
+                let log = fs::read(&log_path).unwrap_or_default();
+                let start = usize::try_from(log_offset).unwrap_or(log.len());
+                let tail = log.get(start..).unwrap_or_default();
+                if attempt < START_ATTEMPTS && startup_oom(tail) {
+                    // A previous server may still be releasing VRAM. Retry
+                    // briefly instead of surfacing a transient OOM to the call.
+                    std::thread::sleep(START_RETRY);
+                    continue 'start;
+                }
+                return Err(format!(
+                    "llama-server exited ({status}); see {}",
+                    log_path.display()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
-        if let Ok(Some(status)) = child.try_wait() {
-            let _ = fs::remove_file(dir.join("server.pid"));
-            return Err(format!(
-                "llama-server exited ({status}); see {}",
-                dir.join("server.log").display()
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(100));
+        let _ = child.kill();
+        let _ = fs::remove_file(dir.join("server.pid"));
+        return Err(format!(
+            "llama-server did not become healthy in 60s; see {}",
+            log_path.display()
+        ));
     }
-    let _ = child.kill();
-    let _ = fs::remove_file(dir.join("server.pid"));
     Err(format!(
-        "llama-server did not become healthy in 60s; see {}",
-        dir.join("server.log").display()
+        "llama-server failed to start after {START_ATTEMPTS} attempts; see {}",
+        log_path.display()
     ))
+}
+
+fn startup_oom(log: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(log).to_ascii_lowercase();
+    text.contains("out of memory")
+        || text.contains("unable to allocate cuda")
+        || text.contains("failed to allocate cuda")
 }
 
 fn ensure_reaper(dir: &Path) {
@@ -697,7 +726,7 @@ fn cleanup(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::{acquire_inspect_slot_in, props_says_no_vision};
+    use super::{acquire_inspect_slot_in, props_says_no_vision, startup_oom};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::mpsc;
@@ -783,6 +812,21 @@ mod tests {
         drop(first);
         drop(second);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cuda_oom_startup_is_transient() {
+        assert!(startup_oom(
+            b"ggml_backend_cuda_buffer_type_alloc_buffer: allocating 6390.19 MiB on device 0: cudaMalloc failed: out of memory\n"
+        ));
+        assert!(startup_oom(
+            b"llama_model_load: error loading model: unable to allocate CUDA0 buffer\n"
+        ));
+        assert!(startup_oom(
+            b"failed to allocate CUDA0 buffer of size 6700597504\n"
+        ));
+        assert!(!startup_oom(b"address already in use\n"));
+        assert!(!startup_oom(b""));
     }
 
     #[test]
