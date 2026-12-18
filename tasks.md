@@ -360,7 +360,10 @@
   `rheo-code --lib` 132, `rheo-reason --lib signature` 15, CLI `doc_vs_code` 8,
   `check_named` 5, `rheo-host --lib view`; clippy clean. Residual: Python
   diff/write gate remains syntax-only and project-wide census now lists Python
-  operations but no Python-specific optimizer rewrites.
+  operations but no Python-specific optimizer rewrites. Follow-up: the Python
+  AST lens now skips a leading docstring so documented accumulator/build loops
+  still lift (`core_ast::tests::a_leading_docstring_does_not_hide_the_loop_shape`);
+  live `report` on a Python test project shows 4 bodies / 1 operation (25%).
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

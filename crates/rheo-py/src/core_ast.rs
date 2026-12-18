@@ -19,10 +19,23 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
         .child_by_field_name("body")
         .ok_or_else(|| "the function has no body".to_string())?;
     let statements = named_children(body);
-    if let Some(body) = accumulator(&statements, source) {
+    // A leading docstring documents the function; it is not a body step and
+    // must not hide the loop shape under it.
+    let statements = if statements.first().is_some_and(|first| {
+        first.kind() == "expression_statement"
+            && named_children(*first).first().is_some_and(|child| {
+                matches!(child.kind(), "string" | "concatenated_string")
+                    && named_children(*first).len() == 1
+            })
+    }) {
+        &statements[1..]
+    } else {
+        &statements[..]
+    };
+    if let Some(body) = accumulator(statements, source) {
         return Ok(body);
     }
-    if let Some(body) = build_map(&statements, source) {
+    if let Some(body) = build_map(statements, source) {
         return Ok(body);
     }
     Err("not an accumulator or build loop".to_string())
@@ -242,5 +255,21 @@ mod tests {
         let source = "def total(values):\n    total = 0\n    for value in values:\n        total += value\n    return total\n";
         let tree = tree(source).expect("tree");
         eprintln!("SEXP {}", tree.root_node().to_sexp());
+    }
+
+    #[test]
+    fn a_leading_docstring_does_not_hide_the_loop_shape() {
+        let total = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    result = 0\n    for value in values:\n        result += value\n    return result\n";
+        assert_eq!(
+            body_from_ast(total, "total").expect("documented sum").operation(),
+            Ok("reduce")
+        );
+        let doubled = "def doubled(values):\n    \"\"\"Double each value.\"\"\"\n    out = []\n    for value in values:\n        out.append(value * 2)\n    return out\n";
+        assert_eq!(
+            body_from_ast(doubled, "doubled")
+                .expect("documented build map")
+                .operation(),
+            Ok("transform")
+        );
     }
 }
