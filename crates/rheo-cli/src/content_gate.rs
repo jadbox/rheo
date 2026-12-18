@@ -28,16 +28,16 @@ fn intent_label(intent: Option<&str>) -> &str {
     intent.unwrap_or("unset")
 }
 
-/// One suite policy for a code write: an optional explicit override command
+/// One oracle policy for a write: an optional explicit verification command
 /// and an optional timeout. A timeout applies only to an explicit override;
 /// when it fires, the write still lands with a cancellation warning.
 #[derive(Clone, Debug, Default)]
-struct SuitePolicy {
+struct OraclePolicy {
     command: Option<String>,
     timeout_ms: Option<u64>,
 }
 
-impl SuitePolicy {
+impl OraclePolicy {
     fn new(command: Option<&str>, timeout_ms: Option<u64>) -> Self {
         Self {
             command: command.map(str::to_string),
@@ -64,7 +64,7 @@ impl SuitePolicy {
     }
 
     fn warning(&self, cancelled: bool) -> Option<String> {
-        cancelled.then(|| suite_cancelled_warning(self.timeout_ms))
+        cancelled.then(|| oracle_cancelled_warning(self.timeout_ms))
     }
 }
 
@@ -73,7 +73,7 @@ impl SuitePolicy {
 struct GateOptions<'a> {
     goal: Option<&'a str>,
     intent: Option<&'a str>,
-    suite: &'a SuitePolicy,
+    suite: &'a OraclePolicy,
     write: bool,
     as_json: bool,
 }
@@ -104,7 +104,7 @@ pub(crate) struct DiffWrite<'a> {
     pub check: bool,
 }
 
-enum SuiteVerdict {
+enum OracleVerdict {
     Passed {
         witness: Witness,
         red: &'static str,
@@ -120,7 +120,7 @@ enum SuiteVerdict {
     },
 }
 
-impl SuiteVerdict {
+impl OracleVerdict {
     fn cancelled(&self) -> bool {
         matches!(self, Self::Cancelled { .. })
     }
@@ -149,30 +149,30 @@ impl SuiteVerdict {
 /// state. A timeout on an explicit suite with a timeout policy is a
 /// cancellation verdict, not a failure: the caller writes through with a
 /// warning. The weak-oracle and suite-failure refusals are verdicts too.
-fn run_suite_verdict(
+fn run_oracle_verdict(
     worktree: &Path,
     spec: OracleSpec,
     cancels_on_timeout: bool,
     write_after: impl FnOnce() -> Result<(), String>,
-) -> Result<SuiteVerdict, String> {
+) -> Result<OracleVerdict, String> {
     let before_session = ProjectSession::open(worktree)?;
     let probe = probe_before(&before_session, &spec, Some(&[]))?;
     if cancels_on_timeout && probe.red_timed_out {
-        return Ok(SuiteVerdict::Cancelled { witness: None });
+        return Ok(OracleVerdict::Cancelled { witness: None });
     }
     write_after()?;
     let after_session = ProjectSession::open(worktree)?;
     let witness = finish_witness(&before_session, &after_session, &spec, probe)?;
     if cancels_on_timeout && witness.timed_out() {
-        return Ok(SuiteVerdict::Cancelled {
+        return Ok(OracleVerdict::Cancelled {
             witness: Some(witness),
         });
     }
     if spec.red == RedRequirement::MustFail && witness.red_before == RedBefore::NotFailed {
-        return Ok(SuiteVerdict::WeakOracle { witness });
+        return Ok(OracleVerdict::WeakOracle { witness });
     }
     if !witness.passed() {
-        return Ok(SuiteVerdict::Failed { witness });
+        return Ok(OracleVerdict::Failed { witness });
     }
     let red = if spec.red == RedRequirement::MustFail {
         if witness.red_compile {
@@ -183,7 +183,324 @@ fn run_suite_verdict(
     } else {
         "coverage"
     };
-    Ok(SuiteVerdict::Passed { witness, red })
+    Ok(OracleVerdict::Passed { witness, red })
+}
+
+/// Run one explicit verification command for a non-code write through the
+/// same worktree/oracle runner as code suites. Timed-out commands cancel and
+/// return `Cancelled`; the caller still writes with the shared warning.
+fn run_document_oracle(
+    root: &Path,
+    relative: &Path,
+    before: &str,
+    content: &str,
+    label: &str,
+    command: &str,
+    policy: &OraclePolicy,
+) -> Result<OracleVerdict, String> {
+    let worktree = Worktree::new(root, "HEAD", "proposal", content)?;
+    link_local_inputs(root, worktree.dir());
+    write_at(worktree.dir(), relative, before)?;
+    let spec = policy.apply_timeout(worktree_spec(
+        label,
+        worktree.dir(),
+        root,
+        command,
+        vec![relative.display().to_string()],
+        RedRequirement::NotRequired,
+    ));
+    run_oracle_verdict(
+        worktree.dir(),
+        spec,
+        policy.cancels_on_timeout(),
+        || write_at(worktree.dir(), relative, content),
+    )
+}
+
+/// One classified gate kind. The extension table lives here once; each kind
+/// owns its validation, checks, oracle, and receipt fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditKind {
+    Structured(&'static str),
+    Prose,
+    Rust,
+    Script(rheo_code::code_reader::Language),
+}
+
+impl EditKind {
+    fn classify(file: &str) -> Result<Self, String> {
+        let extension = Path::new(file)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or("");
+        match extension {
+            "json" => Ok(Self::Structured("json")),
+            "yaml" | "yml" => Ok(Self::Structured("yaml")),
+            "md" | "txt" => Ok(Self::Prose),
+            "rs" => Ok(Self::Rust),
+            "py" => Ok(Self::Script(rheo_code::code_reader::Language::Python)),
+            "ts" | "tsx" | "js" | "mjs" | "cjs" => {
+                Ok(Self::Script(rheo_code::code_reader::Language::TypeScript))
+            }
+            "wgsl" => Err(
+                "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
+                 (read-only), or edit the file outside Rheo."
+                    .to_string(),
+            ),
+            other => Err(format!(
+                "heal: --content on .{other} has no gate; use --claim (prose), \
+                 --goal (code), or --content on .json/.yaml/.md/.rs"
+            )),
+        }
+    }
+
+    fn heal(self, file: &str, content: &str, options: GateOptions<'_>) -> Result<ExitCode, String> {
+        match self {
+            Self::Structured(format) => structured_content(file, content, format, options),
+            Self::Prose => prose_content(file, content, options),
+            Self::Rust => rust_content(file, content, options),
+            Self::Script(language) => script_content(file, content, language, options),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn structured_output(
+    file: &str,
+    format: &str,
+    status: &str,
+    reason: &str,
+    shape: &[String],
+    restored: bool,
+    checks: &[crate::edit_gate::GateCheck],
+    write: Option<&crate::edit_gate::AppliedWrite>,
+    suite_cancelled: bool,
+    warning: Option<&str>,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let checks_json: Vec<serde_json::Value> = checks
+        .iter()
+        .map(crate::edit_gate::GateCheck::to_json)
+        .collect();
+    let mut value = json!({
+        "status": status,
+        "file": file,
+        "format": format,
+        "reason": reason,
+        "shape": shape,
+        "restored": restored,
+        "checks": checks_json,
+        "suite_cancelled": suite_cancelled,
+        "warning": warning,
+    });
+    if let Some(write) = write
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert(
+            "backup".to_string(),
+            json!(write.backup.display().to_string()),
+        );
+        object.insert("restore".to_string(), json!(write.restore));
+        object.insert(
+            "plan_receipt".to_string(),
+            json!(write.applied.receipt.display().to_string()),
+        );
+        object.insert("receipt".to_string(), json!(write.receipt));
+    }
+    if as_json {
+        crate::json_out::print(value, Path::new(file))?;
+    } else {
+        println!("heal: {status}");
+        println!("file: {file}");
+        println!("format: {format}");
+        println!("reason: {reason}");
+        for row in shape {
+            println!("  shape: {row}");
+        }
+        if let Some(warning) = warning {
+            println!("{warning}");
+        }
+        if let Some(write) = write {
+            println!("backup: {}", write.backup.display());
+            println!("restore: {}", write.restore);
+            println!("plan receipt: {}", write.applied.receipt.display());
+            println!("receipt: {}", write.receipt);
+        }
+    }
+    Ok(if status == "refused" || status == "restored" {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn structured_content(
+    file: &str,
+    content: &str,
+    format: &str,
+    options: GateOptions<'_>,
+) -> Result<ExitCode, String> {
+    let GateOptions {
+        goal,
+        intent,
+        suite,
+        write,
+        as_json,
+    } = options;
+    let before = fs::read_to_string(file).ok();
+    let shape = match crate::receipt::structured_shape(format, before.as_deref(), content) {
+        Ok(shape) => shape,
+        Err(reason) => {
+            return structured_output(
+                file,
+                format,
+                "refused",
+                &reason,
+                &[],
+                false,
+                &[crate::edit_gate::GateCheck::new(
+                    "structured_schema",
+                    "violated",
+                    reason.clone(),
+                )],
+                None,
+                false,
+                None,
+                as_json,
+            );
+        }
+    };
+    let checks = vec![
+        crate::edit_gate::GateCheck::new(
+            "structured_schema",
+            "holds",
+            format!("parses; {} shape change(s)", shape.len()),
+        )
+        .with_span(file),
+    ];
+    if !write {
+        return structured_output(
+            file,
+            format,
+            "preview",
+            "the document parses; no write",
+            &shape,
+            false,
+            &checks,
+            None,
+            false,
+            None,
+            as_json,
+        );
+    }
+    let (root, relative) = crate::plan::resolve_file(file).map_err(|error| format!("path: {error}"))?;
+    let mut suite_cancelled = false;
+    let mut suite_warning = None;
+    let mut worktree_witness = None;
+    if let Some(command) = suite.command.as_deref() {
+        let verdict = run_document_oracle(
+            &root,
+            &relative,
+            before.as_deref().unwrap_or(""),
+            content,
+            "structured-oracle",
+            command,
+            suite,
+        )?;
+        match &verdict {
+            OracleVerdict::Failed { witness } => {
+                if as_json {
+                    crate::json_out::print(
+                        json!({
+                            "status": "refused",
+                            "file": file,
+                            "format": format,
+                            "reason": "the verification command failed on the content",
+                            "test": command,
+                            "stderr": witness_output(witness),
+                            "witness": witness.to_json(),
+                            "shape": shape,
+                            "restored": false,
+                        }),
+                        Path::new(file),
+                    )?;
+                } else {
+                    println!("heal: refused");
+                    println!("file: {file}");
+                    println!("format: {format}");
+                    println!("reason: the verification command failed on the content");
+                    println!("test: {command}");
+                    println!("{}", witness_output(witness));
+                }
+                return Ok(ExitCode::from(1));
+            }
+            OracleVerdict::Cancelled { .. } => {
+                suite_cancelled = true;
+                suite_warning = suite.warning(true);
+                worktree_witness = verdict.into_witness();
+            }
+            OracleVerdict::Passed { .. } | OracleVerdict::WeakOracle { .. } => {
+                worktree_witness = verdict.into_witness();
+            }
+        }
+    }
+    let checks_json: Vec<serde_json::Value> = checks
+        .iter()
+        .map(crate::edit_gate::GateCheck::to_json)
+        .collect();
+    let write_result = crate::edit_gate::commit_file(
+        &root,
+        &relative,
+        file,
+        before.as_deref(),
+        content,
+        "structured content heal",
+        crate::edit_gate::object(json!({
+            "semantics": "content/v1",
+            "file": file,
+            "goal": goal,
+            "intent": intent_label(intent),
+            "kind": format,
+            "format": format,
+            "shape": shape,
+            "checks": checks_json,
+            "test": suite.command,
+            "suite_cancelled": suite_cancelled,
+            "warning": suite_warning.as_deref(),
+            "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
+        })),
+    );
+    let write = match write_result {
+        Ok(write) => write,
+        Err(_) => {
+            return structured_output(
+                file,
+                format,
+                "restored",
+                "the written file did not re-parse; restored",
+                &shape,
+                true,
+                &checks,
+                None,
+                false,
+                None,
+                as_json,
+            );
+        }
+    };
+    structured_output(
+        file,
+        format,
+        "written",
+        "the document parses and was written",
+        &shape,
+        false,
+        &checks,
+        Some(&write),
+        suite_cancelled,
+        suite_warning.as_deref(),
+        as_json,
+    )
 }
 
 pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String> {
@@ -197,7 +514,7 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         write,
         as_json,
     } = request;
-    let suite = SuitePolicy::new(suite, suite_timeout_ms);
+    let suite = OraclePolicy::new(suite, suite_timeout_ms);
     let options = GateOptions {
         goal,
         intent,
@@ -205,36 +522,8 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         write,
         as_json,
     };
-    let extension = Path::new(file)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or("");
-    match extension {
-        "json" | "yaml" | "yml" => crate::receipt::structured_heal(file, content, write, as_json),
-        "md" | "txt" => prose_content(file, content, goal, intent, write, as_json),
-        "rs" => rust_content(file, content, options),
-        "py" => script_content(
-            file,
-            content,
-            rheo_code::code_reader::Language::Python,
-            options,
-        ),
-        "ts" | "tsx" | "js" | "mjs" | "cjs" => script_content(
-            file,
-            content,
-            rheo_code::code_reader::Language::TypeScript,
-            options,
-        ),
-        "wgsl" => Err(
-            "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
-             (read-only), or edit the file outside Rheo."
-                .to_string(),
-        ),
-        other => Err(format!(
-            "heal: --content on .{other} has no gate; use --claim (prose), \
-             --goal (code), or --content on .json/.yaml/.md/.rs"
-        )),
-    }
+    let kind = EditKind::classify(file)?;
+    kind.heal(file, content, options)
 }
 
 // ---------------------------------------------------------------- script
@@ -284,20 +573,14 @@ fn syntax_only_content(
     let root = git_toplevel(&existing_dir(parent))?;
     let existed = Path::new(file).exists();
     let relative = relative_path(&root, file)?;
-    let applied = crate::plan::apply_file_at_postcondition(
+    let write = crate::edit_gate::commit_file(
         &root,
         &relative,
+        file,
         existed.then_some(before),
         content,
         "script content heal",
-    )
-    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.backup.clone();
-    let restore = format!("rheo undo --root {}", root.display());
-    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let receipt = crate::receipt::write_heal_receipt(
-        &root,
-        json!({
+        crate::edit_gate::object(json!({
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
@@ -305,20 +588,12 @@ fn syntax_only_content(
             "kind": kind,
             "syntax": "ok",
             "red": "none (syntax)",
-            "before": digest(before),
-            "after": digest(&written),
-            "backup": backup.display().to_string(),
-            "plan_id": applied.plan_id,
-            "plan_hash": applied.plan_hash,
-            "snapshot_before": applied.snapshot_before,
-            "snapshot_after": applied.snapshot_after,
-            "policy_digest": ProjectSession::open(&root)
-                .map(|session| session.policy_digest().to_string())
-                .unwrap_or_default(),
-            "plan_receipt": applied.receipt.display().to_string(),
-            "witness": applied.witness.as_ref().map(Witness::to_json),
-        }),
+        })),
     )?;
+    let applied = write.applied;
+    let backup = write.backup;
+    let restore = write.restore;
+    let receipt = write.receipt;
     if as_json {
         crate::json_out::print(
             json!({
@@ -515,6 +790,11 @@ fn script_content(
         .iter()
         .map(|(name, status, detail)| json!({"name": name, "status": status, "detail": detail}))
         .collect();
+    let changed_units_json: Vec<serde_json::Value> =
+        crate::edit_gate::function_units(language, file, &before, content)
+            .iter()
+            .map(crate::edit_gate::ChangedUnit::to_json)
+            .collect();
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
     let relative = relative_path(&root, file)?;
@@ -542,6 +822,7 @@ fn script_content(
                     "kind": kind,
                     "syntax": "ok",
                     "functions": ledger_json,
+                    "changed_units": changed_units_json,
                     "checks": checks_json,
                     "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                     "test": test,
@@ -581,7 +862,7 @@ fn script_content(
         vec![relative.display().to_string()],
         RedRequirement::MustFail,
     ));
-    let verdict = run_suite_verdict(
+    let verdict = run_oracle_verdict(
         worktree.dir(),
         spec,
         suite.cancels_on_timeout(),
@@ -593,9 +874,9 @@ fn script_content(
         .map(|witness| witness.red_stderr_tail.clone())
         .unwrap_or_default();
     let red = match &verdict {
-        SuiteVerdict::Passed { red, .. } => *red,
-        SuiteVerdict::Cancelled { .. } => "none (suite cancelled)",
-        SuiteVerdict::WeakOracle { .. } => {
+        OracleVerdict::Passed { red, .. } => *red,
+        OracleVerdict::Cancelled { .. } => "none (suite cancelled)",
+        OracleVerdict::WeakOracle { .. } => {
             return refused(
                 file,
                 goal,
@@ -603,7 +884,7 @@ fn script_content(
                 as_json,
             );
         }
-        SuiteVerdict::Failed { witness } => {
+        OracleVerdict::Failed { witness } => {
             if as_json {
                 crate::json_out::print(
                     json!({
@@ -627,20 +908,14 @@ fn script_content(
     };
     let worktree_witness = verdict.into_witness();
     let suite_warning = suite.warning(suite_cancelled);
-    let applied = crate::plan::apply_file_at_postcondition(
+    let write = crate::edit_gate::commit_file(
         &root,
         &relative,
+        file,
         Some(before.as_str()),
         content,
         "script content heal",
-    )
-    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.backup.clone();
-    let restore = format!("rheo undo --root {}", root.display());
-    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let receipt = crate::receipt::write_heal_receipt(
-        &root,
-        json!({
+        crate::edit_gate::object(json!({
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
@@ -648,6 +923,7 @@ fn script_content(
             "kind": kind,
             "syntax": "ok",
             "functions": ledger_json,
+            "changed_units": changed_units_json,
             "checks": checks_json,
             "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
             "test": test,
@@ -655,21 +931,13 @@ fn script_content(
             "red_stderr": red_output,
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
-            "before": digest(&before),
-            "after": digest(&written),
-            "backup": backup.display().to_string(),
-            "plan_id": applied.plan_id,
-            "plan_hash": applied.plan_hash,
-            "snapshot_before": applied.snapshot_before,
-            "snapshot_after": applied.snapshot_after,
-            "policy_digest": ProjectSession::open(&root)
-                .map(|session| session.policy_digest().to_string())
-                .unwrap_or_default(),
-            "plan_receipt": applied.receipt.display().to_string(),
-            "witness": applied.witness.as_ref().map(Witness::to_json),
             "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
-        }),
+        })),
     )?;
+    let applied = write.applied;
+    let backup = write.backup;
+    let restore = write.restore;
+    let receipt = write.receipt;
     if as_json {
         crate::json_out::print(
             json!({
@@ -680,6 +948,7 @@ fn script_content(
                 "kind": kind,
                 "syntax": "ok",
                 "functions": ledger_json,
+                "changed_units": changed_units_json,
                 "checks": checks_json,
                 "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                 "test": test,
@@ -999,11 +1268,15 @@ fn prose_library_query(content: &str) -> String {
 fn prose_content(
     file: &str,
     content: &str,
-    goal: Option<&str>,
-    intent: Option<&str>,
-    write: bool,
-    as_json: bool,
+    options: GateOptions<'_>,
 ) -> Result<ExitCode, String> {
+    let GateOptions {
+        goal,
+        intent,
+        suite,
+        write,
+        as_json,
+    } = options;
     let before = match fs::read_to_string(file) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -1132,6 +1405,82 @@ fn prose_content(
             })
         })
         .collect();
+    let goal_check = goal.map(|claim| crate::receipt::prose_goal_check(file, content, claim));
+    if let Some(check) = &goal_check
+        && check.status() == "contradicted"
+    {
+        let reason = check.summary();
+        if as_json {
+            crate::json_out::print(
+                json!({
+                    "status": "refused",
+                    "file": file,
+                    "goal": goal,
+                    "goal_check": check.to_json(),
+                    "reason": reason,
+                    "next": "revise the document or the goal; nothing was written",
+                }),
+                Path::new(file),
+            )?;
+        } else {
+            println!("content: {file}");
+            println!("goal: {}", check.summary());
+            println!("status: refused");
+            println!("next: revise the document or the goal; nothing was written");
+        }
+        return Ok(ExitCode::from(2));
+    }
+    let before_doc = rheo_read::query::prose::read_document("before", &before, &is_verb);
+    let before_claims: Vec<(String, usize)> = candidate_claims(&before_doc, &before)
+        .into_iter()
+        .map(|claim| (claim.sentence, claim.line))
+        .collect();
+    let after_claims: Vec<(String, usize)> = claims
+        .iter()
+        .map(|claim| (claim.sentence.clone(), claim.line))
+        .collect();
+    let changed_units =
+        crate::edit_gate::prose_units(file, &before, content, &before_claims, &after_claims);
+    let changed_units_json: Vec<serde_json::Value> =
+        changed_units.iter().map(crate::edit_gate::ChangedUnit::to_json).collect();
+    let mut gate_checks = vec![
+        crate::edit_gate::GateCheck::new(
+            "internal_contradictions",
+            "holds",
+            format!("{parsed_claims} parsed; {skipped_claims} skipped"),
+        )
+        .with_span(file),
+        crate::edit_gate::GateCheck::new(
+            "library_comparison",
+            if !library_checked || (comparison.compared == 0 && comparison.conflicts.is_empty()) {
+                "unknown"
+            } else {
+                "holds"
+            },
+            if comparison.checked {
+                format!(
+                    "{} candidate claims, {} compared, {} conflicts, {} unknown",
+                    comparison.claims,
+                    comparison.compared,
+                    comparison.conflicts.len(),
+                    comparison.unknown
+                )
+            } else {
+                "not checked (no library books)".to_string()
+            },
+        ),
+    ];
+    if let Some(check) = &goal_check {
+        gate_checks.push(crate::edit_gate::GateCheck::new(
+            "goal",
+            check.status(),
+            check.summary_tier(false),
+        ));
+    }
+    let gate_checks_json: Vec<serde_json::Value> = gate_checks
+        .iter()
+        .map(crate::edit_gate::GateCheck::to_json)
+        .collect();
     let diff = rheo_host::docdrift::unified_diff(Path::new(file), &before, content);
     let mut skipped_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
@@ -1210,6 +1559,10 @@ fn prose_content(
                     "library_checked": library_checked,
                     "library_comparison": comparison.summary_json(),
                     "library": library_json,
+                    "checks": gate_checks_json,
+                    "goal_check": goal_check.as_ref().map(|check| check.to_json()),
+                    "changed_units": changed_units_json,
+                    "test": suite.command,
                     "diff": diff,
                 }),
                 Path::new(file),
@@ -1221,6 +1574,9 @@ fn prose_content(
             print_claims();
             println!("contradictions: none introduced (internal claims only)");
             print_library_comparison();
+            if let Some(check) = &goal_check {
+                println!("goal: {}", check.summary_tier(false));
+            }
             print_diff();
             println!("status: preview");
         }
@@ -1228,6 +1584,54 @@ fn prose_content(
     }
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
+    let relative = relative_path(&root, file)?;
+    let mut suite_cancelled = false;
+    let mut suite_warning = None;
+    let mut worktree_witness = None;
+    if let Some(command) = suite.command.as_deref() {
+        ensure_clean_before_write(&root, &relative, file, Path::new(file).exists())?;
+        let verdict = run_document_oracle(
+            &root,
+            &relative,
+            &before,
+            content,
+            "doc-oracle",
+            command,
+            suite,
+        )?;
+        match &verdict {
+            OracleVerdict::Failed { witness } => {
+                let reason = "the verification command failed on the content";
+                if as_json {
+                    crate::json_out::print(
+                        json!({
+                            "status": "refused",
+                            "file": file,
+                            "goal": goal,
+                            "reason": reason,
+                            "test": command,
+                            "stderr": witness_output(witness),
+                            "witness": witness.to_json(),
+                        }),
+                        Path::new(file),
+                    )?;
+                } else {
+                    println!("content: {file}");
+                    println!("status: refused ({reason})");
+                    println!("{}", witness_output(witness));
+                }
+                return Ok(ExitCode::from(1));
+            }
+            OracleVerdict::Cancelled { .. } => {
+                suite_cancelled = true;
+                suite_warning = suite.warning(true);
+                worktree_witness = verdict.into_witness();
+            }
+            OracleVerdict::Passed { .. } | OracleVerdict::WeakOracle { .. } => {
+                worktree_witness = verdict.into_witness();
+            }
+        }
+    }
     let regressions: Vec<(String, String)> =
         crate::receipt::prose_contradictions(content, &is_verb)
             .into_iter()
@@ -1254,45 +1658,38 @@ fn prose_content(
         return Ok(ExitCode::from(1));
     }
     let existed = Path::new(file).exists();
-    let relative = relative_path(&root, file)?;
-    let applied = crate::plan::apply_file_at_postcondition(
+    let write = crate::edit_gate::commit_file(
         &root,
         &relative,
+        file,
         existed.then_some(before.as_str()),
         content,
         "prose content heal",
-    )
-    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.backup.clone();
-    let restore = format!("rheo undo --root {}", root.display());
-    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let receipt = crate::receipt::write_heal_receipt(
-        &root,
-        json!({
+        crate::edit_gate::object(json!({
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
             "intent": intent_label(intent),
             "kind": "prose",
-            "before": digest(&before),
-            "after": digest(&written),
-            "backup": backup.display().to_string(),
             "contradictions": 0,
             "claims": claims_json,
+            "checks": gate_checks_json,
+            "goal_check": goal_check.as_ref().map(|check| check.to_json()),
+            "changed_units": changed_units_json,
             "library_checked": library_checked,
             "library_comparison": comparison.summary_json(),
             "library": library_json,
-            "plan_id": applied.plan_id,
-            "plan_hash": applied.plan_hash,
-            "snapshot_before": applied.snapshot_before,
-            "snapshot_after": applied.snapshot_after,
-            "policy_digest": ProjectSession::open(&root)
-                .map(|session| session.policy_digest().to_string())
-                .unwrap_or_default(),
-            "plan_receipt": applied.receipt.display().to_string(),
-            "witness": applied.witness.as_ref().map(Witness::to_json),
-        }),
+            "test": suite.command,
+            "oracle": suite.command.as_deref().map(|command| json!({"kind": "command", "command": command, "result": if suite_cancelled { "cancelled" } else { "passed" }})),
+            "suite_cancelled": suite_cancelled,
+            "warning": suite_warning.as_deref(),
+            "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
+        })),
     )?;
+    let applied = write.applied;
+    let backup = write.backup;
+    let restore = write.restore;
+    let receipt = write.receipt;
     if as_json {
         crate::json_out::print(
             json!({
@@ -1306,6 +1703,12 @@ fn prose_content(
                 "library_checked": library_checked,
                 "library_comparison": comparison.summary_json(),
                 "library": library_json,
+                "checks": gate_checks_json,
+                "goal_check": goal_check.as_ref().map(|check| check.to_json()),
+                "changed_units": changed_units_json,
+                "test": suite.command,
+                "suite_cancelled": suite_cancelled,
+                "warning": suite_warning.as_deref(),
                 "diff": diff,
                 "backup": backup.display().to_string(),
                 "restore": restore,
@@ -1320,6 +1723,12 @@ fn prose_content(
         print_library_context(library_checked, &library_hints);
         print_claims();
         print_library_comparison();
+        if let Some(check) = &goal_check {
+            println!("goal: {}", check.summary_tier(false));
+        }
+        if let Some(warning) = &suite_warning {
+            println!("{warning}");
+        }
         print_diff();
         println!("status: written (re-read: no internal contradiction)");
         println!("contradictions_scope: internal claims only");
@@ -1500,6 +1909,15 @@ fn rust_content(
             })
         })
         .collect();
+    let changed_units_json: Vec<serde_json::Value> = crate::edit_gate::function_units(
+        rheo_code::code_reader::Language::Rust,
+        file,
+        &before,
+        content,
+    )
+    .iter()
+    .map(crate::edit_gate::ChangedUnit::to_json)
+    .collect();
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let relative = relative_path(&root, file)?;
     let test = suite.command_for(&root, Path::new(file))?;
@@ -1532,6 +1950,7 @@ fn rust_content(
                     "goal_check": named_check.map(|(_, check, _)| check.to_json()),
                     "checks": checks_json,
                     "functions": ledger_json(&name),
+                    "changed_units": changed_units_json,
                     "test": test,
                     "red": red_content(&before, content).is_some(),
                     "diff": diff,
@@ -1600,7 +2019,7 @@ fn rust_content(
         vec![relative.display().to_string()],
         RedRequirement::MustFail,
     ));
-    let verdict = run_suite_verdict(
+    let verdict = run_oracle_verdict(
         worktree.dir(),
         spec,
         suite.cancels_on_timeout(),
@@ -1612,9 +2031,9 @@ fn rust_content(
         .map(|witness| witness.red_stderr_tail.clone())
         .unwrap_or_default();
     let red = match &verdict {
-        SuiteVerdict::Passed { red, .. } => *red,
-        SuiteVerdict::Cancelled { .. } => "none (suite cancelled)",
-        SuiteVerdict::WeakOracle { .. } => {
+        OracleVerdict::Passed { red, .. } => *red,
+        OracleVerdict::Cancelled { .. } => "none (suite cancelled)",
+        OracleVerdict::WeakOracle { .. } => {
             return refused(
                 file,
                 goal,
@@ -1622,7 +2041,7 @@ fn rust_content(
                 as_json,
             );
         }
-        SuiteVerdict::Failed { witness } => {
+        OracleVerdict::Failed { witness } => {
             if as_json {
                 crate::json_out::print(
                     json!({
@@ -1656,49 +2075,36 @@ fn rust_content(
     }
     let suite_warning = suite.warning(suite_cancelled);
     let existed_file = Path::new(file).exists();
-    let applied = crate::plan::apply_file_at_postcondition(
+    let write = crate::edit_gate::commit_file(
         &root,
         &relative,
+        file,
         existed_file.then_some(before.as_str()),
         content,
         "rust content heal",
-    )
-    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.backup.clone();
-    let restore = format!("rheo undo --root {}", root.display());
-    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let receipt = crate::receipt::write_heal_receipt(
-        &root,
-        json!({
+        crate::edit_gate::object(json!({
             "semantics": "content/v1",
             "file": file,
             "function": name,
             "goal": goal,
             "intent": intent_label(intent),
             "kind": "rust",
-            "before": digest(&before),
-            "after": digest(&written),
             "test": test,
             "functions": ledger_json(&name),
+            "changed_units": changed_units_json,
             "checks": checks_json,
             "red": red,
             "red_new_surface": !suite_cancelled && !existed && red == "compile",
             "red_stderr": red_output,
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
-            "backup": backup.display().to_string(),
-            "plan_id": applied.plan_id,
-            "plan_hash": applied.plan_hash,
-            "snapshot_before": applied.snapshot_before,
-            "snapshot_after": applied.snapshot_after,
-            "policy_digest": ProjectSession::open(&root)
-                .map(|session| session.policy_digest().to_string())
-                .unwrap_or_default(),
-            "plan_receipt": applied.receipt.display().to_string(),
-            "witness": applied.witness.as_ref().map(Witness::to_json),
             "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
-        }),
+        })),
     )?;
+    let applied = write.applied;
+    let backup = write.backup;
+    let restore = write.restore;
+    let receipt = write.receipt;
     if as_json {
         crate::json_out::print(
             json!({
@@ -1707,6 +2113,7 @@ fn rust_content(
                 "function": name,
                 "goal": goal,
                 "intent": intent_label(intent),
+                "changed_units": changed_units_json,
                 "test": test,
                 "red": red,
                 "suite_cancelled": suite_cancelled,
@@ -1808,14 +2215,14 @@ fn coverage_content(
         vec![relative.display().to_string()],
         RedRequirement::NotRequired,
     ));
-    let verdict = run_suite_verdict(
+    let verdict = run_oracle_verdict(
         worktree.dir(),
         spec,
         suite.cancels_on_timeout(),
         || write_at(worktree.dir(), &relative, content),
     )?;
     let suite_cancelled = verdict.cancelled();
-    if let SuiteVerdict::Failed { witness } = &verdict {
+    if let OracleVerdict::Failed { witness } = &verdict {
         if as_json {
             crate::json_out::print(
                 json!({
@@ -1839,28 +2246,20 @@ fn coverage_content(
     let worktree_witness = verdict.into_witness();
     let suite_warning = suite.warning(suite_cancelled);
     let existed_file = Path::new(file).exists();
-    let applied = crate::plan::apply_file_at_postcondition(
+    let write = crate::edit_gate::commit_file(
         &root,
         &relative,
+        file,
         existed_file.then_some(before),
         content,
         "coverage content heal",
-    )
-    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.backup.clone();
-    let restore = format!("rheo undo --root {}", root.display());
-    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let receipt = crate::receipt::write_heal_receipt(
-        &root,
-        json!({
+        crate::edit_gate::object(json!({
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
             "intent": intent_label(intent),
             "kind": kind,
             "coverage": true,
-            "before": digest(before),
-            "after": digest(&written),
             "test": test,
             "red": if suite_cancelled {
                 "none (suite cancelled)"
@@ -1869,19 +2268,13 @@ fn coverage_content(
             },
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
-            "backup": backup.display().to_string(),
-            "plan_id": applied.plan_id,
-            "plan_hash": applied.plan_hash,
-            "snapshot_before": applied.snapshot_before,
-            "snapshot_after": applied.snapshot_after,
-            "policy_digest": ProjectSession::open(&root)
-                .map(|session| session.policy_digest().to_string())
-                .unwrap_or_default(),
-            "plan_receipt": applied.receipt.display().to_string(),
-            "witness": applied.witness.as_ref().map(Witness::to_json),
             "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
-        }),
+        })),
     )?;
+    let applied = write.applied;
+    let backup = write.backup;
+    let restore = write.restore;
+    let receipt = write.receipt;
     if as_json {
         crate::json_out::print(
             json!({
@@ -2198,7 +2591,7 @@ fn suite_timeout_label(timeout_ms: Option<u64>) -> String {
     }
 }
 
-fn suite_cancelled_warning(timeout_ms: Option<u64>) -> String {
+fn oracle_cancelled_warning(timeout_ms: Option<u64>) -> String {
     format!(
         "WARNING: suite was cancelled after running for too long ({} timeout); the write was made to the file anyway, without suite verification.",
         suite_timeout_label(timeout_ms)
@@ -2412,7 +2805,7 @@ fn relative_path(root: &Path, file: &str) -> Result<PathBuf, String> {
         .map_err(|_| format!("heal: {file} is not under {}", root.display()))
 }
 
-fn digest(text: &str) -> u64 {
+pub(crate) fn digest(text: &str) -> u64 {
     rheo_read::index::document_hash(text)
 }
 
@@ -2437,7 +2830,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         suite_timeout_ms,
         check,
     } = request;
-    let suite = SuitePolicy::new(suite, suite_timeout_ms);
+    let suite = OraclePolicy::new(suite, suite_timeout_ms);
     // A check runs the same gate on the patch without copying it back; it does
     // not require a clean tree, because the patch is the caller's working diff
     // and the gate applies it in its own worktree.
@@ -2550,6 +2943,27 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             as_json,
         );
     }
+    let mut changed_units: Vec<crate::edit_gate::ChangedUnit> = Vec::new();
+    for path in &code_files {
+        if is_test_path(path) {
+            continue;
+        }
+        let Some(language) = rheo_code::code_reader::adapter_for(Path::new(path))
+            .and_then(|adapter| adapter.language)
+        else {
+            continue;
+        };
+        if let (Some(b), Some(a)) = (
+            before.get(path).and_then(|value| value.as_ref()),
+            after.get(path).and_then(|value| value.as_ref()),
+        ) {
+            changed_units.extend(crate::edit_gate::function_units(language, path, b, a));
+        }
+    }
+    let changed_units_json: Vec<serde_json::Value> = changed_units
+        .iter()
+        .map(crate::edit_gate::ChangedUnit::to_json)
+        .collect();
     let names: Vec<String> = changed.iter().map(|(_, name)| name.clone()).collect();
     let named = goal.and_then(|goal| choose_function(&names, Some(goal)));
     if goal.is_some() && named.is_none() {
@@ -2726,14 +3140,14 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 paths,
                 RedRequirement::NotRequired,
             ));
-            let verdict = run_suite_verdict(
+            let verdict = run_oracle_verdict(
                 worktree.dir(),
                 spec,
                 suite.cancels_on_timeout(),
                 || Ok(()),
             )?;
             suite_cancelled = verdict.cancelled();
-            if let SuiteVerdict::Failed { witness } = &verdict {
+            if let OracleVerdict::Failed { witness } = &verdict {
                 return diff_refused(
                     patch_arg,
                     &format!("the suite failed on the patch ({})", tests[0]),
@@ -2767,7 +3181,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 paths,
                 RedRequirement::MustFail,
             ));
-            let verdict = run_suite_verdict(
+            let verdict = run_oracle_verdict(
                 worktree.dir(),
                 spec,
                 suite.cancels_on_timeout(),
@@ -2788,7 +3202,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 red_kind = "none (suite cancelled)";
             } else {
                 match &verdict {
-                    SuiteVerdict::WeakOracle { witness } => {
+                    OracleVerdict::WeakOracle { witness } => {
                         return diff_refused(
                             patch_arg,
                             "the test passes on the reverted production (UnknownWeakOracle)",
@@ -2797,7 +3211,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                             as_json,
                         );
                     }
-                    SuiteVerdict::Failed { witness } => {
+                    OracleVerdict::Failed { witness } => {
                         return diff_refused(
                             patch_arg,
                             &format!("the suite failed on the patch ({})", tests[0]),
@@ -2806,11 +3220,11 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                             as_json,
                         );
                     }
-                    SuiteVerdict::Passed { witness, red } => {
+                    OracleVerdict::Passed { witness, red } => {
                         red_output = witness.red_stderr_tail.clone();
                         red_kind = red;
                     }
-                    SuiteVerdict::Cancelled { .. } => {}
+                    OracleVerdict::Cancelled { .. } => {}
                 }
             }
             worktree_witness = verdict.into_witness();
@@ -2871,6 +3285,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                         .iter()
                         .map(|(file, name)| format!("{file}:{name}"))
                         .collect::<Vec<_>>(),
+                    "changed_units": changed_units_json,
                     "checks": checks_json,
                     "partial": !unchecked.is_empty(),
                     "unchecked": unchecked_json,
@@ -2913,15 +3328,18 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         .iter()
         .map(|(file, name)| format!("{file}:{name} ({})", tier_of(file, name)))
         .collect();
-    let receipt = crate::receipt::write_heal_receipt(
+    let receipt = crate::edit_gate::finish_write_receipt(
         &root,
-        json!({
+        &applied,
+        &backup_root,
+        crate::edit_gate::object(json!({
             "semantics": "diff/v1",
             "patch": patch_arg,
             "patch_digest": digest,
             "base": rev,
             "files": files,
             "functions": functions,
+            "changed_units": changed_units_json,
             "checks": checks_json,
             "goal": goal,
             "intent": intent_label(intent),
@@ -2934,16 +3352,9 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             "production_unchanged": production_unchanged,
             "red_stderr": red_output,
             "suite_cancelled": suite_cancelled,
-            "backup": backup_root.display().to_string(),
-            "snapshot_before": applied.snapshot_before,
-            "snapshot_after": applied.snapshot_after,
-            "policy_digest": ProjectSession::open(&root)
-                .map(|session| session.policy_digest().to_string())
-                .unwrap_or_default(),
-            "plan_receipt": applied.receipt.display().to_string(),
-            "witness": applied.witness.as_ref().map(Witness::to_json),
+            "warning": suite_warning.as_deref(),
             "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
-        }),
+        })),
     )?;
     if as_json {
         crate::json_out::print(
@@ -2953,6 +3364,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 "base": rev,
                 "files": files,
                 "functions": functions,
+                "changed_units": changed_units_json,
                 "checks": checks_json,
                 "goal": goal,
                 "intent": intent_label(intent),
@@ -3201,6 +3613,24 @@ fn copy_back(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_kind_is_the_one_extension_table() {
+        assert_eq!(EditKind::classify("a.rs").unwrap(), EditKind::Rust);
+        assert_eq!(
+            EditKind::classify("a.py").unwrap(),
+            EditKind::Script(rheo_code::code_reader::Language::Python)
+        );
+        assert_eq!(
+            EditKind::classify("a.ts").unwrap(),
+            EditKind::Script(rheo_code::code_reader::Language::TypeScript)
+        );
+        assert_eq!(EditKind::classify("a.md").unwrap(), EditKind::Prose);
+        assert_eq!(EditKind::classify("a.json").unwrap(), EditKind::Structured("json"));
+        assert_eq!(EditKind::classify("a.yml").unwrap(), EditKind::Structured("yaml"));
+        assert!(EditKind::classify("a.wgsl").unwrap_err().contains("has no write pass"));
+        assert!(EditKind::classify("a.csv").unwrap_err().contains("has no gate"));
+    }
 
     #[test]
     fn a_test_only_edit_has_no_production_target() {

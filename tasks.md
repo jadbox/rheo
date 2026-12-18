@@ -443,6 +443,27 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[ ]` **M20 — Unify code and prose edit gates.** Reduce dual write logic in
+  `content_gate` around one transaction, one kind interface, one changed-unit
+  model, one oracle runner, and one check/claim engine.
+  - `[ ]` **Slice 1 — one write transaction.** Shared plan-backed file commit
+    and receipt writer for code, prose, structured, syntax-only, coverage, and
+    diff writes; preview/write/backup/restore/receipt fields do not drift.
+  - `[ ]` **Slice 2 — gate kind interface.** Replace the extension ladder in
+    `content_heal` with one classified `EditKind` surface that owns validation,
+    kind naming, and gate dispatch.
+  - `[ ]` **Slice 3 — changed-unit/anchor model.** Shared `ChangedUnit` for
+    functions, Markdown sections, and prose claims; emit `changed_units` in
+    receipts/JSON; `expect_hashes` accepts `path#section` and
+    `path:claim@line` beside `path:function`.
+  - `[ ]` **Slice 4 — one oracle runner.** Rename the suite policy/verdict to
+    an oracle policy/verdict and use the same red/green/timed-out runner for
+    code suites and explicit document/structured verification commands.
+  - `[ ]` **Slice 5 — shared claim/check engine.** Prose goals use the same
+    `GoalCheck` projection as code; shared `GateCheck` rows and doc follow-up
+    hints (broken links, unparsed claims) surface in MCP responses.
+  Falsifiers: transaction/kind/unit/oracle/doc-goal tests in `content_gate`,
+  `operations`, `mcp`, `structured_write`; clippy clean.
 - `[x]` **M19 — Rust red-before reverts whole production, not slices.** A
   struct/type field change plus a test using JSON-key checks produced a false
   compile-red because only changed functions were reverted, leaving after's

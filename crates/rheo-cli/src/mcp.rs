@@ -352,20 +352,16 @@ struct ChangedFunction {
     name: String,
 }
 
-fn receipt_functions(stdout: &str) -> Vec<ChangedFunction> {
-    let Some(receipt) = stdout
+fn receipt_value(stdout: &str) -> Option<Value> {
+    let path = stdout
         .lines()
         .find_map(|line| line.strip_prefix("receipt: "))
-        .map(str::trim)
-    else {
-        return Vec::new();
-    };
-    let Ok(text) = std::fs::read_to_string(receipt) else {
-        return Vec::new();
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return Vec::new();
-    };
+        .map(str::trim)?;
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Value>(&text).ok()
+}
+
+fn receipt_functions(value: &Value) -> Vec<ChangedFunction> {
     let mut out = Vec::new();
     let record_file = value.get("file").and_then(Value::as_str);
     if let Some(functions) = value.get("functions").and_then(Value::as_array) {
@@ -455,14 +451,17 @@ fn hint_text(
     losers: usize,
 ) -> String {
     let mut text = format!(
-        "follow-up (read-only, not applied):\n  checked: {checked} changed functions, {files} files, {} hints\n",
+        "follow-up (read-only, not applied):\n  checked: {checked} changed units, {files} files, {} hints\n",
         hints.len()
     );
     for hint in hints {
         let id = hint["id"].as_str().unwrap_or("h_");
         let kind = hint["kind"].as_str().unwrap_or("hint");
         let file = hint["file"].as_str().unwrap_or("?");
-        let function = hint["function"].as_str().unwrap_or("?");
+        let function = hint["function"]
+            .as_str()
+            .or_else(|| hint["anchor"].as_str())
+            .unwrap_or("?");
         match kind {
             "rewrite" => {
                 let covering = hint["covering_test"].as_bool().unwrap_or(false);
@@ -516,6 +515,26 @@ fn hint_text(
                     text.push_str(&format!("    next: {next}\n"));
                 }
             }
+            "broken_link" => {
+                text.push_str(&format!(
+                    "  hint {id} [broken_link] {file}:{} — {}\n",
+                    hint["line"].as_u64().unwrap_or(0),
+                    hint["detail"].as_str().unwrap_or("missing link target")
+                ));
+                if let Some(next) = hint["next"].as_str() {
+                    text.push_str(&format!("    next: {next}\n"));
+                }
+            }
+            "unparsed_claim" => {
+                text.push_str(&format!(
+                    "  hint {id} [unparsed_claim] {file}:{} — {}\n",
+                    hint["line"].as_u64().unwrap_or(0),
+                    hint["detail"].as_str().unwrap_or("claim did not parse")
+                ));
+                if let Some(next) = hint["next"].as_str() {
+                    text.push_str(&format!("    next: {next}\n"));
+                }
+            }
             _ => {}
         }
     }
@@ -541,16 +560,37 @@ fn follow_up_for_edit(
     if !args.write || !args.suggest {
         return None;
     }
-    let mut changed = receipt_functions(stdout);
+    let receipt = receipt_value(stdout);
+    let mut changed = receipt
+        .as_ref()
+        .map(receipt_functions)
+        .unwrap_or_default();
     changed.retain(|item| !rheo_code::code_reader::is_prose_path(Path::new(&item.file)));
-    if changed.is_empty() {
+    let mut doc_units: Vec<Value> = receipt
+        .as_ref()
+        .and_then(|value| value.get("changed_units"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if doc_units.is_empty()
+        && let Some(path) = args.path.as_deref()
+        && rheo_code::code_reader::is_prose_path(Path::new(path))
+    {
+        doc_units.push(json!({"kind": "section", "file": path}));
+    }
+    doc_units.retain(|unit| {
+        matches!(
+            unit.get("kind").and_then(Value::as_str),
+            Some("section" | "claim")
+        )
+    });
+    if changed.is_empty() && doc_units.is_empty() {
         return None;
     }
     let root_path = operation_root(operation);
     let root = root_path.display().to_string();
     let start = Instant::now();
-    let total_changed = changed.len();
-    let truncated = total_changed.saturating_sub(MAX_HINT_FUNCTIONS);
+    let truncated = changed.len().saturating_sub(MAX_HINT_FUNCTIONS);
     changed.truncate(MAX_HINT_FUNCTIONS);
 
     let mut by_file: std::collections::BTreeMap<String, Vec<String>> =
@@ -777,12 +817,134 @@ fn follow_up_for_edit(
         }
     }
 
+    // Document follow-up: changed sections/claims anchor advisory checks.
+    let mut doc_files = std::collections::BTreeSet::new();
+    for unit in &doc_units {
+        if let Some(file) = unit.get("file").and_then(Value::as_str) {
+            doc_files.insert(file.to_string());
+        }
+    }
+    for file in doc_files {
+        if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
+            skipped += 1;
+            continue;
+        }
+        files_checked += 1;
+        let abs = if Path::new(&file).is_absolute() {
+            PathBuf::from(&file)
+        } else {
+            root_path.join(&file)
+        };
+        let Ok(source) = std::fs::read_to_string(&abs) else {
+            continue;
+        };
+        let sections = crate::edit_gate::markdown_sections(&source);
+        let anchor_for = |line: usize| -> Option<String> {
+            sections
+                .iter()
+                .find(|section| line >= section.line_start && line <= section.line_end)
+                .map(|section| section.anchor.clone())
+        };
+        // Local Markdown link targets that do not resolve.
+        for (index, line) in source.lines().enumerate() {
+            let line_number = index + 1;
+            let mut rest = line;
+            while let Some(at) = rest.find("](") {
+                let after = &rest[at + 2..];
+                let end = after.find(')').unwrap_or(after.len());
+                let target = after[..end]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_matches(|ch| ch == '<' || ch == '>');
+                let path_part = target.split('#').next().unwrap_or("");
+                if !path_part.is_empty()
+                    && !path_part.starts_with("http://")
+                    && !path_part.starts_with("https://")
+                    && !path_part.starts_with("mailto:")
+                    && !path_part.starts_with('/')
+                {
+                    let resolved = abs
+                        .parent()
+                        .unwrap_or(Path::new("."))
+                        .join(path_part);
+                    if !resolved.exists() && hints.len() < MAX_HINTS {
+                        let id = hint_id(&[
+                            "broken_link",
+                            &file,
+                            &line_number.to_string(),
+                            path_part,
+                        ]);
+                        if seen_ids.insert(id.clone()) {
+                            let mut hint = json!({
+                                "id": id,
+                                "kind": "broken_link",
+                                "source": "doc-links",
+                                "file": file,
+                                "line": line_number,
+                                "target": path_part,
+                                "detail": format!("link target `{path_part}` does not exist"),
+                                "next": "fix the link target or add the missing file",
+                                "apply": Value::Null,
+                            });
+                            if let Some(anchor) = anchor_for(line_number) {
+                                hint["anchor"] = json!(anchor);
+                            }
+                            hints.push(hint);
+                        }
+                    }
+                }
+                if end >= after.len() {
+                    break;
+                }
+                rest = &after[end + 1..];
+            }
+        }
+        // Claims the prose reader skipped, from the receipt.
+        if let Some(rows) = receipt
+            .as_ref()
+            .and_then(|value| value.pointer("/claims/skipped_rows"))
+            .and_then(Value::as_array)
+        {
+            for row in rows {
+                if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
+                    skipped += 1;
+                    break;
+                }
+                let line = row.get("line").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let reason = row
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unparsed");
+                let id = hint_id(&["unparsed_claim", &file, &line.to_string(), reason]);
+                if !seen_ids.insert(id.clone()) {
+                    continue;
+                }
+                let mut hint = json!({
+                    "id": id,
+                    "kind": "unparsed_claim",
+                    "source": "claim-reader",
+                    "file": file,
+                    "line": line,
+                    "detail": reason,
+                    "quote": row.get("sentence").cloned().unwrap_or(Value::Null),
+                    "next": "rephrase or leave as unverified prose",
+                    "apply": Value::Null,
+                });
+                if let Some(anchor) = anchor_for(line) {
+                    hint["anchor"] = json!(anchor);
+                }
+                hints.push(hint);
+            }
+        }
+    }
+
     let status = if !hints.is_empty() {
         "suggestions"
     } else {
         "none"
     };
-    let checked = changed.len();
+    let checked = changed.len() + doc_units.len();
     let text = hint_text(&hints, checked, files_checked, skipped, losers);
     Some((
         text,
@@ -790,8 +952,9 @@ fn follow_up_for_edit(
             "applied": false,
             "status": status,
             "changed_functions": changed.iter().map(|item| format!("{}:{}", item.file, item.name)).collect::<Vec<_>>(),
+            "changed_units": doc_units,
             "hints": hints,
-            "checked": {"changed_functions": checked, "files": files_checked},
+            "checked": {"changed_functions": changed.len(), "changed_units": checked, "files": files_checked},
             "skipped": {"budget": skipped, "recorded_losers": losers},
         }),
     ))
@@ -810,43 +973,17 @@ fn validate_expect_hashes(
         return Ok(());
     }
     let Some(map) = expected.as_object() else {
-        return Err("`expect_hashes` must be an object of `path[:function]` -> digest".to_string());
+        return Err(
+            "`expect_hashes` must be an object of `path[:function|#section|:claim@line]` -> digest"
+                .to_string(),
+        );
     };
     let root = operation_root(operation);
     for (key, value) in map {
         let expected = value
             .as_str()
             .ok_or_else(|| format!("`expect_hashes[{key}]` must be a string digest"))?;
-        let whole = if Path::new(key).is_absolute() {
-            PathBuf::from(key)
-        } else {
-            root.join(key)
-        };
-        let (path, function) = if whole.is_file() {
-            (whole, None)
-        } else if let Some((file, name)) = key.rsplit_once(':') {
-            let path = if Path::new(file).is_absolute() {
-                PathBuf::from(file)
-            } else {
-                root.join(file)
-            };
-            if path.is_file() {
-                (path, Some(name.to_string()))
-            } else {
-                return Err(format!("stale_hint: `{key}` does not name a file or body"));
-            }
-        } else {
-            return Err(format!("stale_hint: `{key}` does not name a file or body"));
-        };
-        let text = std::fs::read_to_string(&path)
-            .map_err(|error| format!("stale_hint: {}: {error}", path.display()))?;
-        let actual = if let Some(function) = function {
-            let slice = rheo_reason::code_source::function_slice(&text, &function)
-                .ok_or_else(|| format!("stale_hint: `{key}` is not a body"))?;
-            rheo_host::session::content_digest(slice.as_bytes())
-        } else {
-            rheo_host::session::content_digest(text.as_bytes())
-        };
+        let actual = crate::edit_gate::key_hash(&root, key)?;
         if actual != expected {
             return Err(format!(
                 "stale_hint: `{key}` changed since the hint (expected {expected}, got {actual})"
@@ -864,6 +1001,23 @@ fn attach_edit_intent(mut structured: Value, operation: &crate::operations::Oper
             "intent".to_string(),
             json!(args.intent.as_deref().unwrap_or("unset")),
         );
+    }
+    structured
+}
+
+fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
+    let Some(receipt) = receipt_value(stdout) else {
+        return structured;
+    };
+    let Some(object) = structured.as_object_mut() else {
+        return structured;
+    };
+    for key in ["changed_units", "checks"] {
+        if !object.contains_key(key)
+            && let Some(value) = receipt.get(key)
+        {
+            object.insert(key.to_string(), value.clone());
+        }
     }
     structured
 }
@@ -1075,6 +1229,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         }
         let (content, structured) = attach_suite_warning(content, structured, &operation);
         let structured = attach_edit_intent(structured, &operation);
+        let structured = attach_receipt_fields(structured, &result.stdout);
         let snapshot = if operation_mutates(&operation) {
             sessions.refresh(&root_path).ok()
         } else {
@@ -1171,6 +1326,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     }
     let (content, structured) = attach_suite_warning(content, structured, &operation);
     let structured = attach_edit_intent(structured, &operation);
+    let structured = attach_receipt_fields(structured, &stdout_text);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],

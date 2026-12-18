@@ -26,6 +26,7 @@ mod demo;
 mod diff;
 mod diff_receipt;
 mod docs;
+mod edit_gate;
 mod doctor;
 mod domain_answer;
 mod feature_review;

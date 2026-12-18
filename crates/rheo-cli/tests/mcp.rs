@@ -505,6 +505,151 @@ fn rheo_write_attests_a_doc_that_arrives_with_the_body() {
 }
 
 #[test]
+fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
+    let dir = git_crate("doc-followup");
+    let doc = dir.join("doc.md");
+    let before = "# Install\n\nRun the old step.\n\nSee [guide](missing.md).\n";
+    let after = "# Install\n\nRun the step.\n\nSee [guide](missing.md).\n\nunfinished line\n";
+    std::fs::write(&doc, before).expect("doc");
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .expect("git")
+    };
+    assert!(git(&["add", "doc.md"]).status.success());
+    assert!(
+        git(&[
+            "-c",
+            "user.email=fixture@example.com",
+            "-c",
+            "user.name=fixture",
+            "commit",
+            "-q",
+            "-m",
+            "doc",
+        ])
+        .status
+        .success()
+    );
+    let section_text = before.trim_end();
+    let good_hash = rheo_host::session::content_digest(section_text.as_bytes());
+    let root = dir.to_string_lossy().to_string();
+    let run = |request: Value| -> Value {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .env("RHEO_MCP_LOG", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        for item in [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+            request,
+        ] {
+            writeln!(stdin, "{item}").expect("write request");
+        }
+        drop(stdin);
+        let output = child.wait_with_output().expect("rheo-mcp output");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        stdout
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("json response"))
+            .find(|response| response["id"] == 2)
+            .expect("response")
+    };
+    let stale = run(json!({
+        "jsonrpc":"2.0",
+        "id":2,
+        "method":"tools/call",
+        "params":{
+            "name":"change",
+            "arguments":{
+                "path":"doc.md",
+                "content": after,
+                "root": root,
+                "write": true,
+                "expect_hashes": {"doc.md#install": "0000000000000000"}
+            }
+        }
+    }));
+    assert_eq!(stale["result"]["isError"], true, "{stale}");
+    assert_eq!(
+        stale["result"]["structuredContent"]["error_code"], "stale_hint",
+        "{stale}"
+    );
+    let stale_text = stale["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(stale_text.contains("doc.md#install"), "{stale_text}");
+    assert!(
+        stale_text.contains("not a section") || stale_text.contains("stale_hint"),
+        "{stale_text}"
+    );
+    assert_eq!(std::fs::read_to_string(&doc).unwrap(), before);
+
+    let write = run(json!({
+        "jsonrpc":"2.0",
+        "id":2,
+        "method":"tools/call",
+        "params":{
+            "name":"change",
+            "arguments":{
+                "path":"doc.md",
+                "content": after,
+                "root": root,
+                "write": true,
+                "expect_hashes": {"doc.md#install": good_hash}
+            }
+        }
+    }));
+    let text = write["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    if text.contains("no WordNet found") {
+        assert!(
+            std::env::var_os("RHEO_REQUIRE_INPUTS").is_none(),
+            "doc write: {text}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(write["result"]["isError"], false, "{write}");
+    assert!(text.contains("status: written"), "{text}");
+    let structured = &write["result"]["structuredContent"];
+    let units = structured["changed_units"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing changed_units: {structured}"));
+    assert!(
+        units
+            .iter()
+            .any(|unit| unit["key"] == "doc.md#install" && unit["kind"] == "section"),
+        "{units:?}"
+    );
+    let follow = &structured["follow_up"];
+    assert_eq!(follow["applied"], false, "{follow}");
+    let hints = follow["hints"].as_array().expect("hints");
+    assert!(
+        hints.iter().any(|hint| {
+            hint["kind"] == "broken_link" && hint["target"] == "missing.md"
+        }),
+        "{hints:?}"
+    );
+    assert!(
+        hints
+            .iter()
+            .any(|hint| hint["kind"] == "unparsed_claim"),
+        "{hints:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_transport_refuses_bad_input_and_a_notification_has_no_response() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])

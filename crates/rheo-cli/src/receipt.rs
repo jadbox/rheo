@@ -611,6 +611,101 @@ fn claim_goal_check(
     )
 }
 
+/// A prose goal uses the same claim projection as a code goal: the goal must
+/// project to a claim, the candidate document supplies its claims, and exact
+/// agreement is `proved`, a different polarity is `contradicted`, and any
+/// other claim in the document is a two-span `finding`.
+pub(crate) fn prose_goal_check(file: &str, source: &str, goal: &str) -> GoalCheck {
+    let wordnet = match prose_wordnet() {
+        Ok(wordnet) => wordnet,
+        Err(reason) => return GoalCheck::refused(goal, reason),
+    };
+    let is_verb = |word: &str| wordnet.verb_forms().contains(word);
+    let Some(goal_claim) = prose_claim(goal, &is_verb) else {
+        return GoalCheck::refused(
+            goal,
+            "goal text did not parse as a claim or mechanism".to_string(),
+        );
+    };
+    let document = rheo_read::query::prose::read_document("goal", source, &is_verb);
+    let claims: Vec<(rheo_reason::project_complex::SignedClaim, usize)> = document
+        .specs
+        .iter()
+        .filter_map(|spec| {
+            let claim = rheo_reason::project_complex::signed_claim(spec)?;
+            let line = spec
+                .effects
+                .iter()
+                .find(|effect| effect.kind != "guard")
+                .map(|effect| effect.span.line)
+                .unwrap_or(1)
+                .max(1);
+            Some((claim, line))
+        })
+        .collect();
+    if claims.is_empty() {
+        return GoalCheck::refused(goal, "the document states no parsed claim".to_string());
+    }
+    let goal_key = claim_key(&goal_claim);
+    let goal_cite = format!("{file}:1");
+    let Some((claim, line)) = claims
+        .iter()
+        .find(|(claim, _)| {
+            claim.subject == goal_claim.subject && claim.predicate == goal_claim.predicate
+        })
+    else {
+        return goal_row(
+            "finding",
+            goal,
+            goal.to_string(),
+            claims
+                .first()
+                .and_then(|(_, line)| source.lines().nth(line.saturating_sub(1)))
+                .unwrap_or("the document states a different claim")
+                .trim()
+                .to_string(),
+            goal_key,
+            claims
+                .first()
+                .map(|(claim, _)| claim_key(claim))
+                .unwrap_or_else(|| "empty".to_string()),
+            goal_cite,
+            format!("{file}:{}", claims.first().map_or(1, |(_, line)| *line)),
+            Some("the document states a different claim".to_string()),
+        );
+    };
+    let sentence = source
+        .lines()
+        .nth(line.saturating_sub(1))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let same = claim.polarity == goal_claim.polarity
+        && claim.condition == goal_claim.condition
+        && claim.modality == goal_claim.modality;
+    let (status, reason) = if !same && claim.polarity != goal_claim.polarity {
+        ("contradicted", Some("the document denies the goal".to_string()))
+    } else if !same {
+        (
+            "finding",
+            Some("the document states a qualified claim".to_string()),
+        )
+    } else {
+        ("proved", None)
+    };
+    goal_row(
+        status,
+        goal,
+        goal.to_string(),
+        sentence,
+        goal_key,
+        claim_key(claim),
+        goal_cite,
+        format!("{file}:{line}"),
+        reason,
+    )
+}
+
 /// The read-only heal preview: synthesize the goal's body from the goal, add
 /// the derived test, and re-read the healed body to the same key. The caller
 /// writes nothing; the source is a proposal, not an admission.
@@ -1583,54 +1678,23 @@ fn prose_heal(
 /// gate. JSON and YAML must parse; the shape is compared to the existing
 /// document, and a write is re-read before it is kept. A malformed document is
 /// the LLM's most common write defect, so the parser is the oracle.
-pub(crate) fn structured_heal(
-    file: &str,
-    content: &str,
-    write: bool,
-    as_json: bool,
-) -> Result<ExitCode, String> {
-    let path = Path::new(file);
-    let format = match path.extension().and_then(|ext| ext.to_str()) {
-        Some("json") => "json",
-        Some("yaml") | Some("yml") => "yaml",
-        _ => {
-            return Err(format!(
-                "structured: {file} is not .json or .yaml; use --claim for prose or FILE:FN for code"
-            ));
-        }
-    };
+/// Parse a structured document and diff its shape against the old text.
+/// `Err(reason)` is the parser's named refusal; `Ok(shape)` is the changed path
+/// list (`$.foo: removed`, …).
+pub(crate) fn structured_shape(
+    format: &str,
+    old: Option<&str>,
+    new: &str,
+) -> Result<Vec<String>, String> {
     let new_node = match format {
-        "json" => match serde_json::from_str::<serde_json::Value>(content) {
-            Ok(value) => node_of_json(&value),
-            Err(error) => {
-                return structured_receipt(
-                    file,
-                    format,
-                    "refused",
-                    &format!("invalid JSON: {error}"),
-                    &[],
-                    false,
-                    as_json,
-                );
-            }
-        },
-        _ => match serde_yml::from_str::<serde_yml::Value>(content) {
-            Ok(value) => node_of_yaml(&value),
-            Err(error) => {
-                return structured_receipt(
-                    file,
-                    format,
-                    "refused",
-                    &format!("invalid YAML: {error}"),
-                    &[],
-                    false,
-                    as_json,
-                );
-            }
-        },
+        "json" => serde_json::from_str::<serde_json::Value>(new)
+            .map(|value| node_of_json(&value))
+            .map_err(|error| format!("invalid JSON: {error}"))?,
+        _ => serde_yml::from_str::<serde_yml::Value>(new)
+            .map(|value| node_of_yaml(&value))
+            .map_err(|error| format!("invalid YAML: {error}"))?,
     };
-    let original = fs::read_to_string(file).ok();
-    let old_node = original.as_deref().and_then(|text| match format {
+    let old_node = old.and_then(|text| match format {
         "json" => serde_json::from_str::<serde_json::Value>(text)
             .ok()
             .map(|value| node_of_json(&value)),
@@ -1642,48 +1706,7 @@ pub(crate) fn structured_heal(
     if let Some(old) = &old_node {
         diff_shape("$", old, &new_node, &mut shape);
     }
-    if !write {
-        return structured_receipt(
-            file,
-            format,
-            "preview",
-            "the document parses; no write",
-            &shape,
-            false,
-            as_json,
-        );
-    }
-    let (plan_root, relative) =
-        crate::plan::resolve_file(file).map_err(|error| format!("path: {error}"))?;
-    let applied = crate::plan::apply_file_at_postcondition(
-        &plan_root,
-        &relative,
-        original.as_deref(),
-        content,
-        "structured content heal",
-    );
-    if applied.is_err() {
-        return structured_receipt(
-            file,
-            format,
-            "restored",
-            "the written file did not re-parse; restored",
-            &shape,
-            true,
-            as_json,
-        );
-    }
-    let reread = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
-    let _ = (applied, reread);
-    structured_receipt(
-        file,
-        format,
-        "written",
-        "the document parses and was written",
-        &shape,
-        false,
-        as_json,
-    )
+    Ok(shape)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1767,43 +1790,6 @@ fn diff_shape(path: &str, old: &Node, new: &Node, out: &mut Vec<String>) {
             }
         }
     }
-}
-
-fn structured_receipt(
-    file: &str,
-    format: &str,
-    status: &str,
-    reason: &str,
-    shape: &[String],
-    restored: bool,
-    as_json: bool,
-) -> Result<ExitCode, String> {
-    if as_json {
-        crate::json_out::print(
-            json!({
-                "status": status,
-                "file": file,
-                "format": format,
-                "reason": reason,
-                "shape": shape,
-                "restored": restored,
-            }),
-            Path::new(file),
-        )?;
-    } else {
-        println!("heal: {status}");
-        println!("file: {file}");
-        println!("format: {format}");
-        println!("reason: {reason}");
-        for row in shape {
-            println!("  shape: {row}");
-        }
-    }
-    Ok(if status == "refused" || status == "restored" {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    })
 }
 
 pub(crate) fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {

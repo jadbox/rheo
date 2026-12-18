@@ -443,6 +443,210 @@ fn an_existing_function_with_a_compile_red_refuses() {
 }
 
 #[test]
+fn prose_goal_uses_the_shared_goal_check() {
+    let dir = repo("prose-goal-shared", COUNT);
+    let scratch = temp("prose-goal-shared-home");
+    let _ = fs::remove_dir_all(&scratch);
+    let library = scratch.join("library");
+    fs::create_dir_all(&library).expect("library");
+    let doc = dir.join("doc.md");
+    fs::write(&doc, "The door is open.\n").expect("doc");
+    let after = dir.join("after.md");
+    fs::write(&after, "The door is open.\nThe latch is metal.\n").expect("after");
+    let positive = Command::new(binary())
+        .args([
+            "heal",
+            doc.to_str().expect("doc"),
+            "--from",
+            after.to_str().expect("after"),
+            "--goal",
+            "The door is open.",
+            "--json",
+        ])
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", scratch.join("ledger"))
+        .env("RHEO_TEXT_DIR", scratch.join("text"))
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&positive.stdout).into_owned()
+        + &String::from_utf8_lossy(&positive.stderr);
+    if text.contains("no WordNet found") {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("prose goal: {text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(positive.status.code(), Some(0), "{text}");
+    let value: serde_json::Value =
+        serde_json::from_str(text.trim()).unwrap_or_else(|error| panic!("json ({error}): {text}"));
+    assert_eq!(value["status"], "preview", "{value}");
+    assert_eq!(value["goal_check"]["status"], "proved", "{value}");
+    assert!(
+        value["checks"]
+            .as_array()
+            .is_some_and(|checks| checks.iter().any(|check| check["name"] == "goal")),
+        "{value}"
+    );
+    fs::write(&after, "The door is not open.\n").expect("contradiction");
+    let negative = Command::new(binary())
+        .args([
+            "heal",
+            doc.to_str().expect("doc"),
+            "--from",
+            after.to_str().expect("after"),
+            "--goal",
+            "The door is open.",
+        ])
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", scratch.join("ledger"))
+        .env("RHEO_TEXT_DIR", scratch.join("text"))
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&negative.stdout).into_owned()
+        + &String::from_utf8_lossy(&negative.stderr);
+    assert_eq!(negative.status.code(), Some(2), "{text}");
+    assert!(text.contains("contradicted") || text.contains("denies the goal"), "{text}");
+    assert_eq!(fs::read_to_string(&doc).expect("doc"), "The door is open.\n");
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&scratch);
+}
+
+fn doc_repo(name: &str, doc: &str) -> PathBuf {
+    let dir = repo(name, COUNT);
+    let path = dir.join("doc.md");
+    fs::write(&path, doc).expect("doc");
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "doc",
+            ],
+        )
+        .status
+        .success()
+    );
+    dir
+}
+
+#[test]
+fn a_document_verification_command_gates_the_write() {
+    let dir = doc_repo("doc-oracle", "# Notes\nold\n");
+    let doc = dir.join("doc.md");
+    let after = dir.join("after.md");
+    fs::write(&after, "# Notes\nnew\n").expect("after");
+    let fail = Command::new(binary())
+        .args([
+            "heal",
+            doc.to_str().expect("doc"),
+            "--from",
+            after.to_str().expect("after"),
+            "--test",
+            "grep -q missing doc.md",
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&fail.stdout).into_owned()
+        + &String::from_utf8_lossy(&fail.stderr);
+    if text.contains("no WordNet found") {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("doc oracle: {text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(fail.status.code(), Some(1), "{text}");
+    assert!(text.contains("verification command failed"), "{text}");
+    assert_eq!(fs::read_to_string(&doc).expect("doc"), "# Notes\nold\n");
+
+    let pass = Command::new(binary())
+        .args([
+            "heal",
+            doc.to_str().expect("doc"),
+            "--from",
+            after.to_str().expect("after"),
+            "--test",
+            "grep -q new doc.md",
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&pass.stdout).into_owned()
+        + &String::from_utf8_lossy(&pass.stderr);
+    assert_eq!(pass.status.code(), Some(0), "{text}");
+    assert!(text.contains("status: written"), "{text}");
+    assert_eq!(fs::read_to_string(&doc).expect("doc"), "# Notes\nnew\n");
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["test"], "grep -q new doc.md", "{receipt}");
+    let units = receipt["changed_units"].as_array().expect("changed units");
+    assert!(
+        units.iter().any(|unit| {
+            unit["key"]
+                .as_str()
+                .is_some_and(|key| key.ends_with("doc.md#notes"))
+                && unit["after_hash"].is_string()
+        }),
+        "{receipt}"
+    );
+    assert!(
+        receipt["checks"]
+            .as_array()
+            .is_some_and(|checks| checks.iter().any(|check| check["name"] == "internal_contradictions")),
+        "{receipt}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_document_verification_timeout_writes_with_the_shared_warning() {
+    let dir = doc_repo("doc-oracle-timeout", "# Notes\nold\n");
+    let doc = dir.join("doc.md");
+    let after = dir.join("after.md");
+    fs::write(&after, "# Notes\nnew\n").expect("after");
+    let started = std::time::Instant::now();
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            doc.to_str().expect("doc"),
+            "--from",
+            after.to_str().expect("after"),
+            "--test",
+            "sh -c 'sleep 30'",
+            "--test-timeout-ms",
+            "500",
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    if text.contains("no WordNet found") {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("doc oracle timeout: {text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert!(
+        text.contains("WARNING: suite was cancelled after running for too long (0.5s timeout)"),
+        "{text}"
+    );
+    assert_eq!(fs::read_to_string(&doc).expect("doc"), "# Notes\nnew\n");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_struct_field_change_writes_after_an_assert_red() {
     let before = "/// Returns the config.\npub struct Config {\n    pub value: i32,\n}\n\nimpl Config {\n    /// Builds the default config.\n    pub fn env() -> Self {\n        Self { value: 1 }\n    }\n\n    /// Reports whether the extra field is set.\n    pub fn has_extra(&self) -> bool {\n        false\n    }\n}\n";
     let after = "/// Returns the config.\npub struct Config {\n    pub value: i32,\n    pub extra: i32,\n}\n\nimpl Config {\n    /// Builds the default config.\n    pub fn env() -> Self {\n        Self { value: 1, extra: 2 }\n    }\n\n    /// Reports whether the extra field is set.\n    pub fn has_extra(&self) -> bool {\n        self.extra == 2\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn extra_field_is_present() {\n        assert!(Config::env().has_extra());\n    }\n}\n";
