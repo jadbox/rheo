@@ -161,6 +161,137 @@ fn a_test_that_passes_on_the_reverted_production_refuses() {
 }
 
 #[test]
+fn a_goal_less_preview_does_not_report_a_doc_claim_as_an_unread_goal() {
+    let dir = repo("doc-unread", COUNT);
+    let after = dir.join("after.rs");
+    fs::write(
+        &after,
+        "/// Returns the sum of the positive values.\npub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        if *value > 0 {\n            sum += *value;\n        }\n    }\n    sum\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sums() {\n        assert_eq!(super::total(&[-1, 2, 3]), 5);\n    }\n}\n",
+    )
+    .expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            dir.join("src/lib.rs").to_str().expect("file"),
+            "--from",
+            after.to_str().expect("after"),
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("status: preview"), "{text}");
+    assert!(!text.contains("the goal is not a claim"), "{text}");
+    assert!(!text.contains("docs: total unread"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_markdown_paper_is_written_and_re_read() {
+    let dir = repo("prose-new", "pub fn f() -> i64 { 1 }\n");
+    let paper = dir.join("papers/clifford.md");
+    let proposal = "Clifford algebra is an associative algebra.\nThe geometric product combines vectors.\n";
+    let after = dir.join("after.md");
+    fs::write(&after, proposal).expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            paper.to_str().expect("paper"),
+            "--from",
+            after.to_str().expect("after"),
+            "--intent",
+            "short Clifford algebra paper",
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    if text.contains("no WordNet found") {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("prose write: {text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("intent: short Clifford algebra paper"), "{text}");
+    assert!(text.contains("claims: 1 parsed"), "{text}");
+    assert!(text.contains("library comparison:"), "{text}");
+    assert!(
+        text.contains("+Clifford algebra is an associative algebra."),
+        "{text}"
+    );
+    assert!(
+        text.contains("status: written (re-read: no internal contradiction)"),
+        "{text}"
+    );
+    let receipt = text
+        .lines()
+        .find_map(|line| line.strip_prefix("receipt: "))
+        .expect("receipt line");
+    let receipt: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("json");
+    assert_eq!(receipt["intent"], "short Clifford algebra paper", "{receipt}");
+    assert_eq!(fs::read_to_string(&paper).expect("paper"), proposal);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_library_claim_contradiction_is_refused_with_two_citations() {
+    let dir = repo("prose-library", COUNT);
+    let scratch = temp("prose-library-home");
+    let _ = fs::remove_dir_all(&scratch);
+    let library = scratch.join("library");
+    fs::create_dir_all(&library).expect("library");
+    fs::write(
+        library.join("clifford.md"),
+        "Clifford algebra is not commutative.\nClifford algebra is associative.\n",
+    )
+    .expect("library text");
+    let paper = dir.join("papers/clifford.md");
+    let after = dir.join("after.md");
+    fs::write(&after, "Clifford algebra is commutative.\n").expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            paper.to_str().expect("paper"),
+            "--from",
+            after.to_str().expect("after"),
+            "--intent",
+            "short Clifford paper",
+        ])
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", scratch.join("ledger"))
+        .env("RHEO_TEXT_DIR", scratch.join("text"))
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    if text.contains("no WordNet found") {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("prose library: {text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&scratch);
+        return;
+    }
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("contradicts an attested library claim"),
+        "{text}"
+    );
+    assert!(text.contains("candidate:"), "{text}");
+    assert!(text.contains("library:"), "{text}");
+    assert!(text.contains("clifford.md"), "{text}");
+    assert!(text.contains("commutative"), "{text}");
+    assert!(!paper.exists(), "a refused preview must not write: {text}");
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&scratch);
+}
+
+#[test]
 fn a_prose_content_contradiction_is_refused() {
     let dir = temp("prose");
     let _ = fs::remove_dir_all(&dir);
@@ -362,6 +493,43 @@ fn a_python_script_is_written_after_a_syntax_check() {
     assert!(text.contains("syntax ok"), "{text}");
     assert!(text.contains("status: written"), "{text}");
     assert!(target.is_file(), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_untracked_existing_file_is_refused_with_the_bootstrap_route() {
+    let dir = repo("untracked", COUNT);
+    let extra = dir.join("src/extra.rs");
+    fs::write(
+        &extra,
+        "pub fn extra() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::extra(), 1);\n    }\n}\n",
+    )
+    .expect("untracked");
+    let after = dir.join("after.rs");
+    fs::write(
+        &after,
+        "pub fn extra() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::extra(), 2);\n    }\n}\n",
+    )
+    .expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            extra.to_str().expect("extra"),
+            "--from",
+            after.to_str().expect("after"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_ne!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("not tracked in HEAD"), "{text}");
+    assert!(text.contains("native editor"), "{text}");
+    assert!(
+        fs::read_to_string(&extra).expect("extra").contains("    1\n"),
+        "{text}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

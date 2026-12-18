@@ -18,16 +18,21 @@ use std::process::{Command, ExitCode};
 
 use serde_json::json;
 
-use crate::worktree::{Worktree, dirty, git_rev, git_toplevel};
+use crate::worktree::{Worktree, dirty, git_rev, git_toplevel, tracked_at_head};
 use rheo_host::session::ProjectSession;
 use rheo_host::witness::{
     BaselinePolicy, OracleSpec, RedBefore, RedRequirement, Witness, finish_witness, probe_before,
 };
 
+fn intent_label(intent: Option<&str>) -> &str {
+    intent.unwrap_or("unset")
+}
+
 pub(crate) fn content_heal(
     file: &str,
     content: &str,
     goal: Option<&str>,
+    intent: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -37,9 +42,9 @@ pub(crate) fn content_heal(
         .unwrap_or("");
     match extension {
         "json" | "yaml" | "yml" => crate::receipt::structured_heal(file, content, write, as_json),
-        "md" | "txt" => prose_content(file, content, goal, write, as_json),
-        "rs" => rust_content(file, content, goal, write, as_json),
-        "py" => python_content(file, content, goal, write, as_json),
+        "md" | "txt" => prose_content(file, content, goal, intent, write, as_json),
+        "rs" => rust_content(file, content, goal, intent, write, as_json),
+        "py" => python_content(file, content, goal, intent, write, as_json),
         "wgsl" => Err(
             "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
              (read-only), or edit the file outside Rheo."
@@ -86,6 +91,7 @@ fn python_content(
     file: &str,
     content: &str,
     goal: Option<&str>,
+    intent: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -107,6 +113,7 @@ fn python_content(
                     "status": "preview",
                     "file": file,
                     "goal": goal,
+                    "intent": intent_label(intent),
                     "kind": "python",
                     "syntax": "ok",
                     "red": "none (syntax-only; no suite)",
@@ -116,6 +123,7 @@ fn python_content(
         } else {
             println!("content: {file}");
             println!("goal: {}", goal.unwrap_or("none"));
+            println!("intent: {}", intent_label(intent));
             println!("syntax: ok");
             println!("red: none (syntax-only; no suite)");
             println!("status: preview (run with --write to execute the syntax gate)");
@@ -134,7 +142,8 @@ fn python_content(
         "python content heal",
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.receipt.clone();
+    let backup = applied.backup.clone();
+    let restore = format!("rheo undo --root {}", root.display());
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     let receipt = crate::receipt::write_heal_receipt(
         &root,
@@ -142,6 +151,7 @@ fn python_content(
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
+            "intent": intent_label(intent),
             "kind": "python",
             "syntax": "ok",
             "red": "none (syntax)",
@@ -165,18 +175,24 @@ fn python_content(
                 "status": "written",
                 "file": file,
                 "goal": goal,
+                "intent": intent_label(intent),
                 "kind": "python",
                 "syntax": "ok",
                 "red": "none (syntax)",
                 "backup": backup.display().to_string(),
+                "restore": restore,
+                "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
             }),
             Path::new(file),
         )?;
     } else {
         println!("content: {file}");
+        println!("intent: {}", intent_label(intent));
         println!("status: written (syntax ok; no suite)");
         println!("backup: {}", backup.display());
+        println!("restore: {restore}");
+        println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)
@@ -184,25 +200,320 @@ fn python_content(
 
 // ---------------------------------------------------------------- prose
 
+fn print_library_context(checked: bool, hints: &[crate::library::LibraryPassage]) {
+    if !checked {
+        return;
+    }
+    if hints.is_empty() {
+        println!("library: no matching passage");
+        return;
+    }
+    println!("library citations (context; conflicts are checked below):");
+    for passage in hints {
+        let quote = rheo_effect::collapse_whitespace(&passage.quote);
+        println!("  {} p{} — \"{quote}\"", passage.document, passage.page);
+    }
+}
+
+#[derive(Clone, Debug)]
+struct LibraryConflict {
+    candidate_line: usize,
+    candidate_claim: String,
+    library_claim: String,
+    document: String,
+    page: usize,
+    quote: String,
+}
+
+#[derive(Default)]
+struct LibraryComparison {
+    checked: bool,
+    claims: usize,
+    compared: usize,
+    conflicts: Vec<LibraryConflict>,
+    unknown: usize,
+}
+
+impl LibraryComparison {
+    fn summary_json(&self) -> serde_json::Value {
+        let note = if !self.checked {
+            "library not checked"
+        } else if self.compared == 0 && self.conflicts.is_empty() {
+            "no retrieved sentence matched the candidate subject and predicate"
+        } else {
+            ""
+        };
+        json!({
+            "checked": self.checked,
+            "claims": self.claims,
+            "compared": self.compared,
+            "conflicts": self.conflicts.len(),
+            "unknown": self.unknown,
+            "note": note,
+        })
+    }
+}
+
+fn claim_words(text: &str) -> Vec<String> {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .map(str::to_ascii_lowercase)
+        .filter(|word| !word.is_empty() && !matches!(word.as_str(), "the" | "a" | "an"))
+        .collect()
+}
+
+/// A deterministic token-level fallback for a simple predicate the library
+/// sentence states with a negation (`commutative` vs `non-commutative` /
+/// `not commutative`). Returns `Some(negated)` only when the sentence contains
+/// the candidate subject and every predicate token; unknown stays `None`.
+fn lexical_negation(
+    candidate: &rheo_reason::project_complex::SignedClaim,
+    sentence: &str,
+) -> Option<bool> {
+    let subject = claim_words(&candidate.subject);
+    let predicate = claim_words(&candidate.predicate);
+    if subject.is_empty() || predicate.is_empty() {
+        return None;
+    }
+    let tokens = claim_words(sentence);
+    if !subject.iter().all(|term| tokens.iter().any(|word| word == term)) {
+        return None;
+    }
+    if !predicate
+        .iter()
+        .all(|term| tokens.iter().any(|word| word == term || (term.len() >= 4 && word.starts_with(term))))
+    {
+        return None;
+    }
+    let negated = tokens.iter().enumerate().any(|(index, word)| {
+        let predicate_word =
+            predicate.iter().any(|term| word == term || (term.len() >= 4 && word.starts_with(term)));
+        predicate_word
+            && index > 0
+            && matches!(
+                tokens[index - 1].as_str(),
+                "not" | "non" | "no" | "never" | "without" | "isnt" | "cannot" | "cant"
+            )
+    });
+    Some(negated)
+}
+
+#[derive(Clone)]
+struct CandidateClaim {
+    signed: rheo_reason::project_complex::SignedClaim,
+    sentence: String,
+    claim: String,
+    line: usize,
+}
+
+fn candidate_claims(
+    document: &rheo_read::query::prose::Document,
+    content: &str,
+) -> Vec<CandidateClaim> {
+    document
+        .specs
+        .iter()
+        .filter_map(|spec| {
+            let signed = rheo_reason::project_complex::signed_claim(spec)?;
+            let line = spec
+                .effects
+                .iter()
+                .find(|effect| effect.kind != "guard")
+                .map(|effect| effect.span.line)
+                .unwrap_or(1);
+            let sentence = content
+                .lines()
+                .nth(line.saturating_sub(1))
+                .unwrap_or(&spec.claim)
+                .trim()
+                .to_string();
+            Some(CandidateClaim {
+                signed,
+                sentence,
+                claim: spec.claim.clone(),
+                line,
+            })
+        })
+        .collect()
+}
+
+fn cite_line(text: &str, cite: &str) -> Option<(usize, String)> {
+    let mut parts = cite.rsplit(':');
+    let _order = parts.next()?;
+    let line: usize = parts.next()?.parse().ok()?;
+    let quote = text.lines().nth(line.saturating_sub(1))?.trim().to_string();
+    Some((line, quote))
+}
+
+fn compare_library_claims(
+    claims: &[CandidateClaim],
+    found: &[Vec<crate::library::LibraryPassage>],
+    checked: bool,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> LibraryComparison {
+    let mut comparison = LibraryComparison {
+        checked,
+        claims: claims.len(),
+        ..Default::default()
+    };
+    if !checked {
+        return comparison;
+    }
+    let checked_claims = claims.len().min(8);
+    for (index, candidate) in claims.iter().enumerate().take(checked_claims) {
+        let found = found.get(index).map(Vec::as_slice).unwrap_or(&[]);
+        let mut shared = false;
+        for passage in found {
+            let label = format!("library:{}:{}", passage.document, passage.page);
+            let lib_doc = rheo_read::query::prose::read_document(&label, &passage.quote, is_verb);
+            let mut exact = false;
+            for spec in &lib_doc.specs {
+                let Some(lib_claim) = rheo_reason::project_complex::signed_claim(spec) else {
+                    continue;
+                };
+                if lib_claim.subject == candidate.signed.subject
+                    && lib_claim.predicate == candidate.signed.predicate
+                    && lib_claim.condition == candidate.signed.condition
+                    && lib_claim.modality == candidate.signed.modality
+                {
+                    shared = true;
+                    exact = true;
+                    if lib_claim.polarity != candidate.signed.polarity
+                        && !comparison.conflicts.iter().any(|conflict| {
+                            conflict.candidate_line == candidate.line
+                                && conflict.document == passage.document
+                                && conflict.page == passage.page
+                        })
+                    {
+                        comparison.conflicts.push(LibraryConflict {
+                            candidate_line: candidate.line,
+                            candidate_claim: candidate.sentence.clone(),
+                            library_claim: spec.claim.clone(),
+                            document: passage.document.clone(),
+                            page: passage.page,
+                            quote: passage.quote.clone(),
+                        });
+                    }
+                }
+            }
+            if !exact
+                && let Some(negated) = lexical_negation(&candidate.signed, &passage.quote)
+            {
+                shared = true;
+                let candidate_negative = candidate.signed.polarity == "negative";
+                if negated != candidate_negative
+                    && !comparison.conflicts.iter().any(|conflict| {
+                        conflict.candidate_line == candidate.line
+                            && conflict.document == passage.document
+                            && conflict.page == passage.page
+                    })
+                {
+                    comparison.conflicts.push(LibraryConflict {
+                        candidate_line: candidate.line,
+                        candidate_claim: candidate.sentence.clone(),
+                        library_claim: format!(
+                            "library sentence {} `{}`",
+                            if negated { "negates" } else { "states" },
+                            candidate.signed.predicate
+                        ),
+                        document: passage.document.clone(),
+                        page: passage.page,
+                        quote: passage.quote.clone(),
+                    });
+                }
+            }
+        }
+        if shared {
+            comparison.compared += 1;
+        } else {
+            comparison.unknown += 1;
+        }
+    }
+    comparison.unknown += claims.len().saturating_sub(checked_claims);
+    comparison
+}
+
+fn conflicts_json(conflicts: &[LibraryConflict]) -> Vec<serde_json::Value> {
+    conflicts
+        .iter()
+        .map(|conflict| {
+            json!({
+                "candidate_line": conflict.candidate_line,
+                "candidate_claim": conflict.candidate_claim,
+                "library_claim": conflict.library_claim,
+                "document": conflict.document,
+                "page": conflict.page,
+                "quote": conflict.quote,
+            })
+        })
+        .collect()
+}
+
+/// The library query is the document's title/first line when it names a topic,
+/// not the whole body: body terms (space, matrix, spin) pull unrelated books
+/// into the advisory context. Fall back to the body when the title is too thin.
+fn prose_library_query(content: &str) -> String {
+    let heading = content
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with('#'))
+        .map(|line| line.trim_start_matches('#').trim())
+        .filter(|line| !line.is_empty());
+    let candidate = heading.map(str::to_string).unwrap_or_else(|| {
+        content
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or(content)
+            .chars()
+            .take(240)
+            .collect()
+    });
+    if crate::library::query_terms(&candidate).len() >= 2 {
+        candidate
+    } else {
+        content.to_string()
+    }
+}
+
 fn prose_content(
     file: &str,
     content: &str,
     goal: Option<&str>,
+    intent: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
-    let before = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let before = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("heal: {file}: {error}")),
+    };
     let wordnet = crate::receipt::prose_wordnet()?;
     let is_verb = |word: &str| wordnet.verb_forms().contains(word);
     let baseline = crate::receipt::prose_contradictions(&before, &is_verb);
-    let introduced: Vec<(String, String)> = crate::receipt::prose_contradictions(content, &is_verb)
+    let candidate_doc = rheo_read::query::prose::read_document("doc", content, &is_verb);
+    let candidate_pack = rheo_read::query::prose::claim_pack(&candidate_doc);
+    let introduced: Vec<(String, String)> = candidate_pack
+        .contradictions()
         .into_iter()
         .filter(|pair| !baseline.contains(pair))
         .collect();
+    let parsed_claims = candidate_doc.specs.len();
+    let skipped_claims = candidate_doc.skipped.len();
     if !introduced.is_empty() {
         let rows: Vec<String> = introduced
             .iter()
-            .map(|(left, right)| format!("  {left} vs {right}"))
+            .flat_map(|(left, right)| {
+                let show = |cite: &str| {
+                    cite_line(content, cite)
+                        .map(|(line, quote)| format!("{file}:{line} — \"{quote}\""))
+                        .unwrap_or_else(|| cite.to_string())
+                };
+                [
+                    format!("  candidate: {}", show(left)),
+                    format!("  candidate: {}", show(right)),
+                ]
+            })
             .collect();
         if as_json {
             crate::json_out::print(
@@ -210,21 +521,160 @@ fn prose_content(
                     "status": "refused",
                     "file": file,
                     "goal": goal,
+                    "intent": intent_label(intent),
                     "reason": "the content contradicts an attested claim",
                     "contradictions": introduced,
+                    "next": "revise or remove one of the conflicting claims; nothing was written",
                 }),
                 Path::new(file),
             )?;
         } else {
             println!("content: {file}");
+            println!("intent: {}", intent_label(intent));
             println!("status: refused");
             println!("reason: the content contradicts an attested claim");
             for row in rows {
                 println!("{row}");
             }
+            println!("next: revise or remove one of the conflicting claims; nothing was written");
         }
         return Ok(ExitCode::from(2));
     }
+    let claims = candidate_claims(&candidate_doc, content);
+    let title_query = prose_library_query(content);
+    let mut queries = vec![title_query];
+    queries.extend(claims.iter().take(8).map(|claim| claim.claim.clone()));
+    let mut library_cache = std::collections::BTreeMap::new();
+    let (library_checked, mut batches) = if crate::library::has_books() {
+        crate::library::passages_for_many(&queries, 3, &mut library_cache)
+    } else {
+        (false, vec![Vec::new(); queries.len()])
+    };
+    let library_hints = if batches.is_empty() {
+        Vec::new()
+    } else {
+        batches.remove(0)
+    };
+    let comparison = compare_library_claims(&claims, &batches, library_checked, &is_verb);
+    if !comparison.conflicts.is_empty() {
+        if as_json {
+            crate::json_out::print(
+                json!({
+                    "status": "refused",
+                    "file": file,
+                    "goal": goal,
+                    "intent": intent_label(intent),
+                    "reason": "the content contradicts an attested library claim",
+                    "conflicts": conflicts_json(&comparison.conflicts),
+                    "library_comparison": comparison.summary_json(),
+                    "next": "revise or qualify the conflicting claim; nothing was written",
+                }),
+                Path::new(file),
+            )?;
+        } else {
+            println!("content: {file}");
+            println!("intent: {}", intent_label(intent));
+            println!("status: refused");
+            println!("reason: the content contradicts an attested library claim");
+            println!(
+                "library comparison: {} candidate claims, {} compared, {} conflicts, {} unknown",
+                comparison.claims,
+                comparison.compared,
+                comparison.conflicts.len(),
+                comparison.unknown
+            );
+            for conflict in &comparison.conflicts {
+                println!(
+                    "  candidate: {file}:{} — \"{}\"",
+                    conflict.candidate_line,
+                    rheo_effect::collapse_whitespace(&conflict.candidate_claim)
+                );
+                println!(
+                    "  library: {} p{} — \"{}\"",
+                    conflict.document,
+                    conflict.page,
+                    rheo_effect::collapse_whitespace(&conflict.quote)
+                );
+                println!("    claim: {}", conflict.library_claim);
+            }
+            println!("next: revise or qualify the conflicting claim; nothing was written");
+        }
+        return Ok(ExitCode::from(2));
+    }
+    let library_json: Vec<serde_json::Value> = library_hints
+        .iter()
+        .map(|passage| {
+            json!({
+                "document": passage.document,
+                "page": passage.page,
+                "quote": passage.quote,
+            })
+        })
+        .collect();
+    let diff = rheo_host::docdrift::unified_diff(Path::new(file), &before, content);
+    let mut skipped_reasons: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for skip in &candidate_doc.skipped {
+        *skipped_reasons.entry(skip.reason.clone()).or_default() += 1;
+    }
+    let skipped_rows: Vec<serde_json::Value> = candidate_doc
+        .skipped
+        .iter()
+        .take(8)
+        .map(|skip| {
+            json!({
+                "line": skip.span.line,
+                "reason": skip.reason,
+                "sentence": skip.sentence,
+            })
+        })
+        .collect();
+    let claims_json = json!({
+        "parsed": parsed_claims,
+        "skipped": skipped_claims,
+        "skipped_reasons": skipped_reasons,
+        "skipped_rows": skipped_rows,
+    });
+    let print_claims = || {
+        println!("claims: {parsed_claims} parsed, {skipped_claims} skipped");
+        for skip in candidate_doc.skipped.iter().take(3) {
+            println!(
+                "  skipped: {file}:{} — {} — \"{}\"",
+                skip.span.line,
+                skip.reason,
+                rheo_effect::collapse_whitespace(&skip.sentence)
+            );
+        }
+        if skipped_claims > 3 {
+            println!("  skipped: … {} more", skipped_claims - 3);
+        }
+    };
+    let print_library_comparison = || {
+        if comparison.checked {
+            println!(
+                "library comparison: {} candidate claims, {} compared, {} conflicts, {} unknown",
+                comparison.claims,
+                comparison.compared,
+                comparison.conflicts.len(),
+                comparison.unknown
+            );
+            if comparison.compared == 0 && comparison.conflicts.is_empty() {
+                println!(
+                    "  note: no retrieved sentence matched the candidate subject and predicate"
+                );
+            }
+        } else {
+            println!("library comparison: not checked (no library books)");
+        }
+    };
+    let print_diff = || {
+        if !diff.is_empty() {
+            print!("{diff}");
+            if !diff.ends_with('\n') {
+                println!();
+            }
+        }
+    };
     if !write {
         if as_json {
             crate::json_out::print(
@@ -232,18 +682,31 @@ fn prose_content(
                     "status": "preview",
                     "file": file,
                     "goal": goal,
+                    "intent": intent_label(intent),
                     "contradictions": 0,
+                    "contradictions_scope": "internal claims only",
+                    "claims": claims_json,
+                    "library_checked": library_checked,
+                    "library_comparison": comparison.summary_json(),
+                    "library": library_json,
+                    "diff": diff,
                 }),
                 Path::new(file),
             )?;
         } else {
             println!("content: {file}");
-            println!("contradictions: none introduced");
+            println!("intent: {}", intent_label(intent));
+            print_library_context(library_checked, &library_hints);
+            print_claims();
+            println!("contradictions: none introduced (internal claims only)");
+            print_library_comparison();
+            print_diff();
             println!("status: preview");
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
+    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+    let root = git_toplevel(&existing_dir(parent))?;
     let regressions: Vec<(String, String)> =
         crate::receipt::prose_contradictions(content, &is_verb)
             .into_iter()
@@ -279,7 +742,8 @@ fn prose_content(
         "prose content heal",
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.receipt.clone();
+    let backup = applied.backup.clone();
+    let restore = format!("rheo undo --root {}", root.display());
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     let receipt = crate::receipt::write_heal_receipt(
         &root,
@@ -287,11 +751,16 @@ fn prose_content(
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
+            "intent": intent_label(intent),
             "kind": "prose",
             "before": digest(&before),
             "after": digest(&written),
             "backup": backup.display().to_string(),
             "contradictions": 0,
+            "claims": claims_json,
+            "library_checked": library_checked,
+            "library_comparison": comparison.summary_json(),
+            "library": library_json,
             "plan_id": applied.plan_id,
             "plan_hash": applied.plan_hash,
             "snapshot_before": applied.snapshot_before,
@@ -309,16 +778,33 @@ fn prose_content(
                 "status": "written",
                 "file": file,
                 "goal": goal,
+                "intent": intent_label(intent),
                 "contradictions": 0,
+                "contradictions_scope": "internal claims only",
+                "claims": claims_json,
+                "library_checked": library_checked,
+                "library_comparison": comparison.summary_json(),
+                "library": library_json,
+                "diff": diff,
                 "backup": backup.display().to_string(),
+                "restore": restore,
+                "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
             }),
             Path::new(file),
         )?;
     } else {
         println!("content: {file}");
-        println!("status: written (re-read: no contradiction)");
+        println!("intent: {}", intent_label(intent));
+        print_library_context(library_checked, &library_hints);
+        print_claims();
+        print_library_comparison();
+        print_diff();
+        println!("status: written (re-read: no internal contradiction)");
+        println!("contradictions_scope: internal claims only");
         println!("backup: {}", backup.display());
+        println!("restore: {restore}");
+        println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)
@@ -330,6 +816,7 @@ fn rust_content(
     file: &str,
     content: &str,
     goal: Option<&str>,
+    intent: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -345,7 +832,7 @@ fn rust_content(
     // function. Its suite is the gate; the inline `#[cfg(test)]` witness
     // shape does not apply.
     if is_test_path(file) {
-        return coverage_content(file, content, &before, goal, write, as_json);
+        return coverage_content(file, content, &before, goal, intent, write, as_json);
     }
     let changed = changed_functions(&before, content);
     let tests_changed = test_module(&before) != test_module(content);
@@ -353,7 +840,7 @@ fn rust_content(
         if !tests_changed {
             return refused(file, goal, "no function or test changed", as_json);
         }
-        return coverage_content(file, content, &before, goal, write, as_json);
+        return coverage_content(file, content, &before, goal, intent, write, as_json);
     }
     // The subject is every changed function's own doc; `--goal` narrows to the
     // one it names. A doc that arrives with the body is self-attested, not the
@@ -393,6 +880,17 @@ fn rust_content(
             },
         };
         let check = crate::receipt::goal_check(file, content, changed_name, &claim);
+        // A doc-derived check whose prose is outside the claim grammar is not
+        // worth a stray `docs: unread` line when the caller gave no goal; the
+        // red-before suite is the witness and the function stays unchecked.
+        let explicit_goal = goal.is_some()
+            && named.as_deref() == Some(changed_name.as_str());
+        if !explicit_goal
+            && check.status() == "refused"
+            && check.reason() == Some("goal text did not parse as a claim or mechanism")
+        {
+            continue;
+        }
         // A claim the doc denies is a refusal; a body the reader cannot match
         // is unread, and the suite/red is the witness.
         if check.status() == "contradicted" {
@@ -504,6 +1002,7 @@ fn rust_content(
                     "file": file,
                     "function": name,
                     "goal": goal,
+                    "intent": intent_label(intent),
                     "goal_status": goal_status,
                     "goal_check": named_check.map(|(_, check, _)| check.to_json()),
                     "checks": checks_json,
@@ -517,6 +1016,7 @@ fn rust_content(
             )?;
         } else {
             println!("content: {file}");
+            println!("intent: {}", intent_label(intent));
             println!("function: {name}");
             println!("functions: {}", ledger(&name));
             if let Some((checked, check, predates)) = named_check {
@@ -550,9 +1050,7 @@ fn rust_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    if dirty(&root)? {
-        return Err("heal: the tree has uncommitted changes; commit first".to_string());
-    }
+    ensure_clean_before_write(&root, &relative, file, Path::new(file).exists())?;
     let Some(red) = red_content(&before, content) else {
         return refused(
             file,
@@ -635,7 +1133,8 @@ fn rust_content(
         "rust content heal",
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.receipt.clone();
+    let backup = applied.backup.clone();
+    let restore = format!("rheo undo --root {}", root.display());
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     let receipt = crate::receipt::write_heal_receipt(
         &root,
@@ -644,6 +1143,7 @@ fn rust_content(
             "file": file,
             "function": name,
             "goal": goal,
+            "intent": intent_label(intent),
             "kind": "rust",
             "before": digest(&before),
             "after": digest(&written),
@@ -673,9 +1173,12 @@ fn rust_content(
                 "file": file,
                 "function": name,
                 "goal": goal,
+                "intent": intent_label(intent),
                 "test": test,
                 "red": red,
                 "backup": backup.display().to_string(),
+                "restore": restore,
+                "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
                 "worktree_witness": worktree_witness.to_json(),
             }),
@@ -683,11 +1186,24 @@ fn rust_content(
         )?;
     } else {
         println!("content: {file}");
+        println!("intent: {}", intent_label(intent));
         println!("function: {name}");
         println!("functions: {}", ledger(&name));
+        if let Some((checked, check, predates)) = named_check {
+            println!("goal: {checked} {}", check.summary_tier(*predates));
+        } else if goal.is_some() {
+            println!("goal: unread (the suite is the witness)");
+        }
+        for (checked, check, predates) in &checks {
+            if Some(checked.as_str()) != named.as_deref() {
+                println!("docs: {checked} {}", check.summary_tier(*predates));
+            }
+        }
+        println!("test: {test}");
         println!("status: written (suite green; red-before: {red})");
         println!("backup: {}", backup.display());
-        println!("restore: cp -a {} {file}", backup.display());
+        println!("restore: {restore}");
+        println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)
@@ -701,6 +1217,7 @@ fn coverage_content(
     content: &str,
     before: &str,
     goal: Option<&str>,
+    intent: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -714,6 +1231,7 @@ fn coverage_content(
                     "status": "preview",
                     "file": file,
                     "goal": goal,
+                    "intent": intent_label(intent),
                     "test": test,
                     "coverage": true,
                     "red": "not applicable (test-only)",
@@ -723,16 +1241,15 @@ fn coverage_content(
         } else {
             println!("content: {file}");
             println!("goal: {}", goal.unwrap_or("none"));
+            println!("intent: {}", intent_label(intent));
             println!("test: {test}");
             println!("red-before: not applicable (test-only coverage)");
             println!("status: preview (run with --write to execute the suite)");
         }
         return Ok(ExitCode::SUCCESS);
     }
-    if dirty(&root)? {
-        return Err("heal: the tree has uncommitted changes; commit first".to_string());
-    }
     let relative = relative_path(&root, file)?;
+    ensure_clean_before_write(&root, &relative, file, Path::new(file).exists())?;
     let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
     link_local_inputs(&root, worktree.dir());
     let before_session = ProjectSession::open(worktree.dir())?;
@@ -778,7 +1295,8 @@ fn coverage_content(
         "coverage content heal",
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
-    let backup = applied.receipt.clone();
+    let backup = applied.backup.clone();
+    let restore = format!("rheo undo --root {}", root.display());
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
     let receipt = crate::receipt::write_heal_receipt(
         &root,
@@ -786,6 +1304,7 @@ fn coverage_content(
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
+            "intent": intent_label(intent),
             "kind": "rust",
             "coverage": true,
             "before": digest(before),
@@ -811,10 +1330,13 @@ fn coverage_content(
                 "status": "written",
                 "file": file,
                 "goal": goal,
+                "intent": intent_label(intent),
                 "test": test,
                 "coverage": true,
                 "red": "not applicable (test-only)",
                 "backup": backup.display().to_string(),
+                "restore": restore,
+                "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
                 "worktree_witness": worktree_witness.to_json(),
             }),
@@ -822,8 +1344,11 @@ fn coverage_content(
         )?;
     } else {
         println!("content: {file}");
+        println!("intent: {}", intent_label(intent));
         println!("status: written (test-only coverage; suite green)");
         println!("backup: {}", backup.display());
+        println!("restore: {restore}");
+        println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)
@@ -1225,6 +1750,29 @@ fn existing_dir(path: &Path) -> PathBuf {
     dir
 }
 
+/// A whole-file write needs a tracked, clean HEAD so the worktree has the
+/// before-image and the witness can revert production. Name the way out
+/// instead of making the caller infer it from a missing manifest.
+fn ensure_clean_before_write(
+    root: &Path,
+    relative: &Path,
+    file: &str,
+    file_exists: bool,
+) -> Result<(), String> {
+    if file_exists && !tracked_at_head(root, relative)? {
+        return Err(format!(
+            "heal: {file} is not tracked in HEAD; commit it first so the write gate has a clean before-image (for bootstrap scaffolding, use your native editor and run the suite)"
+        ));
+    }
+    if dirty(root)? {
+        return Err(
+            "heal: the tree has uncommitted changes; commit first (for untracked scaffolding, use your native editor and run the suite; for a working diff, use `rheo gate` or `rheo heal --diff --check`)"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 /// The path relative to the repository root, for an existing or a new file.
 fn relative_path(root: &Path, file: &str) -> Result<PathBuf, String> {
     let absolute = if Path::new(file).is_absolute() {
@@ -1258,6 +1806,7 @@ pub(crate) fn heal_diff(
     base: Option<&str>,
     strict: bool,
     goal: Option<&str>,
+    intent: Option<&str>,
     write: bool,
     as_json: bool,
     suite: Option<&str>,
@@ -1271,6 +1820,7 @@ pub(crate) fn heal_diff(
             patch_arg, root_arg, scopes, base, strict, false, as_json,
         )?;
         if !as_json {
+            println!("intent: {}", intent_label(intent));
             println!("heal: preview (pass --write to apply the patch)");
         }
         return Ok(ExitCode::from(code));
@@ -1619,6 +2169,7 @@ pub(crate) fn heal_diff(
             crate::json_out::print(
                 json!({
                     "status": status,
+                    "intent": intent_label(intent),
                     "red": red_kind,
                     "test": test,
                     "tests": tests,
@@ -1634,6 +2185,7 @@ pub(crate) fn heal_diff(
                 &root,
             )?;
         } else {
+            println!("intent: {}", intent_label(intent));
             println!("status: {status} (red-before: {red_kind})");
             if let Some(test) = &test {
                 println!("test: {test}");
@@ -1673,6 +2225,7 @@ pub(crate) fn heal_diff(
             "functions": functions,
             "checks": checks_json,
             "goal": goal,
+            "intent": intent_label(intent),
             "test": test,
             "tests": tests,
             "red": red_kind,
@@ -1702,6 +2255,7 @@ pub(crate) fn heal_diff(
                 "functions": functions,
                 "checks": checks_json,
                 "goal": goal,
+                "intent": intent_label(intent),
                 "test": test,
                 "tests": tests,
                 "red": red_kind,
@@ -1710,6 +2264,7 @@ pub(crate) fn heal_diff(
                 "unchecked": unchecked_json,
                 "production_unchanged": production_unchanged,
                 "backup": backup_root.display().to_string(),
+                "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
                 "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
             }),
@@ -1718,6 +2273,7 @@ pub(crate) fn heal_diff(
     } else {
         println!("patch: {patch_arg}");
         println!("base: {rev}");
+        println!("intent: {}", intent_label(intent));
         println!("files: {}", files.len());
         if !functions.is_empty() {
             println!("functions: {}", functions.join(", "));
@@ -1748,6 +2304,7 @@ pub(crate) fn heal_diff(
             backup_root.display(),
             root.display()
         );
+        println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
     }
     Ok(ExitCode::SUCCESS)

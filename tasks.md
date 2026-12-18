@@ -153,3 +153,166 @@
   definitions. Next: require compound head fallback to keep its category in
   the cited sentence, improve dictionary/heading extraction, and measure a
   larger human-labelled general set.
+- `[x]` **M1 — Codegen workflow observation (monitor crate).** Built a
+  standalone Rust crate `tmpagents/mcp-codegen-monitor` with native writes,
+  `cargo test` (0.19s cold; first run caught a sort comparator bug), a one-line
+  native `edit`, and a 0.11s warm 3/3 pass. Probed Rheo MCP afterward:
+  `ask explain/audit/check`, `summarize`, and `optimize` worked, but `ask` was
+  not discoverable as a coding tool, `explain`/`audit` returned identical
+  mechanism summaries, `check` said `exact` while tests failed (contract-only),
+  `edit` could not serve untracked bootstrap code, and no help tool existed.
+  Full timeline and plan: `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
+  - Falsifier: repeat the crate loop and verify `cargo test` red→green plus the
+    recorded MCP responses; no generated project is committed.
+- `[x]` **M2 — `rheo-help` and codegen-facing MCP discoverability.** Added
+  `rheo-help` to stdio MCP and service `/mcp`: first line `git <build hash>`
+  (embedded from `git rev-parse HEAD` by `crates/rheo-host/build.rs`), then
+  `rheo <version>`, then the embedded `README.md`. It is listed first in
+  `tools/list`; MCP `initialize.instructions` now lead with `rheo-help` and a
+  code loop (native scaffolding → `ask audit/explain/check/report` → `summarize`
+  → `optimize` → gated `edit` → `generate_code`); `ask`/`summarize`
+  descriptions are code-first; hyphenated operation aliases (`rheo-ask`,
+  `rheo-edit`, etc.) resolve to the same operations.
+  - Falsifier: `cargo test -p rheo-cli --test mcp
+    the_mcp_server_lists_and_calls_rheo_tools` (checks `rheo-help` first,
+    hash/version header, README body, aliases);
+    `rheo-serve --test serve openai_chat_and_mcp_tools_and_resources` (service
+    `/mcp` exposes and answers `rheo-help`); `operations::tests` and
+    `rheo-serve --lib tools_list_has_the_engine_tools` pass. Live Rune MCP
+    restart exposes `rheo-help` first and returns the git hash, version, and
+    README body.
+- `[x]` **M3 — Typed review, honest check scope, and bootstrap refusal.** Added
+  MCP `review` (`path`, `mode: audit|explain|check|report`, optional `function`
+  for `explain`/`check`) as a thin facade that builds the existing `ask` prompt
+  (`check src/lib.rs:top_words`) and runs the same dispatcher; aliases
+  `rheo-review`/`rheo_review`/`code_review`; verdict exits behave like `ask`.
+  `check` text and JSON now state `scope: round-trip fidelity only; tests not
+  run` (named body: `round-trip and documented contract only; tests not run`).
+  Whole-file Rust writes refuse an existing untracked file by name and point
+  bootstrap scaffolding at native editor + suite; dirty-tree refusals also name
+  `rheo gate`/`rheo heal --diff --check` for working diffs.
+  - Falsifier: `cargo test -p rheo-cli --test mcp the_mcp_server_lists_and_calls_rheo_tools`
+    (lists `review`, audits and checks through it, asserts scope); `--test
+    content_gate` includes `an_untracked_existing_file_is_refused_with_the_bootstrap_route`;
+    `--test check_named` and `--test check_json` assert scope; `operations::tests`
+    covers mode validation and prompt mapping. Live stdio probe on the monitor
+    crate: `review audit` 35.1 ms, `review explain` 23.9 ms, `review check`
+    27.2 ms, `ask audit` 28.3 ms; full timeline in
+    `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
+- `[x]` **M4 — Write-tool self-test, preview default, and truthful backup
+  output.** Tested `change`/`edit` through raw stdio MCP on a scratch committed
+  crate: whole-file `content` + `path` is natural for single-file changes;
+  `git diff` output is natural for multi-file/working diffs. Found and fixed:
+  (1) `change` with `content` ignored `write: false` and applied immediately;
+  now `change` previews by default (`write: false`; whole-file shows diff and
+  planned red-before, patch runs read-only `--check`) and `write: true`/`edit`
+  apply. (2) whole-file output labelled the plan JSON as `backup` and printed a
+  wrong `restore: cp -a plan.json file`; `PlanApplied` now carries the actual
+  undo backup directory and output prints `restore: rheo undo --root <root>` plus
+  both plan and heal receipts. (3) successful output now includes test command,
+  goal/docs rows, and patch writes include the plan receipt. `edit` tool
+  description explains whole-file vs patch and preview via `change`.
+  - Falsifier: `cargo test -p rheo-cli --test operations
+    change_previews_an_edit_and_writes_with_an_actual_undo_backup` (preview
+    leaves file unchanged, write reports real `.rheo/undo/...` backup and
+    restore command); `operations::tests::change_previews_an_edit_unless_write_is_true`
+    (whole-file/patch flag mapping); `--test mcp` (26) and `--test content_gate`
+    (12) pass. Live probe in
+    `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
+- `[x]` **M5 — Intent metadata + read-only optimize follow-up prototype
+  (subagent dogfood).** Added optional `intent` (CLI `--intent`, echo, receipt;
+  omitted = `unset`) and `suggest` (default true) on write paths. After a
+  successful write MCP appends a read-only optimize preview over changed paths
+  with unified diff, covering-test flag, and `rheo optimize <path> --write`
+  apply hint; structured `follow_up` marks `applied: false`. Subagent built
+  `sum_positive` through `change` in an isolated committed crate, then
+  inspected the follow-up. Feedback: `intent` useful as audit label with no
+  semantic gate effect; `goal` unread wording and stray no-goal `docs:` line
+  misleading; follow-up text originally hid the diff (fixed); applying the
+  rewrite through whole-file `change` hit `UnknownWeakOracle` because a
+  behavior-preserving rewrite cannot satisfy red-before, and `optimize
+  --write` exposed a real optimizer bug (`filter(|value| value > 0)` receives
+  `&i64` after `.copied()`; gate restored). Keep follow-up advisory; fix the
+  optimizer law separately.
+  - Falsifier: `cargo test -p rheo-cli --test operations` asserts preview/write
+    `intent` echo, receipt `intent`, structured `follow_up.applied == false`,
+    and preview/write flag mapping; `--test mcp` (26) and `--test content_gate`
+    (12) pass; live raw stdio probe shows follow-up diff + apply hint. Full
+    feedback in `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
+- `[x]` **M6 — Post-dogfood fixes: optimizer fold closure, goal/doc wording,
+  markdown prose writes + library context.** Fixed `rheo-reason` fold rewrite:
+  `.copied().filter` keeps `*value` (or destructures `|&value|`) so the emitted
+  closure type-checks; live `optimize --write` on `sum_positive` now emits
+  `values.iter().copied().filter(|value| *value > 0).sum()` and suite is green.
+  Clarified goal rejection as `goal text did not parse as a claim or mechanism`;
+  goal-less previews no longer print a misleading `docs: … unread` line; schema
+  documents goal grammar. Prose `change` now creates new markdown files
+  (including a new parent dir) and includes advisory global-library citations
+  (`library context (advisory, not a contradiction check):`) via
+  `library::passages_for`; JSON records `library_checked`/`library`.
+  - Falsifier: `cargo test -p rheo-reason --lib a_guarded_` (includes
+    `a_guarded_copy_sum_keeps_the_copied_element`,
+    `a_guarded_destructured_sum_binds_the_filter_reference`); `cargo test -p
+    rheo-cli --test content_gate` includes
+    `a_goal_less_preview_does_not_report_a_doc_claim_as_an_unread_goal` and
+    `a_new_markdown_paper_is_written_and_re_read`; live prose preview on a
+    Clifford paper returned cited book passages; live `optimize --write` probe
+    passed `cargo test`. Prose subagent wrote a 3039-byte Clifford paper via
+    MCP `change`, verified new-file write/receipt, saw an internal-contradiction
+    refusal, and reported noisy initial library retrieval + no library
+    contradiction check; fixed retrieval to use title/first line and made
+    internal-only scope explicit. Feedback in
+    `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
+- `[ ]` **M7 — Natural codegen acceleration (remaining).** See
+  `docs/experiments/2026-12-17-mcp-codegen-workflow.md`: decide whether a
+  separate read-only test/verify-code tool adds value beyond `gate` and the
+  shell suite (keep `check` contract/round-trip-only); optionally add a bounded
+  create/scaffold `ChangePlan` path; decide whether prose writes should check
+  claims against library prose (not only internal WordNet contradictions) and
+  keep citations bounded; measure MCP usage/latency on a codegen prompt bank;
+  keep existing unprefixed names for compatibility and revisit `rheo-*` naming
+  only as a tested alias surface.
+  - Open prose gap (subagent): false claims such as "Clifford algebra is a
+    commutative vector space" pass because the gate currently checks only
+    internal claim contradictions; library passages are advisory references.
+    A future law needs an attested library claim comparison with citations,
+    not an LLM verdict.
+- `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
+  - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
+    the same `read_document`/`signed_claim` reader; exact normalized
+    subject/predicate/polarity/condition/modality compared against library
+    passage claims, plus a bounded token-level negation fallback when the
+    retrieved sentence names the subject and predicate (`non-commutative` /
+    `not commutative`); conflicts refuse with candidate + library citations
+    and next step; denominators report candidate claims, compared, conflicts,
+    unknown (with a note when no subject/predicate match exists); no LLM/fuzzy
+    verdict. Live global-library check now refuses `Clifford algebra is
+    commutative.` citing Hiley p1; temp-library fixture and `prose_write_bank`
+    also cover exact claim contradictions.
+  - `[x]` **P0.2** Citation quality: `page_sentences` joins wrapped/hyphenated
+    lines, splits complete sentences, drops bibliography-like and lowercase
+    OCR fragments; title/first-line query replaces whole-body query; batch
+    `passages_for_many` syncs/loads the ledger once; citations stay capped.
+    Unit test `a_library_passage_is_a_complete_sentence_not_a_bibliography_or_hyphen_fragment`.
+  - `[x]` **P0.3** Informative markdown write: unified diff in preview/write;
+    `claims: N parsed, M skipped`; internal contradictions with candidate
+    line quotes + `next`; library comparison denominators; refusal cites both
+    candidate and library spans; JSON carries `diff`, `claims`,
+    `library_comparison`, `library`; markdown optimize follow-up is skipped.
+  - `[x]` **P0.4** `intent` remains free-text metadata; `goal` remains the
+    checked claim/mechanism grammar with clear rejection reason and schema
+    examples; no auto-claim conversion; no-goal doc-unread line suppressed.
+  - `[x]` **P0.5** Prose write bank (`tests/prose_write_bank.rs`) covers
+    library-supported, internal contradiction, library contradiction, and
+    unknown rows; asserts denominators, citations, diff, and no write on
+    preview. Live Clifford preview measured ~6–8s per cold MCP call on the
+    158MB ledger (down from 10–15s after single-load batching; residual is
+    ledger load/BM25). Falsifiers: library-conflict row fails if check is
+    no-op; supported row verifies equal normalized claim is not refused.
+    Subagent Cliffords: valid paper wrote with citations/diff/denominators;
+    false `Clifford algebra is commutative.` now refuses with Hiley p1
+    citation and `library comparison: 1 candidate claims, 1 compared, 1
+    conflicts, 0 unknown`; skipped lines show line/reason/text; long/truncated
+    fragments and bibliography lines dropped. Recorded in
+    `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
+  - Final: rebuild and restart MCP + OpenAI service; record live checks.

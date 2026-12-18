@@ -171,6 +171,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         base.as_deref(),
         false,
         None,
+        None,
         false,
         json,
         suite.as_deref(),

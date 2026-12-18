@@ -19,14 +19,25 @@ pub(crate) struct AskArgs {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct ReviewArgs {
+    pub path: String,
+    pub mode: String,
+    pub function: Option<String>,
+    pub root: Option<String>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct EditArgs {
     pub path: Option<String>,
     pub content: String,
     pub goal: Option<String>,
+    pub intent: Option<String>,
     pub base: Option<String>,
     pub suite: Option<String>,
     pub root: Option<String>,
     pub is_patch: bool,
+    pub write: bool,
+    pub suggest: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -34,6 +45,7 @@ pub(crate) struct OptimizeArgs {
     pub target: String,
     pub write: bool,
     pub lossy: bool,
+    pub json: bool,
     pub root: Option<String>,
 }
 
@@ -88,6 +100,7 @@ pub(crate) struct GateArgs {
 #[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Ask(AskArgs),
+    Review(ReviewArgs),
     Edit(EditArgs),
     Optimize(OptimizeArgs),
     Summarize(SummarizeArgs),
@@ -96,6 +109,7 @@ pub(crate) enum Operation {
     Undo(UndoArgs),
     Verify(VerifyArgs),
     Gate(GateArgs),
+    Help,
     Demo { dir: String },
 }
 
@@ -103,6 +117,7 @@ impl Operation {
     pub(crate) fn canonical_name(&self) -> &'static str {
         match self {
             Self::Ask(_) => "ask",
+            Self::Review(_) => "review",
             Self::Edit(_) => "edit",
             Self::Optimize(_) => "optimize",
             Self::Summarize(_) => "summarize",
@@ -111,6 +126,7 @@ impl Operation {
             Self::Undo(_) => "undo",
             Self::Verify(_) => "verify",
             Self::Gate(_) => "gate",
+            Self::Help => "rheo-help",
             Self::Demo { .. } => "demo",
         }
     }
@@ -118,6 +134,7 @@ impl Operation {
     pub(crate) fn root(&self) -> Option<&str> {
         match self {
             Self::Ask(args) => args.root.as_deref(),
+            Self::Review(args) => args.root.as_deref(),
             Self::Edit(args) => args.root.as_deref(),
             Self::Optimize(args) => args.root.as_deref(),
             Self::Summarize(args) => args.root.as_deref(),
@@ -126,6 +143,7 @@ impl Operation {
             Self::Undo(args) => args.root.as_deref(),
             Self::Verify(args) => args.root.as_deref(),
             Self::Gate(args) => args.root.as_deref(),
+            Self::Help => None,
             Self::Demo { .. } => None,
         }
     }
@@ -138,11 +156,19 @@ impl Operation {
                     "heal".to_string(),
                     "--diff".to_string(),
                     proposed.display().to_string(),
-                    "--write".to_string(),
                 ];
+                if args.write {
+                    out.push("--write".to_string());
+                } else {
+                    out.push("--check".to_string());
+                }
                 if let Some(goal) = &args.goal {
                     out.push("--goal".to_string());
                     out.push(goal.clone());
+                }
+                if let Some(intent) = &args.intent {
+                    out.push("--intent".to_string());
+                    out.push(intent.clone());
                 }
                 if let Some(base) = &args.base {
                     out.push("--base".to_string());
@@ -160,11 +186,17 @@ impl Operation {
                     path,
                     "--from".to_string(),
                     proposed.display().to_string(),
-                    "--write".to_string(),
                 ];
+                if args.write {
+                    out.push("--write".to_string());
+                }
                 if let Some(goal) = &args.goal {
                     out.push("--goal".to_string());
                     out.push(goal.clone());
+                }
+                if let Some(intent) = &args.intent {
+                    out.push("--intent".to_string());
+                    out.push(intent.clone());
                 }
                 out
             };
@@ -194,6 +226,7 @@ impl Operation {
                 }
                 args_out
             }
+            Self::Review(args) => vec!["ask".to_string(), review_question(args)],
             Self::Edit(args) => {
                 // Edit content is materialized by `prepare_cli`; this branch
                 // keeps the argument shape for inspect/debug callers.
@@ -202,11 +235,19 @@ impl Operation {
                         "heal".to_string(),
                         "--diff".to_string(),
                         "{content}".to_string(),
-                        "--write".to_string(),
                     ];
+                    if args.write {
+                        out.push("--write".to_string());
+                    } else {
+                        out.push("--check".to_string());
+                    }
                     if let Some(goal) = &args.goal {
                         out.push("--goal".to_string());
                         out.push(goal.clone());
+                    }
+                    if let Some(intent) = &args.intent {
+                        out.push("--intent".to_string());
+                        out.push(intent.clone());
                     }
                     if let Some(base) = &args.base {
                         out.push("--base".to_string());
@@ -224,11 +265,17 @@ impl Operation {
                         path,
                         "--from".to_string(),
                         "{content}".to_string(),
-                        "--write".to_string(),
                     ];
+                    if args.write {
+                        out.push("--write".to_string());
+                    }
                     if let Some(goal) = &args.goal {
                         out.push("--goal".to_string());
                         out.push(goal.clone());
+                    }
+                    if let Some(intent) = &args.intent {
+                        out.push("--intent".to_string());
+                        out.push(intent.clone());
                     }
                     out
                 }
@@ -240,6 +287,9 @@ impl Operation {
                 }
                 if args.lossy {
                     out.push("--lossy".to_string());
+                }
+                if args.json {
+                    out.push("--json".to_string());
                 }
                 out
             }
@@ -334,6 +384,7 @@ impl Operation {
                 }
                 out
             }
+            Self::Help => vec!["help".to_string()],
             Self::Demo { dir } => vec!["demo".to_string(), dir.clone()],
         }
     }
@@ -374,17 +425,22 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
 /// Canonical operation name for a tool alias; `None` means unknown.
 pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
     match name {
-        "ask" | "rheo_ask" => Some("ask"),
-        "edit" | "rheo_write" => Some("edit"),
-        "optimize" | "rheo_optimize" => Some("optimize"),
-        "summarize" | "summarise" | "rheo_summarize" | "rheo_summarise" => Some("summarize"),
-        "generate_code" | "rheo_generate_code" => Some("generate_code"),
+        "ask" | "rheo_ask" | "rheo-ask" => Some("ask"),
+        "review" | "rheo_review" | "rheo-review" | "code_review" => Some("review"),
+        "edit" | "rheo_write" | "rheo-edit" => Some("edit"),
+        "optimize" | "rheo_optimize" | "rheo-optimize" => Some("optimize"),
+        "summarize" | "summarise" | "rheo_summarize" | "rheo_summarise"
+        | "rheo-summarize" | "rheo-summarise" => Some("summarize"),
+        "generate_code" | "rheo_generate_code" | "rheo-generate-code" => {
+            Some("generate_code")
+        }
         "inspect_media" | "inspect" | "rheo_inspect_img" | "rheo_inspect_video"
-        | "read_image" | "read_screenshot" => Some("inspect_media"),
-        "undo" | "rheo_undo" => Some("undo"),
-        "change" | "rheo_change" => Some("change"),
-        "verify" | "rheo_verify" => Some("verify"),
-        "gate" | "rheo_gate" => Some("gate"),
+        | "rheo-inspect-media" | "read_image" | "read_screenshot" => Some("inspect_media"),
+        "undo" | "rheo_undo" | "rheo-undo" => Some("undo"),
+        "change" | "rheo_change" | "rheo-change" => Some("change"),
+        "verify" | "rheo_verify" | "rheo-verify" => Some("verify"),
+        "gate" | "rheo_gate" | "rheo-gate" => Some("gate"),
+        "rheo-help" | "rheo_help" | "help" => Some("rheo-help"),
         "rheo_demo" => Some("demo"),
         _ => None,
     }
@@ -482,10 +538,16 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         path,
         content,
         goal: optional_text(arguments, "goal"),
+        intent: optional_text(arguments, "intent"),
         base,
         suite: optional_text(arguments, "suite"),
         root: optional_text(arguments, "root"),
         is_patch,
+        write: true,
+        suggest: arguments
+            .get("suggest")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
     })
 }
 
@@ -509,6 +571,11 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
                     .to_string(),
             );
         };
+        if inferred == "edit" {
+            let mut edit = parse_edit(arguments)?;
+            edit.write = optional_bool(arguments, "write");
+            return Ok(Operation::Edit(edit));
+        }
         return parse(inferred, arguments);
     }
     let operation = match canonical {
@@ -520,11 +587,13 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             roles: optional_roles(arguments),
             root,
         }),
+        "review" => Operation::Review(parse_review(arguments, root)?),
         "edit" => Operation::Edit(parse_edit(arguments)?),
         "optimize" => Operation::Optimize(OptimizeArgs {
             target: required_text(arguments, "target")?,
             write: optional_bool(arguments, "write"),
             lossy: optional_bool(arguments, "lossy"),
+            json: optional_bool(arguments, "json"),
             root,
         }),
         "summarize" => Operation::Summarize(SummarizeArgs {
@@ -577,12 +646,47 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             test: optional_text(arguments, "test"),
             json: optional_bool(arguments, "json"),
         }),
+        "rheo-help" => Operation::Help,
         "demo" => Operation::Demo {
             dir: required_text(arguments, "dir")?,
         },
         other => return Err(format!("unknown tool `{other}`")),
     };
     Ok(operation)
+}
+
+fn parse_review(arguments: &Value, root: Option<String>) -> Result<ReviewArgs, String> {
+    let path = required_text(arguments, "path")?;
+    if path.trim().is_empty() {
+        return Err("`path` is required".to_string());
+    }
+    let mode = required_text(arguments, "mode")?.trim().to_ascii_lowercase();
+    if !matches!(mode.as_str(), "audit" | "explain" | "check" | "report") {
+        return Err(format!(
+            "`mode` must be audit, explain, check, or report; got `{mode}`"
+        ));
+    }
+    let function = optional_text(arguments, "function");
+    if function.is_some() && !matches!(mode.as_str(), "explain" | "check") {
+        return Err(
+            "`function` applies to `explain` or `check`; use `audit` or `report` for a whole path"
+                .to_string(),
+        );
+    }
+    Ok(ReviewArgs {
+        path,
+        mode,
+        function,
+        root,
+    })
+}
+
+fn review_question(args: &ReviewArgs) -> String {
+    let target = match &args.function {
+        Some(function) => format!("{}:{function}", args.path),
+        None => args.path.clone(),
+    };
+    format!("{} {target}", args.mode)
 }
 
 fn content_file(content: &str) -> Result<PathBuf, String> {
@@ -687,6 +791,13 @@ where
 
 /// Execute one typed operation in-process for the resident MCP server.
 pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResult, String> {
+    if matches!(operation, Operation::Help) {
+        return Ok(InProcessResult {
+            code: Ok(std::process::ExitCode::SUCCESS),
+            stdout: rheo_host::readme_text(),
+            stderr: String::new(),
+        });
+    }
     let original = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
     if let Some(root) = operation.root() {
         std::env::set_current_dir(root)
@@ -708,7 +819,7 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         .to_vec();
     let canonical = operation.canonical_name();
     let (result, stdout, stderr) = capture_io(|| match canonical {
-        "ask" => crate::ask::ask_command(&args),
+        "ask" | "review" => crate::ask::ask_command(&args),
         "inspect_media" => crate::image::inspect_media_command(&args),
         "edit" => crate::receipt::heal_command(&args),
         "optimize" => crate::optimize::optimize_command(&args),
@@ -739,8 +850,14 @@ pub(crate) struct ToolSpec {
 pub(crate) fn tools() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
+            name: "rheo-help",
+            description: "Return the Rheo build git hash and version followed by README.md. Call first when entering a project or when unsure which Rheo tool to use; includes code-workflow recipes (audit, explain, check, report, summarize) and the write gates. Read-only; no arguments.",
+            read_only: true,
+            schema: || (json!({}), &[]),
+        },
+        ToolSpec {
             name: "ask",
-            description: "Read-only, cited answers over local sources. Use when the answer must cite a file, document, or the local library (report, audit, explain, check, simplify). Do not use for arithmetic, general knowledge, or edits; use your native tools for those. Returns text with spans, or a named refusal; it never changes the tree.",
+            description: "Read-only code and prose checks with citations. While coding, use the typed `review` tool (`path`, `mode`, optional `function`) or `ask` with `audit <path>`, `explain <path>[:<fn>]`, `check <path>[:<fn>]`, and `report <dir>`; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). It also answers cited document/library questions (report, audit, explain, check, simplify). It never changes the tree. Do not use for arithmetic, general knowledge, or edits; use native tools for edits.",
             read_only: true,
             schema: || {
                 (
@@ -754,17 +871,39 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             },
         },
         ToolSpec {
+            name: "review",
+            description: "Typed read-only code review over the same `ask` prompt surface. `mode` selects `audit` (function inventory), `explain` (one body's contract/mechanism or a file summary), `check` (round-trip fidelity plus documented contract; never runs tests), or `report` (project inventory). `function` narrows `explain` or `check` to one printed body name. Never writes.",
+            read_only: true,
+            schema: || {
+                (
+                    json!({
+                        "path": {"type": "string", "description": "File, directory, or project path relative to `root` or the current directory."},
+                        "mode": {
+                            "type": "string",
+                            "enum": ["audit", "explain", "check", "report"],
+                            "description": "Review mode."
+                        },
+                        "function": {"type": "string", "description": "Optional body name for `explain` or `check`, as printed by `audit`/`explain`."},
+                        "root": root_property()
+                    }),
+                    &["path", "mode"],
+                )
+            },
+        },
+        ToolSpec {
             name: "edit",
-            description: "One gated mutation. `content` is a whole file or a unified patch. Use when a code change needs a test that fails on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell instead. Rheo keeps a backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt.",
+            description: "One gated mutation that applies immediately. `content` is a whole file or a unified patch; for a single-file change pass the whole file, for a multi-file change pass `git diff` output. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). Use only for a tracked file in a clean tree when a change needs a test that fails on the reverted production; for new/untracked scaffolding use native writes and the suite, then commit first. To preview before applying, call `change` with the same `content` and `write: false` (its default): a whole file shows the diff and planned red-before, a patch runs the read-only gate check. After a successful write `suggest` (default true) appends a read-only optimize preview for the changed paths; it never applies it. Rheo keeps an undo backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt, actual backup directory, and restore command.",
             read_only: false,
             schema: || {
                 (
                     json!({
                         "path": {"type": "string", "description": "The file to write; omit for a patch."},
                         "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
-                        "goal": {"type": "string", "description": "Optional claim; narrows the checked function."},
+                        "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt. Omitted writes record `intent: unset`."},
+                        "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
                         "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
                         "suite": {"type": "string", "description": "Optional test command, e.g. `cargo test --features v7`; the default is derived from the changed files."},
+                        "suggest": {"type": "boolean", "description": "After a successful write, append a read-only optimize preview for changed paths. Default true.", "default": true},
                         "root": root_property()
                     }),
                     &["content"],
@@ -789,7 +928,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "summarize",
-            description: "Read-only condensed prose for one document or code file. A document returns the reader's labelled lossy condensation with its reduction; a code file returns its contract/mechanism prose. It never writes and never calls a lossy read sound. Use `ask` when the answer needs cited evidence.",
+            description: "Read-only quick digest: for a code file, one line per function (arguments, return, mechanism); for a document, the labelled lossy condensation with reduction. Never writes and never calls a lossy read sound. Use `ask` when the answer needs cited evidence or contract checks.",
             read_only: true,
             schema: || {
                 (
@@ -837,13 +976,15 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. Preview is the default; set `write: true` to apply through the plan transaction. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
+            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). Preview is the default; set `write: true` to apply through the plan transaction. After a successful write `suggest` (default true) appends a read-only optimize preview for changed paths. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
             read_only: true,
             schema: || (
                 json!({
                     "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
                     "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
-                    "goal": {"type": "string", "description": "Optional claim for an edit."},
+                    "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt."},
+                    "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
+                    "suggest": {"type": "boolean", "description": "After a successful write, append a read-only optimize preview. Default true.", "default": true},
                     "base": {"type": "string", "description": "Patch base revision."},
                     "suite": {"type": "string", "description": "Optional test command."},
                     "target": {"type": "string", "description": "Optimize target: file, directory, or FILE:FN."},
@@ -966,6 +1107,127 @@ mod tests {
         }
         assert!(parse("inspect_media", &json!({"path": "strip.png", "panels": 2})).is_ok());
         assert!(parse("inspect_media", &json!({"path": "strip.png", "panels": "2x1"})).is_ok());
+    }
+
+    #[test]
+    fn hyphenated_tool_aliases_resolve_to_their_operations() {
+        for (alias, canonical) in [
+            ("rheo-ask", "ask"),
+            ("rheo-review", "review"),
+            ("rheo_review", "review"),
+            ("code_review", "review"),
+            ("rheo-edit", "edit"),
+            ("rheo-optimize", "optimize"),
+            ("rheo-summarize", "summarize"),
+            ("rheo-generate-code", "generate_code"),
+            ("rheo-inspect-media", "inspect_media"),
+            ("rheo-change", "change"),
+            ("rheo-undo", "undo"),
+            ("rheo-verify", "verify"),
+            ("rheo-gate", "gate"),
+            ("rheo-help", "rheo-help"),
+            ("rheo_help", "rheo-help"),
+        ] {
+            assert_eq!(canonical_name(alias), Some(canonical), "{alias}");
+        }
+        let help = parse("rheo-help", &json!({})).expect("help");
+        assert_eq!(help.canonical_name(), "rheo-help");
+        assert_eq!(
+            parse("rheo-ask", &json!({"question": "audit src/lib.rs"}))
+                .expect("ask alias")
+                .canonical_name(),
+            "ask"
+        );
+    }
+
+    #[test]
+    fn change_previews_an_edit_unless_write_is_true() {
+        let args = json!({"path": "src/lib.rs", "content": "fn f() {}"});
+        let preview = parse("change", &args).expect("change preview");
+        assert_eq!(preview.canonical_name(), "edit");
+        let (cli, cleanup) = preview.prepare_cli().expect("preview cli");
+        assert!(
+            !cli.contains(&"--write".to_string()),
+            "change preview must not write: {cli:?}"
+        );
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let explicit = parse("change", &json!({"path": "src/lib.rs", "content": "fn f() {}", "write": true}))
+            .expect("change write");
+        let (cli, cleanup) = explicit.prepare_cli().expect("write cli");
+        assert!(cli.contains(&"--write".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let direct = parse("edit", &args).expect("edit");
+        let (cli, cleanup) = direct.prepare_cli().expect("edit cli");
+        assert!(cli.contains(&"--write".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let with_intent = parse(
+            "change",
+            &json!({"path": "src/lib.rs", "content": "fn f() {}", "intent": "add f"}),
+        )
+        .expect("intent");
+        let (cli, cleanup) = with_intent.prepare_cli().expect("intent cli");
+        assert!(
+            cli.windows(2)
+                .any(|pair| pair[0] == "--intent" && pair[1] == "add f"),
+            "{cli:?}"
+        );
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let patch = json!({"content": "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n"});
+        let preview = parse("change", &patch).expect("patch preview");
+        let (cli, cleanup) = preview.prepare_cli().expect("patch preview cli");
+        assert!(cli.contains(&"--check".to_string()), "{cli:?}");
+        assert!(!cli.contains(&"--write".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let write = parse("change", &json!({"content": "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n", "write": true}))
+            .expect("patch write");
+        let (cli, cleanup) = write.prepare_cli().expect("patch write cli");
+        assert!(cli.contains(&"--write".to_string()), "{cli:?}");
+        assert!(!cli.contains(&"--check".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn review_modes_build_the_typed_ask_prompt() {
+        for (arguments, expected) in [
+            (json!({"path": "src/lib.rs", "mode": "audit"}), "audit src/lib.rs"),
+            (
+                json!({"path": "src/lib.rs", "mode": "explain", "function": "count"}),
+                "explain src/lib.rs:count",
+            ),
+            (
+                json!({"path": "src/lib.rs", "mode": "check", "function": "count"}),
+                "check src/lib.rs:count",
+            ),
+            (json!({"path": ".", "mode": "report"}), "report ."),
+        ] {
+            let operation = parse("review", &arguments).expect("review");
+            assert_eq!(operation.canonical_name(), "review");
+            assert_eq!(
+                operation.cli_args(),
+                vec!["ask".to_string(), expected.to_string()]
+            );
+        }
+        let bad_mode = parse("review", &json!({"path": "src/lib.rs", "mode": "bogus"}))
+            .expect_err("bad mode");
+        assert!(bad_mode.contains("mode"), "{bad_mode}");
+        let bad_function = parse(
+            "review",
+            &json!({"path": "src/lib.rs", "mode": "audit", "function": "count"}),
+        )
+        .expect_err("function with audit");
+        assert!(bad_function.contains("function"), "{bad_function}");
     }
 
     #[test]

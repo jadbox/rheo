@@ -26,6 +26,18 @@ fn scratch(tag: &str) -> PathBuf {
     root
 }
 
+fn git(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("git")
+}
+
+const BEFORE: &str = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn count() {\n        assert_eq!(super::total(&[1, 2]), 2);\n    }\n}\n";
+const AFTER: &str = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sum() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n";
+
 #[test]
 fn cli_and_mcp_generate_preview_share_the_plan_hash_and_structured_content() {
     let root = scratch("parity");
@@ -146,5 +158,135 @@ fn cli_and_mcp_generate_preview_share_the_plan_hash_and_structured_content() {
         cli_value["plan_hash"]
     );
     assert_eq!(fs::read_dir(&root).expect("root").count(), 0);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn change_previews_an_edit_and_writes_with_an_actual_undo_backup() {
+    let root = scratch("change-edit");
+    fs::create_dir_all(root.join("src")).expect("src");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"change_preview_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let file = root.join("src/lib.rs");
+    fs::write(&file, BEFORE).expect("before");
+    assert!(git(&root, &["init", "-q"]).status.success());
+    assert!(git(&root, &["add", "."]).status.success());
+    assert!(
+        git(
+            &root,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        )
+        .status
+        .success()
+    );
+    let call = |id: u32, arguments: Value| -> Value {
+        let mut child = Command::new(binary())
+            .args(["mcp", "serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        let request = json!({
+            "jsonrpc":"2.0",
+            "id":id,
+            "method":"tools/call",
+            "params":{"name":"change","arguments":arguments}
+        });
+        writeln!(stdin, "{request}").expect("write");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).expect("json response"))
+            .find(|response: &Value| response["id"] == id)
+            .expect("response")
+    };
+    let preview = call(
+        1,
+        json!({
+            "path":"src/lib.rs",
+            "content":AFTER,
+            "intent":"replace count with sum",
+            "root":root.to_string_lossy()
+        }),
+    );
+    assert_eq!(preview["result"]["isError"], false, "{preview:?}");
+    let preview_text = preview["result"]["content"][0]["text"]
+        .as_str()
+        .expect("preview text");
+    assert!(preview_text.contains("status: preview"), "{preview_text}");
+    assert!(
+        preview_text.contains("intent: replace count with sum"),
+        "{preview_text}"
+    );
+    assert!(preview_text.contains("--- a/src/lib.rs:total"), "{preview_text}");
+    assert_eq!(fs::read_to_string(&file).expect("before"), BEFORE);
+
+    let write = call(
+        2,
+        json!({
+            "path":"src/lib.rs",
+            "content":AFTER,
+            "intent":"replace count with sum",
+            "write":true,
+            "root":root.to_string_lossy()
+        }),
+    );
+    assert_eq!(write["result"]["isError"], false, "{write:?}");
+    let write_text = write["result"]["content"][0]["text"]
+        .as_str()
+        .expect("write text");
+    assert!(write_text.contains("status: written"), "{write_text}");
+    assert!(
+        write_text.contains("intent: replace count with sum"),
+        "{write_text}"
+    );
+    assert!(write_text.contains("test: cargo test"), "{write_text}");
+    assert!(write_text.contains("restore: rheo undo --root"), "{write_text}");
+    assert!(write_text.contains("plan receipt:"), "{write_text}");
+    assert!(
+        write_text.contains("follow-up (read-only, not applied):"),
+        "{write_text}"
+    );
+    assert_eq!(
+        write["result"]["structuredContent"]["follow_up"]["applied"], false,
+        "{write:?}"
+    );
+    assert_eq!(
+        write["result"]["structuredContent"]["intent"], "replace count with sum",
+        "{write:?}"
+    );
+    let backup = write_text
+        .lines()
+        .find_map(|line| line.strip_prefix("backup: "))
+        .expect("backup line");
+    assert!(
+        Path::new(backup).is_dir(),
+        "backup should be the actual undo directory: {backup}"
+    );
+    assert!(backup.contains(".rheo/undo/"), "{backup}");
+    let receipt = write_text
+        .lines()
+        .find_map(|line| line.strip_prefix("receipt: "))
+        .expect("receipt line");
+    let receipt: Value =
+        serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("json");
+    assert_eq!(receipt["intent"], "replace count with sum", "{receipt}");
+    assert_eq!(fs::read_to_string(&file).expect("after"), AFTER);
     let _ = fs::remove_dir_all(&root);
 }

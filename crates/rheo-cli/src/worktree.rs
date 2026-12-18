@@ -97,6 +97,12 @@ pub(crate) fn git_rev(root: &Path, base: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+pub(crate) fn tracked_at_head(root: &Path, relative: &Path) -> Result<bool, String> {
+    let spec = format!("HEAD:{}", relative.display());
+    let output = git(root, &["cat-file", "-e", &spec])?;
+    Ok(output.status.success())
+}
+
 pub(crate) fn dirty(root: &Path) -> Result<bool, String> {
     let output = git(root, &["status", "--porcelain", "--untracked-files=no"])?;
     if !output.status.success() {

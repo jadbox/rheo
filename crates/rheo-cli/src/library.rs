@@ -613,8 +613,91 @@ fn word_matches(term: &str, word: &str) -> bool {
         || (word.len() >= 3 && term.starts_with(word))
 }
 
-/// The best line in a document for the query terms: highest distinct-term
-/// overlap, then earliest page/line. The overall overlap and any required
+/// Split one page into complete sentence candidates: join wrapped lines
+/// (including hyphenated line breaks), split on terminal punctuation, and drop
+/// fragments that begin mid-word or look like a bibliography entry. A citation
+/// is a sentence, not an arbitrary OCR line.
+fn page_sentences(page: &str) -> Vec<String> {
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for raw in page.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            if !current.is_empty() {
+                paragraphs.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        if current.ends_with('-')
+            && trimmed
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_lowercase())
+        {
+            current.pop();
+        } else if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(trimmed);
+    }
+    if !current.is_empty() {
+        paragraphs.push(current);
+    }
+    let mut sentences = Vec::new();
+    for paragraph in paragraphs {
+        let mut start = 0usize;
+        for (at, ch) in paragraph.char_indices() {
+            if !matches!(ch, '.' | '!' | '?') {
+                continue;
+            }
+            let next = at + ch.len_utf8();
+            let rest = &paragraph[next..];
+            let boundary = rest.is_empty()
+                || rest
+                    .chars()
+                    .next()
+                    .is_some_and(char::is_whitespace);
+            if !boundary {
+                continue;
+            }
+            let sentence = paragraph[start..next].trim();
+            if !sentence.is_empty() {
+                sentences.push(sentence.to_string());
+            }
+            start = next;
+            while start < paragraph.len() {
+                let Some(ch) = paragraph[start..].chars().next() else {
+                    break;
+                };
+                if !ch.is_whitespace() {
+                    break;
+                }
+                start += ch.len_utf8();
+            }
+        }
+        let tail = paragraph[start..].trim();
+        if !tail.is_empty() {
+            sentences.push(tail.to_string());
+        }
+    }
+    sentences
+}
+
+fn bibliography_like(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    let marker = lower.contains(" pp.")
+        || lower.contains("j. math")
+        || lower.contains("am. j.")
+        || lower.contains(", am.")
+        || lower.contains("university press")
+        || lower.contains("academic press")
+        || lower.contains("journal");
+    let year = sentence.contains("(19") || sentence.contains("(20");
+    marker || (year && sentence.matches(',').count() >= 2) || sentence.ends_with(',')
+}
+
+/// The best sentence in a document for the query terms: highest distinct-term
+/// overlap, then earliest page/sentence. The overall overlap and any required
 /// concept overlap both have floors, so an incidental word cannot cite.
 fn best_passage(
     text: &str,
@@ -625,13 +708,20 @@ fn best_passage(
     let min_requirement = requirement_terms.len().min(2);
     let mut best: Option<(usize, usize, usize, String, Vec<String>)> = None;
     for (page_index, page) in text.split('\u{c}').enumerate() {
-        for (line_index, raw) in page.lines().enumerate() {
-            let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-            if line.len() < 24 {
+        for (sentence_index, sentence) in page_sentences(page).into_iter().enumerate() {
+            if sentence.len() < 24
+                || sentence.chars().count() > 240
+                || sentence.ends_with('-')
+                || bibliography_like(&sentence)
+                || !sentence
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_alphabetic() && ch.is_uppercase())
+            {
                 continue;
             }
             let mut matched: Vec<String> = Vec::new();
-            for word in line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
+            for word in sentence.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
                 let lower = word.to_ascii_lowercase();
                 if lower.len() < 3 {
                     continue;
@@ -655,21 +745,21 @@ fn best_passage(
                 }
             }
             let score = matched.len();
-            let quote = if line.chars().count() > 240 {
-                format!("{}…", line.chars().take(239).collect::<String>())
+            let quote = if sentence.chars().count() > 240 {
+                format!("{}…", sentence.chars().take(239).collect::<String>())
             } else {
-                line
+                sentence
             };
             let replace = match &best {
                 None => true,
                 Some((best_score, best_page, best_line, _, _)) => {
                     score > *best_score
                         || (score == *best_score
-                            && (page_index, line_index) < (*best_page, *best_line))
+                            && (page_index, sentence_index) < (*best_page, *best_line))
                 }
             };
             if replace {
-                best = Some((score, page_index, line_index, quote, matched));
+                best = Some((score, page_index, sentence_index, quote, matched));
             }
         }
     }
@@ -698,8 +788,7 @@ pub(crate) fn passages_for(
     if terms.len() < 2 || limit == 0 {
         return (true, Vec::new());
     }
-    let _ = lib::sync_entries(None);
-    let Ok(mut ledger) = lib::ledger::load_default() else {
+    let Ok((_, mut ledger)) = lib::sync_entries_with_ledger(None) else {
         return (true, Vec::new());
     };
     if !ledger.config.is_fitted() {
@@ -748,6 +837,80 @@ pub(crate) fn passages_for(
         });
     }
     (true, passages)
+}
+
+/// Batch form of `passages_for` with no requirement: load/sync the ledger once
+/// and return one ranked passage list per query. Used by prose write so a
+/// multi-claim document does not re-sync the library once per claim.
+pub(crate) fn passages_for_many(
+    queries: &[String],
+    limit: usize,
+    cache: &mut BTreeMap<PathBuf, String>,
+) -> (bool, Vec<Vec<LibraryPassage>>) {
+    let mut out: Vec<Vec<LibraryPassage>> = vec![Vec::new(); queries.len()];
+    if !lib::has_entries() {
+        return (false, out);
+    }
+    let Ok((_, mut ledger)) = lib::sync_entries_with_ledger(None) else {
+        return (true, out);
+    };
+    if !ledger.config.is_fitted() {
+        let _ = lib::reindex();
+        if let Ok(reloaded) = lib::ledger::load_default() {
+            ledger = reloaded;
+        }
+    }
+    if !ledger.config.is_fitted() {
+        return (true, out);
+    }
+    let records: Vec<lib::ledger::LedgerRecord> = ledger.records.values().cloned().collect();
+    for (index, query) in queries.iter().enumerate() {
+        let terms = query_terms(query);
+        if terms.len() < 2 || limit == 0 {
+            continue;
+        }
+        let candidate_count = (limit * 3).clamp(5, 10);
+        let ranked = lib::bm25::query_ranked(
+            &records,
+            &terms.join(" "),
+            &ledger.config,
+            candidate_count,
+        );
+        let mut passages: Vec<LibraryPassage> = Vec::new();
+        for (relpath, score) in ranked {
+            if score <= 0.0 || passages.len() >= limit {
+                continue;
+            }
+            let Some(record) = ledger.records.get(&relpath) else {
+                continue;
+            };
+            let path = PathBuf::from(&record.abs_path);
+            let text = cache
+                .entry(path.clone())
+                .or_insert_with(|| fs::read_to_string(&path).unwrap_or_default());
+            if text.is_empty() {
+                continue;
+            }
+            let Some((page, quote, matched)) = best_passage(text, &terms, &[]) else {
+                continue;
+            };
+            if passages
+                .iter()
+                .any(|passage| passage.document == relpath && passage.quote == quote)
+            {
+                continue;
+            }
+            passages.push(LibraryPassage {
+                document: relpath,
+                page,
+                quote,
+                score,
+                matched,
+            });
+        }
+        out[index] = passages;
+    }
+    (true, out)
 }
 
 /// Resolve multiple candidate basis documents for an action that needs a book.
@@ -1263,6 +1426,21 @@ mod tests {
             .is_none(),
             "two incidental words without the requirement must not cite"
         );
+    }
+
+    #[test]
+    fn a_library_passage_is_a_complete_sentence_not_a_bibliography_or_hyphen_fragment() {
+        let terms = query_terms("Clifford algebra");
+        let text = "\
+Bass, H. (1967). Clifford algebras and spinor norms over a commutative ring', Am. J. Math. 96,
+\u{c}The Clifford alge-
+bra is associative.
+\u{c}By introducing additional structure, we convert these groupoids into orthogonal and symplectic Clifford algebras respectively.";
+        let (page, quote, _) = best_passage(text, &terms, &[]).expect("passage");
+        assert_eq!(page, 2, "{quote}");
+        assert_eq!(quote, "The Clifford algebra is associative.", "{quote}");
+        assert!(!quote.contains("Am. J."), "{quote}");
+        assert!(quote.ends_with('.'), "{quote}");
     }
 
     #[test]

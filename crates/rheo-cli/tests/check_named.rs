@@ -36,6 +36,10 @@ fn check_names_one_python_body() {
     assert!(ok, "{text}");
     assert!(text.contains("`second` in"), "{text}");
     assert!(text.contains(": exact"), "{text}");
+    assert!(
+        text.contains("scope: round-trip and documented contract only; tests not run"),
+        "{text}"
+    );
     assert!(text.contains("sample.py"), "{text}");
     // The selection is one body, not the file's census.
     assert!(!text.contains("first"), "{text}");
@@ -48,6 +52,10 @@ fn check_without_a_name_still_reports_every_body() {
     let (ok, text) = run(&format!("check {}", file.display()));
     assert!(ok, "{text}");
     assert!(text.contains("2 functions, 2 exact"), "{text}");
+    assert!(
+        text.contains("scope: round-trip fidelity only; tests not run"),
+        "{text}"
+    );
     let _ = fs::remove_dir_all(file.parent().unwrap());
 }
 

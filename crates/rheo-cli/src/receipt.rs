@@ -324,6 +324,10 @@ impl GoalCheck {
         }
     }
 
+    pub(crate) fn reason(&self) -> Option<&str> {
+        self.reason.as_deref()
+    }
+
     pub(crate) fn summary_tier(&self, predates: bool) -> String {
         if self.status == "refused" {
             return format!("unread: {}", self.reason.as_deref().unwrap_or("unknown"));
@@ -545,7 +549,10 @@ fn claim_goal_check(
     };
     let is_verb = |word: &str| wordnet.verb_forms().contains(word);
     let Some(goal_claim) = prose_claim(goal, &is_verb) else {
-        return GoalCheck::refused(goal, "the goal is not a claim".to_string());
+        return GoalCheck::refused(
+            goal,
+            "goal text did not parse as a claim or mechanism".to_string(),
+        );
     };
     let doc_claims: Vec<rheo_reason::project_complex::SignedClaim> =
         rheo_read::query::prose::read_document("doc", &lower_first(doc), &is_verb)
@@ -674,6 +681,7 @@ pub(crate) fn doc_claim(source: &str, name: &str) -> Option<(String, usize)> {
 pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut target: Option<String> = None;
     let mut goal: Option<String> = None;
+    let mut intent: Option<String> = None;
     let mut claim: Option<String> = None;
     let mut content: Option<String> = None;
     let mut from: Option<String> = None;
@@ -704,6 +712,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             "--goal" => goal = Some(value(args, &mut index, "heal: --goal needs a claim")?),
+            "--intent" => intent = Some(value(args, &mut index, "heal: --intent needs a summary")?),
             "--claim" => claim = Some(value(args, &mut index, "heal: --claim needs a sentence")?),
             "--content" => {
                 content = Some(value(args, &mut index, "heal: --content needs a document")?)
@@ -756,6 +765,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             base.as_deref(),
             strict,
             goal.as_deref(),
+            intent.as_deref(),
             write,
             as_json,
             suite.as_deref(),
@@ -779,6 +789,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             &target,
             &proposed,
             goal.as_deref(),
+            intent.as_deref(),
             write,
             as_json,
         );
@@ -788,6 +799,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             &target,
             &content,
             goal.as_deref(),
+            intent.as_deref(),
             write,
             as_json,
         );

@@ -131,6 +131,10 @@ fn check_envelope(
         refused += report.refused.len();
         differed += report.not_exact.len();
     }
+    rows.push(rheo_effect::row(
+        "scope",
+        "round-trip fidelity only; tests not run",
+    ));
     let source = rheo_effect::Basis::Explicit {
         target: target.to_string(),
     };
@@ -177,6 +181,7 @@ fn print_check(label: &str, report: &rheo_host::update::CheckReport) {
         report.not_exact.len(),
         report.refused.len()
     );
+    println!("  scope: round-trip fidelity only; tests not run");
     if std::env::var_os("RHEO_FIDELITY").is_some() {
         println!(
             "  fidelity: {} reflowed by the writer, {} layout-only, {} canonical, {} structural",
@@ -460,6 +465,7 @@ fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contr
     for (_, reason) in &report.unread {
         println!("{label}: unread: {reason}");
     }
+    println!("  scope: round-trip and documented contract only; tests not run");
 }
 
 /// The one-body report's prose label: the name first, the file that holds it.
@@ -491,6 +497,10 @@ fn check_named_envelope(
     if let Some(contract) = contract {
         rows.push(rheo_effect::row(label, format!("contract: {contract}")));
     }
+    rows.push(rheo_effect::row(
+        "scope",
+        "round-trip and documented contract only; tests not run",
+    ));
     let mut envelope = rheo_effect::Envelope::rows(
         Some(label.to_string()),
         rheo_effect::Basis::Explicit {

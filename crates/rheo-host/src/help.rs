@@ -1,5 +1,18 @@
 //! Cited command help shared by the CLI fallback and the service tool.
 
+/// The build identity followed by the project README, used by MCP `rheo-help`.
+///
+/// The git hash is embedded at build time by `build.rs`; the README follows
+/// unchanged so an agent can discover every tool and workflow recipe.
+pub fn readme_text() -> String {
+    let hash = option_env!("RHEO_GIT_HASH").unwrap_or("unknown");
+    format!(
+        "git {hash}\nrheo {}\n\n{}",
+        env!("CARGO_PKG_VERSION"),
+        include_str!("../../../README.md")
+    )
+}
+
 use crate::{Host, cmd_help};
 
 #[derive(Debug, Clone)]

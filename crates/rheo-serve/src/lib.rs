@@ -167,6 +167,7 @@ const TOOL_READ: &str = "rheo_read_resource";
 const TOOL_LIST: &str = "rheo_list_resources";
 const TOOL_PLAN: &str = "rheo_plan";
 const TOOL_HELP: &str = "rheo_help";
+const TOOL_RHEO_HELP: &str = "rheo-help";
 const TOOL_BUILD: &str = "rheo_build";
 const TOOL_JOIN: &str = "rheo_join";
 const TOOL_CONTRACT: &str = "rheo_contract_check";
@@ -4810,7 +4811,7 @@ impl Server {
                 "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "rheo", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Exact Datalog reasoner. Call rheo_query with a program and query; use resources/read for workspace files.",
+                "instructions": "Call rheo-help first for the README and build git hash. Call rheo_query with a program and query; use resources/read for workspace files.",
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": self.mcp_tool_definitions()})),
@@ -4903,6 +4904,12 @@ impl Server {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
+        if tool_base(name) == TOOL_RHEO_HELP {
+            return Ok(json!({
+                "content": [{"type": "text", "text": rheo_host::readme_text()}],
+                "isError": false
+            }));
+        }
         if let Some((server, tool)) = self.mcp_lookup(name) {
             return self.call_mcp_tool(name, &server, &tool, &args);
         }
@@ -5377,6 +5384,8 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_LIST
     } else if name.ends_with(TOOL_PLAN) {
         TOOL_PLAN
+    } else if name.ends_with(TOOL_RHEO_HELP) {
+        TOOL_RHEO_HELP
     } else if name.ends_with(TOOL_HELP) {
         TOOL_HELP
     } else if name.ends_with(TOOL_BUILD) {
@@ -5486,6 +5495,11 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["command"]
             }
+        },
+        {
+            "name": TOOL_RHEO_HELP,
+            "description": "Return the current Rheo build git hash and version followed by README.md. Read-only; no arguments.",
+            "inputSchema": {"type": "object", "properties": {}}
         },
         {
             "name": TOOL_PLAN,
@@ -8032,6 +8046,7 @@ mod tests {
                 TOOL_READ,
                 TOOL_BUILD,
                 TOOL_HELP,
+                TOOL_RHEO_HELP,
                 TOOL_PLAN,
                 TOOL_JOIN,
                 TOOL_LIST
@@ -8050,6 +8065,8 @@ mod tests {
         assert_eq!(tool_base("x_rheo_contract_check"), TOOL_CONTRACT);
         assert_eq!(tool_base("rheo_add_function"), TOOL_ADD_FN);
         assert_eq!(tool_base("rheo_modify_function"), TOOL_MODIFY_FN);
+        assert_eq!(tool_base("rheo-help"), TOOL_RHEO_HELP);
+        assert_eq!(tool_base("rheo_rheo-help"), TOOL_RHEO_HELP);
     }
 
     #[test]

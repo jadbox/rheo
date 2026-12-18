@@ -67,6 +67,42 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
                 "arguments":{"path":"missing-image.png"}
             }
         }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":7,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo-help",
+                "arguments":{}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":8,
+            "method":"tools/call",
+            "params":{
+                "name":"review",
+                "arguments":{
+                    "path":"src/lib.rs",
+                    "mode":"audit",
+                    "root":root.to_string_lossy()
+                }
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":9,
+            "method":"tools/call",
+            "params":{
+                "name":"review",
+                "arguments":{
+                    "path":"src/lib.rs",
+                    "mode":"check",
+                    "function":"count",
+                    "root":root.to_string_lossy()
+                }
+            }
+        }),
     ] {
         writeln!(stdin, "{request}").expect("write request");
     }
@@ -91,7 +127,9 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .expect("tools array")
         .clone();
     for name in [
+        "rheo-help",
         "ask",
+        "review",
         "edit",
         "optimize",
         "summarize",
@@ -135,6 +173,45 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         alias_error.contains("vision source not found"),
         "read_image did not dispatch to inspect_media: {alias:?}"
     );
+    let help = responses
+        .iter()
+        .find(|response| response["id"] == 7)
+        .expect("rheo-help");
+    assert_eq!(help["result"]["isError"], false, "{help:?}");
+    let help_text = help["result"]["content"][0]["text"]
+        .as_str()
+        .expect("help text");
+    let mut lines = help_text.lines();
+    let first = lines.next().expect("git hash line");
+    let hash = first.strip_prefix("git ").expect("git hash prefix");
+    assert!(
+        hash == "unknown"
+            || (hash.len() == 40 && hash.chars().all(|ch| ch.is_ascii_hexdigit())),
+        "expected a git hash or unknown, got `{first}`"
+    );
+    let second = lines.next().expect("version line");
+    assert!(second.starts_with("rheo "), "{second}");
+    assert!(help_text.contains("# Rheo — the Language Derivation Engine (LDE)"));
+    assert!(help_text.contains("rheo-help"));
+    let review = responses
+        .iter()
+        .find(|response| response["id"] == 8)
+        .expect("review audit");
+    assert_eq!(review["result"]["isError"], false, "{review:?}");
+    let review_text = review["result"]["content"][0]["text"]
+        .as_str()
+        .expect("review audit text");
+    assert!(review_text.contains("1 functions, 1 explained"), "{review_text}");
+    let checked = responses
+        .iter()
+        .find(|response| response["id"] == 9)
+        .expect("review check");
+    assert_eq!(checked["result"]["isError"], false, "{checked:?}");
+    let checked_text = checked["result"]["content"][0]["text"]
+        .as_str()
+        .expect("review check text");
+    assert!(checked_text.contains("exact"), "{checked_text}");
+    assert!(checked_text.contains("tests not run"), "{checked_text}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -371,7 +448,8 @@ fn rheo_write_refuses_a_contradicting_prose_claim() {
     }
     assert_eq!(response["result"]["isError"], true, "{response:?}");
     assert!(text.contains("refused"), "{text}");
-    assert!(text.contains("vs doc:"), "{text}");
+    assert!(text.contains("candidate:"), "{text}");
+    assert!(text.contains("next:"), "{text}");
     assert_eq!(
         std::fs::read_to_string(&doc).unwrap(),
         "The door is open.\n",

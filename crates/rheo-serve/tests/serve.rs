@@ -282,6 +282,7 @@ fn openai_chat_and_mcp_tools_and_resources() {
         .collect();
     assert!(names.contains(&"rheo_query".to_string()));
     assert!(names.contains(&"rheo_list_resources".to_string()));
+    assert!(names.contains(&"rheo-help".to_string()));
 
     let (status, resources) = service.request(
         "POST",
@@ -329,6 +330,20 @@ fn openai_chat_and_mcp_tools_and_resources() {
     let text = call["result"]["content"][0]["text"].as_str().expect("text");
     let text: Value = serde_json::from_str(text).expect("tool answer");
     assert_eq!(text["status"], "proven");
+
+    let (status, help) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":5,"method":"tools/call",
+            "params":{"name":"rheo-help","arguments":{}}
+        })),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(help["result"]["isError"], false, "{help:?}");
+    let help_text = help["result"]["content"][0]["text"].as_str().expect("help");
+    assert!(help_text.starts_with("git "), "{help_text}");
+    assert!(help_text.contains("# Rheo — the Language Derivation Engine (LDE)"));
 }
 
 #[test]

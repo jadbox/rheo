@@ -26,6 +26,7 @@ fn check_json_is_one_envelope() {
         "\"reason\"",
         "\"next\":[",
         "\"rows\":[{",
+        "tests not run",
     ] {
         assert!(text.contains(key), "missing {key} in {text}");
     }

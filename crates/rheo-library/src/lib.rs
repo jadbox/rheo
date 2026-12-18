@@ -24,5 +24,5 @@ pub use entry::{
 pub use ledger::{Ledger, SyncOutcome, load_default};
 pub use ops::{
     AskOutcome, forget_entry, forget_text, note_source, reindex, resolve_in_folder,
-    resolve_question, retrieval_hint, sync_entries,
+    resolve_question, retrieval_hint, sync_entries, sync_entries_with_ledger,
 };

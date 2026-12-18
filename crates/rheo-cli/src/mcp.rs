@@ -1,8 +1,9 @@
 //! `rheo mcp serve` — Rheo as a local MCP server.
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. It
-//! advertises six unprefixed tools — `ask`, `edit`, `optimize`, `summarize`,
-//! `generate_code`, `inspect_media` — because the server is already named
+//! advertises `rheo-help` first, then the unprefixed tools `ask`, `review`,
+//! `edit`, `optimize`, `summarize`, `generate_code`, `inspect_media`, plus
+//! `change`, `undo`, `verify`, and `gate` — the server is already named
 //! `rheo`. `edit` is the one raw-file mutation; `optimize --write` is the
 //! gated fold write; `generate_code --write` is the gated additive codegen
 //! write. The pre-rename names are accepted for one release, not listed.
@@ -105,15 +106,22 @@ fn operation_root(operation: &crate::operations::Operation) -> PathBuf {
     }
 }
 
+fn is_verdict(canonical: &str) -> bool {
+    matches!(canonical, "ask" | "review")
+}
+
 fn operation_mutates(operation: &crate::operations::Operation) -> bool {
     match operation {
         crate::operations::Operation::Ask(_)
+        | crate::operations::Operation::Review(_)
         | crate::operations::Operation::Summarize(_)
         | crate::operations::Operation::InspectMedia(_)
         | crate::operations::Operation::Verify(_)
         | crate::operations::Operation::Gate(_)
+        | crate::operations::Operation::Help
         | crate::operations::Operation::Demo { .. } => false,
-        crate::operations::Operation::Edit(_) | crate::operations::Operation::Undo(_) => true,
+        crate::operations::Operation::Edit(args) => args.write,
+        crate::operations::Operation::Undo(_) => true,
         crate::operations::Operation::Optimize(args) => args.write,
         crate::operations::Operation::GenerateCode(args) => args.write,
     }
@@ -178,7 +186,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Rheo is optional. Use `ask` only when an answer must cite a local file, document, or the local library. Use `edit` only when a code change needs a test that dies on the reverted production and the tree is clean; for a working diff use `rheo heal --diff <patch> --check` in the shell. Use `optimize` to preview a fold-aware code rewrite or a prose condensation; set `write` only for a gated code write or a labelled lossy prose copy. Use `generate_code` to preview cited additive code for a feature document or explicit feature prompt; set `write` only to apply through the gate, and expect a clarify response for ambiguous input. Use `summarize` for a read-only condensed prose projection of one document or code file. Use `inspect_media` only for local images or short videos. Do not call these tools for arithmetic, general knowledge, or simple file edits."
+            "instructions": "Call `rheo-help` first for the README, build git hash, and tool guide. While writing or reviewing code: use the typed `review` tool (`path`, `mode: audit|explain|check|report`, optional `function`) or `ask` with the same prompt strings; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). Use `summarize` for a quick contract/mechanism digest and `optimize` to preview folds or dead-code candidates. Use `edit` only for a tracked file in a clean tree when a discriminating test exists; for new/untracked scaffolding use native writes and the suite, then commit first. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). After a successful write `suggest` (default true) appends a read-only optimize follow-up over changed paths; it is never applied. Use `generate_code` for a Feature document or explicit Feature prompt (preview by default; `write` applies through the gate); use `change` as the canonical plan preview/apply when unsure which write tool fits. `inspect_media` is only for local images or short videos. Prefer native read/edit tools for quick scaffolding and use Rheo for verification, review, and witnessed changes. Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -330,6 +338,178 @@ fn tools() -> Value {
     json!(list)
 }
 
+fn edit_paths(args: &crate::operations::EditArgs) -> Vec<String> {
+    if let Some(path) = &args.path {
+        return vec![path.clone()];
+    }
+    crate::diff::parse(&args.content)
+        .map(|patch| patch.paths())
+        .unwrap_or_default()
+}
+
+/// A read-only optimize preview for changed paths after a successful write.
+/// It is appended after the write receipt and never changes the write result.
+fn follow_up_for_edit(
+    operation: &crate::operations::Operation,
+) -> Option<(String, Value)> {
+    let crate::operations::Operation::Edit(args) = operation else {
+        return None;
+    };
+    if !args.write || !args.suggest {
+        return None;
+    }
+    let paths: Vec<String> = edit_paths(args)
+        .into_iter()
+        .filter(|path| !rheo_code::code_reader::is_prose_path(Path::new(path)))
+        .collect();
+    if paths.is_empty() {
+        return None;
+    }
+    let root = operation_root(operation).display().to_string();
+    let mut text = String::from("follow-up (read-only, not applied):\n");
+    let mut reports = Vec::new();
+    let mut has_suggestions = false;
+    let mut has_error = false;
+    for path in paths {
+        let follow = crate::operations::Operation::Optimize(crate::operations::OptimizeArgs {
+            target: path.clone(),
+            write: false,
+            lossy: false,
+            json: true,
+            root: Some(root.clone()),
+        });
+        match crate::operations::execute_in_process(&follow) {
+            Ok(result) => {
+                let success =
+                    matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
+                let value = serde_json::from_str::<Value>(result.stdout.trim()).ok();
+                let status = value
+                    .as_ref()
+                    .and_then(|value| value.get("status").and_then(Value::as_str))
+                    .unwrap_or("unknown");
+                let edits = value
+                    .as_ref()
+                    .and_then(|value| value.get("edits").and_then(Value::as_array))
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                let folds = value
+                    .as_ref()
+                    .and_then(|value| value.get("folds").and_then(Value::as_array))
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                let refused = value
+                    .as_ref()
+                    .and_then(|value| value.get("refused").and_then(Value::as_array))
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                let effective_status = if !success {
+                    "error"
+                } else if edits == 0 && folds == 0 {
+                    "none"
+                } else {
+                    status
+                };
+                if success && status == "proposed" {
+                    has_suggestions = true;
+                }
+                if !success {
+                    has_error = true;
+                }
+                text.push_str(&format!(
+                    "  {path}: {} ({} edits, {} folds, {} refused)\n",
+                    effective_status, edits, folds, refused
+                ));
+                let apply_hint = format!("rheo optimize {path} --write");
+                if let Some(value) = &value
+                    && (edits > 0 || folds > 0)
+                {
+                    text.push_str(&format!(
+                        "    apply: {apply_hint} (preview only; applying runs its own gate)\n"
+                    ));
+                    for edit in value
+                        .get("edits")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        let name = edit
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("?");
+                        let covering = edit
+                            .get("applies")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        text.push_str(&format!(
+                            "    edit: {name} (covering test: {covering})\n"
+                        ));
+                        let before = edit.get("before").and_then(Value::as_str).unwrap_or("");
+                        let after = edit.get("after").and_then(Value::as_str).unwrap_or("");
+                        if !before.is_empty() || !after.is_empty() {
+                            text.push_str(&rheo_host::docdrift::unified_diff(
+                                Path::new(&format!("{path}:{name}")),
+                                before,
+                                after,
+                            ));
+                        }
+                    }
+                    for fold in value
+                        .get("folds")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(fold) = fold.as_str() {
+                            text.push_str(&format!("    fold: {fold}\n"));
+                        }
+                    }
+                }
+                reports.push(json!({
+                    "path": path,
+                    "status": effective_status,
+                    "edits": edits,
+                    "folds": folds,
+                    "refused": refused,
+                    "apply_hint": apply_hint,
+                    "report": value,
+                }));
+            }
+            Err(reason) => {
+                has_error = true;
+                text.push_str(&format!("  {path}: error: {reason}\n"));
+                reports.push(json!({
+                    "path": path,
+                    "status": "error",
+                    "reason": reason,
+                }));
+            }
+        }
+    }
+    let status = if has_error {
+        "partial"
+    } else if has_suggestions {
+        "suggestions"
+    } else {
+        "none"
+    };
+    Some((
+        text,
+        json!({"applied": false, "status": status, "paths": reports}),
+    ))
+}
+
+fn attach_edit_intent(mut structured: Value, operation: &crate::operations::Operation) -> Value {
+    if let crate::operations::Operation::Edit(args) = operation
+        && let Some(object) = structured.as_object_mut()
+    {
+        object.insert(
+            "intent".to_string(),
+            json!(args.intent.as_deref().unwrap_or("unset")),
+        );
+    }
+    structured
+}
+
 fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let name = params
         .get("name")
@@ -341,6 +521,21 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         .unwrap_or_else(|| json!({}));
     let operation = crate::operations::parse(name, &arguments)?;
     let canonical = operation.canonical_name();
+    if matches!(operation, crate::operations::Operation::Help) {
+        let started = Instant::now();
+        let text = rheo_host::readme_text();
+        log_usage(canonical, started.elapsed().as_millis(), false, None);
+        return Ok(json!({
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": {
+                "status": "ok",
+                "operation": canonical,
+                "body": text,
+                "is_error": false
+            },
+            "isError": false
+        }));
+    }
     if let crate::operations::Operation::InspectMedia(args) = &operation
         && Path::new(&args.path).is_relative()
         && !Path::new(&args.path).is_file()
@@ -441,12 +636,23 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         }
         content.push_str(&result.stderr);
         let success = matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
-        let is_error = if canonical == "ask" {
+        let is_error = if is_verdict(canonical) {
             content.trim().is_empty()
         } else {
             !success
         };
-        let structured = serde_json::from_str::<Value>(result.stdout.trim()).unwrap_or_else(|_| {
+        let follow_up = if !is_error {
+            follow_up_for_edit(&operation)
+        } else {
+            None
+        };
+        if let Some((follow_text, _)) = &follow_up {
+            if !content.ends_with('\n') {
+                content.push('\n');
+            }
+            content.push_str(follow_text);
+        }
+        let mut structured = serde_json::from_str::<Value>(result.stdout.trim()).unwrap_or_else(|_| {
             json!({
                 "status": if is_error { "error" } else { "ok" },
                 "operation": canonical,
@@ -454,6 +660,12 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 "is_error": is_error,
             })
         });
+        if let Some((_, value)) = follow_up
+            && let Some(object) = structured.as_object_mut()
+        {
+            object.insert("follow_up".to_string(), value);
+        }
+        let structured = attach_edit_intent(structured, &operation);
         let snapshot = if operation_mutates(&operation) {
             sessions.refresh(&root_path).ok()
         } else {
@@ -514,14 +726,25 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     };
     let mut content = String::from_utf8_lossy(&output.stdout).to_string();
     content.push_str(&String::from_utf8_lossy(&output.stderr));
-    // `ask` answers with a verdict: a contract finding exits 1 and is the
-    // answer, not a failed tool call. A write that refuses stays an error.
-    let is_error = if canonical == "ask" {
+    // `ask`/`review` answer with a verdict: a contract finding exits 1 and is
+    // the answer, not a failed tool call. A write that refuses stays an error.
+    let is_error = if is_verdict(canonical) {
         content.trim().is_empty()
     } else {
         !output.status.success()
     };
-    let structured = serde_json::from_str::<Value>(&content).unwrap_or_else(|_| {
+    let follow_up = if !is_error {
+        follow_up_for_edit(&operation)
+    } else {
+        None
+    };
+    if let Some((follow_text, _)) = &follow_up {
+        if !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(follow_text);
+    }
+    let mut structured = serde_json::from_str::<Value>(&content).unwrap_or_else(|_| {
         json!({
             "status": if is_error { "error" } else { "ok" },
             "operation": canonical,
@@ -529,6 +752,12 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             "is_error": is_error,
         })
     });
+    if let Some((_, value)) = follow_up
+        && let Some(object) = structured.as_object_mut()
+    {
+        object.insert("follow_up".to_string(), value);
+    }
+    let structured = attach_edit_intent(structured, &operation);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],

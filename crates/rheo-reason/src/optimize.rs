@@ -4815,9 +4815,16 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
         chain.push_str(".copied()");
     }
     if let Some(condition) = guard {
-        // The source's `*element` is the reference artifact, not the predicate.
-        let condition = condition.replace(&format!("*{pattern}"), pattern);
-        chain.push_str(&format!(".filter(|{pattern}| {condition})"));
+        // A `.copied()` chain still hands `filter` a `&Item`, so a loop
+        // binding destructured from `&value` keeps that pattern in the
+        // closure; a loop binding from `for value in values` already has the
+        // source's `*value` spelling and must not lose it.
+        let closure = if copied {
+            format!("&{pattern}")
+        } else {
+            pattern.to_string()
+        };
+        chain.push_str(&format!(".filter(|{closure}| {condition})"));
     }
     if !identity_value {
         chain.push_str(&format!(".map(|{pattern}| {value})"));
@@ -6369,7 +6376,17 @@ mod fold_tests {
         let (folded, _) = fold_loops(source);
         assert_eq!(
             folded,
-            "    values.iter().copied().filter(|value| value > 0).sum()"
+            "    values.iter().copied().filter(|value| *value > 0).sum()"
+        );
+    }
+
+    #[test]
+    fn a_guarded_destructured_sum_binds_the_filter_reference() {
+        let source = "    let mut sum = 0;\n    for &value in values {\n        if value > 0 {\n            sum += value;\n        }\n    }\n    sum\n";
+        let (folded, _) = fold_loops(source);
+        assert_eq!(
+            folded,
+            "    values.iter().copied().filter(|&value| value > 0).sum()"
         );
     }
 

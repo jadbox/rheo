@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use crate::bm25::{self, IndexEmbedder};
 use crate::entry::{Entry, EntryKind, FolderDoc, enumerate, is_text_path};
-use crate::ledger::{self, EmbedderConfig, LedgerRecord, SyncOutcome};
+use crate::ledger::{self, EmbedderConfig, Ledger, LedgerRecord, SyncOutcome};
 
 /// Relative change in corpus `avgdl` that forces a full reindex. Below it,
 /// documents keep the stored average; above it, every document is re-embedded
@@ -26,6 +26,14 @@ const PAGE_MARKER: char = '\u{c}';
 /// `AVGDL_DRIFT_LIMIT`, the whole corpus is re-embedded under the new average.
 pub fn sync_entries(filter: Option<&str>) -> Result<SyncOutcome, String> {
     sync_loaded(filter, false).map(|(outcome, _ledger)| outcome)
+}
+
+/// Sync and return the ledger from the same load, so a caller that immediately
+/// searches does not parse the (large) ledger JSON twice.
+pub fn sync_entries_with_ledger(
+    filter: Option<&str>,
+) -> Result<(SyncOutcome, Ledger), String> {
+    sync_loaded(filter, false)
 }
 
 /// Rebuild the ledger from scratch: refit `avgdl` and re-embed every document.
