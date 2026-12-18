@@ -382,6 +382,19 @@
   (`changed_tests`). Falsifiers: `a_changed_test_is_named_and_a_changed_helper_is_not`,
   `a_changed_inline_test_narrows_the_derived_suite`, `diff_write` 24,
   `operations` 3, `mcp` 27; `rheo-host --lib update` 34; clippy clean.
+- `[x]` **M12 — Python whole-file behavioral write gate.** Existing `.py`
+  production writes now run changed-function detection, documented `Raises:`
+  contract verdicts (`documented_contract_verdict`), the Python suite, and
+  red-before; test-file writes are coverage; new files keep the syntax gate.
+  The suite command falls back to the bare pytest-style function harness only
+  when `unittest discover` finds zero tests; coverage receipts derive `kind`
+  from the adapter. Falsifiers: `a_python_function_change_is_written_after_green_and_red`,
+  `a_python_bare_test_function_is_a_witness`, `a_python_weak_test_is_refused`,
+  `a_python_documented_raises_contract_is_checked_before_writing`;
+  `content_gate` 19, `diff_write` 24, `preview` 11, `write_py_construct` 3,
+  `rheo-host --lib update` 34; clippy clean. Residual: Python goal prose is
+  not parsed for whole-file writes (only changed-function narrowing and
+  `Raises:` contracts); new-file Python writes remain syntax-only.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

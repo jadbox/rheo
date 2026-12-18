@@ -56,12 +56,22 @@ fn repo(name: &str, lib: &str) -> PathBuf {
 }
 
 fn heal(root: &Path, content: &str, goal: &str, write: bool) -> (Option<i32>, String) {
+    heal_file(root, &root.join("src/lib.rs"), content, goal, write)
+}
+
+fn heal_file(
+    root: &Path,
+    target: &Path,
+    content: &str,
+    goal: &str,
+    write: bool,
+) -> (Option<i32>, String) {
     let after = root.join("after.rs");
     fs::write(&after, content).expect("after");
     let mut command = Command::new(binary());
     command.args([
         "heal",
-        root.join("src/lib.rs").to_str().expect("file"),
+        target.to_str().expect("file"),
         "--from",
         after.to_str().expect("after"),
         "--goal",
@@ -468,6 +478,146 @@ fn a_doc_is_the_goal_when_none_is_given() {
     assert_eq!(output.status.code(), Some(0), "{text}");
     assert!(text.contains("docs: step documented"), "{text}");
     assert!(!text.contains("needs --goal"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn python_repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = repo(name, "pub fn f() -> i64 { 1 }\n");
+    for (path, content) in files {
+        let path = dir.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("parent");
+        }
+        fs::write(path, content).expect("python file");
+    }
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "python fixture",
+            ],
+        )
+        .status
+        .success()
+    );
+    dir
+}
+
+#[test]
+fn a_python_function_change_is_written_after_green_and_red() {
+    let before = "def total(values):\n    return len(values)\n";
+    let after = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";
+    let test = "import unittest\nfrom mathx import total\n\n\nclass TestMathx(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n";
+    let dir = python_repo(
+        "python-behavior",
+        &[("mathx.py", before), ("tests/test_mathx.py", test)],
+    );
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("mathx.py"),
+        after,
+        "total returns the sum of values",
+        true,
+    );
+    assert_eq!(code, Some(0), "{output}");
+    assert!(
+        output.contains("status: written (suite green; red-before: assert)"),
+        "{output}"
+    );
+    assert!(
+        output.contains("test: python3 -B -m unittest discover -s tests -p 'test*.py'"),
+        "{output}"
+    );
+    assert_eq!(fs::read_to_string(dir.join("mathx.py")).expect("read"), after);
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["kind"], "python", "{receipt}");
+    assert_eq!(receipt["red"], "assert", "{receipt}");
+    assert_eq!(
+        receipt["worktree_witness"]["outcome"], "passed",
+        "{receipt}"
+    );
+    assert_eq!(
+        receipt["worktree_witness"]["red_before"], "confirmed",
+        "{receipt}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_bare_test_function_is_a_witness() {
+    let before = "def total(values):\n    return len(values)\n";
+    let after = "def total(values):\n    return sum(values)\n";
+    let test = "from mathx import total\n\n\ndef test_total():\n    assert total([1, 2, 3]) == 6\n";
+    let dir = python_repo(
+        "python-bare",
+        &[("mathx.py", before), ("tests/test_mathx.py", test)],
+    );
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("mathx.py"),
+        after,
+        "total returns the sum of values",
+        true,
+    );
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("red-before: assert"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("mathx.py")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_weak_test_is_refused() {
+    let before = "def total(values):\n    return len(values)\n";
+    let after = "def total(values):\n    return sum(values)\n";
+    let test = "import unittest\nfrom mathx import total\n\n\nclass TestMathx(unittest.TestCase):\n    def test_total(self):\n        self.assertGreater(total([1, 2, 3]), 0)\n";
+    let dir = python_repo(
+        "python-weak",
+        &[("mathx.py", before), ("tests/test_mathx.py", test)],
+    );
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("mathx.py"),
+        after,
+        "total returns the sum of values",
+        true,
+    );
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("UnknownWeakOracle"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("mathx.py")).expect("read"), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_documented_raises_contract_is_checked_before_writing() {
+    let before = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    if not text:\n        raise ValueError(\"empty\")\n    return text\n";
+    let after = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    return text\n";
+    let test = "import unittest\nfrom parser import parse\n\n\nclass TestParse(unittest.TestCase):\n    def test_parse(self):\n        with self.assertRaises(ValueError):\n            parse(\"\")\n        self.assertEqual(parse(\"x\"), \"x\")\n";
+    let dir = python_repo(
+        "python-contract",
+        &[("parser.py", before), ("tests/test_parser.py", test)],
+    );
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("parser.py"),
+        after,
+        "parse returns text",
+        true,
+    );
+    assert_eq!(code, Some(2), "{output}");
+    assert!(output.contains("status: refused"), "{output}");
+    assert!(output.contains("raises"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("parser.py")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

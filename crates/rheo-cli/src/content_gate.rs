@@ -85,27 +85,17 @@ fn python_syntax(content: &str) -> Result<(), String> {
     }
 }
 
-/// A `.py` whole-file write is gated by `ast.parse`: syntax, not behaviour.
-/// The receipt says `red: none (syntax)`; a Python suite is not defined.
-fn python_content(
+/// A new `.py` file has no tracked before-image to revert; `ast.parse` is the
+/// gate and the receipt says `red: none (syntax)`.
+fn python_syntax_only(
     file: &str,
     content: &str,
+    before: &str,
     goal: Option<&str>,
     intent: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
-    let before = match fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(format!("heal: {file}: {error}")),
-    };
-    if before == content {
-        return refused(file, goal, "the content is unchanged", as_json);
-    }
-    if let Err(reason) = python_syntax(content) {
-        return refused(file, goal, &format!("python syntax: {reason}"), as_json);
-    }
     if !write {
         if as_json {
             crate::json_out::print(
@@ -137,7 +127,7 @@ fn python_content(
     let applied = crate::plan::apply_file_at_postcondition(
         &root,
         &relative,
-        existed.then_some(before.as_str()),
+        existed.then_some(before),
         content,
         "python content heal",
     )
@@ -155,7 +145,7 @@ fn python_content(
             "kind": "python",
             "syntax": "ok",
             "red": "none (syntax)",
-            "before": digest(&before),
+            "before": digest(before),
             "after": digest(&written),
             "backup": backup.display().to_string(),
             "plan_id": applied.plan_id,
@@ -190,6 +180,308 @@ fn python_content(
         println!("content: {file}");
         println!("intent: {}", intent_label(intent));
         println!("status: written (syntax ok; no suite)");
+        println!("backup: {}", backup.display());
+        println!("restore: {restore}");
+        println!("plan receipt: {}", applied.receipt.display());
+        println!("receipt: {receipt}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// An existing `.py` production write runs the same law as Rust: syntax,
+/// changed functions, documented `Raises:` contract, suite, and red-before.
+/// A test file is a coverage write. A new file keeps the syntax route.
+fn python_content(
+    file: &str,
+    content: &str,
+    goal: Option<&str>,
+    intent: Option<&str>,
+    write: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let before = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("heal: {file}: {error}")),
+    };
+    if before == content {
+        return refused(file, goal, "the content is unchanged", as_json);
+    }
+    if let Err(reason) = python_syntax(content) {
+        return refused(file, goal, &format!("python syntax: {reason}"), as_json);
+    }
+    if !Path::new(file).exists() || before.is_empty() {
+        return python_syntax_only(file, content, &before, goal, intent, write, as_json);
+    }
+    if is_test_path(file) {
+        return coverage_content(file, content, &before, goal, intent, write, as_json);
+    }
+    let language = rheo_code::code_reader::Language::Python;
+    let changed =
+        rheo_code::code_reader::changed_functions(language, &before, content);
+    if changed.is_empty() {
+        return refused(file, goal, "no function or test changed", as_json);
+    }
+    let named = goal.and_then(|goal| choose_function(&changed, Some(goal)));
+    if goal.is_some() && named.is_none() {
+        let detail = format!(
+            "the goal names no changed function ({}); name it in the goal, or omit --goal to check each function's doc",
+            changed.join(", ")
+        );
+        if as_json {
+            crate::json_out::print(
+                json!({
+                    "status": "clarify",
+                    "file": file,
+                    "goal": goal,
+                    "functions": changed,
+                    "reason": detail,
+                }),
+                Path::new(file),
+            )?;
+        } else {
+            println!("content: {file}");
+            println!("status: clarify");
+            println!("functions: {}", changed.join(", "));
+            println!("reason: {detail}");
+        }
+        return Ok(ExitCode::from(1));
+    }
+    use rheo_reason::contract::Verdict;
+    let mut checks: Vec<(String, &'static str, String)> = Vec::new();
+    for changed_name in &changed {
+        let status = match rheo_code::code_reader::documented_contract_verdict(
+            language,
+            content,
+            changed_name,
+            Path::new(file),
+        ) {
+            Some(Verdict::Satisfied) => ("holds", "raises contract holds".to_string()),
+            Some(Verdict::Violated {
+                law,
+                doc_span,
+                source_span,
+            }) => {
+                let reason = format!("`{law}` at {source_span} (doc {doc_span})");
+                if as_json {
+                    crate::json_out::print(
+                        json!({
+                            "status": "refused",
+                            "file": file,
+                            "function": changed_name,
+                            "goal": goal,
+                            "reason": reason,
+                        }),
+                        Path::new(file),
+                    )?;
+                } else {
+                    println!("content: {file}");
+                    println!("function: {changed_name}");
+                    println!("status: refused");
+                    println!("reason: {reason}");
+                }
+                return Ok(ExitCode::from(2));
+            }
+            Some(Verdict::Refused(reason)) if reason.starts_with("no ") => continue,
+            Some(Verdict::Refused(reason)) => ("refused", reason),
+            None => continue,
+        };
+        checks.push((changed_name.clone(), status.0, status.1));
+    }
+    let role = |function: &str| -> &'static str {
+        if named.as_deref() == Some(function) {
+            "goal"
+        } else if checks.iter().any(|(name, _, _)| name == function) {
+            "documented"
+        } else {
+            "unchecked"
+        }
+    };
+    let ledger_text = changed
+        .iter()
+        .map(|function| format!("{function} ({})", role(function)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let ledger_json: Vec<serde_json::Value> = changed
+        .iter()
+        .map(|function| json!({"name": function, "role": role(function)}))
+        .collect();
+    let checks_json: Vec<serde_json::Value> = checks
+        .iter()
+        .map(|(name, status, detail)| json!({"name": name, "status": status, "detail": detail}))
+        .collect();
+    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+    let root = git_toplevel(&existing_dir(parent))?;
+    let relative = relative_path(&root, file)?;
+    let test = test_command_for(&root, Path::new(file))?;
+    if !write {
+        let mut diffs = String::new();
+        for name in &changed {
+            let before_source = rheo_code::code_reader::function_source(language, &before, name)
+                .unwrap_or("");
+            let after_source =
+                rheo_code::code_reader::function_source(language, content, name).unwrap_or("");
+            diffs.push_str(&rheo_host::docdrift::unified_diff(
+                Path::new(&format!("{}:{name}", relative.display())),
+                before_source,
+                after_source,
+            ));
+        }
+        if as_json {
+            crate::json_out::print(
+                json!({
+                    "status": "preview",
+                    "file": file,
+                    "goal": goal,
+                    "intent": intent_label(intent),
+                    "kind": "python",
+                    "syntax": "ok",
+                    "functions": ledger_json,
+                    "checks": checks_json,
+                    "test": test,
+                    "red": true,
+                    "diff": diffs,
+                }),
+                Path::new(file),
+            )?;
+        } else {
+            println!("content: {file}");
+            println!("intent: {}", intent_label(intent));
+            println!("functions: {ledger_text}");
+            for (name, status, detail) in &checks {
+                println!("contract: {name} {status} ({detail})");
+            }
+            println!("test: {test}");
+            println!(
+                "red-before: planned (assert required: the test is kept, the production is reverted)"
+            );
+            print!("{diffs}");
+            println!("status: preview (run with --write to execute the oracle)");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    ensure_clean_before_write(&root, &relative, file, true)?;
+    let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
+    link_local_inputs(&root, worktree.dir());
+    write_at(worktree.dir(), &relative, &before)?;
+    let before_session = ProjectSession::open(worktree.dir())?;
+    let spec = worktree_spec(
+        "python-content",
+        worktree.dir(),
+        &root,
+        &test,
+        vec![relative.display().to_string()],
+        RedRequirement::MustFail,
+    );
+    let probe = probe_before(&before_session, &spec, Some(&[]))?;
+    write_at(worktree.dir(), &relative, content)?;
+    let after_session = ProjectSession::open(worktree.dir())?;
+    let worktree_witness = finish_witness(&before_session, &after_session, &spec, probe)?;
+    let red_output = worktree_witness.red_stderr_tail.clone();
+    if worktree_witness.red_before == RedBefore::NotFailed {
+        return refused(
+            file,
+            goal,
+            "the test passes on the reverted production (UnknownWeakOracle)",
+            as_json,
+        );
+    }
+    if !worktree_witness.passed() {
+        if as_json {
+            crate::json_out::print(
+                json!({
+                    "status": "refused",
+                    "file": file,
+                    "goal": goal,
+                    "reason": "the suite failed on the content",
+                    "test": test,
+                    "stderr": witness_output(&worktree_witness),
+                    "witness": worktree_witness.to_json(),
+                }),
+                Path::new(file),
+            )?;
+        } else {
+            println!("content: {file}");
+            println!("status: refused (the suite failed on the content)");
+            println!("{}", witness_output(&worktree_witness));
+        }
+        return Ok(ExitCode::from(1));
+    }
+    let red = if worktree_witness.red_compile {
+        "compile"
+    } else {
+        "assert"
+    };
+    let applied = crate::plan::apply_file_at_postcondition(
+        &root,
+        &relative,
+        Some(before.as_str()),
+        content,
+        "python content heal",
+    )
+    .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    let backup = applied.backup.clone();
+    let restore = format!("rheo undo --root {}", root.display());
+    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let receipt = crate::receipt::write_heal_receipt(
+        &root,
+        json!({
+            "semantics": "content/v1",
+            "file": file,
+            "goal": goal,
+            "intent": intent_label(intent),
+            "kind": "python",
+            "syntax": "ok",
+            "functions": ledger_json,
+            "checks": checks_json,
+            "test": test,
+            "red": red,
+            "red_stderr": red_output,
+            "before": digest(&before),
+            "after": digest(&written),
+            "backup": backup.display().to_string(),
+            "plan_id": applied.plan_id,
+            "plan_hash": applied.plan_hash,
+            "snapshot_before": applied.snapshot_before,
+            "snapshot_after": applied.snapshot_after,
+            "policy_digest": ProjectSession::open(&root)
+                .map(|session| session.policy_digest().to_string())
+                .unwrap_or_default(),
+            "plan_receipt": applied.receipt.display().to_string(),
+            "witness": applied.witness.as_ref().map(Witness::to_json),
+            "worktree_witness": worktree_witness.to_json(),
+        }),
+    )?;
+    if as_json {
+        crate::json_out::print(
+            json!({
+                "status": "written",
+                "file": file,
+                "goal": goal,
+                "intent": intent_label(intent),
+                "kind": "python",
+                "syntax": "ok",
+                "functions": ledger_json,
+                "checks": checks_json,
+                "test": test,
+                "red": red,
+                "backup": backup.display().to_string(),
+                "restore": restore,
+                "plan_receipt": applied.receipt.display().to_string(),
+                "receipt": receipt,
+                "worktree_witness": worktree_witness.to_json(),
+            }),
+            Path::new(file),
+        )?;
+    } else {
+        println!("content: {file}");
+        println!("intent: {}", intent_label(intent));
+        println!("functions: {ledger_text}");
+        for (name, status, detail) in &checks {
+            println!("contract: {name} {status} ({detail})");
+        }
+        println!("test: {test}");
+        println!("status: written (suite green; red-before: {red})");
         println!("backup: {}", backup.display());
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
@@ -1224,6 +1516,10 @@ fn coverage_content(
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
     let test = test_command_for(&root, Path::new(file))?;
+    let kind = rheo_code::code_reader::adapter_for(Path::new(file))
+        .and_then(|adapter| adapter.language)
+        .map(|language| language.name().to_ascii_lowercase())
+        .unwrap_or_else(|| "code".to_string());
     if !write {
         if as_json {
             crate::json_out::print(
@@ -1305,7 +1601,7 @@ fn coverage_content(
             "file": file,
             "goal": goal,
             "intent": intent_label(intent),
-            "kind": "rust",
+            "kind": kind,
             "coverage": true,
             "before": digest(before),
             "after": digest(&written),
@@ -1616,9 +1912,7 @@ fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
         } else {
             "."
         };
-        return Ok(format!(
-            "python3 -B -m unittest discover -s {start} -p 'test*.py'"
-        ));
+        return Ok(rheo_host::update::py_test_command(start));
     }
     let base = test_command(root, file)?;
     let parent = file
