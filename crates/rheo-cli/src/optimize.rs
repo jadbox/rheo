@@ -56,11 +56,11 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
         index += 1;
     }
     let target = target.unwrap_or_else(|| ".".to_string());
-    // A function target names its file: `FILE:FN` becomes `fn FN in FILE`, the
+    // A function target names its file: `FILE:FN` becomes `FN in FILE`, the
     // prompt the rewrite engine reads; the file is the unit it rewrites.
     let (prompt, prose) = match target.rsplit_once(':') {
         Some((file, name)) if !file.is_empty() && !name.is_empty() && Path::new(file).exists() => {
-            (format!("optimize fn {name} in {file}"), false)
+            (format!("optimize {name} in {file}"), false)
         }
         _ => {
             let path = Path::new(&target);

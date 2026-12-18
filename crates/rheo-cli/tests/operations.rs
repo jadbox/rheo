@@ -162,6 +162,148 @@ fn cli_and_mcp_generate_preview_share_the_plan_hash_and_structured_content() {
 }
 
 #[test]
+fn write_follow_up_is_change_anchored_and_apply_hashes_refuse_stale_hints() {
+    let root = scratch("hint-anchor");
+    fs::create_dir_all(root.join("src")).expect("src");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"hint_anchor_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let file = root.join("src/lib.rs");
+    let before = "/// Returns the sum of values.\npub fn old(values: &[i64]) -> i64 {\n    let mut total = 0;\n    for value in values {\n        total += *value;\n    }\n    total\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn old_sums() {\n        assert_eq!(super::old(&[1, 2]), 3);\n    }\n}\n";
+    let after = "/// Returns the sum of values.\npub fn old(values: &[i64]) -> i64 {\n    let mut total = 0;\n    for value in values {\n        total += *value;\n    }\n    total\n}\n\n/// Returns the sum of values.\npub fn new(values: &[i64]) -> i64 {\n    let mut total = 0;\n    for value in values {\n        total += *value;\n    }\n    total\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn old_sums() {\n        assert_eq!(super::old(&[1, 2]), 3);\n    }\n\n    #[test]\n    fn new_sums() {\n        assert_eq!(super::new(&[3, 4]), 7);\n    }\n}\n";
+    fs::write(&file, before).expect("before");
+    assert!(git(&root, &["init", "-q"]).status.success());
+    assert!(git(&root, &["add", "."]).status.success());
+    assert!(
+        git(
+            &root,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        )
+        .status
+        .success()
+    );
+    let call = |id: u32, name: &str, arguments: Value| -> Value {
+        let mut child = Command::new(binary())
+            .args(["mcp", "serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        let request = json!({
+            "jsonrpc":"2.0",
+            "id":id,
+            "method":"tools/call",
+            "params":{"name":name,"arguments":arguments}
+        });
+        writeln!(stdin, "{request}").expect("write");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).expect("json response"))
+            .find(|response: &Value| response["id"] == id)
+            .expect("response")
+    };
+    let write = call(
+        1,
+        "change",
+        json!({
+            "path":"src/lib.rs",
+            "content":after,
+            "intent":"add duplicate helper",
+            "write":true,
+            "root":root.to_string_lossy()
+        }),
+    );
+    assert_eq!(write["result"]["isError"], false, "{write:?}");
+    let follow = &write["result"]["structuredContent"]["follow_up"];
+    assert_eq!(follow["applied"], false, "{follow:?}");
+    assert_eq!(follow["status"], "suggestions", "{follow:?}");
+    let hints = follow["hints"].as_array().expect("hints");
+    let duplicate = hints
+        .iter()
+        .find(|hint| hint["kind"] == "duplicate")
+        .unwrap_or_else(|| panic!("missing anchored duplicate hint: {hints:?}"));
+    let members = duplicate["members"].as_array().expect("members");
+    assert!(members.iter().any(|m| m.as_str().is_some_and(|m| m.ends_with(":new"))), "{duplicate}");
+    assert!(members.iter().any(|m| m.as_str().is_some_and(|m| m.ends_with(":old"))), "{duplicate}");
+    let rewrite = hints
+        .iter()
+        .find(|hint| hint["kind"] == "rewrite" && hint["function"] == "new")
+        .unwrap_or_else(|| panic!("missing rewritten new hint: {hints:?}"));
+    assert!(
+        !hints
+            .iter()
+            .any(|hint| hint["kind"] == "rewrite" && hint["function"] == "old"),
+        "untouched function leaked into rewrite hints: {hints:?}"
+    );
+    assert_eq!(
+        rewrite["apply"]["tool"], "change",
+        "rewrite hint must be applyable: {rewrite}"
+    );
+    let apply_args = rewrite["apply"]["arguments"].clone();
+    assert!(
+        apply_args["expect_hashes"]
+            .as_object()
+            .is_some_and(|hashes| hashes.contains_key("src/lib.rs:new")),
+        "{apply_args}"
+    );
+    // Changing the hinted function must refuse the apply before any write.
+    fs::write(&file, after.replace("let mut total = 0;", "let mut total = 2;")).expect("tamper");
+    let stale = call(2, "change", apply_args.clone());
+    assert_eq!(stale["result"]["isError"], true, "{stale:?}");
+    let text = stale["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(text.contains("stale_hint"), "{text}");
+    assert!(
+        fs::read_to_string(&file).expect("file").contains("let mut total = 2;"),
+        "a stale hint must not write"
+    );
+    // Restore the intended after-image, commit it, and apply the hint through
+    // the same `change` tool; only the anchored function is rewritten.
+    fs::write(&file, after).expect("restore after");
+    assert!(git(&root, &["add", "src/lib.rs"]).status.success());
+    assert!(
+        git(
+            &root,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "after",
+            ],
+        )
+        .status
+        .success()
+    );
+    let applied = call(3, "change", apply_args);
+    assert_eq!(applied["result"]["isError"], false, "{applied:?}");
+    let final_source = fs::read_to_string(&file).expect("final source");
+    let old_slice = rheo_reason::code_source::function_slice(&final_source, "old").expect("old");
+    let new_slice = rheo_reason::code_source::function_slice(&final_source, "new").expect("new");
+    assert!(old_slice.contains("let mut total = 0;"), "{old_slice}");
+    assert!(new_slice.contains("values.iter().copied().sum()"), "{new_slice}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn change_previews_an_edit_and_writes_with_an_actual_undo_backup() {
     let root = scratch("change-edit");
     fs::create_dir_all(root.join("src")).expect("src");

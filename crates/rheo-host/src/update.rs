@@ -1064,7 +1064,9 @@ fn names_call(code: &str, name: &str) -> bool {
 /// Does a test name `name`? The crate's `tests/` files and the
 /// `#[cfg(test)]` regions of its sources are scanned in masked code: a plain
 /// source mention, a comment, or a string is not a test.
-fn covering_test(crate_dir: &Path, name: &str) -> bool {
+/// Whether a crate test names `name` as a call (masked code; comments and
+/// strings do not count). Used by write follow-up coverage hints.
+pub fn covering_test(crate_dir: &Path, name: &str) -> bool {
     let mentions = |text: &str| names_call(&masked_code(text), name);
     let mut sources = Vec::new();
     collect_rs(&crate_dir.join("src"), &mut sources);

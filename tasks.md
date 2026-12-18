@@ -263,6 +263,34 @@
     contradiction check; fixed retrieval to use title/first line and made
     internal-only scope explicit. Feedback in
     `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
+- `[x]` **H1 — Change-anchored, applyable code write hints (five updates).**
+  - `[x]` **H1.1 Change-anchored, not restricted:** read changed functions from
+    the write receipt; run file-level optimize preview and same-file census
+    duplicate scan, keep local rewrites only for changed functions and
+    duplicate groups only when a changed function is a member. Untouched
+    functions are shown as explicit duplicate partners but not rewritten.
+  - `[x]` **H1.2 Applyable candidates:** structured hints carry stable `id`,
+    `kind`, `file`, `function`, `before_hash`/`after_hash`, `diff`,
+    `covering_test`, and for rewrites an `apply` `{tool: change, arguments:
+    {target, write, expect_hashes, root}}`. `change`/`edit` validate
+    `expect_hashes` before writing and refuse stale hints by name. Fixed
+    `optimize FILE:FN` target conversion (`FN in FILE` without the rejected
+    `fn ` prefix) so the apply hint resolves the function target.
+  - `[x]` **H1.3 Hint families:** rewrite (optimize), duplicate (census
+    duplicate group anchored to changed function), finding (contract violation
+    from review check), coverage (no covering test names the changed Rust
+    function). Findings/coverage carry `next`, not an automatic rewrite.
+  - `[x]` **H1.4 Budget/noise control:** cap changed functions (12), hints (16),
+    and elapsed budget (3s); skip law-pack recorded losers; one dedupe by hint
+    id; skipped counts reported. No optional verified preview (avoids slowdown).
+    Applying via `change` target does not recursively chain hints.
+  - `[x]` **H1.5 Measurement/tests:** `tests/operations.rs
+    write_follow_up_is_change_anchored_and_apply_hashes_refuse_stale_hints`
+    verifies rewrite anchoring (new only, old excluded), duplicate group
+    membership old+new, hash-guarded apply, stale refusal without write, and
+    successful anchored apply (old keeps loop, new rewrites to
+    `values.iter().copied().sum()`). Docs updated in
+    `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
 - `[ ]` **M7 — Natural codegen acceleration (remaining).** See
   `docs/experiments/2026-12-17-mcp-codegen-workflow.md`: decide whether a
   separate read-only test/verify-code tool adds value beyond `gate` and the

@@ -830,7 +830,9 @@ file shows the diff and planned red-before; a patch runs the read-only gate
 check), and `write: true` applies through the plan; `edit` is the immediate
 write alias. Writes accept optional `intent` metadata (echoed in output and
 stored in the receipt; omitted writes record `intent: unset`) and `suggest`
-(default true) to append a read-only optimize preview after a successful write;
+(default true) to append change-anchored read-only hints after a successful
+code write (rewrites, duplicate groups, contract findings, coverage) with
+stable ids, diffs, and hash-guarded `expect_hashes` apply arguments;
 `goal` remains the checked claim. Markdown preview/write shows the unified
 diff, parsed/skipped claim counts, internal contradictions, advisory library
 citations, and a bounded library comparison (exact normalized claims with a

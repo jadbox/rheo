@@ -186,7 +186,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Call `rheo-help` first for the README, build git hash, and tool guide. While writing or reviewing code: use the typed `review` tool (`path`, `mode: audit|explain|check|report`, optional `function`) or `ask` with the same prompt strings; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). Use `summarize` for a quick contract/mechanism digest and `optimize` to preview folds or dead-code candidates. Use `edit` only for a tracked file in a clean tree when a discriminating test exists; for new/untracked scaffolding use native writes and the suite, then commit first. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). After a successful write `suggest` (default true) appends a read-only optimize follow-up over changed paths; it is never applied. Use `generate_code` for a Feature document or explicit Feature prompt (preview by default; `write` applies through the gate); use `change` as the canonical plan preview/apply when unsure which write tool fits. `inspect_media` is only for local images or short videos. Prefer native read/edit tools for quick scaffolding and use Rheo for verification, review, and witnessed changes. Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Call `rheo-help` first for the README, build git hash, and tool guide. While writing or reviewing code: use the typed `review` tool (`path`, `mode: audit|explain|check|report`, optional `function`) or `ask` with the same prompt strings; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). Use `summarize` for a quick contract/mechanism digest and `optimize` to preview folds or dead-code candidates. Use `edit` only for a tracked file in a clean tree when a discriminating test exists; for new/untracked scaffolding use native writes and the suite, then commit first. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments; never apply automatically and pass `expect_hashes` from a hint so stale ones refuse. Use `generate_code` for a Feature document or explicit Feature prompt (preview by default; `write` applies through the gate); use `change` as the canonical plan preview/apply when unsure which write tool fits. `inspect_media` is only for local images or short videos. Prefer native read/edit tools for quick scaffolding and use Rheo for verification, review, and witnessed changes. Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -338,19 +338,198 @@ fn tools() -> Value {
     json!(list)
 }
 
-fn edit_paths(args: &crate::operations::EditArgs) -> Vec<String> {
-    if let Some(path) = &args.path {
-        return vec![path.clone()];
-    }
-    crate::diff::parse(&args.content)
-        .map(|patch| patch.paths())
-        .unwrap_or_default()
+const HINT_BUDGET: Duration = Duration::from_secs(3);
+const MAX_HINT_FUNCTIONS: usize = 12;
+const MAX_HINTS: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ChangedFunction {
+    file: String,
+    name: String,
 }
 
-/// A read-only optimize preview for changed paths after a successful write.
+fn receipt_functions(stdout: &str) -> Vec<ChangedFunction> {
+    let Some(receipt) = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("receipt: "))
+        .map(str::trim)
+    else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(receipt) else {
+        return Vec::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let record_file = value.get("file").and_then(Value::as_str);
+    if let Some(functions) = value.get("functions").and_then(Value::as_array) {
+        for item in functions {
+            if let Some(name) = item
+                .as_object()
+                .and_then(|object| object.get("name").and_then(Value::as_str))
+            {
+                let file = item
+                    .as_object()
+                    .and_then(|object| object.get("file").and_then(Value::as_str))
+                    .or(record_file);
+                if let Some(file) = file {
+                    out.push(ChangedFunction {
+                        file: file.to_string(),
+                        name: name.to_string(),
+                    });
+                }
+            } else if let Some(text) = item.as_str() {
+                let head = text.rsplit_once(" (").map(|(head, _)| head).unwrap_or(text);
+                if let Some((file, name)) = head.rsplit_once(':') {
+                    out.push(ChangedFunction {
+                        file: file.to_string(),
+                        name: name.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    if out.is_empty()
+        && let Some(file) = record_file
+        && let Some(name) = value.get("function").and_then(Value::as_str)
+    {
+        out.push(ChangedFunction {
+            file: file.to_string(),
+            name: name.to_string(),
+        });
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    out.retain(|item| seen.insert((item.file.clone(), item.name.clone())));
+    out
+}
+
+fn function_hash(root: &Path, file: &str, name: &str) -> Option<String> {
+    let path = if Path::new(file).is_absolute() {
+        PathBuf::from(file)
+    } else {
+        root.join(file)
+    };
+    let source = std::fs::read_to_string(path).ok()?;
+    let slice = rheo_reason::code_source::function_slice(&source, name)?;
+    Some(rheo_host::session::content_digest(slice.as_bytes()))
+}
+
+fn hint_id(parts: &[&str]) -> String {
+    let seed = parts.join("\0");
+    format!(
+        "h_{}",
+        &rheo_host::session::content_digest(seed.as_bytes())[..12]
+    )
+}
+
+fn crate_root_for(file: &Path) -> Option<PathBuf> {
+    let mut dir = file.parent()?;
+    loop {
+        if dir.join("Cargo.toml").is_file() {
+            return Some(dir.to_path_buf());
+        }
+        dir = dir.parent()?;
+    }
+}
+
+fn split_member(member: &str) -> (String, String) {
+    match member.rsplit_once(':') {
+        Some((file, name)) if !file.is_empty() && !name.is_empty() => {
+            (file.to_string(), name.to_string())
+        }
+        _ => (String::new(), member.to_string()),
+    }
+}
+
+fn hint_text(
+    hints: &[Value],
+    checked: usize,
+    files: usize,
+    skipped: usize,
+    losers: usize,
+) -> String {
+    let mut text = format!(
+        "follow-up (read-only, not applied):\n  checked: {checked} changed functions, {files} files, {} hints\n",
+        hints.len()
+    );
+    for hint in hints {
+        let id = hint["id"].as_str().unwrap_or("h_");
+        let kind = hint["kind"].as_str().unwrap_or("hint");
+        let file = hint["file"].as_str().unwrap_or("?");
+        let function = hint["function"].as_str().unwrap_or("?");
+        match kind {
+            "rewrite" => {
+                let covering = hint["covering_test"].as_bool().unwrap_or(false);
+                text.push_str(&format!(
+                    "  hint {id} [rewrite] {file}:{function} (covering test: {covering})\n"
+                ));
+                if !hint["apply"].is_null() {
+                    text.push_str(&format!(
+                        "    apply: {}\n",
+                        serde_json::to_string(&hint["apply"]).unwrap_or_default()
+                    ));
+                }
+                if let Some(diff) = hint["diff"].as_str()
+                    && !diff.is_empty()
+                {
+                    text.push_str(diff);
+                }
+            }
+            "duplicate" => {
+                let members = hint["members"]
+                    .as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                text.push_str(&format!(
+                    "  hint {id} [duplicate] {file}:{function} shares body with {members}\n"
+                ));
+                if let Some(next) = hint["next"].as_str() {
+                    text.push_str(&format!("    next: {next}\n"));
+                }
+            }
+            "finding" => {
+                text.push_str(&format!(
+                    "  hint {id} [finding] {file}:{function} — {}\n",
+                    hint["detail"].as_str().unwrap_or("contract finding")
+                ));
+                if let Some(next) = hint["next"].as_str() {
+                    text.push_str(&format!("    next: {next}\n"));
+                }
+            }
+            "coverage" => {
+                text.push_str(&format!(
+                    "  hint {id} [coverage] {file}:{function} — no covering test names it\n"
+                ));
+                if let Some(next) = hint["next"].as_str() {
+                    text.push_str(&format!("    next: {next}\n"));
+                }
+            }
+            _ => {}
+        }
+    }
+    if skipped > 0 || losers > 0 {
+        text.push_str(&format!(
+            "  skipped: {skipped} budget, {losers} recorded losers\n"
+        ));
+    }
+    text
+}
+
+/// A read-only, change-anchored follow-up after a successful code write.
+/// Local rewrites target changed functions; duplicate/fold relations are
+/// scanned over the file but kept only when a changed function is a member.
 /// It is appended after the write receipt and never changes the write result.
 fn follow_up_for_edit(
     operation: &crate::operations::Operation,
+    stdout: &str,
 ) -> Option<(String, Value)> {
     let crate::operations::Operation::Edit(args) = operation else {
         return None;
@@ -358,144 +537,301 @@ fn follow_up_for_edit(
     if !args.write || !args.suggest {
         return None;
     }
-    let paths: Vec<String> = edit_paths(args)
-        .into_iter()
-        .filter(|path| !rheo_code::code_reader::is_prose_path(Path::new(path)))
-        .collect();
-    if paths.is_empty() {
+    let mut changed = receipt_functions(stdout);
+    changed.retain(|item| !rheo_code::code_reader::is_prose_path(Path::new(&item.file)));
+    if changed.is_empty() {
         return None;
     }
-    let root = operation_root(operation).display().to_string();
-    let mut text = String::from("follow-up (read-only, not applied):\n");
-    let mut reports = Vec::new();
-    let mut has_suggestions = false;
-    let mut has_error = false;
-    for path in paths {
+    let root_path = operation_root(operation);
+    let root = root_path.display().to_string();
+    let start = Instant::now();
+    let total_changed = changed.len();
+    let truncated = total_changed.saturating_sub(MAX_HINT_FUNCTIONS);
+    changed.truncate(MAX_HINT_FUNCTIONS);
+
+    let mut by_file: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for item in &changed {
+        let file = if Path::new(&item.file).is_absolute() {
+            Path::new(&item.file)
+                .strip_prefix(&root_path)
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|_| item.file.clone())
+        } else {
+            item.file.clone()
+        };
+        by_file.entry(file).or_default().push(item.name.clone());
+    }
+
+    let mut hints: Vec<Value> = Vec::new();
+    let mut seen_ids = std::collections::BTreeSet::new();
+    let mut skipped = truncated;
+    let mut losers = 0usize;
+    let mut files_checked = 0usize;
+
+    for (file, names) in by_file {
+        if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
+            skipped += names.len();
+            continue;
+        }
+        files_checked += 1;
+        let abs = if Path::new(&file).is_absolute() {
+            PathBuf::from(&file)
+        } else {
+            root_path.join(&file)
+        };
+        let source = match std::fs::read_to_string(&abs) {
+            Ok(source) => source,
+            Err(_) => continue,
+        };
+
+        // Rewrites: scan the file for relations, keep only changed functions.
         let follow = crate::operations::Operation::Optimize(crate::operations::OptimizeArgs {
-            target: path.clone(),
+            target: file.clone(),
             write: false,
             lossy: false,
             json: true,
             root: Some(root.clone()),
         });
-        match crate::operations::execute_in_process(&follow) {
-            Ok(result) => {
-                let success =
-                    matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
-                let value = serde_json::from_str::<Value>(result.stdout.trim()).ok();
-                let status = value
-                    .as_ref()
-                    .and_then(|value| value.get("status").and_then(Value::as_str))
-                    .unwrap_or("unknown");
-                let edits = value
-                    .as_ref()
-                    .and_then(|value| value.get("edits").and_then(Value::as_array))
-                    .map(Vec::len)
-                    .unwrap_or(0);
-                let folds = value
-                    .as_ref()
-                    .and_then(|value| value.get("folds").and_then(Value::as_array))
-                    .map(Vec::len)
-                    .unwrap_or(0);
-                let refused = value
-                    .as_ref()
-                    .and_then(|value| value.get("refused").and_then(Value::as_array))
-                    .map(Vec::len)
-                    .unwrap_or(0);
-                let effective_status = if !success {
-                    "error"
-                } else if edits == 0 && folds == 0 {
-                    "none"
-                } else {
-                    status
-                };
-                if success && status == "proposed" {
-                    has_suggestions = true;
-                }
-                if !success {
-                    has_error = true;
-                }
-                text.push_str(&format!(
-                    "  {path}: {} ({} edits, {} folds, {} refused)\n",
-                    effective_status, edits, folds, refused
-                ));
-                let apply_hint = format!("rheo optimize {path} --write");
-                if let Some(value) = &value
-                    && (edits > 0 || folds > 0)
+        if let Ok(result) = crate::operations::execute_in_process(&follow) {
+            let success = matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
+            if success
+                && let Ok(value) = serde_json::from_str::<Value>(result.stdout.trim())
+            {
+                let pack = rheo_reason::law_pack::local();
+                for edit in value
+                    .get("edits")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
                 {
-                    text.push_str(&format!(
-                        "    apply: {apply_hint} (preview only; applying runs its own gate)\n"
-                    ));
-                    for edit in value
-                        .get("edits")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                    {
-                        let name = edit
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("?");
-                        let covering = edit
-                            .get("applies")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false);
-                        text.push_str(&format!(
-                            "    edit: {name} (covering test: {covering})\n"
-                        ));
-                        let before = edit.get("before").and_then(Value::as_str).unwrap_or("");
-                        let after = edit.get("after").and_then(Value::as_str).unwrap_or("");
-                        if !before.is_empty() || !after.is_empty() {
-                            text.push_str(&rheo_host::docdrift::unified_diff(
-                                Path::new(&format!("{path}:{name}")),
-                                before,
-                                after,
-                            ));
-                        }
+                    if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
+                        skipped += 1;
+                        continue;
                     }
-                    for fold in value
-                        .get("folds")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
+                    let edit_name = edit.get("name").and_then(Value::as_str).unwrap_or("?");
+                    let base_name = edit_name.split(" (").next().unwrap_or(edit_name);
+                    if !names.iter().any(|name| name == base_name || name == edit_name) {
+                        continue;
+                    }
+                    let before = edit.get("before").and_then(Value::as_str).unwrap_or("");
+                    if pack
+                        .as_ref()
+                        .is_some_and(|pack| pack.skips_body(before))
                     {
-                        if let Some(fold) = fold.as_str() {
-                            text.push_str(&format!("    fold: {fold}\n"));
-                        }
+                        losers += 1;
+                        continue;
+                    }
+                    let after = edit.get("after").and_then(Value::as_str).unwrap_or("");
+                    let covering = edit
+                        .get("applies")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let diff = rheo_host::docdrift::unified_diff(
+                        Path::new(&format!("{file}:{base_name}")),
+                        before,
+                        after,
+                    );
+                    let id = hint_id(&["rewrite", &file, base_name, before, after]);
+                    if !seen_ids.insert(id.clone()) {
+                        continue;
+                    }
+                    let before_hash = function_hash(&root_path, &file, base_name);
+                    let apply = before_hash.as_ref().map(|hash| {
+                        let mut hashes = serde_json::Map::new();
+                        hashes.insert(
+                            format!("{file}:{base_name}"),
+                            Value::String(hash.clone()),
+                        );
+                        json!({
+                            "tool": "change",
+                            "arguments": {
+                                "target": format!("{file}:{base_name}"),
+                                "write": true,
+                                "expect_hashes": hashes,
+                                "root": root,
+                            }
+                        })
+                    });
+                    hints.push(json!({
+                        "id": id,
+                        "kind": "rewrite",
+                        "source": "optimize",
+                        "file": file,
+                        "function": base_name,
+                        "covering_test": covering,
+                        "before_hash": before_hash,
+                        "after_hash": rheo_host::session::content_digest(after.as_bytes()),
+                        "before": before,
+                        "after": after,
+                        "diff": diff,
+                        "apply": apply.unwrap_or(Value::Null),
+                    }));
+                }
+            }
+        }
+
+        // Relational duplicate bodies: keep groups anchored at a changed name.
+        let facts = rheo_rust::census::bodies_in_source(Path::new(&file), &source);
+        for group in rheo_rust::census::duplicate_groups(&facts) {
+            let anchored = group.members.iter().find_map(|member| {
+                let (member_file, member_name) = split_member(member);
+                (member_file == file && names.iter().any(|name| name == &member_name))
+                    .then_some((member_file, member_name))
+            });
+            let Some((anchor_file, anchor_name)) = anchored else {
+                continue;
+            };
+            if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
+                skipped += 1;
+                continue;
+            }
+            let id = hint_id(&["duplicate", &file, &anchor_name, &group.key]);
+            if !seen_ids.insert(id.clone()) {
+                continue;
+            }
+            hints.push(json!({
+                "id": id,
+                "kind": "duplicate",
+                "source": "census",
+                "file": anchor_file,
+                "function": anchor_name,
+                "members": group.members,
+                "next": "merge or reuse this duplicate group; run change after review",
+            }));
+        }
+
+        // Findings and coverage for each changed function.
+        for name in &names {
+            if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
+                skipped += 1;
+                continue;
+            }
+            let review = crate::operations::Operation::Review(crate::operations::ReviewArgs {
+                path: file.clone(),
+                mode: "check".to_string(),
+                function: Some(name.clone()),
+                root: Some(root.clone()),
+            });
+            if let Ok(result) = crate::operations::execute_in_process(&review) {
+                let output = String::from_utf8_lossy(result.stdout.as_bytes()).to_string();
+                if let Some(detail) = output
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| line.starts_with("contract: violated"))
+                {
+                    let id = hint_id(&["finding", &file, name, detail]);
+                    if seen_ids.insert(id.clone()) {
+                        hints.push(json!({
+                            "id": id,
+                            "kind": "finding",
+                            "source": "check",
+                            "file": file,
+                            "function": name,
+                            "detail": detail,
+                            "next": "align the documented contract and the body; run change after review",
+                        }));
                     }
                 }
-                reports.push(json!({
-                    "path": path,
-                    "status": effective_status,
-                    "edits": edits,
-                    "folds": folds,
-                    "refused": refused,
-                    "apply_hint": apply_hint,
-                    "report": value,
-                }));
             }
-            Err(reason) => {
-                has_error = true;
-                text.push_str(&format!("  {path}: error: {reason}\n"));
-                reports.push(json!({
-                    "path": path,
-                    "status": "error",
-                    "reason": reason,
-                }));
+            if Path::new(&file).extension().is_some_and(|ext| ext == "rs")
+                && let Some(crate_dir) = crate_root_for(&abs)
+            {
+                let bare = name.rsplit('.').next().unwrap_or(name);
+                if !rheo_host::update::covering_test(&crate_dir, bare) {
+                    let id = hint_id(&["coverage", &file, bare]);
+                    if seen_ids.insert(id.clone()) {
+                        hints.push(json!({
+                            "id": id,
+                            "kind": "coverage",
+                            "source": "test-census",
+                            "file": file,
+                            "function": bare,
+                            "next": format!("add or strengthen a test that calls `{bare}`"),
+                        }));
+                    }
+                }
             }
         }
     }
-    let status = if has_error {
-        "partial"
-    } else if has_suggestions {
+
+    let status = if !hints.is_empty() {
         "suggestions"
     } else {
         "none"
     };
+    let checked = changed.len();
+    let text = hint_text(&hints, checked, files_checked, skipped, losers);
     Some((
         text,
-        json!({"applied": false, "status": status, "paths": reports}),
+        json!({
+            "applied": false,
+            "status": status,
+            "changed_functions": changed.iter().map(|item| format!("{}:{}", item.file, item.name)).collect::<Vec<_>>(),
+            "hints": hints,
+            "checked": {"changed_functions": checked, "files": files_checked},
+            "skipped": {"budget": skipped, "recorded_losers": losers},
+        }),
     ))
+}
+
+/// Apply-time guard for a hint: hash-check every named file or function body
+/// before the write runs. A stale hint refuses; the write does not begin.
+fn validate_expect_hashes(
+    arguments: &Value,
+    operation: &crate::operations::Operation,
+) -> Result<(), String> {
+    let Some(expected) = arguments.get("expect_hashes") else {
+        return Ok(());
+    };
+    if expected.is_null() {
+        return Ok(());
+    }
+    let Some(map) = expected.as_object() else {
+        return Err("`expect_hashes` must be an object of `path[:function]` -> digest".to_string());
+    };
+    let root = operation_root(operation);
+    for (key, value) in map {
+        let expected = value
+            .as_str()
+            .ok_or_else(|| format!("`expect_hashes[{key}]` must be a string digest"))?;
+        let whole = if Path::new(key).is_absolute() {
+            PathBuf::from(key)
+        } else {
+            root.join(key)
+        };
+        let (path, function) = if whole.is_file() {
+            (whole, None)
+        } else if let Some((file, name)) = key.rsplit_once(':') {
+            let path = if Path::new(file).is_absolute() {
+                PathBuf::from(file)
+            } else {
+                root.join(file)
+            };
+            if path.is_file() {
+                (path, Some(name.to_string()))
+            } else {
+                return Err(format!("stale_hint: `{key}` does not name a file or body"));
+            }
+        } else {
+            return Err(format!("stale_hint: `{key}` does not name a file or body"));
+        };
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| format!("stale_hint: {}: {error}", path.display()))?;
+        let actual = if let Some(function) = function {
+            let slice = rheo_reason::code_source::function_slice(&text, &function)
+                .ok_or_else(|| format!("stale_hint: `{key}` is not a body"))?;
+            rheo_host::session::content_digest(slice.as_bytes())
+        } else {
+            rheo_host::session::content_digest(text.as_bytes())
+        };
+        if actual != expected {
+            return Err(format!(
+                "stale_hint: `{key}` changed since the hint (expected {expected}, got {actual})"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn attach_edit_intent(mut structured: Value, operation: &crate::operations::Operation) -> Value {
@@ -521,6 +857,20 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         .unwrap_or_else(|| json!({}));
     let operation = crate::operations::parse(name, &arguments)?;
     let canonical = operation.canonical_name();
+    if let Err(reason) = validate_expect_hashes(&arguments, &operation) {
+        let root = operation.root();
+        log_usage(canonical, 0, true, root);
+        return Ok(json!({
+            "content": [{"type": "text", "text": reason}],
+            "structuredContent": {
+                "status": "error",
+                "operation": canonical,
+                "error_code": "stale_hint",
+                "message": reason
+            },
+            "isError": true
+        }));
+    }
     if matches!(operation, crate::operations::Operation::Help) {
         let started = Instant::now();
         let text = rheo_host::readme_text();
@@ -642,7 +992,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             !success
         };
         let follow_up = if !is_error {
-            follow_up_for_edit(&operation)
+            follow_up_for_edit(&operation, &result.stdout)
         } else {
             None
         };
@@ -724,7 +1074,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             }));
         }
     };
-    let mut content = String::from_utf8_lossy(&output.stdout).to_string();
+    let stdout_text = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut content = stdout_text.clone();
     content.push_str(&String::from_utf8_lossy(&output.stderr));
     // `ask`/`review` answer with a verdict: a contract finding exits 1 and is
     // the answer, not a failed tool call. A write that refuses stays an error.
@@ -734,7 +1085,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         !output.status.success()
     };
     let follow_up = if !is_error {
-        follow_up_for_edit(&operation)
+        follow_up_for_edit(&operation, &stdout_text)
     } else {
         None
     };

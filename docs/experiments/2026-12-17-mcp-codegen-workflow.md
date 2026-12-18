@@ -255,6 +255,33 @@ Prototype landed on the write path:
   is refused with `isError: true`; valid associative claim remains unknown (no
   matching retrieved sentence) rather than falsely refused.
 
+## H1 change-anchored, applyable write hints
+
+- **Anchored scan:** changed functions come from the heal receipt; optimize
+  preview scans the file but only rewrites whose function changed are kept;
+  duplicates from `census::duplicate_groups` are kept when a changed function
+  is a member (partner functions are shown explicitly, untouched functions are
+  never rewritten). Markdown/prose paths skip hints.
+- **Structured candidates:** each hint has stable `id` (`h_<digest>`), `kind`
+  (`rewrite|duplicate|finding|coverage`), `file`, `function`,
+  `before_hash`/`after_hash`, `diff`, `covering_test`, and rewrite `apply`
+  arguments (`change` with `target`, `write: true`, `expect_hashes`, `root`).
+  `expect_hashes` is validated before any MCP write; mismatch returns
+  `stale_hint` and writes nothing. `optimize FILE:FN` now builds `FN in FILE`
+  (the rejected `fn ` prefix broke the apply target).
+- **Families:** optimize rewrites, anchored duplicate groups, contract
+  findings from typed `review check` (`contract: violated`), and Rust coverage
+  findings from `covering_test` (no hot-path test names it). No optional
+  verified preview; budget 3s, max 12 changed functions, max 16 hints, skip
+  law-pack recorded losers, dedupe by id.
+- **Falsifier/measurement:** `cargo test -p rheo-cli --test operations
+  write_follow_up_is_change_anchored_and_apply_hashes_refuse_stale_hints`
+  passes: old unchanged function has no rewrite hint, duplicate group includes
+  old+new, rewrite apply has expect_hashes, stale tamper refuses before write,
+  and successful apply rewrites only `new` (old keeps its loop). Existing
+  operations/MCP/content tests pass; hints remain advisory and
+  `follow_up.applied` is always false.
+
 ## Plan for natural codegen improvement
 
 1. **Discoverability first (landed).** `rheo-help` + code-first instructions +
