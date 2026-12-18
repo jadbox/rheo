@@ -73,6 +73,23 @@ fn a_tuple_pattern_rebuilds_and_a_shape_outside_refuses_by_name() {
 // `check <path>:<fn>` is the file's own read-only report narrowed to the
 // named body, not a rebuild: the verdict is the check's word, `exact`.
 #[test]
+fn a_python_function_rebuilds_its_own_body() {
+    let dir = std::env::temp_dir().join(format!("rheo-rebuild-py-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("math.py");
+    fs::write(
+        &path,
+        "def sign(x):\n    if x > 0:\n        return 1\n    return 0\n",
+    )
+    .unwrap();
+    let (stdout, stderr, code) = rebuild(&path, "sign");
+    assert!(stdout.contains("identical"), "{stdout:?} {stderr:?}");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_typescript_function_is_checked_by_name() {
     let dir = std::env::temp_dir().join(format!("rheo-rebuild-ts-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

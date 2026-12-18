@@ -84,6 +84,31 @@ impl rheo_reason::adapter::CodeAdapter for RustAdapter {
         rheo_reason::adapter::documented_contract(source, name)
     }
 
+    fn doc_claim(&self, source: &str, name: &str) -> Option<(String, usize)> {
+        let (start, _) = rheo_reason::adapter::rust_function_range(source, name)?;
+        let line_start = source[..start].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let before = &source[..line_start];
+        let lines: Vec<&str> = before.lines().collect();
+        let mut collected = Vec::new();
+        let mut index = lines.len();
+        while index > 0 {
+            let trimmed = lines[index - 1].trim_start();
+            if let Some(text) = trimmed.strip_prefix("///") {
+                collected.push(text.trim().to_string());
+                index -= 1;
+            } else if trimmed.is_empty() && collected.is_empty() {
+                index -= 1;
+            } else {
+                break;
+            }
+        }
+        if collected.is_empty() {
+            return None;
+        }
+        collected.reverse();
+        Some((collected.join(" "), index + 1))
+    }
+
     fn contract_verdict(
         &self,
         source: &str,

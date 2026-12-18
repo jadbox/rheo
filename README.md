@@ -793,9 +793,10 @@ rheo overview src/lib.rs
   runs the changed functions' `Raises:` contract, checks an explicit goal
   against the body/docstring, runs `unittest` (with a bare pytest-style
   fallback), and requires red-before; a new `.py` file is syntax-gated.
-  A `.py` diff write runs the same suite with red-before (`python3 -B`); the
-  diff write handles `.rs`/`.py`/`.md`/`.txt`. MCP follow-up hints are bounded
-  to changed functions and skip oversized scans.
+  TypeScript existing whole-file and diff writes run the same red-before gate
+  with `node --test`; Python also supports `rebuild`. The diff write handles
+  `.rs`/`.py`/`.ts`/`.tsx`/`.js`/`.mjs`/`.cjs`/`.md`/`.txt`. MCP follow-up
+  hints are bounded to changed functions and skip oversized scans.
 - **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
   scope); `2` is a contradiction. Each names a next step; JSON carries `next`.
 

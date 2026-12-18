@@ -155,7 +155,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             language: Some(Language::TypeScript),
             verbs: ALL,
             declarations: true,
-            diff_gate: false,
+            diff_gate: true,
         },
     ),
     (
@@ -164,8 +164,8 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             name: "Python",
             language: Some(Language::Python),
             // The Python emitter consumes the shared body IR; `check`,
-            // `write`, and `optimize` are the passes it joins.
-            verbs: &[Verb::Read, Verb::Check, Verb::Synthesize, Verb::Optimize],
+            // `write`, `rebuild`, and `optimize` are the passes it joins.
+            verbs: ALL,
             declarations: true,
             diff_gate: true,
         },
@@ -1429,6 +1429,8 @@ mod tests {
     fn a_generated_tree_is_outside_the_project_source() {
         assert!(skipped_dir("generated"));
         assert!(skipped_dir("target"));
+        assert!(skipped_dir("tmpagent"));
+        assert!(skipped_dir("tmpagents"));
         assert!(skipped_dir("tests"));
         assert!(skipped_dir(".git"));
         assert!(!skipped_dir("src"));
@@ -1640,13 +1642,15 @@ mod tests {
         }
         let python = adapter_for(Path::new("a.py")).expect("Python reads");
         assert_eq!(python.language, Some(Language::Python));
-        assert_eq!(
-            python.verbs,
-            &[Verb::Read, Verb::Check, Verb::Synthesize, Verb::Optimize][..]
-        );
+        assert_eq!(python.verbs, &all[..]);
         assert_eq!(
             python.capabilities(),
-            "Python reads, checks, synthesizes, optimizes"
+            "Python reads, checks, optimizes, rebuilds, synthesizes"
+        );
+        assert!(python.diff_gate, "Python has a behavioral diff gate");
+        assert!(
+            adapter_for(Path::new("a.ts")).expect("TS").diff_gate,
+            "TypeScript has a behavioral diff gate"
         );
 
         for path in ["a.go", "a.c", "a.cc", "a.cpp", "a.h", "a.hpp", "a.java"] {

@@ -653,55 +653,16 @@ fn lower_first(text: &str) -> String {
     }
 }
 
-/// The contiguous `///` block immediately above the function: its text and
-/// the top line number. A blank line ends the block; an attribute is not a
-/// doc sentence.
-fn doc_comment(source: &str, line_start: usize) -> Option<(String, usize)> {
-    let before = &source[..line_start];
-    let mut lines: Vec<&str> = before.lines().collect();
-    let mut collected = Vec::new();
-    let mut doc_line = 0usize;
-    while let Some(line) = lines.pop() {
-        let trimmed = line.trim_start();
-        if let Some(text) = trimmed.strip_prefix("///") {
-            collected.push(text.trim().to_string());
-            doc_line = lines.len() + 1;
-        } else if trimmed.is_empty() && collected.is_empty() {
-            continue;
-        } else {
-            break;
-        }
-    }
-    if collected.is_empty() {
-        return None;
-    }
-    collected.reverse();
-    Some((collected.join(" "), doc_line))
-}
-
 /// The doc claim of a named function, when its slice starts with `///` lines.
 /// One reader for the content gate and the diff write.
 pub(crate) fn doc_claim(source: &str, name: &str) -> Option<(String, usize)> {
-    let slice = rheo_reason::adapter::function_slice(source, name)?;
-    let at = source.find(slice)?;
-    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    doc_comment(source, line_start)
+    rheo_code::code_reader::reader(rheo_code::code_reader::Language::Rust).doc_claim(source, name)
 }
 
 /// The documented claim of `name` in the file's own language: Rust `///`,
-/// Python docstring. Used by goal checks and Python whole-file writes.
+/// Python docstring, TypeScript JSDoc. Used by goal checks and whole-file writes.
 pub(crate) fn doc_claim_for(file: &str, source: &str, name: &str) -> Option<(String, usize)> {
-    if language_for(file) == rheo_code::code_reader::Language::Python {
-        let key = name
-            .strip_suffix(".setter")
-            .or_else(|| name.strip_suffix(".deleter"))
-            .unwrap_or(name);
-        return rheo_py::docstrings(source)
-            .into_iter()
-            .find(|doc| doc.owner == key)
-            .map(|doc| (doc.text, doc.line));
-    }
-    doc_claim(source, name)
+    rheo_code::code_reader::reader(language_for(file)).doc_claim(source, name)
 }
 
 /// `rheo heal <FILE:FN> --goal CLAIM [--write]`: preview the healed function,

@@ -443,6 +443,18 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M17 — Rust/Python/TypeScript capability parity.** TypeScript now
+  has `diff_gate: true`, a `node --test --test-reporter=tap` suite command, and
+  the shared script content gate (whole-file existing writes, red-before,
+  contracts/goals, receipts). Python has `Verb::Rebuild` with `rebuild_py`.
+  Shared adapter methods now cover syntax checks, doc claims, and TS test
+  commands; `script_content` serves Python and TypeScript uniformly. Project
+  scans skip both `tmpagent` and `tmpagents` scratch trees. Falsifiers:
+  `a_typescript_function_change_is_written_after_green_and_red`,
+  `a_typescript_patch_is_written_after_green_and_red`,
+  `a_python_function_rebuilds_its_own_body`; Rust/Python/TS live checks and
+  suites green; clippy clean. Residual: Python optimizer depth is still shared
+  line laws plus re-emission, not Rust's full transform suite.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

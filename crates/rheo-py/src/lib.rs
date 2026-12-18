@@ -4209,6 +4209,43 @@ impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
         Some(py_test_command(start))
     }
 
+    fn syntax_check(&self, source: &str) -> Result<(), String> {
+        use std::io::Write;
+        let mut child = std::process::Command::new("python3")
+            .args(["-c", "import ast,sys; ast.parse(sys.stdin.read())"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("python3 is required for the syntax gate: {error}"))?;
+        child
+            .stdin
+            .as_mut()
+            .ok_or("python3 has no stdin")?
+            .write_all(source.as_bytes())
+            .map_err(|error| format!("python3 stdin: {error}"))?;
+        drop(child.stdin.take());
+        let output = child
+            .wait_with_output()
+            .map_err(|error| format!("python3: {error}"))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+        }
+    }
+
+    fn doc_claim(&self, source: &str, name: &str) -> Option<(String, usize)> {
+        let key = name
+            .strip_suffix(".setter")
+            .or_else(|| name.strip_suffix(".deleter"))
+            .unwrap_or(name);
+        docstrings(source)
+            .into_iter()
+            .find(|doc| doc.owner == key)
+            .map(|doc| (doc.text, doc.line))
+    }
+
     fn function_names(&self, source: &str) -> Vec<String> {
         function_names(source)
     }

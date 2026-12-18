@@ -213,7 +213,18 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         "json" | "yaml" | "yml" => crate::receipt::structured_heal(file, content, write, as_json),
         "md" | "txt" => prose_content(file, content, goal, intent, write, as_json),
         "rs" => rust_content(file, content, options),
-        "py" => python_content(file, content, options),
+        "py" => script_content(
+            file,
+            content,
+            rheo_code::code_reader::Language::Python,
+            options,
+        ),
+        "ts" | "tsx" | "js" | "mjs" | "cjs" => script_content(
+            file,
+            content,
+            rheo_code::code_reader::Language::TypeScript,
+            options,
+        ),
         "wgsl" => Err(
             "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
              (read-only), or edit the file outside Rheo."
@@ -226,45 +237,25 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
     }
 }
 
-// ---------------------------------------------------------------- python
+// ---------------------------------------------------------------- script
 
-fn python_syntax(content: &str) -> Result<(), String> {
-    use std::io::Write;
-    let mut child = Command::new("python3")
-        .args(["-c", "import ast,sys; ast.parse(sys.stdin.read())"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("heal: python3 is required for the syntax gate: {error}"))?;
-    child
-        .stdin
-        .as_mut()
-        .ok_or("heal: python3 has no stdin")?
-        .write_all(content.as_bytes())
-        .map_err(|error| format!("heal: python3 stdin: {error}"))?;
-    drop(child.stdin.take());
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("heal: python3: {error}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-    }
-}
-
-/// A new `.py` file has no tracked before-image to revert; `ast.parse` is the
-/// gate and the receipt says `red: none (syntax)`.
-fn python_syntax_only(
+/// A new script file has no tracked before-image to revert; the adapter's
+/// syntax check is the gate and the receipt says `red: none (syntax)`.
+#[allow(clippy::too_many_arguments)]
+fn syntax_only_content(
     file: &str,
     content: &str,
     before: &str,
-    goal: Option<&str>,
-    intent: Option<&str>,
-    write: bool,
-    as_json: bool,
+    gate: GateOptions<'_>,
+    kind: &str,
 ) -> Result<ExitCode, String> {
+    let GateOptions {
+        goal,
+        intent,
+        write,
+        as_json,
+        ..
+    } = gate;
     if !write {
         if as_json {
             crate::json_out::print(
@@ -273,7 +264,7 @@ fn python_syntax_only(
                     "file": file,
                     "goal": goal,
                     "intent": intent_label(intent),
-                    "kind": "python",
+                    "kind": kind,
                     "syntax": "ok",
                     "red": "none (syntax-only; no suite)",
                 }),
@@ -298,7 +289,7 @@ fn python_syntax_only(
         &relative,
         existed.then_some(before),
         content,
-        "python content heal",
+        "script content heal",
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.backup.clone();
@@ -311,7 +302,7 @@ fn python_syntax_only(
             "file": file,
             "goal": goal,
             "intent": intent_label(intent),
-            "kind": "python",
+            "kind": kind,
             "syntax": "ok",
             "red": "none (syntax)",
             "before": digest(before),
@@ -335,7 +326,7 @@ fn python_syntax_only(
                 "file": file,
                 "goal": goal,
                 "intent": intent_label(intent),
-                "kind": "python",
+                "kind": kind,
                 "syntax": "ok",
                 "red": "none (syntax)",
                 "backup": backup.display().to_string(),
@@ -357,12 +348,13 @@ fn python_syntax_only(
     Ok(ExitCode::SUCCESS)
 }
 
-/// An existing `.py` production write runs the same law as Rust: syntax,
-/// changed functions, documented `Raises:` contract, suite, and red-before.
+/// An existing script production write runs the shared gate: adapter syntax,
+/// changed functions, contracts, explicit goal, suite, and red-before.
 /// A test file is a coverage write. A new file keeps the syntax route.
-fn python_content(
+fn script_content(
     file: &str,
     content: &str,
+    language: rheo_code::code_reader::Language,
     options: GateOptions<'_>,
 ) -> Result<ExitCode, String> {
     let GateOptions {
@@ -380,18 +372,30 @@ fn python_content(
     if before == content {
         return refused(file, goal, "the content is unchanged", as_json);
     }
-    if let Err(reason) = python_syntax(content) {
-        return refused(file, goal, &format!("python syntax: {reason}"), as_json);
+    let adapter = rheo_code::code_reader::reader(language);
+    let kind = adapter.name().to_ascii_lowercase();
+    if let Err(reason) = adapter.syntax_check(content) {
+        return refused(file, goal, &format!("{kind} syntax: {reason}"), as_json);
     }
     if !Path::new(file).exists() || before.is_empty() {
-        return python_syntax_only(file, content, &before, goal, intent, write, as_json);
+        return syntax_only_content(
+            file,
+            content,
+            &before,
+            GateOptions {
+                goal,
+                intent,
+                suite,
+                write,
+                as_json,
+            },
+            &kind,
+        );
     }
     if is_test_path(file) {
         return coverage_content(file, content, &before, options);
     }
-    let language = rheo_code::code_reader::Language::Python;
-    let changed =
-        rheo_code::code_reader::changed_functions(language, &before, content);
+    let changed = rheo_code::code_reader::changed_functions(language, &before, content);
     if changed.is_empty() {
         return refused(file, goal, "no function or test changed", as_json);
     }
@@ -535,7 +539,7 @@ fn python_content(
                     "file": file,
                     "goal": goal,
                     "intent": intent_label(intent),
-                    "kind": "python",
+                    "kind": kind,
                     "syntax": "ok",
                     "functions": ledger_json,
                     "checks": checks_json,
@@ -628,7 +632,7 @@ fn python_content(
         &relative,
         Some(before.as_str()),
         content,
-        "python content heal",
+        "script content heal",
     )
     .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.backup.clone();
@@ -641,7 +645,7 @@ fn python_content(
             "file": file,
             "goal": goal,
             "intent": intent_label(intent),
-            "kind": "python",
+            "kind": kind,
             "syntax": "ok",
             "functions": ledger_json,
             "checks": checks_json,
@@ -673,7 +677,7 @@ fn python_content(
                 "file": file,
                 "goal": goal,
                 "intent": intent_label(intent),
-                "kind": "python",
+                "kind": kind,
                 "syntax": "ok",
                 "functions": ledger_json,
                 "checks": checks_json,

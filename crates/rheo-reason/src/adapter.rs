@@ -107,6 +107,12 @@ pub trait CodeAdapter: Sync {
     fn test_command(&self, _root: &std::path::Path, _file: &std::path::Path) -> Option<String> {
         None
     }
+    fn syntax_check(&self, _source: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn doc_claim(&self, _source: &str, _name: &str) -> Option<(String, usize)> {
+        None
+    }
     fn name(&self) -> &'static str;
     fn function_names(&self, source: &str) -> Vec<String>;
     fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)>;
@@ -260,6 +266,7 @@ pub const SKIP_DIRS: &[&str] = &[
     "site-packages",
     "coverage",
     "tmpagent",
+    "tmpagents",
     ".next",
     ".nuxt",
     "Pods",

@@ -596,6 +596,52 @@ fn a_python_weak_test_is_refused() {
 }
 
 #[test]
+fn a_typescript_function_change_is_written_after_green_and_red() {
+    if Command::new("node").arg("--version").output().is_err() {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("node is required for the TypeScript gate test");
+        }
+        return;
+    }
+    let before = "export function total(values: number[]): number {\n  return values.length;\n}\n";
+    let after = "export function total(values: number[]): number {\n  return values.reduce((sum, value) => sum + value, 0);\n}\n";
+    let test = "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { total } from \"./lib.ts\";\n\ntest(\"total\", () => {\n  assert.equal(total([1, 2, 3]), 6);\n});\n";
+    let dir = python_repo(
+        "typescript-behavior",
+        &[
+            ("package.json", "{\"type\":\"module\"}\n"),
+            ("lib.ts", before),
+            ("lib.test.ts", test),
+        ],
+    );
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("lib.ts"),
+        after,
+        "total returns the sum of values",
+        true,
+    );
+    assert_eq!(code, Some(0), "{output}");
+    assert!(
+        output.contains("status: written (suite green; red-before: assert)"),
+        "{output}"
+    );
+    assert!(
+        output.contains("node --test --test-reporter=tap"),
+        "{output}"
+    );
+    assert_eq!(fs::read_to_string(dir.join("lib.ts")).expect("read"), after);
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["kind"], "typescript", "{receipt}");
+    assert_eq!(receipt["red"], "assert", "{receipt}");
+    assert_eq!(
+        receipt["worktree_witness"]["red_before"], "confirmed",
+        "{receipt}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_python_goal_is_checked_against_the_body() {
     let before = "def total(values):\n    return len(values)\n";
     let after = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";

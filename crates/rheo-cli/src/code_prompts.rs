@@ -4486,6 +4486,7 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
     match adapter.language {
         Some(rheo_code::code_reader::Language::Rust) => {}
         Some(rheo_code::code_reader::Language::TypeScript) => return rebuild_ts(&source, name),
+        Some(rheo_code::code_reader::Language::Python) => return rebuild_py(&source, name),
         _ => return Err(no_pass()),
     }
     let slice = function_slice(&source, name).ok_or_else(|| {
@@ -4600,6 +4601,71 @@ fn rebuild_ts(source: &str, name: &str) -> Result<ExitCode, String> {
     };
     let original = rheo_ts::normalize_body(slice);
     let rebuilt = rheo_ts::normalize_body(&made.source);
+    if original == rebuilt {
+        println!("{name}: identical");
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("{name}: not identical");
+    let at = original
+        .chars()
+        .zip(rebuilt.chars())
+        .position(|(left, right)| left != right)
+        .unwrap_or(original.len().min(rebuilt.len()));
+    let start = at.saturating_sub(40);
+    println!(
+        "  original: …{}",
+        original.chars().skip(start).take(120).collect::<String>()
+    );
+    println!(
+        "  rebuilt:  …{}",
+        rebuilt.chars().skip(start).take(120).collect::<String>()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The Python spelling of `rebuild`: explain → project → synthesize over the
+/// function's own range. A refusal is printed, not a crash.
+fn rebuild_py(source: &str, name: &str) -> Result<ExitCode, String> {
+    let refused = |reason: &str| {
+        println!("{name}: refused: {reason}");
+        Ok(ExitCode::FAILURE)
+    };
+    let Some((start, end)) = rheo_py::function_range(source, name) else {
+        return refused(&rheo_code::code_reader::not_a_function(
+            rheo_code::code_reader::Language::Python,
+            source,
+            name,
+            "this source",
+        ));
+    };
+    let slice = &source[start..end];
+    let prose = match rheo_py::explain_function(source, name) {
+        Ok(prose) => prose,
+        Err(reason) => return refused(&reason),
+    };
+    println!("{name}: {prose}");
+    let spec = match rheo_reason::spec::project_prose("rebuild", &prose) {
+        Ok(spec) => spec,
+        Err(reason) => return refused(&format!("projection: {reason}")),
+    };
+    let bare = rheo_py::bare_name(name);
+    let params = match rheo_py::function_params(source, name) {
+        Some(params) => params,
+        None => return refused("the function has no parameter list"),
+    };
+    let ret = rheo_py::function_return(source, name);
+    let made = match rheo_py::synthesize_spec_with(
+        bare,
+        &params,
+        ret.as_deref(),
+        rheo_py::is_async(source, name),
+        &spec,
+    ) {
+        Ok(made) => made,
+        Err(reason) => return refused(&format!("synthesis: {reason}")),
+    };
+    let original = rheo_py::normalize_source(slice);
+    let rebuilt = rheo_py::normalize_source(&made.source);
     if original == rebuilt {
         println!("{name}: identical");
         return Ok(ExitCode::SUCCESS);

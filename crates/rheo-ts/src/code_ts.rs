@@ -6709,8 +6709,53 @@ impl rheo_reason::adapter::CodeAdapter for TypeScriptAdapter {
         entry_point(source, name)
     }
 
+    fn test_command(&self, root: &std::path::Path, file: &std::path::Path) -> Option<String> {
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let absolute = if file.is_absolute() {
+            file.to_path_buf()
+        } else {
+            std::env::current_dir().ok()?.join(file)
+        };
+        let absolute = absolute.canonicalize().unwrap_or(absolute);
+        let mut dir = absolute.parent()?;
+        while !dir.join("package.json").is_file() {
+            if dir == root {
+                break;
+            }
+            dir = dir.parent()?;
+        }
+        let command = "node --test --test-reporter=tap".to_string();
+        if dir == root {
+            return Some(command);
+        }
+        let relative = dir.strip_prefix(&root).ok()?;
+        Some(if relative.as_os_str().is_empty() {
+            command
+        } else {
+            format!("cd {} && {command}", relative.display())
+        })
+    }
+
     fn documented_contract(&self, source: &str, name: &str) -> Option<String> {
         documented_contract(source, name)
+    }
+
+    fn doc_claim(&self, source: &str, name: &str) -> Option<(String, usize)> {
+        let (start, _) = function_range(source, name)?;
+        let before = &source[..start];
+        let open = before.rfind("/**")?;
+        let close = before[open..].find("*/")? + open;
+        if !before[close + 2..].trim().is_empty() {
+            return None;
+        }
+        let doc = source[open + 2..close]
+            .lines()
+            .map(|line| line.trim().trim_start_matches('*').trim())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim()
+            .to_string();
+        (!doc.is_empty()).then(|| (doc, source[..open].matches('\n').count() + 1))
     }
 
     fn contract_verdict(
