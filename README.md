@@ -883,24 +883,30 @@ first (`write: false` is the default) and apply with `write: true`.
   `HEAD`). One patch may touch multiple files.
 - **Gate**: Rheo applies in a sibling worktree, runs the changed suite, keeps
   tests, reverts production for the red-before, and copies back only on green.
-  A weak test, failing suite, doc contradiction, frozen path, or unchecked
-  mixed diff refuses; nothing is written.
+  A weak test, failing suite, doc contradiction, goal contradiction, frozen
+  path, or unchecked mixed diff refuses; nothing is written. All whole-file
+  gates (code, prose, structured JSON/YAML) share one plan-backed write
+  transaction, backup/restore, receipt, and one `EditKind` dispatch table.
 - **Metadata**: `goal` is the checked claim; `intent` is echoed and stored in
   the receipt (omitted = `unset`); `suggest` defaults to `true` and appends
-  read-only, change-anchored hints (rewrites, duplicates, contract findings,
-  coverage) with hash-guarded `apply` arguments. Pass `expect_hashes` from a
-  hint to refuse if that file/function changed; stale hashes refuse before
-  writing.
+  read-only, change-anchored hints (code rewrites, duplicates, contract
+  findings, coverage; doc broken links and unparsed claims) with hash-guarded
+  `apply` arguments. `changed_units` and `checks` are returned in the receipt
+  and `structuredContent`; pass `expect_hashes` from a hint or receipt to
+  refuse if the file, `path:function`, `path#section`, or `path:claim@line`
+  changed; stale hashes refuse before writing.
 - **`suite` override (optional)**: replaces the derived test command for code
-  writes. An explicit suite that runs over 60s (one minute) is cancelled (process group
-  killed), the write still lands, and the response carries:
+  writes and runs as the explicit verification oracle for prose/structured
+  writes. An explicit suite that runs over 60s (one minute) is cancelled
+  (process group killed), the write still lands, and the response carries:
   `WARNING: suite was cancelled after running for too long (60s timeout); the
   write was made to the file anyway, without suite verification.` in text and
   `structuredContent.warnings`. Failures under 60s still refuse normally.
-- **Result**: `structuredContent` reports written/refused, functions, test,
-  red kind, `suite_cancelled`, `warning`/`warnings`, `follow_up`, and
-  backup/restore plus receipt paths. `root` scopes relative paths; calls run
-  in-process and respect the bounded timeout.
+- **Result**: `structuredContent` reports written/refused, functions or
+  `changed_units`, checks, test, red kind, `suite_cancelled`,
+  `warning`/`warnings`, `follow_up`, and backup/restore plus receipt paths.
+  `root` scopes relative paths; calls run in-process and respect the bounded
+  timeout.
 
 ```json
 {
