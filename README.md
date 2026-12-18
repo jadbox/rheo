@@ -687,6 +687,7 @@ explicate order?'`. Code verbs take the path directly; read prompts never write.
 `check` reports round-trip fidelity (plus the documented contract for
 `check <path>:<fn>`) and never runs tests; use `gate` or the crate suite for
 test results. Python `check`/`explain` include docstring `Raises:` contracts,
+`audit --docstring` keeps contract sections out of prose claims, and
 `review <doc> against <code>` accepts Python declarations. MCP writes accept
 an optional `suite` command override (the derived covering command is used
 when omitted); a suite run over 10s is cancelled and the write still lands
@@ -789,8 +790,9 @@ rheo overview src/lib.rs
 - **Scope.** An integration file runs `--test stem`; a `src` file runs
   `--lib`/`--bins`, narrowed to changed `#[test]` functions when there are
   any. A test-only diff is `coverage`, not a repair. An existing `.py` write
-  runs the changed functions' `Raises:` contract, `unittest` (with a bare
-  pytest-style fallback), and red-before; a new `.py` file is syntax-gated.
+  runs the changed functions' `Raises:` contract, checks an explicit goal
+  against the body/docstring, runs `unittest` (with a bare pytest-style
+  fallback), and requires red-before; a new `.py` file is syntax-gated.
   A `.py` diff write runs the same suite with red-before (`python3 -B`); the
   diff write handles `.rs`/`.py`/`.md`/`.txt`. MCP follow-up hints are bounded
   to changed functions and skip oversized scans.

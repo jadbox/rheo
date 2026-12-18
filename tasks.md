@@ -411,6 +411,15 @@
   is the one timeout query. Rust/Python content, coverage, and diff gates all
   share the runner and warning helper. Falsifiers unchanged: `mcp` 28,
   `diff_write` 25, `content_gate` 19, witness 9; clippy clean.
+- `[x]` **M15 — Python docstring and goal polish.** `audit --docstring` blanks
+  `Raises:` contract sections before the prose claim pass, preserving line
+  numbers so a contract line is not reported as a generic claim. Goal checks
+  now dispatch through the file's adapter (`function_source`, `function_line`,
+  `explain`) and read Python docstrings via `doc_claim_for`; Python whole-file
+  writes record/refuse an explicit contradicted goal. Falsifiers:
+  `a_raises_section_is_a_contract_not_a_prose_claim`,
+  `a_python_goal_is_checked_against_the_body`; `docstring` 3,
+  `content_gate` 20; clippy clean.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

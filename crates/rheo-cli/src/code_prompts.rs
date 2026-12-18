@@ -1034,6 +1034,45 @@ fn prose_report(file: &Path) -> Result<ExitCode, String> {
     })
 }
 
+/// Contract sections (`Raises:`) are judged by the contract law, not as
+/// generic prose claims. Blank their lines, preserving line count so citations
+/// stay in source coordinates.
+fn without_contract_sections(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut index = 0usize;
+    while index < lines.len() {
+        let line = lines[index];
+        let trimmed = line.trim();
+        let indent = line.len() - line.trim_start().len();
+        if trimmed.eq_ignore_ascii_case("raises:") || trimmed.starts_with(":raises ") {
+            out.push("");
+            index += 1;
+            if trimmed.eq_ignore_ascii_case("raises:") {
+                while index < lines.len() {
+                    let entry = lines[index];
+                    let entry_trimmed = entry.trim();
+                    if entry_trimmed.is_empty() {
+                        out.push("");
+                        index += 1;
+                        continue;
+                    }
+                    let entry_indent = entry.len() - entry.trim_start().len();
+                    if entry_indent <= indent {
+                        break;
+                    }
+                    out.push("");
+                    index += 1;
+                }
+            }
+            continue;
+        }
+        out.push(line);
+        index += 1;
+    }
+    out.join("\n")
+}
+
 /// `audit <file.py> --docstring`: the Python document surface. Each module,
 /// class and function docstring is read as claims with a source line; a
 /// docstring that yields no claim is a named refusal at its line, and a file
@@ -1072,8 +1111,9 @@ fn docstring_report(file: &Path) -> Result<ExitCode, String> {
         } else {
             doc.owner.clone()
         };
+        let prose = without_contract_sections(&doc.text);
         let document =
-            rheo_read::query::prose::read_document_of(&label, &doc.text, &doc.owner, &|word| {
+            rheo_read::query::prose::read_document_of(&label, &prose, &doc.owner, &|word| {
                 verbs.contains(word)
             });
         println!(

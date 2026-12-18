@@ -384,18 +384,33 @@ impl GoalCheck {
     }
 }
 
+fn language_for(file: &str) -> rheo_code::code_reader::Language {
+    rheo_code::code_reader::adapter_for(Path::new(file))
+        .and_then(|adapter| adapter.language)
+        .unwrap_or(rheo_code::code_reader::Language::Rust)
+}
+
 pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> GoalCheck {
+    use rheo_code::code_reader::Language;
+    let language = language_for(file);
     let goal_spec = rheo_reason::adapter::project_prose("goal", goal).ok();
     let goal_body = goal_spec
         .as_ref()
         .and_then(|spec| rheo_reason::adapter::body_from_spec(spec).ok());
-    let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
+    let Some(slice) = rheo_code::code_reader::function_source(language, source, name) else {
         return GoalCheck::refused(goal, format!("no function `{name}` in {file}"));
     };
-    let at = source.find(slice).unwrap_or(0);
-    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    let line = source[..line_start].matches('\n').count() + 1;
-    let doc = doc_comment(source, line_start);
+    let line = rheo_code::code_reader::function_line(language, source, name).unwrap_or_else(|| {
+        let at = source.find(slice).unwrap_or(0);
+        source[..at].matches('\n').count() + 1
+    });
+    let doc = doc_claim_for(file, source, name);
+    let body_line = if language == Language::Python {
+        line + 1
+    } else {
+        let open = slice.find('{').unwrap_or(0);
+        line + slice[..open].matches('\n').count() + 1
+    };
     // A state/guard goal is a claim, not a mechanism: the doc's claim is its
     // attestation, and the body is the implementation.
     let Some(goal_body) = goal_body else {
@@ -429,7 +444,7 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
         }
         _ => false,
     };
-    let body = rheo_rust::code_prose::explain_function(slice)
+    let body = rheo_code::code_reader::explain(language, source, name)
         .ok()
         .and_then(|sentence| {
             rheo_reason::adapter::project_prose("body", &sentence)
@@ -443,7 +458,6 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
     if let Some((sentence, body)) = &body
         && body.key() == goal_key
     {
-        let open = slice.find('{').unwrap_or(0);
         return goal_row(
             "proved",
             goal,
@@ -452,12 +466,11 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
             goal_key,
             body.key(),
             format!("{file}:{line}"),
-            format!("{file}:{}", line + slice[..open].matches('\n').count() + 1),
+            format!("{file}:{body_line}"),
             None,
         );
     }
     if let Some((sentence, body)) = body {
-        let open = slice.find('{').unwrap_or(0);
         return goal_row(
             "finding",
             goal,
@@ -466,7 +479,7 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
             goal_key,
             body.key(),
             format!("{file}:{line}"),
-            format!("{file}:{}", line + slice[..open].matches('\n').count() + 1),
+            format!("{file}:{body_line}"),
             None,
         );
     }
@@ -673,6 +686,22 @@ pub(crate) fn doc_claim(source: &str, name: &str) -> Option<(String, usize)> {
     let at = source.find(slice)?;
     let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     doc_comment(source, line_start)
+}
+
+/// The documented claim of `name` in the file's own language: Rust `///`,
+/// Python docstring. Used by goal checks and Python whole-file writes.
+pub(crate) fn doc_claim_for(file: &str, source: &str, name: &str) -> Option<(String, usize)> {
+    if language_for(file) == rheo_code::code_reader::Language::Python {
+        let key = name
+            .strip_suffix(".setter")
+            .or_else(|| name.strip_suffix(".deleter"))
+            .unwrap_or(name);
+        return rheo_py::docstrings(source)
+            .into_iter()
+            .find(|doc| doc.owner == key)
+            .map(|doc| (doc.text, doc.line));
+    }
+    doc_claim(source, name)
 }
 
 /// `rheo heal <FILE:FN> --goal CLAIM [--write]`: preview the healed function,

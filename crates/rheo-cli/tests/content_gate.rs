@@ -596,6 +596,28 @@ fn a_python_weak_test_is_refused() {
 }
 
 #[test]
+fn a_python_goal_is_checked_against_the_body() {
+    let before = "def total(values):\n    return len(values)\n";
+    let after = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";
+    let test = "import unittest\nfrom mathx import total\n\n\nclass TestMathx(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n";
+    let dir = python_repo(
+        "python-goal",
+        &[("mathx.py", before), ("tests/test_mathx.py", test)],
+    );
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("mathx.py"),
+        after,
+        "total returns the sum.",
+        false,
+    );
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("goal: total "), "{output}");
+    assert!(!output.contains("goal: total unread"), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_python_documented_raises_contract_is_checked_before_writing() {
     let before = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    if not text:\n        raise ValueError(\"empty\")\n    return text\n";
     let after = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    return text\n";

@@ -461,6 +461,34 @@ fn python_content(
         };
         checks.push((changed_name.clone(), status.0, status.1));
     }
+    let goal_check = match (named.as_deref(), goal) {
+        (Some(target), Some(claim)) => {
+            let check = crate::receipt::goal_check(file, content, target, claim);
+            if check.status() == "contradicted" {
+                if as_json {
+                    crate::json_out::print(
+                        json!({
+                            "status": "refused",
+                            "file": file,
+                            "function": target,
+                            "goal": claim,
+                            "goal_check": check.to_json(),
+                            "reason": check.summary(),
+                        }),
+                        Path::new(file),
+                    )?;
+                } else {
+                    println!("content: {file}");
+                    println!("function: {target}");
+                    println!("goal: {}", check.summary());
+                    println!("status: refused");
+                }
+                return Ok(ExitCode::from(2));
+            }
+            Some((target.to_string(), check))
+        }
+        _ => None,
+    };
     let role = |function: &str| -> &'static str {
         if named.as_deref() == Some(function) {
             "goal"
@@ -511,6 +539,7 @@ fn python_content(
                     "syntax": "ok",
                     "functions": ledger_json,
                     "checks": checks_json,
+                    "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                     "test": test,
                     "red": true,
                     "diff": diffs,
@@ -523,6 +552,9 @@ fn python_content(
             println!("functions: {ledger_text}");
             for (name, status, detail) in &checks {
                 println!("contract: {name} {status} ({detail})");
+            }
+            if let Some((name, check)) = &goal_check {
+                println!("goal: {name} {}", check.summary_tier(false));
             }
             println!("test: {test}");
             println!(
@@ -613,6 +645,7 @@ fn python_content(
             "syntax": "ok",
             "functions": ledger_json,
             "checks": checks_json,
+            "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
             "test": test,
             "red": red,
             "red_stderr": red_output,
@@ -644,6 +677,7 @@ fn python_content(
                 "syntax": "ok",
                 "functions": ledger_json,
                 "checks": checks_json,
+                "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                 "test": test,
                 "red": red,
                 "suite_cancelled": suite_cancelled,
@@ -662,6 +696,9 @@ fn python_content(
         println!("functions: {ledger_text}");
         for (name, status, detail) in &checks {
             println!("contract: {name} {status} ({detail})");
+        }
+        if let Some((name, check)) = &goal_check {
+            println!("goal: {name} {}", check.summary_tier(false));
         }
         println!("test: {test}");
         if let Some(warning) = &suite_warning {
