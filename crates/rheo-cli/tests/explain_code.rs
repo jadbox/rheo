@@ -95,3 +95,52 @@ fn a_function_is_explained_from_its_body() {
     assert_eq!(code, Some(0), "{stdout}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
+
+
+const PLACE_SOURCE: &str = r#"/// Planar/film spatial place segmentation: sequential whole-video structural
+/// places without colour, palette or observer pose.
+pub fn structural_place_groups(values: &[i64]) -> i64 {
+    values.len() as i64
+}
+
+/// Whole-video spatial place assignment from observer camera poses. Valid scan
+/// frames inherit the place of the nearest posed view; views themselves are
+/// assigned to places by spatial proximity of their observer centers (never colour).
+pub fn spatial_place_assignment(values: &[i64]) -> i64 {
+    values.len() as i64
+}
+"#;
+
+#[test]
+fn a_multiline_contract_and_cited_evidence_answer_a_semantic_question() {
+    let dir = rheo_host::test_support::temp_crate(
+        "place-focus",
+        &[("observed_level.rs", PLACE_SOURCE)],
+    );
+    let path = dir.join("observed_level.rs");
+    let question = "Does structural_place_groups avoid palette/colour heuristics, and what does spatial_place_assignment use for place identity?";
+    let (stdout, stderr, code) = ask(&path, question);
+    assert_eq!(code, Some(0), "{stdout:?} {stderr}");
+    assert!(
+        stdout.contains("without colour, palette or observer pose"),
+        "full contract must not be truncated to its first line: {stdout}"
+    );
+    assert!(
+        stdout.contains("spatial proximity of their observer centers (never colour)"),
+        "second contract must answer place identity: {stdout}"
+    );
+    assert!(stdout.contains("evidence:"), "{stdout}");
+    assert!(
+        stdout.contains("places without colour, palette or observer pose."),
+        "cited doc line: {stdout}"
+    );
+    assert!(
+        stdout.contains("proximity of their observer centers (never colour)."),
+        "cited doc line: {stdout}"
+    );
+    assert!(
+        stdout.contains("attested structure, not a prose answer"),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

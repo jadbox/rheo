@@ -198,6 +198,130 @@ fn bounded_body(body: &str) -> String {
     )
 }
 
+const QUESTION_STOP: &[&str] = &[
+    "does", "what", "with", "from", "this", "that", "have", "into", "uses", "used",
+    "using", "about", "which", "where", "when", "your", "their", "there", "they",
+    "them", "then", "than", "also", "only", "more", "most", "some", "such",
+    "function", "functions", "file", "code", "avoid", "avoids", "versus", "between",
+];
+
+fn normalize_contract(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn bounded_contract(text: &str) -> String {
+    let text = normalize_contract(text);
+    if text.chars().count() <= 900 {
+        text
+    } else {
+        format!("{} …", text.chars().take(900).collect::<String>())
+    }
+}
+
+fn question_terms(prompt: &str) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for raw in prompt
+        .to_lowercase()
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+    {
+        if raw.len() < 4
+            || QUESTION_STOP.contains(&raw)
+            || raw.chars().all(|ch| ch.is_ascii_digit())
+            || terms.iter().any(|known| known == raw)
+        {
+            continue;
+        }
+        terms.push(raw.to_string());
+    }
+    terms.truncate(16);
+    terms
+}
+
+fn term_matches(line_lower: &str, term: &str) -> bool {
+    let hit = |candidate: &str| {
+        line_lower
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .any(|word| {
+                word == candidate
+                    || (candidate.len() >= 4 && word.starts_with(candidate))
+                    || (word.len() >= 4 && candidate.starts_with(word))
+            })
+    };
+    hit(term)
+        || (term == "colour" && hit("color"))
+        || (term == "color" && hit("colour"))
+}
+
+fn evidence_quote(line: &str) -> String {
+    let trimmed = line.trim();
+    let stripped = trimmed
+        .strip_prefix("///")
+        .or_else(|| trimmed.strip_prefix("//!"))
+        .or_else(|| trimmed.strip_prefix("//"))
+        .unwrap_or(trimmed)
+        .trim();
+    let stripped = stripped
+        .strip_prefix('*')
+        .map(str::trim)
+        .unwrap_or(stripped);
+    stripped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+struct EvidenceLine {
+    line: usize,
+    quote: String,
+    matches: Vec<String>,
+}
+
+fn function_evidence(
+    language: rheo_code::code_reader::Language,
+    source: &str,
+    audit: &rheo_code::code_reader::FunctionAudit,
+    terms: &[String],
+) -> Vec<EvidenceLine> {
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let doc_line = rheo_code::code_reader::reader(language)
+        .doc_claim(source, &audit.name)
+        .map(|(_, line)| line)
+        .unwrap_or(audit.line);
+    let end = rheo_code::code_reader::function_line_range(language, source, &audit.name)
+        .map(|(_, end)| end)
+        .unwrap_or(audit.line);
+    let lines: Vec<&str> = source.lines().collect();
+    let mut found = Vec::new();
+    for line_no in doc_line.max(1)..=end.min(lines.len()) {
+        let quote = evidence_quote(lines[line_no - 1]);
+        if quote.is_empty() {
+            continue;
+        }
+        let lower = quote.to_lowercase();
+        let matches: Vec<String> = terms
+            .iter()
+            .filter(|term| term_matches(&lower, term))
+            .cloned()
+            .collect();
+        if !matches.is_empty() {
+            found.push(EvidenceLine {
+                line: line_no,
+                quote,
+                matches,
+            });
+        }
+    }
+    found.sort_by(|left, right| {
+        right
+            .matches
+            .len()
+            .cmp(&left.matches.len())
+            .then(left.line.cmp(&right.line))
+    });
+    found.truncate(4);
+    found.sort_by_key(|row| row.line);
+    found
+}
+
 fn focus_names(file: &Path, prompt: &str) -> Vec<String> {
     let Ok(source) = fs::read_to_string(file) else {
         return Vec::new();
@@ -241,19 +365,50 @@ fn focus_code_file(
             .take(4)
             .collect()
     };
+    let terms = question_terms(prompt);
+    let display_prompt = prompt.trim().replace(
+        &file.display().to_string(),
+        file.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("the file"),
+    );
+    let evidence_rows: Vec<(String, Vec<EvidenceLine>)> = selected
+        .iter()
+        .map(|audit| {
+            (
+                audit.name.clone(),
+                function_evidence(language, &source, audit, &terms),
+            )
+        })
+        .collect();
     if json {
         let rows: Vec<Value> = selected
             .iter()
             .map(|audit| {
                 let contract =
                     rheo_code::code_reader::documented_contract(language, &source, &audit.name);
+                let evidence: Vec<Value> = evidence_rows
+                    .iter()
+                    .find(|(name, _)| name == &audit.name)
+                    .map(|(_, rows)| rows)
+                    .unwrap_or(&Vec::new())
+                    .iter()
+                    .map(|row| {
+                        serde_json::json!({
+                            "line": row.line,
+                            "quote": row.quote,
+                            "matches": row.matches,
+                        })
+                    })
+                    .collect();
                 serde_json::json!({
                     "name": audit.name,
                     "line": audit.line,
-                    "contract": contract,
+                    "contract": contract.as_deref().map(bounded_contract),
                     "body": audit.sentence.as_ref().ok().map(|body| bounded_body(body)),
                     "explain": audit.outcome.as_ref().ok(),
                     "refusal": audit.sentence.as_ref().err(),
+                    "evidence": evidence,
                 })
             })
             .collect();
@@ -265,15 +420,16 @@ fn focus_code_file(
                 "intent": format!("{intent:?}"),
                 "target": file.display().to_string(),
                 "language": language.name(),
-                "question": prompt.trim(),
+                "question": display_prompt,
                 "matched": matched,
+                "question_terms": terms,
                 "functions": rows,
             })
         );
     } else {
         println!("code focus: {}", file.display());
         println!("language: {}", language.name());
-        println!("question: {}", prompt.trim());
+        println!("question: {display_prompt}");
         if matched.is_empty() {
             println!(
                 "matched: none; showing {} of {} functions",
@@ -292,10 +448,7 @@ fn focus_code_file(
             println!();
             println!("  {}:{}", audit.name, audit.line);
             match rheo_code::code_reader::documented_contract(language, &source, &audit.name) {
-                Some(contract) => println!(
-                    "    contract: {}",
-                    contract.lines().next().unwrap_or("").trim()
-                ),
+                Some(contract) => println!("    contract: {}", bounded_contract(&contract)),
                 None => println!("    contract: none stated"),
             }
             match &audit.sentence {
@@ -306,10 +459,19 @@ fn focus_code_file(
                 Ok(line) => println!("    explain: {line}"),
                 Err(reason) => println!("    explain: refused: {reason}"),
             }
+            if let Some((_, evidence)) =
+                evidence_rows.iter().find(|(name, _)| name == &audit.name)
+                && !evidence.is_empty()
+            {
+                println!("    evidence:");
+                for row in evidence {
+                    println!("      {}: {}", row.line, row.quote);
+                }
+            }
         }
         println!();
         println!(
-            "focus: attested structure, not a prose answer. A semantic claim is unknown unless the contract states it; name a function for its line, contract, and body."
+            "focus: attested structure, not a prose answer; cited contract/source evidence is shown; a semantic claim is answered only from a contract or quoted source line, never invented."
         );
     }
     Ok(ExitCode::SUCCESS)

@@ -6332,9 +6332,12 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
             let path = root.join(marked);
             // A source (a document or a code file) named relative to `--root`
             // is resolved there, so the audit/ask form does not depend on the
-            // caller's cwd. A path that already exists from the cwd is left
-            // alone, and a non-source token is never rewritten.
-            let source = is_document_file(&path) || rheo_code::code_reader::is_code_path(&path);
+            // caller's cwd. Only an existing file under root is rewritten: a
+            // mention like `observed_level.rs` in a question is not the root
+            // path by accident. A path that already exists from the cwd is
+            // left alone, and a non-source token is never rewritten.
+            let source = path.is_file()
+                && (is_document_file(&path) || rheo_code::code_reader::is_code_path(&path));
             if source && !marked.is_empty() && !Path::new(marked).exists() {
                 *changed = true;
                 if token.starts_with('@') {
@@ -9468,6 +9471,21 @@ mod tests {
         assert!(
             rewritten[2].contains(&dir.join("notes.txt").display().to_string()),
             "{rewritten:?}"
+        );
+        // A filename mentioned in the question but not present at root stays
+        // verbatim; it must not become a synthetic absolute path.
+        let args: Vec<String> = [
+            "--root",
+            dir.to_str().unwrap(),
+            "does observed_level.rs avoid colour heuristics?",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let rewritten = absolutize_documents(&args);
+        assert_eq!(
+            rewritten[2],
+            "does observed_level.rs avoid colour heuristics?"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
