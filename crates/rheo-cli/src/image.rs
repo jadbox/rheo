@@ -2589,6 +2589,10 @@ fn labelled(content: &str, key: &str) -> Option<u32> {
 /// whose every seam is either a uniform separator band or a strong boundary
 /// discontinuity. It is best-effort and returns `None` when ffmpeg is absent
 /// or the image cannot be decoded.
+const COMPOSITE_SEAM_PIXEL_DELTA: f32 = 10.0;
+const COMPOSITE_SEAM_COVERAGE: f32 = 0.48;
+const COMPOSITE_STRIP_SEAM_COVERAGE: f32 = 0.55;
+
 fn composite_grid(path: &Path, dimensions: Option<(u32, u32)>) -> Option<(usize, usize)> {
     let (width, height) = dimensions?;
     if !command_exists("ffmpeg") || width == 0 || height == 0 {
@@ -2644,9 +2648,15 @@ fn detect_composite_grid(width: usize, height: usize, rgb: &[u8]) -> Option<(usi
     }
     let mut dc = vec![0f32; width];
     let mut dr = vec![0f32; height];
+    let mut dc_covered = vec![0usize; width];
+    let mut dr_covered = vec![0usize; height];
     for y in 0..height {
         for x in 1..width {
-            dc[x] += (luma[y * width + x] - luma[y * width + x - 1]).abs();
+            let delta = (luma[y * width + x] - luma[y * width + x - 1]).abs();
+            dc[x] += delta;
+            if delta >= COMPOSITE_SEAM_PIXEL_DELTA {
+                dc_covered[x] += 1;
+            }
         }
     }
     if height > 0 {
@@ -2654,13 +2664,27 @@ fn detect_composite_grid(width: usize, height: usize, rgb: &[u8]) -> Option<(usi
             *value /= height as f32;
         }
     }
+    let dc_coverage: Vec<f32> = dc_covered
+        .iter()
+        .map(|count| *count as f32 / height.max(1) as f32)
+        .collect();
     for y in 1..height {
         let mut sum = 0f32;
+        let mut covered = 0usize;
         for x in 0..width {
-            sum += (luma[y * width + x] - luma[(y - 1) * width + x]).abs();
+            let delta = (luma[y * width + x] - luma[(y - 1) * width + x]).abs();
+            sum += delta;
+            if delta >= COMPOSITE_SEAM_PIXEL_DELTA {
+                covered += 1;
+            }
         }
         dr[y] = sum / width as f32;
+        dr_covered[y] = covered;
     }
+    let dr_coverage: Vec<f32> = dr_covered
+        .iter()
+        .map(|count| *count as f32 / width.max(1) as f32)
+        .collect();
     if width <= 1 || height <= 1 {
         return None;
     }
@@ -2717,12 +2741,42 @@ fn detect_composite_grid(width: usize, height: usize, rgb: &[u8]) -> Option<(usi
             {
                 continue;
             }
+            let vertical_coverage = if rows > 1 {
+                COMPOSITE_SEAM_COVERAGE
+            } else {
+                COMPOSITE_STRIP_SEAM_COVERAGE
+            };
+            let horizontal_coverage = if cols > 1 {
+                COMPOSITE_SEAM_COVERAGE
+            } else {
+                COMPOSITE_STRIP_SEAM_COVERAGE
+            };
             let ok = (1..cols).all(|i| {
                 let b = width * i / cols;
-                seam_ok(b, width, 2, &dc, &dc_med, &col_sep, thr_c)
+                seam_ok(
+                    b,
+                    width,
+                    2,
+                    &dc,
+                    &dc_med,
+                    &col_sep,
+                    &dc_coverage,
+                    thr_c,
+                    vertical_coverage,
+                )
             }) && (1..rows).all(|j| {
                 let b = height * j / rows;
-                seam_ok(b, height, 2, &dr, &dr_med, &row_sep, thr_r)
+                seam_ok(
+                    b,
+                    height,
+                    2,
+                    &dr,
+                    &dr_med,
+                    &row_sep,
+                    &dr_coverage,
+                    thr_r,
+                    horizontal_coverage,
+                )
             });
             if ok {
                 best = Some((cols, rows));
@@ -2741,6 +2795,7 @@ fn median_f32(values: &mut [f32]) -> f32 {
     values[mid]
 }
 
+#[allow(clippy::too_many_arguments)]
 fn seam_ok(
     boundary: usize,
     length: usize,
@@ -2748,7 +2803,9 @@ fn seam_ok(
     profile: &[f32],
     medians: &[f32],
     separators: &[bool],
+    coverage: &[f32],
     threshold: f32,
+    min_coverage: f32,
 ) -> bool {
     if boundary == 0 || boundary >= length {
         return false;
@@ -2773,6 +2830,9 @@ fn seam_ok(
         return true;
     }
     if peak < threshold {
+        return false;
+    }
+    if coverage.get(at).copied().unwrap_or(0.0) < min_coverage {
         return false;
     }
     if at >= 1 && medians[at] < 6.0 {
@@ -2993,6 +3053,38 @@ mod tests {
             }
         }
         assert_eq!(detect_composite_grid(w, h, &grid), Some((2, 2)));
+
+        // A 3x1 strip of distinct frames is also a composite.
+        let mut three = vec![0u8; 192 * 3 * 64];
+        for y in 0..64 {
+            for x in 0..192 {
+                let col = x / 64;
+                let value =
+                    [30u8, 130, 220][col].wrapping_add(((x % 64) as u8 / 3) ^ ((y % 32) as u8 / 2));
+                let i = (y * 192 + x) * 3;
+                three[i] = value;
+                three[i + 1] = value;
+                three[i + 2] = value;
+            }
+        }
+        assert_eq!(detect_composite_grid(192, 64, &three), Some((3, 1)));
+    }
+
+    #[test]
+    fn a_scene_with_partial_vertical_edges_is_not_a_contact_sheet() {
+        // Architectural edges cover only half the frame height; a real tiled
+        // contact sheet seam changes almost every row.
+        let (w, h) = (192usize, 64usize);
+        let mut scene = vec![128u8; w * 3 * h];
+        for y in 0..h / 2 {
+            for x in 64..128 {
+                let i = (y * w + x) * 3;
+                scene[i] = 20;
+                scene[i + 1] = 20;
+                scene[i + 2] = 20;
+            }
+        }
+        assert_eq!(detect_composite_grid(w, h, &scene), None);
     }
 
     fn synthetic_scene_cut(frames: usize, cut_at: usize) -> Vec<u8> {

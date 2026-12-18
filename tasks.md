@@ -443,6 +443,16 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M25 — Composite-frame false positives.** The contact-sheet detector
+  now requires each non-separator seam to change at least 48% of the grid
+  cells (55% for single-row/single-column strips) at >=10 luma, not just one
+  sharp architectural edge. This stops normal game frames with strong vertical
+  edges from being refused as 3x1/4x1 composites while retaining true 4x3, 4x2,
+  and 2x2 contact-sheet refusals. Falsifiers:
+  `a_scene_with_partial_vertical_edges_is_not_a_contact_sheet`,
+  `composite_grid_detects_a_2x2_tiles_and_allows_a_2x1_strip`; `image::tests`
+  21; live `/tmp/opencode/x6/rolegeom_3.{png,jpg}` and `_small.png` now assess
+  (were 3x1); 2-frame pairs allowed; 4x3/4x2/2x2 sheets still refused.
 - `[x]` **M24 — Abrupt scene-change timestamps in video review.** The existing
   native-frame 160x90 temporal scan now records global frame deltas and changed
   cell counts per transition, then flags a cut when mean delta is >=18/255,
