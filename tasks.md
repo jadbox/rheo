@@ -146,13 +146,40 @@
     `prompts_holdout`, `prompts_judgment`, and the CLI docs failure; serve
     integration `the_service_reports_the_prose_cut_ledger` is near the 5s
     test timeout (passes alone in 5.9s).
-- `[ ]` **U4 — General prose definition precision (open).** `what is a prime
-  number?` cites a `prime example` passage from the mushroom book, and `what is
-  an operating system?` returns a broad library mention set; `what is the
-  liver?` gets the right dictionary but renders dictionary headword pages as
-  definitions. Next: require compound head fallback to keep its category in
-  the cited sentence, improve dictionary/heading extraction, and measure a
-  larger human-labelled general set.
+- `[x]` **U4 — General prose definition precision.** Compound head fallback
+  now requires the category in the cited predicate (`prime number` and
+  `operating system` refuse instead of citing homonym or broad mentions);
+  all-caps page headers no longer parse as dictionary entries; dictionary
+  candidates strip pronunciation/etymology and map folded apostrophes;
+  definition display accepts dictionary headword fragments and article-led
+  definitions without dressing dangling predicates (`is an example of`,
+  `is given as`). `READER_VERSION` 38 -> 39 invalidates stale ledgers.
+  Human-labelled 20-question set (`bench/definitions.tsv`,
+  `bench/definitions.py`, `bench/definitions-results.json`): 19/20 routed
+  (definition 16/17, unknown 3/3), 7/17 definition lines (`liver`,
+  `pneumonia`, `shell`, `shell variable`, Rust ownership/crate/slice), warm
+  p50 3.87s p95 6.10s. Residual: `geometric algebra` routed to the slide deck
+  and returned entity mentions; 10/17 definition-labelled queries remain
+  cited passages or mentions rather than a synthesized `definition:` line.
+  - Falsifier: `rheo-read --lib` tests
+    `a_compound_fallback_does_not_cite_incidental_modifier_or_category`,
+    `a_dictionary_headword_definition_skips_pronunciation_and_running_headers`,
+    `a_finite_or_cross_reference_fragment_is_not_a_dictionary_entry`; live
+    `what is a prime number?` / `what is an operating system?` are `unknown`;
+    `what is the liver?` -> `definition: liver = Hepar, jecur; …`.
+- `[x]` **U5 — Library ledger fast sidecar and `ls` single load.** `rheo ls`
+  parsed the 151 MB pretty `ledger.json` twice and every implicit-library
+  `ask` parsed it once per process. `ledger::save` now writes a 20 MB binary
+  sidecar stamped with the JSON size/mtime; `load` uses it when fresh and
+  falls back to JSON on a missing, stale, or corrupt sidecar (rebuilding it);
+  `ls` reuses `sync_entries_with_ledger`. Measured warm: `rheo ls` 3.58s ->
+  0.11s (first run 1.71s seeds the sidecar); `rheo ask 'what is a shell?'`
+  5.19s -> 3.75s. Remaining per-query cost is the reader's document scan
+  (~3s on the 823-page bash book) and one-time ask-ledger rebuilds after
+  `READER_VERSION` bumps.
+  - Falsifier: `cargo test -p rheo-library` (16 tests) includes
+    `binary_sidecar_round_trips_and_stale_bytes_fall_back_to_json`; clippy
+    `-D warnings` clean for `rheo-library`/`rheo-cli`; live timings above.
 - `[x]` **M1 — Codegen workflow observation (monitor crate).** Built a
   standalone Rust crate `tmpagents/mcp-codegen-monitor` with native writes,
   `cargo test` (0.19s cold; first run caught a sort comparator bug), a one-line
@@ -295,16 +322,10 @@
   `docs/experiments/2026-12-17-mcp-codegen-workflow.md`: decide whether a
   separate read-only test/verify-code tool adds value beyond `gate` and the
   shell suite (keep `check` contract/round-trip-only); optionally add a bounded
-  create/scaffold `ChangePlan` path; decide whether prose writes should check
-  claims against library prose (not only internal WordNet contradictions) and
-  keep citations bounded; measure MCP usage/latency on a codegen prompt bank;
-  keep existing unprefixed names for compatibility and revisit `rheo-*` naming
-  only as a tested alias surface.
-  - Open prose gap (subagent): false claims such as "Clifford algebra is a
-    commutative vector space" pass because the gate currently checks only
-    internal claim contradictions; library passages are advisory references.
-    A future law needs an attested library claim comparison with citations,
-    not an LLM verdict.
+  create/scaffold `ChangePlan` path; measure MCP usage/latency on a codegen
+  prompt bank; keep existing unprefixed names for compatibility and revisit
+  `rheo-*` naming only as a tested alias surface. Prose library-conflict
+  checking landed in P0, so it is no longer an M7 item.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

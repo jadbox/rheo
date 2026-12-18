@@ -1,0 +1,21 @@
+question	label	expected_source	expect_terms
+what is a prime number?	unknown	-	-
+what is an operating system?	unknown	-	-
+what is the capital of France?	unknown	-	-
+what is the liver?	definition	Stedman	largest gland
+what is pneumonia?	definition	Stedman	inflammation
+what is a shell?	definition	Learning the bash Shell	interface|shell
+what is a pipeline?	definition	Learning the bash Shell	pipe|connected
+what is a shell variable?	definition	Learning the bash Shell	name that has a value|variable
+what is a closure in Rust?	definition	rust_book	anonymous function
+what is ownership in Rust?	definition	rust_book	set of rules
+what is a crate in Rust?	definition	rust_book	smallest amount of code|collection of Rust source
+what is a slice in Rust?	definition	rust_book	kind of reference|reference
+what is a goroutine?	definition	The Go Programming Language	goroutine|concurrent|function
+what is a channel in Go?	definition	The Go Programming Language	channel|conduit|communication
+what is the implicate order?	definition	The_Undivided_universe	enfolded|implicate order
+what is active information?	definition	The_Undivided_universe	active information|form
+what is geometric algebra?	definition	1984_Book_CliffordAlgebraToGeometricCalc	geometric algebra|extension
+what is a bivector?	definition	1984_Book_CliffordAlgebraToGeometricCalc|geometric-algebra-protected|procress clifford	bivector|vector|grade
+what is a canvas element?	definition	HTML5	canvas|dynamic image
+what is Dzogchen?	definition	the-practice-of-dzogchen|Longchen	Great Perfection|Dzogchen|perfection

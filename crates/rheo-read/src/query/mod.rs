@@ -6252,18 +6252,16 @@ fn head_is(object: &str, category: &str) -> bool {
     // more than four letters ending in `-ed` or `-ing`; a short noun (`bed`,
     // `sled`) is not skipped.
     let participle = |word: &str| word.len() > 4 && (word.ends_with("ed") || word.ends_with("ing"));
-    let head = words
-        .iter()
-        .position(|word| BREAKS.contains(word))
-        .map(|at| {
-            words[..at]
-                .iter()
-                .rev()
-                .map(|word| word.trim_matches(|ch: char| !ch.is_alphanumeric()))
-                .find(|word| !participle(word))
-                .unwrap_or(words[at - 1])
-        })
-        .unwrap_or_else(|| words[words.len() - 1]);
+    let head = match words.iter().position(|word| BREAKS.contains(word)) {
+        Some(0) => return false,
+        Some(at) => words[..at]
+            .iter()
+            .rev()
+            .map(|word| word.trim_matches(|ch: char| !ch.is_alphanumeric()))
+            .find(|word| !participle(word))
+            .unwrap_or(words[at - 1]),
+        None => words[words.len() - 1],
+    };
     let head = head.trim_matches(|ch: char| !ch.is_alphanumeric());
     head == category || head == format!("{category}s")
 }
@@ -6438,6 +6436,14 @@ fn definition_passages(
     {
         candidates.push(head.to_string());
     }
+    let compound = match term.split_whitespace().collect::<Vec<_>>()[..] {
+        [modifier, category]
+            if !stopword(category) && category.len() > 3 && !stopword(modifier) =>
+        {
+            Some((modifier, category))
+        }
+        _ => None,
+    };
     let mut cited = term.clone();
     let mut rows = Vec::new();
     let mut windowed = false;
@@ -6448,30 +6454,55 @@ fn definition_passages(
             found = passages_window(document, &candidate);
             within_window = !found.is_empty();
         }
-        // Searching the name of a compound is only evidence when the sentence
-        // also names the category (`Rust is a language`, not `Rust is fast`).
-        if candidate != term && !requirements.is_empty() {
+        if let Some((modifier, category)) = compound
+            && candidate != term
+        {
+            let modifier_folded = fold_separators(&fold_apostrophes(modifier));
+            let category_folded = fold_separators(&fold_apostrophes(category));
+            if candidate == modifier {
+                // Searching the name of a compound is only evidence when the
+                // sentence names the category in the predicate (`Rust is a
+                // language`), not an incidental word anywhere (`prime example
+                // … a number of occasions`).
+                found.retain(|row| {
+                    definitional_sentence(&row.sentence, &term)
+                        || head_is(&predicate_after(&row.sentence, modifier), category)
+                });
+            } else if candidate == category {
+                let ordinary = wordnet.is_some_and(|wordnet| {
+                    wordnet.is_content(modifier)
+                        || wordnet.is_noun(modifier)
+                        || wordnet.is_adjective(modifier)
+                        || wordnet.verb_forms().contains(modifier)
+                });
+                found.retain(|row| {
+                    if !ordinary {
+                        return true;
+                    }
+                    let lower = fold_separators(&fold_apostrophes(&row.sentence));
+                    if !lower.contains(&modifier_folded) || !lower.contains(&category_folded) {
+                        return false;
+                    }
+                    // An ordinary-noun modifier cannot vanish into a generic
+                    // head passage (`Cancer is …` is not `lung cancer`).
+                    head_is(&predicate_after(&row.sentence, modifier), category)
+                        || definitional_sentence(&row.sentence, modifier)
+                        || definitional_sentence(&row.sentence, &term)
+                });
+            } else if !requirements.is_empty() {
+                found.retain(|row| {
+                    let lower = fold_separators(&fold_apostrophes(&row.sentence));
+                    requirements
+                        .iter()
+                        .all(|requirement| lower.contains(requirement))
+                });
+            }
+        } else if candidate != term && !requirements.is_empty() {
             found.retain(|row| {
                 let lower = fold_separators(&fold_apostrophes(&row.sentence));
                 requirements
                     .iter()
                     .all(|requirement| lower.contains(requirement))
-            });
-        }
-        // The head-word fallback (`lung cancer` -> `cancer`) is only
-        // constrained by the category requirement, which the candidate
-        // satisfies by itself — a vacuous gate. When the modifier is an
-        // ordinary noun, the sentence must name it too; a name modifier
-        // (`rheo philosophy`) restricts nothing, and the head passage in
-        // this document is already about the named thing.
-        if candidate != term
-            && let [modifier, head] = term.split_whitespace().collect::<Vec<_>>()[..]
-            && head == candidate
-            && wordnet.is_some_and(|wordnet| wordnet.is_noun(modifier))
-        {
-            let modifier = fold_apostrophes(modifier);
-            found.retain(|row| {
-                fold_separators(&fold_apostrophes(&row.sentence)).contains(&modifier)
             });
         }
         if found.is_empty() {
@@ -6678,6 +6709,80 @@ fn definitional_sentence(sentence: &str, term: &str) -> bool {
                 || lower.starts_with(&format!("a {name} is "))
                 || lower.starts_with(&format!("{name} means "))
         });
+    // A dictionary headword is followed by its pronunciation/etymology
+    // bracket and then its definiens (`pneumonia (nu-mo'nJ-ah) [G. …] i.
+    // Inflammation …`), with no copula in the entry.
+    let headword = lower.strip_prefix(&term).is_some_and(|rest| {
+        let rest = rest.trim_start();
+        rest.starts_with('(') || rest.starts_with('[')
+    });
+    // A definition can follow an introductory phrase (`Like an alias, a shell
+    // variable is a name …`); require an article, a copula, and no clause
+    // conjunction immediately before it.
+    let introduced = ["a ", "an ", "the "].iter().any(|article| {
+        let needle = format!("{article}{term}");
+        lower.match_indices(&needle).any(|(at, _)| {
+            let before = lower[..at].trim_end();
+            if before.split_whitespace().last().is_some_and(|word| {
+                matches!(
+                    word,
+                    "when"
+                        | "if"
+                        | "that"
+                        | "which"
+                        | "who"
+                        | "whose"
+                        | "where"
+                        | "although"
+                        | "though"
+                        | "because"
+                        | "while"
+                        | "since"
+                        | "unless"
+                )
+            }) {
+                return false;
+            }
+            let after = lower[at + needle.len()..].trim_start();
+            let Some(rest) = after.strip_prefix("is ") else {
+                return false;
+            };
+            let rest = rest.trim_start();
+            let Some(noun) = ["a ", "an ", "the "]
+                .iter()
+                .find_map(|lead| rest.strip_prefix(lead))
+            else {
+                return false;
+            };
+            if matches!(
+                noun.split_whitespace().next(),
+                Some("example" | "instance")
+            ) {
+                return false;
+            }
+            let last = lower
+                .trim_end_matches(|ch: char| !ch.is_alphanumeric())
+                .split_whitespace()
+                .last()
+                .unwrap_or("");
+            !matches!(
+                last,
+                "of" | "to"
+                    | "for"
+                    | "in"
+                    | "as"
+                    | "with"
+                    | "by"
+                    | "from"
+                    | "on"
+                    | "at"
+                    | "into"
+                    | "that"
+                    | "which"
+                    | "who"
+            )
+        })
+    });
     // A naming clause defines by its object: `we propose to call this ground
     // the holomovement`. The line-break hyphen is folded above.
     let naming = [
@@ -6690,6 +6795,8 @@ fn definitional_sentence(sentence: &str, term: &str) -> bool {
     .iter()
     .any(|cue| lower.contains(&format!("{cue}{term}")));
     naming
+        || headword
+        || introduced
         || (starts
             && [" is ", " means ", " refers to ", ": "]
                 .iter()
@@ -7324,13 +7431,45 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
 }
 
 fn predicate_after(sentence: &str, term: &str) -> String {
-    let lower = sentence.to_lowercase();
-    let Some(position) = lower.find(&term.to_lowercase()) else {
+    // Match with apostrophes folded (`liv'er` matches `liver`) and map the
+    // folded needle back to the source slice.
+    let needle = fold_apostrophes(term);
+    if needle.is_empty() {
+        return sentence.to_string();
+    }
+    let mut folded = String::with_capacity(sentence.len());
+    let mut map: Vec<usize> = Vec::with_capacity(sentence.len());
+    for (oi, ch) in sentence.char_indices() {
+        if matches!(
+            ch,
+            '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}'
+        ) {
+            continue;
+        }
+        for lc in ch.to_lowercase() {
+            for _ in 0..lc.len_utf8() {
+                map.push(oi);
+            }
+            folded.push(lc);
+        }
+    }
+    let Some(position) = folded.find(&needle) else {
         return sentence.to_string();
     };
-    let mut after = sentence[position + term.len()..].trim_start_matches(|ch: char| {
+    let last = map[position + needle.len() - 1];
+    let end = last
+        + sentence[last..]
+            .chars()
+            .next()
+            .map(char::len_utf8)
+            .unwrap_or(0);
+    let mut after = sentence[end..].trim_start_matches(|ch: char| {
         ch.is_whitespace() || matches!(ch, ':' | '—' | '–' | '-' | ',')
     });
+    // A dictionary headword's pronunciation and etymology are not its
+    // definiens: `liver [A.S. lifer] Hepar, jecur; the largest gland` ->
+    // `Hepar, jecur; the largest gland`.
+    after = strip_parenthetical(after).trim_start();
     // The object is the predicate, not the copula: `Rust is a language` ->
     // `language`.
     for copula in ["is ", "are ", "was ", "were "] {
@@ -7345,10 +7484,10 @@ fn predicate_after(sentence: &str, term: &str) -> String {
             break;
         }
     }
-    if after.is_empty() {
+    if after.trim().is_empty() {
         sentence.to_string()
     } else {
-        after.chars().take(180).collect()
+        after.trim().to_string()
     }
 }
 
@@ -8917,6 +9056,135 @@ mod tests {
             assert!(
                 definition_passages("what is lung cancer?", cancer_doc, Some(wordnet)).is_none(),
                 "a generic head passage must not answer a noun-modified compound"
+            );
+        }
+    }
+
+    #[test]
+    fn a_compound_fallback_does_not_cite_incidental_modifier_or_category() {
+        let Some(wordnet) = entry_wordnet() else {
+            return;
+        };
+        let mushroom = "=== page 73 ===\nApplied to the mushroom itself, the prime example of such drug-inspired vision is to be found at the beginning of the Revelation to John, noticed on a number of occasions.";
+        assert!(
+            definition_passages("what is a prime number?", mushroom, Some(&wordnet)).is_none(),
+            "incidental `prime example` and `a number of` must not answer `prime number`"
+        );
+        let quantum = "=== page 45 ===\nIt is important to distinguish our concept of active information from the more technical definition of information commonly adopted in physics in terms of the state of a system.";
+        assert!(
+            definition_passages("what is an operating system?", quantum, Some(&wordnet)).is_none(),
+            "a generic `system` passage must not answer `operating system`"
+        );
+        let rust =
+            "=== page 1 ===\nRust is an ahead-of-time compiled language designed for safety.";
+        let reply = definition_passages("what is the Rust language?", rust, Some(&wordnet))
+            .expect("the name and category are defined");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("language"), "{rendered}");
+        let fast = "=== page 1 ===\nRust is fast.";
+        assert!(
+            definition_passages("what is the Rust language?", fast, Some(&wordnet)).is_none(),
+            "a property sentence that omits the category is not a compound definition"
+        );
+    }
+
+    #[test]
+    fn a_dictionary_headword_definition_skips_pronunciation_and_running_headers() {
+        let Some(wordnet) = entry_wordnet() else {
+            return;
+        };
+        let document = "=== page 590 ===\n\
+            LIVER\n\
+            Litt'le's disease [William John Little, English surgeon.] Lateral sclerosis.\n\
+            liv'er [A.S. lifer.\"] Hepar, jecur; the largest gland\n\
+            of the body, lying beneath the diaphragm; It is of irregular shape.\n\
+            === page 591 ===\n\
+            LIVER 569 LOBULUS\n";
+        let index = crate::index::build(document, None);
+        let graph = crate::graph::build(document, &index, &wordnet);
+        let reply = reply_with_text(
+            "what is the liver?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(document),
+        )
+        .expect("reply");
+        let rendered = reply.to_string();
+        assert!(
+            rendered.contains("definition: liver = Hepar, jecur;"),
+            "{rendered}"
+        );
+        assert!(
+            !rendered.contains("definition: liver = liv'er"),
+            "the pronunciation/etymology is not the definiens: {rendered}"
+        );
+        assert!(
+            !rendered.contains("LIVER Litt'le's disease"),
+            "a running header is not a definition claim: {rendered}"
+        );
+        assert_eq!(
+            predicate_after("liv'er [A.S. lifer.\"] Hepar, jecur.", "liver"),
+            "Hepar, jecur."
+        );
+        assert_eq!(
+            predicate_after("café liv'er [A.S. lifer.] Hepar.", "liver"),
+            "Hepar."
+        );
+        // A dictionary entry without a later copula still prints its definiens.
+        let pneumonia = "=== page 817 ===\npneumonia (nu-mo'nJ-ah) [G. pneumdn, lung.] i. Inflammation of the lungs, pneumonitis.\n";
+        let index = crate::index::build(pneumonia, None);
+        let graph = crate::graph::build(pneumonia, &index, &wordnet);
+        let reply = reply_with_text(
+            "what is pneumonia?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(pneumonia),
+        )
+        .expect("reply");
+        assert!(
+            reply.to_string().contains("definition: pneumonia ="),
+            "{reply}"
+        );
+        // An introductory phrase before the subject is transparent.
+        let variable = "=== page 203 ===\nLike an alias, a shell variable is a name that has a value associated with it.\n";
+        let index = crate::index::build(variable, None);
+        let graph = crate::graph::build(variable, &index, &wordnet);
+        let reply = reply_with_text(
+            "what is a shell variable?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(variable),
+        )
+        .expect("reply");
+        assert!(
+            reply.to_string().contains("definition: shell variable ="),
+            "{reply}"
+        );
+        // An incomplete `is an example of` predicate is not a definition.
+        for dangling in [
+            "=== page 547 ===\nThis is actually nothing new: a pipeline is an example of\n",
+            "=== page 99 ===\nFrequently a bivector is given as a sum of nonorthogonal blades.\n",
+        ] {
+            let index = crate::index::build(dangling, None);
+            let graph = crate::graph::build(dangling, &index, &wordnet);
+            let reply = reply_with_text(
+                "what is a pipeline?",
+                &index,
+                &graph,
+                &wordnet,
+                None,
+                Some(dangling),
+            )
+            .expect("reply");
+            assert!(
+                !reply.to_string().contains("    definition:"),
+                "{reply}"
             );
         }
     }

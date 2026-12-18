@@ -667,6 +667,18 @@ fn dictionary_definitions(
         }
     };
     let fragment = fragment.replace("-\n", "").replace("-\r\n", "");
+    // An all-caps run at a page top (`LIVER Litt'le's disease …`, `LIVER 569
+    // LOBULUS`) is a running header joined to the next entry, not an acronym
+    // head with a definition. A real all-caps entry (`ABG arterial blood
+    // gas.`) is followed by a lowercase definiens.
+    if all_caps
+        && !fragment
+            .chars()
+            .find(|ch| !ch.is_whitespace())
+            .is_some_and(|ch| ch.is_ascii_lowercase())
+    {
+        return None;
+    }
     let ftokens = tokenize(&fragment);
     if ftokens.is_empty() {
         return None;
@@ -3637,6 +3649,27 @@ mod tests {
                 .iter()
                 .any(|parse| parse.pattern == "dictionary_definition"),
             "{prose:?}"
+        );
+        // Running headers at a page top are not acronym headwords; a real
+        // all-caps headword (`ABG arterial blood gas.`) is still admitted.
+        for header in [
+            "LIVER Litt'le's disease [William John Little, English surgeon.] Lateral sclerosis.",
+            "LIVER 569 LOBULUS",
+        ] {
+            let parses = parse_sentence(header, 1, &v);
+            assert!(
+                !parses
+                    .iter()
+                    .any(|parse| parse.pattern == "dictionary_definition"),
+                "{header}: {parses:?}"
+            );
+        }
+        let acronym = parse_sentence("ABG arterial blood gas.", 1, &v);
+        assert!(
+            acronym
+                .iter()
+                .any(|parse| parse.pattern == "dictionary_definition" && parse.subject == "abg"),
+            "{acronym:?}"
         );
     }
 

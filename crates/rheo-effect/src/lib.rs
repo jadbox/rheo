@@ -821,7 +821,7 @@ pub const ENVELOPE_CONTRACT: u32 = 1;
 /// The reader's output version. A change to the reader's claims changes the
 /// ledger and knowledge key, so it is one constant shared by the reader, the
 /// CLI, and the service.
-pub const READER_VERSION: u32 = 38;
+pub const READER_VERSION: u32 = 39;
 
 /// The derived-knowledge sidecar's body version.
 pub const KNOWLEDGE_VERSION: u32 = 1;

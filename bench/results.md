@@ -105,6 +105,29 @@ scoped precision. The default already resolves one ranked winner, so it stays;
 quantifier (now in `ask --help`). There is no all-library default. Next: a
 human-labelled 20-question gold; the mechanical term label is a first pass.
 
+## General prose definitions — human-labelled 20 — 2026-12-17
+
+`bench/definitions.tsv` labels 17 definitions (expected source group and answer
+terms) and 3 honest unknown questions over the local library. `bench/definitions.py`
+records source routing, refusal, and whether the answer carries a `definition:`
+line; `bench/definitions-results.json` is the raw run.
+
+| run | routed | definition lines | unknown | p50 | p95 |
+|---|---:|---:|---:|---:|---:|
+| warm before binary sidecar | 19/20 | 5/17 | 3/3 | 7.33 s | 9.54 s |
+| warm with binary sidecar | 19/20 | 7/17 | 3/3 | 3.87 s | 6.10 s |
+
+- Routed: 16/17 definition labels and 3/3 unknown labels. The one miss is
+  `geometric algebra`, which selected the `geometric-algebra-protected` slide
+  deck and returned entity mentions instead of the textbook definition.
+- Definition lines: `liver`, `pneumonia`, `shell`, `shell variable`, Rust
+  ownership/crate/slice. The other definition-labelled queries return cited
+  passages or mentions (explicitly labelled `passages, not a definition` /
+  `mentions, not a definition`), not a synthesized definition line.
+- `prime number` and `operating system` now refuse honestly; the liver answer
+  is `definition: liver = Hepar, jecur; the largest gland …`, and `pneumonia`
+  strips its etymology/enumeration wrapper.
+
 ## Optimize — first certified receipt — 2026-12-14
 
 The `rheo optimize` verb over the join fixture (`count_orphaned_holds`

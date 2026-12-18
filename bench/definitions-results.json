@@ -1,0 +1,344 @@
+{
+  "library": "~/.config/rheo-llm/library",
+  "questions": 20,
+  "unknown": {
+    "routed": 3,
+    "total": 3,
+    "definition_lines": 0,
+    "unknown": 3,
+    "p50_seconds": 2.81,
+    "p95_seconds": 2.81
+  },
+  "definition": {
+    "routed": 16,
+    "total": 17,
+    "definition_lines": 7,
+    "unknown": 0,
+    "p50_seconds": 3.87,
+    "p95_seconds": 6.1
+  },
+  "all": {
+    "routed": 19,
+    "total": 20,
+    "definition_lines": 7
+  },
+  "rows": [
+    {
+      "question": "what is a prime number?",
+      "label": "unknown",
+      "expected_sources": [],
+      "source": "books/John-Marco-Allegro-The-Sacred-Mushroom-and-the-Cross.pdf",
+      "unknown": true,
+      "definition_line": false,
+      "source_ok": false,
+      "terms_ok": false,
+      "routed_ok": true,
+      "seconds": 2.83,
+      "exit": 1,
+      "first_line": "unknown: no definition for `prime number`"
+    },
+    {
+      "question": "what is an operating system?",
+      "label": "unknown",
+      "expected_sources": [],
+      "source": "books/The_Undivided_universe.pdf",
+      "unknown": true,
+      "definition_line": false,
+      "source_ok": false,
+      "terms_ok": false,
+      "routed_ok": true,
+      "seconds": 2.81,
+      "exit": 1,
+      "first_line": "unknown: no definition for `operating system`"
+    },
+    {
+      "question": "what is the capital of France?",
+      "label": "unknown",
+      "expected_sources": [],
+      "source": "books/stem/OpenLogic-forallx-Calgary.txt",
+      "unknown": true,
+      "definition_line": false,
+      "source_ok": false,
+      "terms_ok": false,
+      "routed_ok": true,
+      "seconds": 2.66,
+      "exit": 1,
+      "first_line": "unknown: no attested property `capital` for subject `france`; attested properties: is bald, is bald"
+    },
+    {
+      "question": "what is the liver?",
+      "label": "definition",
+      "expected_sources": [
+        "Stedman"
+      ],
+      "source": "Stedman's Medical Dictionary.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": true,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 6.1,
+      "exit": 0,
+      "first_line": "question: what is the liver?"
+    },
+    {
+      "question": "what is pneumonia?",
+      "label": "definition",
+      "expected_sources": [
+        "Stedman"
+      ],
+      "source": "Stedman's Medical Dictionary.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": true,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 6.36,
+      "exit": 0,
+      "first_line": "question: what is pneumonia?"
+    },
+    {
+      "question": "what is a shell?",
+      "label": "definition",
+      "expected_sources": [
+        "Learning the bash Shell"
+      ],
+      "source": "Learning the bash Shell, 3rd Edition.txt",
+      "unknown": false,
+      "definition_line": true,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.74,
+      "exit": 0,
+      "first_line": "question: what is a shell?"
+    },
+    {
+      "question": "what is a pipeline?",
+      "label": "definition",
+      "expected_sources": [
+        "Learning the bash Shell"
+      ],
+      "source": "Learning the bash Shell, 3rd Edition.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.73,
+      "exit": 0,
+      "first_line": "question: what is a pipeline?"
+    },
+    {
+      "question": "what is a shell variable?",
+      "label": "definition",
+      "expected_sources": [
+        "Learning the bash Shell"
+      ],
+      "source": "Learning the bash Shell, 3rd Edition.txt",
+      "unknown": false,
+      "definition_line": true,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.73,
+      "exit": 0,
+      "first_line": "question: what is a shell variable?"
+    },
+    {
+      "question": "what is a closure in Rust?",
+      "label": "definition",
+      "expected_sources": [
+        "rust_book"
+      ],
+      "source": "rust_book.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 4.25,
+      "exit": 0,
+      "first_line": "question: what is a closure in Rust?"
+    },
+    {
+      "question": "what is ownership in Rust?",
+      "label": "definition",
+      "expected_sources": [
+        "rust_book"
+      ],
+      "source": "rust_book.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": true,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 4.32,
+      "exit": 0,
+      "first_line": "question: what is ownership in Rust?"
+    },
+    {
+      "question": "what is a crate in Rust?",
+      "label": "definition",
+      "expected_sources": [
+        "rust_book"
+      ],
+      "source": "rust_book.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": true,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.51,
+      "exit": 0,
+      "first_line": "question: what is a crate in Rust?"
+    },
+    {
+      "question": "what is a slice in Rust?",
+      "label": "definition",
+      "expected_sources": [
+        "rust_book"
+      ],
+      "source": "rust_book.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": true,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 4.02,
+      "exit": 0,
+      "first_line": "question: what is a slice in Rust?"
+    },
+    {
+      "question": "what is a goroutine?",
+      "label": "definition",
+      "expected_sources": [
+        "The Go Programming Language"
+      ],
+      "source": "The Go Programming Language.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.84,
+      "exit": 0,
+      "first_line": "question: what is a goroutine?"
+    },
+    {
+      "question": "what is a channel in Go?",
+      "label": "definition",
+      "expected_sources": [
+        "The Go Programming Language"
+      ],
+      "source": "The Go Programming Language.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.87,
+      "exit": 0,
+      "first_line": "question: what is a channel in Go?"
+    },
+    {
+      "question": "what is the implicate order?",
+      "label": "definition",
+      "expected_sources": [
+        "The_Undivided_universe"
+      ],
+      "source": "The_Undivided_universe.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 4.28,
+      "exit": 0,
+      "first_line": "question: what is the implicate order?"
+    },
+    {
+      "question": "what is active information?",
+      "label": "definition",
+      "expected_sources": [
+        "The_Undivided_universe"
+      ],
+      "source": "The_Undivided_universe.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 4.34,
+      "exit": 0,
+      "first_line": "question: what is active information"
+    },
+    {
+      "question": "what is geometric algebra?",
+      "label": "definition",
+      "expected_sources": [
+        "1984_Book_CliffordAlgebraToGeometricCalc"
+      ],
+      "source": "geometric-algebra-protected.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": false,
+      "terms_ok": true,
+      "routed_ok": false,
+      "seconds": 3.89,
+      "exit": 0,
+      "first_line": "question: what is geometric algebra?"
+    },
+    {
+      "question": "what is a bivector?",
+      "label": "definition",
+      "expected_sources": [
+        "1984_Book_CliffordAlgebraToGeometricCalc",
+        "geometric-algebra-protected",
+        "procress clifford"
+      ],
+      "source": "1984_Book_CliffordAlgebraToGeometricCalc.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.67,
+      "exit": 0,
+      "first_line": "question: what is a bivector?"
+    },
+    {
+      "question": "what is a canvas element?",
+      "label": "definition",
+      "expected_sources": [
+        "HTML5"
+      ],
+      "source": "HTML5 Cookbook (1449396798).txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.62,
+      "exit": 0,
+      "first_line": "question: what is a canvas element?"
+    },
+    {
+      "question": "what is Dzogchen?",
+      "label": "definition",
+      "expected_sources": [
+        "the-practice-of-dzogchen",
+        "Longchen"
+      ],
+      "source": "the-practice-of-dzogchen.pdf.v3.txt",
+      "unknown": false,
+      "definition_line": false,
+      "source_ok": true,
+      "terms_ok": true,
+      "routed_ok": true,
+      "seconds": 3.14,
+      "exit": 0,
+      "first_line": "question: what is Dzogchen?"
+    }
+  ]
+}

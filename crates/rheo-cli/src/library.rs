@@ -299,22 +299,28 @@ pub(crate) fn ls_command(args: &[String]) -> Result<ExitCode, String> {
             other => return Err(format!("unknown option `{other}`")),
         }
     }
-    if reindex {
+    let ledger = if reindex {
         let outcome = lib::reindex()?;
         print_sync(&outcome);
-    } else if let Err(error) = lib::sync_entries(None) {
-        // `ls` stays usable with a corrupt ledger; `--index` rebuilds it.
-        eprintln!("warning: {error}");
-    }
-
-    let entries = lib::enumerate()?;
-    let ledger = match lib::load_default() {
-        Ok(ledger) => ledger,
-        Err(error) => {
-            eprintln!("warning: {error}; run `rheo ls --index` to rebuild");
-            lib::Ledger::default()
+        match lib::load_default() {
+            Ok(ledger) => ledger,
+            Err(error) => {
+                eprintln!("warning: {error}; run `rheo ls --index` to rebuild");
+                lib::Ledger::default()
+            }
+        }
+    } else {
+        match lib::sync_entries_with_ledger(None) {
+            Ok((_, ledger)) => ledger,
+            Err(error) => {
+                // `ls` stays usable with a corrupt ledger; `--index` rebuilds it.
+                eprintln!("warning: {error}");
+                lib::Ledger::default()
+            }
         }
     };
+
+    let entries = lib::enumerate()?;
     let stats = entry_stats(&ledger, &entries);
 
     if json {
