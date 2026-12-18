@@ -686,7 +686,9 @@ nothing is written without `--write` (CLI) or `edit` (MCP).
 explicate order?'`. Code verbs take the path directly; read prompts never write.
 `check` reports round-trip fidelity (plus the documented contract for
 `check <path>:<fn>`) and never runs tests; use `gate` or the crate suite for
-test results.
+test results. Python `check`/`explain` include docstring `Raises:` contracts,
+`review <doc> against <code>` accepts Python declarations, and MCP writes use
+the derived test command (the CLI `heal --test CMD` override remains).
 
 ```bash
 rheo ask "report ./"                    # guide, operations, duplicates, tests

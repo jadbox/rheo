@@ -88,22 +88,45 @@ fn a_return_mismatch_names_the_field_and_both_spans() {
 }
 
 #[test]
-fn another_language_names_the_missing_contract_adapter() {
+fn a_python_document_claim_matches_and_contradicts_its_declaration() {
     let Some(lexicon) = require_lexicon() else {
         return;
     };
     let dir = fixture("py", STR);
-    fs::write(dir.join("lib.py"), "def first_word(s):\n    return s\n").expect("py");
-    let (_, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.py");
+    fs::write(
+        dir.join("lib.py"),
+        "def first_word(s: str) -> str:\n    return s\n",
+    )
+    .expect("py");
+    let (stdout, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.py");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    assert!(stdout.contains("match contract.md:3"), "{stdout}");
+    assert!(stdout.contains("1 match"), "{stdout}");
+    fs::write(
+        dir.join("lib.py"),
+        "def first_word(s: str) -> int:\n    return len(s)\n",
+    )
+    .expect("py mismatch");
+    let (stdout, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.py");
+    assert_eq!(code, Some(2), "{stdout:?} {stderr:?}");
+    assert!(
+        stdout.contains("return says `string`, code says `number`"),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn another_language_names_the_missing_contract_adapter() {
+    let Some(lexicon) = require_lexicon() else {
+        return;
+    };
+    let dir = fixture("wgsl", STR);
+    fs::write(dir.join("lib.wgsl"), "fn first_word() -> i32 { 0 }\n").expect("wgsl");
+    let (_, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.wgsl");
     assert_eq!(code, Some(3), "{stderr}");
-    assert!(
-        stderr.contains("declared for Rust and TypeScript declarations"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("Python has no contract adapter"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("needs a declaration contract"), "{stderr}");
+    assert!(stderr.contains("WGSL has no contract adapter"), "{stderr}");
     let _ = fs::remove_dir_all(dir);
 }
 

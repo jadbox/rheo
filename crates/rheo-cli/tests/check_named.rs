@@ -89,6 +89,22 @@ fn check_reports_the_contract_verdict_beside_round_trip() {
 }
 
 #[test]
+fn check_reports_a_python_raises_contract() {
+    let source = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    if not text:\n        raise ValueError(\"empty\")\n    return text\n";
+    let file = temp_file("py-contract", source);
+    let (ok, text) = run(&format!("check {}:parse", file.display()));
+    assert!(ok, "{text}");
+    assert!(text.contains("contract: holds"), "{text}");
+    let quiet = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    return text\n";
+    fs::write(&file, quiet).unwrap();
+    let (ok, text) = run(&format!("check {}:parse", file.display()));
+    assert!(!ok, "{text}");
+    assert!(text.contains("contract: violated"), "{text}");
+    assert!(text.contains("def parse has no raise site"), "{text}");
+    let _ = fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
 fn a_missing_name_is_not_a_function() {
     let file = temp_file("miss", SAMPLE);
     let (ok, text) = run(&format!("check {}:nope", file.display()));

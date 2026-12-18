@@ -245,9 +245,8 @@ fn collect_source(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The project's own bodies: each member's source, not a scratch clone under
-/// the root. The Rust adapter reads `.rs`; the TS adapter reads `.ts`/`.js` and
-/// returns engine bodies, which the host maps to the same fact. One project
-/// census, two language readers.
+/// the root. The adapters read Rust, TypeScript/JS, Python, and Go and return
+/// engine bodies, which the host maps to the same neutral fact.
 pub(crate) fn census(root: &Path) -> Vec<rheo_census::BodyFact> {
     let mut facts = Vec::new();
     for member in members(root) {
@@ -255,11 +254,13 @@ pub(crate) fn census(root: &Path) -> Vec<rheo_census::BodyFact> {
         let member_root = if src.is_dir() { src } else { member };
         facts.extend(rheo_rust::census::bodies(&member_root));
         facts.extend(ts_facts(&member_root));
+        facts.extend(py_facts(&member_root));
         facts.extend(go_facts(&member_root));
     }
     if facts.is_empty() {
         facts = rheo_rust::census::bodies(root);
         facts.extend(ts_facts(root));
+        facts.extend(py_facts(root));
         facts.extend(go_facts(root));
     }
     facts
@@ -367,34 +368,17 @@ fn ts_facts(root: &Path) -> Vec<rheo_census::BodyFact> {
     rheo_ts::census::function_bodies(root)
         .into_iter()
         .map(|function| {
-            let (class, key) = match function.body.operation() {
-                Ok(name) => (
-                    rheo_census::Class::Operation(name),
-                    Some(function.body.key()),
-                ),
-                Err(reason) => (rheo_census::Class::NonOperation(reason), None),
-            };
-            rheo_census::BodyFact {
-                file: function.file,
-                name: function.name,
-                class,
-                key,
-                ret: None,
-                owner: None,
-                trait_impl: false,
-                touches_private: false,
-                cascade: None,
-                chars: 0,
-                kinds: Vec::new(),
-                core: Some(function.body.lower()),
-                site: None,
-                guards: Default::default(),
-                fusion: None,
-                fusion_guards: Default::default(),
-                source_lines: 0,
-                callees: Vec::new(),
-                effects: Default::default(),
-            }
+            rheo_census::BodyFact::from_body(function.file, function.name, &function.body)
+        })
+        .collect()
+}
+
+/// The Python adapter's function bodies as the same neutral fact.
+fn py_facts(root: &Path) -> Vec<rheo_census::BodyFact> {
+    rheo_py::census::function_bodies(root)
+        .into_iter()
+        .map(|function| {
+            rheo_census::BodyFact::from_body(function.file, function.name, &function.body)
         })
         .collect()
 }

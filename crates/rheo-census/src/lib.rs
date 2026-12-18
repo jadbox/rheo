@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rheo_reason::adapter::{CoreIR, FusionGuards, Guards};
+use rheo_reason::adapter::{Body, CoreIR, FusionGuards, Guards};
 
 /// One accepted body's classification, or the reader's refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +69,39 @@ pub struct BodyFact {
     /// a `sort` behind a shared helper changes the caller's data (the
     /// `site-pair` refusal).
     pub effects: Effects,
+}
+
+/// The language-neutral fact for one body the adapter lowered. A language
+/// adapter supplies only `(file, name, Body)`; the class and key are the
+/// engine's.
+impl BodyFact {
+    pub fn from_body(file: PathBuf, name: String, body: &Body) -> Self {
+        let (class, key) = match body.operation() {
+            Ok(operation) => (Class::Operation(operation), Some(body.key())),
+            Err(reason) => (Class::NonOperation(reason), None),
+        };
+        Self {
+            file,
+            name,
+            class,
+            key,
+            ret: None,
+            owner: None,
+            trait_impl: false,
+            touches_private: false,
+            cascade: None,
+            chars: 0,
+            kinds: Vec::new(),
+            core: Some(body.lower()),
+            site: None,
+            guards: Default::default(),
+            fusion: None,
+            fusion_guards: Default::default(),
+            source_lines: 0,
+            callees: Vec::new(),
+            effects: Default::default(),
+        }
+    }
 }
 
 /// The observable effects of one body, read from its source slice.

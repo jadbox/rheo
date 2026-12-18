@@ -73,14 +73,16 @@ impl Verb {
     }
 }
 
-/// One source adapter: the reader language it projects to, and the verbs it
-/// answers. `language` is `None` for source the engine recognises but does not
-/// read; `verbs` is then empty and the adapter still has a name to report.
+/// One source adapter: the reader language it projects to, the verbs it
+/// answers, and whether its declarations carry a contract adapter.
+/// `language` is `None` for source the engine recognises but does not read;
+/// `verbs` is then empty and the adapter still has a name to report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Adapter {
     pub name: &'static str,
     pub language: Option<Language>,
     pub verbs: &'static [Verb],
+    pub declarations: bool,
 }
 
 impl Adapter {
@@ -123,6 +125,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             name: "Rust",
             language: Some(Language::Rust),
             verbs: ALL,
+            declarations: true,
         },
     ),
     (
@@ -131,6 +134,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             name: "TypeScript",
             language: Some(Language::TypeScript),
             verbs: ALL,
+            declarations: true,
         },
     ),
     (
@@ -141,6 +145,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             // The Python emitter consumes the shared body IR; `check`,
             // `write`, and `optimize` are the passes it joins.
             verbs: &[Verb::Read, Verb::Check, Verb::Synthesize, Verb::Optimize],
+            declarations: true,
         },
     ),
     (
@@ -153,6 +158,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             // unreachable functions and duplicate pure lets. `check` and the
             // semantic rewrites do not exist for a shader yet.
             verbs: &[Verb::Read, Verb::Optimize],
+            declarations: false,
         },
     ),
     unread(&["go"], "Go"),
@@ -180,6 +186,7 @@ const fn unread(
             name,
             language: None,
             verbs: NONE,
+            declarations: false,
         },
     )
 }
@@ -773,7 +780,51 @@ pub fn documented_contract(language: Language, source: &str, name: &str) -> Opti
     match language {
         Language::Rust => rheo_reason::code_source::documented_contract(source, name),
         Language::TypeScript => rheo_ts::documented_contract(source, name),
-        _ => None,
+        Language::Python => rheo_py::documented_contract(source, name),
+        Language::Wgsl => None,
+    }
+}
+
+/// The documented contract of `name` judged against its body. Each adapter
+/// supplies its own syntax; the shared `contract::Verdict` is the one law.
+pub fn documented_contract_verdict(
+    language: Language,
+    source: &str,
+    name: &str,
+    path: &Path,
+) -> Option<rheo_reason::contract::Verdict> {
+    let doc_span = format!("{} (doc)", path.display());
+    let source_span = format!("{}:{name}", path.display());
+    match language {
+        Language::Rust => {
+            let bare = name.rsplit('.').next().unwrap_or(name);
+            let doc = rheo_reason::code_source::documented_contract(source, bare)?;
+            Some(rheo_reason::contract::check_in_file(
+                &doc,
+                source,
+                bare,
+                &path.display().to_string(),
+            ))
+        }
+        Language::TypeScript => {
+            let doc = rheo_ts::documented_contract(source, name)?;
+            let body = rheo_ts::function_body(source, name).ok()?;
+            let (owned, nested) = rheo_ts::body_throws(source, name)?;
+            let mut facts = rheo_reason::contract_ts::body_facts(&body);
+            facts.throw_sites = owned;
+            facts.nested_throws = nested;
+            Some(rheo_reason::contract_ts::check_facts(
+                &doc, facts, &doc_span, &source_span,
+            ))
+        }
+        Language::Python => {
+            let doc = rheo_py::documented_contract(source, name)?;
+            let bare = rheo_py::bare_name(name);
+            Some(rheo_reason::contract_py::check(
+                &doc, source, bare, &doc_span,
+            ))
+        }
+        Language::Wgsl => None,
     }
 }
 
@@ -847,14 +898,9 @@ pub fn declaration_contract(
             declared(name, &header, false, false).map_err(|reason| reason.label())?
         }
         Language::Python => {
-            let (start, _end) = rheo_py::function_range(source, name)
+            let header = rheo_py::function_header(source, name)
                 .ok_or_else(|| format!("no source declaration for `{name}`"))?;
-            let rest = &source[start..];
-            // The `def` line is the declaration; the trailing `:` opens the
-            // body, not part of the return annotation.
-            let header = rest.lines().next().unwrap_or(rest).trim_end();
-            let header = header.strip_suffix(':').unwrap_or(header);
-            declared(name, header, true, false).map_err(|reason| reason.label())?
+            declared(name, &header, true, false).map_err(|reason| reason.label())?
         }
         Language::Wgsl => {
             let slice = rheo_wgsl::function_slice(source, name)
@@ -1405,7 +1451,7 @@ pub fn declaration_signature(
     source: &str,
     name: &str,
 ) -> Result<(rheo_reason::signature::Signature, usize), String> {
-    use rheo_reason::signature::{SignatureRefusal, from_declared, from_source};
+    use rheo_reason::signature::{SignatureRefusal, from_declared, from_header, from_source};
     match language {
         Language::Rust => from_source(source, name).map_err(|reason| reason.label()),
         Language::TypeScript => {
@@ -1421,7 +1467,16 @@ pub fn declaration_signature(
                 .map(|signature| (signature, line))
                 .map_err(|reason| reason.label())
         }
-        Language::Python => Err("Python has no declaration contract yet".to_string()),
+        Language::Python => {
+            let (start, _) = rheo_py::function_range(source, name)
+                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
+            let header = rheo_py::function_header(source, name)
+                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
+            let line = source[..start].matches('\n').count() + 1;
+            from_header(name, &header, true, false)
+                .map(|signature| (signature, line))
+                .map_err(|reason| reason.label())
+        }
         Language::Wgsl => Err("WGSL has no declaration contract yet".to_string()),
     }
 }
@@ -1461,7 +1516,7 @@ pub fn function_body(language: Language, source: &str, name: &str) -> Option<Str
             let after = slice.find(declaration)? + declaration.len();
             (slice, after + slice[after..].find('{')?)
         }
-        Language::Python => return None,
+        Language::Python => return rheo_py::function_body(source, name).ok(),
         Language::Wgsl => {
             let slice = rheo_wgsl::function_slice(source, name)?;
             let open = slice.find('{')?;

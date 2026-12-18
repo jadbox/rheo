@@ -336,7 +336,7 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     Verdict::Violated {
         law: "raises",
         doc_span: doc_span.to_string(),
-        source_span: format!("fn {name} has no raise site"),
+        source_span: format!("def {name} has no raise site"),
     }
 }
 

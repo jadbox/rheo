@@ -278,8 +278,8 @@ impl WorkspaceView {
         Ok(out)
     }
 
-    /// Cached operation census over the snapshot: Rust, TypeScript/JS, and Go
-    /// bodies in the same reader order as the project crawl.
+    /// Cached operation census over the snapshot: Rust, TypeScript/JS, Python,
+    /// and Go bodies in the same reader order as the project crawl.
     pub fn census(&self) -> Result<Vec<BodyFact>, String> {
         if let Ok(cache) = self.census.lock()
             && let Some(facts) = cache.as_ref()
@@ -319,34 +319,20 @@ impl WorkspaceView {
         }
         for (file, text) in self.source_texts_under(&["ts", "js"], prefix)? {
             for function in rheo_ts::census::function_bodies_in_source(&file, &text) {
-                let (class, key) = match function.body.operation() {
-                    Ok(name) => (
-                        rheo_census::Class::Operation(name),
-                        Some(function.body.key()),
-                    ),
-                    Err(reason) => (rheo_census::Class::NonOperation(reason), None),
-                };
-                facts.push(BodyFact {
-                    file: function.file,
-                    name: function.name,
-                    class,
-                    key,
-                    ret: None,
-                    owner: None,
-                    trait_impl: false,
-                    touches_private: false,
-                    cascade: None,
-                    chars: 0,
-                    kinds: Vec::new(),
-                    core: Some(function.body.lower()),
-                    site: None,
-                    guards: Default::default(),
-                    fusion: None,
-                    fusion_guards: Default::default(),
-                    source_lines: 0,
-                    callees: Vec::new(),
-                    effects: Default::default(),
-                });
+                facts.push(BodyFact::from_body(
+                    function.file,
+                    function.name,
+                    &function.body,
+                ));
+            }
+        }
+        for (file, text) in self.source_texts_under(&["py"], prefix)? {
+            for function in rheo_py::census::function_bodies_in_source(&file, &text) {
+                facts.push(BodyFact::from_body(
+                    function.file,
+                    function.name,
+                    &function.body,
+                ));
             }
         }
         for (file, text) in self.source_texts_under(&["go"], prefix)? {

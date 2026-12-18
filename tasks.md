@@ -339,6 +339,25 @@
     `a_multi_file_unified_patch_without_diff_git_headers_applies` and
     `a_stale_hunk_count_is_recounted`); `--test content_gate` 15; `rheo-host
     --lib session` 4; clippy clean.
+- `[x]` **M9 — MCP write suite override disabled.** `parse_edit` ignores the
+  `suite` argument and the `edit`/`change` schemas no longer advertise it; CLI
+  `heal --diff --test CMD` keeps the suite override. Falsifier:
+  `operations::tests::mcp_write_ignores_a_suite_override`; `--test mcp` 26
+  pass.
+- `[x]` **M10 — Python contracts and census through thin adapter surfaces.**
+  Added only syntax facts in `rheo-py` (`function_header`,
+  `documented_contract`, public `function_body`, `census::function_bodies`);
+  shared `signature::from_header` handles Python arrow-without-unit; the
+  `Adapter.declarations` table capability replaces CLI language lists;
+  `code_reader::documented_contract_verdict` is the one contract dispatch;
+  `BodyFact::from_body` is the one neutral census map used by both CLI crawl
+  and host view (Python now included). Python `check`/`explain` report
+  `Raises:` contracts and `review doc against code` accepts Python
+  declarations. Falsifier: `cargo test -p rheo-py` (adapter surface/census),
+  `rheo-code --lib` 132, `rheo-reason --lib signature` 15, CLI `doc_vs_code` 8,
+  `check_named` 5, `rheo-host --lib view`; clippy clean. Residual: Python
+  diff/write gate remains syntax-only and project-wide census now lists Python
+  operations but no Python-specific optimizer rewrites.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

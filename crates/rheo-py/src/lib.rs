@@ -7,6 +7,7 @@
 use rheo_reason::adapter::{identifier as simple, spell_argmin_key};
 
 /// Explain the function `name` in `source` (a `.py` file).
+pub mod census;
 pub mod core_ast;
 
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
@@ -272,7 +273,7 @@ fn printed_defs(source: &str) -> Vec<(String, usize, usize)> {
 }
 
 /// The dedented body of the function a printed name resolves to.
-fn function_body(source: &str, name: &str) -> Result<String, String> {
+pub fn function_body(source: &str, name: &str) -> Result<String, String> {
     let (start, end) =
         function_range(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
     let line_start = source[..start]
@@ -2408,6 +2409,14 @@ fn without_comments(text: &str) -> String {
     out
 }
 
+/// The function's header without its trailing colon: `async def f(x) -> int`.
+/// Multi-line signatures collapse to their logical header text.
+pub fn function_header(source: &str, name: &str) -> Option<String> {
+    let (start, _) = function_range(source, name)?;
+    let end = header_end(source, start);
+    (end > start).then(|| source[start..end].trim().to_string())
+}
+
 /// The declared parameter list of the function a printed name resolves to:
 /// the source's own spelling, between the balanced parentheses.
 pub fn function_params(source: &str, name: &str) -> Option<String> {
@@ -3730,6 +3739,19 @@ pub struct DocString {
     pub text: String,
     /// The first non-empty content line, in source coordinates.
     pub line: usize,
+}
+
+/// The docstring attached to the function a printed name resolves to. A
+/// property setter/deleter shares its getter's `Class.name` docstring.
+pub fn documented_contract(source: &str, name: &str) -> Option<String> {
+    let key = name
+        .strip_suffix(".setter")
+        .or_else(|| name.strip_suffix(".deleter"))
+        .unwrap_or(name);
+    docstrings(source)
+        .into_iter()
+        .find(|doc| doc.owner == key)
+        .map(|doc| doc.text)
 }
 
 /// Every module, class and function docstring, in source order.

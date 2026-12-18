@@ -327,7 +327,18 @@ fn type_end(text: &str) -> usize {
 /// while a `:` declaration infers it, which the kind table cannot read, so an
 /// absent annotation refuses.
 pub fn from_declared(name: &str, header: &str, arrow: bool) -> Result<Signature, SignatureRefusal> {
-    let found = declared(name, header, arrow, arrow)?;
+    from_header(name, header, arrow, arrow)
+}
+
+/// The same signature when the language separates `->` syntax from whether an
+/// absent annotation means unit (Python has `->` but infers an absent return).
+pub fn from_header(
+    name: &str,
+    header: &str,
+    arrow: bool,
+    absent_unit: bool,
+) -> Result<Signature, SignatureRefusal> {
+    let found = declared(name, header, arrow, absent_unit)?;
     Ok(Signature {
         name: name.to_string(),
         arity: found.arity,
@@ -886,6 +897,7 @@ pub fn kind_of_type(type_text: &str) -> ReturnKind {
         ReturnKind::String
     } else if [
         "usize", "u32", "u64", "i32", "i64", "i128", "u128", "f32", "f64", "isize", "number",
+        "int", "float",
     ]
     .iter()
     .any(|ty| lower.contains(ty))

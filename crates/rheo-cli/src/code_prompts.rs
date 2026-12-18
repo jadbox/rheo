@@ -905,24 +905,19 @@ fn claim_gate(file: &Path, text: &str) -> Result<(), String> {
 
 /// `review <doc> against <code>`: every document claim that names a function is
 /// checked against its declaration. A mismatch names the field and both spans;
-/// a claim that names no function is not compared. Rust and TypeScript share
-/// one declaration parser and one kind table; another language refuses by name.
+/// a claim that names no function is not compared. Rust, TypeScript, and Python
+/// share one declaration parser and one kind table; another language refuses
+/// by name.
 fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
-    use rheo_code::code_reader::Language;
     let code_path = Path::new(code);
     let Some(adapter) = rheo_code::code_reader::adapter_for(code_path) else {
         return Err(format!("{} has no code adapter", code_path.display()));
     };
-    let language = match adapter.language {
-        Some(Language::Rust) => Language::Rust,
-        Some(Language::TypeScript) => Language::TypeScript,
-        _ => {
-            return Err(format!(
-                "`review <doc> against <code>` is declared for Rust and TypeScript \
-                 declarations; {} has no contract adapter yet",
-                adapter.name
-            ));
-        }
+    let Some(language) = adapter.language.filter(|_| adapter.declarations) else {
+        return Err(format!(
+            "`review <doc> against <code>` needs a declaration contract; {} has no contract adapter yet",
+            adapter.name
+        ));
     };
     let Some(verbs) = claim_verbs() else {
         return Err("a document review needs the declared lexicon; set RHEO_LEXICONS".to_string());
@@ -2347,18 +2342,12 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
 
 /// The documented-contract line for one function, when the source states a
 /// contract. One law, each adapter its own syntax: Rust doc sections, a
-/// TypeScript JSDoc `@throws`. A section that is absent is not a finding; a
-/// `Refused` is `Unknown`, not a failure.
+/// TypeScript JSDoc `@throws`, a Python docstring `Raises:`. A section that is
+/// absent is not a finding; a `Refused` is `Unknown`, not a failure.
 enum ContractLine {
     Holds,
     Violated(String),
     Refused(String),
-}
-
-/// The bare function name a qualified display names: `Uuid.from_slice` is
-/// the body `fn from_slice`.
-fn bare_rust_name(name: &str) -> &str {
-    name.rsplit('.').next().unwrap_or(name)
 }
 
 fn contract_line(
@@ -2368,31 +2357,8 @@ fn contract_line(
     path: &Path,
 ) -> Option<ContractLine> {
     use rheo_reason::contract::Verdict;
-    let verdict = match language {
-        rheo_code::code_reader::Language::Rust => {
-            // `check` accepts the qualified name `explain` prints
-            // (`Uuid.from_slice`); the doc and body live under the bare
-            // `fn from_slice`.
-            let bare = bare_rust_name(name);
-            let doc = rheo_reason::code_source::documented_contract(source, bare)?;
-            rheo_reason::contract::check_in_file(&doc, source, bare, &path.display().to_string())
-        }
-        rheo_code::code_reader::Language::TypeScript => {
-            let doc = rheo_ts::documented_contract(source, name)?;
-            let body = rheo_ts::function_body(source, name).ok()?;
-            let (owned, nested) = rheo_ts::body_throws(source, name)?;
-            let mut facts = rheo_reason::contract_ts::body_facts(&body);
-            facts.throw_sites = owned;
-            facts.nested_throws = nested;
-            rheo_reason::contract_ts::check_facts(
-                &doc,
-                facts,
-                &format!("{} (doc)", path.display()),
-                &format!("{}:{name}", path.display()),
-            )
-        }
-        _ => return None,
-    };
+    let verdict =
+        rheo_code::code_reader::documented_contract_verdict(language, source, name, path)?;
     match verdict {
         Verdict::Satisfied => Some(ContractLine::Holds),
         Verdict::Violated {
@@ -4213,9 +4179,9 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     }
                     // The documented contract is the other half of the audit:
                     // what the function requires and refuses, checked against
-                    // the body. One law; Rust and TypeScript supply the
-                    // syntax. A strict single-function query fails on a
-                    // violation or an undecidable contract.
+                    // the body. One law; each adapter supplies the syntax. A
+                    // strict single-function query fails on a violation or an
+                    // undecidable contract.
                     match contract_line(language, &source, &name, &file) {
                         Some(ContractLine::Holds) => println!("  contract: holds"),
                         Some(ContractLine::Violated(detail)) => {
@@ -4663,17 +4629,9 @@ fn flat(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ContractLine, ReferenceVerdict, bare_rust_name, contract_line, lsp_reference_verdict_with,
-    };
+    use super::{ContractLine, ReferenceVerdict, contract_line, lsp_reference_verdict_with};
     use rheo_code::code_reader::Language;
     use std::path::Path;
-
-    #[test]
-    fn a_qualified_name_maps_to_its_bare_function() {
-        assert_eq!(bare_rust_name("Uuid.from_slice"), "from_slice");
-        assert_eq!(bare_rust_name("from_slice"), "from_slice");
-    }
 
     #[test]
     fn a_missing_lsp_is_an_unknown_reference_verdict() {
@@ -4705,6 +4663,28 @@ mod tests {
             other => panic!("expected Unknown, got {other:?}"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_python_docstring_contract_uses_the_shared_verdict() {
+        let path = Path::new("probe.py");
+        let holds = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    if not text:\n        raise ValueError('empty')\n    return text\n";
+        assert!(matches!(
+            contract_line(Language::Python, holds, "parse", path),
+            Some(ContractLine::Holds)
+        ));
+        let violated = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    return text\n";
+        assert!(matches!(
+            contract_line(Language::Python, violated, "parse", path),
+            Some(ContractLine::Violated(_))
+        ));
+        let delegates = "def parse(text):\n    \"\"\"Parse text.\n\n    Raises:\n        ValueError: if empty.\n    \"\"\"\n    return helper(text)\n";
+        assert!(matches!(
+            contract_line(Language::Python, delegates, "parse", path),
+            Some(ContractLine::Refused(_))
+        ));
+        let plain = "def parse(text):\n    return text\n";
+        assert!(contract_line(Language::Python, plain, "parse", path).is_none());
     }
 
     #[test]
