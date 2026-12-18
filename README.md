@@ -960,8 +960,9 @@ over the JSONL line.
 ### Image and video assessment (advisory)
 
 `rheo ask "assess shot.png"` runs the local vision model twice per still image
-and merges one advisory response: a description pass (sketchable scene
-paragraph, objects/regions with labelled pixel boxes, visual-language/vibe)
+and merges one advisory response: a description pass (vivid 130-190-word
+sketchable scene paragraph, objects/regions with labelled pixel boxes,
+visual-language/vibe)
 and a review pass (direct answer, oddities, focus check, and the requested
 verdict). On the shared server the two passes run concurrently on the two
 inspection slots; the one-shot CLI fallback runs them sequentially. Boxes are

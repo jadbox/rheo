@@ -457,7 +457,9 @@
     labelled pixels (including labelled 0..1000 boxes on large portrait
     frames) and reports the convention instead of false out-of-frame warnings.
     Image passes use a 2048-token output cap so detailed object inventories do
-    not truncate the vibe paragraph.
+    not truncate the vibe paragraph; the description prompt asks for a vivid
+    130-190-word connected scene paragraph (cat review generated 955 tokens,
+    well under the cap).
   - OpenAI `/v1/chat/completions` image attachments (`image_url`,
     `input_image`, `image`, `file`/`input_file`) use the same `inspect-media`
     path and inherit for follow-ups.
@@ -468,7 +470,8 @@
   `input_image`, `input_file` follow-up), workspace clippy clean; live
   1280x720 and 1181x1568 MCP reviews returned complete DESCRIPTION + REVIEW
   with converted boxes; live OpenAI `image_url` cat JPEG returned combined
-  review with 13/13 boxes valid in ~10.7s; warm MCP review 8.5s.
+  review with 13/13 boxes valid in ~10.7s; richer cat MCP review 12.4s
+  (955 description tokens, 14/14 boxes), `VERDICT: CLEAN`.
 - `[x]` **M21 — Insightful write reports across MCP and OpenAI.** Make every
   write/preview return actionable structure, not only text plus a receipt path.
   - `[x]` **1. Full write report.** Shared `write_report` builder adds
