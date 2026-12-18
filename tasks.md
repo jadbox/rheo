@@ -339,10 +339,13 @@
     `a_multi_file_unified_patch_without_diff_git_headers_applies` and
     `a_stale_hunk_count_is_recounted`); `--test content_gate` 15; `rheo-host
     --lib session` 4; clippy clean.
-- `[x]` **M9 — MCP write suite override disabled.** `parse_edit` ignores the
-  `suite` argument and the `edit`/`change` schemas no longer advertise it; CLI
-  `heal --diff --test CMD` keeps the suite override. Falsifier:
-  `operations::tests::mcp_write_ignores_a_suite_override`; `--test mcp` 26
+- `[x]` **M9 — MCP write suite override ignored with a warning.** `parse_edit`
+  retains `suite` only to warn; `prepare_cli` never forwards it, the
+  `edit`/`change` schemas no longer advertise it, and CLI `heal --diff --test
+  CMD` keeps the suite override. An MCP write with `suite` returns
+  `warning: suite was not run (ignored): <cmd>` in text and
+  `structuredContent.warnings`. Falsifier:
+  `operations::tests::mcp_write_ignores_a_suite_override`; `--test mcp` 27
   pass.
 - `[x]` **M10 — Python contracts and census through thin adapter surfaces.**
   Added only syntax facts in `rheo-py` (`function_header`,

@@ -688,7 +688,8 @@ explicate order?'`. Code verbs take the path directly; read prompts never write.
 `check <path>:<fn>`) and never runs tests; use `gate` or the crate suite for
 test results. Python `check`/`explain` include docstring `Raises:` contracts,
 `review <doc> against <code>` accepts Python declarations, and MCP writes use
-the derived test command (the CLI `heal --test CMD` override remains).
+the derived test command (a passed `suite` is ignored with a warning; CLI
+`heal --test CMD` remains).
 
 ```bash
 rheo ask "report ./"                    # guide, operations, duplicates, tests

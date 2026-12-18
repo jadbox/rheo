@@ -174,10 +174,6 @@ impl Operation {
                     out.push("--base".to_string());
                     out.push(base.clone());
                 }
-                if let Some(suite) = &args.suite {
-                    out.push("--test".to_string());
-                    out.push(suite.clone());
-                }
                 out
             } else {
                 let path = args.path.clone().unwrap_or_default();
@@ -252,10 +248,6 @@ impl Operation {
                     if let Some(base) = &args.base {
                         out.push("--base".to_string());
                         out.push(base.clone());
-                    }
-                    if let Some(suite) = &args.suite {
-                        out.push("--test".to_string());
-                        out.push(suite.clone());
                     }
                     out
                 } else {
@@ -540,9 +532,9 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         goal: optional_text(arguments, "goal"),
         intent: optional_text(arguments, "intent"),
         base,
-        // Suite overrides stay on the CLI (`heal --test`); MCP writes use the
-        // derived command so an agent cannot force a full arbitrary suite.
-        suite: None,
+        // Retained only so the MCP response can warn that it was ignored;
+        // prepare_cli never forwards it and the derived command runs instead.
+        suite: optional_text(arguments, "suite"),
         root: optional_text(arguments, "root"),
         is_patch,
         write: true,
@@ -1149,8 +1141,16 @@ mod tests {
             "content": "fn f() {}",
             "suite": "cargo test --workspace"
         });
-        let edit = parse("edit", &args).expect("edit");
-        let (cli, cleanup) = edit.prepare_cli().expect("edit cli");
+        let op = parse("edit", &args).expect("edit");
+        let Operation::Edit(edit) = &op else {
+            panic!("edit operation");
+        };
+        assert_eq!(
+            edit.suite.as_deref(),
+            Some("cargo test --workspace"),
+            "the request is retained for the warning"
+        );
+        let (cli, cleanup) = op.prepare_cli().expect("edit cli");
         assert!(!cli.contains(&"--test".to_string()), "{cli:?}");
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);

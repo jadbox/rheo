@@ -846,6 +846,34 @@ fn attach_edit_intent(mut structured: Value, operation: &crate::operations::Oper
     structured
 }
 
+fn attach_suite_warning(
+    mut content: String,
+    mut structured: Value,
+    operation: &crate::operations::Operation,
+) -> (String, Value) {
+    let crate::operations::Operation::Edit(args) = operation else {
+        return (content, structured);
+    };
+    let Some(suite) = &args.suite else {
+        return (content, structured);
+    };
+    let warning = format!("warning: suite was not run (ignored): {suite}");
+    if !content.is_empty() && !content.ends_with('\n') {
+        content.push('\n');
+    }
+    content.push_str(&warning);
+    if let Some(object) = structured.as_object_mut() {
+        let mut warnings = object
+            .get("warnings")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        warnings.push(json!(warning));
+        object.insert("warnings".to_string(), Value::Array(warnings));
+    }
+    (content, structured)
+}
+
 fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let name = params
         .get("name")
@@ -1015,6 +1043,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         {
             object.insert("follow_up".to_string(), value);
         }
+        let (content, structured) = attach_suite_warning(content, structured, &operation);
         let structured = attach_edit_intent(structured, &operation);
         let snapshot = if operation_mutates(&operation) {
             sessions.refresh(&root_path).ok()
@@ -1108,6 +1137,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     {
         object.insert("follow_up".to_string(), value);
     }
+    let (content, structured) = attach_suite_warning(content, structured, &operation);
     let structured = attach_edit_intent(structured, &operation);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
