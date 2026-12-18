@@ -5,6 +5,7 @@ use rheo_reason::adapter::fnv_str;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -500,6 +501,8 @@ pub struct Witness {
     /// runtime assertion on the reverted production.
     pub red_compile: bool,
     pub red_stderr_tail: String,
+    pub before_timed_out: bool,
+    pub after_timed_out: bool,
     pub outcome: WitnessOutcome,
     pub exit_code: Option<i32>,
     pub stdout_digest: String,
@@ -530,6 +533,8 @@ impl Witness {
             "red_before": self.red_before.label(),
             "red_compile": self.red_compile,
             "red_stderr_tail": self.red_stderr_tail,
+            "before_timed_out": self.before_timed_out,
+            "after_timed_out": self.after_timed_out,
             "outcome": self.outcome.label(),
             "exit_code": self.exit_code,
             "stdout_digest": self.stdout_digest,
@@ -631,6 +636,14 @@ impl Witness {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
+            before_timed_out: value
+                .get("before_timed_out")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            after_timed_out: value
+                .get("after_timed_out")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             outcome: WitnessOutcome::from_label(
                 value
                     .get("outcome")
@@ -679,7 +692,10 @@ struct Executed {
 }
 
 fn bounded(command: &mut Command, timeout_ms: Option<u64>) -> Result<Executed, String> {
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
     let mut attempts = 0usize;
     let mut child = loop {
         match command.spawn() {
@@ -714,6 +730,12 @@ fn bounded(command: &mut Command, timeout_ms: Option<u64>) -> Result<Executed, S
             Ok(None) => {
                 if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                     timed_out = true;
+                    // Kill the whole process group: a timeout on `sh -c`
+                    // must also cancel its children, or the pipes stay open.
+                    let pid = child.id() as i32;
+                    unsafe {
+                        libc::kill(-pid, libc::SIGKILL);
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     break None;
@@ -969,6 +991,7 @@ pub struct BeforeProbe {
     pub red_before: RedBefore,
     pub red_compile: bool,
     pub red_stderr_tail: String,
+    pub red_timed_out: bool,
 }
 
 /// Capture baseline/red-before facts before a mutation is written.
@@ -986,6 +1009,7 @@ pub fn probe_before(
     let mut red_before = RedBefore::NotRequired;
     let mut red_compile = false;
     let mut red_stderr_tail = String::new();
+    let mut red_timed_out = false;
     if needs_before {
         let before_run = execute(before, spec)?;
         let failures = failing_names(&before_run.stdout, &before_run.stderr);
@@ -993,6 +1017,7 @@ pub fn probe_before(
             baseline_vec = failures.clone();
         }
         if spec.red == RedRequirement::MustFail {
+            red_timed_out = before_run.timed_out;
             let failed =
                 before_run.timed_out || before_run.exit_code != Some(0) || !failures.is_empty();
             red_before = if failed {
@@ -1018,6 +1043,7 @@ pub fn probe_before(
         red_before,
         red_compile,
         red_stderr_tail,
+        red_timed_out,
     })
 }
 
@@ -1077,6 +1103,8 @@ pub fn finish_witness(
         red_before: probe.red_before,
         red_compile: probe.red_compile,
         red_stderr_tail: probe.red_stderr_tail,
+        before_timed_out: probe.red_timed_out,
+        after_timed_out: executed.timed_out,
         outcome,
         exit_code: executed.exit_code,
         stdout_digest: content_digest(executed.stdout.as_bytes()),
@@ -1126,6 +1154,7 @@ pub fn replay_witness(session: &ProjectSession, witness: &Witness) -> Result<Wit
         red_before: witness.red_before,
         red_compile: witness.red_compile,
         red_stderr_tail: witness.red_stderr_tail.clone(),
+        red_timed_out: witness.before_timed_out,
     };
     let replayed = finish_witness(session, session, &witness.spec, probe)?;
     if replayed.outcome != witness.outcome {

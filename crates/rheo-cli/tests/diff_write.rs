@@ -530,6 +530,53 @@ fn a_suite_override_is_the_command_that_runs() {
 }
 
 #[test]
+fn a_suite_override_that_times_out_writes_with_a_warning() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n";
+    let dir = repo("suite-timeout", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let path = dir.join("change.patch");
+    fs::write(&path, &patch).expect("patch");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            "--diff",
+            path.to_str().expect("patch"),
+            "--root",
+            dir.to_str().expect("root"),
+            "--goal",
+            "returns 2",
+            "--test",
+            "sleep 30",
+            "--test-timeout-ms",
+            "1000",
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains(
+            "WARNING: suite was cancelled after running for too long (1s timeout); the write was made to the file"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("status: written (suite cancelled; write was made to file)"),
+        "{text}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_mixed_diff_is_a_partial_check() {
     let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
     let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";

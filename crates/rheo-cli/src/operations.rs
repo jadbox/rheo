@@ -7,22 +7,10 @@
 
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::time::Duration;
 
-/// A write with an explicit suite warns when the suite-dominated operation
-/// runs longer than this advisory limit. It is a warning, never a refusal.
-pub(crate) const SUITE_WARNING_SECS: u64 = 10;
-
-pub(crate) fn suite_duration_warning(suite: &str, elapsed: Duration) -> Option<String> {
-    let limit = Duration::from_secs(SUITE_WARNING_SECS);
-    if elapsed <= limit {
-        return None;
-    }
-    let seconds = elapsed.as_secs_f64();
-    Some(format!(
-        "warning: suite took {seconds:.1}s (over {SUITE_WARNING_SECS}s): {suite}"
-    ))
-}
+/// An explicit MCP write suite is cancelled after this limit; the write still
+/// lands and the response carries a stern cancellation warning.
+pub(crate) const MCP_SUITE_TIMEOUT_MS: u64 = 10_000;
 
 #[derive(Clone, Debug)]
 pub(crate) struct AskArgs {
@@ -193,6 +181,8 @@ impl Operation {
                 if let Some(suite) = &args.suite {
                     out.push("--test".to_string());
                     out.push(suite.clone());
+                    out.push("--test-timeout-ms".to_string());
+                    out.push(MCP_SUITE_TIMEOUT_MS.to_string());
                 }
                 out
             } else {
@@ -217,6 +207,8 @@ impl Operation {
                 if let Some(suite) = &args.suite {
                     out.push("--test".to_string());
                     out.push(suite.clone());
+                    out.push("--test-timeout-ms".to_string());
+                    out.push(MCP_SUITE_TIMEOUT_MS.to_string());
                 }
                 out
             };
@@ -276,6 +268,8 @@ impl Operation {
                     if let Some(suite) = &args.suite {
                         out.push("--test".to_string());
                         out.push(suite.clone());
+                        out.push("--test-timeout-ms".to_string());
+                        out.push(MCP_SUITE_TIMEOUT_MS.to_string());
                     }
                     out
                 } else {
@@ -300,6 +294,8 @@ impl Operation {
                     if let Some(suite) = &args.suite {
                         out.push("--test".to_string());
                         out.push(suite.clone());
+                        out.push("--test-timeout-ms".to_string());
+                        out.push(MCP_SUITE_TIMEOUT_MS.to_string());
                     }
                     out
                 }
@@ -916,7 +912,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "edit",
-            description: "One gated mutation that applies immediately. `content` is a whole file or a unified patch; for a single-file change pass the whole file, for a multi-file change pass `git diff` output. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). `suite` is an optional test command override; omitted, the covering command is derived from the changed files. A suite run over 10s adds a warning to the response. Use only for a tracked file in a clean tree when a change needs a test that fails on the reverted production; for new/untracked scaffolding use native writes and the suite, then commit first. To preview before applying, call `change` with the same `content` and `write: false` (its default): a whole file shows the diff and planned red-before, a patch runs the read-only gate check. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) as structured candidates with ids, diffs, and hash-guarded apply arguments; it never applies them. `expect_hashes` refuses a stale hint before writing. Rheo keeps an undo backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt, actual backup directory, and restore command.",
+            description: "One gated mutation that applies immediately. `content` is a whole file or a unified patch; for a single-file change pass the whole file, for a multi-file change pass `git diff` output. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). `suite` is an optional test command override; omitted, the covering command is derived from the changed files. A suite run over 10s is cancelled and the write still lands with a warning. Use only for a tracked file in a clean tree when a change needs a test that fails on the reverted production; for new/untracked scaffolding use native writes and the suite, then commit first. To preview before applying, call `change` with the same `content` and `write: false` (its default): a whole file shows the diff and planned red-before, a patch runs the read-only gate check. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) as structured candidates with ids, diffs, and hash-guarded apply arguments; it never applies them. `expect_hashes` refuses a stale hint before writing. Rheo keeps an undo backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt, actual backup directory, and restore command.",
             read_only: false,
             schema: || {
                 (
@@ -926,7 +922,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt. Omitted writes record `intent: unset`."},
                         "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
                         "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
-                        "suite": {"type": "string", "description": "Optional test command override, e.g. `cargo test --features v7`; the derived command is used when omitted. Applies to code writes; a suite over 10s returns a warning."},
+                        "suite": {"type": "string", "description": "Optional test command override, e.g. `cargo test --features v7`; the derived command is used when omitted. Applies to code writes; a run over 10s is cancelled and the write still lands with a warning."},
                         "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
                         "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` -> digest map; a changed hash refuses the operation as stale_hint before writing."},
                         "root": root_property()
@@ -1001,7 +997,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; a suite run over 10s adds a warning. Preview is the default; set `write: true` to apply through the plan transaction. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
+            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; a suite run over 10s is cancelled and the write still lands with a warning. Preview is the default; set `write: true` to apply through the plan transaction. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
             read_only: true,
             schema: || (
                 json!({
@@ -1012,7 +1008,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
                     "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` -> digest map; a changed hash refuses before writing."},
                     "base": {"type": "string", "description": "Patch base revision."},
-                    "suite": {"type": "string", "description": "Optional test command override; the derived command is used when omitted. A suite over 10s returns a warning."},
+                    "suite": {"type": "string", "description": "Optional test command override; the derived command is used when omitted. A run over 10s is cancelled and the write still lands with a warning."},
                     "target": {"type": "string", "description": "Optimize target: file, directory, or FILE:FN."},
                     "lossy": {"type": "boolean", "description": "Labelled lossy prose summary for optimize.", "default": false},
                     "document": {"type": "string", "description": "Feature document for generate."},
@@ -1167,14 +1163,6 @@ mod tests {
     }
 
     #[test]
-    fn a_suite_warning_only_fires_over_ten_seconds() {
-        assert!(suite_duration_warning("cargo test", Duration::from_secs(10)).is_none());
-        let warning = suite_duration_warning("cargo test", Duration::from_millis(10_001))
-            .expect("warning");
-        assert!(warning.contains("warning: suite took 10.0s (over 10s): cargo test"), "{warning}");
-    }
-
-    #[test]
     fn mcp_write_forwards_a_suite_override() {
         let args = json!({
             "path": "src/lib.rs",
@@ -1192,6 +1180,12 @@ mod tests {
                 .any(|pair| pair[0] == "--test" && pair[1] == "cargo test --workspace"),
             "{cli:?}"
         );
+        assert!(
+            cli.windows(2).any(|pair| {
+                pair[0] == "--test-timeout-ms" && pair[1] == MCP_SUITE_TIMEOUT_MS.to_string()
+            }),
+            "{cli:?}"
+        );
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);
         }
@@ -1205,6 +1199,12 @@ mod tests {
         assert!(
             cli.windows(2)
                 .any(|pair| pair[0] == "--test" && pair[1] == "cargo test --features v7"),
+            "{cli:?}"
+        );
+        assert!(
+            cli.windows(2).any(|pair| {
+                pair[0] == "--test-timeout-ms" && pair[1] == MCP_SUITE_TIMEOUT_MS.to_string()
+            }),
             "{cli:?}"
         );
         if let Some(path) = cleanup {

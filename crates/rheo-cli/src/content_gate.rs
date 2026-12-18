@@ -28,12 +28,14 @@ fn intent_label(intent: Option<&str>) -> &str {
     intent.unwrap_or("unset")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn content_heal(
     file: &str,
     content: &str,
     goal: Option<&str>,
     intent: Option<&str>,
     suite: Option<&str>,
+    suite_timeout_ms: Option<u64>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -44,8 +46,26 @@ pub(crate) fn content_heal(
     match extension {
         "json" | "yaml" | "yml" => crate::receipt::structured_heal(file, content, write, as_json),
         "md" | "txt" => prose_content(file, content, goal, intent, write, as_json),
-        "rs" => rust_content(file, content, goal, intent, suite, write, as_json),
-        "py" => python_content(file, content, goal, intent, suite, write, as_json),
+        "rs" => rust_content(
+            file,
+            content,
+            goal,
+            intent,
+            suite,
+            suite_timeout_ms,
+            write,
+            as_json,
+        ),
+        "py" => python_content(
+            file,
+            content,
+            goal,
+            intent,
+            suite,
+            suite_timeout_ms,
+            write,
+            as_json,
+        ),
         "wgsl" => Err(
             "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
              (read-only), or edit the file outside Rheo."
@@ -192,12 +212,14 @@ fn python_syntax_only(
 /// An existing `.py` production write runs the same law as Rust: syntax,
 /// changed functions, documented `Raises:` contract, suite, and red-before.
 /// A test file is a coverage write. A new file keeps the syntax route.
+#[allow(clippy::too_many_arguments)]
 fn python_content(
     file: &str,
     content: &str,
     goal: Option<&str>,
     intent: Option<&str>,
     suite: Option<&str>,
+    suite_timeout_ms: Option<u64>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -216,7 +238,17 @@ fn python_content(
         return python_syntax_only(file, content, &before, goal, intent, write, as_json);
     }
     if is_test_path(file) {
-        return coverage_content(file, content, &before, goal, intent, suite, write, as_json);
+        return coverage_content(
+            file,
+            content,
+            &before,
+            goal,
+            intent,
+            suite,
+            suite_timeout_ms,
+            write,
+            as_json,
+        );
     }
     let language = rheo_code::code_reader::Language::Python;
     let changed =
@@ -367,53 +399,70 @@ fn python_content(
     link_local_inputs(&root, worktree.dir());
     write_at(worktree.dir(), &relative, &before)?;
     let before_session = ProjectSession::open(worktree.dir())?;
-    let spec = worktree_spec(
-        "python-content",
-        worktree.dir(),
-        &root,
-        &test,
-        vec![relative.display().to_string()],
-        RedRequirement::MustFail,
+    let spec = suite_timeout_spec(
+        worktree_spec(
+            "python-content",
+            worktree.dir(),
+            &root,
+            &test,
+            vec![relative.display().to_string()],
+            RedRequirement::MustFail,
+        ),
+        suite,
+        suite_timeout_ms,
     );
     let probe = probe_before(&before_session, &spec, Some(&[]))?;
-    write_at(worktree.dir(), &relative, content)?;
-    let after_session = ProjectSession::open(worktree.dir())?;
-    let worktree_witness = finish_witness(&before_session, &after_session, &spec, probe)?;
-    let red_output = worktree_witness.red_stderr_tail.clone();
-    if worktree_witness.red_before == RedBefore::NotFailed {
-        return refused(
-            file,
-            goal,
-            "the test passes on the reverted production (UnknownWeakOracle)",
-            as_json,
-        );
-    }
-    if !worktree_witness.passed() {
-        if as_json {
-            crate::json_out::print(
-                json!({
-                    "status": "refused",
-                    "file": file,
-                    "goal": goal,
-                    "reason": "the suite failed on the content",
-                    "test": test,
-                    "stderr": witness_output(&worktree_witness),
-                    "witness": worktree_witness.to_json(),
-                }),
-                Path::new(file),
-            )?;
-        } else {
-            println!("content: {file}");
-            println!("status: refused (the suite failed on the content)");
-            println!("{}", witness_output(&worktree_witness));
+    let mut suite_cancelled =
+        suite.is_some() && suite_timeout_ms.is_some() && probe.red_timed_out;
+    let mut red_output = String::new();
+    let mut red = "none (suite cancelled)";
+    let mut worktree_witness: Option<Witness> = None;
+    if !suite_cancelled {
+        write_at(worktree.dir(), &relative, content)?;
+        let after_session = ProjectSession::open(worktree.dir())?;
+        let witness = finish_witness(&before_session, &after_session, &spec, probe)?;
+        suite_cancelled = suite.is_some()
+            && suite_timeout_ms.is_some()
+            && (witness.before_timed_out || witness.after_timed_out);
+        if !suite_cancelled {
+            red_output = witness.red_stderr_tail.clone();
+            if witness.red_before == RedBefore::NotFailed {
+                return refused(
+                    file,
+                    goal,
+                    "the test passes on the reverted production (UnknownWeakOracle)",
+                    as_json,
+                );
+            }
+            if !witness.passed() {
+                if as_json {
+                    crate::json_out::print(
+                        json!({
+                            "status": "refused",
+                            "file": file,
+                            "goal": goal,
+                            "reason": "the suite failed on the content",
+                            "test": test,
+                            "stderr": witness_output(&witness),
+                            "witness": witness.to_json(),
+                        }),
+                        Path::new(file),
+                    )?;
+                } else {
+                    println!("content: {file}");
+                    println!("status: refused (the suite failed on the content)");
+                    println!("{}", witness_output(&witness));
+                }
+                return Ok(ExitCode::from(1));
+            }
+            red = if witness.red_compile {
+                "compile"
+            } else {
+                "assert"
+            };
         }
-        return Ok(ExitCode::from(1));
+        worktree_witness = Some(witness);
     }
-    let red = if worktree_witness.red_compile {
-        "compile"
-    } else {
-        "assert"
-    };
     let applied = crate::plan::apply_file_at_postcondition(
         &root,
         &relative,
@@ -439,6 +488,7 @@ fn python_content(
             "test": test,
             "red": red,
             "red_stderr": red_output,
+            "suite_cancelled": suite_cancelled,
             "before": digest(&before),
             "after": digest(&written),
             "backup": backup.display().to_string(),
@@ -451,7 +501,7 @@ fn python_content(
                 .unwrap_or_default(),
             "plan_receipt": applied.receipt.display().to_string(),
             "witness": applied.witness.as_ref().map(Witness::to_json),
-            "worktree_witness": worktree_witness.to_json(),
+            "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
         }),
     )?;
     if as_json {
@@ -467,11 +517,13 @@ fn python_content(
                 "checks": checks_json,
                 "test": test,
                 "red": red,
+                "suite_cancelled": suite_cancelled,
+                "warning": suite_cancelled.then(|| suite_cancelled_warning(suite_timeout_ms)),
                 "backup": backup.display().to_string(),
                 "restore": restore,
                 "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
-                "worktree_witness": worktree_witness.to_json(),
+                "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
             }),
             Path::new(file),
         )?;
@@ -483,7 +535,12 @@ fn python_content(
             println!("contract: {name} {status} ({detail})");
         }
         println!("test: {test}");
-        println!("status: written (suite green; red-before: {red})");
+        if suite_cancelled {
+            println!("{}", suite_cancelled_warning(suite_timeout_ms));
+            println!("status: written (suite cancelled; write was made to file)");
+        } else {
+            println!("status: written (suite green; red-before: {red})");
+        }
         println!("backup: {}", backup.display());
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
@@ -1106,12 +1163,14 @@ fn prose_content(
 
 // ---------------------------------------------------------------- rust
 
+#[allow(clippy::too_many_arguments)]
 fn rust_content(
     file: &str,
     content: &str,
     goal: Option<&str>,
     intent: Option<&str>,
     suite: Option<&str>,
+    suite_timeout_ms: Option<u64>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -1127,7 +1186,17 @@ fn rust_content(
     // function. Its suite is the gate; the inline `#[cfg(test)]` witness
     // shape does not apply.
     if is_test_path(file) {
-        return coverage_content(file, content, &before, goal, intent, suite, write, as_json);
+        return coverage_content(
+            file,
+            content,
+            &before,
+            goal,
+            intent,
+            suite,
+            suite_timeout_ms,
+            write,
+            as_json,
+        );
     }
     let changed = changed_functions(&before, content);
     let tests_changed = test_module(&before) != test_module(content);
@@ -1135,7 +1204,17 @@ fn rust_content(
         if !tests_changed {
             return refused(file, goal, "no function or test changed", as_json);
         }
-        return coverage_content(file, content, &before, goal, intent, suite, write, as_json);
+        return coverage_content(
+            file,
+            content,
+            &before,
+            goal,
+            intent,
+            suite,
+            suite_timeout_ms,
+            write,
+            as_json,
+        );
     }
     // The subject is every changed function's own doc; `--goal` narrows to the
     // one it names. A doc that arrives with the body is self-attested, not the
@@ -1363,55 +1442,72 @@ fn rust_content(
     // requires a red failure; the after state is the proposed content.
     write_at(worktree.dir(), &relative, &red)?;
     let before_session = ProjectSession::open(worktree.dir())?;
-    let spec = worktree_spec(
-        "rust-content",
-        worktree.dir(),
-        &root,
-        &test,
-        vec![relative.display().to_string()],
-        RedRequirement::MustFail,
+    let spec = suite_timeout_spec(
+        worktree_spec(
+            "rust-content",
+            worktree.dir(),
+            &root,
+            &test,
+            vec![relative.display().to_string()],
+            RedRequirement::MustFail,
+        ),
+        suite,
+        suite_timeout_ms,
     );
     let probe = probe_before(&before_session, &spec, Some(&[]))?;
-    write_at(worktree.dir(), &relative, content)?;
-    let after_session = ProjectSession::open(worktree.dir())?;
-    let worktree_witness = finish_witness(&before_session, &after_session, &spec, probe)?;
-    let red_output = worktree_witness.red_stderr_tail.clone();
-    if worktree_witness.red_before == RedBefore::NotFailed {
-        return refused(
-            file,
-            goal,
-            "the test passes on the reverted production (UnknownWeakOracle)",
-            as_json,
-        );
-    }
-    if !worktree_witness.passed() {
-        if as_json {
-            crate::json_out::print(
-                json!({
-                    "status": "refused",
-                    "file": file,
-                    "function": name,
-                    "goal": goal,
-                    "reason": "the suite failed on the content",
-                    "test": test,
-                    "stderr": witness_output(&worktree_witness),
-                    "witness": worktree_witness.to_json(),
-                }),
-                Path::new(file),
-            )?;
-        } else {
-            println!("content: {file}");
-            println!("status: refused (the suite failed on the content)");
-            println!("{}", witness_output(&worktree_witness));
+    let mut suite_cancelled =
+        suite.is_some() && suite_timeout_ms.is_some() && probe.red_timed_out;
+    let mut red_output = String::new();
+    let mut red = "none (suite cancelled)";
+    let mut worktree_witness: Option<Witness> = None;
+    if !suite_cancelled {
+        write_at(worktree.dir(), &relative, content)?;
+        let after_session = ProjectSession::open(worktree.dir())?;
+        let witness = finish_witness(&before_session, &after_session, &spec, probe)?;
+        suite_cancelled = suite.is_some()
+            && suite_timeout_ms.is_some()
+            && (witness.before_timed_out || witness.after_timed_out);
+        if !suite_cancelled {
+            red_output = witness.red_stderr_tail.clone();
+            if witness.red_before == RedBefore::NotFailed {
+                return refused(
+                    file,
+                    goal,
+                    "the test passes on the reverted production (UnknownWeakOracle)",
+                    as_json,
+                );
+            }
+            if !witness.passed() {
+                if as_json {
+                    crate::json_out::print(
+                        json!({
+                            "status": "refused",
+                            "file": file,
+                            "function": name,
+                            "goal": goal,
+                            "reason": "the suite failed on the content",
+                            "test": test,
+                            "stderr": witness_output(&witness),
+                            "witness": witness.to_json(),
+                        }),
+                        Path::new(file),
+                    )?;
+                } else {
+                    println!("content: {file}");
+                    println!("status: refused (the suite failed on the content)");
+                    println!("{}", witness_output(&witness));
+                }
+                return Ok(ExitCode::from(1));
+            }
+            red = if witness.red_compile {
+                "compile"
+            } else {
+                "assert"
+            };
         }
-        return Ok(ExitCode::from(1));
+        worktree_witness = Some(witness);
     }
-    let red = if worktree_witness.red_compile {
-        "compile"
-    } else {
-        "assert"
-    };
-    if existed && red == "compile" {
+    if !suite_cancelled && existed && red == "compile" {
         return refused(
             file,
             goal,
@@ -1446,8 +1542,9 @@ fn rust_content(
             "functions": ledger_json(&name),
             "checks": checks_json,
             "red": red,
-            "red_new_surface": !existed && red == "compile",
+            "red_new_surface": !suite_cancelled && !existed && red == "compile",
             "red_stderr": red_output,
+            "suite_cancelled": suite_cancelled,
             "backup": backup.display().to_string(),
             "plan_id": applied.plan_id,
             "plan_hash": applied.plan_hash,
@@ -1458,7 +1555,7 @@ fn rust_content(
                 .unwrap_or_default(),
             "plan_receipt": applied.receipt.display().to_string(),
             "witness": applied.witness.as_ref().map(Witness::to_json),
-            "worktree_witness": worktree_witness.to_json(),
+            "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
         }),
     )?;
     if as_json {
@@ -1471,11 +1568,13 @@ fn rust_content(
                 "intent": intent_label(intent),
                 "test": test,
                 "red": red,
+                "suite_cancelled": suite_cancelled,
+                "warning": suite_cancelled.then(|| suite_cancelled_warning(suite_timeout_ms)),
                 "backup": backup.display().to_string(),
                 "restore": restore,
                 "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
-                "worktree_witness": worktree_witness.to_json(),
+                "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
             }),
             Path::new(file),
         )?;
@@ -1495,7 +1594,12 @@ fn rust_content(
             }
         }
         println!("test: {test}");
-        println!("status: written (suite green; red-before: {red})");
+        if suite_cancelled {
+            println!("{}", suite_cancelled_warning(suite_timeout_ms));
+            println!("status: written (suite cancelled; write was made to file)");
+        } else {
+            println!("status: written (suite green; red-before: {red})");
+        }
         println!("backup: {}", backup.display());
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
@@ -1515,6 +1619,7 @@ fn coverage_content(
     goal: Option<&str>,
     intent: Option<&str>,
     suite: Option<&str>,
+    suite_timeout_ms: Option<u64>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -1556,17 +1661,24 @@ fn coverage_content(
     let before_session = ProjectSession::open(worktree.dir())?;
     write_at(worktree.dir(), &relative, content)?;
     let after_session = ProjectSession::open(worktree.dir())?;
-    let spec = worktree_spec(
-        "coverage-content",
-        worktree.dir(),
-        &root,
-        &test,
-        vec![relative.display().to_string()],
-        RedRequirement::NotRequired,
+    let spec = suite_timeout_spec(
+        worktree_spec(
+            "coverage-content",
+            worktree.dir(),
+            &root,
+            &test,
+            vec![relative.display().to_string()],
+            RedRequirement::NotRequired,
+        ),
+        suite,
+        suite_timeout_ms,
     );
     let probe = probe_before(&before_session, &spec, Some(&[]))?;
     let worktree_witness = finish_witness(&before_session, &after_session, &spec, probe)?;
-    if !worktree_witness.passed() {
+    let suite_cancelled = suite.is_some()
+        && suite_timeout_ms.is_some()
+        && (worktree_witness.before_timed_out || worktree_witness.after_timed_out);
+    if !suite_cancelled && !worktree_witness.passed() {
         if as_json {
             crate::json_out::print(
                 json!({
@@ -1611,7 +1723,12 @@ fn coverage_content(
             "before": digest(before),
             "after": digest(&written),
             "test": test,
-            "red": "not applicable (test-only)",
+            "red": if suite_cancelled {
+                "none (suite cancelled)"
+            } else {
+                "not applicable (test-only)"
+            },
+            "suite_cancelled": suite_cancelled,
             "backup": backup.display().to_string(),
             "plan_id": applied.plan_id,
             "plan_hash": applied.plan_hash,
@@ -1634,7 +1751,9 @@ fn coverage_content(
                 "intent": intent_label(intent),
                 "test": test,
                 "coverage": true,
-                "red": "not applicable (test-only)",
+                "red": if suite_cancelled { "none (suite cancelled)" } else { "not applicable (test-only)" },
+                "suite_cancelled": suite_cancelled,
+                "warning": suite_cancelled.then(|| suite_cancelled_warning(suite_timeout_ms)),
                 "backup": backup.display().to_string(),
                 "restore": restore,
                 "plan_receipt": applied.receipt.display().to_string(),
@@ -1646,7 +1765,12 @@ fn coverage_content(
     } else {
         println!("content: {file}");
         println!("intent: {}", intent_label(intent));
-        println!("status: written (test-only coverage; suite green)");
+        if suite_cancelled {
+            println!("{}", suite_cancelled_warning(suite_timeout_ms));
+            println!("status: written (suite cancelled; write was made to file)");
+        } else {
+            println!("status: written (test-only coverage; suite green)");
+        }
         println!("backup: {}", backup.display());
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
@@ -1911,6 +2035,34 @@ fn test_for(root: &Path, file: &Path, suite: Option<&str>) -> Result<String, Str
     }
 }
 
+fn suite_timeout_spec(
+    mut spec: OracleSpec,
+    suite: Option<&str>,
+    timeout_ms: Option<u64>,
+) -> OracleSpec {
+    if suite.is_some()
+        && let Some(timeout_ms) = timeout_ms
+    {
+        spec.timeout_ms = Some(timeout_ms);
+    }
+    spec
+}
+
+fn suite_timeout_label(timeout_ms: Option<u64>) -> String {
+    match timeout_ms {
+        Some(ms) if ms % 1000 == 0 => format!("{}s", ms / 1000),
+        Some(ms) => format!("{:.1}s", ms as f64 / 1000.0),
+        None => "the suite timeout".to_string(),
+    }
+}
+
+fn suite_cancelled_warning(timeout_ms: Option<u64>) -> String {
+    format!(
+        "WARNING: suite was cancelled after running for too long ({} timeout); the write was made to the file anyway, without suite verification.",
+        suite_timeout_label(timeout_ms)
+    )
+}
+
 fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
     if rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
         == Some(rheo_code::code_reader::Language::Python)
@@ -2148,6 +2300,7 @@ pub(crate) fn heal_diff(
     write: bool,
     as_json: bool,
     suite: Option<&str>,
+    suite_timeout_ms: Option<u64>,
     check: bool,
 ) -> Result<ExitCode, String> {
     // A check runs the same gate on the patch without copying it back; it does
@@ -2425,24 +2578,34 @@ pub(crate) fn heal_diff(
     };
     let mut red_output = String::new();
     let mut worktree_witness: Option<Witness> = None;
+    let mut suite_cancelled = false;
     if !tests.is_empty() {
         let command = combined_command(&tests);
         let paths: Vec<String> = files.clone();
         if coverage {
-            let spec = worktree_spec(
-                "diff-coverage",
-                worktree.dir(),
-                &root,
-                &command,
-                paths,
-                RedRequirement::NotRequired,
+            let spec = suite_timeout_spec(
+                worktree_spec(
+                    "diff-coverage",
+                    worktree.dir(),
+                    &root,
+                    &command,
+                    paths,
+                    RedRequirement::NotRequired,
+                ),
+                suite,
+                suite_timeout_ms,
             );
             // The patch is already applied in the worktree: pin the session
             // after the write, not the pre-patch tree.
             let after_session = ProjectSession::open(worktree.dir())?;
             let probe = probe_before(&after_session, &spec, Some(&[]))?;
             let witness = finish_witness(&after_session, &after_session, &spec, probe)?;
-            if !witness.passed() {
+            suite_cancelled = suite.is_some()
+                && suite_timeout_ms.is_some()
+                && (witness.before_timed_out || witness.after_timed_out);
+            if suite_cancelled {
+                red_kind = "none (suite cancelled)";
+            } else if !witness.passed() {
                 return diff_refused(
                     patch_arg,
                     &format!("the suite failed on the patch ({})", tests[0]),
@@ -2466,50 +2629,66 @@ pub(crate) fn heal_diff(
                 }
             }
             let before_session = ProjectSession::open(worktree.dir())?;
-            let spec = worktree_spec(
-                "diff-write",
-                worktree.dir(),
-                &root,
-                &command,
-                paths,
-                RedRequirement::MustFail,
+            let spec = suite_timeout_spec(
+                worktree_spec(
+                    "diff-write",
+                    worktree.dir(),
+                    &root,
+                    &command,
+                    paths,
+                    RedRequirement::MustFail,
+                ),
+                suite,
+                suite_timeout_ms,
             );
             let probe = probe_before(&before_session, &spec, Some(&[]))?;
-            for path in &files {
-                match after.get(path).cloned().flatten() {
-                    Some(content) => write_at(worktree.dir(), Path::new(path), &content)?,
-                    None => {
-                        let _ = fs::remove_file(worktree.dir().join(path));
+            if suite.is_some() && suite_timeout_ms.is_some() && probe.red_timed_out {
+                suite_cancelled = true;
+                red_kind = "none (suite cancelled)";
+            } else {
+                for path in &files {
+                    match after.get(path).cloned().flatten() {
+                        Some(content) => write_at(worktree.dir(), Path::new(path), &content)?,
+                        None => {
+                            let _ = fs::remove_file(worktree.dir().join(path));
+                        }
                     }
                 }
+                let after_session = ProjectSession::open(worktree.dir())?;
+                let witness = finish_witness(&before_session, &after_session, &spec, probe)?;
+                suite_cancelled = suite.is_some()
+                    && suite_timeout_ms.is_some()
+                    && (witness.before_timed_out || witness.after_timed_out);
+                if suite_cancelled {
+                    red_kind = "none (suite cancelled)";
+                } else {
+                    if witness.red_before == RedBefore::NotFailed {
+                        return diff_refused(
+                            patch_arg,
+                            "the test passes on the reverted production (UnknownWeakOracle)",
+                            Some(&witness_output(&witness)),
+                            1,
+                            as_json,
+                        );
+                    }
+                    if !witness.passed() {
+                        return diff_refused(
+                            patch_arg,
+                            &format!("the suite failed on the patch ({})", tests[0]),
+                            Some(&witness_output(&witness)),
+                            1,
+                            as_json,
+                        );
+                    }
+                    red_output = witness.red_stderr_tail.clone();
+                    red_kind = if witness.red_compile {
+                        "compile"
+                    } else {
+                        "assert"
+                    };
+                }
+                worktree_witness = Some(witness);
             }
-            let after_session = ProjectSession::open(worktree.dir())?;
-            let witness = finish_witness(&before_session, &after_session, &spec, probe)?;
-            if witness.red_before == RedBefore::NotFailed {
-                return diff_refused(
-                    patch_arg,
-                    "the test passes on the reverted production (UnknownWeakOracle)",
-                    Some(&witness_output(&witness)),
-                    1,
-                    as_json,
-                );
-            }
-            if !witness.passed() {
-                return diff_refused(
-                    patch_arg,
-                    &format!("the suite failed on the patch ({})", tests[0]),
-                    Some(&witness_output(&witness)),
-                    1,
-                    as_json,
-                );
-            }
-            red_output = witness.red_stderr_tail.clone();
-            red_kind = if witness.red_compile {
-                "compile"
-            } else {
-                "assert"
-            };
-            worktree_witness = Some(witness);
         }
     }
     let existed = changed.iter().any(|(file, name)| {
@@ -2524,7 +2703,7 @@ pub(crate) fn heal_diff(
             .and_then(|before| rheo_code::code_reader::function_source(language, before, name))
             .is_some()
     });
-    if red_kind == "compile" && existed {
+    if !suite_cancelled && red_kind == "compile" && existed {
         return diff_refused(
             patch_arg,
             "the test did not compile against the reverted production; an existing function needs an assert-red",
@@ -2545,7 +2724,9 @@ pub(crate) fn heal_diff(
         })
         .collect();
     if check {
-        let status = if !unchecked.is_empty() {
+        let status = if suite_cancelled {
+            "cancelled"
+        } else if !unchecked.is_empty() {
             "partial"
         } else if red_kind == "assert" || red_kind == "compile" {
             "witnessed"
@@ -2567,6 +2748,8 @@ pub(crate) fn heal_diff(
                     "checks": checks_json,
                     "partial": !unchecked.is_empty(),
                     "unchecked": unchecked_json,
+                    "suite_cancelled": suite_cancelled,
+                    "warning": suite_cancelled.then(|| suite_cancelled_warning(suite_timeout_ms)),
                     "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
                 }),
                 &root,
@@ -2574,6 +2757,9 @@ pub(crate) fn heal_diff(
         } else {
             println!("intent: {}", intent_label(intent));
             println!("status: {status} (red-before: {red_kind})");
+            if suite_cancelled {
+                println!("{}", suite_cancelled_warning(suite_timeout_ms));
+            }
             if let Some(test) = &test {
                 println!("test: {test}");
             }
@@ -2621,6 +2807,7 @@ pub(crate) fn heal_diff(
             "unchecked": unchecked_json,
             "production_unchanged": production_unchanged,
             "red_stderr": red_output,
+            "suite_cancelled": suite_cancelled,
             "backup": backup_root.display().to_string(),
             "snapshot_before": applied.snapshot_before,
             "snapshot_after": applied.snapshot_after,
@@ -2650,6 +2837,8 @@ pub(crate) fn heal_diff(
                 "partial": !unchecked.is_empty(),
                 "unchecked": unchecked_json,
                 "production_unchanged": production_unchanged,
+                "suite_cancelled": suite_cancelled,
+                "warning": suite_cancelled.then(|| suite_cancelled_warning(suite_timeout_ms)),
                 "backup": backup_root.display().to_string(),
                 "plan_receipt": applied.receipt.display().to_string(),
                 "receipt": receipt,
@@ -2680,6 +2869,10 @@ pub(crate) fn heal_diff(
             println!("test: {}", tests.join(", "));
         }
         println!("red: {red_kind}");
+        if suite_cancelled {
+            println!("{}", suite_cancelled_warning(suite_timeout_ms));
+            println!("status: written (suite cancelled; write was made to file)");
+        }
         println!(
             "written: {} file{}",
             files.len(),

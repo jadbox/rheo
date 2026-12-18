@@ -1067,6 +1067,8 @@ fn closure_witness(
         red_before: rheo_host::witness::RedBefore::NotRequired,
         red_compile: false,
         red_stderr_tail: String::new(),
+        before_timed_out: false,
+        after_timed_out: false,
         outcome: if passed {
             rheo_host::witness::WitnessOutcome::Passed
         } else {
@@ -1292,6 +1294,8 @@ pub(crate) fn record_edit_receipt(
         red_before: rheo_host::witness::RedBefore::NotRequired,
         red_compile: false,
         red_stderr_tail: String::new(),
+        before_timed_out: false,
+        after_timed_out: false,
         outcome: if passed {
             rheo_host::witness::WitnessOutcome::Passed
         } else {

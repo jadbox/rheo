@@ -943,7 +943,7 @@ fn rheo_write_runs_a_suite_override() {
 }
 
 #[test]
-fn rheo_write_warns_when_the_suite_runs_over_ten_seconds() {
+fn rheo_write_cancels_a_suite_over_ten_seconds_and_writes() {
     let dir = git_crate("suite-slow");
     std::fs::create_dir_all(dir.join("tests")).expect("tests");
     let before = "def total(values):\n    return len(values)\n";
@@ -977,7 +977,8 @@ fn rheo_write_warns_when_the_suite_runs_over_ten_seconds() {
         .status
         .success()
     );
-    let slow_suite = "sh -c 'if [ ! -f suite-once ]; then touch suite-once; sleep 10.5; exit 1; fi; exit 0'";
+    let slow_suite = "sh -c 'sleep 30'";
+    let started = std::time::Instant::now();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -1013,19 +1014,28 @@ fn rheo_write_warns_when_the_suite_runs_over_ten_seconds() {
         .find(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("json response"))
         .expect("response");
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(25),
+        "the suite timeout did not cancel: {elapsed:?}"
+    );
     assert_eq!(response["result"]["isError"], false, "{response}");
     let text = response["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_default();
     assert!(
-        text.contains("warning: suite took")
-            && text.contains("(over 10s): sh -c"),
+        text.contains("WARNING: suite was cancelled after running for too long (10s timeout)"),
         "{text}"
     );
+    assert!(text.contains("write was made to the file"), "{text}");
+    assert!(text.contains("status: written"), "{text}");
     let warning = response["result"]["structuredContent"]["warnings"][0]
         .as_str()
         .unwrap_or_default();
-    assert!(warning.starts_with("warning: suite took"), "{response}");
+    assert!(
+        warning.starts_with("WARNING: suite was cancelled after running for too long"),
+        "{response}"
+    );
     assert_eq!(std::fs::read_to_string(dir.join("mathx.py")).expect("read"), after);
     let _ = std::fs::remove_dir_all(&dir);
 }

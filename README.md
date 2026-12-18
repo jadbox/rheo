@@ -689,8 +689,9 @@ explicate order?'`. Code verbs take the path directly; read prompts never write.
 test results. Python `check`/`explain` include docstring `Raises:` contracts,
 `review <doc> against <code>` accepts Python declarations. MCP writes accept
 an optional `suite` command override (the derived covering command is used
-when omitted); a suite run over 10s adds a warning to the response. CLI
-`heal --test CMD` is the same optional override.
+when omitted); a suite run over 10s is cancelled and the write still lands
+with a stern warning. CLI `heal --test CMD` is the same optional override,
+with `--test-timeout-ms N` for the same cancellation route.
 
 ```bash
 rheo ask "report ./"                    # guide, operations, duplicates, tests

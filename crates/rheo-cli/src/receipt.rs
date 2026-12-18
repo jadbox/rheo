@@ -692,6 +692,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut scopes: Vec<String> = Vec::new();
     let mut strict = false;
     let mut suite: Option<String> = None;
+    let mut suite_timeout_ms: Option<u64> = None;
     let mut check = false;
     let mut write = false;
     let mut as_json = false;
@@ -707,7 +708,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                     "       rheo heal <FILE> --content DOC|--from PATH|- [--goal CLAIM] [--test CMD] [--write] [--json]"
                 );
                 println!(
-                    "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
+                    "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--test-timeout-ms N] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -729,6 +730,13 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             "--base" => base = Some(value(args, &mut index, "heal: --base needs a revision")?),
             "--scope" => scopes.push(value(args, &mut index, "heal: --scope needs a path")?),
             "--test" => suite = Some(value(args, &mut index, "heal: --test needs a command")?),
+            "--test-timeout-ms" => {
+                let raw = value(args, &mut index, "heal: --test-timeout-ms needs milliseconds")?;
+                suite_timeout_ms = Some(
+                    raw.parse::<u64>()
+                        .map_err(|_| format!("heal: --test-timeout-ms got `{raw}`"))?,
+                );
+            }
             "--strict" => {
                 strict = true;
                 index += 1;
@@ -769,6 +777,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             write,
             as_json,
             suite.as_deref(),
+            suite_timeout_ms,
             check,
         );
     }
@@ -791,6 +800,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             goal.as_deref(),
             intent.as_deref(),
             suite.as_deref(),
+            suite_timeout_ms,
             write,
             as_json,
         );
@@ -802,6 +812,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             goal.as_deref(),
             intent.as_deref(),
             suite.as_deref(),
+            suite_timeout_ms,
             write,
             as_json,
         );

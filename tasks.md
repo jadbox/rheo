@@ -390,16 +390,20 @@
   `rheo-host --lib update` 34; clippy clean. Residual: Python goal prose is
   not parsed for whole-file writes (only changed-function narrowing and
   `Raises:` contracts); new-file Python writes remain syntax-only.
-- `[x]` **M13 — Optional suite override re-enabled with a 10s warning.**
+- `[x]` **M13 — Optional suite override re-enabled with a 10s cancel.**
   `edit`/`change` accept optional `suite` (optional in both schemas), forward
-  it as `--test` for patch and whole-file code writes, and use the derived
-  covering command when omitted. An MCP write operation with an explicit suite
-  adds `warning: suite took <secs>s (over 10s): <cmd>` to text and
-  `structuredContent.warnings` when it runs longer than 10s; it is a warning,
-  not a refusal. Falsifiers: `a_suite_warning_only_fires_over_ten_seconds`,
-  `mcp_write_forwards_a_suite_override`, `rheo_write_runs_a_suite_override`,
-  `rheo_write_warns_when_the_suite_runs_over_ten_seconds`; `mcp` 28,
-  `diff_write` 24, `content_gate` 19; clippy clean.
+  it as `--test --test-timeout-ms 10000` for patch and whole-file code writes,
+  and use the derived covering command when omitted. An MCP write whose
+  explicit suite exceeds 10s cancels the suite process group, still writes the
+  file, and adds `WARNING: suite was cancelled after running for too long
+  (10s timeout); the write was made to the file anyway, without suite
+  verification.` to text and `structuredContent.warnings`. The witness records
+  `before_timed_out`/`after_timed_out`; an explicit suite timeout skips the
+  red/green refusal. Falsifiers: `mcp_write_forwards_a_suite_override`,
+  `rheo_write_runs_a_suite_override`,
+  `rheo_write_cancels_a_suite_over_ten_seconds_and_writes`,
+  `a_suite_override_that_times_out_writes_with_a_warning`; `mcp` 28,
+  `diff_write` 25, `content_gate` 19; clippy clean.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized
