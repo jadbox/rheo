@@ -565,7 +565,11 @@ fn build_video_prompt(question: &str, duration: f64, scan: Option<&TemporalScan>
     if let Some(scan) = scan {
         prompt.push_str("Deterministic temporal evidence (computed from every native frame; a pointer to inspect, not a verdict):\n");
         prompt.push_str(&scan.telemetry());
-        prompt.push_str("\nInspect those regions across consecutive frames for popping, flicker, reshuffling, shape/color change, holes, tearing, or seam artifacts; do not call them intentional style without tracing coherent motion.\n\n");
+        prompt.push_str("\nInspect those regions across consecutive frames for popping, flicker, reshuffling, shape/color change, holes, tearing, or seam artifacts; do not call them intentional style without tracing coherent motion.");
+        if !scan.scene_changes.is_empty() {
+            prompt.push_str(" The scan reports an abrupt scene change: treat it as a temporal discontinuity to verify and name its timestamp in MOTION/ODDITIES rather than as style.");
+        }
+        prompt.push_str("\n\n");
     }
     let question = question.trim();
     push_answer_requirement(&mut prompt, question, "five sections");
@@ -1020,6 +1024,10 @@ const TEMPORAL_WIDTH: usize = 160;
 const TEMPORAL_HEIGHT: usize = 90;
 const TEMPORAL_FRAME_BYTES: usize = TEMPORAL_WIDTH * TEMPORAL_HEIGHT * 3;
 const TEMPORAL_GRID: usize = 4;
+const SCENE_CUT_MIN_DELTA: f64 = 18.0;
+const SCENE_CUT_RATIO: f64 = 2.5;
+const SCENE_CUT_CELL_DELTA: f64 = 14.0;
+const SCENE_CUT_CELL_FRACTION: f64 = 0.75;
 const TEMPORAL_LABELS: [[&str; TEMPORAL_GRID]; TEMPORAL_GRID] = [
     [
         "top-left",
@@ -1067,13 +1075,26 @@ struct TemporalSpike {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+struct SceneChange {
+    from: usize,
+    to: usize,
+    at_seconds: f64,
+    delta: f64,
+    baseline: f64,
+    ratio: f64,
+    changed_cells: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 struct TemporalScan {
     frames: usize,
+    fps: f64,
     mean_delta: f64,
     median_delta: f64,
     unstable: Vec<TemporalRegion>,
     spike_transitions: usize,
     spikes: Vec<TemporalSpike>,
+    scene_changes: Vec<SceneChange>,
 }
 
 fn round2(value: f64) -> f64 {
@@ -1098,7 +1119,17 @@ impl TemporalScan {
     /// Compute a deterministic per-cell temporal-difference scan from raw
     /// `rgb24` frames at the fixed 160x90 scale. This is pixel telemetry that
     /// points the reviewer at unstable regions; it is never an attested claim.
+    #[cfg(test)]
     fn from_rgb(rgb: &[u8]) -> Option<Self> {
+        Self::from_rgb_with_fps(rgb, 30.0)
+    }
+
+    fn from_rgb_with_fps(rgb: &[u8], fps: f64) -> Option<Self> {
+        let fps = if fps.is_finite() && fps > 0.0 {
+            fps
+        } else {
+            30.0
+        };
         let frames = rgb.len() / TEMPORAL_FRAME_BYTES;
         if frames == 0 {
             return None;
@@ -1106,15 +1137,18 @@ impl TemporalScan {
         if frames == 1 {
             return Some(Self {
                 frames,
+                fps,
                 mean_delta: 0.0,
                 median_delta: 0.0,
                 unstable: Vec::new(),
                 spike_transitions: 0,
                 spikes: Vec::new(),
+                scene_changes: Vec::new(),
             });
         }
         let transitions = frames - 1;
         let mut global = Vec::with_capacity(transitions);
+        let mut changed_cells_series = Vec::with_capacity(transitions);
         let mut cell_series: Vec<Vec<f64>> = (0..TEMPORAL_GRID * TEMPORAL_GRID)
             .map(|_| Vec::with_capacity(transitions))
             .collect();
@@ -1143,9 +1177,15 @@ impl TemporalScan {
             }
             let pixels = (TEMPORAL_WIDTH * TEMPORAL_HEIGHT) as f64;
             global.push(total_sum / pixels);
+            let mut changed_cells = 0usize;
             for cell in 0..TEMPORAL_GRID * TEMPORAL_GRID {
-                cell_series[cell].push(cell_sums[cell] / cell_counts[cell].max(1) as f64);
+                let value = cell_sums[cell] / cell_counts[cell].max(1) as f64;
+                if value >= SCENE_CUT_CELL_DELTA {
+                    changed_cells += 1;
+                }
+                cell_series[cell].push(value);
             }
+            changed_cells_series.push(changed_cells);
         }
         let mean_delta = global.iter().sum::<f64>() / transitions as f64;
         let median_delta = median(&global);
@@ -1210,13 +1250,56 @@ impl TemporalScan {
         let mut spikes: Vec<TemporalSpike> = spikes_by_transition.into_values().collect();
         spikes.sort_by(|left, right| right.ratio.total_cmp(&left.ratio));
         spikes.truncate(3);
+        let cells = (TEMPORAL_GRID * TEMPORAL_GRID) as f64;
+        let mut scene_changes = Vec::new();
+        for transition in 0..transitions {
+            let delta = global[transition];
+            let changed_cells = changed_cells_series[transition];
+            let changed_fraction = changed_cells as f64 / cells;
+            if delta < SCENE_CUT_MIN_DELTA || changed_fraction < SCENE_CUT_CELL_FRACTION {
+                continue;
+            }
+            let others: Vec<f64> = global
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != transition)
+                .map(|(_, value)| *value)
+                .collect();
+            let baseline = median(&others);
+            let ratio = delta / baseline.max(1.0);
+            if ratio < SCENE_CUT_RATIO {
+                continue;
+            }
+            let neighbor_max = [
+                transition.checked_sub(1),
+                (transition + 1 < transitions).then_some(transition + 1),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|index| global[index])
+            .fold(0.0f64, f64::max);
+            if neighbor_max > 0.0 && delta < neighbor_max * 1.5 {
+                continue;
+            }
+            scene_changes.push(SceneChange {
+                from: transition + 1,
+                to: transition + 2,
+                at_seconds: (transition + 1) as f64 / fps,
+                delta,
+                baseline,
+                ratio,
+                changed_cells,
+            });
+        }
         Some(Self {
             frames,
+            fps,
             mean_delta,
             median_delta,
             unstable,
             spike_transitions,
             spikes,
+            scene_changes,
         })
     }
 
@@ -1274,12 +1357,39 @@ impl TemporalScan {
         } else {
             text.push_str(" No localized region spikes above 1.8x its median.");
         }
+        if self.scene_changes.is_empty() {
+            text.push_str(" No abrupt scene change detected.");
+        } else {
+            text.push_str(" Abrupt scene change");
+            if self.scene_changes.len() > 1 {
+                text.push('s');
+            }
+            text.push_str(" at ");
+            let listed: Vec<String> = self
+                .scene_changes
+                .iter()
+                .map(|change| {
+                    format!(
+                        "{:.2}s (frames {}->{}; mean delta {:.1}/255, {:.1}x local baseline, {}/16 cells changed)",
+                        change.at_seconds,
+                        change.from,
+                        change.to,
+                        change.delta,
+                        change.ratio,
+                        change.changed_cells
+                    )
+                })
+                .collect();
+            text.push_str(&listed.join("; "));
+            text.push('.');
+        }
         text
     }
 
     fn json(&self) -> serde_json::Value {
         serde_json::json!({
             "frames": self.frames,
+            "fps": round2(self.fps),
             "mean_frame_delta": round2(self.mean_delta),
             "median_frame_delta": round2(self.median_delta),
             "unstable_regions": self.unstable.iter().map(|region| serde_json::json!({
@@ -1296,11 +1406,50 @@ impl TemporalScan {
                 "delta": round2(spike.delta),
                 "ratio": round2(spike.ratio),
             })).collect::<Vec<_>>(),
+            "scene_changes": self.scene_changes.iter().map(|change| serde_json::json!({
+                "at_seconds": round2(change.at_seconds),
+                "frames": format!("{}->{}", change.from, change.to),
+                "delta": round2(change.delta),
+                "baseline": round2(change.baseline),
+                "ratio": round2(change.ratio),
+                "changed_cells": change.changed_cells,
+            })).collect::<Vec<_>>(),
         })
     }
 }
 
-fn temporal_scan(file: &Path) -> Result<TemporalScan, String> {
+fn parse_fps(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let (num, den) = text.split_once('/')?;
+    let num = num.parse::<f64>().ok()?;
+    let den = den.parse::<f64>().ok()?;
+    (num > 0.0 && den > 0.0 && num.is_finite() && den.is_finite()).then_some(num / den)
+}
+
+fn probe_video_fps(file: &Path) -> Option<f64> {
+    let output = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=avg_frame_rate,r_frame_rate",
+            "-of",
+            "default=nw=1:nk=1",
+        ])
+        .arg(file)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(parse_fps)
+}
+
+fn temporal_scan(file: &Path, duration: f64) -> Result<TemporalScan, String> {
     let output = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(file)
@@ -1336,7 +1485,15 @@ fn temporal_scan(file: &Path) -> Result<TemporalScan, String> {
             }
         ));
     }
-    TemporalScan::from_rgb(&output.stdout)
+    let frames = output.stdout.len() / TEMPORAL_FRAME_BYTES;
+    let fps = probe_video_fps(file).unwrap_or_else(|| {
+        if frames > 0 && duration > 0.0 {
+            frames as f64 / duration
+        } else {
+            30.0
+        }
+    });
+    TemporalScan::from_rgb_with_fps(&output.stdout, fps)
         .ok_or_else(|| "ffmpeg produced no frames for the temporal scan".to_string())
 }
 
@@ -1392,7 +1549,7 @@ fn run_video(
         ));
     }
 
-    let scan = temporal_scan(&file)?;
+    let scan = temporal_scan(&file, duration)?;
     let telemetry = scan.telemetry();
     let mut lease = None;
     let backend = if server_enabled() {
@@ -2838,6 +2995,16 @@ mod tests {
         assert_eq!(detect_composite_grid(w, h, &grid), Some((2, 2)));
     }
 
+    fn synthetic_scene_cut(frames: usize, cut_at: usize) -> Vec<u8> {
+        let mut rgb = vec![0u8; frames * TEMPORAL_FRAME_BYTES];
+        for frame in 0..frames {
+            let value = if frame < cut_at { 40u8 } else { 220u8 };
+            let at = frame * TEMPORAL_FRAME_BYTES;
+            rgb[at..at + TEMPORAL_FRAME_BYTES].fill(value);
+        }
+        rgb
+    }
+
     fn synthetic_rgb(frames: usize, bump_transition: Option<usize>) -> Vec<u8> {
         let mut rgb = vec![0u8; frames * TEMPORAL_FRAME_BYTES];
         for frame in 0..frames {
@@ -2898,11 +3065,46 @@ mod tests {
         assert_eq!(scan.frames, 4);
         assert!(scan.unstable.is_empty(), "{scan:?}");
         assert_eq!(scan.spike_transitions, 0);
+        assert!(scan.scene_changes.is_empty(), "{scan:?}");
         assert!(
             scan.telemetry().contains("No localized region spikes"),
             "{}",
             scan.telemetry()
         );
+        assert!(
+            scan.telemetry().contains("No abrupt scene change detected"),
+            "{}",
+            scan.telemetry()
+        );
+    }
+
+    #[test]
+    fn temporal_scan_reports_an_abrupt_scene_change_at_seconds() {
+        let rgb = synthetic_scene_cut(6, 4);
+        let scan = TemporalScan::from_rgb_with_fps(&rgb, 2.0).expect("scan");
+        assert_eq!(scan.frames, 6);
+        assert_eq!(scan.scene_changes.len(), 1, "{scan:?}");
+        let change = &scan.scene_changes[0];
+        assert_eq!((change.from, change.to), (4, 5));
+        assert!((change.at_seconds - 2.0).abs() < 1e-9, "{change:?}");
+        assert_eq!(change.changed_cells, 16);
+        assert!(change.delta >= 150.0, "{change:?}");
+        let telemetry = scan.telemetry();
+        assert!(
+            telemetry.contains("Abrupt scene change at 2.00s"),
+            "{telemetry}"
+        );
+        assert_eq!(scan.json()["scene_changes"][0]["at_seconds"], 2.0);
+        let prompt = build_video_prompt("Review the clip.", 3.0, Some(&scan));
+        assert!(prompt.contains("abrupt scene change"), "{prompt}");
+    }
+
+    #[test]
+    fn video_frame_rates_are_parsed_from_ffprobe() {
+        assert_eq!(parse_fps("30/1"), Some(30.0));
+        assert_eq!(parse_fps("30000/1001"), Some(30000.0 / 1001.0));
+        assert_eq!(parse_fps("0/0"), None);
+        assert_eq!(parse_fps("bad"), None);
     }
 
     #[test]

@@ -974,8 +974,11 @@ clip refuses.
 
 Before the model runs on a video or review image, a deterministic temporal scan
 decodes every native frame at 160x90 RGB and checks a 4x4 grid for persistent
-unstable regions and localized transition spikes; the telemetry is included in
-the prompt and output. The description prompt asks for a sketchable scene
+unstable regions and localized transition spikes; it also flags abrupt scene
+changes with `ffprobe`-derived timestamps (`Abrupt scene change at X.XXs` /
+JSON `temporal_scan.scene_changes`) using global frame delta, per-cell changed
+fraction, local baseline, and neighbour prominence. The telemetry is included
+in the prompt and output. The description prompt asks for a sketchable scene
 paragraph (viewpoint/framing, focal point, depth layers, left/centre/right
 anchors, light, materials, palette) and keeps pixel boxes out of that prose.
 The review prompt answers the reviewer first, marks source fidelity `Unknown`

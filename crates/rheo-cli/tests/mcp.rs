@@ -1651,6 +1651,45 @@ fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
             .expect("ffmpeg");
         assert!(status.success(), "ffmpeg failed for {path:?}");
     }
+    let red = dir.join("red.mp4");
+    let blue = dir.join("blue.mp4");
+    for (path, color) in [(&red, "red"), (&blue, "blue")] {
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={color}:s=64x64:d=2:r=10"),
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(path)
+            .status()
+            .expect("ffmpeg color");
+        assert!(status.success(), "ffmpeg failed for {path:?}");
+    }
+    let cut = dir.join("clip-cut-2s.mp4");
+    let status = Command::new("ffmpeg")
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(&red)
+        .arg("-i")
+        .arg(&blue)
+        .args([
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&cut)
+        .status()
+        .expect("ffmpeg concat");
+    assert!(status.success(), "ffmpeg failed for cut clip");
     let model = dir.join("model.gguf");
     std::fs::write(&model, b"model").expect("model");
     let mmproj = dir.join("mmproj.gguf");
@@ -1696,6 +1735,15 @@ fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
                 "arguments":{"path":"clip-5s.mp4","root":dir.to_string_lossy()}
             }
         }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":4,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_inspect_video",
+                "arguments":{"path":"clip-cut-2s.mp4","root":dir.to_string_lossy()}
+            }
+        }),
     ] {
         writeln!(stdin, "{request}").expect("write request");
     }
@@ -1728,6 +1776,18 @@ fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
         .as_str()
         .unwrap_or_else(|| long["error"]["message"].as_str().unwrap_or_default());
     assert!(long_text.contains("maximum is 4.00s"), "{long}");
+    let cut_response = responses
+        .iter()
+        .find(|response| response["id"] == 4)
+        .expect("cut response");
+    assert_eq!(cut_response["result"]["isError"], false, "{cut_response}");
+    let cut_text = cut_response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        cut_text.contains("Abrupt scene change at 2.00s"),
+        "{cut_text}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -443,6 +443,20 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M24 — Abrupt scene-change timestamps in video review.** The existing
+  native-frame 160x90 temporal scan now records global frame deltas and changed
+  cell counts per transition, then flags a cut when mean delta is >=18/255,
+  >=2.5x the other-transition median, >=75% of the 4x4 cells visibly change,
+  and the delta is a local peak. `ffprobe` frame rate converts the transition
+  to seconds; telemetry emits `Abrupt scene change at X.XXs (...)` and JSON
+  exposes `temporal_scan.scene_changes` with `at_seconds`, frames, delta,
+  baseline, ratio, and changed cells. No extra frame decode; video prompt asks
+  the reviewer to verify the timestamp rather than call it style. Falsifiers:
+  `temporal_scan_reports_an_abrupt_scene_change_at_seconds`,
+  `temporal_scan_reports_a_static_clip_without_spikes`,
+  `rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one`; live 4s
+  120-frame red/blue cut detected at 2.00s, testsrc/testsrc2 clips had zero false
+  positives, scan+CLI fake run 0.25–0.30s.
 - `[x]` **M23 — Fast structural diff refusal and truthful hint.** `changed_functions` now reads one-pass adapter `function_slices` instead of rescanning the whole file per function name; Rust overrides it with `library_function_slices`, making top-level-change refusals linear instead of quadratic. The top-level production refusal `next` step now names consts/structs/derives instead of suggesting a test-only fix. Falsifiers: `a_top_level_const_change_is_not_a_function_target`,
   `a_structural_refusal_next_step_names_top_level_items`,
   `every_registered_adapter_answers_the_same_syntax_surface`; `diff_write` 26,
