@@ -2707,8 +2707,16 @@ impl Server {
             if target.is_empty() {
                 continue;
             }
-            // `describe main in a.rs`: the function form resolves to its file,
-            // then answers that one sentence.
+            // `describe main in a.rs` and `explain a.rs:main` resolve to the
+            // file, then answer that one sentence.
+            let resolve = |text: &str| {
+                let path = Path::new(text);
+                if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    self.host.root().join(path)
+                }
+            };
             let (name, target) = match target.split_once(" in ") {
                 Some((name, path))
                     if !name.is_empty()
@@ -2716,18 +2724,28 @@ impl Server {
                             .chars()
                             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_') =>
                 {
-                    (Some(name.trim()), path.trim())
+                    (Some(name.trim().to_string()), path.trim().to_string())
                 }
-                _ => (None, target),
+                _ => (None, target.to_string()),
             };
-            let path = Path::new(target);
-            let path = if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                self.host.root().join(path)
+            let (name, target) = match name {
+                Some(name) => (Some(name), target),
+                None => match target.rsplit_once(':') {
+                    Some((path, function))
+                        if resolve(path.trim()).is_file()
+                            && !function.is_empty()
+                            && function
+                                .chars()
+                                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_') =>
+                    {
+                        (Some(function.to_string()), path.trim().to_string())
+                    }
+                    _ => (None, target),
+                },
             };
+            let path = resolve(&target);
             if !path.is_file() {
-                if let Some(missing) = rheo_code::code_reader::path_like_token(target) {
+                if let Some(missing) = rheo_code::code_reader::path_like_token(&target) {
                     return Some(Err(format!("{missing} is not a file or a directory")));
                 }
                 continue;
@@ -2753,7 +2771,7 @@ impl Server {
                     rheo_code::code_reader::explain(
                         rheo_code::code_reader::language_of(&path),
                         &source,
-                        name,
+                        &name,
                     )
                     .map(|prose| format!("{name}: {prose}\n")),
                 );
@@ -8376,6 +8394,7 @@ mod tests {
             chat("describe main in a.rs"),
             "main: `main` then `println!(\"hi\")`.\n"
         );
+        assert_eq!(chat("explain a.rs:main"), chat("describe main in a.rs"));
         let os = chat("what is my current operating system?");
         assert!(os.contains("operating system:"), "{os}");
         assert!(os.contains("kernel:"), "{os}");
