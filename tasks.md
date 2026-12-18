@@ -443,6 +443,15 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M19 — Rust red-before reverts whole production, not slices.** A
+  struct/type field change plus a test using JSON-key checks produced a false
+  compile-red because only changed functions were reverted, leaving after's
+  new struct fields beside before's old struct literals. Rust red now uses the
+  old production source (tests stripped) plus the new top-level `#[cfg(test)]`
+  items; nested test items fall back to the function-slice path. Falsifiers:
+  `a_struct_field_change_reverts_all_production_and_keeps_tests`,
+  `a_struct_field_change_writes_after_an_assert_red`; `content_gate` 22,
+  `diff_write` 26; clippy clean.
 - `[x]` **M18 — MCP write timeout and duplicate-plan verify.** The explicit
   MCP write suite default is now 60s (1 minute) so Rust builds fit;
   `RHEO_MCP_SUITE_TIMEOUT_MS` overrides it. The cancellation warning and schema

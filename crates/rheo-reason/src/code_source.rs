@@ -226,6 +226,33 @@ pub fn without_tests(source: &str) -> String {
     out
 }
 
+/// Every top-level `#[cfg(test)]` item from source, in order. Returns `None`
+/// when a test item is nested (moving it to the end would change its module
+/// path), so callers can fall back to function-level reversion.
+pub fn tests_source(source: &str) -> Option<String> {
+    let mask = code_mask(source);
+    let ranges = cfg_test_ranges_masked(source, &mask);
+    let mut blocks = Vec::new();
+    for (start, end) in ranges {
+        let mut depth = 0i32;
+        for (at, ch) in source[..start].char_indices() {
+            if !mask.get(at).copied().unwrap_or(false) {
+                continue;
+            }
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        if depth != 0 {
+            return None;
+        }
+        blocks.push(&source[start..=end]);
+    }
+    Some(blocks.join("\n\n"))
+}
+
 /// The literal functions outside `#[cfg(test)]` modules.
 pub fn library_function_names(source: &str) -> Vec<String> {
     library_function_slices(source)

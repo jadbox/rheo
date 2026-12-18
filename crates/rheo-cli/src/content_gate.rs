@@ -2027,6 +2027,28 @@ fn revert_production_language(
     if changed.is_empty() {
         return None;
     }
+    // Rust's red state is the old production text plus the new tests. A
+    // function-only revert can leave after's struct/type fields next to
+    // before's old struct literals, producing a false compile-red. Reverting
+    // the whole production text keeps the old surface consistent while the
+    // test still cannot compile against a genuinely new API.
+    if language == rheo_code::code_reader::Language::Rust
+        && let Some(tests) = rheo_reason::adapter::tests_source(after)
+    {
+        let mut out = rheo_reason::adapter::without_tests(before)
+            .trim_end()
+            .to_string();
+        if !tests.trim().is_empty() {
+            if !out.is_empty() {
+                out.push_str("\n\n");
+            }
+            out.push_str(&tests);
+        }
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        return Some(out);
+    }
     let mut red = after.to_string();
     let existing: Vec<&String> = changed
         .iter()
@@ -3214,5 +3236,17 @@ mod tests {
         let red = red_content(before, after).expect("red");
         assert!(red.contains("pub fn f() -> i64 { 1 }"), "{red}");
         assert!(red.contains("assert_eq!(super::f(), 2)"), "{red}");
+    }
+
+    #[test]
+    fn a_struct_field_change_reverts_all_production_and_keeps_tests() {
+        let before = "pub struct Config { pub value: i32 }\nimpl Config {\n    pub fn env() -> Self { Self { value: 1 } }\n    pub fn has_extra(&self) -> bool { false }\n}\n";
+        let after = "pub struct Config { pub value: i32, pub extra: i32 }\nimpl Config {\n    pub fn env() -> Self { Self { value: 1, extra: 2 } }\n    pub fn has_extra(&self) -> bool { self.extra == 2 }\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn extra() { assert!(super::Config::env().has_extra()); }\n}\n";
+        let red = red_content(before, after).expect("red");
+        assert!(!red.contains("pub extra"), "{red}");
+        assert!(!red.contains("extra: 2"), "{red}");
+        assert!(red.contains("has_extra(&self) -> bool { false }"), "{red}");
+        assert!(red.contains("mod tests"), "{red}");
+        assert!(red.contains("assert!(super::Config::env().has_extra())"), "{red}");
     }
 }

@@ -17,7 +17,7 @@ pub use crate::code_source::{
     enclosing_owner_and_trait_at, enclosing_owner_at, function_range as rust_function_range,
     function_slice, has_block_brace, is_expression, library_function_names, matching_brace,
     normalize_code, opens_regex, skip_regex, strip_block_comments, test_function_slices,
-    without_tests,
+    tests_source, without_tests,
 };
 pub use crate::contract::Verdict as ContractVerdict;
 pub use crate::contract::check_in_file as rust_contract_check;

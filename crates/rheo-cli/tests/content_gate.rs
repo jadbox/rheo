@@ -443,6 +443,24 @@ fn an_existing_function_with_a_compile_red_refuses() {
 }
 
 #[test]
+fn a_struct_field_change_writes_after_an_assert_red() {
+    let before = "/// Returns the config.\npub struct Config {\n    pub value: i32,\n}\n\nimpl Config {\n    /// Builds the default config.\n    pub fn env() -> Self {\n        Self { value: 1 }\n    }\n\n    /// Reports whether the extra field is set.\n    pub fn has_extra(&self) -> bool {\n        false\n    }\n}\n";
+    let after = "/// Returns the config.\npub struct Config {\n    pub value: i32,\n    pub extra: i32,\n}\n\nimpl Config {\n    /// Builds the default config.\n    pub fn env() -> Self {\n        Self { value: 1, extra: 2 }\n    }\n\n    /// Reports whether the extra field is set.\n    pub fn has_extra(&self) -> bool {\n        self.extra == 2\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn extra_field_is_present() {\n        assert!(Config::env().has_extra());\n    }\n}\n";
+    let dir = repo("struct-field-red", before);
+    let (code, output) = heal(&dir, after, "env has extra", true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(
+        output.contains("status: written (suite green; red-before: assert)"),
+        "{output}"
+    );
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["red"], "assert", "{receipt}");
+    assert_eq!(receipt["worktree_witness"]["red_compile"], false, "{receipt}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_state_goal_is_documented_by_its_doc() {
     let before = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 1;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 1);\n    }\n}\n";
     let after = "/// Step moves the player one cell.\npub fn step(player: &mut i32) {\n    *player += 2;\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn moves() {\n        let mut player = 0;\n        super::step(&mut player);\n        assert_eq!(player, 2);\n    }\n}\n";
