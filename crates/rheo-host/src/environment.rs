@@ -17,13 +17,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// so the normal document/tool path keeps ownership.
 pub fn answer(question: &str, root: Option<&Path>) -> Option<String> {
     let q = normalize(question);
+    let mut lines = Vec::new();
 
     if asks_os(&q) {
         let os = os_pretty_name();
         let kernel = kernel_release();
         let arch = env::consts::ARCH;
-        return Some(format!(
-            "operating system: {os}\nkernel: {kernel} ({arch})"
+        lines.push(format!("operating system: {os}"));
+        lines.push(format!("kernel: {kernel} ({arch})"));
+    }
+    if asks_kernel(&q) && !asks_os(&q) {
+        lines.push(format!(
+            "kernel: {} ({})",
+            kernel_release(),
+            env::consts::ARCH
         ));
     }
     if asks_cwd(&q) {
@@ -31,30 +38,30 @@ pub fn answer(question: &str, root: Option<&Path>) -> Option<String> {
             .map(Path::to_path_buf)
             .or_else(|| env::current_dir().ok())?;
         let path = path.canonicalize().unwrap_or(path);
-        return Some(format!("current directory: {}", path.display()));
+        lines.push(format!("current directory: {}", path.display()));
     }
     if asks_hostname(&q) {
         let host = hostname()?;
-        return Some(format!("hostname: {host}"));
+        lines.push(format!("hostname: {host}"));
     }
     if asks_user(&q) {
         let user = env_nonempty("USER").or_else(|| env_nonempty("LOGNAME"))?;
-        return Some(format!("user: {user}"));
+        lines.push(format!("user: {user}"));
     }
     if asks_home(&q) {
         let home = env_nonempty("HOME")?;
-        return Some(format!("home directory: {home}"));
+        lines.push(format!("home directory: {home}"));
     }
     if asks_shell(&q) {
         let shell = env_nonempty("SHELL")?;
-        return Some(format!("shell: {shell}"));
+        lines.push(format!("shell: {shell}"));
     }
     if asks_cpu(&q) {
         let model = cpu_model();
         let cores = std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(1);
-        return Some(match model {
+        lines.push(match model {
             Some(model) => format!("cpu: {model} ({}, {cores} logical cores)", env::consts::ARCH),
             None => format!("cpu: {} ({cores} logical cores)", env::consts::ARCH),
         });
@@ -63,7 +70,7 @@ pub fn answer(question: &str, root: Option<&Path>) -> Option<String> {
         let total = mem_total_kib()?;
         let available = mem_available_kib();
         let gib = |kib: u64| kib as f64 / 1024.0 / 1024.0;
-        return Some(match available {
+        lines.push(match available {
             Some(available) => format!(
                 "memory: {:.1} GiB total ({:.1} GiB available)",
                 gib(total),
@@ -76,14 +83,17 @@ pub fn answer(question: &str, root: Option<&Path>) -> Option<String> {
     let wants_date = asks_date(&q);
     if wants_time || wants_date {
         let local = local_now()?;
-        return Some(match (wants_date, wants_time) {
-            (true, true) => format!("date: {}\ntime: {}", local.date, local.time),
-            (true, false) => format!("date: {}", local.date),
-            (false, true) => format!("time: {}", local.time),
-            (false, false) => return None,
-        });
+        match (wants_date, wants_time) {
+            (true, true) => {
+                lines.push(format!("date: {}", local.date));
+                lines.push(format!("time: {}", local.time));
+            }
+            (true, false) => lines.push(format!("date: {}", local.date)),
+            (false, true) => lines.push(format!("time: {}", local.time)),
+            (false, false) => {}
+        }
     }
-    None
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 fn normalize(question: &str) -> String {
@@ -109,7 +119,10 @@ fn normalize(question: &str) -> String {
 }
 
 fn asks_os(q: &str) -> bool {
-    (q.contains("operating system") || q.contains("what os") || q.contains("which os"))
+    let mentions_os = q.contains("operating system")
+        || q.split(|ch: char| !ch.is_alphanumeric())
+            .any(|word| word == "os");
+    mentions_os
         && (q.contains("my ")
             || q.contains(" my")
             || q.contains("current")
@@ -118,7 +131,19 @@ fn asks_os(q: &str) -> bool {
             || q.contains("this computer")
             || q.contains("your operating system")
             || q.starts_with("what operating system")
-            || q.starts_with("which operating system"))
+            || q.starts_with("which operating system")
+            || q.starts_with("what os")
+            || q.starts_with("which os"))
+}
+
+fn asks_kernel(q: &str) -> bool {
+    q.contains("kernel")
+        && (q.contains("my ")
+            || q.contains("current")
+            || q.contains("this machine")
+            || q.contains("this computer")
+            || q.starts_with("what kernel")
+            || q.starts_with("which kernel"))
 }
 
 fn asks_cwd(q: &str) -> bool {
@@ -146,6 +171,10 @@ fn asks_user(q: &str) -> bool {
         || q.contains("current user")
         || q.contains("what user am i")
         || q.contains("which user am i")
+        || (q.contains("my user")
+            && !q.contains("interface")
+            && !q.contains("experience")
+            && (q.ends_with("user") || q.contains("user id")))
 }
 
 fn asks_home(q: &str) -> bool {
@@ -349,7 +378,20 @@ mod tests {
         assert!(time.starts_with("time: ") && time.ends_with(" local time"), "{time}");
         let date = answer("what is today's date?", Some(root)).expect("date");
         assert!(date.starts_with("date: "), "{date}");
+        let short_os = answer("what is my OS?", Some(root)).expect("short os");
+        assert!(short_os.contains("operating system:"), "{short_os}");
+        let current_os = answer("what is my current OS?", Some(root)).expect("current os");
+        assert!(current_os.contains("operating system:"), "{current_os}");
+        let kernel = answer("what is my kernel?", Some(root)).expect("kernel");
+        assert!(kernel.starts_with("kernel: "), "{kernel}");
+        let user = answer("what is my user?", Some(root)).expect("user");
+        assert!(user.starts_with("user: "), "{user}");
+        let combined =
+            answer("what OS am I on and what is my shell?", Some(root)).expect("combined");
+        assert!(combined.contains("operating system:"), "{combined}");
+        assert!(combined.contains("shell:"), "{combined}");
         assert!(answer("what is an operating system?", Some(root)).is_none());
+        assert!(answer("what is a user interface?", Some(root)).is_none());
         assert!(answer("what time is it in Tokyo?", Some(root)).is_none());
         assert!(answer("what is a closure in Rust?", Some(root)).is_none());
     }

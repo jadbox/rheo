@@ -1042,9 +1042,10 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             content.push_str(&format!("rheo: {error}"));
         }
         content.push_str(&result.stderr);
+        let hard_error = result.code.is_err();
         let success = matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
         let is_error = if is_verdict(canonical) {
-            content.trim().is_empty()
+            hard_error || content.trim().is_empty()
         } else {
             !success
         };
@@ -1136,9 +1137,11 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let mut content = stdout_text.clone();
     content.push_str(&String::from_utf8_lossy(&output.stderr));
     // `ask`/`review` answer with a verdict: a contract finding exits 1 and is
-    // the answer, not a failed tool call. A write that refuses stays an error.
+    // the answer, not a failed tool call. A hard CLI error exits 3 through
+    // `main` and stays an error; a write that refuses stays an error.
+    let hard_error = output.status.code() == Some(3);
     let is_error = if is_verdict(canonical) {
-        content.trim().is_empty()
+        hard_error || content.trim().is_empty()
     } else {
         !output.status.success()
     };

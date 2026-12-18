@@ -4226,6 +4226,11 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 {
                     return Ok(Some(audit_path(&dir.to_string_lossy(), true)?));
                 }
+                Err(_) => {
+                    if let Some(missing) = rheo_code::code_reader::path_like_token(target) {
+                        return Err(format!("{missing} is not a file or a directory"));
+                    }
+                }
                 _ => {}
             }
         }
@@ -4261,6 +4266,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     continue;
                 }
                 let resolved = resolve_target_in(root.as_deref(), text);
+                if resolved.is_err()
+                    && !strong
+                    && let Some(missing) = rheo_code::code_reader::path_like_token(text)
+                {
+                    return Err(format!("{missing} is not a file or a directory"));
+                }
                 if strong || resolved.is_ok() {
                     let path = match resolved {
                         Ok(Target::File(file) | Target::Function { file, .. }) => {

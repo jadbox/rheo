@@ -243,6 +243,35 @@ pub fn is_prose_path(path: &Path) -> bool {
     )
 }
 
+/// A whitespace-delimited prompt token that names a file by a known code,
+/// prose, or document extension (with an optional `:<fn>` suffix). Used to
+/// refuse an explicit missing path instead of falling through to prose search.
+pub fn path_like_token(text: &str) -> Option<String> {
+    for raw in text.split_whitespace() {
+        let token = raw
+            .trim_start_matches(['"', '\'', '`', '(', '[', '{', '<', '@'])
+            .trim_end_matches(['"', '\'', '`', ')', ']', '}', '>', ',', ';', ':', '?', '!', '.']);
+        if token.is_empty() {
+            continue;
+        }
+        let candidate = token.split_once(':').map_or(token, |(path, _)| path);
+        let path = Path::new(candidate);
+        let known_document = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                matches!(
+                    extension.to_ascii_lowercase().as_str(),
+                    "json" | "yaml" | "yml" | "rhl" | "pdf" | "wgsl" | "toml"
+                )
+            });
+        if is_code_path(path) || is_prose_path(path) || known_document {
+            return Some(token.to_string());
+        }
+    }
+    None
+}
+
 pub use rheo_reason::adapter::{SKIP_DIRS, skipped_dir};
 
 /// One function and whether the explainer accepts it.
@@ -1621,6 +1650,16 @@ mod tests {
             assert!(!is_code_path(Path::new(path)), "{path} is not code");
         }
         assert!(!is_code_path(Path::new("a.json")));
+        assert_eq!(
+            path_like_token("explain nonexistent.rs").as_deref(),
+            Some("nonexistent.rs")
+        );
+        assert_eq!(
+            path_like_token("check missing.ts:total?").as_deref(),
+            Some("missing.ts:total")
+        );
+        assert_eq!(path_like_token("what is a closure in Rust?"), None);
+        assert_eq!(path_like_token("summarize the document"), None);
     }
 
     #[test]

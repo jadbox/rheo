@@ -4183,6 +4183,16 @@ fn heading_like(text: &str) -> bool {
     first.chars().next().is_some_and(|ch| ch.is_ascii_digit()) && first.contains('.')
 }
 
+/// A structural heading keeps its own Markdown marker when the source
+/// already carries one (`# Notes` is not `## # Notes`).
+fn heading_line(clean: &str) -> String {
+    if clean.starts_with('#') {
+        clean.to_string()
+    } else {
+        format!("## {clean}")
+    }
+}
+
 fn clean_sentence(text: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
@@ -6621,7 +6631,7 @@ fn compact_prose_inner(
                             if !paragraph.is_empty() {
                                 paragraphs.push(std::mem::take(&mut paragraph));
                             }
-                            paragraphs.push(format!("## {clean}"));
+                            paragraphs.push(heading_line(&clean));
                         } else {
                             let needs_antecedent = starts_deictic(&clean)
                                 && previous_kept.is_none_or(|previous| previous + 1 < index);
@@ -7004,6 +7014,8 @@ mod tests {
         );
         assert_eq!(clean_sentence("one\n    two"), "one two");
         assert_eq!(clean_sentence("keep  the  space?"), "keep  the  space?");
+        assert_eq!(heading_line("# Notes"), "# Notes");
+        assert_eq!(heading_line("2.1 Ontology"), "## 2.1 Ontology");
     }
 
     #[test]

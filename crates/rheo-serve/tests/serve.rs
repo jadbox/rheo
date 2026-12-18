@@ -3555,6 +3555,17 @@ fn a_normal_turn_does_not_require_the_cli_binary() {
     };
     let calc = ask("What is 2 + 2?");
     assert!(calc.contains("= 4"), "calc turn: {calc}");
+    let sum = ask("What is the sum of 2 and 3?");
+    assert!(sum.contains("= 5"), "word arithmetic turn: {sum}");
+    let os = ask("What is my OS?");
+    assert!(os.contains("operating system:"), "environment turn: {os}");
+    let missing = ask("explain nonexistent.rs");
+    assert!(
+        missing.contains("nonexistent.rs")
+            && missing.contains("is not a file or a directory")
+            && !missing.contains("library:"),
+        "missing path turn: {missing}"
+    );
     let json_reply = ask("What is 2 + 2? respond in json");
     let _: Value = serde_json::from_str(json_reply.trim())
         .unwrap_or_else(|error| panic!("JSON-directive turn did not parse: {error}: {json_reply}"));

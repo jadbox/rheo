@@ -442,3 +442,23 @@ fn audit_names_a_body_the_writer_would_refuse() {
     assert!(stderr.contains("1 refused"), "{stderr}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn explaining_a_missing_path_refuses_instead_of_reading_the_library() {
+    let dir = rheo_host::test_support::temp_crate("explain-missing", &[]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(&dir)
+        .args(["ask", "explain missing.rs"])
+        .output()
+        .expect("run");
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("is not a file or a directory"),
+        "{stderr:?}"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("source:"), "{stdout}");
+    assert!(!stdout.contains("Spinoza"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

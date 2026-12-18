@@ -1751,6 +1751,78 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
 }
 
 #[test]
+fn missing_explicit_code_paths_refuse_instead_of_reading_the_library() {
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-missing-path-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let root = dir.to_string_lossy().to_string();
+    let requests = [
+        ("ask", json!({"question":"explain missing.rs","root":root})),
+        ("summarize", json!({"path":"missing.rs","root":root})),
+        ("review", json!({"path":"missing.ts","mode":"explain","root":root})),
+        ("ask", json!({"question":"audit missing.py","root":root})),
+    ];
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})
+    )
+    .expect("initialize");
+    for (index, (name, arguments)) in requests.iter().enumerate() {
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0",
+                "id":index + 2,
+                "method":"tools/call",
+                "params":{"name":name,"arguments":arguments}
+            })
+        )
+        .expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), requests.len() + 1, "{stdout}");
+    for (response, (name, arguments)) in responses[1..].iter().zip(requests.iter()) {
+        assert_eq!(
+            response["result"]["isError"], true,
+            "{name} {arguments}: {response}"
+        );
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            text.contains("is not a file or a directory")
+                || text.contains("does not name a file or directory"),
+            "{name}: {text}"
+        );
+        for wrong in ["library:", "Spinoza", "source:", "unknown: no cited"] {
+            assert!(
+                !text.contains(wrong),
+                "{name} fell through to the reader path ({wrong}): {text}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn media_aliases_refuse_a_missing_absolute_path_instead_of_asking_the_library() {
     let dir = std::env::temp_dir().join(format!("rheo-mcp-media-missing-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

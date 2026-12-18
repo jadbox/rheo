@@ -23,6 +23,9 @@ pub fn parse(question: &str) -> Result<Option<Calc>, String> {
     if let Some(calc) = parse_conversion(question)? {
         return Ok(Some(calc));
     }
+    if let Some(calc) = parse_word_arithmetic(question)? {
+        return Ok(Some(calc));
+    }
     let Some(expression) = normalize(question) else {
         return Ok(None);
     };
@@ -49,6 +52,56 @@ pub fn parse(question: &str) -> Result<Option<Calc>, String> {
         proof: format!("{expression} = {exact}"),
         exact,
     }))
+}
+
+/// `What is the sum of 2 and 3?`, `What is the product of 6 and 7?`,
+/// `What is the difference between 10 and 4?`, `What is the quotient of 10
+/// and 2?`. Both operands must be numeric; a document question falls through.
+fn parse_word_arithmetic(question: &str) -> Result<Option<Calc>, String> {
+    let text = question.trim().trim_end_matches('?').trim().to_lowercase();
+    let text = text
+        .strip_prefix("what is ")
+        .or_else(|| text.strip_prefix("what's "))
+        .or_else(|| text.strip_prefix("calculate "))
+        .or_else(|| text.strip_prefix("compute "))
+        .unwrap_or(&text)
+        .trim();
+    let rest = text.strip_prefix("the ").unwrap_or(text).trim();
+    for (prefix, op) in [
+        ("sum of ", "+"),
+        ("product of ", "*"),
+        ("difference between ", "-"),
+        ("difference of ", "-"),
+        ("quotient of ", "/"),
+    ] {
+        let Some(after) = rest.strip_prefix(prefix) else {
+            continue;
+        };
+        let Some((left, right)) = after.split_once(" and ") else {
+            return Ok(None);
+        };
+        let (left, right) = (left.trim(), right.trim());
+        if !numeric_operand(left) || !numeric_operand(right) {
+            return Ok(None);
+        }
+        let expression = format!("{left} {op} {right}");
+        let value = eval(&expression).map_err(|error| error.to_string())?;
+        let exact = format_exact(&value);
+        return Ok(Some(Calc {
+            proof: format!("{expression} = {exact}"),
+            expression,
+            exact,
+        }));
+    }
+    Ok(None)
+}
+
+fn numeric_operand(text: &str) -> bool {
+    !text.is_empty()
+        && text.chars().any(|ch| ch.is_ascii_digit())
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+'))
 }
 
 /// `Convert 12 feet to inches` or `How many inches are in 12 feet?`.
@@ -216,6 +269,10 @@ mod tests {
             ("What is 1/3 + 1/6?", "0.5"),
             ("What is 0.1 + 0.2?", "0.3"),
             ("2 + 2", "4"),
+            ("What is the sum of 2 and 3?", "5"),
+            ("What is the product of 6 and 7?", "42"),
+            ("What is the difference between 10 and 4?", "6"),
+            ("What is the quotient of 10 and 2?", "5"),
         ] {
             let calc = parse(question).expect("parse").expect("calculation");
             assert_eq!(calc.exact, exact, "{question}");
@@ -250,6 +307,8 @@ mod tests {
         assert!(parse("What is the Primordial Basis?").unwrap().is_none());
         assert!(parse("Who saw Alia?").unwrap().is_none());
         assert!(parse("What is 1984?").unwrap().is_none());
+        assert!(parse("What is the sum of x and y?").unwrap().is_none());
+        assert!(parse("What is the sum of 2 and the document?").unwrap().is_none());
     }
 
     #[test]

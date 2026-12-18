@@ -38,11 +38,21 @@ pub(crate) fn maybe_summary(args: &[String]) -> Result<Option<ExitCode>, String>
             rheo_simplify::target_in_question(&common.prompt).map(|(path, _)| path)
         })
         .or_else(|| crate::ask::document_in_question(&common.prompt).map(|(path, _)| path));
+    let missing = || {
+        rheo_code::code_reader::path_like_token(&common.prompt)
+            .map(|token| Err(format!("{token} is not a file or a directory")))
+    };
     let Some(target) = target else {
-        return Ok(None);
+        return match missing() {
+            Some(error) => error.map(Some),
+            None => Ok(None),
+        };
     };
     if !target.exists() {
-        return Ok(None);
+        return match missing() {
+            Some(error) => error.map(Some),
+            None => Ok(None),
+        };
     }
     summary_path(&target, common.json).map(Some)
 }

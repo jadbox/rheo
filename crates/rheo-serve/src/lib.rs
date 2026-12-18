@@ -2726,7 +2726,13 @@ impl Server {
             } else {
                 self.host.root().join(path)
             };
-            if !path.is_file() || !rheo_code::code_reader::is_code_path(&path) {
+            if !path.is_file() {
+                if let Some(missing) = rheo_code::code_reader::path_like_token(target) {
+                    return Some(Err(format!("{missing} is not a file or a directory")));
+                }
+                continue;
+            }
+            if !rheo_code::code_reader::is_code_path(&path) {
                 continue;
             }
             let Ok(root) = self.host.root().canonicalize() else {
@@ -7258,9 +7264,18 @@ fn reader_envelope_view(value: &Value) -> (String, Vec<String>) {
     let mut lines = Vec::new();
     let mut cites = Vec::new();
     if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+        // A labeled answer row already carries the full reply; the witness
+        // rows repeat member reasons and quotes for machine clients. The
+        // chat answer keeps only the answer row (and cites every row).
+        let labeled_answer = rows
+            .iter()
+            .any(|row| row.get("label").and_then(Value::as_str) == Some("answer"));
         for row in rows {
-            if let Some(detail) = row.get("detail").and_then(Value::as_str)
+            let is_answer = row.get("label").and_then(Value::as_str) == Some("answer");
+            if (!labeled_answer || is_answer)
+                && let Some(detail) = row.get("detail").and_then(Value::as_str)
                 && !detail.is_empty()
+                && !lines.iter().any(|line| line == detail)
             {
                 lines.push(detail.to_string());
             }
@@ -7980,6 +7995,19 @@ mod tests {
         let (text, cites) = reader_envelope_view(&refused);
         assert_eq!(text, "no attested difference");
         assert_eq!(cites, vec!["book.md"]);
+        // A scope refusal has one answer row and one member row per book;
+        // the chat answer must not repeat the same member reason 29 times.
+        let scope = json!({
+            "status": "unknown",
+            "source": {"kind": "library"},
+            "rows": [
+                {"label": "answer", "detail": "unknown: no cited passage in any of 29 documents (coverage 29/29)"},
+                {"label": "witness", "detail": "`Hamlet` is not an entity in this document\n\n`Hamlet` is not an entity in this document"}
+            ]
+        });
+        let (text, _) = reader_envelope_view(&scope);
+        assert_eq!(text, "unknown: no cited passage in any of 29 documents (coverage 29/29)");
+        assert_eq!(text.matches("Hamlet").count(), 0);
     }
 
     #[test]
