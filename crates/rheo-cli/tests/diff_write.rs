@@ -202,6 +202,31 @@ fn a_stale_hunk_count_is_recounted() {
 }
 
 #[test]
+fn a_multi_file_unified_patch_without_diff_git_headers_applies() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n}\n";
+    let other_before = "/// Returns 1.\npub fn g() -> i64 {\n    1\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n}\n";
+    let other_after = "/// Returns 2.\npub fn g() -> i64 {\n    2\n}\n";
+    let dir = repo(
+        "bare-headers",
+        &[("src/lib.rs", before), ("src/other.rs", other_before)],
+    );
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+        fs::write(dir.join("src/other.rs"), other_after).expect("after other");
+    });
+    let bare = patch
+        .lines()
+        .filter(|line| !line.starts_with("diff --git ") && !line.starts_with("index "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n\n";
+    let (code, output) = heal_check(&dir, &bare);
+    assert_eq!(code, Some(0), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_new_integration_test_file_is_created() {
     let dir = repo(
         "new-integration-test",

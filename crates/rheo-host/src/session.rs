@@ -264,6 +264,11 @@ impl ProjectSession {
     }
 
     pub fn skipped_dir(name: &str) -> bool {
+        // A project scan does not propose rewrites in tests, but a write plan
+        // may edit them; the session snapshot must track every writable file.
+        if matches!(name, "tests" | "test") {
+            return false;
+        }
         rheo_reason::adapter::skipped_dir(name)
     }
 

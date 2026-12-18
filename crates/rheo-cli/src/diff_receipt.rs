@@ -509,35 +509,48 @@ pub(crate) fn apply(worktree: &Path, patch: &str) -> Result<(), String> {
     } else {
         format!("{patch}\n")
     };
-    for check in [true, false] {
-        let mut command = Command::new("git");
-        command.arg("-C").arg(worktree).arg("apply");
-        if check {
-            command.arg("--check");
-        }
-        // A hunk count is a convenience, not the context: recompute it so a
-        // hand-edited patch with correct lines and stale counts still applies.
-        command
-            .arg("--recount")
-            .arg("-")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("git apply: {error}"))?;
-        if let Some(stdin) = child.stdin.as_mut() {
-            stdin
-                .write_all(patch.as_bytes())
-                .map_err(|error| format!("git apply: {error}"))?;
-        }
-        drop(child.stdin.take());
-        let output = child
-            .wait_with_output()
-            .map_err(|error| format!("git apply: {error}"))?;
-        if !output.status.success() {
-            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
-        }
+    // Prefer the exact patch first: `--recount` can misread `---`/`+++` file
+    // boundaries in a multi-file unified diff or count a trailing blank line
+    // as context. Fall back to `--recount` for a hand-edited stale hunk count.
+    let first = run_apply(worktree, &patch, false, true);
+    if first.is_ok() {
+        return run_apply(worktree, &patch, false, false);
     }
-    Ok(())
+    if run_apply(worktree, &patch, true, true).is_ok() {
+        return run_apply(worktree, &patch, true, false);
+    }
+    first
+}
+
+fn run_apply(worktree: &Path, patch: &str, recount: bool, check: bool) -> Result<(), String> {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(worktree).arg("apply");
+    if check {
+        command.arg("--check");
+    }
+    if recount {
+        command.arg("--recount");
+    }
+    command
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("git apply: {error}"))?;
+    if let Some(stdin) = child.stdin.as_mut() {
+        stdin
+            .write_all(patch.as_bytes())
+            .map_err(|error| format!("git apply: {error}"))?;
+    }
+    drop(child.stdin.take());
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("git apply: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+    }
 }

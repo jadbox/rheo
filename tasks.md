@@ -326,6 +326,19 @@
   prompt bank; keep existing unprefixed names for compatibility and revisit
   `rheo-*` naming only as a tested alias surface. Prose library-conflict
   checking landed in P0, so it is no longer an M7 item.
+- `[x]` **M8 — Multi-file patch apply order and test-file snapshots.** The two
+  `edit` calls in the dzog3d log (7.8s each) were refused, not hung: the patch
+  was valid, but `git apply --recount` misread bare `---`/`+++` file boundaries
+  and a trailing blank line; the gate also creates an 11 GB repo worktree
+  before applying. `apply` now tries exact `git apply --check`/`git apply`
+  first and falls back to `--recount` for a stale hunk count. Test-only
+  coverage patches also hit `stale_snapshot` because `ProjectSession` skipped
+  `tests/`; session snapshots now track test files, and the coverage witness
+  pins the post-patch session.
+  - Falsifier: `cargo test -p rheo-cli --test diff_write` (21, includes
+    `a_multi_file_unified_patch_without_diff_git_headers_applies` and
+    `a_stale_hunk_count_is_recounted`); `--test content_gate` 15; `rheo-host
+    --lib session` 4; clippy clean.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

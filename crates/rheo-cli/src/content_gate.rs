@@ -1874,7 +1874,6 @@ pub(crate) fn heal_diff(
     }
     let worktree = Worktree::new(&root, &rev, "diff-write", &patch_text)?;
     link_local_inputs(&root, worktree.dir());
-    let head_session = ProjectSession::open(worktree.dir())?;
     let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
     for path in &files {
         before.insert(
@@ -2057,9 +2056,11 @@ pub(crate) fn heal_diff(
                 paths,
                 RedRequirement::NotRequired,
             );
-            let probe = probe_before(&head_session, &spec, Some(&[]))?;
+            // The patch is already applied in the worktree: pin the session
+            // after the write, not the pre-patch tree.
             let after_session = ProjectSession::open(worktree.dir())?;
-            let witness = finish_witness(&head_session, &after_session, &spec, probe)?;
+            let probe = probe_before(&after_session, &spec, Some(&[]))?;
+            let witness = finish_witness(&after_session, &after_session, &spec, probe)?;
             if !witness.passed() {
                 return diff_refused(
                     patch_arg,
