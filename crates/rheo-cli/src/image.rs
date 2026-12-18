@@ -19,30 +19,32 @@ const PANEL_LIMIT: &str = "Rheo image assessment accepts one or two frames max p
 
 const ROLE: &str =
     "You are a careful visual scene analyst. Assess this image for a general reader.";
+const REVIEW_ROLE: &str = "You are a skeptical visual defect reviewer. Inspect this image for artifacts and answer the reviewer's question; do not invent details.";
 const VIDEO_ROLE: &str =
     "You are a careful video analyst. Assess this short clip for a general reader.";
-const VIDEO_SECTIONS: &str = "1. OVERALL: What kind of clip is it (screen recording, camera footage, render, animation)? Describe the setting, composition, and visual impression in 2-4 sentences.
+const VIDEO_SECTIONS: &str = r#"1. OVERALL (SCENE): Write one compact, sketchable scene paragraph (about 80-140 words) for a reader who cannot see the clip. Identify the kind of clip (screen recording, camera footage, render, animation), the viewer's viewpoint and framing, the focal point, foreground/midground/background layers, left/centre/right anchors, where the light comes from, palette, materials, scale, and anything cropped or off-frame. Anchor every adjective in visible cues; do not invent a story, engine, franchise, or off-frame content. Write so a blind reader could sketch the layout.
 
 2. OBJECTS: List every clearly visible object, person, creature, text block, UI element, or region. Give a short visible-only description, relative position (left/right/foreground/background), and count when countable; omit pixel boxes, because the frames move. Always include this inventory even when the question asks only about motion, style, or defects.
 
 3. MOTION: Describe what changes over the clip: movement, cuts, scrolling, counters, lighting, or anything that appears, disappears, or transforms. Name the order when you can.
 
-4. VISUAL LANGUAGE / VIBE: In 2-4 tight sentences, name the clip's visual language: genre or period, dominant palette, lighting and shadow behavior, materials and geometry, emotional atmosphere, and — when visible — the production constraints/era it evokes (e.g. low-poly geometry, tiled low-resolution textures, flat lighting, limited palette, aliasing or dithering, 1990s software/real-time rendering versus modern cinematic rendering). Give a compact phrase for the overall vibe and anchor every stylistic term in visible cues; use \"evokes/looks like\" for comparisons and never invent an engine, franchise, or title unless it is visible.
+4. VISUAL LANGUAGE / VIBE: In 2-4 tight sentences, name the clip's visual language: genre or period, dominant palette, lighting and shadow behavior, materials and geometry, emotional atmosphere, and — when visible — the production constraints/era it evokes (e.g. low-poly geometry, tiled low-resolution textures, flat lighting, limited palette, aliasing or dithering, 1990s software/real-time rendering versus modern cinematic rendering). Give a compact phrase for the overall vibe and anchor every stylistic term in visible cues; use "evokes/looks like" for comparisons and never invent an engine, franchise, or title unless it is visible.
 
-5. ODDITIES: Compare consecutive frames for temporal consistency. Patterned surfaces (tiles, text, brick, floor, ceiling) must slide, scale, or deform coherently with the camera; if a pattern pops, reshuffles, changes shape or color, or flickers between frames, report it as a temporal defect with the region and frame interval even when overall camera motion is smooth. Do not dismiss such changes as intentional style unless they persist smoothly across frames. Report rendering artifacts, broken layout, clipping, holes, tearing, seam artifacts, camera glitches, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say \"clean\".
+5. ODDITIES: Compare consecutive frames for temporal consistency. Patterned surfaces (tiles, text, brick, floor, ceiling) must slide, scale, or deform coherently with the camera; if a pattern pops, reshuffles, changes shape or color, or flickers between frames, report it as a temporal defect with the region and frame interval even when overall camera motion is smooth. Do not dismiss such changes as intentional style unless they persist smoothly across frames. Report rendering artifacts, broken layout, clipping, holes, tearing, seam artifacts, camera glitches, duplicated elements, inconsistent lighting, unreadable text, aliasing, or impossible geometry. If none, say "clean".
 
-Be concrete and describe only what is visibly present. Do not infer objects from genre expectations; mark any uncertain identification as uncertain. Do not transcribe long text; summarize it.";
+Be concrete and describe only what is visibly present. Do not infer objects from genre expectations; mark any uncertain identification as uncertain. Do not transcribe long text; summarize it."#;
 
-const SECTIONS: &str = "1. OVERALL: What kind of image is it (screenshot, photograph, 3D render, UI capture, document)? Describe the setting, composition, and the overall visual impression in 2-4 sentences.
+const DESCRIPTION_SECTIONS: &str = r#"1. OVERALL (SCENE): Write one compact, sketchable scene paragraph (about 80-140 words) for a reader who cannot see the image. Identify the kind of image (screenshot, photograph, 3D render, UI capture, document), the viewer's viewpoint and framing (eye level, tilted up/down, what is cropped or runs off-frame), the focal point that dominates the centre, depth layers (foreground, midground, background), and left/centre/right anchors. State where the light comes from, its colours and shadow behaviour. Anchor palette, materials, geometry, texture sharpness, and aliasing in visible cues; every adjective must match something visible and never invent a story, engine, franchise, or off-frame content. Write so a blind reader could sketch the layout, and keep pixel boxes out of this paragraph.
 
-2. OBJECTS: List every clearly visible object, person, creature, text block, UI element, or region. For each, give a short visible-only description, relative position (left/right/foreground/background), and count when countable, plus an approximate pixel bounding box [x1, y1, x2, y2] when you can. Always include this inventory even when the question asks only about style or defects.
+2. OBJECTS: List every clearly visible object, person, creature, text block, UI element, or region. For each, give a short visible-only description, relative position (left/right/foreground/background), and count when countable. Put approximate pixel bounding boxes in the form [x1=..., y1=..., x2=..., y2=...] where x runs 0..width and y runs 0..height in the stated image size; never normalize to 0-1000 or swap axes, and omit the box when unsure. Always include this inventory even when the question asks only about style or defects.
 
-3. VISUAL LANGUAGE / VIBE: In 2-4 tight sentences, name the image's visual language: genre or period, dominant palette, lighting and shadow behavior, materials and geometry, emotional atmosphere, and — when visible — the production constraints/era it evokes (e.g. low-poly geometry, tiled low-resolution textures, flat lighting, limited palette, aliasing or dithering, 1990s software/real-time rendering versus modern cinematic rendering). Give a compact phrase for the overall vibe and anchor every stylistic term in visible cues; use \"evokes/looks like\" for comparisons and never invent an engine, franchise, or title unless it is visible.
+3. VISUAL LANGUAGE / VIBE: In 2-4 tight sentences, name the image's visual language: genre or period, dominant palette, lighting and shadow behavior, materials and geometry, emotional atmosphere, and — when visible — the production constraints/era it evokes (e.g. low-poly geometry, tiled low-resolution textures, flat lighting, limited palette, aliasing or dithering, 1990s software/real-time rendering versus modern cinematic rendering). Give a compact phrase for the overall vibe and anchor every stylistic term in visible cues; use "evokes/looks like" for comparisons and never invent an engine, franchise, or title unless it is visible.
 
-4. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, missing or duplicated elements, inconsistent lighting or shadows, unreadable or corrupted text, aliasing, impossible geometry, watermarks or logos. Check patterned surfaces (floor/wall/ceiling tiles, panels, text): colored patches or shapes must follow the surface's perspective and grid; hard-edged patches that cut across the grid, float, overlap seams, or break perspective are likely artifacts, not style. If none, say \"clean\" and note incidental overlays.
+Be concrete and describe only what is visibly present. Do not infer objects from genre expectations; mark any uncertain identification as uncertain. Do not transcribe long text; summarize it."#;
 
-Be concrete and describe only what is visibly present. Do not infer objects from genre expectations; mark any uncertain identification as uncertain. Do not transcribe long text; summarize it.";
+const REVIEW_SECTIONS: &str = r#"4. ODDITIES: Report anything that looks wrong or notable: rendering artifacts, broken layout, clipping, missing or duplicated elements, inconsistent lighting or shadows, unreadable or corrupted text, aliasing, impossible geometry, watermarks or logos. Check patterned surfaces (floor/wall/ceiling tiles, panels, text): colored patches or shapes must follow the surface's perspective and grid; hard-edged patches that cut across the grid, float, overlap seams, or break perspective are likely artifacts, not style. If none, say "clean" and note incidental overlays.
 
+Be concrete and judge only visible evidence. Do not infer objects from genre expectations; mark any uncertain identification as uncertain. Do not transcribe long text; summarize it."#;
 /// `rheo ask "assess image.jpg"`, `rheo ask image.png "inspect this"`, and
 /// `rheo ask image.png "<any question>"`. A source image turns the question
 /// into the focus of the assessment; it is never parsed as a filename.
@@ -339,20 +341,47 @@ fn review_glitch_intent(question: &str) -> bool {
         "corrupt",
         "broken",
         "coherence",
+        "clipping",
+        "hole",
+        "holes",
+        "posterization",
+        "fidelity",
     ]
     .iter()
     .any(|cue| lower.contains(cue))
 }
 
-fn build_prompt(
-    question: &str,
+fn focused_question(question: &str) -> bool {
+    let question = question.trim();
+    !question.is_empty() && !generic_question(question)
+}
+
+fn wants_two_way_verdict(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    lower.contains("clean") && lower.contains("defects present")
+}
+
+fn asks_source_fidelity(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    [
+        "fidelity",
+        "reference frame",
+        "original frame",
+        "matches the source",
+        "match the source",
+        "source match",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
+fn push_context(
+    prompt: &mut String,
     dimensions: Option<(u32, u32)>,
     panel: Option<(usize, usize)>,
     region: Option<Region>,
     role: Option<&str>,
-) -> String {
-    let mut prompt = String::from(ROLE);
-    prompt.push_str("\n\n");
+) {
     if let Some((width, height)) = dimensions {
         prompt.push_str(&format!(
             "Image size: {width}x{height} (width={width}px, height={height}px).\n\n"
@@ -384,40 +413,91 @@ fn build_prompt(
             region.x1, region.y1, region.x2, region.y2
         ));
     }
-    let question = question.trim();
-    if !question.is_empty() && !generic_question(question) {
+}
+
+fn push_answer_requirement(prompt: &mut String, question: &str, sections: &str) {
+    if focused_question(question) {
         prompt.push_str("The reviewer asks:\n");
         prompt.push_str(question);
-        prompt.push_str(
-            "\n\nAddress that question within the four sections below; do not repeat the overall summary.\n\n",
-        );
+        prompt.push_str(&format!(
+            "\n\nStart with `ANSWER:` followed by one or two direct sentences that answer the reviewer's question. If part of the question cannot be determined from the supplied image (for example source fidelity with no reference image), write `Unknown: <missing evidence>` for that part instead of guessing. Then address the question in the {sections} below without repeating the overall summary.\n\n"
+        ));
     }
-    prompt.push_str(SECTIONS);
+}
+
+fn build_description_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    panel: Option<(usize, usize)>,
+    region: Option<Region>,
+    role: Option<&str>,
+) -> String {
+    let mut prompt = String::from(ROLE);
+    prompt.push_str("\n\n");
+    push_context(&mut prompt, dimensions, panel, region, role);
+    let question = question.trim();
+    if focused_question(question)
+        && !review_glitch_intent(question)
+        && !wants_two_way_verdict(question)
+    {
+        prompt.push_str("The reviewer asks (use this only to focus the description; do not output a verdict or defect review):\n");
+        prompt.push_str(question);
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(DESCRIPTION_SECTIONS);
+    prompt
+}
+
+fn build_review_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    panel: Option<(usize, usize)>,
+    region: Option<Region>,
+    role: Option<&str>,
+) -> String {
+    let mut prompt = String::from(REVIEW_ROLE);
+    prompt.push_str("\n\n");
+    push_context(&mut prompt, dimensions, panel, region, role);
+    let question = question.trim();
+    push_answer_requirement(&mut prompt, question, "review section");
+    prompt.push_str(REVIEW_SECTIONS);
     push_review_rules(&mut prompt, question);
     prompt
 }
 
 fn push_review_rules(prompt: &mut String, question: &str) {
-    if !question.is_empty() && !generic_question(question) {
+    if focused_question(question) {
         prompt.push_str(
             "\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain; cite a location when present.",
         );
+        if asks_source_fidelity(question) {
+            prompt.push_str(
+                "\n\nSource fidelity rule: source fidelity means agreement with a supplied source/reference image. If no source/reference is visible in the supplied image(s), write `source fidelity: Unknown (no reference image supplied)`; judge only the coherence of what is shown.",
+            );
+        }
     }
     if review_glitch_intent(question) {
         prompt.push_str(
-            "\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check: (1) hard-edged flat-color blocks, bars, or patches that float, cut across the surface grid, or do not follow perspective; (2) solid black irregular/rectangular cutouts in a lit scene = holes or missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips = tearing or seams. Do not dismiss these as intentional low-poly/UI style unless they are clearly integral and coherent. Put the most serious defects under ODDITIES. If you report any of (1)-(3), floating/misaligned tiles, clipping, or broken geometry, the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor lighting/aliasing with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.",
+            "\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check: (1) hard-edged flat-color blocks, bars, or patches that float, cut across the surface grid, or do not follow perspective; (2) solid black irregular/rectangular cutouts in a lit scene = holes or missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips = tearing or seams. Do not dismiss these as intentional low-poly/UI style unless they are clearly integral and coherent. Put the most serious defects under ODDITIES.",
         );
+        if wants_two_way_verdict(question) {
+            prompt.push_str(
+                " The reviewer requested the verdict labels `CLEAN` or `DEFECTS PRESENT`: finish with exactly one line, `VERDICT: CLEAN` when none of those defects is present, or `VERDICT: DEFECTS PRESENT` when any is present. Do not use any other verdict wording.",
+            );
+        } else {
+            prompt.push_str(
+                " If you report any of (1)-(3), floating/misaligned tiles, clipping, or broken geometry, the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor lighting/aliasing with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.",
+            );
+        }
     }
 }
 
-fn build_comparison_prompt(
-    question: &str,
+fn push_comparison_context(
+    prompt: &mut String,
     dimensions: Option<(u32, u32)>,
     grid: Grid,
     roles: &[String],
-) -> String {
-    let mut prompt = String::from(ROLE);
-    prompt.push_str("\n\n");
+) {
     if let Some((width, height)) = dimensions {
         let cell_width = width / grid.cols.max(1) as u32;
         let left = roles.first().map(String::as_str).unwrap_or("left panel");
@@ -432,15 +512,46 @@ fn build_comparison_prompt(
             roles.get(1).map(String::as_str).unwrap_or("right panel"),
         ));
     }
+}
+
+fn build_comparison_description_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    grid: Grid,
+    roles: &[String],
+) -> String {
+    let mut prompt = String::from(ROLE);
+    prompt.push_str("\n\n");
+    push_comparison_context(&mut prompt, dimensions, grid, roles);
     let question = question.trim();
-    if !question.is_empty() && !generic_question(question) {
-        prompt.push_str("The reviewer asks:\n");
+    if focused_question(question)
+        && !review_glitch_intent(question)
+        && !wants_two_way_verdict(question)
+    {
+        prompt.push_str("The reviewer asks (use this only to focus the description; do not output a verdict or defect review):\n");
         prompt.push_str(question);
-        prompt.push_str(
-            "\n\nAddress that question within the four sections below; compare the panels side by side rather than repeating one overall summary.\n\n",
-        );
+        prompt.push_str("\n\n");
     }
-    prompt.push_str(SECTIONS);
+    prompt.push_str(DESCRIPTION_SECTIONS);
+    prompt
+}
+
+fn build_comparison_review_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    grid: Grid,
+    roles: &[String],
+) -> String {
+    let mut prompt = String::from(REVIEW_ROLE);
+    prompt.push_str("\n\n");
+    push_comparison_context(&mut prompt, dimensions, grid, roles);
+    let question = question.trim();
+    push_answer_requirement(
+        &mut prompt,
+        question,
+        "review section below; compare the panels side by side and name each side as LEFT or RIGHT",
+    );
+    prompt.push_str(REVIEW_SECTIONS);
     push_review_rules(&mut prompt, question);
     prompt
 }
@@ -456,17 +567,23 @@ fn build_video_prompt(question: &str, duration: f64, scan: Option<&TemporalScan>
         prompt.push_str("\nInspect those regions across consecutive frames for popping, flicker, reshuffling, shape/color change, holes, tearing, or seam artifacts; do not call them intentional style without tracing coherent motion.\n\n");
     }
     let question = question.trim();
-    if !question.is_empty() && !generic_question(question) {
-        prompt.push_str("The reviewer asks:\n");
-        prompt.push_str(question);
-        prompt.push_str("\n\nAddress that question inside the five sections below; do not repeat the overall summary.\n\n");
-    }
+    push_answer_requirement(&mut prompt, question, "five sections");
     prompt.push_str(VIDEO_SECTIONS);
-    if !question.is_empty() && !generic_question(question) {
+    if focused_question(question) {
         prompt.push_str("\n\nIf the reviewer names specific defects, finish with a FOCUS CHECK: one line per item, marked present, not visible, or uncertain.");
+        if asks_source_fidelity(question) {
+            prompt.push_str(
+                "\n\nSource fidelity rule: source fidelity means agreement with a supplied source/reference image. If no source/reference is visible in the supplied clip, write `source fidelity: Unknown (no reference image supplied)`; judge only coherence of what is shown.",
+            );
+        }
     }
     if review_glitch_intent(question) {
-        prompt.push_str("\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check across consecutive frames: (1) hard-edged flat-color blocks/bars/patches that pop, reshuffle, flicker, float, or break the surface grid; (2) solid black irregular/rectangular cutouts in a lit scene = holes/missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips/bands = tearing/seams; (4) clipping or broken geometry. Do not rationalize these as intentional low-poly/UI style. Put the most serious defects under ODDITIES with frame intervals. If you report any of (1)-(4), the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor aliasing/lighting with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.");
+        prompt.push_str("\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check across consecutive frames: (1) hard-edged flat-color blocks/bars/patches that pop, reshuffle, flicker, float, or break the surface grid; (2) solid black irregular/rectangular cutouts in a lit scene = holes/missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips/bands = tearing/seams; (4) clipping or broken geometry. Do not rationalize these as intentional low-poly/UI style. Put the most serious defects under ODDITIES with frame intervals.");
+        if wants_two_way_verdict(question) {
+            prompt.push_str(" The reviewer requested the verdict labels `CLEAN` or `DEFECTS PRESENT`: finish with exactly one line, `VERDICT: CLEAN` when none of those defects is present, or `VERDICT: DEFECTS PRESENT` when any is present. Do not use any other verdict wording.");
+        } else {
+            prompt.push_str(" If you report any of (1)-(4), the final line MUST be `VERDICT: critical defects present`; use `VERDICT: usable with defects` only for minor aliasing/lighting with none of those; use `VERDICT: clean` only if none. Do not use any other verdict wording.");
+        }
     }
     prompt
 }
@@ -1508,6 +1625,63 @@ impl Drop for TempDir {
     }
 }
 
+fn run_vision_prompt(
+    image: &Path,
+    prompt: &str,
+    backend: &Backend,
+    timeout: u64,
+) -> Result<String, String> {
+    let assessment = match backend {
+        Backend::Server(url) => request_server(url, image, prompt, timeout)?,
+        Backend::Cli(vision) => run_cli(vision, image, prompt, timeout)?,
+    };
+    let assessment = assessment.trim();
+    if assessment.is_empty() {
+        return Err("the vision model returned no text".to_string());
+    }
+    Ok(assessment.to_string())
+}
+
+/// Run the description and review passes for one image, then validate boxes
+/// and merge both reports into one advisory answer.
+fn assess_dual_image(
+    image: &Path,
+    dimensions: Option<(u32, u32)>,
+    description_prompt: &str,
+    review_prompt: &str,
+    backend: &Backend,
+    timeout: u64,
+) -> Result<(String, Option<BoxStats>), String> {
+    let (description, review) = match backend {
+        Backend::Server(_) => std::thread::scope(|scope| {
+            let description =
+                scope.spawn(|| run_vision_prompt(image, description_prompt, backend, timeout));
+            let review = scope.spawn(|| run_vision_prompt(image, review_prompt, backend, timeout));
+            let description = description
+                .join()
+                .unwrap_or_else(|_| Err("description pass panicked".to_string()));
+            let review = review
+                .join()
+                .unwrap_or_else(|_| Err("review pass panicked".to_string()));
+            (description, review)
+        }),
+        Backend::Cli(_) => (
+            run_vision_prompt(image, description_prompt, backend, timeout),
+            run_vision_prompt(image, review_prompt, backend, timeout),
+        ),
+    };
+    let description = description?;
+    let review = review?;
+    let combined = format!("DESCRIPTION\n{description}\n\nREVIEW\n{review}");
+    Ok(match dimensions {
+        Some(dimensions) => {
+            let (checked, stats) = box_check(combined.trim(), dimensions);
+            (checked, Some(stats))
+        }
+        None => (combined, None),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn assess_image(
     image: &Path,
@@ -1519,31 +1693,16 @@ fn assess_image(
     region: Option<Region>,
     role: Option<&str>,
 ) -> Result<(String, Option<BoxStats>), String> {
-    let prompt = build_prompt(question, dimensions, panel, region, role);
-    assess_image_with_prompt(image, dimensions, &prompt, backend, timeout)
-}
-
-fn assess_image_with_prompt(
-    image: &Path,
-    dimensions: Option<(u32, u32)>,
-    prompt: &str,
-    backend: &Backend,
-    timeout: u64,
-) -> Result<(String, Option<BoxStats>), String> {
-    let assessment = match backend {
-        Backend::Server(url) => request_server(url, image, prompt, timeout)?,
-        Backend::Cli(vision) => run_cli(vision, image, prompt, timeout)?,
-    };
-    if assessment.trim().is_empty() {
-        return Err("the vision model returned no text".to_string());
-    }
-    Ok(match dimensions {
-        Some(dimensions) => {
-            let (checked, stats) = box_check(assessment.trim(), dimensions);
-            (checked, Some(stats))
-        }
-        None => (assessment.trim().to_string(), None),
-    })
+    let description_prompt = build_description_prompt(question, dimensions, panel, region, role);
+    let review_prompt = build_review_prompt(question, dimensions, panel, region, role);
+    assess_dual_image(
+        image,
+        dimensions,
+        &description_prompt,
+        &review_prompt,
+        backend,
+        timeout,
+    )
 }
 
 fn run_cli(vision: &Vision, image: &Path, prompt: &str, timeout: u64) -> Result<String, String> {
@@ -1778,6 +1937,7 @@ fn boxes_json(boxes: &Option<BoxStats>) -> serde_json::Value {
                 "valid": stats.valid,
                 "invalid": stats.invalid,
                 "examples": stats.examples,
+                "convention": stats.convention,
             })
         })
         .unwrap_or(serde_json::Value::Null)
@@ -1799,11 +1959,15 @@ fn run_panel_comparison(
     let Grid { cols, rows } = grid;
     let cell_width = width / cols.max(1) as u32;
     let cell_height = height / rows.max(1) as u32;
-    let prompt = build_comparison_prompt(question, Some((width, height)), grid, roles);
-    let (assessment, boxes) = assess_image_with_prompt(
+    let description_prompt =
+        build_comparison_description_prompt(question, Some((width, height)), grid, roles);
+    let review_prompt =
+        build_comparison_review_prompt(question, Some((width, height)), grid, roles);
+    let (assessment, boxes) = assess_dual_image(
         file,
         Some((width, height)),
-        &prompt,
+        &description_prompt,
+        &review_prompt,
         backend,
         timeout,
     )?;
@@ -1987,13 +2151,96 @@ struct BoxStats {
     valid: usize,
     invalid: usize,
     examples: Vec<String>,
+    convention: Option<&'static str>,
 }
 
-/// Validate `[x1, y1, x2, y2]` and `[x1=…, y1=…, x2=…, y2=…]` boxes against
-/// the frame. The model text is kept; a short check is appended so an
-/// impossible coordinate is visible, not silently trusted.
+#[derive(Clone)]
+struct ParsedBox {
+    open: usize,
+    close: usize,
+    values: (u32, u32, u32, u32),
+    labelled: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AxisOrder {
+    XFirst,
+    YFirst,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CoordinateScale {
+    Pixel,
+    Normalized,
+}
+
+fn scale_axis(value: u32, dimension: u32) -> u32 {
+    let scaled = (u64::from(value) * u64::from(dimension) + 500) / 1000;
+    u32::try_from(scaled).unwrap_or(u32::MAX)
+}
+
+fn convert_box(
+    parsed: &ParsedBox,
+    order: AxisOrder,
+    scale: CoordinateScale,
+    width: u32,
+    height: u32,
+) -> (u32, u32, u32, u32) {
+    let (a, b, c, d) = parsed.values;
+    if parsed.labelled {
+        return (a, b, c, d);
+    }
+    let (x1, y1, x2, y2) = match order {
+        AxisOrder::XFirst => (a, b, c, d),
+        AxisOrder::YFirst => (b, a, d, c),
+    };
+    match scale {
+        CoordinateScale::Pixel => (x1, y1, x2, y2),
+        CoordinateScale::Normalized => (
+            scale_axis(x1, width),
+            scale_axis(y1, height),
+            scale_axis(x2, width),
+            scale_axis(y2, height),
+        ),
+    }
+}
+
+fn box_reason(box_: (u32, u32, u32, u32), width: u32, height: u32) -> Option<String> {
+    let (x1, y1, x2, y2) = box_;
+    if x1 >= x2 {
+        Some(format!("x1 {x1} >= x2 {x2}"))
+    } else if y1 >= y2 {
+        Some(format!("y1 {y1} >= y2 {y2}"))
+    } else if x2 > width {
+        Some(format!("x2 {x2} > width {width}"))
+    } else if y2 > height {
+        Some(format!("y2 {y2} > height {height}"))
+    } else {
+        None
+    }
+}
+
+fn valid_boxes(
+    boxes: &[ParsedBox],
+    order: AxisOrder,
+    scale: CoordinateScale,
+    dimensions: (u32, u32),
+) -> usize {
+    boxes
+        .iter()
+        .filter(|parsed| {
+            let converted = convert_box(parsed, order, scale, dimensions.0, dimensions.1);
+            box_reason(converted, dimensions.0, dimensions.1).is_none()
+        })
+        .count()
+}
+
+/// Validate pixel boxes, or convert a consistent legacy `[y1, x1, y2, x2]`
+/// / 0..1000 normalized convention to pixel `[x1, y1, x2, y2]` before checking
+/// them against the frame. Rewritten boxes are labelled so the convention is
+/// unambiguous in the stored response.
 fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
-    let mut stats = BoxStats::default();
+    let mut parsed = Vec::new();
     let mut from = 0usize;
     while let Some(open) = text[from..].find('[') {
         let open = from + open;
@@ -2002,51 +2249,135 @@ fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
         };
         let content = &text[open + 1..close];
         if content.len() <= 120
-            && let Some((x1, y1, x2, y2)) = parse_box(content)
+            && let Some(values) = parse_box(content)
         {
-            stats.total += 1;
-            let reason = if x1 >= x2 {
-                Some(format!("x1 {x1} >= x2 {x2}"))
-            } else if y1 >= y2 {
-                Some(format!("y1 {y1} >= y2 {y2}"))
-            } else if x2 > width {
-                Some(format!("x2 {x2} > width {width}"))
-            } else if y2 > height {
-                Some(format!("y2 {y2} > height {height}"))
-            } else {
-                None
-            };
-            match reason {
-                None => stats.valid += 1,
-                Some(reason) => {
-                    stats.invalid += 1;
-                    if stats.examples.len() < 3 {
-                        stats
-                            .examples
-                            .push(format!("[{x1},{y1},{x2},{y2}] {reason}"));
-                    }
-                }
-            }
+            parsed.push(ParsedBox {
+                open,
+                close,
+                values,
+                labelled: content.contains('='),
+            });
         }
         from = close + 1;
     }
-    if stats.total == 0 {
-        return (text.to_string(), stats);
+    if parsed.is_empty() {
+        return (text.to_string(), BoxStats::default());
+    }
+    let dimensions = (width, height);
+    let list_count = parsed.iter().filter(|parsed| !parsed.labelled).count();
+    let all_list_le_1000 = parsed
+        .iter()
+        .filter(|parsed| !parsed.labelled)
+        .all(|parsed| {
+            let (a, b, c, d) = parsed.values;
+            [a, b, c, d].iter().all(|value| *value <= 1000)
+        });
+    let pixel_x = valid_boxes(
+        &parsed,
+        AxisOrder::XFirst,
+        CoordinateScale::Pixel,
+        dimensions,
+    );
+    let pixel_y = valid_boxes(
+        &parsed,
+        AxisOrder::YFirst,
+        CoordinateScale::Pixel,
+        dimensions,
+    );
+    let best_pixel = pixel_x.max(pixel_y);
+    let (order, scale) = if list_count > 0 && all_list_le_1000 {
+        let norm_x = valid_boxes(
+            &parsed,
+            AxisOrder::XFirst,
+            CoordinateScale::Normalized,
+            dimensions,
+        );
+        let norm_y = valid_boxes(
+            &parsed,
+            AxisOrder::YFirst,
+            CoordinateScale::Normalized,
+            dimensions,
+        );
+        let best_norm = norm_x.max(norm_y);
+        if best_norm > best_pixel {
+            let order = if pixel_y > pixel_x {
+                AxisOrder::YFirst
+            } else if pixel_x > pixel_y {
+                AxisOrder::XFirst
+            } else if norm_y >= norm_x {
+                AxisOrder::YFirst
+            } else {
+                AxisOrder::XFirst
+            };
+            (order, CoordinateScale::Normalized)
+        } else if pixel_y > pixel_x {
+            (AxisOrder::YFirst, CoordinateScale::Pixel)
+        } else {
+            (AxisOrder::XFirst, CoordinateScale::Pixel)
+        }
+    } else if pixel_y > pixel_x {
+        (AxisOrder::YFirst, CoordinateScale::Pixel)
+    } else {
+        (AxisOrder::XFirst, CoordinateScale::Pixel)
+    };
+    let convention = match (order, scale) {
+        (AxisOrder::XFirst, CoordinateScale::Pixel) => None,
+        (AxisOrder::YFirst, CoordinateScale::Pixel) => Some("y1,x1,y2,x2"),
+        (AxisOrder::XFirst, CoordinateScale::Normalized) => Some("normalized 0..1000"),
+        (AxisOrder::YFirst, CoordinateScale::Normalized) => Some("normalized y1,x1,y2,x2 0..1000"),
+    };
+    let mut checked = text.to_string();
+    if convention.is_some() {
+        for occurrence in parsed.iter().rev() {
+            let (x1, y1, x2, y2) = convert_box(occurrence, order, scale, width, height);
+            let replacement = format!("[x1={x1}, y1={y1}, x2={x2}, y2={y2}]");
+            checked.replace_range(occurrence.open..=occurrence.close, &replacement);
+        }
+    }
+    let mut stats = BoxStats {
+        total: parsed.len(),
+        convention,
+        ..Default::default()
+    };
+    for occurrence in &parsed {
+        let converted = convert_box(occurrence, order, scale, width, height);
+        match box_reason(converted, width, height) {
+            None => stats.valid += 1,
+            Some(reason) => {
+                stats.invalid += 1;
+                if stats.examples.len() < 3 {
+                    let (x1, y1, x2, y2) = converted;
+                    stats
+                        .examples
+                        .push(format!("[{x1},{y1},{x2},{y2}] {reason}"));
+                }
+            }
+        }
     }
     let note = if stats.invalid == 0 {
-        format!(
-            "box check: {} boxes, all within {width}x{height}",
-            stats.total
-        )
+        match stats.convention {
+            Some(convention) => format!(
+                "box check: {} boxes, all within {width}x{height} (converted from {convention}; coordinates are pixels)",
+                stats.total
+            ),
+            None => format!(
+                "box check: {} boxes, all within {width}x{height}",
+                stats.total
+            ),
+        }
     } else {
-        format!(
+        let base = format!(
             "box check: {} of {} boxes out of frame ({}); coordinates are estimates",
             stats.invalid,
             stats.total,
             stats.examples.join("; ")
-        )
+        );
+        match stats.convention {
+            Some(convention) => format!("{base} (interpreted as {convention})"),
+            None => base,
+        }
     };
-    (format!("{text}\n\n{note}"), stats)
+    (format!("{checked}\n\n{note}"), stats)
 }
 
 fn parse_box(content: &str) -> Option<(u32, u32, u32, u32)> {
@@ -2343,7 +2674,7 @@ mod tests {
 
     #[test]
     fn boxes_outside_the_frame_are_counted() {
-        let text = "one [10, 20, 30, 40]; two [x1=0, y1=0, x2=60, y2=10]; three [0, 0, 10, 200]";
+        let text = "one [10, 20, 30, 40]; two [x1=0, y1=0, x2=60, y2=10]; three [0, 0, 10, 2000]";
         let (checked, stats) = box_check(text, (50, 50));
         assert_eq!(stats.total, 3);
         assert_eq!(stats.valid, 1);
@@ -2353,7 +2684,7 @@ mod tests {
             "{checked}"
         );
         assert!(checked.contains("x2 60 > width 50"), "{checked}");
-        assert!(checked.contains("y2 200 > height 50"), "{checked}");
+        assert!(checked.contains("y2 2000 > height 50"), "{checked}");
     }
 
     #[test]
@@ -2362,6 +2693,33 @@ mod tests {
         assert_eq!(stats.invalid, 0);
         assert!(
             checked.contains("box check: 2 boxes, all within 50x50"),
+            "{checked}"
+        );
+    }
+
+    #[test]
+    fn normalized_y_first_boxes_are_converted_to_pixels() {
+        let text =
+            "HUD [930, 350, 1000, 530]; gun [750, 600, 1000, 1000]; red [340, 900, 630, 950]";
+        let (checked, stats) = box_check(text, (1280, 720));
+        assert_eq!(stats.total, 3);
+        assert_eq!(stats.valid, 3);
+        assert_eq!(stats.invalid, 0);
+        assert_eq!(stats.convention, Some("normalized y1,x1,y2,x2 0..1000"));
+        assert!(
+            checked.contains("[x1=448, y1=670, x2=678, y2=720]"),
+            "{checked}"
+        );
+        assert!(
+            checked.contains("[x1=768, y1=540, x2=1280, y2=720]"),
+            "{checked}"
+        );
+        assert!(
+            checked.contains("[x1=1152, y1=245, x2=1216, y2=454]"),
+            "{checked}"
+        );
+        assert!(
+            checked.contains("box check: 3 boxes, all within 1280x720"),
             "{checked}"
         );
     }
@@ -2514,45 +2872,86 @@ mod tests {
 
     #[test]
     fn a_glitch_review_asks_for_a_critical_verdict_and_flags_pattern_breaks() {
-        let prompt = build_prompt("Review this frame for glitches.", None, None, None, None);
+        let prompt = build_review_prompt("Review this frame for glitches.", None, None, None, None);
         assert!(prompt.contains("Critical review rule"), "{prompt}");
         assert!(prompt.contains("VERDICT:"), "{prompt}");
         assert!(prompt.contains("patterned surfaces"), "{prompt}");
-        assert!(prompt.contains("VISUAL LANGUAGE"), "{prompt}");
-        assert!(prompt.contains("1990s"), "{prompt}");
         assert!(prompt.contains("hard-edged"), "{prompt}");
         assert!(
             prompt.contains("Do not use any other verdict wording"),
             "{prompt}"
         );
-        let neutral = build_prompt("Describe this image.", None, None, None, None);
+        let description =
+            build_description_prompt("Review this frame for glitches.", None, None, None, None);
+        assert!(description.contains("VISUAL LANGUAGE"), "{description}");
+        assert!(description.contains("1990s"), "{description}");
+        assert!(
+            !description.contains("Critical review rule"),
+            "{description}"
+        );
+        assert!(!description.contains("VERDICT:"), "{description}");
+        let neutral = build_review_prompt("Describe this image.", None, None, None, None);
         assert!(!neutral.contains("Critical review rule"), "{neutral}");
     }
 
     #[test]
-    fn scene_contents_are_always_requested_alongside_vibe_and_glitches() {
-        for prompt in [
-            build_prompt(
-                "What is the visual vibe?",
-                Some((640, 360)),
-                None,
-                None,
-                None,
-            ),
-            build_prompt("Review this frame for glitches.", None, None, None, None),
+    fn scene_description_is_sketchable_and_boxes_are_labelled_pixels() {
+        let prompt =
+            build_description_prompt("Describe this image.", Some((1280, 720)), None, None, None);
+        for needle in [
+            "1. OVERALL",
+            "2. OBJECTS",
+            "3. VISUAL LANGUAGE / VIBE",
+            "sketchable scene paragraph",
+            "viewer's viewpoint and framing",
+            "foreground, midground, background",
+            "left/centre/right anchors",
+            "where the light comes from",
+            "every adjective must match something visible",
+            "blind reader could sketch the layout",
+            "keep pixel boxes out of this paragraph",
+            "clearly visible object",
+            "relative position",
+            "x1=...",
+            "never normalize to 0-1000",
+            "Do not infer objects",
+            "Always include this inventory",
         ] {
-            for section in [
-                "1. OVERALL",
-                "2. OBJECTS",
-                "3. VISUAL LANGUAGE / VIBE",
-                "4. ODDITIES",
-            ] {
-                assert!(prompt.contains(section), "missing {section}: {prompt}");
+            assert!(prompt.contains(needle), "missing {needle}: {prompt}");
+        }
+        assert!(!prompt.contains("4. ODDITIES"), "{prompt}");
+    }
+
+    #[test]
+    fn scene_contents_are_always_requested_alongside_vibe_and_glitches() {
+        for (question, dimensions) in [
+            ("What is the visual vibe?", Some((640, 360))),
+            ("Review this frame for glitches.", None),
+        ] {
+            let description = build_description_prompt(question, dimensions, None, None, None);
+            for section in ["1. OVERALL", "2. OBJECTS", "3. VISUAL LANGUAGE / VIBE"] {
+                assert!(
+                    description.contains(section),
+                    "missing {section}: {description}"
+                );
             }
-            assert!(prompt.contains("clearly visible object"), "{prompt}");
-            assert!(prompt.contains("relative position"), "{prompt}");
-            assert!(prompt.contains("Do not infer objects"), "{prompt}");
-            assert!(prompt.contains("Always include this inventory"), "{prompt}");
+            assert!(!description.contains("4. ODDITIES"), "{description}");
+            assert!(
+                description.contains("clearly visible object"),
+                "{description}"
+            );
+            assert!(description.contains("relative position"), "{description}");
+            assert!(
+                description.contains("Do not infer objects"),
+                "{description}"
+            );
+            assert!(
+                description.contains("Always include this inventory"),
+                "{description}"
+            );
+            let review = build_review_prompt(question, dimensions, None, None, None);
+            assert!(review.contains("4. ODDITIES"), "{review}");
+            assert!(!review.contains("1. OVERALL"), "{review}");
         }
         let video = build_video_prompt("What is the visual vibe?", 3.0, None);
         for section in [
@@ -2564,9 +2963,44 @@ mod tests {
         ] {
             assert!(video.contains(section), "missing {section}: {video}");
         }
+        assert!(video.contains("sketchable scene paragraph"), "{video}");
         assert!(video.contains("clearly visible object"), "{video}");
         assert!(video.contains("Do not infer objects"), "{video}");
         assert!(video.contains("Always include this inventory"), "{video}");
+    }
+
+    #[test]
+    fn a_requested_verdict_lexicon_and_source_abstention_are_kept_out_of_description() {
+        let question = "Frame 0 of rebuilt X5 Q2 support-walk clip (observed start). Evaluate source fidelity/coherence and give one VERDICT line: CLEAN or DEFECTS PRESENT.";
+        let description = build_description_prompt(question, Some((1280, 720)), None, None, None);
+        assert!(!description.contains("VERDICT:"), "{description}");
+        assert!(
+            !description.contains("Critical review rule"),
+            "{description}"
+        );
+        assert!(
+            description.contains("sketchable scene paragraph"),
+            "{description}"
+        );
+
+        let review = build_review_prompt(question, Some((1280, 720)), None, None, None);
+        assert!(review.contains("Start with `ANSWER:`"), "{review}");
+        assert!(review.contains("Unknown: <missing evidence>"), "{review}");
+        assert!(
+            review.contains("source fidelity: Unknown (no reference image supplied)"),
+            "{review}"
+        );
+        assert!(review.contains("VERDICT: CLEAN"), "{review}");
+        assert!(review.contains("VERDICT: DEFECTS PRESENT"), "{review}");
+        assert!(
+            review.contains("Do not use any other verdict wording"),
+            "{review}"
+        );
+        assert!(
+            !review.contains("VERDICT: critical defects present"),
+            "{review}"
+        );
+        assert!(!review.contains("usable with defects"), "{review}");
     }
 
     #[test]

@@ -443,6 +443,25 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M22 — Two-pass sketchable image review.** One CLI/MCP `inspect_media`
+  command runs two llama.cpp passes and merges one advisory response:
+  - Description pass: sketchable scene paragraph (viewpoint/framing, focal
+    point, depth layers, left/centre/right anchors, light, materials, palette),
+    objects with labelled pixel boxes, and visual-language/vibe; no verdict or
+    critical-defect prompt.
+  - Review pass: direct `ANSWER:` first, source-fidelity `Unknown` when no
+    reference is supplied, question-driven verdict labels, `ODDITIES`, focus
+    checks, and the default critical review rule. Shared server runs the two
+    passes concurrently on its two slots; one-shot CLI runs them sequentially.
+  - Box validation converts consistent legacy normalized/y-first boxes to
+    labelled pixels and reports the convention instead of false out-of-frame
+    warnings.
+  Falsifiers: `image::tests` 17 (sketchable scene/paragraph, dual prompt
+  separation, normalized y-first conversion, requested verdict labels,
+  source-fidelity abstention), `image` 16 (dual-pass queue total 8/max 2),
+  `mcp` 32, workspace clippy clean; live 1280x720 review returned DESCRIPTION +
+  REVIEW, 11/11 boxes valid, source fidelity `Unknown`, `VERDICT: CLEAN`;
+  warm two-pass review 7.7s.
 - `[x]` **M21 — Insightful write reports across MCP and OpenAI.** Make every
   write/preview return actionable structure, not only text plus a receipt path.
   - `[x]` **1. Full write report.** Shared `write_report` builder adds

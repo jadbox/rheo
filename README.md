@@ -351,15 +351,19 @@ through LSP before templates or refusal.
 
 ### Media assessment (advisory)
 
-Images and short videos can be assessed by a local vision model. For video and
-still review, a deterministic temporal scan runs before the model: it decodes
-native frames, scores persistent unstable regions and localized transition
-spikes, and passes the telemetry to the review prompt. Review prompts require a
-visible scene inventory, a visual-language/vibe reading anchored to visible
-cues, critical checks for patterned surfaces and geometry, and an explicit
-`VERDICT:` line. Two global inspection slots bound llama.cpp calls across
-processes. Panel counts above two, or a tiled composite over two frames, refuse.
-This is advisory observation, never attested reasoning.
+Images and short videos can be assessed by a local vision model. For a still
+image, two passes (description, then review) are merged into one response; the
+shared server runs them concurrently, while the one-shot CLI fallback runs them
+sequentially. For video and still review, a deterministic temporal scan runs
+before the model: it decodes native frames, scores persistent unstable regions
+and localized transition spikes, and passes the telemetry to the review
+prompt. Description prompts ask for a sketchable scene paragraph plus
+objects/vibe; review prompts require a direct answer, visible evidence,
+critical checks for patterned surfaces and geometry, and the requested
+`VERDICT:` label (or `Unknown` for source fidelity without a reference). Two
+global inspection slots bound llama.cpp calls across processes. Panel counts
+above two, or a tiled composite over two frames, refuse. This is advisory
+observation, never attested reasoning.
 
 ## Two hemispheres, one agent
 
@@ -950,22 +954,31 @@ over the JSONL line.
 
 ### Image and video assessment (advisory)
 
-`rheo ask "assess shot.png"` runs a local vision model once per image and prints
-the scene inventory, objects/regions with approximate boxes, a visual-language/
-vibe section, and oddities. It is **advisory observation, not attested
-reasoning**; boxes can exceed the frame and are checked. JPG/JPEG/PNG; a video
-is `.mp4`/`.webm` up to **4 seconds**. The server decodes the clip at **6 fps**
-with 1024 image tokens and a 32k context; the one-shot fallback samples up to
-four frames. A longer clip refuses.
+`rheo ask "assess shot.png"` runs the local vision model twice per still image
+and merges one advisory response: a description pass (sketchable scene
+paragraph, objects/regions with labelled pixel boxes, visual-language/vibe)
+and a review pass (direct answer, oddities, focus check, and the requested
+verdict). On the shared server the two passes run concurrently on the two
+inspection slots; the one-shot CLI fallback runs them sequentially. Boxes are
+checked against the frame; legacy normalized/y-first boxes are converted to
+labelled pixels before reporting. JPG/JPEG/PNG; a video is `.mp4`/`.webm` up to
+**4 seconds**. The server decodes the clip at **6 fps** with 1024 image tokens
+and a 32k context; the one-shot fallback samples up to four frames. A longer
+clip refuses.
 
 Before the model runs on a video or review image, a deterministic temporal scan
 decodes every native frame at 160x90 RGB and checks a 4x4 grid for persistent
 unstable regions and localized transition spikes; the telemetry is included in
-the prompt and output. Review prompts demand a `VERDICT:` line and treat
-patterned-surface popping, reshuffling, holes, seams, and clipping as defects,
-not style. The visual-language/vibe reading is hedged and anchored to visible
-cues (palette, lighting, materials, era cues). Two global llama.cpp inspection
-slots bound concurrent CLI/MCP/service calls; a queued call waits in FIFO order.
+the prompt and output. The description prompt asks for a sketchable scene
+paragraph (viewpoint/framing, focal point, depth layers, left/centre/right
+anchors, light, materials, palette) and keeps pixel boxes out of that prose.
+The review prompt answers the reviewer first, marks source fidelity `Unknown`
+when no reference image is supplied, uses the question's verdict labels when
+given, and treats patterned-surface popping, reshuffling, holes, seams, and
+clipping as defects, not style. The visual-language/vibe reading is hedged and
+anchored to visible cues (palette, lighting, materials, era cues). Two global
+llama.cpp inspection slots bound concurrent CLI/MCP/service calls; a queued
+call waits in FIFO order.
 
 A question with an image is the focus (`assess <path> for clipping`). One or
 two frames max per request: `--panels 2` splits a two-column strip; `--roles
@@ -984,10 +997,12 @@ the draft head, `RHEO_VISION_URL` uses an external server, `RHEO_VISION_PORT`
 sets the shared port (8936), and `RHEO_VISION_SERVER=0` selects the one-shot
 CLI. A missing piece names the override; it never falls back to prose.
 
-Measured: first image request 5.9–7.9 s cold, 3.4–3.7 s warm; a 4-panel sheet
-22.1 s; speculative decoding lifts generation from 62 to 121 tokens/s. Direct
-video at 6 fps/1024 tokens: a 3 s clip 9.8 s, a 4 s clip 13.3 s; a 5 s clip
-refuses in 0.05 s. Review evidence: temporal scan caught floor popping/
+Measured: two-pass still review 7.7 s warm (1280x720, shared server,
+concurrent description/review passes), ~10 s cold including server start; the
+one-shot fallback runs both prompts sequentially. A 4-panel sheet 22.1 s;
+speculative decoding lifts generation from 62 to 121 tokens/s. Direct video at
+6 fps/1024 tokens: a 3 s clip 9.8 s, a 4 s clip 13.3 s; a 5 s clip refuses in
+0.05 s. Review evidence: temporal scan caught floor popping/
 reshuffling in a 2.00s clip that the generic prompt called clean; critical
 prompts caught 4/4 injected still glitches and 4/4 glitched 3s clips; clean
 controls stayed clean; scene inventories matched 43/43 visible elements.

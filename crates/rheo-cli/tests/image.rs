@@ -75,6 +75,8 @@ fn assess_reads_an_image_with_the_local_tool() {
         );
         assert!(text.contains("advisory, not attested"), "{text}");
         assert!(text.contains("(1x1)"), "{text}");
+        assert!(text.contains("DESCRIPTION"), "{text}");
+        assert!(text.contains("REVIEW"), "{text}");
     }
     let capture = dir.join("args.txt");
     let source_first = Command::new(binary())
@@ -98,6 +100,9 @@ fn assess_reads_an_image_with_the_local_tool() {
     assert!(seen.contains("Analyze the door for clipping."), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
     assert!(seen.contains("FOCUS CHECK"), "{seen}");
+    assert!(seen.contains("sketchable scene paragraph"), "{seen}");
+    assert!(seen.contains("Critical review rule"), "{seen}");
+    assert!(seen.contains("ANSWER:"), "{seen}");
     let capture = dir.join("verb-args.txt");
     let verb_first = Command::new(binary())
         .args(["ask", &format!("assess {} for clipping", image.display())])
@@ -367,7 +372,10 @@ fn a_panel_comparison_uses_the_full_sheet_and_roles() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
-    assert!(text.contains("mode: pairwise comparison (full sheet)"), "{text}");
+    assert!(
+        text.contains("mode: pairwise comparison (full sheet)"),
+        "{text}"
+    );
     assert!(text.contains("roles: source, render"), "{text}");
     assert!(text.contains("A test scene"), "{text}");
     let seen = fs::read_to_string(&capture).expect("capture");
@@ -612,7 +620,11 @@ fn a_global_queue_runs_two_inspections_and_holds_the_rest() {
     stop.store(true, Ordering::Relaxed);
     let _ = TcpStream::connect(("127.0.0.1", port));
     let _ = server.join();
-    assert_eq!(total.load(Ordering::SeqCst), 4);
+    assert_eq!(
+        total.load(Ordering::SeqCst),
+        8,
+        "four commands, each running separate description and review passes"
+    );
     assert_eq!(
         max_active.load(Ordering::SeqCst),
         2,
@@ -638,7 +650,6 @@ fn a_global_queue_runs_two_inspections_and_holds_the_rest() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
-
 
 #[test]
 fn a_vision_config_file_supplies_assets_when_env_is_absent() {
@@ -668,7 +679,6 @@ fn a_vision_config_file_supplies_assets_when_env_is_absent() {
     assert!(text.contains("A test scene"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
-
 
 #[test]
 fn default_vision_assets_are_used_without_env_or_config() {

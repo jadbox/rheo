@@ -1482,7 +1482,7 @@ fn rheo_inspect_img_reads_an_image() {
     let script = dir.join("vision.sh");
     std::fs::write(
         &script,
-        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene with a door.'\n",
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" >> \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene with a door.'\n",
     )
     .expect("script");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -1561,7 +1561,7 @@ fn rheo_ask_reads_an_image_with_a_question() {
     let script = dir.join("vision.sh");
     std::fs::write(
         &script,
-        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene with a door.'\n",
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" >> \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene with a door.'\n",
     )
     .expect("script");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -1659,7 +1659,7 @@ fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
     let script = dir.join("vision.sh");
     std::fs::write(
         &script,
-        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\necho 'A test video frame.'\n",
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" >> \"$RHEO_TEST_ARGS\"; fi\necho 'A test video frame.'\n",
     )
     .expect("script");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -1797,7 +1797,7 @@ fn rheo_inspect_img_accepts_a_question() {
     let script = dir.join("vision.sh");
     std::fs::write(
         &script,
-        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene with a door.'\n",
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" >> \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene with a door.'\n",
     )
     .expect("script");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
