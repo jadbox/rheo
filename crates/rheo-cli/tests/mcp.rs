@@ -509,7 +509,7 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
     let dir = git_crate("doc-followup");
     let doc = dir.join("doc.md");
     let before = "# Install\n\nRun the old step.\n\nSee [guide](missing.md).\n";
-    let after = "# Install\n\nRun the step.\n\nSee [guide](missing.md).\n\nunfinished line\n";
+    let after = "# Install\n\nRun the step.\n\nSee [guide](missing.md) and [jump](#nowhere).\n\n# Install\n\nunfinished line\n";
     std::fs::write(&doc, before).expect("doc");
     let git = |args: &[&str]| {
         Command::new("git")
@@ -646,6 +646,102 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
             .any(|hint| hint["kind"] == "unparsed_claim"),
         "{hints:?}"
     );
+    assert!(
+        hints
+            .iter()
+            .any(|hint| hint["kind"] == "duplicate_heading"),
+        "{hints:?}"
+    );
+    assert!(
+        hints
+            .iter()
+            .any(|hint| hint["kind"] == "stale_anchor" && hint["target"] == "#nowhere"),
+        "{hints:?}"
+    );
+    assert_eq!(structured["report"]["receipt"]["file"], "doc.md", "{structured}");
+    assert_eq!(structured["report"]["oracle"]["kind"], "prose", "{structured}");
+    assert!(structured["report"]["receipt"]["plan_id"].is_string(), "{structured}");
+    assert!(
+        structured["next"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["action"] == "verify")),
+        "{structured}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_mcp_preview_returns_a_structured_plan_without_writing() {
+    let dir = git_crate("preview-report");
+    let file = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&file).expect("before");
+    let after = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sum() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n";
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for item in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"change",
+                "arguments":{
+                    "path":"src/lib.rs",
+                    "content": after,
+                    "goal": "total returns the sum of values",
+                    "root": dir.to_string_lossy(),
+                    "write": false
+                }
+            }
+        }),
+    ] {
+        writeln!(stdin, "{item}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str::<Value>(line).expect("json response"))
+        .find(|response| response["id"] == 2)
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let structured = &response["result"]["structuredContent"];
+    assert_eq!(structured["status"], "preview", "{structured}");
+    let units = structured["changed_units"]
+        .as_array()
+        .unwrap_or_else(|| panic!("preview changed_units: {structured}"));
+    assert!(
+        units
+            .iter()
+            .any(|unit| unit["kind"] == "function" && unit["name"] == "total"),
+        "{units:?}"
+    );
+    assert!(
+        structured["checks"].as_array().is_some_and(|rows| !rows.is_empty()),
+        "{structured}"
+    );
+    assert_eq!(structured["report"]["oracle"]["planned"], true, "{structured}");
+    assert!(
+        structured["diff_summary"]["added"].as_u64().unwrap_or(0) > 0,
+        "{structured}"
+    );
+    assert!(
+        structured["next"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["action"] == "apply")),
+        "{structured}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("file"), before);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -805,6 +901,72 @@ fn rheo_write_accepts_valid_json_and_refuses_a_malformed_document() {
     assert!(error, "{text}");
     assert!(text.contains("invalid JSON"), "{text}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"a\":2}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_structured_write_reports_path_units_and_guards_path_hashes() {
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-json-path-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("config.json");
+    std::fs::write(&file, "{\"a\":1}\n").expect("config");
+    let expected = rheo_host::session::content_digest(b"1");
+    let root = dir.to_string_lossy().to_string();
+    let request = json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"tools/call",
+        "params":{
+            "name":"change",
+            "arguments":{
+                "path":"config.json",
+                "content":"{\"a\":1,\"b\":2}",
+                "root": root,
+                "write": true,
+                "expect_hashes":{"config.json:$.a": expected}
+            }
+        }
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(stdin, "{request}").expect("write");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .next()
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let structured = &response["result"]["structuredContent"];
+    let units = structured["changed_units"]
+        .as_array()
+        .unwrap_or_else(|| panic!("path units: {structured}"));
+    assert!(
+        units
+            .iter()
+            .any(|unit| unit["kind"] == "path" && unit["name"] == "$.b"),
+        "{units:?}"
+    );
+    assert_eq!(structured["report"]["oracle"]["kind"], "json", "{structured}");
+    assert!(structured["report"]["receipt"]["plan_id"].is_string(), "{structured}");
+    assert!(
+        structured["next"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()),
+        "{structured}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"a\":1,\"b\":2}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

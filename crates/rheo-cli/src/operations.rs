@@ -52,6 +52,7 @@ pub(crate) struct EditArgs {
     pub is_patch: bool,
     pub write: bool,
     pub suggest: bool,
+    pub json: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -222,6 +223,10 @@ impl Operation {
                 }
                 out
             };
+            let mut cli = cli;
+            if args.json {
+                cli.push("--json".to_string());
+            }
             return Ok((cli, Some(proposed)));
         }
         Ok((self.cli_args(), None))
@@ -578,6 +583,7 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
             .get("suggest")
             .and_then(Value::as_bool)
             .unwrap_or(true),
+        json: false,
     })
 }
 

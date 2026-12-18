@@ -173,6 +173,7 @@ const TOOL_JOIN: &str = "rheo_join";
 const TOOL_CONTRACT: &str = "rheo_contract_check";
 const TOOL_ADD_FN: &str = "rheo_add_function";
 const TOOL_MODIFY_FN: &str = "rheo_modify_function";
+const TOOL_WRITE: &str = "rheo_write";
 
 pub mod tooling;
 
@@ -2050,6 +2051,20 @@ impl Server {
             Err(_) => {}
         }
         if let Some((name, arguments)) = explicit_tool_call(&prompt) {
+            if tool_base(&name) == TOOL_WRITE {
+                if !catalog.contains(&name) {
+                    return Ok(Intent::Refuse(format!(
+                        "tool_undeclared: `{name}` is not declared"
+                    )));
+                }
+                return match self.write_tool(&arguments) {
+                    Ok(value) if json => Ok(Intent::Direct(value)),
+                    Ok(value) => Ok(Intent::Observed(
+                        serde_json::to_string_pretty(&value).unwrap_or_default(),
+                    )),
+                    Err((_, reason)) => Ok(Intent::Refuse(reason)),
+                };
+            }
             match self.declared_tool_call(
                 catalog,
                 &name,
@@ -4068,6 +4083,97 @@ impl Server {
         Ok(relative.display().to_string())
     }
 
+    /// One whole-file or patch write through the shared gate. The CLI prints
+    /// the full report JSON (`changed_units`, `checks`, `oracle`, `warnings`,
+    /// `next`, receipt summary); the service only forwards arguments and maps
+    /// failures to MCP errors.
+    fn write_tool(&self, args: &Value) -> Result<Value, (i32, String)> {
+        let content = args
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| (-32602, "content is required".to_string()))?;
+        let is_patch = content.trim_start().starts_with("diff --git ")
+            || content
+                .lines()
+                .next()
+                .is_some_and(|line| line.trim_start().starts_with("--- "));
+        let write = args
+            .get("write")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let root = self.host.root();
+        let path = if is_patch {
+            None
+        } else {
+            let raw = args
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| (-32602, "`path` is required for a whole-file write".to_string()))?;
+            let guarded = rheo_tool::policy::guard_path(root, Path::new(raw))
+                .map_err(|reason| (-32602, reason))?;
+            Some(
+                guarded
+                    .strip_prefix(root)
+                    .unwrap_or(&guarded)
+                    .display()
+                    .to_string(),
+            )
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let proposed =
+            std::env::temp_dir().join(format!("rheo-serve-write-{}-{stamp}.tmp", std::process::id()));
+        fs::write(&proposed, content).map_err(|error| (-32603, format!("write: {error}")))?;
+        let binary =
+            rheo_binary().ok_or_else(|| (-32603, "the rheo binary was not found".to_string()))?;
+        let mut command = std::process::Command::new(binary);
+        command.current_dir(root).arg("heal");
+        if is_patch {
+            command.arg("--diff").arg(&proposed);
+        } else {
+            command
+                .arg(path.unwrap_or_default())
+                .arg("--from")
+                .arg(&proposed);
+        }
+        if write {
+            command.arg("--write");
+        }
+        if let Some(goal) = args.get("goal").and_then(Value::as_str) {
+            command.arg("--goal").arg(goal);
+        }
+        if let Some(intent) = args.get("intent").and_then(Value::as_str) {
+            command.arg("--intent").arg(intent);
+        }
+        if let Some(suite) = args.get("suite").and_then(Value::as_str) {
+            command
+                .arg("--test")
+                .arg(suite)
+                .arg("--test-timeout-ms")
+                .arg("60000");
+        }
+        command.arg("--json");
+        let output = command
+            .output()
+            .map_err(|error| (-32603, format!("the write gate: {error}")))?;
+        let _ = fs::remove_file(&proposed);
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if let Ok(value) = serde_json::from_str::<Value>(&stdout) {
+            return Ok(value);
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err((
+            -32603,
+            if stderr.is_empty() {
+                "the write gate produced no output".to_string()
+            } else {
+                stderr
+            },
+        ))
+    }
+
     /// One delegated CLI ask (the codegen prompts): stdout is the answer
     /// (preview or applied), a stdout-less failure is the tool error.
     fn run_cli_ask(&self, prompt: &str, apply: bool) -> Result<Value, (i32, String)> {
@@ -5043,6 +5149,7 @@ impl Server {
                 let prompt = format!("update function {name} in {relative} to {mechanism}");
                 self.run_cli_ask(&prompt, apply)
             }
+            TOOL_WRITE => self.write_tool(&args),
             TOOL_PLAN => {
                 let prompt = args
                     .get("prompt")
@@ -5398,6 +5505,8 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_ADD_FN
     } else if name.ends_with(TOOL_MODIFY_FN) {
         TOOL_MODIFY_FN
+    } else if name.ends_with(TOOL_WRITE) {
+        TOOL_WRITE
     } else if name.ends_with(TOOL_CONTRACT) {
         TOOL_CONTRACT
     } else if name.ends_with(TOOL_CHECK) {
@@ -5486,6 +5595,23 @@ fn tool_definitions() -> Value {
                     "apply": {"type":"boolean", "description":"false (default): preview only; true: guarded apply"}
                 },
                 "required": ["path", "name", "mechanism"]
+            }
+        },
+        {
+            "name": TOOL_WRITE,
+            "description": "Write a whole file or unified patch through the shared write gate. Preview by default; write=true applies through ChangePlan with backup, undo, checks, oracle evidence, warnings, and hash-guarded next actions. Args: path+content (whole file) or content patch, optional goal, intent, suite, write, suggest.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type":"string", "description":"workspace-relative file for a whole-file write; omit for a patch"},
+                    "content": {"type":"string", "description":"whole file content or unified patch"},
+                    "goal": {"type":"string", "description":"optional checked claim"},
+                    "intent": {"type":"string", "description":"short write intent"},
+                    "write": {"type":"boolean", "description":"false (default): preview; true: apply through the gate"},
+                    "suite": {"type":"string", "description":"optional verification command; 60s timeout"},
+                    "suggest": {"type":"boolean", "description":"append follow-up hints after write (default true)"}
+                },
+                "required": ["content"]
             }
         },
         {
@@ -8089,6 +8215,7 @@ mod tests {
                 TOOL_CONTRACT,
                 TOOL_ADD_FN,
                 TOOL_MODIFY_FN,
+                TOOL_WRITE,
                 TOOL_READ,
                 TOOL_BUILD,
                 TOOL_HELP,
@@ -8111,6 +8238,7 @@ mod tests {
         assert_eq!(tool_base("x_rheo_contract_check"), TOOL_CONTRACT);
         assert_eq!(tool_base("rheo_add_function"), TOOL_ADD_FN);
         assert_eq!(tool_base("rheo_modify_function"), TOOL_MODIFY_FN);
+        assert_eq!(tool_base("rheo_write"), TOOL_WRITE);
         assert_eq!(tool_base("rheo-help"), TOOL_RHEO_HELP);
         assert_eq!(tool_base("rheo_rheo-help"), TOOL_RHEO_HELP);
     }

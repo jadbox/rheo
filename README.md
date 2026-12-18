@@ -903,10 +903,19 @@ first (`write: false` is the default) and apply with `write: true`.
   write was made to the file anyway, without suite verification.` in text and
   `structuredContent.warnings`. Failures under 60s still refuse normally.
 - **Result**: `structuredContent` reports written/refused, functions or
-  `changed_units`, checks, test, red kind, `suite_cancelled`,
+  `changed_units`, `checks`, test, red kind, `suite_cancelled`,
   `warning`/`warnings`, `follow_up`, and backup/restore plus receipt paths.
+  Previews return the same plan shape without writing (`changed_units`,
+  `checks`, planned oracle/red, `diff_summary`, `report`). Writes add a
+  `report` with inline `receipt` summary, `oracle` evidence, structured
+  `warnings`, and `next` actions (`verify`, `undo`, `review`, `suite`).
   `root` scopes relative paths; calls run in-process and respect the bounded
   timeout.
+- **OpenAI service**: chat exposes the same gate through the native
+  `rheo_write` tool (`path`+`content` or patch, `write: true` to apply; default
+  preview) and `/mcp tools/call`; the result carries the full JSON report.
+  Harness-declared `write`/`edit` tools are honored only for explicit tool
+  calls, never as a silent second write after a service-side write.
 
 ```json
 {

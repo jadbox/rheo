@@ -11,9 +11,69 @@ pub(crate) fn pin(value: &mut Value, target: &Path) {
     rheo_host::session::pin_snapshot(value, target);
 }
 
+fn attach_write_report(value: &mut Value) {
+    let (receipt_path, looks_gate) = match value.as_object() {
+        Some(object) => (
+            object
+                .get("receipt")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            object.contains_key("report")
+                || object.contains_key("changed_units")
+                || object.contains_key("checks")
+                || object.contains_key("shape")
+                || object.contains_key("diff"),
+        ),
+        None => return,
+    };
+    if value
+        .as_object()
+        .is_some_and(|object| object.contains_key("report"))
+    {
+        return;
+    }
+    let report = if let Some(receipt_path) = receipt_path {
+        std::fs::read_to_string(receipt_path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .map(|receipt| rheo_host::write_report::from_receipt(&receipt))
+    } else if looks_gate {
+        Some(rheo_host::write_report::from_preview(value))
+    } else {
+        None
+    };
+    let Some(report) = report else {
+        return;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    for key in [
+        "receipt_summary",
+        "oracle",
+        "diff_summary",
+        "warnings",
+        "next",
+    ] {
+        if key == "receipt_summary" {
+            if let Some(summary) = report.get("receipt") {
+                object
+                    .entry("receipt_summary".to_string())
+                    .or_insert_with(|| summary.clone());
+            }
+        } else if let Some(item) = report.get(key) {
+            object
+                .entry(key.to_string())
+                .or_insert_with(|| item.clone());
+        }
+    }
+    object.insert("report".to_string(), report);
+}
+
 /// Print a JSON value pinned to `target`.
 pub(crate) fn print(mut value: Value, target: &Path) -> Result<(), String> {
     pin(&mut value, target);
+    attach_write_report(&mut value);
     println!(
         "{}",
         serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?

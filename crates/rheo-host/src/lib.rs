@@ -52,6 +52,7 @@ pub mod turn;
 pub mod update;
 pub mod view;
 pub mod witness;
+pub mod write_report;
 
 pub use documents::{
     DocProgress, default_cache_dir, load_document, load_document_to, load_document_with,

@@ -66,6 +66,14 @@ impl OraclePolicy {
     fn warning(&self, cancelled: bool) -> Option<String> {
         cancelled.then(|| oracle_cancelled_warning(self.timeout_ms))
     }
+
+    fn test_source(&self) -> &'static str {
+        if self.command.is_some() {
+            "override"
+        } else {
+            "derived"
+        }
+    }
 }
 
 /// The shared options of a whole-file content gate.
@@ -273,6 +281,9 @@ fn structured_output(
     shape: &[String],
     restored: bool,
     checks: &[crate::edit_gate::GateCheck],
+    changed_units: &[serde_json::Value],
+    test_source: &str,
+    diff_summary: &serde_json::Value,
     write: Option<&crate::edit_gate::AppliedWrite>,
     suite_cancelled: bool,
     warning: Option<&str>,
@@ -290,6 +301,9 @@ fn structured_output(
         "shape": shape,
         "restored": restored,
         "checks": checks_json,
+        "changed_units": changed_units,
+        "test_source": test_source,
+        "diff_summary": diff_summary,
         "suite_cancelled": suite_cancelled,
         "warning": warning,
     });
@@ -363,6 +377,9 @@ fn structured_content(
                     "violated",
                     reason.clone(),
                 )],
+                &[],
+                suite.test_source(),
+                &json!({"shape": []}),
                 None,
                 false,
                 None,
@@ -378,6 +395,17 @@ fn structured_content(
         )
         .with_span(file),
     ];
+    let before_text = before.as_deref().unwrap_or("");
+    let changed_units: Vec<serde_json::Value> =
+        crate::edit_gate::structured_units(file, before_text, content, format, &shape)
+            .iter()
+            .map(crate::edit_gate::ChangedUnit::to_json)
+            .collect();
+    let diff_summary = json!({
+        "files": [file],
+        "shape_changes": shape.len(),
+        "changed_paths": changed_units.len(),
+    });
     if !write {
         return structured_output(
             file,
@@ -387,6 +415,9 @@ fn structured_content(
             &shape,
             false,
             &checks,
+            &changed_units,
+            suite.test_source(),
+            &diff_summary,
             None,
             false,
             None,
@@ -463,8 +494,11 @@ fn structured_content(
             "kind": format,
             "format": format,
             "shape": shape,
+            "changed_units": changed_units,
             "checks": checks_json,
             "test": suite.command,
+            "test_source": suite.test_source(),
+            "diff_summary": diff_summary,
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
             "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
@@ -481,6 +515,9 @@ fn structured_content(
                 &shape,
                 true,
                 &checks,
+                &changed_units,
+                suite.test_source(),
+                &diff_summary,
                 None,
                 false,
                 None,
@@ -496,6 +533,9 @@ fn structured_content(
         &shape,
         false,
         &checks,
+        &changed_units,
+        suite.test_source(),
+        &diff_summary,
         Some(&write),
         suite_cancelled,
         suite_warning.as_deref(),
@@ -588,6 +628,10 @@ fn syntax_only_content(
             "kind": kind,
             "syntax": "ok",
             "red": "none (syntax)",
+            "test_source": "none",
+            "diff_summary": rheo_host::write_report::diff_summary(
+                &rheo_host::docdrift::unified_diff(Path::new(file), before, content)
+            ),
         })),
     )?;
     let applied = write.applied;
@@ -799,19 +843,20 @@ fn script_content(
     let root = git_toplevel(&existing_dir(parent))?;
     let relative = relative_path(&root, file)?;
     let test = suite.command_for(&root, Path::new(file))?;
+    let mut diffs = String::new();
+    for name in &changed {
+        let before_source = rheo_code::code_reader::function_source(language, &before, name)
+            .unwrap_or("");
+        let after_source =
+            rheo_code::code_reader::function_source(language, content, name).unwrap_or("");
+        diffs.push_str(&rheo_host::docdrift::unified_diff(
+            Path::new(&format!("{}:{name}", relative.display())),
+            before_source,
+            after_source,
+        ));
+    }
+    let diff_summary = rheo_host::write_report::diff_summary(&diffs);
     if !write {
-        let mut diffs = String::new();
-        for name in &changed {
-            let before_source = rheo_code::code_reader::function_source(language, &before, name)
-                .unwrap_or("");
-            let after_source =
-                rheo_code::code_reader::function_source(language, content, name).unwrap_or("");
-            diffs.push_str(&rheo_host::docdrift::unified_diff(
-                Path::new(&format!("{}:{name}", relative.display())),
-                before_source,
-                after_source,
-            ));
-        }
         if as_json {
             crate::json_out::print(
                 json!({
@@ -826,8 +871,10 @@ fn script_content(
                     "checks": checks_json,
                     "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                     "test": test,
+                    "test_source": suite.test_source(),
                     "red": true,
                     "diff": diffs,
+                    "diff_summary": diff_summary,
                 }),
                 Path::new(file),
             )?;
@@ -927,7 +974,9 @@ fn script_content(
             "checks": checks_json,
             "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
             "test": test,
+            "test_source": suite.test_source(),
             "red": red,
+            "diff_summary": diff_summary,
             "red_stderr": red_output,
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
@@ -952,7 +1001,9 @@ fn script_content(
                 "checks": checks_json,
                 "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                 "test": test,
+                "test_source": suite.test_source(),
                 "red": red,
+                "diff_summary": diff_summary,
                 "suite_cancelled": suite_cancelled,
                 "warning": suite_warning.as_deref(),
                 "backup": backup.display().to_string(),
@@ -1563,7 +1614,9 @@ fn prose_content(
                     "goal_check": goal_check.as_ref().map(|check| check.to_json()),
                     "changed_units": changed_units_json,
                     "test": suite.command,
+                    "test_source": suite.test_source(),
                     "diff": diff,
+                    "diff_summary": rheo_host::write_report::diff_summary(&diff),
                 }),
                 Path::new(file),
             )?;
@@ -1680,6 +1733,8 @@ fn prose_content(
             "library_comparison": comparison.summary_json(),
             "library": library_json,
             "test": suite.command,
+            "test_source": suite.test_source(),
+            "diff_summary": rheo_host::write_report::diff_summary(&diff),
             "oracle": suite.command.as_deref().map(|command| json!({"kind": "command", "command": command, "result": if suite_cancelled { "cancelled" } else { "passed" }})),
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
@@ -1707,6 +1762,8 @@ fn prose_content(
                 "goal_check": goal_check.as_ref().map(|check| check.to_json()),
                 "changed_units": changed_units_json,
                 "test": suite.command,
+                "test_source": suite.test_source(),
+                "diff_summary": rheo_host::write_report::diff_summary(&diff),
                 "suite_cancelled": suite_cancelled,
                 "warning": suite_warning.as_deref(),
                 "diff": diff,
@@ -1937,6 +1994,7 @@ fn rust_content(
             after_tests,
         )
     });
+    let diff_summary = rheo_host::write_report::diff_summary(&diff);
     if !write {
         if as_json {
             crate::json_out::print(
@@ -1952,8 +2010,10 @@ fn rust_content(
                     "functions": ledger_json(&name),
                     "changed_units": changed_units_json,
                     "test": test,
+                    "test_source": suite.test_source(),
                     "red": red_content(&before, content).is_some(),
                     "diff": diff,
+                    "diff_summary": diff_summary,
                     "test_diff": test_diff,
                 }),
                 Path::new(file),
@@ -2090,10 +2150,12 @@ fn rust_content(
             "intent": intent_label(intent),
             "kind": "rust",
             "test": test,
+            "test_source": suite.test_source(),
             "functions": ledger_json(&name),
             "changed_units": changed_units_json,
             "checks": checks_json,
             "red": red,
+            "diff_summary": diff_summary,
             "red_new_surface": !suite_cancelled && !existed && red == "compile",
             "red_stderr": red_output,
             "suite_cancelled": suite_cancelled,
@@ -2115,7 +2177,9 @@ fn rust_content(
                 "intent": intent_label(intent),
                 "changed_units": changed_units_json,
                 "test": test,
+                "test_source": suite.test_source(),
                 "red": red,
+                "diff_summary": diff_summary,
                 "suite_cancelled": suite_cancelled,
                 "warning": suite_warning.as_deref(),
                 "backup": backup.display().to_string(),
@@ -2246,6 +2310,9 @@ fn coverage_content(
     let worktree_witness = verdict.into_witness();
     let suite_warning = suite.warning(suite_cancelled);
     let existed_file = Path::new(file).exists();
+    let diff_summary = rheo_host::write_report::diff_summary(
+        &rheo_host::docdrift::unified_diff(Path::new(file), before, content),
+    );
     let write = crate::edit_gate::commit_file(
         &root,
         &relative,
@@ -2261,6 +2328,8 @@ fn coverage_content(
             "kind": kind,
             "coverage": true,
             "test": test,
+            "test_source": suite.test_source(),
+            "diff_summary": diff_summary,
             "red": if suite_cancelled {
                 "none (suite cancelled)"
             } else {
@@ -2283,6 +2352,8 @@ fn coverage_content(
                 "goal": goal,
                 "intent": intent_label(intent),
                 "test": test,
+                "test_source": suite.test_source(),
+                "diff_summary": diff_summary,
                 "coverage": true,
                 "red": if suite_cancelled { "none (suite cancelled)" } else { "not applicable (test-only)" },
                 "suite_cancelled": suite_cancelled,
@@ -2854,6 +2925,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(code));
     }
     let patch_text = read_patch(patch_arg)?;
+    let diff_summary = rheo_host::write_report::diff_summary(&patch_text);
+    let test_source = suite.test_source();
     let patch = crate::diff::parse(&patch_text)?;
     let files = patch.paths();
     if files.is_empty() {
@@ -3302,6 +3375,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                         .collect::<Vec<_>>(),
                     "changed_units": changed_units_json,
                     "checks": checks_json,
+                    "test_source": test_source,
+                    "diff_summary": diff_summary,
                     "partial": !unchecked.is_empty(),
                     "unchecked": unchecked_json,
                     "suite_cancelled": suite_cancelled,
@@ -3359,6 +3434,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             "goal": goal,
             "intent": intent_label(intent),
             "test": test,
+            "test_source": test_source,
+            "diff_summary": diff_summary,
             "tests": tests,
             "red": red_kind,
             "coverage": coverage,
@@ -3384,6 +3461,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 "goal": goal,
                 "intent": intent_label(intent),
                 "test": test,
+                "test_source": test_source,
+                "diff_summary": diff_summary,
                 "tests": tests,
                 "red": red_kind,
                 "coverage": coverage,

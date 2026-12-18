@@ -535,6 +535,16 @@ fn hint_text(
                     text.push_str(&format!("    next: {next}\n"));
                 }
             }
+            "duplicate_heading" | "stale_anchor" => {
+                text.push_str(&format!(
+                    "  hint {id} [{kind}] {file}:{} — {}\n",
+                    hint["line"].as_u64().unwrap_or(0),
+                    hint["detail"].as_str().unwrap_or("document anchor issue")
+                ));
+                if let Some(next) = hint["next"].as_str() {
+                    text.push_str(&format!("    next: {next}\n"));
+                }
+            }
             _ => {}
         }
     }
@@ -845,7 +855,56 @@ fn follow_up_for_edit(
                 .find(|section| line >= section.line_start && line <= section.line_end)
                 .map(|section| section.anchor.clone())
         };
-        // Local Markdown link targets that do not resolve.
+        let file_name = abs
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_string();
+        let mut headings: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for (index, line) in source.lines().enumerate() {
+            let trimmed = line.trim_start();
+            let hashes = trimmed.chars().take_while(|ch| *ch == '#').count();
+            if !(1..=6).contains(&hashes) {
+                continue;
+            }
+            let rest = &trimmed[hashes..];
+            if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+                continue;
+            }
+            let title = rest.trim().trim_end_matches('#').trim().to_ascii_lowercase();
+            if title.is_empty() {
+                continue;
+            }
+            if let Some(first) = headings.get(&title) {
+                if hints.len() >= MAX_HINTS {
+                    skipped += 1;
+                    continue;
+                }
+                let line_number = index + 1;
+                let id = hint_id(&["duplicate_heading", &file, &line_number.to_string()]);
+                if seen_ids.insert(id.clone()) && hints.len() < MAX_HINTS {
+                    let mut hint = json!({
+                        "id": id,
+                        "kind": "duplicate_heading",
+                        "source": "doc-structure",
+                        "file": file,
+                        "line": line_number,
+                        "first_line": first,
+                        "detail": format!("heading `{}` duplicates line {first}", rest.trim()),
+                        "next": "merge or rename the duplicate heading",
+                        "apply": Value::Null,
+                    });
+                    if let Some(anchor) = anchor_for(line_number) {
+                        hint["anchor"] = json!(anchor);
+                    }
+                    hints.push(hint);
+                }
+            } else {
+                headings.insert(title, index + 1);
+            }
+        }
+        // Local Markdown link targets and same-file anchors that do not resolve.
         for (index, line) in source.lines().enumerate() {
             let line_number = index + 1;
             let mut rest = line;
@@ -857,13 +916,46 @@ fn follow_up_for_edit(
                     .next()
                     .unwrap_or("")
                     .trim_matches(|ch| ch == '<' || ch == '>');
-                let path_part = target.split('#').next().unwrap_or("");
-                if !path_part.is_empty()
-                    && !path_part.starts_with("http://")
-                    && !path_part.starts_with("https://")
-                    && !path_part.starts_with("mailto:")
-                    && !path_part.starts_with('/')
+                let (path_part, fragment) = match target.split_once('#') {
+                    Some((path, fragment)) => (path, Some(fragment)),
+                    None => (target, None),
+                };
+                let external = path_part.starts_with("http://")
+                    || path_part.starts_with("https://")
+                    || path_part.starts_with("mailto:")
+                    || path_part.starts_with('/');
+                let same_file = path_part.is_empty() || path_part == file_name;
+                if same_file
+                    && let Some(fragment) = fragment
+                    && !fragment.is_empty()
+                    && !sections.iter().any(|section| section.anchor == fragment)
+                    && hints.len() < MAX_HINTS
                 {
+                    let id = hint_id(&[
+                        "stale_anchor",
+                        &file,
+                        &line_number.to_string(),
+                        fragment,
+                    ]);
+                    if seen_ids.insert(id.clone()) {
+                        let mut hint = json!({
+                            "id": id,
+                            "kind": "stale_anchor",
+                            "source": "doc-links",
+                            "file": file,
+                            "line": line_number,
+                            "target": target,
+                            "detail": format!("anchor `#{fragment}` does not match a heading"),
+                            "next": "fix the anchor to an existing heading slug",
+                            "apply": Value::Null,
+                        });
+                        if let Some(anchor) = anchor_for(line_number) {
+                            hint["anchor"] = json!(anchor);
+                        }
+                        hints.push(hint);
+                    }
+                }
+                if !path_part.is_empty() && !external {
                     let resolved = abs
                         .parent()
                         .unwrap_or(Path::new("."))
@@ -1009,6 +1101,7 @@ fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
     let Some(receipt) = receipt_value(stdout) else {
         return structured;
     };
+    let report = rheo_host::write_report::from_receipt(&receipt);
     let Some(object) = structured.as_object_mut() else {
         return structured;
     };
@@ -1019,6 +1112,35 @@ fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
             object.insert(key.to_string(), value.clone());
         }
     }
+    for key in ["receipt", "oracle", "diff_summary", "next"] {
+        if key == "receipt" {
+            if let Some(summary) = report.get("receipt") {
+                object.insert("receipt_summary".to_string(), summary.clone());
+            }
+        } else if let Some(value) = report.get(key) {
+            object.insert(key.to_string(), value.clone());
+        }
+    }
+    object.insert("report".to_string(), report);
+    structured
+}
+
+fn attach_preview_fields(mut structured: Value, preview: &Value) -> Value {
+    let report = rheo_host::write_report::from_preview(preview);
+    let Some(object) = structured.as_object_mut() else {
+        return structured;
+    };
+    if let Some(source) = preview.as_object() {
+        for (key, value) in source {
+            object.insert(key.clone(), value.clone());
+        }
+    }
+    for key in ["oracle", "diff_summary", "next"] {
+        if let Some(value) = report.get(key) {
+            object.insert(key.to_string(), value.clone());
+        }
+    }
+    object.insert("report".to_string(), report);
     structured
 }
 
@@ -1214,6 +1336,18 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             }
             content.push_str(follow_text);
         }
+        let preview_json = if matches!(&operation, crate::operations::Operation::Edit(args) if !args.write)
+        {
+            let mut json_operation = operation.clone();
+            if let crate::operations::Operation::Edit(args) = &mut json_operation {
+                args.json = true;
+            }
+            crate::operations::execute_in_process(&json_operation)
+                .ok()
+                .and_then(|result| serde_json::from_str::<Value>(result.stdout.trim()).ok())
+        } else {
+            None
+        };
         let mut structured = serde_json::from_str::<Value>(result.stdout.trim()).unwrap_or_else(|_| {
             json!({
                 "status": if is_error { "error" } else { "ok" },
@@ -1229,7 +1363,11 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         }
         let (content, structured) = attach_suite_warning(content, structured, &operation);
         let structured = attach_edit_intent(structured, &operation);
-        let structured = attach_receipt_fields(structured, &result.stdout);
+        let structured = if let Some(preview) = &preview_json {
+            attach_preview_fields(structured, preview)
+        } else {
+            attach_receipt_fields(structured, &result.stdout)
+        };
         let snapshot = if operation_mutates(&operation) {
             sessions.refresh(&root_path).ok()
         } else {

@@ -2850,6 +2850,132 @@ fn a_third_webfetch_in_one_request_refuses() {
 }
 
 #[test]
+fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
+    let service = Service::start("native-write");
+    wait_for_health(&service);
+    let file = service.root.join("config.json");
+    fs::write(&file, "{\"a\":1}\n").expect("config");
+    let tools = json!([{
+        "type":"function",
+        "function":{"name":"rheo_write","parameters":{"type":"object"}}
+    }]);
+    let call = |arguments: Value| -> Value {
+        let prompt = json!({"tool":"rheo_write","arguments":arguments}).to_string();
+        chat_messages(
+            &service,
+            tools.clone(),
+            json!([{"role":"user","content":prompt}]),
+        )
+    };
+    let preview = call(json!({
+        "path":"config.json",
+        "content":"{\"a\":1,\"b\":2}",
+        "write":false
+    }));
+    let preview_text = chat_text(&preview);
+    let preview_value: Value =
+        serde_json::from_str(preview_text).unwrap_or_else(|error| panic!("{error}: {preview_text}"));
+    assert_eq!(preview_value["status"], "preview", "{preview_value}");
+    assert_eq!(preview_value["changed_units"][0]["kind"], "path", "{preview_value}");
+    assert_eq!(preview_value["report"]["oracle"]["planned"], true, "{preview_value}");
+    assert_eq!(fs::read_to_string(&file).expect("file"), "{\"a\":1}\n");
+
+    let applied = call(json!({
+        "path":"config.json",
+        "content":"{\"a\":1,\"b\":2}",
+        "write":true,
+        "intent":"add b"
+    }));
+    let applied_text = chat_text(&applied);
+    let applied_value: Value =
+        serde_json::from_str(applied_text).unwrap_or_else(|error| panic!("{error}: {applied_text}"));
+    assert_eq!(applied_value["status"], "written", "{applied_value}");
+    assert!(applied_value["report"]["receipt"]["plan_id"].is_string(), "{applied_value}");
+    assert!(
+        applied_value["report"]["next"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["action"] == "verify")),
+        "{applied_value}"
+    );
+    assert_eq!(
+        fs::read_to_string(&file).expect("file"),
+        "{\"a\":1,\"b\":2}"
+    );
+
+    // The same native tool is available on the service MCP endpoint.
+    let (status, mcp) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_write",
+                "arguments":{
+                    "path":"config.json",
+                    "content":"{\"a\":1,\"b\":3}",
+                    "write":true
+                }
+            }
+        })),
+    );
+    assert_eq!(status, 200, "{mcp}");
+    let mcp_text = mcp["result"]["content"][0]["text"]
+        .as_str()
+        .expect("mcp text");
+    let mcp_value: Value = serde_json::from_str(mcp_text).expect("mcp report json");
+    assert_eq!(mcp_value["status"], "written", "{mcp_value}");
+    assert!(mcp_value["report"]["receipt"]["plan_id"].is_string(), "{mcp_value}");
+    service.stop();
+}
+
+#[test]
+fn harness_write_tools_are_honored_only_for_explicit_calls() {
+    let service = Service::start("harness-write-policy");
+    wait_for_health(&service);
+    let tools = json!([
+        {"type":"function","function":{"name":"write","parameters":{
+            "type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}}}}},
+        {"type":"function","function":{"name":"edit","parameters":{
+            "type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}}}}}
+    ]);
+    let explicit = chat_messages(
+        &service,
+        tools.clone(),
+        json!([{"role":"user","content":r#"{"tool":"write","arguments":{"path":"x.txt","content":"hi"}}"#}]),
+    );
+    assert_eq!(
+        explicit["choices"][0]["finish_reason"], "tool_calls",
+        "{explicit}"
+    );
+    assert_eq!(
+        explicit["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        "write"
+    );
+    assert!(!service.root.join("x.txt").exists());
+
+    // A natural-language prose write remains service-side and does not
+    // silently call the harness write tool a second time.
+    fs::write(service.root.join("notes.md"), "dog dogs dogs\n").expect("notes");
+    let natural = chat_messages(
+        &service,
+        tools,
+        json!([{"role":"user","content":r#"replace "dogs" with "cats" in notes.md and overwrite"#}]),
+    );
+    assert_ne!(
+        natural["choices"][0]["finish_reason"], "tool_calls",
+        "{natural}"
+    );
+    assert_eq!(
+        fs::read_to_string(service.root.join("notes.md")).expect("notes"),
+        "dog cats cats\n"
+    );
+    assert!(!service.root.join("x.txt").exists());
+    service.stop();
+}
+
+#[test]
 fn a_replace_prompt_previews_by_default_and_writes_with_overwrite() {
     let service = Service::start("transform");
     wait_for_health(&service);

@@ -64,7 +64,7 @@ pub(crate) struct ChangedUnit {
 impl ChangedUnit {
     pub(crate) fn key(&self) -> String {
         match self.kind {
-            "function" => format!("{}:{}", self.file, self.name),
+            "function" | "path" | "claim" => format!("{}:{}", self.file, self.name),
             "section" => format!("{}#{}", self.file, self.name),
             _ => format!("{}:{}", self.file, self.name),
         }
@@ -276,6 +276,62 @@ pub(crate) fn prose_units(
     units
 }
 
+fn structured_value(text: &str, format: &str, path: &str) -> Option<Value> {
+    let value = match format {
+        "json" => serde_json::from_str::<Value>(text).ok()?,
+        _ => {
+            let yaml = serde_yml::from_str::<serde_yml::Value>(text).ok()?;
+            serde_json::to_value(yaml).ok()?
+        }
+    };
+    let rest = path.strip_prefix("$.")?;
+    let mut current = &value;
+    for part in rest.split('.') {
+        current = current.get(part)?;
+    }
+    Some(current.clone())
+}
+
+fn structured_format(file: &str) -> &'static str {
+    match Path::new(file).extension().and_then(|extension| extension.to_str()) {
+        Some("json") => "json",
+        _ => "yaml",
+    }
+}
+
+/// JSON/YAML shape rows as hash-guarded path units. A row is
+/// `$.field: added|removed|length N -> M|type a -> b`.
+pub(crate) fn structured_units(
+    file: &str,
+    before: &str,
+    after: &str,
+    format: &str,
+    shape: &[String],
+) -> Vec<ChangedUnit> {
+    let mut units = Vec::new();
+    for row in shape {
+        let Some((path, change)) = row.split_once(": ") else {
+            continue;
+        };
+        let before_value = structured_value(before, format, path);
+        let after_value = structured_value(after, format, path);
+        let hash = |value: Option<&Value>| {
+            value.map(|value| hash_text(&serde_json::to_string(value).unwrap_or_default()))
+        };
+        units.push(ChangedUnit {
+            kind: "path",
+            file: file.to_string(),
+            name: path.to_string(),
+            line_start: 0,
+            line_end: 0,
+            before_hash: hash(before_value.as_ref()),
+            after_hash: hash(after_value.as_ref()),
+        });
+        let _ = change;
+    }
+    units
+}
+
 /// Resolve the current digest for one hash-guarded key:
 /// `path`, `path:function`, `path#section`, or `path:claim@line`.
 pub(crate) fn key_hash(root: &Path, key: &str) -> Result<String, String> {
@@ -284,6 +340,8 @@ pub(crate) fn key_hash(root: &Path, key: &str) -> Result<String, String> {
     } else if let Some((file, name)) = key.rsplit_once(':') {
         if name.starts_with("claim@") {
             (file, Some((UnitKind::Claim, name.to_string())))
+        } else if name.starts_with("$.") {
+            (file, Some((UnitKind::Path, name.to_string())))
         } else {
             (file, Some((UnitKind::Function, name.to_string())))
         }
@@ -333,6 +391,12 @@ pub(crate) fn key_hash(root: &Path, key: &str) -> Result<String, String> {
                 .ok_or_else(|| format!("stale_hint: `{key}` is not a claim"))?;
             Ok(hash_text(claim))
         }
+        UnitKind::Path => {
+            let format = structured_format(path_text);
+            let value = structured_value(&text, format, &name)
+                .ok_or_else(|| format!("stale_hint: `{key}` is not a path"))?;
+            Ok(hash_text(&serde_json::to_string(&value).unwrap_or_default()))
+        }
     }
 }
 
@@ -341,6 +405,7 @@ enum UnitKind {
     Function,
     Section,
     Claim,
+    Path,
 }
 
 /// One committed file write with its backup and receipt.
@@ -400,6 +465,9 @@ fn insert_plan_fields(
     applied: &crate::plan::PlanApplied,
     backup: &Path,
 ) {
+    fields
+        .entry("root".to_string())
+        .or_insert_with(|| json!(root.display().to_string()));
     fields.insert("backup".to_string(), json!(backup.display().to_string()));
     fields.insert("plan_id".to_string(), json!(applied.plan_id));
     fields.insert("plan_hash".to_string(), json!(applied.plan_hash));
@@ -460,6 +528,21 @@ mod tests {
             }),
             "{units:?}"
         );
+        let json_file = dir.join("config.json");
+        fs::write(&json_file, "{\"stream\":{\"toroidal_period_m\":48}}\n").unwrap();
+        let path_hash = key_hash(&dir, "config.json:$.stream.toroidal_period_m")
+            .expect("path hash");
+        assert_eq!(path_hash, hash_text("48"));
+        let units = structured_units(
+            "config.json",
+            "{}",
+            "{\"stream\":{\"toroidal_period_m\":48}}",
+            "json",
+            &["$.stream.toroidal_period_m: added".to_string()],
+        );
+        assert_eq!(units[0].kind, "path");
+        assert_eq!(units[0].key(), "config.json:$.stream.toroidal_period_m");
+        assert!(units[0].after_hash.is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 }

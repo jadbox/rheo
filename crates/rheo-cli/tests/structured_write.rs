@@ -99,3 +99,25 @@ fn a_non_structured_extension_refuses_by_name() {
     assert!(!ok, "{stdout}{stderr}");
     assert!(stderr.contains("has no gate"), "{stderr}");
 }
+
+
+#[test]
+fn a_cli_json_structured_write_includes_the_report() {
+    let file = fixture("json-report", "config.json", "{\"a\":1}\n");
+    let (ok, stdout, stderr) = run(
+        &file,
+        &["--content", "{\"a\":1,\"b\":2}", "--write", "--json"],
+    );
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("json");
+    assert_eq!(value["status"], "written", "{value}");
+    assert_eq!(value["changed_units"][0]["kind"], "path", "{value}");
+    assert_eq!(value["report"]["oracle"]["kind"], "json", "{value}");
+    assert!(value["report"]["receipt"]["plan_id"].is_string(), "{value}");
+    assert!(
+        value["next"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["action"] == "verify")),
+        "{value}"
+    );
+}

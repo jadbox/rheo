@@ -443,6 +443,31 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M21 — Insightful write reports across MCP and OpenAI.** Make every
+  write/preview return actionable structure, not only text plus a receipt path.
+  - `[x]` **1. Full write report.** Shared `write_report` builder adds
+    `receipt_summary`, `oracle`, structured `warnings`, and hash-guarded `next`
+    actions (`verify`, `undo`, `review`) to MCP write responses and CLI JSON.
+  - `[x]` **2. Structured MCP preview.** MCP `change`/`edit` previews run the
+    JSON gate and expose `changed_units`, `checks`, planned oracle/red,
+    `diff_summary`, and report warnings/next without writing.
+  - `[x]` **3. OpenAI write unification.** Expose a native `rheo_write` tool
+    that runs the shared gate and returns the full report; keep natural
+    language writes on the gate; harness `write`/`edit` tools are honored only
+    for explicit calls (no silent double write), with tests.
+  - `[x]` **4. Richer document feedback.** Doc writes return changed
+    sections/claims, goal spans, skipped-claim rows, library conflict counts,
+    verification command result, and follow-up hints for broken links, unparsed
+    claims, duplicate headings, and stale anchors.
+  - `[x]` **5. Richer code feedback.** Code writes report assert/compile red
+    evidence, derived vs override test source, failing tests, witness outcome,
+    coverage, changed function hashes, and verify/undo next actions.
+  - `[x]` **6. Structured writes parity.** JSON/YAML writes emit `changed_units`
+    for changed shape paths (`kind: "path"`), support path anchors in
+    `expect_hashes`, and include the same report/plan summary.
+  Falsifiers: `rheo-host` write_report 3, `mcp` 32, `operations` 3,
+  `content_gate` 25, `structured_write` 7, `diff_write` 26, `serve` native
+  write/policy tests and lib 52; workspace clippy clean.
 - `[x]` **M20 — Unify code and prose edit gates.** Reduce dual write logic in
   `content_gate` around one transaction, one kind interface, one changed-unit
   model, one oracle runner, and one check/claim engine.

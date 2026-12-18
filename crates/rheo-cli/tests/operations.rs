@@ -413,6 +413,17 @@ fn change_previews_an_edit_and_writes_with_an_actual_undo_backup() {
         write["result"]["structuredContent"]["intent"], "replace count with sum",
         "{write:?}"
     );
+    let report = &write["result"]["structuredContent"]["report"];
+    assert_eq!(report["oracle"]["kind"], "code", "{report:?}");
+    assert_eq!(report["oracle"]["test_source"], "derived", "{report:?}");
+    assert_eq!(report["oracle"]["red_before"], "confirmed", "{report:?}");
+    assert!(report["receipt"]["plan_id"].is_string(), "{report:?}");
+    assert!(
+        report["next"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["action"] == "undo")),
+        "{report:?}"
+    );
     let backup = write_text
         .lines()
         .find_map(|line| line.strip_prefix("backup: "))
