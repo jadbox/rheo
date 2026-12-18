@@ -388,6 +388,10 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
             "2",
         ]);
     }
+    // The server's slot count and the file queue cap share one constant so a
+    // single request per session and two concurrent images both land in a
+    // real decode slot instead of queueing behind one.
+    let parallel = MAX_PARALLEL_INSPECTIONS.to_string();
     command.args([
         "--host",
         "127.0.0.1",
@@ -412,7 +416,7 @@ fn start_server(dir: &Path, url: &str) -> Result<(), String> {
         "--cache-reuse",
         "256",
         "--parallel",
-        "1",
+        &parallel,
         "--cont-batching",
     ]);
     command.stdin(Stdio::null());
