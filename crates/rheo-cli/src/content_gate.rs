@@ -1358,7 +1358,12 @@ fn coverage_content(
 /// examples, a build script. Named `unchecked` with a digest, never silent.
 fn unchecked_path(path: &str) -> bool {
     let prose = path.ends_with(".md") || path.ends_with(".txt");
-    (!path.ends_with(".rs") && !prose)
+    if prose {
+        return false;
+    }
+    let gate = rheo_code::code_reader::adapter_for(Path::new(path))
+        .is_some_and(|adapter| adapter.diff_gate);
+    !gate
         || path.starts_with("benches/")
         || path.starts_with("examples/")
         || path == "build.rs"
@@ -1448,21 +1453,25 @@ fn refused(
 /// The after source with every changed production function reverted to its
 /// before slice. Tests anywhere in the file are kept, not just a tail module.
 /// None when the production text changed outside a function (unwitnessable).
-fn revert_production(before: &str, after: &str) -> Option<String> {
-    let changed = changed_functions(before, after);
+fn revert_production_language(
+    language: rheo_code::code_reader::Language,
+    before: &str,
+    after: &str,
+) -> Option<String> {
+    let changed = changed_functions_language(language, before, after);
     if changed.is_empty() {
         return None;
     }
     let mut red = after.to_string();
     let existing: Vec<&String> = changed
         .iter()
-        .filter(|name| rheo_reason::adapter::function_slice(before, name).is_some())
+        .filter(|name| rheo_code::code_reader::function_source(language, before, name).is_some())
         .collect();
     if existing.is_empty() {
         // Only new functions: remove them. The test cannot compile against
         // the old surface, which is the allowed compile witness of a new one.
         for name in &changed {
-            let after_slice = rheo_reason::adapter::function_slice(after, name)?;
+            let after_slice = rheo_code::code_reader::function_source(language, after, name)?;
             let at = red.find(after_slice)?;
             red.replace_range(at..at + after_slice.len(), "");
         }
@@ -1471,32 +1480,39 @@ fn revert_production(before: &str, after: &str) -> Option<String> {
     // Revert the existing functions; keep new ones, which changed callers may
     // still reference. A test that exercises only the new surface is weak.
     for name in existing {
-        let after_slice = rheo_reason::adapter::function_slice(after, name)?;
-        let before_slice = rheo_reason::adapter::function_slice(before, name)?;
+        let after_slice = rheo_code::code_reader::function_source(language, after, name)?;
+        let before_slice = rheo_code::code_reader::function_source(language, before, name)?;
         let at = red.find(after_slice)?;
         red.replace_range(at..at + after_slice.len(), before_slice);
     }
     Some(red)
 }
 
+fn revert_production(before: &str, after: &str) -> Option<String> {
+    revert_production_language(
+        rheo_code::code_reader::Language::Rust,
+        before,
+        after,
+    )
+}
+
+fn changed_functions_language(
+    language: rheo_code::code_reader::Language,
+    before: &str,
+    after: &str,
+) -> Vec<String> {
+    // `function_names` is the library list for Rust: it already drops
+    // functions inside `#[cfg(test)]` modules. A second filter skipped real
+    // production code below an early test module.
+    rheo_code::code_reader::changed_functions(language, before, after)
+}
+
 fn changed_functions(before: &str, after: &str) -> Vec<String> {
-    // `function_names` is the library list: it already drops functions inside
-    // `#[cfg(test)]` modules. A second "after the first cfg(test)" filter
-    // skipped real production code that lives below an early test module
-    // (uuid's timestamp.rs), so the patch was written as a coverage change
-    // with no red-before.
-    let mut changed = Vec::new();
-    for name in
-        rheo_code::code_reader::function_names(rheo_code::code_reader::Language::Rust, after)
-    {
-        let Some(after_slice) = rheo_reason::adapter::function_slice(after, &name) else {
-            continue;
-        };
-        if Some(after_slice) != rheo_reason::adapter::function_slice(before, &name) {
-            changed.push(name);
-        }
-    }
-    changed
+    changed_functions_language(
+        rheo_code::code_reader::Language::Rust,
+        before,
+        after,
+    )
 }
 
 /// A doc sentence is the goal when no goal was given: lowercase the opener so
@@ -1588,6 +1604,22 @@ fn test_command(root: &Path, file: &Path) -> Result<String, String> {
 /// change: an integration file runs `--test stem`, a src file runs `--lib` or
 /// `--bins`. A timing test in another module is not a red-before oracle.
 fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
+    if rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
+        == Some(rheo_code::code_reader::Language::Python)
+    {
+        let in_tests = file
+            .strip_prefix(root)
+            .map(|relative| relative.components().next().is_some_and(|part| part.as_os_str() == "tests"))
+            .unwrap_or(false);
+        let start = if in_tests || root.join("tests").is_dir() {
+            "tests"
+        } else {
+            "."
+        };
+        return Ok(format!(
+            "python3 -B -m unittest discover -s {start} -p 'test*.py'"
+        ));
+    }
     let base = test_command(root, file)?;
     let parent = file
         .parent()
@@ -1850,7 +1882,11 @@ pub(crate) fn heal_diff(
     let rev = git_rev(&root, base.unwrap_or("HEAD"))?;
     let code_files: Vec<String> = files
         .iter()
-        .filter(|path| path.ends_with(".rs") && !unchecked_path(path))
+        .filter(|path| {
+            rheo_code::code_reader::adapter_for(Path::new(path))
+                .is_some_and(|adapter| adapter.diff_gate)
+                && !unchecked_path(path)
+        })
         .cloned()
         .collect();
     // A real diff touches manifests, benches, and data. Those files are not
@@ -1895,11 +1931,16 @@ pub(crate) fn heal_diff(
         if is_test_path(path) {
             continue;
         }
+        let Some(language) = rheo_code::code_reader::adapter_for(Path::new(path))
+            .and_then(|adapter| adapter.language)
+        else {
+            continue;
+        };
         if let (Some(b), Some(a)) = (
             before.get(path).and_then(|value| value.as_ref()),
             after.get(path).and_then(|value| value.as_ref()),
         ) {
-            for name in changed_functions(b, a) {
+            for name in changed_functions_language(language, b, a) {
                 changed.push((path.clone(), name));
             }
         }
@@ -2020,13 +2061,18 @@ pub(crate) fn heal_diff(
         if unchecked_path(path) {
             return true;
         }
+        let Some(language) = rheo_code::code_reader::adapter_for(Path::new(path))
+            .and_then(|adapter| adapter.language)
+        else {
+            return true;
+        };
         match (
             before.get(path).and_then(|value| value.as_ref()),
             after.get(path).and_then(|value| value.as_ref()),
         ) {
             (Some(b), Some(a)) => {
-                rheo_reason::code_source::without_tests(b)
-                    == rheo_reason::code_source::without_tests(a)
+                rheo_code::code_reader::production_source(language, b)
+                    == rheo_code::code_reader::production_source(language, a)
             }
             (None, None) => true,
             _ => false,
@@ -2132,10 +2178,15 @@ pub(crate) fn heal_diff(
         }
     }
     let existed = changed.iter().any(|(file, name)| {
+        let Some(language) = rheo_code::code_reader::adapter_for(Path::new(file))
+            .and_then(|adapter| adapter.language)
+        else {
+            return false;
+        };
         before
             .get(file)
             .and_then(|value| value.as_ref())
-            .and_then(|before| rheo_reason::adapter::function_slice(before, name))
+            .and_then(|before| rheo_code::code_reader::function_source(language, before, name))
             .is_some()
     });
     if red_kind == "compile" && existed {
@@ -2323,7 +2374,7 @@ fn read_patch(patch_arg: &str) -> Result<String, String> {
 }
 
 fn is_test_path(path: &str) -> bool {
-    path.starts_with("tests/") || path.contains("/tests/")
+    rheo_code::code_reader::is_test_path(Path::new(path))
 }
 
 fn diff_refused(
@@ -2377,14 +2428,16 @@ fn diff_red(
         }
         if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
             red.insert(path.clone(), a.cloned());
-        } else if path.ends_with(".rs") {
+        } else if let Some(language) =
+            rheo_code::code_reader::adapter_for(Path::new(path)).and_then(|adapter| adapter.language)
+        {
             match (b, a) {
                 (Some(b), Some(a)) => {
-                    let b_prod = rheo_reason::code_source::without_tests(b);
-                    let a_prod = rheo_reason::code_source::without_tests(a);
+                    let b_prod = rheo_code::code_reader::production_source(language, b);
+                    let a_prod = rheo_code::code_reader::production_source(language, a);
                     if b_prod == a_prod {
                         red.insert(path.clone(), Some(a.to_string()));
-                    } else if let Some(content) = red_content(b, a) {
+                    } else if let Some(content) = revert_production_language(language, b, a) {
                         red.insert(path.clone(), Some(content));
                     } else {
                         return Err(format!(

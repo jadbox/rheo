@@ -358,12 +358,19 @@
   `Raises:` contracts and `review doc against code` accepts Python
   declarations. Falsifier: `cargo test -p rheo-py` (adapter surface/census),
   `rheo-code --lib` 132, `rheo-reason --lib signature` 15, CLI `doc_vs_code` 8,
-  `check_named` 5, `rheo-host --lib view`; clippy clean. Residual: Python
-  diff/write gate remains syntax-only and project-wide census now lists Python
-  operations but no Python-specific optimizer rewrites. Follow-up: the Python
+  `check_named` 5, `rheo-host --lib view`; clippy clean. Follow-up: the Python
   AST lens now skips a leading docstring so documented accumulator/build loops
   still lift (`core_ast::tests::a_leading_docstring_does_not_hide_the_loop_shape`);
   live `report` on a Python test project shows 4 bodies / 1 operation (25%).
+  Second follow-up: `heal --diff` gates Python behaviorally. `Adapter.diff_gate`
+  is the capability table, `function_source`/`changed_functions`/
+  `production_source`/`is_test_path` are neutral adapter accessors, and the
+  Python suite is `python3 -B -m unittest discover` (`-B` prevents stale
+  `__pycache__` after red-before restore). Falsifiers:
+  `a_python_patch_is_written_after_green_and_red` and
+  `a_python_test_only_patch_is_a_coverage_write`; `diff_write` 23 pass.
+  Residual: Python whole-file `.py` writes remain syntax-only; Python
+  optimizer has no deep rewrites beyond shared line laws.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

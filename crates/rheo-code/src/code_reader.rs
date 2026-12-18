@@ -83,6 +83,10 @@ pub struct Adapter {
     pub language: Option<Language>,
     pub verbs: &'static [Verb],
     pub declarations: bool,
+    /// Whether `heal --diff` can gate this language's behavior: changed
+    /// functions are identified from the adapter range and reverted for the
+    /// red-before. A language without syntax extraction here stays unchecked.
+    pub diff_gate: bool,
 }
 
 impl Adapter {
@@ -126,6 +130,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             language: Some(Language::Rust),
             verbs: ALL,
             declarations: true,
+            diff_gate: true,
         },
     ),
     (
@@ -135,6 +140,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             language: Some(Language::TypeScript),
             verbs: ALL,
             declarations: true,
+            diff_gate: false,
         },
     ),
     (
@@ -146,6 +152,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             // `write`, and `optimize` are the passes it joins.
             verbs: &[Verb::Read, Verb::Check, Verb::Synthesize, Verb::Optimize],
             declarations: true,
+            diff_gate: true,
         },
     ),
     (
@@ -159,6 +166,7 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             // semantic rewrites do not exist for a shader yet.
             verbs: &[Verb::Read, Verb::Optimize],
             declarations: false,
+            diff_gate: false,
         },
     ),
     unread(&["go"], "Go"),
@@ -187,6 +195,7 @@ const fn unread(
             language: None,
             verbs: NONE,
             declarations: false,
+            diff_gate: false,
         },
     )
 }
@@ -825,6 +834,68 @@ pub fn documented_contract_verdict(
             ))
         }
         Language::Wgsl => None,
+    }
+}
+
+/// The source slice of one function, through the adapter's own range. One
+/// accessor serves diff change detection and red-before for every language.
+pub fn function_source<'a>(language: Language, source: &'a str, name: &str) -> Option<&'a str> {
+    match language {
+        Language::Rust => rheo_reason::adapter::function_slice(source, name),
+        Language::TypeScript => {
+            let (start, end) = rheo_ts::function_range(source, name)?;
+            source.get(start..end)
+        }
+        Language::Python => {
+            let (start, end) = rheo_py::function_range(source, name)?;
+            source.get(start..end)
+        }
+        Language::Wgsl => rheo_wgsl::function_slice(source, name),
+    }
+}
+
+/// The production names whose function source changed between two revisions.
+pub fn changed_functions(language: Language, before: &str, after: &str) -> Vec<String> {
+    let mut changed = Vec::new();
+    for name in function_names(language, after) {
+        let Some(after_source) = function_source(language, after, &name) else {
+            continue;
+        };
+        if Some(after_source) != function_source(language, before, &name) {
+            changed.push(name);
+        }
+    }
+    changed
+}
+
+/// The production source of a file: Rust removes inline `#[cfg(test)]`
+/// modules; another language's tests live in their own test path.
+pub fn production_source(language: Language, source: &str) -> String {
+    match language {
+        Language::Rust => rheo_reason::code_source::without_tests(source),
+        Language::TypeScript | Language::Python | Language::Wgsl => source.to_string(),
+    }
+}
+
+/// Whether a path is a test file by the adapter's own naming convention.
+pub fn is_test_path(path: &Path) -> bool {
+    let Some(adapter) = adapter_for(path) else {
+        return false;
+    };
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let tests_dir = path
+        .components()
+        .any(|part| part.as_os_str() == "tests" || part.as_os_str() == "test");
+    match adapter.language {
+        Some(Language::Rust) => tests_dir,
+        Some(Language::TypeScript) => {
+            name.contains(".test.") || name.contains(".spec.") || tests_dir
+        }
+        Some(Language::Python) => {
+            (name.starts_with("test_") && name.ends_with(".py")) || name.ends_with("_test.py")
+        }
+        Some(Language::Wgsl) => false,
+        None => false,
     }
 }
 

@@ -61,6 +61,39 @@ fn repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
+fn py_repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = temp(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    for (path, content) in files {
+        let path = dir.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("parent");
+        }
+        fs::write(path, content).expect("file");
+    }
+    assert!(git(&dir, &["init", "-q"]).status.success());
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        )
+        .status
+        .success()
+    );
+    dir
+}
+
 fn patch_after(dir: &Path, edit: impl FnOnce()) -> String {
     edit();
     let _ = git(dir, &["add", "-N", "."]);
@@ -402,6 +435,56 @@ fn a_multi_file_patch_adds_the_test() {
     assert_eq!(
         fs::read_to_string(dir.join("tests/check.rs")).expect("test"),
         test
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_patch_is_written_after_green_and_red() {
+    let before = "def total(values):\n    return len(values)\n\n\ndef sign(x):\n    if x > 0:\n        return 1\n    return 0\n";
+    let after = "def total(values):\n    return sum(values)\n\n\ndef sign(x):\n    if x > 0:\n        return 1\n    return 0\n";
+    let test_before = "import unittest\nfrom mathx import total\n\n\nclass TestTotal(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 3)\n";
+    let test_after = "import unittest\nfrom mathx import total\n\n\nclass TestTotal(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n";
+    let dir = py_repo(
+        "python",
+        &[("mathx.py", before), ("test_mathx.py", test_before)],
+    );
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("mathx.py"), after).expect("after");
+        fs::write(dir.join("test_mathx.py"), test_after).expect("test after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("red: assert"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("mathx.py")).expect("read"),
+        after
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("test_mathx.py")).expect("read test"),
+        test_after
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_test_only_patch_is_a_coverage_write() {
+    let source = "def total(values):\n    return sum(values)\n";
+    let test_before = "import unittest\nfrom mathx import total\n\n\nclass TestTotal(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 3)\n";
+    let test_after = "import unittest\nfrom mathx import total\n\n\nclass TestTotal(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n";
+    let dir = py_repo(
+        "python-coverage",
+        &[("mathx.py", source), ("tests/test_mathx.py", test_before)],
+    );
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("tests/test_mathx.py"), test_after).expect("test after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("coverage"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("tests/test_mathx.py")).expect("read test"),
+        test_after
     );
     let _ = fs::remove_dir_all(&dir);
 }
