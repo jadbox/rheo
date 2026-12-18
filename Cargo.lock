@@ -878,6 +878,7 @@ name = "rheo-wgsl"
 version = "0.1.0"
 dependencies = [
  "rheo-reason",
+ "rheo-rust",
 ]
 
 [[package]]

@@ -2130,19 +2130,18 @@ fn optimize_function_with(
     name: &str,
     preview: bool,
 ) -> Result<OptimizeReport, String> {
-    let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
-        adapter.has(rheo_code::code_reader::Verb::Optimize)
-            && adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
-    });
-    if typescript {
-        return optimize_ts_with(file, Some(name), preview);
-    }
-    let python = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
-        adapter.has(rheo_code::code_reader::Verb::Optimize)
-            && adapter.language == Some(rheo_code::code_reader::Language::Python)
-    });
-    if python {
-        return optimize_py_with(file, Some(name), preview);
+    let kind = rheo_code::code_reader::adapter_for(file)
+        .filter(|adapter| adapter.has(rheo_code::code_reader::Verb::Optimize))
+        .and_then(|adapter| adapter.reader())
+        .map(|reader| reader.optimize_kind());
+    match kind {
+        Some(rheo_reason::adapter::OptimizeKind::TypeScript) => {
+            return optimize_ts_with(file, Some(name), preview);
+        }
+        Some(rheo_reason::adapter::OptimizeKind::Python) => {
+            return optimize_py_with(file, Some(name), preview);
+        }
+        _ => {}
     }
     optimize_file_with(file, Some(name), preview, None)
 }
@@ -3204,48 +3203,16 @@ fn py_test_report(root: &Path) -> Result<(Vec<String>, usize), String> {
     py_function_harness(root)
 }
 
-/// The bare-function harness: import each `test*.py`, call every `test_*`
-/// function, and report the failures and the count. No pytest dependency.
-const PY_FUNCTION_HARNESS: &str = r#"
-import importlib.util, inspect, pathlib, sys
-sys.path.insert(0, ".")
-ran = 0
-failures = 0
-for path in sorted(pathlib.Path(".").rglob("test*.py")):
-    if any(part in (".venv", "__pycache__", ".git") for part in path.parts):
-        continue
-    try:
-        spec = importlib.util.spec_from_file_location(path.stem, path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    except Exception as error:
-        failures += 1
-        print(f"FAIL {path}::<import>: {type(error).__name__}: {error}")
-        continue
-    for name, fn in inspect.getmembers(mod, inspect.isfunction):
-        if name.startswith("test"):
-            ran += 1
-            try:
-                fn()
-            except Exception as error:
-                failures += 1
-                print(f"FAIL {path}::{name}: {type(error).__name__}: {error}")
-print(f"RAN {ran}")
-sys.exit(1 if failures or ran == 0 else 0)
-"#;
-
 /// A shell oracle for Python: `unittest discover` first, then the bare
 /// pytest-style harness only when unittest found no tests (exit 5). A failing
 /// test or a zero-test run is nonzero, so the witness separates red from green.
 pub fn py_test_command(start: &str) -> String {
-    format!(
-        "python3 -B -m unittest discover -s {start} -p 'test*.py' || {{ status=$?; if [ \"$status\" -eq 5 ]; then python3 -B -c '{PY_FUNCTION_HARNESS}'; else exit \"$status\"; fi; }}"
-    )
+    rheo_py::py_test_command(start)
 }
 
 fn py_function_harness(root: &Path) -> Result<(Vec<String>, usize), String> {
     let output = Command::new("python3")
-        .args(["-c", PY_FUNCTION_HARNESS])
+        .args(["-c", rheo_py::PY_FUNCTION_HARNESS])
         .current_dir(root)
         .output()
         .map_err(|error| format!("python3 test harness: {error}"))?;

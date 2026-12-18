@@ -13,10 +13,17 @@ pub use crate::block::{
 pub use crate::code_eval::{Value, evaluate};
 pub use crate::code_phrase::{Language, TranslateError, element_predicate, translate};
 pub use crate::code_source::{
-    closes_char, code_mask, code_mask_without_templates, declares_unit,
+    closes_char, code_mask, code_mask_without_templates, declares_unit, documented_contract,
     enclosing_owner_and_trait_at, enclosing_owner_at, function_slice, has_block_brace,
     is_expression, library_function_names, matching_brace, normalize_code, opens_regex, skip_regex,
-    strip_block_comments,
+    strip_block_comments, test_function_slices, without_tests,
+};
+pub use crate::contract::Verdict as ContractVerdict;
+pub use crate::contract::check_in_file as rust_contract_check;
+pub use crate::contract_py as py_contract;
+pub use crate::contract_ts as ts_contract;
+pub use crate::signature::{
+    Declared, Signature, SignatureRefusal, declared, from_declared, from_header, from_source,
 };
 pub use crate::optimize::Lexicon;
 pub use crate::prose::{
@@ -42,6 +49,106 @@ pub use crate::spec::{
     render_prose, request_clause, request_clause_declared, request_spec, slot_name,
     spec_sentences, state_guard, state_name, type_kind, unfence_code,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptimizeKind {
+    Rust,
+    TypeScript,
+    Python,
+    Wgsl,
+    None,
+}
+
+/// The syntax surface every language adapter implements. The engine calls
+/// these methods; a new language implements one adapter, not another match in
+/// every engine function. Defaults are the honest refusal or the brace shape.
+pub trait CodeAdapter: Sync {
+    fn optimize_kind(&self) -> OptimizeKind {
+        OptimizeKind::None
+    }
+    fn formatter(&self) -> Option<(&'static str, &'static [&'static str])> {
+        None
+    }
+    fn test_command(&self, _root: &std::path::Path, _file: &std::path::Path) -> Option<String> {
+        None
+    }
+    fn name(&self) -> &'static str;
+    fn function_names(&self, source: &str) -> Vec<String>;
+    fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)>;
+
+    fn function_source<'a>(&self, source: &'a str, name: &str) -> Option<&'a str> {
+        let (start, end) = self.function_range(source, name)?;
+        source.get(start..end)
+    }
+
+    fn defined(&self, source: &str, name: &str) -> bool {
+        self.function_source(source, name).is_some()
+    }
+
+    fn function_line(&self, source: &str, name: &str) -> Option<usize> {
+        let (start, _) = self.function_range(source, name)?;
+        Some(source[..start].bytes().filter(|byte| *byte == b'\n').count() + 1)
+    }
+
+    fn function_line_range(&self, source: &str, name: &str) -> Option<(usize, usize)> {
+        let (start, end) = self.function_range(source, name)?;
+        if start >= source.len() || end <= start {
+            return None;
+        }
+        let line_at = |offset: usize| {
+            source[..offset.min(source.len())]
+                .bytes()
+                .filter(|byte| *byte == b'\n')
+                .count()
+                + 1
+        };
+        Some((line_at(start), line_at(end.saturating_sub(1))))
+    }
+
+    fn explain(&self, source: &str, name: &str) -> Result<String, String>;
+    fn entry_point(&self, _source: &str, _name: &str) -> bool {
+        false
+    }
+    fn cfg_gated(&self, _source: &str, _name: &str) -> bool {
+        false
+    }
+    fn documented_contract(&self, _source: &str, _name: &str) -> Option<String> {
+        None
+    }
+    fn contract_verdict(
+        &self,
+        _source: &str,
+        _name: &str,
+        _path: &std::path::Path,
+    ) -> Option<ContractVerdict> {
+        None
+    }
+    fn production_source(&self, source: &str) -> String {
+        source.to_string()
+    }
+    fn is_test_path(&self, _path: &std::path::Path) -> bool {
+        false
+    }
+    fn changed_tests(&self, _before: &str, _after: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn function_body(&self, source: &str, name: &str) -> Option<String> {
+        let slice = self.function_source(source, name)?;
+        let open = slice.find('{')?;
+        let close = matching_brace(slice, open)?;
+        (open < close).then(|| slice[open + 1..close].to_string())
+    }
+    fn declaration_contract(&self, _source: &str, _name: &str) -> Result<String, String> {
+        Err(format!("`{}` has no declaration contract yet", self.name()))
+    }
+    fn declaration_signature(
+        &self,
+        _source: &str,
+        _name: &str,
+    ) -> Result<(Signature, usize), String> {
+        Err(format!("`{}` has no declaration contract yet", self.name()))
+    }
+}
 
 /// The declared return type after the parameter list. A `where` clause bounds
 /// the generics; it is not the type, and one parser decides both.

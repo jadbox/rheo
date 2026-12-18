@@ -38,6 +38,17 @@ pub fn language_of(path: &Path) -> Language {
     }
 }
 
+/// The one adapter object for a language. Engine functions call this; a
+/// language supplies syntax methods, not another match arm in every helper.
+pub fn reader(language: Language) -> &'static dyn rheo_reason::adapter::CodeAdapter {
+    match language {
+        Language::Rust => &rheo_rust::ADAPTER,
+        Language::TypeScript => &rheo_ts::ADAPTER,
+        Language::Python => &rheo_py::ADAPTER,
+        Language::Wgsl => &rheo_wgsl::ADAPTER,
+    }
+}
+
 /// A verb an adapter answers. Capability is declared once, in [`adapter_for`],
 /// so a refusal names what the adapter has instead of guessing from an
 /// extension list.
@@ -92,6 +103,10 @@ pub struct Adapter {
 impl Adapter {
     pub fn has(self, verb: Verb) -> bool {
         self.verbs.contains(&verb)
+    }
+
+    pub fn reader(self) -> Option<&'static dyn rheo_reason::adapter::CodeAdapter> {
+        self.language.map(reader)
     }
 
     /// `<Name> <verbs it has>`: the true half of a capability refusal.
@@ -639,14 +654,7 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
 /// audit, `check`, and the name hint, so the tool cannot print a name it
 /// cannot then resolve.
 pub fn function_names(language: Language, source: &str) -> Vec<String> {
-    match language {
-        // The same enumeration `check` uses: library functions, not test
-        // modules or macro templates, so the two verbs count one file alike.
-        Language::Rust => rheo_reason::adapter::library_function_names(source),
-        Language::TypeScript => rheo_ts::function_names(source),
-        Language::Python => rheo_py::function_names(source),
-        Language::Wgsl => rheo_wgsl::function_names(source),
-    }
+    reader(language).function_names(source)
 }
 
 /// Whether a function is an entry point: the test harness or a consumer calls
@@ -657,12 +665,7 @@ pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
     if name == "main" {
         return true;
     }
-    match language {
-        Language::Rust => rheo_rust::code_prose::entry_point(source, name),
-        Language::TypeScript => rheo_ts::entry_point(source, name),
-        Language::Python => rheo_py::entry_point(source, name),
-        Language::Wgsl => rheo_wgsl::entry_point(source, name),
-    }
+    reader(language).entry_point(source, name)
 }
 
 /// The qualified forms a bare member name could mean (`put` ->/// The qualified forms a bare member name could mean (`put` ->
@@ -671,10 +674,7 @@ pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
 /// Silent when the bare name is itself a function, or nothing ends in it.
 /// A body compiled only under `#[cfg(...)]`: its deadness is target-specific.
 pub fn cfg_gated(language: Language, source: &str, name: &str) -> bool {
-    match language {
-        Language::Rust => rheo_rust::code_prose::cfg_gated(source, name),
-        Language::TypeScript | Language::Python | Language::Wgsl => false,
-    }
+    reader(language).cfg_gated(source, name)
 }
 
 pub fn name_hint(language: Language, source: &str, wanted: &str) -> Option<String> {
@@ -729,26 +729,12 @@ pub fn not_a_function(language: Language, source: &str, name: &str, context: &st
 
 /// Whether the file has a definition with a body under this name.
 fn defined(language: Language, source: &str, name: &str) -> bool {
-    match language {
-        Language::Rust => rheo_reason::adapter::function_slice(source, name).is_some(),
-        Language::TypeScript => rheo_ts::function_range(source, name).is_some(),
-        Language::Python => true,
-        Language::Wgsl => rheo_wgsl::function_slice(source, name).is_some(),
-    }
+    reader(language).defined(source, name)
 }
 
 /// The 1-based line where `name` starts.
 pub fn function_line(language: Language, source: &str, name: &str) -> Option<usize> {
-    let start = match language {
-        Language::Rust => {
-            let slice = rheo_reason::adapter::function_slice(source, name)?;
-            source.find(slice)?
-        }
-        Language::TypeScript => rheo_ts::function_range(source, name)?.0,
-        Language::Python => rheo_py::function_range(source, name)?.0,
-        Language::Wgsl => rheo_wgsl::function_range(source, name)?.0,
-    };
-    Some(source[..start].bytes().filter(|byte| *byte == b'\n').count() + 1)
+    reader(language).function_line(source, name)
 }
 
 /// The 1-based inclusive line span of `name`'s body slice.
@@ -757,41 +743,12 @@ pub fn function_line_range(
     source: &str,
     name: &str,
 ) -> Option<(usize, usize)> {
-    let (start, end) = match language {
-        Language::Rust => {
-            let slice = rheo_reason::adapter::function_slice(source, name)?;
-            let start = source.find(slice)?;
-            (start, start + slice.len())
-        }
-        Language::TypeScript => rheo_ts::function_range(source, name)?,
-        Language::Python => rheo_py::function_range(source, name)?,
-        Language::Wgsl => {
-            let slice = rheo_wgsl::function_slice(source, name)?;
-            let start = source.find(slice)?;
-            (start, start + slice.len())
-        }
-    };
-    if start >= source.len() || end <= start {
-        return None;
-    }
-    let line_at = |offset: usize| {
-        source[..offset.min(source.len())]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
-            .count()
-            + 1
-    };
-    Some((line_at(start), line_at(end.saturating_sub(1))))
+    reader(language).function_line_range(source, name)
 }
 
 /// The documented contract text, when the adapter has a doc reader.
 pub fn documented_contract(language: Language, source: &str, name: &str) -> Option<String> {
-    match language {
-        Language::Rust => rheo_reason::code_source::documented_contract(source, name),
-        Language::TypeScript => rheo_ts::documented_contract(source, name),
-        Language::Python => rheo_py::documented_contract(source, name),
-        Language::Wgsl => None,
-    }
+    reader(language).documented_contract(source, name)
 }
 
 /// The documented contract of `name` judged against its body. Each adapter
@@ -802,81 +759,20 @@ pub fn documented_contract_verdict(
     name: &str,
     path: &Path,
 ) -> Option<rheo_reason::contract::Verdict> {
-    let doc_span = format!("{} (doc)", path.display());
-    let source_span = format!("{}:{name}", path.display());
-    match language {
-        Language::Rust => {
-            let bare = name.rsplit('.').next().unwrap_or(name);
-            let doc = rheo_reason::code_source::documented_contract(source, bare)?;
-            Some(rheo_reason::contract::check_in_file(
-                &doc,
-                source,
-                bare,
-                &path.display().to_string(),
-            ))
-        }
-        Language::TypeScript => {
-            let doc = rheo_ts::documented_contract(source, name)?;
-            let body = rheo_ts::function_body(source, name).ok()?;
-            let (owned, nested) = rheo_ts::body_throws(source, name)?;
-            let mut facts = rheo_reason::contract_ts::body_facts(&body);
-            facts.throw_sites = owned;
-            facts.nested_throws = nested;
-            Some(rheo_reason::contract_ts::check_facts(
-                &doc, facts, &doc_span, &source_span,
-            ))
-        }
-        Language::Python => {
-            let doc = rheo_py::documented_contract(source, name)?;
-            let bare = rheo_py::bare_name(name);
-            Some(rheo_reason::contract_py::check(
-                &doc, source, bare, &doc_span,
-            ))
-        }
-        Language::Wgsl => None,
-    }
+    reader(language).contract_verdict(source, name, path)
 }
 
 /// The source slice of one function, through the adapter's own range. One
 /// accessor serves diff change detection and red-before for every language.
 pub fn function_source<'a>(language: Language, source: &'a str, name: &str) -> Option<&'a str> {
-    match language {
-        Language::Rust => rheo_reason::adapter::function_slice(source, name),
-        Language::TypeScript => {
-            let (start, end) = rheo_ts::function_range(source, name)?;
-            source.get(start..end)
-        }
-        Language::Python => {
-            let (start, end) = rheo_py::function_range(source, name)?;
-            source.get(start..end)
-        }
-        Language::Wgsl => rheo_wgsl::function_slice(source, name),
-    }
+    reader(language).function_source(source, name)
 }
 
 /// The test function names whose body changed between two revisions. A Rust
 /// diff uses them to narrow the derived suite to the changed tests; names
 /// are bare function names, the cargo test filter spelling.
 pub fn changed_tests(language: Language, before: &str, after: &str) -> Vec<String> {
-    if language != Language::Rust {
-        return Vec::new();
-    }
-    let before_slices = rheo_reason::code_source::test_function_slices(before);
-    let mut changed = Vec::new();
-    for (name, start, end) in rheo_reason::code_source::test_function_slices(after) {
-        let after_slice = &after[start..end];
-        let before_slice = before_slices
-            .iter()
-            .find(|(known, _, _)| known == &name)
-            .map(|(_, before_start, before_end)| &before[*before_start..*before_end]);
-        if Some(after_slice) != before_slice {
-            let bare = name.rsplit('.').next().unwrap_or(&name).to_string();
-            if !changed.contains(&bare) {
-                changed.push(bare);
-            }
-        }
-    }
-    changed
+    reader(language).changed_tests(before, after)
 }
 
 /// The production names whose function source changed between two revisions.
@@ -896,10 +792,7 @@ pub fn changed_functions(language: Language, before: &str, after: &str) -> Vec<S
 /// The production source of a file: Rust removes inline `#[cfg(test)]`
 /// modules; another language's tests live in their own test path.
 pub fn production_source(language: Language, source: &str) -> String {
-    match language {
-        Language::Rust => rheo_reason::code_source::without_tests(source),
-        Language::TypeScript | Language::Python | Language::Wgsl => source.to_string(),
-    }
+    reader(language).production_source(source)
 }
 
 /// Whether a path is a test file by the adapter's own naming convention.
@@ -907,21 +800,9 @@ pub fn is_test_path(path: &Path) -> bool {
     let Some(adapter) = adapter_for(path) else {
         return false;
     };
-    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
-    let tests_dir = path
-        .components()
-        .any(|part| part.as_os_str() == "tests" || part.as_os_str() == "test");
-    match adapter.language {
-        Some(Language::Rust) => tests_dir,
-        Some(Language::TypeScript) => {
-            name.contains(".test.") || name.contains(".spec.") || tests_dir
-        }
-        Some(Language::Python) => {
-            (name.starts_with("test_") && name.ends_with(".py")) || name.ends_with("_test.py")
-        }
-        Some(Language::Wgsl) => false,
-        None => false,
-    }
+    adapter
+        .language
+        .is_some_and(|language| reader(language).is_test_path(path))
 }
 
 /// Explain the function `name` in `source` with the language's adapter. A
@@ -931,19 +812,7 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
     if !defined(language, source, name) {
         return Err(not_a_function(language, source, name, "the file"));
     }
-    match language {
-        Language::Rust => rheo_reason::adapter::function_slice(source, name)
-            .ok_or_else(|| not_a_function(language, source, name, "the file"))
-            .and_then(rheo_rust::code_prose::explain_function),
-        Language::TypeScript => rheo_ts::explain_function(source, name),
-        Language::Python => rheo_py::explain_function(source, name),
-        // WGSL is Rust-shaped for the statements the sentence reader owns:
-        // `let`, `if`, `for`, `return`. The slice is the adapter's spelling;
-        // the mechanism is the engine's.
-        Language::Wgsl => rheo_wgsl::function_slice(source, name)
-            .ok_or_else(|| not_a_function(language, source, name, "the file"))
-            .and_then(rheo_rust::code_prose::explain_function),
-    }
+    reader(language).explain(source, name)
 }
 
 /// The body's own refusal fact: a loop that calls an effect and has no handler
@@ -972,83 +841,7 @@ pub fn declaration_contract(
     source: &str,
     name: &str,
 ) -> Result<String, String> {
-    use rheo_reason::signature::declared;
-    let found = match language {
-        Language::Rust => {
-            let slice = rheo_reason::adapter::function_slice(source, name)
-                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
-            let open = slice
-                .find('{')
-                .ok_or_else(|| format!("`{name}` has no body"))?;
-            declared(name, &slice[..open], true, true).map_err(|reason| reason.label())?
-        }
-        Language::TypeScript => {
-            if rheo_ts::is_callable(source, name) {
-                return Err(format!("`{name}` is a callable, not a declaration"));
-            }
-            let (start, end) = rheo_ts::function_range(source, name)
-                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
-            let header = rheo_ts::function_header(&source[start..end])
-                .ok_or_else(|| format!("`{name}` has no declaration"))?;
-            // TypeScript infers an unannotated return: that is not `()`.
-            declared(name, &header, false, false).map_err(|reason| reason.label())?
-        }
-        Language::Python => {
-            let header = rheo_py::function_header(source, name)
-                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
-            declared(name, &header, true, false).map_err(|reason| reason.label())?
-        }
-        Language::Wgsl => {
-            let slice = rheo_wgsl::function_slice(source, name)
-                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
-            let open = slice
-                .find('{')
-                .ok_or_else(|| format!("`{name}` has no body"))?;
-            declared(name, &slice[..open], true, true).map_err(|reason| reason.label())?
-        }
-    };
-    let arguments = match found.arity {
-        0 => "no arguments".to_string(),
-        1 => "1 argument".to_string(),
-        count => format!("{count} arguments"),
-    };
-    // A constructor has no return annotation by the language's own rule: it
-    // returns the instance of its class. The qualified name carries the class,
-    // so the contract is attested, not inferred from the body.
-    if language == Language::TypeScript {
-        if let Some(class) = name.strip_suffix(".constructor") {
-            return Ok(format!("takes {arguments}; returns a new `{class}`"));
-        }
-        if name == "constructor" {
-            return Ok(format!("takes {arguments}; returns a new instance"));
-        }
-    }
-    // The declaration's own type is the contract; the kind table is the review's
-    // comparison, not a label that hides `Task[]` behind a refusal.
-    let value = if found.ret_text.is_empty() {
-        if matches!(language, Language::Rust | Language::Wgsl) {
-            // Rust's absent annotation is `()`; WGSL's is nothing.
-            "returns nothing".to_string()
-        } else {
-            // An unannotated Python or TypeScript return is the language's own
-            // unknown, not a refusal: the declaration truly says nothing (TS
-            // infers it, the source does not state it). The mechanism prose is
-            // still stated; only the return clause is unknown.
-            "no declared return".to_string()
-        }
-    } else if found.ret_text.trim() == "()" {
-        "returns nothing".to_string()
-    } else {
-        format!(
-            "returns `{}`",
-            found
-                .ret_text
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-        )
-    };
-    Ok(format!("takes {arguments}; {value}"))
+    reader(language).declaration_contract(source, name)
 }
 
 /// The audit's one line for an explained function: what a caller may rely on.
@@ -1547,34 +1340,7 @@ pub fn declaration_signature(
     source: &str,
     name: &str,
 ) -> Result<(rheo_reason::signature::Signature, usize), String> {
-    use rheo_reason::signature::{SignatureRefusal, from_declared, from_header, from_source};
-    match language {
-        Language::Rust => from_source(source, name).map_err(|reason| reason.label()),
-        Language::TypeScript => {
-            if rheo_ts::is_callable(source, name) {
-                return Err(SignatureRefusal::NoSource(name.to_string()).label());
-            }
-            let (start, end) = rheo_ts::function_range(source, name)
-                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
-            let header = rheo_ts::function_header(&source[start..end])
-                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
-            let line = source[..start].matches('\n').count() + 1;
-            from_declared(name, &header, false)
-                .map(|signature| (signature, line))
-                .map_err(|reason| reason.label())
-        }
-        Language::Python => {
-            let (start, _) = rheo_py::function_range(source, name)
-                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
-            let header = rheo_py::function_header(source, name)
-                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
-            let line = source[..start].matches('\n').count() + 1;
-            from_header(name, &header, true, false)
-                .map(|signature| (signature, line))
-                .map_err(|reason| reason.label())
-        }
-        Language::Wgsl => Err("WGSL has no declaration contract yet".to_string()),
-    }
+    reader(language).declaration_signature(source, name)
 }
 
 /// Compare a document claim against a declaration in any adapter. The
@@ -1599,28 +1365,7 @@ pub fn compare_declared_claim(
 /// TypeScript declaration may carry an object return type or destructured
 /// parameters, so its own header decides where the body opens.
 pub fn function_body(language: Language, source: &str, name: &str) -> Option<String> {
-    let (slice, open) = match language {
-        Language::Rust => {
-            let slice = rheo_reason::adapter::function_slice(source, name)?;
-            let open = slice.find('{')?;
-            (slice, open)
-        }
-        Language::TypeScript => {
-            let (start, end) = rheo_ts::function_range(source, name)?;
-            let slice = source.get(start..end)?;
-            let declaration = rheo_ts::function_declaration(slice)?;
-            let after = slice.find(declaration)? + declaration.len();
-            (slice, after + slice[after..].find('{')?)
-        }
-        Language::Python => return rheo_py::function_body(source, name).ok(),
-        Language::Wgsl => {
-            let slice = rheo_wgsl::function_slice(source, name)?;
-            let open = slice.find('{')?;
-            (slice, open)
-        }
-    };
-    let close = matching_brace(slice, open)?;
-    (open < close).then(|| slice[open + 1..close].to_string())
+    reader(language).function_body(source, name)
 }
 
 /// The first `for`/`while` block and its byte offset in the body.
@@ -2039,6 +1784,35 @@ mod value_chain_tests {
         )
         .expect("spec");
         assert_eq!(mechanism_summary(&spec).as_deref(), Ok("a value chain"));
+    }
+
+    #[test]
+    fn every_registered_adapter_answers_the_same_syntax_surface() {
+        let fixtures = [
+            (Language::Rust, "a.rs", "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n"),
+            (
+                Language::TypeScript,
+                "a.ts",
+                "export function f(): number {\n  return 1;\n}\n",
+            ),
+            (Language::Python, "a.py", "def f():\n    return 1\n"),
+            (Language::Wgsl, "a.wgsl", "fn f() -> i32 {\n    return 1;\n}\n"),
+        ];
+        for (language, path, source) in fixtures {
+            let reader = reader(language);
+            assert_eq!(reader.function_names(source), function_names(language, source));
+            assert!(function_names(language, source).iter().any(|name| name == "f"));
+            let range = reader
+                .function_range(source, "f")
+                .unwrap_or_else(|| panic!("{} range", path));
+            assert_eq!(function_source(language, source, "f"), source.get(range.0..range.1));
+            assert!(function_line(language, source, "f").is_some(), "{path}");
+            assert!(reader.explain(source, "f").is_ok(), "{path}");
+            assert!(
+                function_body(language, source, "f").is_some(),
+                "{path}: body"
+            );
+        }
     }
 
     #[test]

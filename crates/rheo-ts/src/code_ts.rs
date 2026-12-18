@@ -6675,6 +6675,142 @@ pub fn function_header(slice: &str) -> Option<String> {
     )
 }
 
+/// The TypeScript adapter's syntax surface for the shared engine.
+pub struct TypeScriptAdapter;
+
+pub static ADAPTER: TypeScriptAdapter = TypeScriptAdapter;
+
+impl rheo_reason::adapter::CodeAdapter for TypeScriptAdapter {
+    fn name(&self) -> &'static str {
+        "TypeScript"
+    }
+
+    fn optimize_kind(&self) -> rheo_reason::adapter::OptimizeKind {
+        rheo_reason::adapter::OptimizeKind::TypeScript
+    }
+
+    fn formatter(&self) -> Option<(&'static str, &'static [&'static str])> {
+        Some(("prettier", &["--write"]))
+    }
+
+    fn function_names(&self, source: &str) -> Vec<String> {
+        function_names(source)
+    }
+
+    fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)> {
+        function_range(source, name)
+    }
+
+    fn explain(&self, source: &str, name: &str) -> Result<String, String> {
+        explain_function(source, name)
+    }
+
+    fn entry_point(&self, source: &str, name: &str) -> bool {
+        entry_point(source, name)
+    }
+
+    fn documented_contract(&self, source: &str, name: &str) -> Option<String> {
+        documented_contract(source, name)
+    }
+
+    fn contract_verdict(
+        &self,
+        source: &str,
+        name: &str,
+        path: &std::path::Path,
+    ) -> Option<rheo_reason::adapter::ContractVerdict> {
+        let doc = documented_contract(source, name)?;
+        let body = function_body(source, name).ok()?;
+        let (owned, nested) = body_throws(source, name)?;
+        let mut facts = rheo_reason::adapter::ts_contract::body_facts(&body);
+        facts.throw_sites = owned;
+        facts.nested_throws = nested;
+        let doc_span = format!("{} (doc)", path.display());
+        let source_span = format!("{}:{name}", path.display());
+        Some(rheo_reason::adapter::ts_contract::check_facts(
+            &doc,
+            facts,
+            &doc_span,
+            &source_span,
+        ))
+    }
+
+    fn is_test_path(&self, path: &std::path::Path) -> bool {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let tests_dir = path
+            .components()
+            .any(|part| part.as_os_str() == "tests" || part.as_os_str() == "test");
+        name.contains(".test.") || name.contains(".spec.") || tests_dir
+    }
+
+    fn function_body(&self, source: &str, name: &str) -> Option<String> {
+        let (start, end) = function_range(source, name)?;
+        let slice = source.get(start..end)?;
+        let declaration = function_declaration(slice)?;
+        let after = slice.find(declaration)? + declaration.len();
+        let open = after + slice[after..].find('{')?;
+        let close = rheo_reason::adapter::matching_brace(slice, open)?;
+        (open < close).then(|| slice[open + 1..close].to_string())
+    }
+
+    fn declaration_contract(&self, source: &str, name: &str) -> Result<String, String> {
+        if is_callable(source, name) {
+            return Err(format!("`{name}` is a callable, not a declaration"));
+        }
+        let (start, end) = function_range(source, name)
+            .ok_or_else(|| format!("no source declaration for `{name}`"))?;
+        let header = function_header(&source[start..end])
+            .ok_or_else(|| format!("`{name}` has no declaration"))?;
+        let found = rheo_reason::adapter::declared(name, &header, false, false)
+            .map_err(|reason| reason.label())?;
+        let arguments = match found.arity {
+            0 => "no arguments".to_string(),
+            1 => "1 argument".to_string(),
+            count => format!("{count} arguments"),
+        };
+        if let Some(class) = name.strip_suffix(".constructor") {
+            return Ok(format!("takes {arguments}; returns a new `{class}`"));
+        }
+        if name == "constructor" {
+            return Ok(format!("takes {arguments}; returns a new instance"));
+        }
+        let value = if found.ret_text.is_empty() {
+            "no declared return".to_string()
+        } else if found.ret_text.trim() == "()" {
+            "returns nothing".to_string()
+        } else {
+            format!(
+                "returns `{}`",
+                found
+                    .ret_text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        };
+        Ok(format!("takes {arguments}; {value}"))
+    }
+
+    fn declaration_signature(
+        &self,
+        source: &str,
+        name: &str,
+    ) -> Result<(rheo_reason::adapter::Signature, usize), String> {
+        use rheo_reason::adapter::SignatureRefusal;
+        if is_callable(source, name) {
+            return Err(SignatureRefusal::NoSource(name.to_string()).label());
+        }
+        let (start, end) = function_range(source, name)
+            .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
+        let header = function_header(&source[start..end])
+            .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
+        let line = source[..start].matches('\n').count() + 1;
+        rheo_reason::adapter::from_declared(name, &header, false)
+            .map(|signature| (signature, line))
+            .map_err(|reason| reason.label())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

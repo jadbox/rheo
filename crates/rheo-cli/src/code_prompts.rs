@@ -1718,34 +1718,29 @@ fn optimize_code_file(
     contexts: &mut BTreeMap<PathBuf, rheo_host::update::CrateContext>,
     test_command: Option<&str>,
 ) -> Result<rheo_host::update::OptimizeReport, String> {
-    let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
-        adapter.has(rheo_code::code_reader::Verb::Optimize)
-            && adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
-    });
-    if typescript {
-        return if preview {
-            rheo_host::update::preview_ts(file)
-        } else {
-            rheo_host::update::optimize_ts(file)
-        };
-    }
-    let python = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
-        adapter.has(rheo_code::code_reader::Verb::Optimize)
-            && adapter.language == Some(rheo_code::code_reader::Language::Python)
-    });
-    if python {
-        return if preview {
-            rheo_host::update::preview_py(file)
-        } else {
-            rheo_host::update::optimize_py(file)
-        };
-    }
-    let wgsl = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
-        adapter.has(rheo_code::code_reader::Verb::Optimize)
-            && adapter.language == Some(rheo_code::code_reader::Language::Wgsl)
-    });
-    if wgsl {
-        return optimize_wgsl(file, preview);
+    let kind = rheo_code::code_reader::adapter_for(file)
+        .filter(|adapter| adapter.has(rheo_code::code_reader::Verb::Optimize))
+        .and_then(|adapter| adapter.reader())
+        .map(|reader| reader.optimize_kind());
+    match kind {
+        Some(rheo_reason::adapter::OptimizeKind::TypeScript) => {
+            return if preview {
+                rheo_host::update::preview_ts(file)
+            } else {
+                rheo_host::update::optimize_ts(file)
+            };
+        }
+        Some(rheo_reason::adapter::OptimizeKind::Python) => {
+            return if preview {
+                rheo_host::update::preview_py(file)
+            } else {
+                rheo_host::update::optimize_py(file)
+            };
+        }
+        Some(rheo_reason::adapter::OptimizeKind::Wgsl) => {
+            return optimize_wgsl(file, preview);
+        }
+        _ => {}
     }
     let mut folds = Vec::new();
     if preview {
@@ -2171,18 +2166,6 @@ fn word_count(text: &str, needle: &str) -> usize {
 
 /// A3: the formatter table. A language with no installed formatter refuses
 /// by name instead of pretending the file was formatted.
-fn formatter(
-    language: rheo_code::code_reader::Language,
-) -> Option<(&'static str, &'static [&'static str])> {
-    use rheo_code::code_reader::Language;
-    match language {
-        Language::Rust => Some(("rustfmt", &["--edition", "2024"])),
-        Language::TypeScript => Some(("prettier", &["--write"])),
-        Language::Python => Some(("black", &["-q"])),
-        Language::Wgsl => None,
-    }
-}
-
 fn format_path(target: &str) -> Result<ExitCode, String> {
     let target = unquote(target);
     let path = Path::new(&target);
@@ -2192,10 +2175,7 @@ fn format_path(target: &str) -> Result<ExitCode, String> {
     let Some(adapter) = rheo_code::code_reader::adapter_for(path) else {
         return Err(format!("{} has no code adapter", path.display()));
     };
-    let Some(language) = adapter.language else {
-        return Err(format!("{} has no language", path.display()));
-    };
-    let Some((program, args)) = formatter(language) else {
+    let Some((program, args)) = adapter.reader().and_then(|reader| reader.formatter()) else {
         return Err(format!("{} has no formatter", adapter.name));
     };
     let before = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;

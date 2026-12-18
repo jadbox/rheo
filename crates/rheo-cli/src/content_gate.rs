@@ -2180,19 +2180,11 @@ fn suite_cancelled_warning(timeout_ms: Option<u64>) -> String {
 }
 
 fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
-    if rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
-        == Some(rheo_code::code_reader::Language::Python)
+    if let Some(command) = rheo_code::code_reader::adapter_for(file)
+        .and_then(|adapter| adapter.reader())
+        .and_then(|reader| reader.test_command(root, file))
     {
-        let in_tests = file
-            .strip_prefix(root)
-            .map(|relative| relative.components().next().is_some_and(|part| part.as_os_str() == "tests"))
-            .unwrap_or(false);
-        let start = if in_tests || root.join("tests").is_dir() {
-            "tests"
-        } else {
-            "."
-        };
-        return Ok(rheo_host::update::py_test_command(start));
+        return Ok(command);
     }
     let base = test_command(root, file)?;
     let parent = file

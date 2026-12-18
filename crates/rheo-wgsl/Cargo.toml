@@ -5,3 +5,4 @@ edition = "2024"
 
 [dependencies]
 rheo-reason = { path = "../rheo-reason" }
+rheo-rust = { path = "../rheo-rust" }

@@ -869,6 +869,52 @@ explicit diagnostic override. The service `/mcp` endpoint also exposes
 `rheo-help`. Calls execute in-process through one typed dispatcher and return
 `structuredContent` beside text. A refusal returns `isError: true` and the
 named reason.
+
+#### MCP write operation (`edit`, `rheo_write`, `change`)
+
+Use `edit` (alias `rheo_write`) for one gated mutation; use `change` to preview
+first (`write: false` is the default) and apply with `write: true`.
+
+- **Whole file**: pass `path` and `content` (the complete new file). Omit
+  `base`. Use for tracked, clean files with a discriminating test; new or
+  untracked scaffolding belongs in native writes before committing.
+- **Patch**: pass unified `content` and omit `path` (optional `base`, default
+  `HEAD`). One patch may touch multiple files.
+- **Gate**: Rheo applies in a sibling worktree, runs the changed suite, keeps
+  tests, reverts production for the red-before, and copies back only on green.
+  A weak test, failing suite, doc contradiction, frozen path, or unchecked
+  mixed diff refuses; nothing is written.
+- **Metadata**: `goal` is the checked claim; `intent` is echoed and stored in
+  the receipt (omitted = `unset`); `suggest` defaults to `true` and appends
+  read-only, change-anchored hints (rewrites, duplicates, contract findings,
+  coverage) with hash-guarded `apply` arguments. Pass `expect_hashes` from a
+  hint to refuse if that file/function changed; stale hashes refuse before
+  writing.
+- **`suite` override (optional)**: replaces the derived test command for code
+  writes. An explicit suite that runs over 10s is cancelled (process group
+  killed), the write still lands, and the response carries:
+  `WARNING: suite was cancelled after running for too long (10s timeout); the
+  write was made to the file anyway, without suite verification.` in text and
+  `structuredContent.warnings`. Failures under 10s still refuse normally.
+- **Result**: `structuredContent` reports written/refused, functions, test,
+  red kind, `suite_cancelled`, `warning`/`warnings`, `follow_up`, and
+  backup/restore plus receipt paths. `root` scopes relative paths; calls run
+  in-process and respect the bounded timeout.
+
+```json
+{
+  "name": "edit",
+  "arguments": {
+    "path": "src/lib.rs",
+    "content": "...",
+    "goal": "returns the sum of values",
+    "intent": "replace count with sum",
+    "suite": "cargo test -p app --lib",
+    "root": "/repo"
+  }
+}
+```
+
 After a rebuild, `scripts/restart-mcp.sh [--build]` reconnects the workspace,
 `$HOME`, `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
 `RHEO_MCP_DIRS`. Set `RHEO_BIN` if the config points elsewhere.

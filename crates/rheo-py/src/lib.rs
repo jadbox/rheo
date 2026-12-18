@@ -4135,6 +4135,168 @@ fn doc_literal_for<'a>(
     None
 }
 
+/// The Python adapter's syntax surface for the shared engine.
+pub struct PythonAdapter;
+
+pub static ADAPTER: PythonAdapter = PythonAdapter;
+
+/// The bare pytest-style function harness: import each `test*.py`, call every
+/// `test_*` function, and report failures and the count. No pytest dependency.
+pub const PY_FUNCTION_HARNESS: &str = r#"
+import importlib.util, inspect, pathlib, sys
+sys.path.insert(0, ".")
+ran = 0
+failures = 0
+for path in sorted(pathlib.Path(".").rglob("test*.py")):
+    if any(part in (".venv", "__pycache__", ".git") for part in path.parts):
+        continue
+    try:
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except Exception as error:
+        failures += 1
+        print(f"FAIL {path}::<import>: {type(error).__name__}: {error}")
+        continue
+    for name, fn in inspect.getmembers(mod, inspect.isfunction):
+        if name.startswith("test"):
+            ran += 1
+            try:
+                fn()
+            except Exception as error:
+                failures += 1
+                print(f"FAIL {path}::{name}: {type(error).__name__}: {error}")
+print(f"RAN {ran}")
+sys.exit(1 if failures or ran == 0 else 0)
+"#;
+
+/// A shell oracle for Python: `unittest discover` first, then the bare
+/// pytest-style harness only when unittest found no tests (exit 5).
+pub fn py_test_command(start: &str) -> String {
+    format!(
+        "python3 -B -m unittest discover -s {start} -p 'test*.py' || {{ status=$?; if [ \"$status\" -eq 5 ]; then python3 -B -c '{PY_FUNCTION_HARNESS}'; else exit \"$status\"; fi; }}"
+    )
+}
+
+impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
+    fn name(&self) -> &'static str {
+        "Python"
+    }
+
+    fn optimize_kind(&self) -> rheo_reason::adapter::OptimizeKind {
+        rheo_reason::adapter::OptimizeKind::Python
+    }
+
+    fn formatter(&self) -> Option<(&'static str, &'static [&'static str])> {
+        Some(("black", &["-q"]))
+    }
+
+    fn test_command(&self, root: &std::path::Path, file: &std::path::Path) -> Option<String> {
+        let in_tests = file
+            .strip_prefix(root)
+            .map(|relative| {
+                relative
+                    .components()
+                    .next()
+                    .is_some_and(|part| part.as_os_str() == "tests")
+            })
+            .unwrap_or(false);
+        let start = if in_tests || root.join("tests").is_dir() {
+            "tests"
+        } else {
+            "."
+        };
+        Some(py_test_command(start))
+    }
+
+    fn function_names(&self, source: &str) -> Vec<String> {
+        function_names(source)
+    }
+
+    fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)> {
+        function_range(source, name)
+    }
+
+    fn defined(&self, _source: &str, _name: &str) -> bool {
+        true
+    }
+
+    fn explain(&self, source: &str, name: &str) -> Result<String, String> {
+        explain_function(source, name)
+    }
+
+    fn entry_point(&self, source: &str, name: &str) -> bool {
+        entry_point(source, name)
+    }
+
+    fn documented_contract(&self, source: &str, name: &str) -> Option<String> {
+        documented_contract(source, name)
+    }
+
+    fn contract_verdict(
+        &self,
+        source: &str,
+        name: &str,
+        path: &std::path::Path,
+    ) -> Option<rheo_reason::adapter::ContractVerdict> {
+        let doc = documented_contract(source, name)?;
+        let bare = bare_name(name);
+        let doc_span = format!("{} (doc)", path.display());
+        Some(rheo_reason::adapter::py_contract::check(
+            &doc, source, bare, &doc_span,
+        ))
+    }
+
+    fn is_test_path(&self, path: &std::path::Path) -> bool {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        (name.starts_with("test_") && name.ends_with(".py")) || name.ends_with("_test.py")
+    }
+
+    fn function_body(&self, source: &str, name: &str) -> Option<String> {
+        function_body(source, name).ok()
+    }
+
+    fn declaration_contract(&self, source: &str, name: &str) -> Result<String, String> {
+        let header =
+            function_header(source, name).ok_or_else(|| format!("no source declaration for `{name}`"))?;
+        let found = rheo_reason::adapter::declared(name, &header, true, false)
+            .map_err(|reason| reason.label())?;
+        let arguments = match found.arity {
+            0 => "no arguments".to_string(),
+            1 => "1 argument".to_string(),
+            count => format!("{count} arguments"),
+        };
+        let value = if found.ret_text.is_empty() {
+            "no declared return".to_string()
+        } else {
+            format!(
+                "returns `{}`",
+                found
+                    .ret_text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        };
+        Ok(format!("takes {arguments}; {value}"))
+    }
+
+    fn declaration_signature(
+        &self,
+        source: &str,
+        name: &str,
+    ) -> Result<(rheo_reason::adapter::Signature, usize), String> {
+        let (start, _) = function_range(source, name)
+            .ok_or_else(|| rheo_reason::adapter::SignatureRefusal::NoSource(name.to_string()).label())?;
+        let header = function_header(source, name)
+            .ok_or_else(|| rheo_reason::adapter::SignatureRefusal::NoSource(name.to_string()).label())?;
+        let line = source[..start].matches('\n').count() + 1;
+        rheo_reason::adapter::from_header(name, &header, true, false)
+            .map(|signature| (signature, line))
+            .map_err(|reason| reason.label())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

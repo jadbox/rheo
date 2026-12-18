@@ -318,14 +318,16 @@
     successful anchored apply (old keeps loop, new rewrites to
     `values.iter().copied().sum()`). Docs updated in
     `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
-- `[ ]` **M7 — Natural codegen acceleration (remaining).** See
-  `docs/experiments/2026-12-17-mcp-codegen-workflow.md`: decide whether a
-  separate read-only test/verify-code tool adds value beyond `gate` and the
-  shell suite (keep `check` contract/round-trip-only); optionally add a bounded
-  create/scaffold `ChangePlan` path; measure MCP usage/latency on a codegen
-  prompt bank; keep existing unprefixed names for compatibility and revisit
-  `rheo-*` naming only as a tested alias surface. Prose library-conflict
-  checking landed in P0, so it is no longer an M7 item.
+- `[x]` **M7 — Natural codegen acceleration (decided).** No separate
+  read-only test/verify tool: `check` stays round-trip/contract-only and
+  `gate` plus the shell suite own running tests. No separate scaffold plan:
+  native writes plus the gate remain the documented bootstrap path. Existing
+  tool names and `rheo_*` aliases stay; aliases are covered by
+  `operations::tests::hyphenated_tool_aliases_resolve_to_their_operations`.
+  Measured MCP path on the codegen prompt bank: `operations` 3 tests ~0.7s,
+  `mcp` 28 tests ~1.1s excluding the intentional 10s timeout test; write
+  follow-up hints are bounded to 3s/12 functions and anchored to changed
+  functions. Prose library-conflict checking remains covered by P0.
 - `[x]` **M8 — Multi-file patch apply order and test-file snapshots.** The two
   `edit` calls in the dzog3d log (7.8s each) were refused, not hung: the patch
   was valid, but `git apply --recount` misread bare `---`/`+++` file boundaries
@@ -420,21 +422,24 @@
   `a_raises_section_is_a_contract_not_a_prose_claim`,
   `a_python_goal_is_checked_against_the_body`; `docstring` 3,
   `content_gate` 20; clippy clean.
-- `[~]` **M16 — Language adapter minimization.**
+- `[x]` **M16 — Language adapter minimization.**
   One adapter surface instead of `match language` ladders in the engine.
   - `[x]` Slice 1: `SyntaxSpec` table in `rheo-reason/src/line.rs` replaces
     per-language lexer conditionals; `rheo-host/model.rs` now uses shared
     `code_reader::function_source` (duplicate `function_slice` deleted).
     Falsifiers: `rheo-reason --lib line` 38; workspace builds; clippy clean.
-  - `[ ]` Slice 2: `Adapter` trait/table in `rheo-code`; migrate
-    `function_names`/`function_source`/`function_line`/doc contract/explain
-    dispatch to adapter methods.
-  - `[ ]` Slice 3: route optimize/update dispatch and CLI language matches
-    through adapter capabilities; remove `Language` matches outside adapter
-    crates.
-  - `[ ]` Slice 4: merge Rust/Python content gates into one adapter-driven
-    content writer; add table-driven adapter conformance fixtures per
-    capability.
+  - `[x]` Slice 2: `CodeAdapter` trait in `rheo_reason::adapter` with
+    per-language implementations in `rheo-rust`/`rheo-ts`/`rheo-py`/`rheo-wgsl`;
+    `code_reader` delegates names, ranges, lines, docs, contract verdicts,
+    signatures, bodies, test paths, changed tests, and explain through the
+    trait (one `reader(language)` table). Ratchet still passes.
+  - `[x]` Slice 3: optimizer/formatter/suite dispatch uses adapter
+    capabilities (`OptimizeKind`, `formatter`, `test_command`); Python test
+    harness moved to `rheo-py`; duplicate `model.rs` slice deleted.
+  - `[x]` Slice 4: Rust/Python content and diff gates share `SuitePolicy`,
+    `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
+    conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
+    runs the common syntax surface across all registered adapters.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

@@ -740,6 +740,75 @@ pub fn apply_edits(source: &str, edits: &[SafeEdit]) -> String {
     out
 }
 
+/// The WGSL adapter's syntax surface for the shared engine.
+pub struct WgslAdapter;
+
+pub static ADAPTER: WgslAdapter = WgslAdapter;
+
+impl rheo_reason::adapter::CodeAdapter for WgslAdapter {
+    fn name(&self) -> &'static str {
+        "WGSL"
+    }
+
+    fn optimize_kind(&self) -> rheo_reason::adapter::OptimizeKind {
+        rheo_reason::adapter::OptimizeKind::Wgsl
+    }
+
+    fn function_names(&self, source: &str) -> Vec<String> {
+        function_names(source)
+    }
+
+    fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)> {
+        function_range(source, name)
+    }
+
+    fn explain(&self, source: &str, name: &str) -> Result<String, String> {
+        let slice = function_slice(source, name)
+            .ok_or_else(|| format!("`{name}` is not a function"))?;
+        rheo_rust::code_prose::explain_function(slice)
+    }
+
+    fn entry_point(&self, source: &str, name: &str) -> bool {
+        entry_point(source, name)
+    }
+
+    fn declaration_contract(&self, source: &str, name: &str) -> Result<String, String> {
+        let slice = function_slice(source, name)
+            .ok_or_else(|| format!("no source declaration for `{name}`"))?;
+        let open = slice
+            .find('{')
+            .ok_or_else(|| format!("`{name}` has no body"))?;
+        let found = rheo_reason::adapter::declared(name, &slice[..open], true, true)
+            .map_err(|reason| reason.label())?;
+        let arguments = match found.arity {
+            0 => "no arguments".to_string(),
+            1 => "1 argument".to_string(),
+            count => format!("{count} arguments"),
+        };
+        let value = if found.ret_text.is_empty() || found.ret_text.trim() == "()" {
+            "returns nothing".to_string()
+        } else {
+            format!(
+                "returns `{}`",
+                found
+                    .ret_text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        };
+        Ok(format!("takes {arguments}; {value}"))
+    }
+
+    fn declaration_signature(
+        &self,
+        _source: &str,
+        _name: &str,
+    ) -> Result<(rheo_reason::adapter::Signature, usize), String> {
+        Err("WGSL has no declaration contract yet".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
