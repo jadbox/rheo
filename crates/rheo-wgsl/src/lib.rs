@@ -780,24 +780,10 @@ impl rheo_reason::adapter::CodeAdapter for WgslAdapter {
             .ok_or_else(|| format!("`{name}` has no body"))?;
         let found = rheo_reason::adapter::declared(name, &slice[..open], true, true)
             .map_err(|reason| reason.label())?;
-        let arguments = match found.arity {
-            0 => "no arguments".to_string(),
-            1 => "1 argument".to_string(),
-            count => format!("{count} arguments"),
-        };
-        let value = if found.ret_text.is_empty() || found.ret_text.trim() == "()" {
-            "returns nothing".to_string()
-        } else {
-            format!(
-                "returns `{}`",
-                found
-                    .ret_text
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-        };
-        Ok(format!("takes {arguments}; {value}"))
+        Ok(rheo_reason::adapter::declaration_sentence(
+            &found,
+            rheo_reason::adapter::AbsentReturn::Nothing,
+        ))
     }
 
     fn declaration_signature(

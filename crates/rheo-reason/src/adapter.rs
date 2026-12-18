@@ -14,9 +14,10 @@ pub use crate::code_eval::{Value, evaluate};
 pub use crate::code_phrase::{Language, TranslateError, element_predicate, translate};
 pub use crate::code_source::{
     closes_char, code_mask, code_mask_without_templates, declares_unit, documented_contract,
-    enclosing_owner_and_trait_at, enclosing_owner_at, function_slice, has_block_brace,
-    is_expression, library_function_names, matching_brace, normalize_code, opens_regex, skip_regex,
-    strip_block_comments, test_function_slices, without_tests,
+    enclosing_owner_and_trait_at, enclosing_owner_at, function_range as rust_function_range,
+    function_slice, has_block_brace, is_expression, library_function_names, matching_brace,
+    normalize_code, opens_regex, skip_regex, strip_block_comments, test_function_slices,
+    without_tests,
 };
 pub use crate::contract::Verdict as ContractVerdict;
 pub use crate::contract::check_in_file as rust_contract_check;
@@ -59,6 +60,40 @@ pub enum OptimizeKind {
     None,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum AbsentReturn {
+    Nothing,
+    Unknown,
+}
+
+/// One declaration's arity and return clause, shared by every adapter so the
+/// wording and the empty-return rule cannot drift.
+pub fn declaration_sentence(found: &Declared, absent: AbsentReturn) -> String {
+    let arguments = match found.arity {
+        0 => "no arguments".to_string(),
+        1 => "1 argument".to_string(),
+        count => format!("{count} arguments"),
+    };
+    let value = if found.ret_text.is_empty() {
+        match absent {
+            AbsentReturn::Nothing => "returns nothing".to_string(),
+            AbsentReturn::Unknown => "no declared return".to_string(),
+        }
+    } else if found.ret_text.trim() == "()" {
+        "returns nothing".to_string()
+    } else {
+        format!(
+            "returns `{}`",
+            found
+                .ret_text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+    };
+    format!("takes {arguments}; {value}")
+}
+
 /// The syntax surface every language adapter implements. The engine calls
 /// these methods; a new language implements one adapter, not another match in
 /// every engine function. Defaults are the honest refusal or the brace shape.
@@ -75,6 +110,26 @@ pub trait CodeAdapter: Sync {
     fn name(&self) -> &'static str;
     fn function_names(&self, source: &str) -> Vec<String>;
     fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)>;
+    /// The first fallible call in a loop block. Rust overrides this with
+    /// propagation (`?` / `try!`); other adapters scan calls.
+    fn failure_call(&self, block: &str) -> Option<String> {
+        for line in block.lines() {
+            let text = line.trim();
+            if text.is_empty()
+                || [
+                    "if ", "for ", "while ", "return ", "let ", "const ", "}", "{",
+                ]
+                .iter()
+                .any(|cue| text.starts_with(cue))
+            {
+                continue;
+            }
+            if text.contains('(') {
+                return Some(text.trim_end_matches(';').trim().to_string());
+            }
+        }
+        None
+    }
 
     fn function_source<'a>(&self, source: &'a str, name: &str) -> Option<&'a str> {
         let (start, end) = self.function_range(source, name)?;

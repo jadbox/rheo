@@ -6774,21 +6774,10 @@ impl rheo_reason::adapter::CodeAdapter for TypeScriptAdapter {
         if name == "constructor" {
             return Ok(format!("takes {arguments}; returns a new instance"));
         }
-        let value = if found.ret_text.is_empty() {
-            "no declared return".to_string()
-        } else if found.ret_text.trim() == "()" {
-            "returns nothing".to_string()
-        } else {
-            format!(
-                "returns `{}`",
-                found
-                    .ret_text
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-        };
-        Ok(format!("takes {arguments}; {value}"))
+        Ok(rheo_reason::adapter::declaration_sentence(
+            &found,
+            rheo_reason::adapter::AbsentReturn::Unknown,
+        ))
     }
 
     fn declaration_signature(

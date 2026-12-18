@@ -1418,49 +1418,7 @@ fn uncaught_call(language: Language, block: &str) -> Option<String> {
     {
         return None;
     }
-    if language == Language::Rust {
-        return propagated_call(block);
-    }
-    for line in block.lines() {
-        let text = line.trim();
-        if text.is_empty()
-            || [
-                "if ", "for ", "while ", "return ", "let ", "const ", "}", "{",
-            ]
-            .iter()
-            .any(|cue| text.starts_with(cue))
-        {
-            continue;
-        }
-        if text.contains('(') {
-            return Some(text.trim_end_matches(';').trim().to_string());
-        }
-    }
-    None
-}
-
-/// The expression whose failure the source propagates: `?` outside a string,
-/// or a `try!(…)`. The call is named as the source writes it, without the
-/// binding that receives it.
-fn propagated_call(block: &str) -> Option<String> {
-    if let Some(at) = block.find("try!(") {
-        let start = at + "try!(".len();
-        let close = block[start..].find(')')?;
-        return Some(block[start..start + close].trim().to_string());
-    }
-    let mask = rheo_reason::adapter::code_mask(block);
-    let at = block
-        .char_indices()
-        .find(|(at, ch)| *ch == '?' && mask.get(*at).copied().unwrap_or(false))
-        .map(|(at, _)| at)?;
-    let before = block[..at].trim_end();
-    let start = ["= ", ", ", "; ", "{ ", "return "]
-        .iter()
-        .filter_map(|separator| before.rfind(separator).map(|at| at + separator.len()))
-        .max()
-        .unwrap_or(0);
-    let call = before[start..].trim();
-    (!call.is_empty()).then(|| call.to_string())
+    reader(language).failure_call(block)
 }
 
 #[cfg(test)]

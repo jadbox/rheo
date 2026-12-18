@@ -432,7 +432,10 @@
     per-language implementations in `rheo-rust`/`rheo-ts`/`rheo-py`/`rheo-wgsl`;
     `code_reader` delegates names, ranges, lines, docs, contract verdicts,
     signatures, bodies, test paths, changed tests, and explain through the
-    trait (one `reader(language)` table). Ratchet still passes.
+    trait (one `reader(language)` table). Shared `declaration_sentence`,
+    `rust_function_range`, and `failure_call` keep declaration wording,
+    duplicate-safe ranges, and propagation rules in one place. Ratchet still
+    passes.
   - `[x]` Slice 3: optimizer/formatter/suite dispatch uses adapter
     capabilities (`OptimizeKind`, `formatter`, `test_command`); Python test
     harness moved to `rheo-py`; duplicate `model.rs` slice deleted.

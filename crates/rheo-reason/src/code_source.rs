@@ -427,6 +427,18 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     cut_function(source, at)
 }
 
+/// The byte range of a named Rust function item. It comes from the same
+/// entry resolution as [`function_slice`], so a duplicate slice cannot move
+/// the range to an earlier body.
+pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    let at = function_entries(source)
+        .into_iter()
+        .find(|(printed, _)| printed == name)?
+        .1;
+    let slice = cut_function(source, at)?;
+    Some((at, at + slice.len()))
+}
+
 /// A function item: from its line start (including visibility, doc comments
 /// and attributes) through its closing brace.
 pub fn function_item<'a>(source: &'a str, name: &str) -> Option<&'a str> {

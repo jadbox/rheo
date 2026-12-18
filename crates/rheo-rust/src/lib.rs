@@ -42,9 +42,28 @@ impl rheo_reason::adapter::CodeAdapter for RustAdapter {
     }
 
     fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)> {
-        let slice = rheo_reason::adapter::function_slice(source, name)?;
-        let start = source.find(slice)?;
-        Some((start, start + slice.len()))
+        rheo_reason::adapter::rust_function_range(source, name)
+    }
+
+    fn failure_call(&self, block: &str) -> Option<String> {
+        if let Some(at) = block.find("try!(") {
+            let start = at + "try!(".len();
+            let close = block[start..].find(')')?;
+            return Some(block[start..start + close].trim().to_string());
+        }
+        let mask = rheo_reason::adapter::code_mask(block);
+        let at = block
+            .char_indices()
+            .find(|(at, ch)| *ch == '?' && mask.get(*at).copied().unwrap_or(false))
+            .map(|(at, _)| at)?;
+        let before = block[..at].trim_end();
+        let start = ["= ", ", ", "; ", "{ ", "return "]
+            .iter()
+            .filter_map(|separator| before.rfind(separator).map(|at| at + separator.len()))
+            .max()
+            .unwrap_or(0);
+        let call = before[start..].trim();
+        (!call.is_empty()).then(|| call.to_string())
     }
 
     fn explain(&self, source: &str, name: &str) -> Result<String, String> {
@@ -117,24 +136,10 @@ impl rheo_reason::adapter::CodeAdapter for RustAdapter {
             .ok_or_else(|| format!("`{name}` has no body"))?;
         let found = rheo_reason::adapter::declared(name, &slice[..open], true, true)
             .map_err(|reason| reason.label())?;
-        let arguments = match found.arity {
-            0 => "no arguments".to_string(),
-            1 => "1 argument".to_string(),
-            count => format!("{count} arguments"),
-        };
-        let value = if found.ret_text.is_empty() || found.ret_text.trim() == "()" {
-            "returns nothing".to_string()
-        } else {
-            format!(
-                "returns `{}`",
-                found
-                    .ret_text
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-        };
-        Ok(format!("takes {arguments}; {value}"))
+        Ok(rheo_reason::adapter::declaration_sentence(
+            &found,
+            rheo_reason::adapter::AbsentReturn::Nothing,
+        ))
     }
 
     fn declaration_signature(

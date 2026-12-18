@@ -4261,24 +4261,10 @@ impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
             function_header(source, name).ok_or_else(|| format!("no source declaration for `{name}`"))?;
         let found = rheo_reason::adapter::declared(name, &header, true, false)
             .map_err(|reason| reason.label())?;
-        let arguments = match found.arity {
-            0 => "no arguments".to_string(),
-            1 => "1 argument".to_string(),
-            count => format!("{count} arguments"),
-        };
-        let value = if found.ret_text.is_empty() {
-            "no declared return".to_string()
-        } else {
-            format!(
-                "returns `{}`",
-                found
-                    .ret_text
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-        };
-        Ok(format!("takes {arguments}; {value}"))
+        Ok(rheo_reason::adapter::declaration_sentence(
+            &found,
+            rheo_reason::adapter::AbsentReturn::Unknown,
+        ))
     }
 
     fn declaration_signature(
