@@ -778,6 +778,17 @@ fn a_prose_patch_is_written() {
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("red: none (prose)"), "{output}");
     assert_eq!(fs::read_to_string(dir.join("doc.md")).expect("read"), after);
+    let receipt = output
+        .lines()
+        .find_map(|line| line.strip_prefix("receipt: "))
+        .expect("receipt line");
+    let receipt: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("json");
+    let units = receipt["changed_units"].as_array().expect("changed units");
+    assert!(
+        units.iter().any(|unit| unit["kind"] == "section" && unit["key"] == "doc.md#preamble"),
+        "{receipt}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -2960,6 +2960,21 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             changed_units.extend(crate::edit_gate::function_units(language, path, b, a));
         }
     }
+    for path in &files {
+        if path.ends_with(".md") || path.ends_with(".txt") {
+            let b = before
+                .get(path)
+                .and_then(|value| value.as_ref())
+                .map(String::as_str)
+                .unwrap_or("");
+            let a = after
+                .get(path)
+                .and_then(|value| value.as_ref())
+                .map(String::as_str)
+                .unwrap_or("");
+            changed_units.extend(crate::edit_gate::prose_units(path, b, a, &[], &[]));
+        }
+    }
     let changed_units_json: Vec<serde_json::Value> = changed_units
         .iter()
         .map(crate::edit_gate::ChangedUnit::to_json)
