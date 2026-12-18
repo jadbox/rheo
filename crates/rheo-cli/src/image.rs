@@ -15,6 +15,7 @@ const DEFAULT_TIMEOUT: u64 = 180;
 const MAX_VIDEO_SECONDS: f64 = 4.0;
 const MAX_VIDEO_FRAMES: usize = 4;
 const MAX_FRAMES_PER_REQUEST: usize = 2;
+const IMAGE_MAX_TOKENS: u32 = 2048;
 const PANEL_LIMIT: &str = "Rheo image assessment accepts one or two frames max per request";
 
 const ROLE: &str =
@@ -384,7 +385,7 @@ fn push_context(
 ) {
     if let Some((width, height)) = dimensions {
         prompt.push_str(&format!(
-            "Image size: {width}x{height} (width={width}px, height={height}px).\n\n"
+            "Image size: {width}x{height} (width={width}px, height={height}px). Use these exact pixel limits in every box; never normalize coordinates to 0-1000.\n\n"
         ));
     }
     if let Some((index, count)) = panel {
@@ -1718,7 +1719,7 @@ fn run_cli(vision: &Vision, image: &Path, prompt: &str, timeout: u64) -> Result<
         "-p".to_string(),
         prompt.to_string(),
         "-n".to_string(),
-        "1024".to_string(),
+        IMAGE_MAX_TOKENS.to_string(),
         "--temp".to_string(),
         "0.1".to_string(),
         "-ngl".to_string(),
@@ -1815,7 +1816,7 @@ fn request_server(url: &str, image: &Path, prompt: &str, timeout: u64) -> Result
                 {"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{base64}")}},
             ],
         }],
-        "max_tokens": 1024,
+        "max_tokens": IMAGE_MAX_TOKENS,
         "temperature": 0.1,
         "chat_template_kwargs": {"enable_thinking": false},
     });
@@ -2188,7 +2189,15 @@ fn convert_box(
 ) -> (u32, u32, u32, u32) {
     let (a, b, c, d) = parsed.values;
     if parsed.labelled {
-        return (a, b, c, d);
+        return match scale {
+            CoordinateScale::Pixel => (a, b, c, d),
+            CoordinateScale::Normalized => (
+                scale_axis(a, width),
+                scale_axis(b, height),
+                scale_axis(c, width),
+                scale_axis(d, height),
+            ),
+        };
     }
     let (x1, y1, x2, y2) = match order {
         AxisOrder::XFirst => (a, b, c, d),
@@ -2265,13 +2274,19 @@ fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
     }
     let dimensions = (width, height);
     let list_count = parsed.iter().filter(|parsed| !parsed.labelled).count();
-    let all_list_le_1000 = parsed
+    let all_le_1000 = parsed.iter().all(|parsed| {
+        let (a, b, c, d) = parsed.values;
+        [a, b, c, d].iter().all(|value| *value <= 1000)
+    });
+    let edge_1000_hits = parsed
         .iter()
-        .filter(|parsed| !parsed.labelled)
-        .all(|parsed| {
+        .map(|parsed| {
             let (a, b, c, d) = parsed.values;
-            [a, b, c, d].iter().all(|value| *value <= 1000)
-        });
+            [a, b, c, d].iter().filter(|value| **value == 1000).count()
+        })
+        .sum::<usize>();
+    let normalized_plausible =
+        all_le_1000 && edge_1000_hits >= 2 && (width > 1000 || height > 1000);
     let pixel_x = valid_boxes(
         &parsed,
         AxisOrder::XFirst,
@@ -2285,7 +2300,7 @@ fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
         dimensions,
     );
     let best_pixel = pixel_x.max(pixel_y);
-    let (order, scale) = if list_count > 0 && all_list_le_1000 {
+    let (order, scale) = if all_le_1000 {
         let norm_x = valid_boxes(
             &parsed,
             AxisOrder::XFirst,
@@ -2299,8 +2314,10 @@ fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
             dimensions,
         );
         let best_norm = norm_x.max(norm_y);
-        if best_norm > best_pixel {
-            let order = if pixel_y > pixel_x {
+        if best_norm > best_pixel || (normalized_plausible && best_norm >= best_pixel) {
+            let order = if list_count == 0 {
+                AxisOrder::XFirst
+            } else if pixel_y > pixel_x {
                 AxisOrder::YFirst
             } else if pixel_x > pixel_y {
                 AxisOrder::XFirst
@@ -2688,6 +2705,24 @@ mod tests {
     }
 
     #[test]
+    fn labelled_normalized_boxes_on_a_large_portrait_frame_are_converted() {
+        let text = "Cat [x1=400, y1=385, x2=580, y2=600]; desk [x1=380, y1=740, x2=1000, y2=1000]";
+        let (checked, stats) = box_check(text, (1181, 1568));
+        assert_eq!(stats.total, 2);
+        assert_eq!(stats.valid, 2);
+        assert_eq!(stats.invalid, 0);
+        assert_eq!(stats.convention, Some("normalized 0..1000"));
+        assert!(
+            checked.contains("[x1=472, y1=604, x2=685, y2=941]"),
+            "{checked}"
+        );
+        assert!(
+            checked.contains("[x1=449, y1=1160, x2=1181, y2=1568]"),
+            "{checked}"
+        );
+    }
+
+    #[test]
     fn compliant_boxes_get_a_clean_check() {
         let (checked, stats) = box_check("a [1, 2, 30, 40] b [0,0,50,50]", (50, 50));
         assert_eq!(stats.invalid, 0);
@@ -2910,6 +2945,7 @@ mod tests {
             "every adjective must match something visible",
             "blind reader could sketch the layout",
             "keep pixel boxes out of this paragraph",
+            "Use these exact pixel limits in every box",
             "clearly visible object",
             "relative position",
             "x1=...",

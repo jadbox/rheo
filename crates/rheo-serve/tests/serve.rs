@@ -1499,6 +1499,60 @@ fn an_image_attachment_uses_the_advisory_vision_path() {
 }
 
 #[test]
+fn an_input_image_attachment_uses_the_advisory_vision_path() {
+    let fake = root()
+        .join("tmpagent")
+        .join(format!("serve-input-image-script-{}", std::process::id()));
+    let script = fake_vision_script(&fake, "input-image");
+    let capture = fake.join("args.txt");
+    let service = Service::start_args_env(
+        "input-image",
+        &[],
+        &[
+            ("RHEO_BIN", script.to_str().expect("script path")),
+            ("RHEO_TEST_ARGS", capture.to_str().expect("capture path")),
+        ],
+    );
+    wait_for_health(&service);
+
+    let jpeg = base64(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+    let data_url = format!("data:image/jpeg;base64,{jpeg}");
+    let body = json!({
+        "model": "rheo",
+        "messages": [{"role":"user","content":[
+            {"type":"text","text":"Review this attached photo for artifacts."},
+            {"type":"input_image","image_url": data_url}
+        ]}]
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(body));
+    assert_eq!(status, 200, "{answer}");
+    let content = chat_text(&answer);
+    assert!(content.contains("A test scene: a red door"), "{content}");
+    assert!(content.contains("advisory, not attested"), "{content}");
+    assert!(
+        content.contains("image: uploads/image.jpg"),
+        "{content}"
+    );
+    let seen = fs::read_to_string(&capture).expect("capture");
+    assert!(seen.contains("inspect-media"), "{seen}");
+    assert!(seen.contains("--json"), "{seen}");
+    assert!(
+        seen.contains("Review this attached photo for artifacts."),
+        "{seen}"
+    );
+    assert!(seen.lines().any(|line| line.ends_with(".jpg")), "{seen}");
+    assert!(
+        fs::read_dir(service.root.join("uploads"))
+            .expect("uploads")
+            .filter_map(Result::ok)
+            .any(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jpg")),
+        "the uploaded JPEG is saved under uploads/"
+    );
+    service.stop();
+    let _ = fs::remove_dir_all(&fake);
+}
+
+#[test]
 fn an_image_file_part_is_inherited_for_a_follow_up() {
     let fake = root()
         .join("tmpagent")

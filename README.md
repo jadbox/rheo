@@ -361,9 +361,14 @@ prompt. Description prompts ask for a sketchable scene paragraph plus
 objects/vibe; review prompts require a direct answer, visible evidence,
 critical checks for patterned surfaces and geometry, and the requested
 `VERDICT:` label (or `Unknown` for source fidelity without a reference). Two
-global inspection slots bound llama.cpp calls across processes. Panel counts
-above two, or a tiled composite over two frames, refuse. This is advisory
-observation, never attested reasoning.
+global inspection slots bound llama.cpp calls across processes. OpenAI
+`/v1/chat/completions` accepts images attached to `messages[].content` as
+`image_url`/`input_image` base64 data URLs, `image` source blocks, or
+`file`/`input_file` image parts; the service saves them under `uploads/`,
+inherits them for follow-ups, and routes them to the same advisory two-pass
+review. Remote image URLs are refused rather than fetched. Panel counts above
+two, or a tiled composite over two frames, refuse. This is advisory observation,
+never attested reasoning.
 
 ## Two hemispheres, one agent
 

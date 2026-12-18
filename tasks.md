@@ -454,14 +454,21 @@
     checks, and the default critical review rule. Shared server runs the two
     passes concurrently on its two slots; one-shot CLI runs them sequentially.
   - Box validation converts consistent legacy normalized/y-first boxes to
-    labelled pixels and reports the convention instead of false out-of-frame
-    warnings.
-  Falsifiers: `image::tests` 17 (sketchable scene/paragraph, dual prompt
-  separation, normalized y-first conversion, requested verdict labels,
-  source-fidelity abstention), `image` 16 (dual-pass queue total 8/max 2),
-  `mcp` 32, workspace clippy clean; live 1280x720 review returned DESCRIPTION +
-  REVIEW, 11/11 boxes valid, source fidelity `Unknown`, `VERDICT: CLEAN`;
-  warm two-pass review 7.7s.
+    labelled pixels (including labelled 0..1000 boxes on large portrait
+    frames) and reports the convention instead of false out-of-frame warnings.
+    Image passes use a 2048-token output cap so detailed object inventories do
+    not truncate the vibe paragraph.
+  - OpenAI `/v1/chat/completions` image attachments (`image_url`,
+    `input_image`, `image`, `file`/`input_file`) use the same `inspect-media`
+    path and inherit for follow-ups.
+  Falsifiers: `image::tests` 18 (sketchable scene/paragraph, dual prompt
+  separation, normalized y-first and labelled portrait conversion, requested
+  verdict labels, source-fidelity abstention), `image` 16 (dual-pass queue
+  total 8/max 2), `mcp` 32, `serve` image attachment tests (`image_url`,
+  `input_image`, `input_file` follow-up), workspace clippy clean; live
+  1280x720 and 1181x1568 MCP reviews returned complete DESCRIPTION + REVIEW
+  with converted boxes; live OpenAI `image_url` cat JPEG returned combined
+  review with 13/13 boxes valid in ~10.7s; warm MCP review 8.5s.
 - `[x]` **M21 — Insightful write reports across MCP and OpenAI.** Make every
   write/preview return actionable structure, not only text plus a receipt path.
   - `[x]` **1. Full write report.** Shared `write_report` builder adds
