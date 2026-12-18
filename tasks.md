@@ -404,6 +404,13 @@
   `rheo_write_cancels_a_suite_over_ten_seconds_and_writes`,
   `a_suite_override_that_times_out_writes_with_a_warning`; `mcp` 28,
   `diff_write` 25, `content_gate` 19; clippy clean.
+- `[x]` **M14 — Gate pipeline cleanup.** Replaced the positional suite/timeout
+  arguments and duplicated timeout branches with `SuitePolicy`, `GateOptions`,
+  `ContentHeal`/`DiffWrite` requests, and one `run_suite_verdict` helper
+  returning `Passed`/`Cancelled`/`WeakOracle`/`Failed`; `Witness::timed_out()`
+  is the one timeout query. Rust/Python content, coverage, and diff gates all
+  share the runner and warning helper. Falsifiers unchanged: `mcp` 28,
+  `diff_write` 25, `content_gate` 19, witness 9; clippy clean.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

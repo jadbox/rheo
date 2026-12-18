@@ -517,6 +517,12 @@ impl Witness {
         self.outcome == WitnessOutcome::Passed
     }
 
+    /// Whether either oracle run hit its timeout. The detail stays in JSON;
+    /// gates ask this one question instead of branching on two flags.
+    pub fn timed_out(&self) -> bool {
+        self.before_timed_out || self.after_timed_out
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "spec": self.spec.to_json(),

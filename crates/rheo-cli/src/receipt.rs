@@ -766,20 +766,20 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     if let Some(diff) = diff {
-        return crate::content_gate::heal_diff(
-            &diff,
-            root.as_deref(),
-            &scopes,
-            base.as_deref(),
+        return crate::content_gate::heal_diff(crate::content_gate::DiffWrite {
+            patch: &diff,
+            root: root.as_deref(),
+            scopes: &scopes,
+            base: base.as_deref(),
             strict,
-            goal.as_deref(),
-            intent.as_deref(),
+            goal: goal.as_deref(),
+            intent: intent.as_deref(),
             write,
             as_json,
-            suite.as_deref(),
+            suite: suite.as_deref(),
             suite_timeout_ms,
             check,
-        );
+        });
     }
     if !scopes.is_empty() || base.is_some() || strict {
         return Err("heal: --scope, --base, and --strict need --diff".to_string());
@@ -794,28 +794,28 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
         } else {
             fs::read_to_string(&from).map_err(|error| format!("heal: {from}: {error}"))?
         };
-        return crate::content_gate::content_heal(
-            &target,
-            &proposed,
-            goal.as_deref(),
-            intent.as_deref(),
-            suite.as_deref(),
+        return crate::content_gate::content_heal(crate::content_gate::ContentHeal {
+            file: &target,
+            content: &proposed,
+            goal: goal.as_deref(),
+            intent: intent.as_deref(),
+            suite: suite.as_deref(),
             suite_timeout_ms,
             write,
             as_json,
-        );
+        });
     }
     if let Some(content) = content {
-        return crate::content_gate::content_heal(
-            &target,
-            &content,
-            goal.as_deref(),
-            intent.as_deref(),
-            suite.as_deref(),
+        return crate::content_gate::content_heal(crate::content_gate::ContentHeal {
+            file: &target,
+            content: &content,
+            goal: goal.as_deref(),
+            intent: intent.as_deref(),
+            suite: suite.as_deref(),
             suite_timeout_ms,
             write,
             as_json,
-        );
+        });
     }
     if let Some(claim) = claim {
         return prose_heal(&target, &claim, replace.as_deref(), write, as_json);

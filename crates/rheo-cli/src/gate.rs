@@ -164,20 +164,20 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         rheo_read::index::document_hash(&patch)
     ));
     std::fs::write(&patch_path, &patch).map_err(|error| format!("gate: {error}"))?;
-    let code = crate::content_gate::heal_diff(
-        patch_path.to_str().unwrap_or_default(),
-        Some(root.to_str().unwrap_or_default()),
-        &[],
-        base.as_deref(),
-        false,
-        None,
-        None,
-        false,
-        json,
-        suite.as_deref(),
-        None,
-        true,
-    );
+    let code = crate::content_gate::heal_diff(crate::content_gate::DiffWrite {
+        patch: patch_path.to_str().unwrap_or_default(),
+        root: Some(root.to_str().unwrap_or_default()),
+        scopes: &[],
+        base: base.as_deref(),
+        strict: false,
+        goal: None,
+        intent: None,
+        write: false,
+        as_json: json,
+        suite: suite.as_deref(),
+        suite_timeout_ms: None,
+        check: true,
+    });
     let _ = std::fs::remove_file(&patch_path);
     code
 }
