@@ -1149,7 +1149,10 @@ fn write_receipt(
             })
         })
         .collect();
-    let parent_plan_hash = previous_plan_hash(&dir, &plan.plan_id);
+    // Two identical edits share one plan hash; a self-parent would look like
+    // a cycle to verification, so identical lineage is recorded as root.
+    let parent_plan_hash =
+        previous_plan_hash(&dir, &plan.plan_id).filter(|hash| hash != &plan.plan_hash);
     let preconditions: Vec<Value> = files
         .iter()
         .map(|file| {
@@ -1546,6 +1549,7 @@ fn verify_receipt_value(
     let mut parent = value
         .get("parent_plan_hash")
         .and_then(Value::as_str)
+        .filter(|parent| *parent != recorded_hash)
         .map(str::to_string);
     let mut seen_parents = std::collections::BTreeSet::new();
     let plan_dir = root.join(".rheo/plans").join(session_name);
@@ -1563,8 +1567,13 @@ fn verify_receipt_value(
             .filter_map(|path| {
                 let text = fs::read_to_string(&path).ok()?;
                 let value: Value = serde_json::from_str(&text).ok()?;
-                (value.get("plan_hash").and_then(Value::as_str) == Some(parent_hash.as_str()))
-                    .then_some(value)
+                (value.get("plan_id").and_then(Value::as_str) != Some(plan_id))
+                    .then_some(())
+                    .and_then(|_| {
+                        (value.get("plan_hash").and_then(Value::as_str)
+                            == Some(parent_hash.as_str()))
+                        .then_some(value)
+                    })
             })
             .next();
         let Some(parent_value) = found else {
@@ -1776,6 +1785,87 @@ mod tests {
                 "base",
             ],
         );
+    }
+
+    #[test]
+    fn an_identical_replan_does_not_record_a_self_parent_cycle() {
+        let root = temp("duplicate-plan");
+        fs::write(root.join("a.txt"), "old").unwrap();
+        commit_base(&root);
+        let plan = ChangePlan::new(vec![row(
+            Kind::Update,
+            "a.txt",
+            Some("old"),
+            Some("new"),
+        )]);
+        let spec = OracleSpec::shell(
+            "same",
+            "worktree",
+            "true",
+            vec!["a.txt".to_string()],
+            rheo_host::witness::BaselinePolicy::Strict,
+            rheo_host::witness::RedRequirement::NotRequired,
+        );
+        let applied = apply_with_witness(
+            &plan,
+            &root,
+            None,
+            Some(&plan.plan_hash),
+            &BTreeSet::new(),
+            &spec,
+            Some(&[]),
+        )
+        .expect("first apply");
+        verify_receipt_file(&applied.receipt, false).expect("first verifies");
+        fs::write(root.join("a.txt"), "old").unwrap();
+        let second = apply_with_witness(
+            &plan,
+            &root,
+            None,
+            Some(&plan.plan_hash),
+            &BTreeSet::new(),
+            &spec,
+            Some(&[]),
+        )
+        .expect("second apply");
+        assert_eq!(second.plan_hash, plan.plan_hash);
+        let receipt: Value =
+            serde_json::from_str(&fs::read_to_string(&second.receipt).unwrap()).unwrap();
+        assert!(
+            receipt.get("parent_plan_hash").and_then(Value::as_str)
+                != Some(plan.plan_hash.as_str()),
+            "{receipt}"
+        );
+        verify_receipt_file(&second.receipt, false).expect("second verifies");
+        // A legacy receipt that recorded itself as its parent still verifies.
+        fs::write(
+            &second.receipt,
+            serde_json::to_string_pretty(&json!({
+                "parent_plan_hash": plan.plan_hash,
+                "plan_id": receipt["plan_id"],
+                "session": receipt["session"],
+                "plan_hash": receipt["plan_hash"],
+                "status": receipt["status"],
+                "root": receipt["root"],
+                "rows": receipt["rows"],
+                "contract_digest": receipt["contract_digest"],
+                "declaration_spans": receipt["declaration_spans"],
+                "files": receipt["files"],
+                "fresh_oracle": receipt["fresh_oracle"],
+                "oracle_passed": receipt["oracle_passed"],
+                "oracle_error": receipt["oracle_error"],
+                "snapshot_before": receipt["snapshot_before"],
+                "snapshot_after": receipt["snapshot_after"],
+                "policy_digest": receipt["policy_digest"],
+                "witness": receipt["witness"],
+                "undo_dir": receipt["undo_dir"],
+                "semantics": receipt["semantics"],
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        verify_receipt_file(&second.receipt, false).expect("legacy self-parent verifies");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -443,6 +443,15 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M18 — MCP write timeout and duplicate-plan verify.** The explicit
+  MCP write suite default is now 60s (1 minute) so Rust builds fit;
+  `RHEO_MCP_SUITE_TIMEOUT_MS` overrides it. The cancellation warning and schema
+  text say 60s. Identical consecutive plans share a plan hash; receipts no
+  longer record a self-parent (`parent_plan_hash == plan_hash`), and
+  verification ignores a legacy self-parent instead of reporting a parent
+  cycle. Falsifiers: `rheo_write_cancels_a_suite_over_ten_seconds_and_writes`
+  (override 1s), `mcp_write_forwards_a_suite_override`,
+  `an_identical_replan_does_not_record_a_self_parent_cycle`.
 - `[x]` **M17 — Rust/Python/TypeScript capability parity.** TypeScript now
   has `diff_gate: true`, a `node --test --test-reporter=tap` suite command, and
   the shared script content gate (whole-file existing writes, red-before,

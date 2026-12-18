@@ -690,7 +690,7 @@ test results. Python `check`/`explain` include docstring `Raises:` contracts,
 `audit --docstring` keeps contract sections out of prose claims, and
 `review <doc> against <code>` accepts Python declarations. MCP writes accept
 an optional `suite` command override (the derived covering command is used
-when omitted); a suite run over 10s is cancelled and the write still lands
+when omitted); a suite run over 60s (one minute) is cancelled and the write still lands
 with a stern warning. CLI `heal --test CMD` is the same optional override,
 with `--test-timeout-ms N` for the same cancellation route.
 
@@ -892,11 +892,11 @@ first (`write: false` is the default) and apply with `write: true`.
   hint to refuse if that file/function changed; stale hashes refuse before
   writing.
 - **`suite` override (optional)**: replaces the derived test command for code
-  writes. An explicit suite that runs over 10s is cancelled (process group
+  writes. An explicit suite that runs over 60s (one minute) is cancelled (process group
   killed), the write still lands, and the response carries:
-  `WARNING: suite was cancelled after running for too long (10s timeout); the
+  `WARNING: suite was cancelled after running for too long (60s timeout); the
   write was made to the file anyway, without suite verification.` in text and
-  `structuredContent.warnings`. Failures under 10s still refuse normally.
+  `structuredContent.warnings`. Failures under 60s still refuse normally.
 - **Result**: `structuredContent` reports written/refused, functions, test,
   red kind, `suite_cancelled`, `warning`/`warnings`, `follow_up`, and
   backup/restore plus receipt paths. `root` scopes relative paths; calls run

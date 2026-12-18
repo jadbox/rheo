@@ -981,6 +981,7 @@ fn rheo_write_cancels_a_suite_over_ten_seconds_and_writes() {
     let started = std::time::Instant::now();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
+        .env("RHEO_MCP_SUITE_TIMEOUT_MS", "1000")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1016,7 +1017,7 @@ fn rheo_write_cancels_a_suite_over_ten_seconds_and_writes() {
         .expect("response");
     let elapsed = started.elapsed();
     assert!(
-        elapsed < std::time::Duration::from_secs(25),
+        elapsed < std::time::Duration::from_secs(10),
         "the suite timeout did not cancel: {elapsed:?}"
     );
     assert_eq!(response["result"]["isError"], false, "{response}");
@@ -1024,7 +1025,7 @@ fn rheo_write_cancels_a_suite_over_ten_seconds_and_writes() {
         .as_str()
         .unwrap_or_default();
     assert!(
-        text.contains("WARNING: suite was cancelled after running for too long (10s timeout)"),
+        text.contains("WARNING: suite was cancelled after running for too long (1s timeout)"),
         "{text}"
     );
     assert!(text.contains("write was made to the file"), "{text}");
