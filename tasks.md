@@ -371,6 +371,17 @@
   `a_python_test_only_patch_is_a_coverage_write`; `diff_write` 23 pass.
   Residual: Python whole-file `.py` writes remain syntax-only; Python
   optimizer has no deep rewrites beyond shared line laws.
+- `[x]` **M11 — Bounded write follow-up and narrowed diff witnesses.** A
+  dzog3d write took ~250s after the gate: `follow_up_for_edit` ran whole-file
+  `optimize` on a 684 KB source, and `code_only` blanking / per-function
+  `function_slice` re-masked the file quadratically. Fixes: batch
+  `library_function_slices`/`test_function_slices` share one mask,
+  `code_only` blanks in place, `doc_block_marks` walks back from the
+  declaration, follow-up optimizes each changed function under a source
+  budget, and derived Rust diff suites filter to changed `#[test]` functions
+  (`changed_tests`). Falsifiers: `a_changed_test_is_named_and_a_changed_helper_is_not`,
+  `a_changed_inline_test_narrows_the_derived_suite`, `diff_write` 24,
+  `operations` 3, `mcp` 27; `rheo-host --lib update` 34; clippy clean.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized

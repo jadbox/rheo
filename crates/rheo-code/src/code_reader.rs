@@ -854,6 +854,31 @@ pub fn function_source<'a>(language: Language, source: &'a str, name: &str) -> O
     }
 }
 
+/// The test function names whose body changed between two revisions. A Rust
+/// diff uses them to narrow the derived suite to the changed tests; names
+/// are bare function names, the cargo test filter spelling.
+pub fn changed_tests(language: Language, before: &str, after: &str) -> Vec<String> {
+    if language != Language::Rust {
+        return Vec::new();
+    }
+    let before_slices = rheo_reason::code_source::test_function_slices(before);
+    let mut changed = Vec::new();
+    for (name, start, end) in rheo_reason::code_source::test_function_slices(after) {
+        let after_slice = &after[start..end];
+        let before_slice = before_slices
+            .iter()
+            .find(|(known, _, _)| known == &name)
+            .map(|(_, before_start, before_end)| &before[*before_start..*before_end]);
+        if Some(after_slice) != before_slice {
+            let bare = name.rsplit('.').next().unwrap_or(&name).to_string();
+            if !changed.contains(&bare) {
+                changed.push(bare);
+            }
+        }
+    }
+    changed
+}
+
 /// The production names whose function source changed between two revisions.
 pub fn changed_functions(language: Language, before: &str, after: &str) -> Vec<String> {
     let mut changed = Vec::new();
@@ -1723,6 +1748,17 @@ mod tests {
             declaration_contract(Language::TypeScript, source, "E.constructor").as_deref(),
             Ok("takes 2 arguments; returns a new `E`")
         );
+    }
+
+    #[test]
+    fn a_changed_test_is_named_and_a_changed_helper_is_not() {
+        let before = "fn helper() -> i64 { 1 }\n\n#[test]\nfn smoke() {\n    assert_eq!(helper(), 1);\n}\n\n#[test]\nfn other() {\n    assert_eq!(helper(), 1);\n}\n";
+        let after = "fn helper() -> i64 { 2 }\n\n#[test]\nfn smoke() {\n    assert_eq!(helper(), 2);\n}\n\n#[test]\nfn other() {\n    assert_eq!(helper(), 1);\n}\n";
+        assert_eq!(
+            changed_tests(Language::Rust, before, after),
+            vec!["smoke".to_string()]
+        );
+        assert!(changed_tests(Language::Python, before, after).is_empty());
     }
 
     #[test]

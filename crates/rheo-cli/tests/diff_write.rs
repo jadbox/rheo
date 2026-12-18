@@ -490,6 +490,24 @@ fn a_python_test_only_patch_is_a_coverage_write() {
 }
 
 #[test]
+fn a_changed_inline_test_narrows_the_derived_suite() {
+    let before = "pub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::f(), 1);\n    }\n\n    #[test]\n    fn broken() {\n        assert!(false);\n    }\n}\n";
+    let after = "pub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two() {\n        assert_eq!(super::f(), 2);\n    }\n\n    #[test]\n    fn broken() {\n        assert!(false);\n    }\n}\n";
+    let dir = repo("narrow-suite", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("returns 2"), true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("two"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_suite_override_is_the_command_that_runs() {
     let before = "pub fn f() -> i64 {\n    1\n}\n";
     let after = "pub fn f() -> i64 {\n    2\n}\n";

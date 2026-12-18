@@ -228,20 +228,71 @@ pub fn without_tests(source: &str) -> String {
 
 /// The literal functions outside `#[cfg(test)]` modules.
 pub fn library_function_names(source: &str) -> Vec<String> {
-    library_entries(source)
+    library_function_slices(source)
         .into_iter()
-        .map(|(name, _)| name)
+        .map(|(name, _, _)| name)
         .collect()
 }
 
-/// The printed names of the literal functions outside tests and macro
-/// templates. The offset is the item's own, not `source.find(slice)`: two
-/// bodies may read alike, and a test range must be judged per occurrence.
-fn library_entries(source: &str) -> Vec<(String, usize)> {
-    let tests = cfg_test_ranges(source);
+/// Every literal function with a body, including test helpers, parsed against
+/// one mask.
+pub fn function_slices(source: &str) -> Vec<(String, usize, usize)> {
+    let mask = code_mask(source);
+    function_entries(source)
+        .into_iter()
+        .filter_map(|(name, at)| {
+            let slice = cut_function_masked(source, &mask, at)?;
+            Some((name, at, at + slice.len()))
+        })
+        .collect()
+}
+
+/// Functions carrying a test attribute (`#[test]`, `#[tokio::test]`, …).
+pub fn test_function_slices(source: &str) -> Vec<(String, usize, usize)> {
+    function_slices(source)
+        .into_iter()
+        .filter(|(_, at, _)| has_test_attribute(source, *at))
+        .collect()
+}
+
+fn has_test_attribute(source: &str, at: usize) -> bool {
+    let Some(mut end) = source[..at].rfind('\n') else {
+        return false;
+    };
+    loop {
+        let start = source[..end].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let line = source[start..end].trim();
+        if line.starts_with("#[") {
+            if line.contains("test") {
+                return true;
+            }
+        } else if !(line.is_empty()
+            || line.starts_with("//")
+            || line.starts_with('*')
+            || line.starts_with("/*"))
+        {
+            return false;
+        }
+        if start == 0 {
+            return false;
+        }
+        end = start - 1;
+    }
+}
+
+/// The library functions with their byte ranges, parsed against one mask.
+/// A caller that walks every function must not re-mask the whole file per
+/// name: on a large file that is quadratic (a 17k-line file took minutes).
+pub fn library_function_slices(source: &str) -> Vec<(String, usize, usize)> {
+    let mask = code_mask(source);
+    library_function_slices_masked(source, &mask)
+}
+
+fn library_function_slices_masked(source: &str, mask: &[bool]) -> Vec<(String, usize, usize)> {
+    let tests = cfg_test_ranges_masked(source, mask);
     // A `fn` inside `macro_rules!` is template text, not a function: its body
     // is a fragment and its braces are the macro's.
-    let templates = block_ranges(source, "macro_rules!");
+    let templates = block_ranges_masked(source, mask, "macro_rules!");
     function_entries(source)
         .into_iter()
         .filter(|(_, at)| {
@@ -251,7 +302,10 @@ fn library_entries(source: &str) -> Vec<(String, usize)> {
                     .any(|(start, end)| at >= start && at <= end)
         })
         // A declaration with no body (a trait method) is not a function here.
-        .filter(|(_, at)| cut_function(source, *at).is_some())
+        .filter_map(|(name, at)| {
+            let slice = cut_function_masked(source, mask, at)?;
+            Some((name, at, at + slice.len()))
+        })
         .collect()
 }
 
@@ -259,14 +313,22 @@ fn cfg_test_ranges(source: &str) -> Vec<(usize, usize)> {
     block_ranges(source, "#[cfg(test)]")
 }
 
+fn cfg_test_ranges_masked(source: &str, mask: &[bool]) -> Vec<(usize, usize)> {
+    block_ranges_masked(source, mask, "#[cfg(test)]")
+}
+
 /// The brace extent of every `needle` in code, from the needle to its close.
 fn block_ranges(source: &str, needle: &str) -> Vec<(usize, usize)> {
     // The mask, not `code_only`: a `'{'` or `'}'` in a char literal is data,
     // and counting it truncates the range, letting test functions through.
     let mask = code_mask(source);
+    block_ranges_masked(source, &mask, needle)
+}
+
+fn block_ranges_masked(source: &str, mask: &[bool], needle: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0usize;
-    while let Some(at) = find_code(source, &mask, needle, from) {
+    while let Some(at) = find_code(source, mask, needle, from) {
         from = at + needle.len();
         // A `#[cfg(test)]` on a statement (`use ...;`) is that statement, not
         // a block that runs to the next brace; treating it as a block removed
@@ -560,7 +622,12 @@ pub fn external_public(source: &str, at: usize) -> bool {
 
 /// The item at a `fn` offset, through its closing brace. A trait signature
 /// ends at `;` and has no slice.
-fn cut_function(source: &str, at: usize) -> Option<&str> {    let mask = code_mask(source);
+fn cut_function(source: &str, at: usize) -> Option<&str> {
+    let mask = code_mask(source);
+    cut_function_masked(source, &mask, at)
+}
+
+fn cut_function_masked<'a>(source: &'a str, mask: &[bool], at: usize) -> Option<&'a str> {
     let mut depth = 0i32;
     let mut open = None;
     for (offset, ch) in source[at..].char_indices() {
@@ -579,7 +646,7 @@ fn cut_function(source: &str, at: usize) -> Option<&str> {    let mask = code_ma
         }
     }
     let open = open?;
-    let close = masked_brace(source, &mask, open)?;
+    let close = masked_brace(source, mask, open)?;
     Some(&source[at..=close])
 }
 

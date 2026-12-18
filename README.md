@@ -785,9 +785,11 @@ rheo overview src/lib.rs
   arrived together (agreement, not evidence); `proved` = the shared key;
   `finding` = a two-citation mismatch; `unread` = the suite is the only witness.
 - **Scope.** An integration file runs `--test stem`; a `src` file runs
-  `--lib`/`--bins`. A test-only diff is `coverage`, not a repair. A whole-file
-  `.py` write is syntax-gated; a `.py` diff write runs `unittest` with
-  red-before (`python3 -B`); the diff write handles `.rs`/`.py`/`.md`/`.txt`.
+  `--lib`/`--bins`, narrowed to changed `#[test]` functions when there are
+  any. A test-only diff is `coverage`, not a repair. A whole-file `.py` write
+  is syntax-gated; a `.py` diff write runs `unittest` with red-before
+  (`python3 -B`); the diff write handles `.rs`/`.py`/`.md`/`.txt`. MCP
+  follow-up hints are bounded to changed functions and skip oversized scans.
 - **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
   scope); `2` is a contradiction. Each names a next step; JSON carries `next`.
 

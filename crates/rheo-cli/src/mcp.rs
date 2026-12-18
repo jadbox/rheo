@@ -341,6 +341,10 @@ fn tools() -> Value {
 const HINT_BUDGET: Duration = Duration::from_secs(3);
 const MAX_HINT_FUNCTIONS: usize = 12;
 const MAX_HINTS: usize = 16;
+/// The in-process preview is synchronous; a whole-file scan of a huge source
+/// can overshoot `HINT_BUDGET` by minutes. Oversized files skip the advisory
+/// scans and still get the cheap coverage hint.
+const HINT_SOURCE_BUDGET: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ChangedFunction {
@@ -585,94 +589,110 @@ fn follow_up_for_edit(
             Err(_) => continue,
         };
 
-        // Rewrites: scan the file for relations, keep only changed functions.
-        let follow = crate::operations::Operation::Optimize(crate::operations::OptimizeArgs {
-            target: file.clone(),
-            write: false,
-            lossy: false,
-            json: true,
-            root: Some(root.clone()),
-        });
-        if let Ok(result) = crate::operations::execute_in_process(&follow) {
+        // Rewrites: one function at a time. A whole-file optimize parses every
+        // function; a function focus is the hint's scope and keeps large files
+        // within the advisory budget.
+        let within_source_budget = source.len() <= HINT_SOURCE_BUDGET;
+        let pack = rheo_reason::law_pack::local();
+        for name in &names {
+            if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET || !within_source_budget {
+                skipped += 1;
+                continue;
+            }
+            let follow = crate::operations::Operation::Optimize(crate::operations::OptimizeArgs {
+                target: format!("{file}:{name}"),
+                write: false,
+                lossy: false,
+                json: true,
+                root: Some(root.clone()),
+            });
+            let Ok(result) = crate::operations::execute_in_process(&follow) else {
+                continue;
+            };
             let success = matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
-            if success
-                && let Ok(value) = serde_json::from_str::<Value>(result.stdout.trim())
+            let Ok(value) = serde_json::from_str::<Value>(result.stdout.trim()) else {
+                continue;
+            };
+            if !success {
+                continue;
+            }
+            for edit in value
+                .get("edits")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
             {
-                let pack = rheo_reason::law_pack::local();
-                for edit in value
-                    .get("edits")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
-                        skipped += 1;
-                        continue;
-                    }
-                    let edit_name = edit.get("name").and_then(Value::as_str).unwrap_or("?");
-                    let base_name = edit_name.split(" (").next().unwrap_or(edit_name);
-                    if !names.iter().any(|name| name == base_name || name == edit_name) {
-                        continue;
-                    }
-                    let before = edit.get("before").and_then(Value::as_str).unwrap_or("");
-                    if pack
-                        .as_ref()
-                        .is_some_and(|pack| pack.skips_body(before))
-                    {
-                        losers += 1;
-                        continue;
-                    }
-                    let after = edit.get("after").and_then(Value::as_str).unwrap_or("");
-                    let covering = edit
-                        .get("applies")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    let diff = rheo_host::docdrift::unified_diff(
-                        Path::new(&format!("{file}:{base_name}")),
-                        before,
-                        after,
-                    );
-                    let id = hint_id(&["rewrite", &file, base_name, before, after]);
-                    if !seen_ids.insert(id.clone()) {
-                        continue;
-                    }
-                    let before_hash = function_hash(&root_path, &file, base_name);
-                    let apply = before_hash.as_ref().map(|hash| {
-                        let mut hashes = serde_json::Map::new();
-                        hashes.insert(
-                            format!("{file}:{base_name}"),
-                            Value::String(hash.clone()),
-                        );
-                        json!({
-                            "tool": "change",
-                            "arguments": {
-                                "target": format!("{file}:{base_name}"),
-                                "write": true,
-                                "expect_hashes": hashes,
-                                "root": root,
-                            }
-                        })
-                    });
-                    hints.push(json!({
-                        "id": id,
-                        "kind": "rewrite",
-                        "source": "optimize",
-                        "file": file,
-                        "function": base_name,
-                        "covering_test": covering,
-                        "before_hash": before_hash,
-                        "after_hash": rheo_host::session::content_digest(after.as_bytes()),
-                        "before": before,
-                        "after": after,
-                        "diff": diff,
-                        "apply": apply.unwrap_or(Value::Null),
-                    }));
+                if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
+                    skipped += 1;
+                    continue;
                 }
+                let edit_name = edit.get("name").and_then(Value::as_str).unwrap_or("?");
+                let base_name = edit_name.split(" (").next().unwrap_or(edit_name);
+                if !names.iter().any(|name| name == base_name || name == edit_name) {
+                    continue;
+                }
+                let before = edit.get("before").and_then(Value::as_str).unwrap_or("");
+                if pack
+                    .as_ref()
+                    .is_some_and(|pack| pack.skips_body(before))
+                {
+                    losers += 1;
+                    continue;
+                }
+                let after = edit.get("after").and_then(Value::as_str).unwrap_or("");
+                let covering = edit
+                    .get("applies")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let diff = rheo_host::docdrift::unified_diff(
+                    Path::new(&format!("{file}:{base_name}")),
+                    before,
+                    after,
+                );
+                let id = hint_id(&["rewrite", &file, base_name, before, after]);
+                if !seen_ids.insert(id.clone()) {
+                    continue;
+                }
+                let before_hash = function_hash(&root_path, &file, base_name);
+                let apply = before_hash.as_ref().map(|hash| {
+                    let mut hashes = serde_json::Map::new();
+                    hashes.insert(
+                        format!("{file}:{base_name}"),
+                        Value::String(hash.clone()),
+                    );
+                    json!({
+                        "tool": "change",
+                        "arguments": {
+                            "target": format!("{file}:{base_name}"),
+                            "write": true,
+                            "expect_hashes": hashes,
+                            "root": root,
+                        }
+                    })
+                });
+                hints.push(json!({
+                    "id": id,
+                    "kind": "rewrite",
+                    "source": "optimize",
+                    "file": file,
+                    "function": base_name,
+                    "covering_test": covering,
+                    "before_hash": before_hash,
+                    "after_hash": rheo_host::session::content_digest(after.as_bytes()),
+                    "before": before,
+                    "after": after,
+                    "diff": diff,
+                    "apply": apply.unwrap_or(Value::Null),
+                }));
             }
         }
 
         // Relational duplicate bodies: keep groups anchored at a changed name.
-        let facts = rheo_rust::census::bodies_in_source(Path::new(&file), &source);
+        let facts = if within_source_budget && start.elapsed() <= HINT_BUDGET {
+            rheo_rust::census::bodies_in_source(Path::new(&file), &source)
+        } else {
+            Vec::new()
+        };
         for group in rheo_rust::census::duplicate_groups(&facts) {
             let anchored = group.members.iter().find_map(|member| {
                 let (member_file, member_name) = split_member(member);
@@ -703,36 +723,38 @@ fn follow_up_for_edit(
 
         // Findings and coverage for each changed function.
         for name in &names {
+            if within_source_budget && hints.len() < MAX_HINTS && start.elapsed() <= HINT_BUDGET {
+                let review = crate::operations::Operation::Review(crate::operations::ReviewArgs {
+                    path: file.clone(),
+                    mode: "check".to_string(),
+                    function: Some(name.clone()),
+                    root: Some(root.clone()),
+                });
+                if let Ok(result) = crate::operations::execute_in_process(&review) {
+                    let output = String::from_utf8_lossy(result.stdout.as_bytes()).to_string();
+                    if let Some(detail) = output
+                        .lines()
+                        .map(str::trim)
+                        .find(|line| line.starts_with("contract: violated"))
+                    {
+                        let id = hint_id(&["finding", &file, name, detail]);
+                        if seen_ids.insert(id.clone()) {
+                            hints.push(json!({
+                                "id": id,
+                                "kind": "finding",
+                                "source": "check",
+                                "file": file,
+                                "function": name,
+                                "detail": detail,
+                                "next": "align the documented contract and the body; run change after review",
+                            }));
+                        }
+                    }
+                }
+            }
             if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET {
                 skipped += 1;
                 continue;
-            }
-            let review = crate::operations::Operation::Review(crate::operations::ReviewArgs {
-                path: file.clone(),
-                mode: "check".to_string(),
-                function: Some(name.clone()),
-                root: Some(root.clone()),
-            });
-            if let Ok(result) = crate::operations::execute_in_process(&review) {
-                let output = String::from_utf8_lossy(result.stdout.as_bytes()).to_string();
-                if let Some(detail) = output
-                    .lines()
-                    .map(str::trim)
-                    .find(|line| line.starts_with("contract: violated"))
-                {
-                    let id = hint_id(&["finding", &file, name, detail]);
-                    if seen_ids.insert(id.clone()) {
-                        hints.push(json!({
-                            "id": id,
-                            "kind": "finding",
-                            "source": "check",
-                            "file": file,
-                            "function": name,
-                            "detail": detail,
-                            "next": "align the documented contract and the body; run change after review",
-                        }));
-                    }
-                }
             }
             if Path::new(&file).extension().is_some_and(|ext| ext == "rs")
                 && let Some(crate_dir) = crate_root_for(&abs)

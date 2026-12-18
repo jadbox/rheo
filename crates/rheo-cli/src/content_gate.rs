@@ -2042,8 +2042,37 @@ pub(crate) fn heal_diff(
             let mut commands: Vec<String> = Vec::new();
             for path in scoped {
                 let command = test_command_for(&root, &root.join(path))?;
-                if !commands.contains(&command) {
-                    commands.push(command);
+                let language = rheo_code::code_reader::adapter_for(&root.join(path))
+                    .and_then(|adapter| adapter.language);
+                let before_source = before
+                    .get(path)
+                    .and_then(|value| value.as_ref().map(String::as_str))
+                    .unwrap_or("");
+                let after_source = after
+                    .get(path)
+                    .and_then(|value| value.as_ref().map(String::as_str))
+                    .unwrap_or("");
+                let tests = language
+                    .map(|language| {
+                        rheo_code::code_reader::changed_tests(
+                            language,
+                            before_source,
+                            after_source,
+                        )
+                    })
+                    .unwrap_or_default();
+                let narrowed: Vec<String> = if tests.is_empty() {
+                    vec![command]
+                } else {
+                    tests
+                        .iter()
+                        .map(|name| format!("{command} {name}"))
+                        .collect()
+                };
+                for narrowed_command in narrowed {
+                    if !commands.contains(&narrowed_command) {
+                        commands.push(narrowed_command);
+                    }
                 }
             }
             commands

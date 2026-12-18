@@ -256,8 +256,9 @@ pub fn code_only(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out = bytes.to_vec();
     let blank = |out: &mut [u8], from: usize, to: usize| {
-        for (index, slot) in out.iter_mut().enumerate().take(to).skip(from) {
-            if bytes[index] != b'\n' {
+        let to = to.min(out.len());
+        for (offset, slot) in out[from..to].iter_mut().enumerate() {
+            if bytes[from + offset] != b'\n' {
                 *slot = b' ';
             }
         }

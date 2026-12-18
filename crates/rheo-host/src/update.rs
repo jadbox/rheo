@@ -1160,14 +1160,9 @@ fn declared_crate_classes_rust(crate_dir: &Path) -> rheo_reason::effect::Declare
         let Ok(source) = std::fs::read_to_string(&file) else {
             continue;
         };
-        for name in rheo_reason::code_source::library_function_names(&source) {
-            let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
-                continue;
-            };
-            let Some(at) = source.find(slice) else {
-                continue;
-            };
-            let class = declared_class(&source[..at]).unwrap_or_else(|| {
+        for (name, start, end) in rheo_reason::code_source::library_function_slices(&source) {
+            let slice = &source[start..end];
+            let class = declared_class(&source[..start]).unwrap_or_else(|| {
                 if body_of_rust(slice).is_some_and(rheo_reason::effect::closed_body_is_pure) {
                     rheo_reason::effect::Class::PURE
                 } else {
@@ -1600,13 +1595,17 @@ fn known_classes(
 /// The scan stops at the first non-comment line, so a marker on another
 /// function does not leak.
 fn doc_block_marks(prefix: &str, marker: &str) -> bool {
-    // `start` is the declaration's own first byte, so the last line is a
-    // fragment (`export `). The block above it is the documentation.
-    let mut lines: Vec<&str> = prefix.lines().collect();
-    if !prefix.ends_with('\n') {
-        lines.pop();
-    }
-    for line in lines.iter().rev() {
+    // Walk back from the declaration, not over the whole file: a scan per
+    // function made a large tree quadratic. The last line is the declaration's
+    // own fragment (`export `), so start at the previous line.
+    let body = match prefix.strip_suffix('\n') {
+        Some(stripped) => stripped,
+        None => match prefix.rfind('\n') {
+            Some(at) => &prefix[..at],
+            None => "",
+        },
+    };
+    for line in body.rsplit('\n') {
         let text = line.trim();
         if text.is_empty() {
             continue;
@@ -1852,7 +1851,11 @@ fn cascade_arms(
     let mut edits = Vec::new();
     let mut rewritten = Vec::new();
     let mut uncovered = Vec::new();
-    for name in rheo_reason::code_source::library_function_names(&source) {
+    let names: Vec<String> = rheo_reason::code_source::library_function_slices(&source)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
+    for name in names {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
         }
@@ -1907,7 +1910,11 @@ fn math_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
     let mut edits = Vec::new();
     let mut rewritten = Vec::new();
     let mut uncovered = Vec::new();
-    for name in rheo_reason::code_source::library_function_names(&source) {
+    let names: Vec<String> = rheo_reason::code_source::library_function_slices(&source)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
+    for name in names {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
         }
@@ -1953,7 +1960,11 @@ fn fold_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
     let mut folded = Vec::new();
     let mut uncovered = Vec::new();
     let mut refused = Vec::new();
-    for name in rheo_reason::code_source::library_function_names(&source) {
+    let names: Vec<String> = rheo_reason::code_source::library_function_slices(&source)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
+    for name in names {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
         }
@@ -2625,7 +2636,7 @@ fn optimize_file_mode(
     let classes = file_classes_rust(&source, &context.classes);
     let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
-    for name in rheo_reason::code_source::library_function_names(&source) {
+    for (name, at, end) in rheo_reason::code_source::library_function_slices(&source) {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
         }
@@ -2633,14 +2644,7 @@ fn optimize_file_mode(
         if joined.contains(&name) {
             continue;
         }
-        let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
-            continue;
-        };
-        // Locate the slice itself: `fn <name>(` can occur earlier in a doc
-        // comment or a string, and splicing there corrupts the file.
-        let Some(at) = source.find(slice) else {
-            continue;
-        };
+        let slice = &source[at..end];
         let Some(rel_open) = slice.find('{') else {
             continue;
         };
@@ -2997,14 +3001,14 @@ pub fn propose_rust_write(
 ) -> Result<WriteProposal, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let slice = rheo_reason::code_source::function_slice(&source, name)
+    let (at, end) = rheo_reason::code_source::library_function_slices(&source)
+        .into_iter()
+        .find_map(|(found, at, end)| (found == name).then_some((at, end)))
         .ok_or_else(|| not_a_function(file, &source, name))?;
+    let slice = &source[at..end];
     let open = slice.find('{').ok_or("the function has no body")?;
     // `function_slice` starts at `fn`; the declaration may carry `pub`, so the
     // signature begins at the start of its line.
-    let at = source
-        .find(slice)
-        .ok_or("the function slice is not in the file")?;
     let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let signature = format!("{}{}", &source[line_start..at], &slice[..open]);
     let signature = signature.trim();
