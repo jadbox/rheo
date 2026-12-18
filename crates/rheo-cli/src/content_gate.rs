@@ -33,6 +33,7 @@ pub(crate) fn content_heal(
     content: &str,
     goal: Option<&str>,
     intent: Option<&str>,
+    suite: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -43,8 +44,8 @@ pub(crate) fn content_heal(
     match extension {
         "json" | "yaml" | "yml" => crate::receipt::structured_heal(file, content, write, as_json),
         "md" | "txt" => prose_content(file, content, goal, intent, write, as_json),
-        "rs" => rust_content(file, content, goal, intent, write, as_json),
-        "py" => python_content(file, content, goal, intent, write, as_json),
+        "rs" => rust_content(file, content, goal, intent, suite, write, as_json),
+        "py" => python_content(file, content, goal, intent, suite, write, as_json),
         "wgsl" => Err(
             "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
              (read-only), or edit the file outside Rheo."
@@ -196,6 +197,7 @@ fn python_content(
     content: &str,
     goal: Option<&str>,
     intent: Option<&str>,
+    suite: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -214,7 +216,7 @@ fn python_content(
         return python_syntax_only(file, content, &before, goal, intent, write, as_json);
     }
     if is_test_path(file) {
-        return coverage_content(file, content, &before, goal, intent, write, as_json);
+        return coverage_content(file, content, &before, goal, intent, suite, write, as_json);
     }
     let language = rheo_code::code_reader::Language::Python;
     let changed =
@@ -313,7 +315,7 @@ fn python_content(
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
     let relative = relative_path(&root, file)?;
-    let test = test_command_for(&root, Path::new(file))?;
+    let test = test_for(&root, Path::new(file), suite)?;
     if !write {
         let mut diffs = String::new();
         for name in &changed {
@@ -1109,6 +1111,7 @@ fn rust_content(
     content: &str,
     goal: Option<&str>,
     intent: Option<&str>,
+    suite: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
@@ -1124,7 +1127,7 @@ fn rust_content(
     // function. Its suite is the gate; the inline `#[cfg(test)]` witness
     // shape does not apply.
     if is_test_path(file) {
-        return coverage_content(file, content, &before, goal, intent, write, as_json);
+        return coverage_content(file, content, &before, goal, intent, suite, write, as_json);
     }
     let changed = changed_functions(&before, content);
     let tests_changed = test_module(&before) != test_module(content);
@@ -1132,7 +1135,7 @@ fn rust_content(
         if !tests_changed {
             return refused(file, goal, "no function or test changed", as_json);
         }
-        return coverage_content(file, content, &before, goal, intent, write, as_json);
+        return coverage_content(file, content, &before, goal, intent, suite, write, as_json);
     }
     // The subject is every changed function's own doc; `--goal` narrows to the
     // one it names. A doc that arrives with the body is self-attested, not the
@@ -1269,7 +1272,7 @@ fn rust_content(
         .collect();
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let relative = relative_path(&root, file)?;
-    let test = test_command_for(&root, Path::new(file))?;
+    let test = test_for(&root, Path::new(file), suite)?;
     let before_function = rheo_reason::adapter::function_slice(&before, &name).unwrap_or("");
     let after_function = rheo_reason::adapter::function_slice(content, &name).unwrap_or("");
     let diff = rheo_host::docdrift::unified_diff(
@@ -1504,18 +1507,20 @@ fn rust_content(
 /// A test-only edit is a **coverage** addition, not a production repair: the
 /// suite must be green, but there is no production change to revert, so the
 /// receipt says `coverage` and does not claim a red-before.
+#[allow(clippy::too_many_arguments)]
 fn coverage_content(
     file: &str,
     content: &str,
     before: &str,
     goal: Option<&str>,
     intent: Option<&str>,
+    suite: Option<&str>,
     write: bool,
     as_json: bool,
 ) -> Result<ExitCode, String> {
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
-    let test = test_command_for(&root, Path::new(file))?;
+    let test = test_for(&root, Path::new(file), suite)?;
     let kind = rheo_code::code_reader::adapter_for(Path::new(file))
         .and_then(|adapter| adapter.language)
         .map(|language| language.name().to_ascii_lowercase())
@@ -1899,6 +1904,13 @@ fn test_command(root: &Path, file: &Path) -> Result<String, String> {
 /// Narrow a crate-wide test command to the target that can witness the
 /// change: an integration file runs `--test stem`, a src file runs `--lib` or
 /// `--bins`. A timing test in another module is not a red-before oracle.
+fn test_for(root: &Path, file: &Path, suite: Option<&str>) -> Result<String, String> {
+    match suite {
+        Some(command) => Ok(command.to_string()),
+        None => test_command_for(root, file),
+    }
+}
+
 fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
     if rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
         == Some(rheo_code::code_reader::Language::Python)

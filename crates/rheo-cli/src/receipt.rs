@@ -704,7 +704,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                     "       rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]"
                 );
                 println!(
-                    "       rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]"
+                    "       rheo heal <FILE> --content DOC|--from PATH|- [--goal CLAIM] [--test CMD] [--write] [--json]"
                 );
                 println!(
                     "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
@@ -790,6 +790,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             &proposed,
             goal.as_deref(),
             intent.as_deref(),
+            suite.as_deref(),
             write,
             as_json,
         );
@@ -800,6 +801,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             &content,
             goal.as_deref(),
             intent.as_deref(),
+            suite.as_deref(),
             write,
             as_json,
         );

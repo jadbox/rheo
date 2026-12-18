@@ -186,7 +186,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Call `rheo-help` first for the README, build git hash, and tool guide. While writing or reviewing code: use the typed `review` tool (`path`, `mode: audit|explain|check|report`, optional `function`) or `ask` with the same prompt strings; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). Use `summarize` for a quick contract/mechanism digest and `optimize` to preview folds or dead-code candidates. Use `edit` only for a tracked file in a clean tree when a discriminating test exists; for new/untracked scaffolding use native writes and the suite, then commit first. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments; never apply automatically and pass `expect_hashes` from a hint so stale ones refuse. Use `generate_code` for a Feature document or explicit Feature prompt (preview by default; `write` applies through the gate); use `change` as the canonical plan preview/apply when unsure which write tool fits. `inspect_media` is only for local images or short videos. Prefer native read/edit tools for quick scaffolding and use Rheo for verification, review, and witnessed changes. Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Call `rheo-help` first for the README, build git hash, and tool guide. While writing or reviewing code: use the typed `review` tool (`path`, `mode: audit|explain|check|report`, optional `function`) or `ask` with the same prompt strings; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). Use `summarize` for a quick contract/mechanism digest and `optimize` to preview folds or dead-code candidates. Use `edit` only for a tracked file in a clean tree when a discriminating test exists; for new/untracked scaffolding use native writes and the suite, then commit first. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). `suite` is an optional test command override; a run over 10s returns a warning. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments; never apply automatically and pass `expect_hashes` from a hint so stale ones refuse. Use `generate_code` for a Feature document or explicit Feature prompt (preview by default; `write` applies through the gate); use `change` as the canonical plan preview/apply when unsure which write tool fits. `inspect_media` is only for local images or short videos. Prefer native read/edit tools for quick scaffolding and use Rheo for verification, review, and witnessed changes. Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -872,6 +872,7 @@ fn attach_suite_warning(
     mut content: String,
     mut structured: Value,
     operation: &crate::operations::Operation,
+    elapsed: std::time::Duration,
 ) -> (String, Value) {
     let crate::operations::Operation::Edit(args) = operation else {
         return (content, structured);
@@ -879,7 +880,9 @@ fn attach_suite_warning(
     let Some(suite) = &args.suite else {
         return (content, structured);
     };
-    let warning = format!("warning: suite was not run (ignored): {suite}");
+    let Some(warning) = crate::operations::suite_duration_warning(suite, elapsed) else {
+        return (content, structured);
+    };
     if !content.is_empty() && !content.ends_with('\n') {
         content.push('\n');
     }
@@ -1065,7 +1068,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         {
             object.insert("follow_up".to_string(), value);
         }
-        let (content, structured) = attach_suite_warning(content, structured, &operation);
+        let (content, structured) =
+            attach_suite_warning(content, structured, &operation, started.elapsed());
         let structured = attach_edit_intent(structured, &operation);
         let snapshot = if operation_mutates(&operation) {
             sessions.refresh(&root_path).ok()
@@ -1159,7 +1163,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     {
         object.insert("follow_up".to_string(), value);
     }
-    let (content, structured) = attach_suite_warning(content, structured, &operation);
+    let (content, structured) =
+        attach_suite_warning(content, structured, &operation, started.elapsed());
     let structured = attach_edit_intent(structured, &operation);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({

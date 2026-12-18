@@ -770,13 +770,21 @@ fn rheo_write_advertises_the_patch_shape() {
         .iter()
         .find(|tool| tool["name"] == "edit")
         .expect("rheo_write");
-    for property in ["content", "path", "goal"] {
+    for property in ["content", "path", "goal", "suite"] {
         assert_eq!(
             write["inputSchema"]["properties"][property]["type"], "string",
             "{write}"
         );
     }
     assert_eq!(write["inputSchema"]["required"][0], "content", "{write}");
+    assert!(
+        !write["inputSchema"]["required"]
+            .as_array()
+            .expect("required")
+            .iter()
+            .any(|value| value == "suite"),
+        "suite must stay optional: {write}"
+    );
     let call = responses.iter().find(|r| r["id"] == 2).expect("call");
     assert_eq!(call["error"]["code"], -32602, "{call}");
     assert!(
@@ -873,8 +881,20 @@ fn rheo_write_accepts_a_relative_whole_file_with_root() {
 }
 
 #[test]
-fn rheo_write_warns_when_a_suite_override_is_ignored() {
-    let dir = git_crate("suite-warning");
+fn rheo_write_runs_a_suite_override() {
+    let dir = git_crate("suite-override");
+    let file = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&file).expect("before");
+    let after = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sum() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n";
+    std::fs::write(&file, after).expect("after");
+    let diff = Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .args(["diff"])
+        .output()
+        .expect("git diff");
+    let patch = String::from_utf8_lossy(&diff.stdout).into_owned();
+    std::fs::write(&file, &before).expect("restore");
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .stdin(Stdio::piped())
@@ -893,10 +913,93 @@ fn rheo_write_warns_when_a_suite_override_is_ignored() {
             "params":{
                 "name":"rheo_write",
                 "arguments":{
-                    "path":"scripts/audit.py",
-                    "content":"def audit(path):\n    return path.strip()\n",
-                    "suite":"cargo test --workspace",
-                    "root":dir.to_string_lossy()
+                    "content": patch,
+                    "goal": "returns the sum of values",
+                    "suite": "false",
+                    "root": dir.to_string_lossy()
+                }
+            }
+        })
+    )
+    .expect("write request");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .expect("response");
+    assert_eq!(response["result"]["isError"], true, "{response}");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        text.contains("the suite failed on the patch (false)"),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rheo_write_warns_when_the_suite_runs_over_ten_seconds() {
+    let dir = git_crate("suite-slow");
+    std::fs::create_dir_all(dir.join("tests")).expect("tests");
+    let before = "def total(values):\n    return len(values)\n";
+    let after = "def total(values):\n    return sum(values)\n";
+    std::fs::write(dir.join("mathx.py"), before).expect("mathx");
+    std::fs::write(
+        dir.join("tests/test_mathx.py"),
+        "import unittest\nfrom mathx import total\n\n\nclass TestMathx(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n",
+    )
+    .expect("test");
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .expect("git")
+    };
+    assert!(git(&["add", "."]).status.success());
+    assert!(
+        git(&[
+            "-c",
+            "user.email=fixture@example.com",
+            "-c",
+            "user.name=fixture",
+            "commit",
+            "-q",
+            "-m",
+            "python fixture",
+        ])
+        .status
+        .success()
+    );
+    let slow_suite = "sh -c 'if [ ! -f suite-once ]; then touch suite-once; sleep 10.5; exit 1; fi; exit 0'";
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_write",
+                "arguments":{
+                    "path":"mathx.py",
+                    "content": after,
+                    "suite": slow_suite,
+                    "root": dir.to_string_lossy()
                 }
             }
         })
@@ -915,14 +1018,15 @@ fn rheo_write_warns_when_a_suite_override_is_ignored() {
         .as_str()
         .unwrap_or_default();
     assert!(
-        text.contains("warning: suite was not run (ignored): cargo test --workspace"),
+        text.contains("warning: suite took")
+            && text.contains("(over 10s): sh -c"),
         "{text}"
     );
-    assert_eq!(
-        response["result"]["structuredContent"]["warnings"][0],
-        "warning: suite was not run (ignored): cargo test --workspace",
-        "{response}"
-    );
+    let warning = response["result"]["structuredContent"]["warnings"][0]
+        .as_str()
+        .unwrap_or_default();
+    assert!(warning.starts_with("warning: suite took"), "{response}");
+    assert_eq!(std::fs::read_to_string(dir.join("mathx.py")).expect("read"), after);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

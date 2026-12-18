@@ -339,14 +339,9 @@
     `a_multi_file_unified_patch_without_diff_git_headers_applies` and
     `a_stale_hunk_count_is_recounted`); `--test content_gate` 15; `rheo-host
     --lib session` 4; clippy clean.
-- `[x]` **M9 — MCP write suite override ignored with a warning.** `parse_edit`
-  retains `suite` only to warn; `prepare_cli` never forwards it, the
-  `edit`/`change` schemas no longer advertise it, and CLI `heal --diff --test
-  CMD` keeps the suite override. An MCP write with `suite` returns
-  `warning: suite was not run (ignored): <cmd>` in text and
-  `structuredContent.warnings`. Falsifier:
-  `operations::tests::mcp_write_ignores_a_suite_override`; `--test mcp` 27
-  pass.
+- `[x]` **M9 — MCP write suite override (superseded by M13).** Originally
+  `parse_edit` retained `suite` only to warn and `prepare_cli` never forwarded
+  it; M13 re-enables the optional override.
 - `[x]` **M10 — Python contracts and census through thin adapter surfaces.**
   Added only syntax facts in `rheo-py` (`function_header`,
   `documented_contract`, public `function_body`, `census::function_bodies`);
@@ -395,6 +390,16 @@
   `rheo-host --lib update` 34; clippy clean. Residual: Python goal prose is
   not parsed for whole-file writes (only changed-function narrowing and
   `Raises:` contracts); new-file Python writes remain syntax-only.
+- `[x]` **M13 — Optional suite override re-enabled with a 10s warning.**
+  `edit`/`change` accept optional `suite` (optional in both schemas), forward
+  it as `--test` for patch and whole-file code writes, and use the derived
+  covering command when omitted. An MCP write operation with an explicit suite
+  adds `warning: suite took <secs>s (over 10s): <cmd>` to text and
+  `structuredContent.warnings` when it runs longer than 10s; it is a warning,
+  not a refusal. Falsifiers: `a_suite_warning_only_fires_over_ten_seconds`,
+  `mcp_write_forwards_a_suite_override`, `rheo_write_runs_a_suite_override`,
+  `rheo_write_warns_when_the_suite_runs_over_ten_seconds`; `mcp` 28,
+  `diff_write` 24, `content_gate` 19; clippy clean.
 - `[x]` **P0 — Prose write quality and library-conflict gate (checklist).**
   - `[x]` **P0.1** Bounded library-conflict law: candidate claims parsed with
     the same `read_document`/`signed_claim` reader; exact normalized
