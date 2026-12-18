@@ -540,7 +540,9 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         goal: optional_text(arguments, "goal"),
         intent: optional_text(arguments, "intent"),
         base,
-        suite: optional_text(arguments, "suite"),
+        // Suite overrides stay on the CLI (`heal --test`); MCP writes use the
+        // derived command so an agent cannot force a full arbitrary suite.
+        suite: None,
         root: optional_text(arguments, "root"),
         is_patch,
         write: true,
@@ -902,7 +904,6 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt. Omitted writes record `intent: unset`."},
                         "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
                         "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
-                        "suite": {"type": "string", "description": "Optional test command, e.g. `cargo test --features v7`; the default is derived from the changed files."},
                         "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
                         "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` -> digest map; a changed hash refuses the operation as stale_hint before writing."},
                         "root": root_property()
@@ -988,7 +989,6 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
                     "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` -> digest map; a changed hash refuses before writing."},
                     "base": {"type": "string", "description": "Patch base revision."},
-                    "suite": {"type": "string", "description": "Optional test command."},
                     "target": {"type": "string", "description": "Optimize target: file, directory, or FILE:FN."},
                     "lossy": {"type": "boolean", "description": "Labelled lossy prose summary for optimize.", "default": false},
                     "document": {"type": "string", "description": "Feature document for generate."},
@@ -1140,6 +1140,21 @@ mod tests {
                 .canonical_name(),
             "ask"
         );
+    }
+
+    #[test]
+    fn mcp_write_ignores_a_suite_override() {
+        let args = json!({
+            "path": "src/lib.rs",
+            "content": "fn f() {}",
+            "suite": "cargo test --workspace"
+        });
+        let edit = parse("edit", &args).expect("edit");
+        let (cli, cleanup) = edit.prepare_cli().expect("edit cli");
+        assert!(!cli.contains(&"--test".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     #[test]
