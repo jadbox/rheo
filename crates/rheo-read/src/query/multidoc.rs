@@ -184,14 +184,13 @@ impl ScopeReply {
 
     pub fn status(&self) -> &'static str {
         match &self.verdict {
+            // An empty exists fold is a "no" answer only to a yes/no question
+            // (or a contradiction check). A wh/term/property question with no
+            // witness is Unknown, never supported.
             ScopeVerdict::Exists { witnesses }
-                if witnesses.is_empty() && super::is_term_question(&self.question) =>
-            {
-                "unknown"
-            }
-            ScopeVerdict::Exists { .. }
-                if super::is_property_question(&self.question)
-                    && self.answer_kind != Some("definition") =>
+                if witnesses.is_empty()
+                    && !super::is_yes_no_question(&self.question)
+                    && self.answer_kind != Some("contradiction") =>
             {
                 "unknown"
             }
@@ -699,10 +698,18 @@ impl fmt::Display for ScopeReply {
                     "no: no cross-document contradiction in {total} documents (coverage {indexed}/{total})"
                 )
             }
-            ScopeVerdict::Exists { witnesses } if witnesses.is_empty() => {
+            ScopeVerdict::Exists { witnesses }
+                if witnesses.is_empty() && super::is_yes_no_question(&self.question) =>
+            {
                 write!(
                     formatter,
                     "no: no witness in any of {total} documents (coverage {indexed}/{total})"
+                )
+            }
+            ScopeVerdict::Exists { witnesses } if witnesses.is_empty() => {
+                write!(
+                    formatter,
+                    "unknown: no witness in any of {total} documents (coverage {indexed}/{total})"
                 )
             }
             // A term comparison with no attested contrast sentence assembles
@@ -2539,5 +2546,22 @@ mod tests {
         assert_eq!(reply.outcome(), Outcome::Unknown);
         assert_eq!(reply.reason_code(), "no_attested_answer");
         assert!(reply.witnesses().is_empty());
+    }
+
+    #[test]
+    fn an_empty_exists_fold_is_unknown_for_a_wh_question_not_supported() {
+        let empty = scoped_reply(ScopeVerdict::Exists {
+            witnesses: Vec::new(),
+        });
+        assert_eq!(empty.status(), "unknown");
+        assert_eq!(empty.outcome(), Outcome::Unknown);
+        assert!(empty.to_string().starts_with("unknown:"), "{empty}");
+        let mut yes_no = scoped_reply(ScopeVerdict::Exists {
+            witnesses: Vec::new(),
+        });
+        yes_no.question = "is alice here".to_string();
+        assert_eq!(yes_no.status(), "answer");
+        assert_eq!(yes_no.outcome(), Outcome::Answered);
+        assert!(yes_no.to_string().starts_with("no:"), "{yes_no}");
     }
 }
