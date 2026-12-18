@@ -45,6 +45,10 @@ impl rheo_reason::adapter::CodeAdapter for RustAdapter {
         rheo_reason::adapter::rust_function_range(source, name)
     }
 
+    fn function_slices(&self, source: &str) -> Vec<(String, usize, usize)> {
+        rheo_reason::adapter::library_function_slices(source)
+    }
+
     fn failure_call(&self, block: &str) -> Option<String> {
         if let Some(at) = block.find("try!(") {
             let start = at + "try!(".len();

@@ -443,6 +443,11 @@
     `run_suite_verdict`, and the warning/receipt pipeline; a table-driven
     conformance test (`every_registered_adapter_answers_the_same_syntax_surface`)
     runs the common syntax surface across all registered adapters.
+- `[x]` **M23 — Fast structural diff refusal and truthful hint.** `changed_functions` now reads one-pass adapter `function_slices` instead of rescanning the whole file per function name; Rust overrides it with `library_function_slices`, making top-level-change refusals linear instead of quadratic. The top-level production refusal `next` step now names consts/structs/derives instead of suggesting a test-only fix. Falsifiers: `a_top_level_const_change_is_not_a_function_target`,
+  `a_structural_refusal_next_step_names_top_level_items`,
+  `every_registered_adapter_answers_the_same_syntax_surface`; `diff_write` 26,
+  `rheo-code` 134, content_gate 8, workspace clippy clean; 25k-line
+  `room.rs` top-level const refusal measured 104s -> 0.56s.
 - `[x]` **M22 — Two-pass sketchable image review.** One CLI/MCP `inspect_media`
   command runs two llama.cpp passes and merges one advisory response:
   - Description pass: sketchable scene paragraph (viewpoint/framing, focal

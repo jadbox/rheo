@@ -2415,7 +2415,7 @@ fn next_step(reason: &str) -> Option<&'static str> {
         )
     } else if reason.contains("the production change is not inside a function") {
         Some(
-            "add an inline `#[cfg(test)] mod tests` at the end, or use a `tests/*.rs` integration test",
+            "the production change is outside any function (for example a top-level const, struct, or derive); move it into a function-level change or edit the top-level item outside the diff gate",
         )
     } else if reason.contains("python syntax") {
         Some("fix the Python syntax named above; the file was not written")
@@ -3738,6 +3738,24 @@ mod tests {
         let before = "pub fn f() -> i64 { 1 }\n";
         let after = "pub fn f() -> i64 { 2 }\n";
         assert_eq!(changed_functions(before, after), vec!["f"]);
+    }
+
+    #[test]
+    fn a_top_level_const_change_is_not_a_function_target() {
+        let before = "pub const N: usize = 1;\npub fn f() -> usize { N }\n";
+        let after = "pub const N: usize = 2;\npub fn f() -> usize { N }\n";
+        assert!(changed_functions(before, after).is_empty());
+    }
+
+    #[test]
+    fn a_structural_refusal_next_step_names_top_level_items() {
+        let hint = next_step(
+            "crates/x.rs: the production change is not inside a function; split the change",
+        )
+        .expect("hint");
+        assert!(hint.contains("outside any function"), "{hint}");
+        assert!(hint.contains("top-level const"), "{hint}");
+        assert!(!hint.contains("inline `#[cfg(test)]"), "{hint}");
     }
 
     #[test]

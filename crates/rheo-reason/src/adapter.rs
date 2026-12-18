@@ -15,7 +15,8 @@ pub use crate::code_phrase::{Language, TranslateError, element_predicate, transl
 pub use crate::code_source::{
     closes_char, code_mask, code_mask_without_templates, declares_unit, documented_contract,
     enclosing_owner_and_trait_at, enclosing_owner_at, function_range as rust_function_range,
-    function_slice, has_block_brace, is_expression, library_function_names, matching_brace,
+    function_slice, has_block_brace, is_expression, library_function_names,
+    library_function_slices, matching_brace,
     normalize_code, opens_regex, skip_regex, strip_block_comments, test_function_slices,
     tests_source, without_tests,
 };
@@ -116,6 +117,18 @@ pub trait CodeAdapter: Sync {
     fn name(&self) -> &'static str;
     fn function_names(&self, source: &str) -> Vec<String>;
     fn function_range(&self, source: &str, name: &str) -> Option<(usize, usize)>;
+    /// Every named function's byte range in one pass. Adapters that can slice
+    /// a source in one parse override this; the default preserves the
+    /// per-name contract for smaller adapters.
+    fn function_slices(&self, source: &str) -> Vec<(String, usize, usize)> {
+        self.function_names(source)
+            .into_iter()
+            .filter_map(|name| {
+                let (start, end) = self.function_range(source, &name)?;
+                Some((name, start, end))
+            })
+            .collect()
+    }
     /// The first fallible call in a loop block. Rust overrides this with
     /// propagation (`?` / `try!`); other adapters scan calls.
     fn failure_call(&self, block: &str) -> Option<String> {

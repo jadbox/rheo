@@ -806,12 +806,16 @@ pub fn changed_tests(language: Language, before: &str, after: &str) -> Vec<Strin
 
 /// The production names whose function source changed between two revisions.
 pub fn changed_functions(language: Language, before: &str, after: &str) -> Vec<String> {
+    let reader = reader(language);
+    let before_slices = reader.function_slices(before);
+    let before_by_name: std::collections::BTreeMap<&str, &str> = before_slices
+        .iter()
+        .map(|(name, start, end)| (name.as_str(), &before[*start..*end]))
+        .collect();
     let mut changed = Vec::new();
-    for name in function_names(language, after) {
-        let Some(after_source) = function_source(language, after, &name) else {
-            continue;
-        };
-        if Some(after_source) != function_source(language, before, &name) {
+    for (name, start, end) in reader.function_slices(after) {
+        let after_source = &after[start..end];
+        if before_by_name.get(name.as_str()).copied() != Some(after_source) {
             changed.push(name);
         }
     }
@@ -1807,6 +1811,19 @@ mod value_chain_tests {
                 .function_range(source, "f")
                 .unwrap_or_else(|| panic!("{} range", path));
             assert_eq!(function_source(language, source, "f"), source.get(range.0..range.1));
+            let slices = reader.function_slices(source);
+            assert_eq!(
+                slices.len(),
+                reader.function_names(source).len(),
+                "{path}: one-pass slices match names"
+            );
+            for (name, start, end) in slices {
+                assert_eq!(
+                    function_source(language, source, &name),
+                    source.get(start..end),
+                    "{path}:{name}"
+                );
+            }
             assert!(function_line(language, source, "f").is_some(), "{path}");
             assert!(reader.explain(source, "f").is_ok(), "{path}");
             assert!(
