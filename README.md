@@ -3,20 +3,22 @@
 **Attested reason over prose and code. No language model in the answer path;
 a model may propose, Rheo heals and admits.**
 
-**Rheo is a CLI and MCP server that keeps a write honest.** Give it a change
-and the goal it claims: Rheo checks both against the project, refuses a
-contradiction with the two sentences that decide it, and repairs the mismatch
-when it can prove the repair. Code and prose go through the same law; nothing
-gets a pass just because a model said so.
+Rheo is a CLI, stdio MCP server, and local OpenAI-compatible service that keeps
+answers and writes honest. Give it a question, a document, a codebase, or a
+change with a stated goal: it answers from attested spans or refuses by name,
+and it admits a change only when a proof, a covering test, or a fresh oracle
+agrees.
 
-- **Code.** It reads a function against its stated goal and its own doc, heals a
-  return/guard/doc mismatch, runs the crate suite, and restores on red.
-- **Prose.** It reads a sentence against the document's claim pack, adds or
-  replaces it only when it introduces no new contradiction, and cites both
-  sides when it refuses.
-- **Structured data.** It parses a proposed JSON or YAML document, reports the
-  shape change against the existing file, and refuses a malformed write with
-  the parser's line and column.
+- **Code.** Reads functions against their contracts and docs, heals return/guard/
+  doc mismatches, runs the crate suite, and restores on red.
+- **Prose.** Rheo reads a PDF or text into claims, definitions, arguments,
+  events, numbers, and a discourse graph; it compacts without changing the ledger.
+- **Generated applications.** Turns a feature document or behavior prompt into
+  a planned, cited program with a per-case test plan, bounded repair, and a
+  replayable receipt.
+- **Learning.** Learns text-free shape, domain, and form models in one
+  append-only movement ledger; every projection is verified and every active
+  contribution is causal or marked advisory.
 - **Answers.** Every admitted claim carries a source span; a missing premise is
   `Unknown` or a named refusal, never a guess.
 
@@ -26,23 +28,17 @@ gets a pass just because a model said so.
 > Form, not magnitude. Observed never upgrades; inference is labelled;
 > unknown abstains.
 
-Rheo reads a document, a codebase, or both into one canonical complex of typed
-facts, laws, intervals, and proofs. It answers from that complex and returns a
-named refusal when the premises are missing. Every admitted fact carries a
-source span; every inference is labelled; every answer is a set of rows you can
-defend, or an explicit `Unknown`.
-
-This repository is `rheo-lde`; the project is **Rheo**; the category is
-**LDE**.
+This repository is `rheo-lde`; the project is **Rheo**; the category is **LDE**.
 
 **Start here:** [Quick start](#quick-start) · [For agents](#for-agents) ·
-[What is proved today](#what-is-proved-today)
+[What is proved today](#what-is-proved-today) ·
+[What it refuses](#what-it-refuses)
 
 **Contents:** [What an LDE is](#what-an-lde-is) ·
+[What Rheo uniquely does](#what-rheo-uniquely-does) ·
 [Two hemispheres](#two-hemispheres-one-agent) ·
-[The six acts](#the-six-acts) · [The discourse graph](#the-discourse-graph) ·
-[The one complex](#the-one-complex) · [What it refuses](#what-it-refuses) ·
-[Philosophy](#philosophy-in-five-statements) · [Read next](#read-next)
+[The six acts](#the-six-acts) · [The one complex](#the-one-complex) ·
+[Philosophy](#philosophy-in-six-statements) · [Read next](#read-next)
 
 ---
 
@@ -55,8 +51,7 @@ cargo build --release
 # First run: fetch the lexicons (WordNet, VerbNet) and check the setup.
 ./target/release/rheo doctor --fix
 
-# One command, six acts, on a scratch copy of a bundled crate
-# (no corpus needed; the demo writes to the copy).
+# One command, six acts, on a scratch copy of a bundled crate (writes the copy).
 scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo demo "$scratch"
 
@@ -64,6 +59,7 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo ask book.pdf "who was possessed?"
 ./target/release/rheo ask book.pdf "how many summarize events"
 ./target/release/rheo ask book.pdf --overview
+./target/release/rheo ask "what is my current operating system?"
 
 # Exact arithmetic, LP, linear algebra, logic riddles, and seeded probability.
 ./target/release/rheo ask "What is 12% of 80?"
@@ -81,16 +77,18 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # clean targets behind the suite gate and .rheo/undo snapshot.
 ./target/release/rheo optimize .
 
-# A whole-file change (the common case): the goal, the suite, and a red-before.
+# A whole-file change: goal, suite, and red-before.
 ./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
 
-# A multi-file patch: the receipt, the suite, the red-before, then the copy.
+# A multi-file patch: receipt, suite, red-before, then copy.
 ./target/release/rheo heal --diff change.patch --goal "returns the sum of values" --write
 
-# Feature document or explicit Feature: prompt → reviewed, cited additive code.
-# Preview is the default; --write applies only through the ChangeSet gate.
+# Feature document or explicit Feature: prompt -> planned, tested, cited code.
+# Preview is the default; --write applies only through the ChangePlan gate.
+./target/release/rheo generate --review doc.md
 ./target/release/rheo generate doc.md --root ./new-project --json
 ./target/release/rheo generate doc.md --root ./new-project --write
+./target/release/rheo ask "build a 20x20 maze with ghosts, pellets, score, and arrows into /tmp/maze-demo"
 
 # Project-level, guide-first, read-only.
 ./target/release/rheo ask "report ./"
@@ -106,18 +104,29 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 # Global library: add once, ask by name.
 ./target/release/rheo add book.pdf
 ./target/release/rheo ask books "does any of the books mention gold?"
+./target/release/rheo ask -p "what is a closure in Rust?" --reader books
 
-# Learn a text-free shape model locally (stored under ./models/, git-ignored).
+# Learn text-free shape/domain/form models locally (stored under ./models/).
 ./target/release/rheo train library            # shape + domain models
 ./target/release/rheo train crates/rheo-host
-./target/release/rheo train usage --root .
 ./target/release/rheo train domains library    # domain model only
-./target/release/rheo train domains --root docs
-./target/release/rheo model stats
-./target/release/rheo model construction
-./target/release/rheo model domains
-./target/release/rheo model retract <domain_id> --reason "..."
+./target/release/rheo train usage --root .
+
+# Inspect and move the learned forms: verify, stats, findings, ledger, movement,
+# unfold/enfold round-trip, and lower-level feedback.
 ./target/release/rheo model verify
+./target/release/rheo model stats
+./target/release/rheo model findings "ownership"
+./target/release/rheo model ledger
+./target/release/rheo model movement
+./target/release/rheo model unfold game_loop --surface plan
+./target/release/rheo model enfold game_loop --source docs/guide.md --span p3
+./target/release/rheo model feedback game_loop --outcome "test failed" --witness "cargo test"
+./target/release/rheo model retract <domain_id> --reason "..."
+
+# Advisory image or short-video assessment (local VLM, never attested).
+./target/release/rheo ask "assess shot.png"
+./target/release/rheo ask "assess clip.mp4"
 ```
 
 Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction, `3`
@@ -125,8 +134,11 @@ error. `--json` returns `status`, `reason`, and `rows`; `rows` is empty unless
 the status is an answer.
 
 The launch gate is `scripts/release-gate.sh`: build, clippy with `-D warnings`,
-the strict workspace suite, the bundled demo, and `doctor`.
+the strict workspace suite, the bundled demo, and `doctor`. The strict gate
+turns absence into a failure: a missing corpus, lexicon, or binary is named,
+never silently green.
 
+---
 
 ## What an LDE is
 
@@ -139,11 +151,11 @@ A(prompt) = (answer, support, status)
 ```
 
 The prompt compiles to a goal; the engine observes, verifies, compacts,
-summarizes, heals, or generates over the complex; `answer` is a projection of
-that work, `support` is the spans and premises, and `status` is the claim's
-provenance: `proved`, `supported`, `hypothetical`, or `refused`. The wire
-envelope has its own status (`ok`, `unknown`, `refused`); a contradiction is a
-`reason_code` with exit `2` (decision 0215).
+summarizes, heals, or generates over the complex; `answer` is a projection, and
+`support` is the spans and premises. The status is the claim's provenance:
+`proved`, `supported`, `hypothetical`, or `refused`. The wire envelope has its
+own status (`ok`, `unknown`, `refused`); a contradiction is a `reason_code` with
+exit `2` (decision 0215).
 
 | Dimension | LLM | LDE (Rheo) |
 |---|---|---|
@@ -154,198 +166,200 @@ envelope has its own status (`ok`, `unknown`, `refused`); a contradiction is a
 | **Answer** | fluent text | text + support + status |
 | **Evidence** | none by construction | exact spans, proofs, certificates |
 | **Uncertainty** | a confident guess | `Unknown` or a named refusal |
-| **Change** | retrain or replace the model | add or retract a source; the ledger updates |
+| **Change** | retrain or replace the model | add or retract a source; projections update |
+| **Learning** | parameters | text-free forms/domains in one movement ledger |
 | **Audit** | a token has no source | every claim traces to a span |
-| **Strength** | breadth and fluency | correctness and auditability |
 | **Failure** | confabulation | refusal |
+
+Rheo is also not a proof solver or an NLP pipeline. A solver begins with formal
+axioms already supplied; an NLP stack extracts or ranks text but has no shared
+proof/change order. Rheo is the layer that observes sources into one complex,
+derives lawfully, projects prose and code through one spec, learns text-free
+forms with causal receipts, and gates every change by a witness. The full
+comparison is in the [whitepaper §2](./docs/whitepaper.md#2-position-what-an-lde-uniquely-composes).
 
 **An LLM can propose; Rheo heals and admits.** A proposal is a `(goal,
 change)` pair. Rheo reads the goal as a `Spec` and the change as a
-`Body`/`Spec`; the change is admitted only when the two are the same operation
-and the goal does not contradict the attested complex. A mismatch is a
-two-citation finding: Rheo completes a missing test or guard, narrows an
-overbroad diff, or repairs a contradiction, and keeps the original in the
-ledger. The goal is the authority.
+`Body`/`Spec`; admission requires the same operation and no contradiction with
+the complex. A mismatch is a two-citation finding, not a pass.
 
-`receipt --assess FILE:FN --goal CLAIM` compares; `--heal` previews;
-`heal ... --write` applies through the crate suite and restores on red. The
-prose half is `receipt --assess FILE --prose --goal CLAIM`. Ten adversarial
-cases are in `tasks.md`.
+## What Rheo uniquely does
 
-## What is unusually strong
+### Cited answers, or a named refusal
 
-These are the capabilities worth leading with, each with a witness and a
-boundary:
+Every claim carries a span, a tier, and a proof or receipt. There is no model
+in the answer path. Missing premises are `Unknown`; malformed prompts are
+`Refused`; a contradiction cites both sides. The same envelope is shared by
+CLI, MCP, and the OpenAI service.
 
-- **A cited answer or a named refusal.** Every claim carries a span, a tier,
-  and a proof or a receipt. There is no model in the answer path; a missing
-  premise is `Unknown`, not a fluent guess.
-- **One representation for prose and code.** A claim, an effect, a contract, a
-  span, and a fold are the same object. A prose claim and a code body are the
-  same operation when their `Spec`/`Body` key is equal; the judgment runs both
-  ways (`prose → spec → code`, `code → contract → prose`).
-- **Proof-carrying compaction.** A cut is legal only when the re-read
-  claim/event/number ledger is unchanged, or when a checked derivation retains
-  its premises. `.rheom` and cut certificates replay offline; a tampered step
-  fails even if the header is recomputed.
-- **Certified rewrites.** A code rewrite is an e-graph proof, a CEGIS
-  certificate, a compiled differential, a covering test, and a red-before
-  digest. A seeded mutant that survives is `Unknown`, never `Live`.
-- **Derivation, not retrieval.** Definitional chains, class/property
-  inheritance, Cesare/Darii/Ferio/Festino/Baroco/Dimatis, modus ponens and
-  modus tollens, and transitive reduction produce two-premise proofs with
-  spans; a stated conclusion is cut, an unstated one is a labelled derivation.
-- **A discourse graph that argues.** Definition, comparison, why, example, and
-  passage retrieval answer with exact cites or refuse. A contradiction is a
-  two-citation receipt; quoted speech is attributed, not asserted; a
-  cross-page action is a revision.
-- **A global library with a ranked CLI winner.** Add files or folders once; a
-  normal CLI prose question ranks the searchable documents and loads one
-  entry. `--reader NAME` narrows the pool to one entry (e.g. `rheo ask -p
-  "what is a canvas element" --reader html5-pocket-reference.txt`), and `--all`
-  is the explicit scope quantifier, not the default. `rheo serve` without
-  `--reader` keeps the whole-library scope (decision 0134). The library is the
-  domain, not truth.
-- **A learned shape model, not a corpus compression.** `rheo train library`
-  and `rheo train <dir>` write ignored `./models/shape-model.rheom` plus a
-  companion `shape-model.manifest.json` that caches trained file hashes and
-  extractor version. The model stores only normalized schemes, typed slots,
-  relation edges, and provenance digests/locators — no prose, definitions, or
-  code bodies. Unchanged files are skipped by content hash; changed files are
-  re-analyzed and new shapes are merged append-only under a new `parent_id`.
-  Learned shapes are `Inferred` proposals: they can reorder library
-  candidates for the question form (and report the `model_id` on the answer),
-  but proofs, source spans, suites, and `ChangePlan` gates remain the authority.
-  **Construction shapes** (`scheme: construction`) carry a nested role skeleton
-  such as `Seq[Init, Loop(condition, Seq[Input, Logic, Render])]`, typed slots,
-  phase constraints, surface bindings, and witnessed `composes_with`/`generalizes`
-  edges; LGG requires specialization back to both witnesses. The bounded
-  codegen consumer matches `game_loop` against a prompt, refuses a missing role
-  by name, emits a deterministic Rust crate through the existing `ChangePlan`
-  gate, and runs headless tick tests (init once, input changes state, resolve
-  once per tick, render observes post-resolution state). Source documents also
-  learn slotified `rule`/`law`/`equation` form shapes plus a compact line-range
-  section index; domain training uses matching `rule`/`law`/`equation` sections
-  to choose per-section extraction windows without storing source text.
-- **A learned domain model, not copied prose.** `rheo train domains library`
-  or `rheo train domains --root DIR` writes ignored
-  `./models/domain-model.rheom` plus its manifest. A domain is a
-  typed theory with canonical laws/rules compiled through the one `DomainPack`
-  evaluator, source digests/locators, and an `Inferred` or scoped `Declared`
-  tier; no source paragraphs or definitions are stored. Candidates are
-  quarantined with named causes (`no_expectation`, `type_mismatch`,
-  `counterexample`, `no_laws`, `description_only`, `unlicensed_source`, ...)
-  unless they fill a typed expectation from existing domain or construction
-  knowledge; promotion records a `ModelPlan` receipt naming the expectation,
-  witness, and source hash. Model-only `ask` answers synthesize a canonical
-  structural definition labelled `Inferred` with `model_id` and support digests;
-  verbatim quotes refuse `no_licensed_source` without a licensed source.
-  Shape-derived expectations carry the origin shape-model version and promotions
-  record verifiable domain→shape links; `rheo model verify` checks both models
-  and refuses dangling/stale cross-links. Both models share one learning
-  substrate (`rheo_host::learn`) for source collection, PDF mirror resolution,
-  canonical IDs, atomic pair saves, cache checks, and form/section parsing.
-  Domain extraction is deliberately precision-first: books without a
-  coherent canonical rule/equation theory never become active domains. A
-  prose-only book with typed concepts/relations is quarantined as a text-free
-  lexicon (`no_laws`, `lexicon-*` pack) for later law/expectation assembly;
-  bounded natural conditionals (`If/When <copula/has atom>, then <atom>`) and
-  unconditional copula/has sentences become canonical `classified_as` /
-  `has_property` rules and facts. A conditional theory promotes only after an
-  explicit typed expectation (a `requires` relation or construction role) and
-  the `DomainPack` derivation gate; the learned conditional form guides
-  extraction, never supplies a domain expectation by itself. A candidate needs
-  a non-generic domain head and at least one law anchored to that head or a
-  declared concept/kind; generic heads (`entity`, `great_example`, ...) and
-  rule-local examples refuse (`untyped_domain_head`, `unanchored_theory`).
-  `rheo model retract <domain_id>` appends a retraction receipt so a false
-  positive stays in history but no longer answers. Compound, negated, pronoun,
-  or non-copula clauses refuse instead of guessing. Library PDFs train through
-  their fresh text mirrors without storing source prose.
-- **Structured library induction and automated admission.** One shared
-  document outline (`doc_outline`) owns normalized lines, markdown headings,
-  fences, and recipe spans; one declarative schema table (`schema`) owns
-  routes, upper-ontology kinds, role expectations, cue aliases, and allowed
-  kinds. Structured books (recipe `Problem`/`Solution` blocks, page-form shell
-  outlines with `$ ` prompts, page-form technical language declarations,
-  generic markdown headings/bullets/declarations, and numbered page outlines
-  with explicit definition/axiom/theorem/proposition/article/section claim
-  blocks) emit text-free typed units
-  and an `AdmissionEvidence` receipt stored once in the model evidence ledger.
-  Ranked schema projections record structural density, heading cues, and
-  distinct vocabulary cues; the highest supported projection supplies the
-  primary schema and secondary projections remain evidence for cross-domain
-  contributions. The structural router supplies schema expectations
-  (`router:markup`, `router:shell`, `router:language`, ...), so root domains
-  need no authored `expects/3`. Admission requires normative
-  support, typed relations/recipes/signatures, 100% span replay, held-out
-  section precision/recall ≥90% from training-only roles/types, and
-  consistency; failures quarantine by
-  name, stale auto-domains auto-retract with receipts, and license is
-  provenance only. A pure admission-plan function decides auto quarantine,
-  retraction, expectation, and supersession. Optional
-  `<source>.proposals.json` sidecars accept LLM-proposed units only after
-  `line:N` replay and label failures `Hypothesized`. Code regions (fences and
-  page-form code blocks) bound JS/TS declarations so recipe examples and math
-  notation do not route a book as a language. Reference-style markup books
-  extract bare element/attribute entries without recipes; HTML5 Pocket
-  Reference links as `covered_by html5`. Library v25 yields auto domains
-  `html5`, `bash`, `go`, `rust`, `ethics`, and `bun` alongside the blessed
-  branches; `calculus`, `constitution`, `wgsl`, and the HTML5 reference become
-  `covered_by` links without overwriting blessed domains, and scoped
-  `invokes_command`/`uses_term`/`example_instance`/`implements_contract`
-  contributions feed active domains without polluting target packs. Explicit
-  theory claims emit `asserted_claim` rules alongside the anchored
-  `uses_component` fallback; shape-model section forms guide theory claim
-  exploration (`shape_forms` evidence), and domain-discovered generic forms
-  flow back as domain-neutral shape records/provenance while the shape model
-  stays free of domain names/kinds/laws. One declarative shape-schema table
-  owns slots/cues, surface bindings carry cues with source hashes, and `model
-  stats` reports support by scheme with supported shapes ranked ahead of
-  single-source witnesses; repeated family shapes generalize via LGG with
-  witnessed `generalizes`/`specializes` edges, and form retrieval can consume
-  support-ranked shape cues. The domain model carries canonical term and
-  claim/rule fingerprint ledgers with distinct-source support, exact spans, and
-  named conflict/consistency receipts; duplicate books resolve to verified
-  `covered_by` witnesses by name or evidence overlap; `model stats` publishes
-  ledger support histograms and receipt counts. Domain training orders sources
-  by curiosity, gates deterministic hypotheses on held-out/counterexample
-  evidence, records usefulness ablations and two-way model exchanges, and
-  prints the exploration table. One append-only `learning-ledger.rheom` records
-  observe/propose/judge/conflict/exchange/ablation events; `rheo model ledger`
-  inspects the chain, cache hits require source observation events, and
-  `model verify` replays ledger projections; `rheo ask --model-only` answers
-  from the trained model even when library books exist, and `rheo model findings
-  [QUERY]` / `--code FILE` expose canonical term, claim, form, and code-contract
-  findings with exact spans. Manifest/report partitions explain
-  each source as admitted, covered_by, quarantined, refused, or no structured
-  surface.
+### One representation for prose and code
 
-- **Authored core and blessed branch domain packs.** `domains/core.rhl` is a
-  blessed canonical DomainPack for bootstrapping: upper-ontology terms/relations,
-  core rules, and typed `expects/3` role expectations. `domains/catalog.json`
-  declares blessed branches with required license/curator/source/parent
-  metadata and held-out derivations verified at load: formal logic (forall x:
-  Calgary, CC BY 4.0), mathematics, calculus (OpenStax Calculus Volume 1,
-  CC BY 4.0), Clifford algebra, common law (Blackstone, public domain),
-  constitutional law (US Constitution, public domain), and WGSL
-  (`tour-of-wgsl.md`, BSD-3-Clause). Parent packs may declare child role
-  expectations; a pack's own expectation cannot approve its own candidate.
-  `rheo train library` trains shape + domain models and defaults to core +
-  catalog when present (`rheo train domains library` is domain-only;
-  `--core FILE`, `--blessed-catalog FILE`, `$RHEO_DOMAIN_CORE` override).
-  Text normalization (`learn::normalize_text`/`normalize_document` and
-  `ocr_noise_reason`) repairs ligatures/soft hyphens/NBSP/repeated page
-  furniture and skips damaged OCR lines while keeping line citations stable.
-- **One envelope across CLI, service, and MCP.** The same status, rows, cites,
-  reason code, and `next` step; an older sibling reader is a `stale_reader`
-  refusal, not a silent old-shape answer.
-- **Deterministic and local.** The engine is CPU-only, starts no process, and
-  is content-addressed. A change is an interval; a repeated claim is one atom
-  with many spans.
+A claim, an effect, a contract, a span, and a fold are the same object.
+`CoreIR` lowers bodies to eight primitives (`Atom`, `App`, `Let`, `Branch`,
+`Fold`, `Loop`, `Seq`, `Law`); `Spec::key()` is ordered effects without spans;
+a prose claim and a code body are one operation when their keys are equal. The
+paired fixture table gates prose → spec → code and code → contract → prose.
 
-The measured state, the open acts, and the losers are in
-[`tasks.md`](./tasks.md); the boundaries are in **What it refuses** below.
+### Proof-carrying compaction and certified rewrites
+
+Compaction is not summarization. A cut is legal only when the re-read
+claim/event/number ledger is unchanged, or when a checked derivation retains
+its premises; `.rheom` and cut certificates replay offline. A rewrite is an
+e-graph proof, a CEGIS certificate, a compiled differential, a covering test,
+and a red-before digest. A surviving seeded mutant is `Unknown`, never `Live`.
+
+### Discourse, direct clause frames, and exact complex prompts
+
+- **Discourse graph.** `define`, `compare`, `why`, `example`, and retrieval
+  cite exact spans or refuse. Quoted speech is attributed; a cross-page action
+  is a revision; a contradiction needs a shared proposition and two citations.
+- **Direct questions.** Ordinary wh/auxiliary questions are answered from typed
+  clause frames over a declared frame pack, with named missing slots or
+  attested kinds/properties; out-of-shape prompts fall through or refuse.
+- **Exact complex prompts.** Rational linear algebra, linear word problems,
+  deductive logic, ordering, and finite knights/knaves riddles run as exact
+  prompt semantics with clause citations, not library guesses. CLI, MCP, and
+  the service share the same projection.
+
+### Learning as active information, not a corpus compression
+
+`rheo train` learns a text-free shape model and a typed domain model in ignored
+`./models/`. A shape is a canonical scheme, typed slots, normalized effect or
+discourse pattern, provenance locator, and `Inferred` tier; no source prose,
+verbatim definitions, or code bodies are stored. Domain candidates must compile
+through `DomainPack`, carry a non-generic anchored theory, and pass a held-out
+derivation gate; prose-only books quarantine as text-free lexicons rather than
+becoming active domains.
+
+The newer architecture unifies learning as a **holomovement**:
+
+- **One append-only learning ledger.** Observations, proposals, judgments,
+  conflicts, exchanges, ablations, retractions, feedback, query participation,
+  and enfolded distinctions live in `learning-ledger.rheom`. Shape, domain,
+  structural, guide, and form-catalog views are verified projections of that
+  movement; one `CompiledModelSnapshot` carries one snapshot digest and one
+  holomovement digest. A snapshot can reconstruct its layers from ledger
+  projections; a stale or disagreeing projection refuses.
+- **Enfold and unfold.** `rheo model unfold <form|key> --surface NAME` projects
+  one canonical form key to prose, code, plan, test, answer, game loop, CLI
+  pipeline, HTTP route, or storage flow. Re-enfolding returns the same key,
+  spans, relations, scope, body, and counterexamples. `model enfold` attaches a
+  cited source span.
+- **Higher forms and two-way feedback.** Anti-unification derives higher forms
+  across domains and must reconstruct both parents. Lower verified outcomes
+  (failed tests, contradictions, counterexamples) feed back to revise or retract
+  the governing form or domain insight through the same tiered ledger.
+- **Active-information receipts.** A `ProgramPlan` and `GeneratedProgram` link
+  every emitted template, function, test, and answer artifact to the premise
+  that guided it. A learned form that changes a plan/template/layout/code/test
+  digest is causal; an unmatched citation is demoted to advisory. Participation
+  names active forms, latent eligible forms with missing requirements,
+  conflicts, and falsifiers. Mirror reports name scope, omissions, assumptions,
+  and revision triggers. `rheo model movement` publishes the full movement with
+  denominators and a stable digest.
+- **Model proposals stay bounded.** Learned forms may reorder library
+  candidates only under a guarded margin and may guide plans through the
+  catalog; they never supply a citation, upgrade a tier, or enter codegen
+  without the ordinary proof, test, and `ChangePlan` gate. `model retract` and
+  `model feedback` keep false positives in history but remove them from
+  answers.
+
+### Generated applications and the testing planner
+
+`rheo generate` and `rheo ask "build ... into ..."` turn a feature document or
+explicit behavior prompt into cited, deterministic code:
+
+- **One application plan IR.** Board, CLI, HTTP, storage, and game backends
+  share `ProgramPlan`/`PlanSurface` and a capability partial order. Learned
+  templates, laws, spatial/kinetic forms, and construction forms reach non-game
+  code; a learned template changes the emitted plan/code/test and is recorded
+  causally, not as a comment.
+- **Form concepts, not product names.** `game_loop` is the generic stateful
+  turn loop; `maze`, `collect`, `chase`, `move`, `cli_pipeline`, `http_route`,
+  and `storage_flow` refine it by obligations. Renaming a template or game
+  keeps the same form; dropping an obligation refuses. Presentation is explicit
+  input (`Graphics:`/`graphics:`); unknown graphics tokens refuse.
+- **Per-case `TestPlan` and `TestReport`.** A deterministic plan names typed
+  actions and assertions; one runner executes process/shell/HTTP/display
+  drivers and text/file/SQLite/frame/OCR observers in isolated directories.
+  Every assertion is `matched`, `mismatch`, or `refused`; missing tools refuse
+  before write; OCR reuses one shared Tesseract path. Reports are written under
+  `.rheo/reports/<plan_id>.json` and pinned by stable digest in the
+  `change-plan/v1` receipt; `receipt --verify --replay` re-runs the plan.
+- **Bounded repair.** A failed pass may re-emit templates through the same
+  writer and re-run, capped at three iterations (or lower via
+  `RHEO_TEST_ITERATIONS`). A generated tree is a projection: edit the
+  generator, never the generated file.
+- **Honest families.** Authored maze/collect/chase/move game surfaces, CLI,
+  HTTP, storage, and construction plans are measured; arbitrary prose-to-app
+  synthesis is not. Unsupported domain nouns (for example `tower defense`) and
+  missing concepts (path-following, projectile, placement) refuse by name.
+  User testing and remaining limits are recorded in
+  [`docs/experiments/2026-12-17-rust-game-user-testing.md`](./docs/experiments/2026-12-17-rust-game-user-testing.md).
+
+### Change safety: one `ChangePlan`
+
+Every mutation — `optimize`, `heal`, `generate`, structured/content writes,
+typed `change`, and agent edit plans — uses one transaction. A
+`ProjectSession` pins the root, policy, frozen paths, skipped directories, and
+content snapshot; `WorkspaceView` caches derived reports behind that snapshot
+and refuses stale reads. An `OracleSpec` declares the command/shell/postcondition
+and baseline policy; `witness` captures red-before, compile behavior, output
+digests, and after-images.
+
+`ChangePlan` records a deterministic plan hash, cited rows, before/after
+hashes, one `.rheo/undo` snapshot, one fresh oracle pass, restore-on-red, and a
+`change-plan/v1` receipt under `.rheo/plans`. `receipt --verify` checks the
+plan hash, fresh-oracle flag, witness, contract digest, and current after-images;
+historical receipts verify through `parent_plan_hash` lineage; `receipt --verify
+--replay` re-executes the witness. `gate --plan` accepts a verified applied plan
+as its witness; `undo` restores a mixed plan byte-for-byte only when post-plan
+hashes still match.
+
+Deletion is a separate certified path: `optimize --write` deletes only
+versioned-clean targets where compiler `dead_code`, zero LSP references, and the
+name-scan guard agree; codegen/heal never emit `Delete`; `undo` is a session
+snapshot, version control is durable recovery. API reuse is compiler-verified
+through LSP before templates or refusal.
+
+### Library, service, and surfaces
+
+- **Library as domain.** Add plain files or folders once; CLI prose questions
+  rank searchable documents and load one winner, `--reader NAME` narrows to one
+  entry, `--all` is the explicit multi-document quantifier. `rheo serve` without
+  `--reader` keeps the whole-library scope (decision 0134). Source titles
+  matching the whole question term rank first; a trailing context qualifier
+  (`closure in Rust`) scopes title-matching sources while other members remain
+  in coverage as named clean negatives (decision 0225). Reader children are
+  bounded by a wall-clock budget, killed/reaped on expiry, and return a named
+  refusal that releases the lock.
+- **One shared turn pipeline and parity gate.** Normal chat turns share one
+  typed `TurnOutcome` in `rheo-host::turn`; CLI, MCP, and OpenAI service render
+  the same status/reason/rows/cites. The surface-parity gate exercises plain,
+  JSON-directive, soft-assertion, writing, and attachment prompts across all
+  three. Explicit CLI-only operations remain named delegated boundaries.
+- **Observed host facts.** The service, CLI, and MCP answer narrow local
+  environment intents (OS/kernel/arch, cwd, hostname, user, home, shell, CPU,
+  memory, local date/time) from observed host state, not from the library.
+- **One verified snapshot.** Shape, domain, structural, guide, ledger
+  projections, and form admissions compile into one verified snapshot digest;
+  answers and receipts pin it, and a changed layer invalidates the cache or
+  refuses. Reads of `model_snapshot` in service completions verify the snapshot.
+- **Trace logs.** One JSONL event per request carries full params, output
+  sample, character count, error, time, and a plain-text raw-answer sidecar;
+  logs are diagnostic, never answer authority.
+
+### Media assessment (advisory)
+
+Images and short videos can be assessed by a local vision model. For video and
+still review, a deterministic temporal scan runs before the model: it decodes
+native frames, scores persistent unstable regions and localized transition
+spikes, and passes the telemetry to the review prompt. Review prompts require a
+visible scene inventory, a visual-language/vibe reading anchored to visible
+cues, critical checks for patterned surfaces and geometry, and an explicit
+`VERDICT:` line. Two global inspection slots bound llama.cpp calls across
+processes. Panel counts above two, or a tiled composite over two frames, refuse.
+This is advisory observation, never attested reasoning.
 
 ## Two hemispheres, one agent
 
@@ -358,7 +372,10 @@ The division is pattern vs. derivation, not model vs. engine.
 
 Neither is the whole agent. An LLM without Rheo is a confident draft with no
 witness; Rheo without the LLM is a gate with nothing to admit. Together:
-**propose, heal, admit.** The metaphor names two strengths, not brains.
+**propose, heal, admit.** In learning, the same relation is the **movement**:
+source distinctions are enfolded into forms, forms unfold across surfaces,
+active contributions change code/plans/tests, and verified feedback revises
+the forms or retracts them.
 
 The LDE is not better at everything. It is better where a wrong answer is
 expensive and a cited refusal is useful. It predicts the derivation, not the
@@ -372,20 +389,21 @@ labelled, every act a witness, every unanswered question a named refusal.
 | Act | The question | The witness | Example |
 |---|---|---|---|
 | **Observe** | What does the source say? | Every clause has a span; unparsed input is kept. | `rheo ask book.pdf "who was possessed?"` |
-| **Verify** | Is it consistent and supported? | A two-citation receipt, a checked proof, a green oracle. | `rheo ask "check src/lib.rs:fn"` |
+| **Verify** | Is it consistent and supported? | A two-citation receipt, a checked proof, a green oracle, a matched test case. | `rheo ask "check src/lib.rs:fn"` |
 | **Compact** | What is the smallest set of distinctions? | A re-read ledger diff of zero, or the suite and the oracle. | `rheo ask "simplify src/lib.rs"` |
 | **Summarize** | What is the essential form? | Exact spans; a labelled lossy projection, not the invariance witness. | `rheo ask book.pdf --overview` |
-| **Heal** | What is the minimal repair? | The covering test red before, green after. | `rheo-lint --fix .` |
-| **Generate** | What body realizes the spec? | A cited `FeatureSpec`, deterministic generator, and the project suite. | `rheo generate doc.md --write` |
+| **Heal** | What is the minimal repair? | The covering test red before, green after; restore on red. | `rheo-lint --fix .` |
+| **Generate** | What body realizes the spec? | A cited `FeatureSpec`, `ProgramPlan`, active-information graph, `TestPlan`/`TestReport`, and the project suite. | `rheo generate doc.md --write` |
 
 `rheo demo <DIR>` runs all six through the shipped binary; each line cites, and
 `acts: 6/6` with `unsupported: 0` is the gate.
 
 The acts are not a pipeline: one complex, many projections. **Observe** is the
-reader and census; **Verify** the contract, consistency, certificate, and
-reference checks; **Compact** the cut; **Summarize** the labelled reading
-render and cited essence; **Heal** the red→green repair; **Generate** the
-inverse `Spec` → body/route/sentence, proved by the same key.
+reader, frames, and census; **Verify** is contract, consistency, certificate,
+reference, and test checks; **Compact** is the cut; **Summarize** is the
+labelled reading render and cited essence; **Heal** is red→green repair;
+**Generate** is `Spec`/form → body/route/sentence/plan/test, proved by the same
+key and oracle.
 
 ## The discourse graph
 
@@ -397,15 +415,15 @@ rheo-discourse docs/philosophy.md \
 ```
 
 `define`, `compare`, `why`, `example`, and retrieval. A comparison is the
-minimal contrast naming both sides; a retrieval prefers a definition or
-contrast; a why-question matches the argument's conclusion by the span-free
-`Spec` key. Every quote is a span; an unanswered question is a refusal.
+minimal contrast naming both sides; retrieval prefers a definition or contrast;
+a why-question matches the argument's conclusion by the span-free `Spec` key.
+Every quote is a span; an unanswered question is a refusal.
 
 The OpenAI service answers the same over an attached text. Attached code uses
-the declaration line for `explain`/`describe`/`audit` and `check lib.rs:fn`.
+the declaration line for `explain`/`describe`/`audit` and `check lib.rs:fn`;
 `report <dir>` returns the cut ledger; a library term comparison returns the
-cited JSON envelope. An `update function ...` chat turn is read-only; `...
-and overwrite` applies it through the suite.
+cited JSON envelope. An `update function ...` chat turn is read-only unless
+`... and overwrite` applies it through the suite.
 
 ## The one complex
 
@@ -415,18 +433,17 @@ a prose mechanism and a code body can be the same operation. `Spec`, `Effect`,
 and `Span` carry the claim, its effects, and its source; `Spec::key()` is the
 ordered effects without the span, and the sentence is provenance.
 
-The same key crosses domains: a real map+reduce and an authored claim; the real
-`exclusive::discover` filter_map and an authored claim; a real guard and a state
-claim; a conditional value and a guard-return; the lint's route spec and its
-SQL body. A composed route spec (`kind: composed`) synthesizes one SQL
-statement and one witness. The paired table covers 21 accepted operations, names
-0 open gaps, and pins 4 tested refusals with falsifiers; a new unpaired
-operation fails the gate.
+The same key crosses domains: a real map+reduce and an authored claim; the
+exclusive `filter_map` and an authored claim; a real guard and a state claim; a
+conditional value and a guard-return; the lint's route spec and its SQL body. A
+composed route spec (`kind: composed`) synthesizes one SQL statement and one
+witness. A new unpaired operation fails the gate.
 
 The guarantees:
 
 - **Exact finite closure** — function-free Datalog with a least fixpoint:
-  decidable, reproducible, order-independent.
+  decidable, reproducible, order-independent. The materialized closure is the
+  table; it is the query path.
 - **Provenance per derivation** — every answer points at a rule, premise, and
   span.
 - **A checked certificate** — `.rheom` carries the closure and hashes; `check`
@@ -434,93 +451,133 @@ The guarantees:
 - **State as an interval** — change is not contradiction; `--as-of` decides.
 - **`Unknown` is an answer** — a well-formed question the ledger cannot settle
   abstains with the missing link, never a zero or a guess.
-- **Every cut and rewrite carries a witness** — prose re-extracts the ledger
-  and demands zero diff; code demands a green suite plus a live oracle; logic
+- **Every cut and rewrite carries a witness** — prose re-extracts the ledger and
+  demands zero diff; code demands a green suite plus a live oracle; logic
   demands an unchanged closure hash and a verified proof.
+
+Architecture in one line: `rheo-core` owns pure laws; `rheo-reason` owns the
+complex, forms, and proofs; `rheo-host` owns host I/O, snapshots, learning, and
+witnesses; `rheo-read`/`rheo-read-plugins` own prose observation; `rheo-code`
+and language adapters own code reading and construction; `rheo-library`,
+`rheo-effect`, `rheo-tool`, `rheo-serve`, and `rheo-cli` own the boundary. The
+full store authority map is in
+[`docs/architecture-stores.md`](./docs/architecture-stores.md).
 
 ## What is proved today
 
-The measured state is in [`tasks.md`](./tasks.md); the demos are
-[`docs/experiments/2026-12-11-six-step.md`](./docs/experiments/2026-12-11-six-step.md)
-and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-discourse.md).
+The current task list and measurements are in [`tasks.md`](./tasks.md); the
+design laws are in [`docs/whitepaper.md`](./docs/whitepaper.md); the archive of
+the last two days is under [`docs/archive/`](./docs/archive/).
 
-**Code and contracts.**
+**Code, change, and receipts.**
 
 - Surface classes: two-citation `contradicted`, `duplicate`, and `inert`
-  receipts; `rheo-lint --routes` prints them. A public verb whose body is a
-  read is `contradicted`; a local sum is coherent.
+  receipts; `rheo-lint --routes` prints them. A public verb whose body is a read
+  is `contradicted`; a local sum is coherent.
 - Six-step: one Rust project ran observe, verify, compact, summarize, heal
   (red 7 vs 6 → fold), and generate (`count_values` + test, suite green). The
-  same fixture took a **49.0%** duplicate+dead cut with a replayed certificate.
-- Cut: cockpit `qoder_native_profile.rs`, 227 lines, **100%**, 6 compiler dead
+  same fixture took a 49.0% duplicate+dead cut with a replayed certificate.
+- Cut: cockpit `qoder_native_profile.rs`, 227 lines, 100%, 6 compiler dead
   items, suite green before and after. `report` prints removed/retained spans,
-  the covering-test oracle, the suite, and the lines/chars removed; a prose
-  document adds the cut sentence/page, retained first page, zero-diff oracle,
-  and characters removed.
-- Verify/heal: the LSP reference oracle returns `Live`/`Dead`/`Unknown` (a
-  missing server is `Unknown`, not `Dead`); `check cut` replays a recorded cut
-  without re-running it; `repair/v1` records the red/green/edit digests, the
-  frozen covering test, and the undo. Real red→green repairs include glow,
-  miniflux `parseItemIDsFromRequest`, and the `clifford` `# Safety` docs.
+  the covering-test oracle, the suite, lines/chars removed; prose adds the cut
+  sentence/page, retained first page, zero-diff oracle, and characters removed.
+- Verify/heal: the LSP reference oracle returns `Live`/`Dead`/`Unknown`; `check
+  cut` replays a recorded cut without re-running it; `repair/v1` records the
+  red/green/edit digests, frozen covering test, and undo. Real red→green repairs
+  include glow, miniflux `parseItemIDsFromRequest`, and the `clifford` `# Safety`
+  docs.
 - Generate: quantifier, `first`, `group_by`, `dedup`, and composite
   filter+map+sum requests write the body and a derived covering test; the
-  applied crate is 2 green; expected values are evaluated from the body.
-- Feature codegen: `rheo generate` parses explicit `Feature:` rows, reviews
-  them against a project, and previews cited `Generate` rows; `--write` applies
-  through the `ChangeSet` gate. Authored game-codegen corpus: the Pacman
-  document (8 features, 1 program row) generates the maze family with 17
-  non-test bodies and 9 tests, reviewing 8/8 implemented; a paddle-ball-brick
-  prompt selected by behavior (paddle + ball + brick, not the name) generates
-  11 non-test bodies and 8 tests. Name-only "breakout" and pong's
-  bouncing-ball motion are named gaps; this is not general game synthesis.
-- **Certified dead-code compaction.** `optimize <dir>` previews removable dead
-  functions and private files from one shared LSP workspace ledger (compiler
-  `dead_code` + zero LSP references + name-scan guard). `--write` deletes only
-  when the target file's contents are tracked in `HEAD` and clean; before bytes
-  are snapshotted in `.rheo/undo`, `cargo test` is the oracle, and a red tree
-  restores the cut. Unversioned, dirty, staged, ignored, or non-git files are
-  reported `removable (unversioned; not deleted)` and never mutated. `pub` API,
-  trait/impl methods, FFI/`no_mangle`/`extern`, `cfg`-gated, macro/test-reached,
-  and generated/vendored items stay guarded. `codegen`/`heal` never delete.
-- **LSP-backed API reuse.** `generate`/`heal` resolve a typed need against
-  existing project utilities first, then installed dependency crates, then the
-  standard library through LSP completion/auto-import; missing or ambiguous LSP
-  is `Unknown`/clarify, never a guessed call. Reuse preserves signatures, docs,
-  and tests, applies the server's import edit, and records `reused_apis`,
-  `imports_added`, and custom lines in the receipt. The old template remains a
-  labelled fallback; no network dependency is installed and global-library
-  prose is never code authority.
-- **Missing-concept lookup.** When a feature gap names a missing component, codegen
-  asks the global library for the concept and attaches cited passages (document,
-  page, quote) from every matching book to the gap. The lookup is advisory
-  reference material: it never turns book prose into code or truth; the gap
-  remains until a declared law or template can discharge it. How-to questions
-  from the implicit library use the same multi-book retrieval; a book-backed
-  code example tries candidate books in order until one has a matching listing.
+  applied crate is green. The testing planner adds per-case `TestPlan`/
+  `TestReport` for authored surfaces:
+  - SQLite KV CLI: 4/4 matched, with every declared command covered and
+    `receipt --verify --replay` verified.
+  - HTTP/display drivers: start-service + HTTP assertions and Xvfb/display/
+    xdotool/OCR cases, including mutant rejection.
+  - Pacman dogfood: 3/3 matched with generic `maze` form assertions and input
+    families, `iterations: 1/3` after a bounded repair; a snake build gets
+    `game_loop`.
+  - Game user testing: chase/collect/snake/tetris/breakout/full-role maze
+    prompts build, test, and match their plans; `tower defense`, unsupported
+    domain nouns, and missing law concepts refuse by name. Learned forms change
+    layout/kinetic/template/test output causally; remaining limits (ranked
+    fallback across learned forms, test-plan depth outside formed families) are
+    recorded in the experiment.
+- Certified dead-code compaction and LSP-backed API reuse are gated as
+  described above; missing-concept library lookup attaches cited advisory
+  passages to named gaps and never admits them as code.
 
-**Prose and discourse.**
+**Learning and active information.**
+
+- **29-source library training** with `shape-extractor/v11`: 163
+  `document_form` shapes (33 multi-source, 273 source-skeleton observations,
+  143 = 52.4% repeated across at least one other source), 409 total shapes, 625
+  relations, 29/29 sources contributing, 0 refused, 0 source prose leaked.
+  Block roles include paragraph 88, procedure 87, list 69, code 57, note 54,
+  example 47, definition 39, claim 36, table 36, proof 23, constraint 23,
+  reference 6. Canonical single-block forms are 10/11 multi-source (98.5%
+  cross-source covered); supported top forms include `doc_procedure` (10
+  sources), `doc_code` (7), `doc_constraint` (5), `doc_table` (4).
+- **Domain model**: 13 domains, 61 candidates, 1319 terms, 273 fingerprints;
+  domain and shape links verify; no domain admission gate was loosened by
+  learning. `model verify` passes and the model contains no source text.
+- **Holomovement**: one learning ledger, one snapshot/holomovement digest;
+  train and second-train replay; ledger-only reconstruction; enfold/unfold
+  round-trip across all nine projection surfaces; active-information graph;
+  higher forms reconstruct both parents; two-way feedback retracts dependents;
+  participation/latent query records; mirror reports; movement report with
+  declared/active denominators. CLI tests cover unfurl, feedback, JSON
+  receipt, and replay.
+- **Usefulness is explicit**: shape/domain projections guide retrieval and plans
+  under guarded margins; learned constraints/laws contribute causal plan
+  components and generated law-replay tests; model-only answers are `Inferred`
+  with source digests; verbatim quotes refuse `no_licensed_source`.
+
+**Prose, discourse, and exact prompts.**
 
 - The discourse graph answers `define`, `compare`, `why`, `example`, and
-  retrieval with exact cites or refuses: 16 hermetic tests, 265 `rheo-read`
-  lib tests, and a book-scale gold over *The Undivided Universe* 4/4.
+  retrieval with exact cites or refuses. Ordinary clause-frame questions,
+  declared frame packs, temporal frames, cross-document contradictions, and
+  surface parity are covered by the reader, CLI, MCP, and service gates.
+- Complex questions: the 51-row linear-algebra, word-problem, deduction,
+  ordering, and knights/knaves corpus passes through CLI JSON and MCP; the
+  service answers representative turns and preserves prompt clauses from soft
+  facts.
 - The lossless span cut is 8.90% (safe causes) / 8.18% mean (40 docs), with a
   17.37% aggressive bound; the candidate class is kept, so ≥40% lossless is
   refused. The 60.2% reading condensation is labelled lossy.
+- Whole-library service reader: `what is Rust?` now cites the Rust book's
+  definition first (~4s warm), `what is closure in Rust?` cites Rust book p357
+  as a definition (~1s), and `what is the capital of France?` returns honest
+  `Unknown` (~2s). A 12-question general set measured 10/12 expected source or
+  honest refusal (mean 2.9s, median 2.4s, p95 5.3s including first cold model
+  snapshot); remaining weak cases (`prime number` homonym, `operating system`
+  broad passage) are `U4` in `tasks.md`.
 
-**Service and adapters.**
+**Service, adapters, and media.**
 
 - The OpenAI service returns the discourse answer as text or
   `{status, kind, answer, cites}`; attached code `explain`/`audit`/`check` and
   codegen preview/apply run through the same gate; a failing suite restores.
-- WGSL is read-only: `dzog3d/rheo-dzog-render/src` is 14 files / 261 functions
-  / 0 refused; `audit` checks unused helpers, depth, dynamic indexing, arrays,
-  texture samples, struct copies, and `array<T, N>` against a sibling `MAX_*`;
-  `check` and rewrites refuse (`WGSL reads`).
+  Local environment facts answer from host state (~0.02s warm); normal turns
+  share one pipeline across CLI/MCP/service; model snapshot caching reports
+  ~0.02s warm vs ~2.8s cold and still invalidates on model edits.
+- WGSL is read-only: `dzog3d/rheo-dzog-render/src` is 14 files / 261 functions /
+  0 refused; `audit` checks helpers, depth, dynamic indexing, arrays, texture
+  samples, struct copies, and `array<T, N>` limits; `check`/rewrites refuse
+  (`WGSL reads`).
+- Media: deterministic temporal scan caught floor popping/reshuffling and
+  localized spikes in a 2.00s 24-frame clip (and 4/4 injected still glitches);
+  explicit critical review prompts returned `VERDICT: critical defects present`
+  while clean controls stayed clean. Scene inventories matched 43/43 visible
+  elements on five sourced screenshots; two global inspection slots bound
+  concurrent llama.cpp calls across processes.
 
-**Focus.** Human language + Rust; TS/Go are on hold. Open acts are the
-apposition/glossary and Rust verb surface, general `Spec` pairing beyond the
-mapped sum, the platform-specific dead body, and synthesis beyond the
-count/sum/route fragment. They are named, not hidden.
+**Focus.** Human language + Rust are active; TypeScript and Go adapters remain
+in the tree but are on hold. Open acts named in `tasks.md`: general prose
+definition precision (`U4`), ranked fallback across learned structural forms,
+deeper test plans outside formed families, and broader corpus/runtime
+coverage. They are named, not hidden.
 
 ## What it refuses
 
@@ -530,76 +587,72 @@ one is refused by name, never smoothed over.
 - **Natural prose does not state its closure.** The derived core over *The
   Undivided Universe* is **0%**: the book states **542 argument forms** and
   **18 demonstrative conclusions**, and its proposed "general order" derives a
-  **hypothetical** property (`explicate order is universal`), never a stated
-  class chain. An authored closed taxonomy is the positive control
-  (`claim-combined.md`, **41.9%**). A text that asserts premises without a
-  conclusion derives nothing. That is the result, not a bug.
+  **hypothetical** property, never a stated class chain. An authored closed
+  taxonomy is the positive control (`claim-combined.md`, **41.9%**). A text
+  that asserts premises without a conclusion derives nothing. That is the
+  result, not a bug.
 - **A code core is a contract/mechanism summary, not a 25–50% rewrite.** The
-  code core is **93.7%** (a contract plus its essential mechanism per
-  function). A feature-level cut on canonical public crates is a named
-  refusal, and a peephole line count is not a code core.
-- **A duplicate is not a contradiction.** A repeated claim is a labelled cut;
-  a contradiction needs one subject, one predicate, and opposite polarity,
-  with two citations. A pair with a different object is not a denial.
+  code core is **93.7%** (contract plus essential mechanism per function); a
+  feature-level cut on canonical public crates is a named refusal; a peephole
+  line count is not a code core.
+- **A duplicate is not a contradiction.** A repeated claim is a labelled cut; a
+  contradiction needs one subject, one predicate, and opposite polarity, with
+  two citations. A pair with a different object is not a denial.
 - **A quote is attributed, not asserted.** Quoted speech, a thought frame, and
-  an example paragraph are not premises; a cross-page action is a revision,
-  not a contradiction.
-- **No LLM in the answer path.** A model may propose; Rheo heals and admits.
-  A write that cannot be checked is refused, not guessed.
-- **Codegen is bounded and additive.** `generate`/`generate_code` needs an
-  explicit `FeatureSpec`; an ambiguous input clarifies, a defined feature with
-  no deterministic backend is a named gap, and generated writes never delete
-  or overwrite. A global-library lookup on a missing concept cites reference
-  passages only; it never admits prose as code. Only the authored maze/Pacman
-  and paddle-ball-brick/Breakout behavior families are measured; arbitrary game
-  prose and general high-level synthesis refuse. `heal` is the corrective
-  gate; `optimize` is the separate deletion/fold path.
+  an example paragraph are not premises; a cross-page action is a revision, not
+  a contradiction.
+- **No LLM in the answer path; learning is symbolic.** A model may propose; Rheo
+  heals and admits. Learned shapes/domains are text-free, `Inferred` proposals;
+  a projection disagreeing with its ledger refuses; an active form without a
+  causal digest or a hidden mirror omission is a failure; a write that cannot be
+  checked refuses.
+- **Codegen is bounded, additive, and form-driven.** `generate` requires an
+  explicit `FeatureSpec`; ambiguous input clarifies; a defined feature without a
+  deterministic backend is a named gap. Generated writes never delete or
+  overwrite; a global-library lookup cites advisory passages only. Authored game
+  surfaces, CLI, HTTP, storage, and construction families are bounded and
+  measured; arbitrary game prose, unsupported domain nouns, path-following/
+  projectile/placement laws without templates, and general high-level synthesis
+  refuse. `heal` is the corrective gate; `optimize` is the separate
+  deletion/fold path. A missing test tool or skipped assertion refuses before
+  write.
 - **Deletion needs a witness and a versioned clean file.** A dead-code cut is
   refused unless compiler diagnostics, zero LSP references, and the name-scan
-  guard agree; a whole-file cut also needs an unreferenced private `mod` and no
+  guard agree; whole-file cuts also need an unreferenced private `mod` and no
   `include!`, manifest, build-script, or string path. `optimize --write` refuses
-  unversioned/dirty/staged/non-git content. Version control is durable
-  recovery; `rheo undo` is only the session-local last-plan snapshot and restores
-  a cut only when nothing changed afterward. There is no dedicated deletion flag; the read-only `audit --dead-code` report remains a separate alias over the same ledger.
+  unversioned/dirty/staged/ignored/non-git content. Version control is durable
+  recovery; `rheo undo` restores only when post-plan hashes still match. There
+  is no dedicated deletion flag; `audit --dead-code` is a read-only alias over
+  the same ledger.
 - **One project session and one witness oracle.** A `ProjectSession` pins the
-  canonical root, `rheo.toml` policy, frozen paths, skip list, and content
-  snapshot; `WorkspaceView` caches the shared read derivations (pages, census,
-  contracts, drift, dead-code/surface, LSP) behind that snapshot and refuses
-  stale cache hits. Plan receipts and MCP envelopes carry the snapshot id, and
-  stale reads refuse. Every admission gate runs a declarative `OracleSpec`
-  (`command`, `shell`, postcondition, or file-set postcondition) and records a
-  structured `Witness` with red-before, red-compile classification, baseline
-  failures, output digests/tails, and before/after file hashes. Worktree
-  content/diff gates store their green/red pair witness in `content/v1` and
-  `diff/v1` receipts alongside the final plan witness.
-  `receipt --verify --replay` re-executes the witness; `gate --plan` refuses a
+  canonical root, policy, frozen paths, skip list, and content snapshot; stale
+  reads refuse. `WorkspaceView` caches read derivations behind that snapshot.
+  Every admission gate records a declarative `OracleSpec` and a structured
+  `Witness`; `receipt --verify --replay` re-executes it; `gate --plan` refuses a
   missing, failed, stale, or tampered witness.
-- **One change transaction for every mutation.** `optimize`, `heal`,
-  `generate`, content/structured writes, the typed `change` operation, and
-  agent edit plans emit a `ChangePlan` with a deterministic `plan_hash`, cited
-  rows, before/after hashes, pre/postconditions, workspace snapshots, one
-  `.rheo/undo` snapshot, one fresh oracle pass (`fresh_oracle`/`oracle_passed`),
-  restore-on-red, and a `change-plan/v1` receipt under `.rheo/plans`.
-  `receipt --verify` checks the plan hash, fresh-oracle flag, witness,
-  contract digest, and current touched-file after-images; it verifies
-  historical receipts through `parent_plan_hash` lineage rather than requiring
-  the whole workspace snapshot to match. `gate --plan` accepts a verified
-  applied plan as a witness; `undo` restores the mixed plan byte-for-byte.
-  Deletion still requires versioned-clean source; preview is the default.
-- **API reuse is compiler-verified, not prose-guessed.** A candidate with only
-  documentation overlap is not admitted, an uninstalled crate cannot be
-  selected, a compatible project utility is preferred, and ambiguous or absent
-  LSP resolution refuses or falls back to a labelled template. The compile/test
-  gate decides acceptance, not the resolver.
+- **One change transaction for every mutation.** Every writer emits a
+  `ChangePlan` with plan hash, cited rows, before/after hashes, pre/postconditions,
+  workspace snapshot, undo, fresh oracle, restore-on-red, and receipt. Deletion
+  still requires versioned-clean source; preview is default.
+- **API reuse is compiler-verified, not prose-guessed.** Documentation cannot
+  admit a candidate; an uninstalled crate cannot be selected; a compatible
+  project utility wins; missing or ambiguous LSP refuses or falls back to a
+  labelled template. The compile/test gate decides acceptance.
 - **A how-to question does not execute an unrelated book example.** A
-  book-backed code example must match the request's artifact words (two for a
-  multi-word artifact, one for a single-word artifact; generic "hello world
-  output" may use the document's canonical example); when no listing matches,
-  `ask` names the refusal instead of falling back to an unrelated opening
-  example, and prose extracted after a code block never leaks into the heredoc.
-  An implicit-library how-to cites matching passages across multiple books;
-  explicit folder/reader/file scope stays scoped. A contextual how-to with a
-  literal file keeps its file action.
+  book-backed code example must match the request's artifact words; unmatched
+  requests refuse instead of using the opening example; prose after a code block
+  never leaks into the heredoc. Multiple books may answer one implicit-library
+  how-to with cited passages, labelled passages rather than a procedure; explicit
+  folder/reader/file scope stays scoped.
+- **Reader scope is explicit and bounded.** The service whole-library scope is
+  decision 0134, not a ranking claim; coverage reports indexed/total members; a
+  clean negative is about the searched scope, not the world. A reader timeout
+  kills/reaps the child and returns a named refusal; a missing tool or a
+  failure cannot hang the lock or fake an answer.
+- **Media is advisory, not attested.** Temporal telemetry is not a verdict;
+  the model must still inspect flagged regions and state its evidence. Panel
+  counts above two or malformed composites refuse. Local host environment
+  answers are observed narrow facts, not library answers or general knowledge.
 - **A missing input is named.** A missing lexicon is a skip (a failure under
   `RHEO_REQUIRE_INPUTS=1`); a missing LSP is `Unknown`, not `Dead`; a missing
   corpus is named, never silently green.
@@ -622,14 +675,15 @@ nothing is written without `--write` (CLI) or `edit` (MCP).
 | Is this goal witnessed? | `rheo receipt --assess src/lib.rs:main --goal "returns the sum"` | 0/1/2 |
 | Review a patch, read-only | `rheo receipt --diff change.patch` | 0/1/2/3 |
 | Apply a change | `rheo heal … --write` | 0/1/2 |
-| Preview or add cited code | `rheo generate <doc\|prompt> [--write]` | 0/1 |
+| Plan/generate a feature app | `rheo generate doc.md --root ./new-project [--write]` | 0/1 |
+| Build from a behavior prompt | `rheo ask "build <prompt> into <fresh-dir>"` | 0/1/3 |
+| Learn or inspect models | `rheo train library`; `rheo model verify\|movement\|unfold` | 0/1/3 |
 | What is in this image or clip? | `rheo ask "assess shot.png"` / `"assess clip.mp4"` | 0/3 |
 
-`ask` routes the read prompts: `report`, `explain`, `check`, `audit`,
-`simplify`, `compact`, image, and prose. `@path` names a document target:
+`ask` routes read prompts: `report`, `explain`, `check`, `audit`, `simplify`,
+`compact`, image, and prose. `@path` names a document target:
 `rheo ask '@docs/philosophy.md How does the implicate order differ from the
-explicate order?'`. The code verbs take the path directly; read prompts never
-write.
+explicate order?'`. Code verbs take the path directly; read prompts never write.
 
 ```bash
 rheo ask "report ./"                    # guide, operations, duplicates, tests
@@ -637,7 +691,7 @@ rheo ask "explain src/lib.rs"           # one line per function
 rheo ask "check src/lib.rs:main"        # body vs doc, with spans
 rheo ask "audit src/room.wgsl"          # WGSL: fn names, contracts, mechanisms
 rheo ask "assess shot.png"              # local vision model; advisory
-rheo ask "assess clip.mp4"              # 4s max; 4 sampled frames
+rheo ask "assess clip.mp4"              # 4s max; temporal telemetry + review
 ```
 
 WGSL is read-only: `audit` and `explain` work; `check` and rewrites refuse with
@@ -669,15 +723,15 @@ rheo gate
 # In CI/pre-commit, block on weak or compile-only changes.
 ./scripts/gate-ci.sh --test "cargo test -q"
 
-# Feature document or explicit Feature: prompt: cited additive code, preview.
-# --write applies through the same ChangeSet gate; existing targets refuse.
+# Feature document or explicit Feature: prompt: cited, planned, tested code.
+# --write applies through the same ChangePlan gate; existing targets refuse.
+rheo generate --review doc.md
 rheo generate doc.md --root ./new-project --json
 rheo generate doc.md --root ./new-project --write
-rheo generate --prompt "Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: \`maze\` runs" --root ./new-project
+rheo ask "build a 20x20 maze with ghosts, pellets, walls, score, and arrows into ./new-project"
 
 # Optimize a file or project: certified rewrites, preview.
 rheo optimize src/lib.rs
-# The same combined operation under its other names.
 rheo simplify src/lib.rs
 rheo condense notes.md
 
@@ -688,7 +742,7 @@ rheo optimize room.wgsl
 rheo optimize notes.md
 # A shortened summary (labelled lossy; drops detail); --write saves a copy.
 rheo optimize notes.md --lossy --write
-# Summary is a different effect: condensed prose, read-only.
+# Summary is a different effect, condensed prose, read-only.
 rheo summarize notes.md
 rheo overview src/lib.rs
 ```
@@ -696,14 +750,19 @@ rheo overview src/lib.rs
 - **Additive codegen is not an optimizer.** `rheo generate` parses a document
   or explicit `Feature:` prompt into cited `FeatureSpec` rows, reviews them
   (`implemented | missing | broken | ambiguous`), and previews cited
-  `Generate` rows with an oracle. `--write` uses the same `ChangeSet` gate:
-  safe root, before-hash, oracle, restore on red. It never emits `Delete` and
-  never overwrites an existing file; `heal` is the corrective `Update` gate
-  and `optimize` is the separate deletion/fold path. An ambiguous prompt
-  returns a `clarify` response; a missing backend is a named gap.
-- **Commit first.** The tree must be clean; `--base REV` writes against an
-  older revision. The apply happens in a sibling worktree; your tree is
-  untouched until the copy.
+  `Generate`/`Update` rows with an oracle and a `TestPlan` when the backend
+  provides one. `--write` uses the same `ChangePlan` gate: safe root, before-hash,
+  oracle, test report, restore on red. It never emits `Delete` and never overwrites
+  an existing file; `heal` is the corrective `Update` gate and `optimize` is the
+  separate deletion/fold path. An ambiguous prompt returns `clarify`; a missing
+  backend is a named gap with advisory library passages.
+- **Test reports.** A generated plan is previewed and run before write. Reports
+  live under `.rheo/reports/<plan_id>.json`; `receipt --verify --replay` re-runs
+  the plan and compares the stable digest. `RHEO_TEST_ITERATIONS` lowers the
+  three-pass repair cap. A missing tool refuses before write.
+- **Commit first.** The tree must be clean; `--base REV` writes against an older
+  revision. The apply happens in a sibling worktree; your tree is untouched
+  until the copy.
 - **The subject is the changed code.** Every changed function with a `///` doc
   is checked; `--goal` only narrows to the function it names. A goal naming no
   changed function is a clarify.
@@ -752,21 +811,20 @@ The registry advertises **`ask`**, **`edit`**, **`optimize`**, **`summarize`**,
 (edit/optimize/generate over one `ChangePlan`), **`undo`**, **`verify`**, and
 read-only **`gate`** tools. The server is named `rheo`, so agents see
 `rheo.ask` — no double prefix. `ask` is read-only (report, audit, explain,
-check, simplify); `edit`/`change` take a whole file or unified patch and
-refuse without a discriminating test; `optimize` previews a code fold, dead
-cut, or prose condensation, with `write` for the gated write; `summarize` is
-read-only; `generate_code` exposes `document` or `prompt`, `root`, and `write`
-for cited additive codegen; `inspect_media` assesses an image or short video;
-`undo` restores the latest session plan; `verify` verifies a receipt/plan
-hash and after-images; `gate --plan` accepts a verified applied plan as the
-read-only witness. Calls execute in-process through one typed dispatcher and
-return `structuredContent` beside text; the pre-rename names (`rheo_ask`,
-`rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases,
-`read_image` and `read_screenshot` alias `inspect_media`,
-and `RHEO_BIN` is the explicit diagnostic override. A refusal returns
-`isError: true` and the named reason. After a rebuild,
-`scripts/restart-mcp.sh [--build]` reconnects the workspace, `$HOME`,
-`~/.config/opencode`, and the `../dzog3d` sibling; add paths with
+check, simplify); `edit`/`change` take a whole file or unified patch and refuse
+without a discriminating test; `optimize` previews a code fold, dead cut, or
+prose condensation, with `write` for the gated write; `summarize` is read-only;
+`generate_code` exposes `document` or `prompt`, `root`, and `write` for cited
+additive codegen; `inspect_media` assesses an image or short video; `undo`
+restores the latest session plan; `verify` verifies a receipt/plan hash and
+after-images; `gate --plan` accepts a verified applied plan as the read-only
+witness. Calls execute in-process through one typed dispatcher and return
+`structuredContent` beside text; the pre-rename names (`rheo_ask`, `rheo_write`,
+`rheo_inspect_img`, `rheo_inspect_video`) remain aliases, `read_image` and
+`read_screenshot` alias `inspect_media`, and `RHEO_BIN` is the explicit
+diagnostic override. A refusal returns `isError: true` and the named reason.
+After a rebuild, `scripts/restart-mcp.sh [--build]` reconnects the workspace,
+`$HOME`, `~/.config/opencode`, and the `../dzog3d` sibling; add paths with
 `RHEO_MCP_DIRS`. Set `RHEO_BIN` if the config points elsewhere.
 
 ### Trace logs
@@ -784,37 +842,47 @@ over the JSONL line.
 
 ### Image and video assessment (advisory)
 
-`rheo ask "assess shot.png"` runs a local vision model once per image and
-prints the overall scene, objects/regions with approximate boxes, and oddities.
-It is an **advisory observation, not attested reasoning**; boxes can exceed the
-frame and are checked. JPG/JPEG/PNG; a video is `.mp4`/`.webm` up to **4
-seconds**. The server decodes the clip at **6 fps** with 1024 image tokens and a
-32k context; the one-shot fallback samples up to four frames. A longer clip
-refuses.
+`rheo ask "assess shot.png"` runs a local vision model once per image and prints
+the scene inventory, objects/regions with approximate boxes, a visual-language/
+vibe section, and oddities. It is **advisory observation, not attested
+reasoning**; boxes can exceed the frame and are checked. JPG/JPEG/PNG; a video
+is `.mp4`/`.webm` up to **4 seconds**. The server decodes the clip at **6 fps**
+with 1024 image tokens and a 32k context; the one-shot fallback samples up to
+four frames. A longer clip refuses.
+
+Before the model runs on a video or review image, a deterministic temporal scan
+decodes every native frame at 160x90 RGB and checks a 4x4 grid for persistent
+unstable regions and localized transition spikes; the telemetry is included in
+the prompt and output. Review prompts demand a `VERDICT:` line and treat
+patterned-surface popping, reshuffling, holes, seams, and clipping as defects,
+not style. The visual-language/vibe reading is hedged and anchored to visible
+cues (palette, lighting, materials, era cues). Two global llama.cpp inspection
+slots bound concurrent CLI/MCP/service calls; a queued call waits in FIFO order.
 
 A question with an image is the focus (`assess <path> for clipping`). One or
 two frames max per request: `--panels 2` splits a two-column strip; `--roles
 a,b` labels them; `--region x1,y1,x2,y2` scopes one box. Each crop is assessed
 on its own; a comparison question refuses. Higher panel counts refuse, and a
 fast grid check refuses a tiled composite of more than two frames (MCP `panels`
-above two also refuses instead of silently dropping it). MCP `inspect` is the
-shortcut.
+above two also refuses instead of silently dropping it). MCP `inspect_media` is
+the shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
-`RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, and `RHEO_VISION_DRAFT` default to
-the installed `/mnt/storage/models/llama.cpp/gemma4` assets; override via the
-environment or `~/.config/rheo-llm/vision.env` (environment wins);
-`RHEO_VISION_BIN` and `RHEO_VISION_SERVER_BIN` override the binaries,
-`RHEO_VISION_DRAFT` optionally selects the MTP draft head (`off` disables it),
-`RHEO_VISION_URL` uses an external server, `RHEO_VISION_PORT` sets the shared
-port (8936), and `RHEO_VISION_SERVER=0` selects the one-shot CLI. A missing
-piece names the override; it never falls back to prose.
+Set `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, and `RHEO_VISION_DRAFT` to the
+installed assets (or `~/.config/rheo-llm/vision.env`); `RHEO_VISION_BIN` and
+`RHEO_VISION_SERVER_BIN` override binaries, `RHEO_VISION_DRAFT=off` disables
+the draft head, `RHEO_VISION_URL` uses an external server, `RHEO_VISION_PORT`
+sets the shared port (8936), and `RHEO_VISION_SERVER=0` selects the one-shot
+CLI. A missing piece names the override; it never falls back to prose.
 
 Measured: first image request 5.9–7.9 s cold, 3.4–3.7 s warm; a 4-panel sheet
 22.1 s; speculative decoding lifts generation from 62 to 121 tokens/s. Direct
 video at 6 fps/1024 tokens: a 3 s clip 9.8 s, a 4 s clip 13.3 s; a 5 s clip
-refuses in 0.05 s.
+refuses in 0.05 s. Review evidence: temporal scan caught floor popping/
+reshuffling in a 2.00s clip that the generic prompt called clean; critical
+prompts caught 4/4 injected still glitches and 4/4 glitched 3s clips; clean
+controls stayed clean; scene inventories matched 43/43 visible elements.
 
 ### The service (optional)
 
@@ -823,10 +891,18 @@ and a resent attachment is re-extracted. With no `user`/`session_id`, the
 service derives a stable fingerprint from the first user message; the session
 file stores documents only.
 
+The service answers narrow observed host facts (OS/kernel/arch, cwd, hostname,
+user, home, shell, CPU, memory, local date/time), routes prose to the bounded
+reader, uses the verified snapshot digest (cached by model-file metadata), and
+keeps the normal turn pipeline shared with CLI/MCP. The surface-parity gate
+runs plain, JSON, soft-assertion, writing, and attachment turns across all
+three surfaces. Image attachments route to advisory vision.
+
 The service is **loopback-only**. The auto namespace prevents accidental
 cross-chat mixing, but it is not authentication: a malicious client can set
 the fields or derive the fingerprint. Add authentication and server-issued
-sessions before exposing the port.
+sessions before exposing the port. Reader children are bounded by
+`RHEO_READER_TIMEOUT_SECS` (default 30s), killed and reaped on timeout.
 
 JSON mode (`response_format: {"type":"json_object"}`) returns
 `{status, kind, answer, cites}`.
@@ -845,31 +921,35 @@ names the missing citation, failing test, or frozen path. A proposal has an ID,
 both citations, its oracle, and a diff; apply it with `accept N` or `--yes`. A
 cut write needs `--suite=<cmd>`; preview is free.
 
-## Philosophy, in five statements
+## Philosophy, in six statements
 
-1. **A fact is a distinction.** Repetition is not truth: a claim attested five
+1. **Process and active information.** A stable form is a pattern of activity
+   that organizes a larger activity; the whole is prior to its isolated parts.
+   The implicate order is enfolded in each explicit projection.
+2. **A fact is a distinction.** Repetition is not truth: a claim attested five
    hundred times is one atom with five hundred spans.
-2. **Identity is provenance, not type.** The engine branches on schema,
+3. **Identity is provenance, not type.** The engine branches on schema,
    relation, interval, and tier — never on an entity's name, a file's language,
    or a document's genre.
-3. **Observation never upgrades.** `Observed`, `Inferred`, `Predicted`,
+4. **Observation never upgrades.** `Observed`, `Inferred`, `Predicted`,
    `Hypothesized`, `Hypothetical`. A misparse is still `Observed`; the guarantee
    is attribution and a checkable proof, not correct English understanding.
-4. **`Unknown` is an answer.** A well-formed question the ledger cannot settle
+5. **`Unknown` is an answer.** A well-formed question the ledger cannot settle
    abstains with a hint at what it does hold — never a zero, never a guess.
-5. **Every cut and every rewrite carries a witness.** Prose re-extracts the
-   ledger and demands zero diff; code demands a green suite plus a live
-   mutant-kill oracle; logic demands an unchanged closure hash and a verified
-   proof.
+6. **Every cut and rewrite carries a witness.** Prose re-extracts the ledger and
+   demands zero diff; code demands a green suite plus a live mutant-kill oracle;
+   logic demands an unchanged closure hash and a verified proof; learning
+   records causal digests, latent potentials, and revision triggers.
 
 ## Inspiration
 
-- **David Bohm's implicate and explicate order**
-  ([`docs/philosophy.md`](./docs/philosophy.md)). The implicate order is a
-  literal claim about enfoldment, not a metaphor: the whole is enfolded in each
-  region, and explicate forms are sustained by enfoldment and unfoldment. The
-  engine's complex is the generative whole; a graph is an explicate index, not
-  the implicate order.
+- **David Bohm's implicate and explicate order, active information, and the
+  holomovement** ([`docs/philosophy.md`](./docs/philosophy.md)). The implicate
+  order is a literal claim about enfoldment, not a metaphor: the whole is
+  enfolded in each region, and explicate forms are sustained by enfoldment and
+  unfoldment. The engine's complex is the generative whole; a graph is an
+  explicate index, not the implicate order. Learning is the same movement in
+  symbolic form: enfold, unfold, activate, verify, revise.
 - **Commander Data.** The target is reasoning to the essential function, not
   pattern matching: state the contract, cite the support, refuse what the
   evidence cannot settle.
@@ -879,15 +959,21 @@ cut write needs `--suite=<cmd>`; preview is free.
 
 ## Read next
 
-- [`docs/whitepaper.md`](./docs/whitepaper.md) — the LDE contract, the six acts,
-  and the laws.
-- [`docs/philosophy.md`](./docs/philosophy.md) — the inherited ontology.
-- [`tasks.md`](./tasks.md) — the fresh six-act task list and the measured state.
-- [`AGENTS.md`](./AGENTS.md) — the bootstrap cheat sheet for agents.
+- [`docs/whitepaper.md`](./docs/whitepaper.md) — the LDE contract, positioning,
+  philosophy, and architecture as a blueprint.
+- [`docs/philosophy.md`](./docs/philosophy.md) — process ontology, implicate/
+  explicate order, active information, explanatory economy.
+- [`tasks.md`](./tasks.md) — the fresh task list and measured state.
+- [`docs/architecture-stores.md`](./docs/architecture-stores.md) — store
+  authority and derived/session boundaries.
+- [`docs/decisions/`](./docs/decisions) — settled choices, including
+  [`0224`](./docs/decisions/0224-codegen-testing-planner.md) (testing planner
+  and codegen) and [`0225`](./docs/decisions/0225-reader-context-and-budget.md)
+  (library ranking and reader budget).
+- [`docs/experiments/2026-12-17-rust-game-user-testing.md`](./docs/experiments/2026-12-17-rust-game-user-testing.md)
+  — game-codegen battery and generality limits.
 - [`docs/testing.md`](./docs/testing.md) — the corpus and gate plan.
-- [`docs/experiments/2026-12-11-six-step.md`](./docs/experiments/2026-12-11-six-step.md)
-  and [`docs/experiments/2026-12-11-discourse.md`](./docs/experiments/2026-12-11-discourse.md)
-  — the measured demos.
+- [`AGENTS.md`](./AGENTS.md) — the bootstrap cheat sheet for agents.
 
 ## License
 
