@@ -59,7 +59,7 @@ the catalog.
 - `POST /v1/chat/completions` supports OpenAI tool calls and SSE.
 - Tool selection is a fixed rheo catalog: `rheo_query`, `rheo_check`,
   `rheo_read_resource`, `rheo_list_resources`, `rheo_help`, `rheo_build`,
-  `rheo_plan`, `rheo_join`.
+  `rheo_plan`, `rheo_join`, `rheo_connect`.
 - `declared_tools()` keeps only names; `detect_tool()` knows only rheo shapes;
   `tool_base()` truncates foreign names.
 - `ask_user_question` proves the continuation pattern: tool call → `role: tool`

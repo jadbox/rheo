@@ -93,9 +93,14 @@ refusal) and **no silent omission** (every uncovered member is named).
   `Distinction` events from `derived:order-lattice` with `Inferred` or
   `Hypothetical` tier; a missing connector or a promoted tier refuses on
   replay. Removing layer files rebuilds the same order digest from the ledger.
-- **V2.2 — Query surface.** `rheo model connect <form...> --json` and MCP
-  `rheo_connect` returning `Found` / `Frontier` / `Refused` with common core,
-  difference table, parent bindings, uncovered keys, tier and active receipt.
+- **V2.2 — Connect query surface (landed).** `rheo model connect <form>...`
+  (`--json` or text) and MCP `rheo_connect` share
+  `rheo_host::form_order::connect_report`: `Found` / `Frontier` / `Refused`
+  with common core, difference table, parent bindings (provenance, scope,
+  tier), uncovered members, order digest/height, snapshot digests, and an
+  explicit active-information receipt (`not_selected`, `causal: false`) until a
+  consumer plan ranks connectors. Form ids and form keys both resolve; an
+  unknown target refuses by name.
 - **V2.3 — Body-level join.** `HigherForm` currently joins `FormSpec` metadata
   and copies each parent body. Generalize `FormBody`/`Spec`/`CoreIR` bodies
   into a common body skeleton, and intersect scope; conflicting scopes stay
@@ -123,3 +128,8 @@ refusal) and **no silent omission** (every uncovered member is named).
   the `order-lattice` layer participates in the unified digest and a stale
   order projection refuses by layer name; `rheo-cli --test holomovement`
   expects the layer in the trained ledger.
+- `form_order::tests::*`: found/frontier/refused reports, uncovered members,
+  key-as-target, unknown target. `rheo-serve --lib`:
+  `connect_tool_returns_the_highest_connector_or_refusal`,
+  `tools_list_has_the_engine_tools`. `rheo-cli --test holomovement`:
+  `model_connect_reports_found_refusal_and_text`.

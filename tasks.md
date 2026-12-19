@@ -650,12 +650,16 @@
   files rebuilds the same order digest from the ledger. Falsifiers:
   `form_model::tests::{unified_holomovement_digest_covers_forms_and_domain_and_rejects_stale_projections,ledger_reconstructs_every_layer_and_carries_provenanced_distinction_events}`;
   `rheo-cli --test holomovement` expects `order-lattice` in the trained ledger.
-- `[ ]` **V2.2 — Connect query surface.** `rheo model connect <form...>
-  --json` and MCP `rheo_connect` return `Found` / `Frontier` / `Refused` with
-  common core, difference table, parent bindings, uncovered keys, tier and
-  active-information receipt. Falsifier: a frontier prints every maximal
-  connector; an unknown form refuses by name; output is byte-identical on
-  replay.
+- `[x]` **V2.2 — Connect query surface.** `rheo model connect <form>...
+  [--json]` and MCP `rheo_connect` share `rheo_host::form_order::
+  connect_report`, returning `Found` / `Frontier` / `Refused` with common
+  core, difference table, parent bindings (provenance, scope, tier), uncovered
+  members, order digest/height, snapshot digests and an advisory
+  active-information receipt (`not_selected`, `causal: false`). Form ids and
+  keys both resolve; unknown targets refuse by name. Falsifiers:
+  `form_order::tests::*`; `rheo-serve --lib` `connect_tool_*` and
+  `tools_list_*`; `rheo-cli --test holomovement
+  model_connect_reports_found_refusal_and_text`.
 - `[ ]` **V2.3 — Body-level join and scope intersection.** Generalize
   `FormBody`/`Spec`/`CoreIR` bodies into a common skeleton instead of copying
   each parent body; intersect form scopes and keep a conflicting scope as a

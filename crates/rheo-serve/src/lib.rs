@@ -176,6 +176,7 @@ const TOOL_HELP: &str = "rheo_help";
 const TOOL_RHEO_HELP: &str = "rheo-help";
 const TOOL_BUILD: &str = "rheo_build";
 const TOOL_JOIN: &str = "rheo_join";
+const TOOL_CONNECT: &str = "rheo_connect";
 const TOOL_CONTRACT: &str = "rheo_contract_check";
 const TOOL_ADD_FN: &str = "rheo_add_function";
 const TOOL_MODIFY_FN: &str = "rheo_modify_function";
@@ -5271,6 +5272,39 @@ impl Server {
                     "report": report.to_json(document, constants, map),
                 }))
             }
+            TOOL_CONNECT => {
+                let targets: Vec<String> = match args.get("forms") {
+                    Some(Value::Array(items)) => items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect(),
+                    Some(Value::String(joined)) => joined
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|target| !target.is_empty())
+                        .map(str::to_string)
+                        .collect(),
+                    _ => args
+                        .get("form")
+                        .and_then(Value::as_str)
+                        .map(|form| vec![form.to_string()])
+                        .unwrap_or_default(),
+                };
+                let root = self.host.root();
+                let dir = match args.get("model_dir").and_then(Value::as_str) {
+                    Some(dir) => root.join(dir),
+                    None => match std::env::var_os("RHEO_MODEL_DIR") {
+                        Some(dir) => PathBuf::from(dir),
+                        None => root.join(rheo_host::model::MODEL_DIR_DEFAULT),
+                    },
+                };
+                let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))
+                    .map_err(|error| (-32603, error))?;
+                let report = rheo_host::form_order::connect_report(&snapshot, &targets)
+                    .map_err(|error| (-32602, error))?;
+                serde_json::to_value(&report).map_err(|error| (-32603, error.to_string()))
+            }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
                 if let Some(uri) = args.get("uri").and_then(Value::as_str) {
@@ -5556,6 +5590,8 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_BUILD
     } else if name.ends_with(TOOL_JOIN) {
         TOOL_JOIN
+    } else if name.ends_with(TOOL_CONNECT) {
+        TOOL_CONNECT
     } else {
         ""
     }
@@ -5702,6 +5738,18 @@ fn tool_definitions() -> Value {
                     "map": {"type":"string", "description":"workspace-relative term<TAB>SYMBOL map"}
                 },
                 "required": ["document", "constants", "map"]
+            }
+        },
+        {
+            "name": TOOL_CONNECT,
+            "description": "Return the highest connecting form for catalog forms: found, frontier or named refusal, with common core, differences, parent bindings and active-information receipt.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "forms": {"type":"array", "items":{"type":"string"}, "description":"catalog form ids or keys (at least two)"},
+                    "model_dir": {"type":"string", "description":"optional model directory relative to the workspace root"}
+                },
+                "required": ["forms"]
             }
         },
         {
@@ -8229,6 +8277,7 @@ mod tests {
                 TOOL_RHEO_HELP,
                 TOOL_PLAN,
                 TOOL_JOIN,
+                TOOL_CONNECT,
                 TOOL_LIST
             ]
         );
@@ -8246,6 +8295,8 @@ mod tests {
         assert_eq!(tool_base("rheo_add_function"), TOOL_ADD_FN);
         assert_eq!(tool_base("rheo_modify_function"), TOOL_MODIFY_FN);
         assert_eq!(tool_base("rheo_write"), TOOL_WRITE);
+        assert_eq!(tool_base("rheo_connect"), TOOL_CONNECT);
+        assert_eq!(tool_base("rheo_rheo_connect"), TOOL_CONNECT);
         assert_eq!(tool_base("rheo-help"), TOOL_RHEO_HELP);
         assert_eq!(tool_base("rheo_rheo-help"), TOOL_RHEO_HELP);
     }
@@ -8465,6 +8516,45 @@ mod tests {
         assert_eq!(parsed["exit"], 2);
         assert_eq!(parsed["report"]["agree"][0]["term"], "retry budget");
         assert_eq!(parsed["report"]["contradict"][0]["term"], "request timeout");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn connect_tool_returns_the_highest_connector_or_refusal() {
+        let dir = rheo_host::test_support::temp_crate("serve-connect", &[]);
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let call = |forms: Value| -> Value {
+            let result = service
+                .call_tool(&json!({
+                    "name": "rheo_connect",
+                    "arguments": {"forms": forms, "model_dir": "models"}
+                }))
+                .expect("connect tool");
+            let text = result["content"][0]["text"].as_str().expect("text");
+            serde_json::from_str(text).expect("json")
+        };
+        let found = call(json!(["maze", "collect"]));
+        assert_eq!(found["status"], "found");
+        assert_eq!(found["connector"]["tier"], "inferred");
+        assert_eq!(found["active_information"]["causal"], false);
+        assert_eq!(found["active_information"]["status"], "not_selected");
+        let refused = call(json!(["game_loop", "maze"]));
+        assert_eq!(refused["status"], "refused");
+        assert_eq!(refused["refusal"]["kind"], "no_common_form");
         let _ = fs::remove_dir_all(&dir);
     }
 

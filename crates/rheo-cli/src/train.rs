@@ -580,6 +580,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
     let mut text: Option<String> = None;
     let mut outcome: Option<String> = None;
     let mut witness: Option<String> = None;
+    let mut connect_targets: Vec<String> = Vec::new();
     let mut code_path: Option<PathBuf> = None;
     let mut reason: Option<String> = None;
     let mut model_dir: Option<PathBuf> = None;
@@ -589,7 +590,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
+                    "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
                      Inspect the local learned shape model (`shape-model.rheom`), domain\n\
                      model (`domain-model.rheom`), and append-only learning ledger\n\
@@ -601,7 +602,10 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                      observe/propose/judge/conflict/exchange/ablation/retract events.\n\
                      `retract` appends a retraction receipt so a false-positive domain stays\n\
                      in history but no longer answers; `movement` measures the whole\n\
-                     holomovement with denominators and a stable digest; `unfold <form|key>\n\
+                     holomovement with denominators and a stable digest; `connect <form>...`\n\
+                     returns the highest connecting form, frontier or named refusal with\n\
+                     common core, differences, parent bindings and active-information\n\
+                     receipt; `unfold <form|key>\n\
                      --surface NAME` reconstructs prose, code, plan, test, answer, game_loop,\n\
                      cli_pipeline, http_route or storage_flow; `enfold <form|key>\n\
                      --source SOURCE --span SPAN` attaches a cited source span to a catalog\n\
@@ -701,9 +705,11 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     && verb_target.is_none()
                 {
                     verb_target = Some(other.to_string());
+                } else if action.as_deref() == Some("connect") {
+                    connect_targets.push(other.to_string());
                 } else {
                     return Err(
-                        "model accepts one action: verify, stats, show, construction, domains, findings [QUERY], ledger, retract <domain_id>, movement, unfold <form|key>, enfold <form|key>, or feedback <form>"
+                        "model accepts one action: verify, stats, show, construction, domains, findings [QUERY], ledger, retract <domain_id>, movement, connect <form>..., unfold <form|key>, enfold <form|key>, or feedback <form>"
                             .to_string(),
                     );
                 }
@@ -712,7 +718,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let action = action.ok_or(
-        "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--model-dir DIR] [--json]",
+        "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--model-dir DIR] [--json]",
     )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
@@ -1426,6 +1432,93 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        "connect" => {
+            if connect_targets.is_empty() {
+                return Err(
+                    "usage: rheo model connect <form>... [--model-dir DIR] [--json]".to_string(),
+                );
+            }
+            let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
+            let report = rheo_host::form_order::connect_report(&snapshot, &connect_targets)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "order {} · {} · height {}",
+                    report.order_digest, report.status, report.order_height
+                );
+                let print_connector = |connector: &rheo_host::form_order::ConnectorReport| {
+                    println!(
+                        "connector {} [{}] members: {}",
+                        connector.id,
+                        connector.tier,
+                        connector
+                            .members
+                            .iter()
+                            .map(|member| member.id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                    if !connector.uncovered.is_empty() {
+                        println!(
+                            "  uncovered: {}",
+                            connector
+                                .uncovered
+                                .iter()
+                                .map(|member| member.id.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        );
+                    }
+                    println!(
+                        "  common: {} slot(s), {} effect(s), {} requires, {} obligation(s); differences: {}",
+                        connector.common.slots.len(),
+                        connector.common.effects.len(),
+                        connector.common.requires.len(),
+                        connector.common.obligations.len(),
+                        connector.differences.len()
+                    );
+                };
+                if let Some(connector) = &report.connector {
+                    print_connector(connector);
+                }
+                for connector in &report.frontier {
+                    print_connector(connector);
+                }
+                if let Some(refusal) = &report.refusal {
+                    let mut detail = refusal.kind.clone();
+                    if let Some(count) = refusal.count {
+                        detail.push_str(&format!(" ({count})"));
+                    }
+                    if !refusal.members.is_empty() {
+                        detail.push_str(&format!(
+                            " · members: {}",
+                            refusal
+                                .members
+                                .iter()
+                                .map(|member| member.id.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
+                    }
+                    if !refusal.distinguishing.is_empty() {
+                        detail.push_str(&format!(
+                            " · {} distinguishing atom(s)",
+                            refusal.distinguishing.len()
+                        ));
+                    }
+                    println!("refused: {detail}");
+                }
+                println!(
+                    "active information: {} · {}",
+                    report.active_information.status, report.active_information.witness
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         "unfold" => {
             let target = unfold_target
                 .as_deref()
@@ -1623,8 +1716,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 if json_out {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&value)
-                            .map_err(|error| error.to_string())?
+                        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
                     );
                 } else {
                     println!(
@@ -1650,9 +1742,8 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 witness: witness.to_string(),
                 removed: removed.clone(),
             };
-            let (event_id, added) = ledger.append_once(rheo_host::ledger::LearningEvent::Feedback {
-                feedback: record,
-            });
+            let (event_id, added) =
+                ledger.append_once(rheo_host::ledger::LearningEvent::Feedback { feedback: record });
             if added {
                 rheo_host::ledger::save(&dir, &ledger)?;
             }

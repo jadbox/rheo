@@ -127,7 +127,11 @@ engineering constraints.
    and rule distinctions lower to one grid; one join law folds them; contacts
    form one lattice of orders. The highest connector covers the most with a
    non-vacuous core; incomparable maxima are a frontier, and members a
-   connector omits are named.
+   connector omits are named. The query surface (`rheo model connect`, MCP
+`rheo_connect`) reports `Found`, `Frontier` or `Refused` with the common core,
+difference table, parent bindings and uncovered members; an order query
+carries an explicit advisory active-information receipt until a consumer plan
+selects it.
 8. **Soundness before features.** A smaller exact fragment beats a larger one
    that guesses. A missing link is `Unknown`; a malformed one is `Refused`.
 

@@ -773,3 +773,95 @@ fn holomovement_end_to_end_user_flow() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn model_connect_reports_found_refusal_and_text() {
+    let root = scratch("connect");
+    let models = root.join("models");
+    fs::create_dir_all(&models).unwrap();
+    let model_dir = models.to_str().unwrap();
+
+    let found = run(
+        &[
+            "model",
+            "connect",
+            "maze",
+            "collect",
+            "--model-dir",
+            model_dir,
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        found.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&found.stdout),
+        String::from_utf8_lossy(&found.stderr)
+    );
+    let parsed = json(&found);
+    assert_eq!(parsed["schema"], "rheo-connect-report/v1");
+    assert_eq!(parsed["status"], "found");
+    assert_eq!(parsed["connector"]["tier"], "inferred");
+    assert_eq!(parsed["connector"]["members"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        parsed["connector"]["uncovered"].as_array().unwrap().len(),
+        0
+    );
+    assert_eq!(parsed["active_information"]["causal"], false);
+    assert_eq!(parsed["order_height"], 1);
+
+    let refused = run(
+        &[
+            "model",
+            "connect",
+            "game_loop",
+            "maze",
+            "--model-dir",
+            model_dir,
+            "--json",
+        ],
+        &[],
+    );
+    assert!(refused.status.success());
+    let parsed = json(&refused);
+    assert_eq!(parsed["status"], "refused");
+    assert_eq!(parsed["refusal"]["kind"], "no_common_form");
+
+    let unknown = run(
+        &[
+            "model",
+            "connect",
+            "maze",
+            "no_such_form",
+            "--model-dir",
+            model_dir,
+        ],
+        &[],
+    );
+    assert!(!unknown.status.success());
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("not found"),
+        "{}",
+        String::from_utf8_lossy(&unknown.stderr)
+    );
+
+    let text = run(
+        &[
+            "model",
+            "connect",
+            "maze",
+            "collect",
+            "--model-dir",
+            model_dir,
+        ],
+        &[],
+    );
+    assert!(text.status.success());
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        stdout.contains("order ") && stdout.contains("connector "),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
