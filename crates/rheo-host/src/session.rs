@@ -307,6 +307,16 @@ impl ProjectSession {
         let current = read_stamp(&self.root.join(&relative))?;
         match (stamp, current) {
             (None, None) => Ok(None),
+            (None, Some(_)) if snapshot_excluded(&relative) => {
+                // A skipped directory (for example `tmpagent/` or `examples/`)
+                // is not part of the project scan snapshot, but an explicit
+                // write target inside it still reads its bytes here; the
+                // ChangePlan row's before-image remains the stale guard.
+                let full = self.root.join(&relative);
+                std::fs::read_to_string(&full)
+                    .map(Some)
+                    .map_err(|error| format!("{}: {error}", full.display()))
+            }
             (Some(expected), Some(actual)) if expected == &actual => {
                 if let Ok(cache) = self.texts.lock()
                     && let Some(text) = cache.get(&relative)
@@ -334,6 +344,7 @@ impl ProjectSession {
         let current = read_stamp(&self.root.join(&relative))?;
         match (self.files.get(&relative), current) {
             (None, None) => Ok(false),
+            (None, Some(_)) if snapshot_excluded(&relative) => Ok(true),
             (Some(expected), Some(actual)) if expected == &actual => Ok(expected.exists),
             (Some(expected), None) if !expected.exists => Ok(false),
             _ => Err(format!(
@@ -647,6 +658,18 @@ impl ProjectSession {
     }
 }
 
+fn snapshot_excluded(relative: &Path) -> bool {
+    relative
+        .parent()
+        .map(|parent| {
+            parent.components().any(|component| match component {
+                Component::Normal(name) => name.to_str().is_some_and(ProjectSession::skipped_dir),
+                _ => false,
+            })
+        })
+        .unwrap_or(false)
+}
+
 fn session_root(target: &Path) -> PathBuf {
     let absolute = if target.is_absolute() {
         target.to_path_buf()
@@ -807,6 +830,33 @@ mod tests {
         .expect("tampered");
         assert_ne!(before, tampered.digest());
         assert!(Policy::parse("nope = true").is_err());
+    }
+
+    #[test]
+    fn an_explicit_write_target_inside_a_skipped_directory_still_reads() {
+        let root = scratch("skipped-write");
+        std::fs::create_dir_all(root.join("tmpagent/sample")).unwrap();
+        std::fs::write(root.join("tmpagent/sample/config.json"), "{\"a\":1}\n").unwrap();
+        let session = ProjectSession::open(&root).expect("session");
+        assert_eq!(
+            session
+                .read(Path::new("tmpagent/sample/config.json"))
+                .unwrap()
+                .as_deref(),
+            Some("{\"a\":1}\n")
+        );
+        assert!(
+            session
+                .exists(Path::new("tmpagent/sample/config.json"))
+                .unwrap()
+        );
+        assert!(
+            session
+                .read(Path::new("tmpagent/sample/missing.json"))
+                .unwrap()
+                .is_none()
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

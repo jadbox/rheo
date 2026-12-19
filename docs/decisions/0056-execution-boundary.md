@@ -20,6 +20,7 @@ timeout 120 bwrap
   --clearenv
   --setenv PATH <host path>
   --setenv HOME <root>
+  --setenv XDG_CONFIG_HOME <root>/.rheo/xdg/config
   --setenv LANG C.UTF-8
   --setenv CARGO_HOME <host cargo home>
   --setenv RUSTUP_HOME <host rustup home>
@@ -29,8 +30,10 @@ timeout 120 bwrap
 
 The host is read-only context; the workspace is the only writable region; no
 network; a defined environment. `CARGO_HOME` and `RUSTUP_HOME` remain readable
-so `cargo` still works. This is a write-containment boundary, not a secrecy
-boundary: the host remains readable.
+so `cargo` still works. `XDG_CONFIG_HOME` points inside the root's `.rheo`
+state so tool config writes stay removable with the workspace transaction.
+This is a write-containment boundary, not a secrecy boundary: the host remains
+readable.
 
 Escape audit, before the change:
 

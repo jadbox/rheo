@@ -880,11 +880,22 @@
   multi-book evidence route instead of the action planner's code-example
   refusal; `write a hello world program in Rust` no longer fails with the
   cryptic `write <path>:<fn>` parser error but reaches the plan/router
-  boundary; movement child undo backups use a movement-scoped session and are
-  removed on rollback so a failed compound movement leaves no misleading undo
-  target. Real-library service/CLI checks returned cited Clifford/Rust
+  boundary; movement children keep content-gate plans, undo, and heal state
+  under the movement root (`RHEO_MOVEMENT_ROOT`), clean movement-scoped
+  plans/undo and empty `.rheo` directories on rollback, and read explicit
+  write targets inside skipped snapshot directories without `stale_snapshot`;
+  bare feature sentences in `generate ... into` route through the build
+  request path; a named document clause drops its dangling locating
+  preposition (`What is the lamp in notes.md?`); sandbox `XDG_CONFIG_HOME`
+  points under `.rheo/xdg/config` so tool telemetry is not left as a project
+  `.config` tree. Real-library service/CLI checks returned cited Clifford/Rust
   passages with the missing Rust procedure, handled liver/kidney term
   comparison in one book, delegated MCP `ask` and `move`, rolled back
   MCP/CLI movement failures byte-for-byte, and generated/fixed code in
-  `tmpagent/`. Falsifier:
-  `rheo-serve --lib a_library_how_to_answers_with_cited_aspects_not_a_code_example_refusal`.
+  `tmpagent/`. Falsifiers:
+  `rheo-serve --lib a_library_how_to_answers_with_cited_aspects_not_a_code_example_refusal`;
+  `rheo-host --lib session::tests::an_explicit_write_target_inside_a_skipped_directory_still_reads`;
+  `rheo-cli --bin rheo ask::tests::a_named_document_clause_leaves_no_dangling_preposition`,
+  `movement::tests::step_act_and_artifacts_are_deterministic`;
+  `rheo-cli --test movement generate_step_accepts_a_bare_feature_sentence_into_a_new_directory`,
+  `sequential_prose_writes_roll_back_exactly_on_a_late_failure`.

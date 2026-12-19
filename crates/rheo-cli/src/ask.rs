@@ -7693,8 +7693,37 @@ fn has_extension(path: &Path, known: &[&str]) -> bool {
 /// Remove a document clause and the joiners left behind.
 fn without_clause(question: &str, start: usize, end: usize) -> String {
     let before = question[..start].trim_end_matches([' ', '\t', '"', '\'', ',', ';', ':']);
+    let before = trim_trailing_locating(before);
     let after = question[end..].trim_start_matches([' ', '\t', '"', '\'', ',', ';', ':', '.']);
-    tidy_question(&format!("{before} {after}"))
+    let joined = if after.starts_with(['?', '.', ',', ';', ':', '!']) {
+        format!("{before}{after}")
+    } else {
+        format!("{before} {after}")
+    };
+    tidy_question(&joined)
+}
+
+/// Drop a locating preposition left dangling before a removed document
+/// clause: `What is the lamp in notes.md?` -> `What is the lamp?`.
+fn trim_trailing_locating(text: &str) -> &str {
+    let mut out = text.trim_end();
+    loop {
+        let Some(at) = out.rfind(char::is_whitespace) else {
+            return out;
+        };
+        let last = out[at..].trim_start();
+        if !matches!(
+            last.to_ascii_lowercase().as_str(),
+            "in" | "from" | "of" | "on" | "inside"
+        ) {
+            return out;
+        }
+        let head = out[..at].trim_end();
+        if head.is_empty() {
+            return out;
+        }
+        out = head;
+    }
 }
 
 /// Drop the joiners left behind when a document clause is removed.
@@ -10362,6 +10391,21 @@ mod tests {
     fn a_file_word_without_a_path_is_not_a_document() {
         assert!(document_in_question("How do I create a file: hello cat?").is_none());
         assert!(document_in_question("Update the profile: alice").is_none());
+    }
+
+    #[test]
+    fn a_named_document_clause_leaves_no_dangling_preposition() {
+        let dir =
+            rheo_host::test_support::temp_crate("ask-lamp", &[("notes.md", "The lamp is lit.\n")]);
+        let notes = dir.join("notes.md");
+        let question = format!("What is the lamp in {}?", notes.display());
+        let (path, cleaned) = document_in_question(&question).expect("document");
+        assert_eq!(path, notes);
+        assert_eq!(cleaned, "What is the lamp?");
+        let options = parse_options(std::slice::from_ref(&question)).expect("options");
+        assert_eq!(options.document, notes.display().to_string());
+        assert_eq!(options.questions, vec!["What is the lamp?"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

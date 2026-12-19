@@ -283,6 +283,64 @@ fn fix_step_repairs_the_reproduction_and_verifies_the_tree() {
 }
 
 #[test]
+fn generate_step_accepts_a_bare_feature_sentence_into_a_new_directory() {
+    let root = scratch("generate-feature");
+    let models = seed_models(&root);
+    let plan = r#"generate "a 20x20 maze with ghosts, pellets, walls, score, and arrows" into game; verify "test -f game/src/main.rs""#;
+    let output = run(&root, &models, plan, true);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let receipt = json(&output);
+    assert_eq!(receipt["status"], "verified", "{receipt}");
+    assert_eq!(receipt["steps"][0]["kind"], "generate", "{receipt}");
+    assert!(
+        root.join("game/src/main.rs").is_file(),
+        "bare feature sentence generates into the target directory"
+    );
+    assert!(
+        receipt["steps"][0]["changed_files"]
+            .as_array()
+            .is_some_and(|files| files.iter().any(|file| file == "game/src/main.rs")),
+        "{receipt}"
+    );
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&models);
+}
+
+#[test]
+fn sequential_prose_writes_roll_back_exactly_on_a_late_failure() {
+    let root = scratch("prose-rollback");
+    let models = seed_models(&root);
+    fs::write(root.join("notes.txt"), "base\n").expect("notes");
+    let plan =
+        r#"write notes.txt with "changed\n"; write nested/new.txt with "new\n"; verify "false""#;
+    let output = run(&root, &models, plan, true);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    let receipt = json(&output);
+    assert_eq!(receipt["status"], "restored", "{receipt}");
+    assert_eq!(
+        receipt["steps"][0]["status"], "restored",
+        "first write restored: {receipt}"
+    );
+    assert_eq!(
+        receipt["steps"][1]["status"], "restored",
+        "second write restored: {receipt}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("notes.txt")).unwrap(),
+        "base\n"
+    );
+    assert!(!root.join("nested/new.txt").exists());
+    assert!(!root.join("nested").exists());
+    assert!(!root.join(".rheo").exists());
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&models);
+}
+
+#[test]
 fn an_unparsed_clause_refuses_before_any_write_or_receipt() {
     let root = scratch("refuse");
     let models = seed_models(&root);

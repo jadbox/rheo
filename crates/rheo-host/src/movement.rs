@@ -573,6 +573,7 @@ impl WorkspaceTransaction {
         if parent.ends_with(".rheo/movement-tx") {
             let _ = fs::remove_dir(&parent);
         }
+        let _ = fs::remove_dir(self.root.join(".rheo"));
         Ok(())
     }
 }

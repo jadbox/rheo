@@ -424,7 +424,10 @@ fn structured_content(
             as_json,
         );
     }
-    let (root, relative) = crate::plan::resolve_file(file).map_err(|error| format!("path: {error}"))?;
+    let (root, relative) = match movement_gate_locations(file) {
+        Some(locations) => locations?,
+        None => crate::plan::resolve_file(file).map_err(|error| format!("path: {error}"))?,
+    };
     let mut suite_cancelled = false;
     let mut suite_warning = None;
     let mut worktree_witness = None;
@@ -609,10 +612,16 @@ fn syntax_only_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
-    let root = git_toplevel(&existing_dir(parent))?;
+    let (root, relative) = match movement_gate_locations(file) {
+        Some(locations) => locations?,
+        None => {
+            let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+            let root = git_toplevel(&existing_dir(parent))?;
+            let relative = relative_path(&root, file)?;
+            (root, relative)
+        }
+    };
     let existed = Path::new(file).exists();
-    let relative = relative_path(&root, file)?;
     let write = crate::edit_gate::commit_file(
         &root,
         &relative,
@@ -1635,9 +1644,15 @@ fn prose_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
-    let root = git_toplevel(&existing_dir(parent))?;
-    let relative = relative_path(&root, file)?;
+    let (root, relative) = match movement_gate_locations(file) {
+        Some(locations) => locations?,
+        None => {
+            let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+            let root = git_toplevel(&existing_dir(parent))?;
+            let relative = relative_path(&root, file)?;
+            (root, relative)
+        }
+    };
     let mut suite_cancelled = false;
     let mut suite_warning = None;
     let mut worktree_witness = None;
@@ -2831,6 +2846,21 @@ fn write_at(root: &Path, relative: &Path, content: &str) -> Result<(), String> {
             .map_err(|error| format!("heal: {}: {error}", parent.display()))?;
     }
     fs::write(&path, content).map_err(|error| format!("heal: {}: {error}", path.display()))
+}
+
+/// A movement step runs under one outer workspace transaction. Content
+/// writes scoped to a movement root keep their plan/undo/heal state there,
+/// never in an enclosing git checkout outside the transaction.
+fn movement_gate_locations(file: &str) -> Option<Result<(PathBuf, PathBuf), String>> {
+    let root = std::env::var_os("RHEO_MOVEMENT_ROOT")?;
+    let result = (|| {
+        let root = PathBuf::from(root)
+            .canonicalize()
+            .map_err(|error| format!("movement root: {error}"))?;
+        let relative = relative_path(&root, file)?;
+        Ok((root, relative))
+    })();
+    Some(result)
 }
 
 fn existing_dir(path: &Path) -> PathBuf {

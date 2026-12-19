@@ -4042,6 +4042,9 @@ pub fn run_sandboxed(
                 .arg("--setenv")
                 .arg("HOME")
                 .arg(root)
+                .arg("--setenv")
+                .arg("XDG_CONFIG_HOME")
+                .arg(root.join(".rheo/xdg/config"))
                 .args(["--setenv", "LANG", "C.UTF-8"]);
             // Toolchains live under the host home, which is read-only inside
             // the sandbox. Point rustup/cargo at them explicitly so

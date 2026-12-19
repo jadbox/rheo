@@ -321,7 +321,7 @@ fn execute(root: &Path, plan: &MovementPlan) -> Result<MovementReceipt, String> 
             return Err(format!("movement rollback failed: {error}"));
         }
         let _ = tx.finish();
-        let _ = fs::remove_dir_all(root.join(".rheo/undo").join(&movement_session));
+        cleanup_movement_state(root, &movement_session);
         let restored_snapshot = ProjectSession::open(root)
             .map(|session| session.snapshot_id().to_string())
             .unwrap_or_else(|_| snapshot_before.clone());
@@ -417,6 +417,26 @@ fn execute(root: &Path, plan: &MovementPlan) -> Result<MovementReceipt, String> 
     receipt.snapshot_after = ProjectSession::open(tx.root())?.snapshot_id().to_string();
     tx.finish()?;
     Ok(receipt)
+}
+
+fn cleanup_movement_state(root: &Path, session: &str) {
+    for base in root.ancestors() {
+        let mut touched = false;
+        for kind in ["undo", "plans"] {
+            let dir = base.join(".rheo").join(kind);
+            let session_dir = dir.join(session);
+            if session_dir.exists() {
+                let _ = fs::remove_dir_all(&session_dir);
+                touched = true;
+            }
+            if touched {
+                let _ = fs::remove_dir(&dir);
+            }
+        }
+        if touched {
+            let _ = fs::remove_dir(base.join(".rheo"));
+        }
+    }
 }
 
 fn record_failure_outcomes(
@@ -607,7 +627,7 @@ fn run_step(root: &Path, step: &MovementStep, session: &str) -> StepExecution {
                 vec![
                     "generate".to_string(),
                     "--prompt".to_string(),
-                    feature.clone(),
+                    generate_prompt(feature),
                     "--root".to_string(),
                     target.display().to_string(),
                     "--write".to_string(),
@@ -634,6 +654,19 @@ fn run_step(root: &Path, step: &MovementStep, session: &str) -> StepExecution {
         ),
         MovementStep::Verify { command } => run_verify(root, command),
     }
+}
+
+fn generate_prompt(feature: &str) -> String {
+    let trimmed = feature.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("feature:")
+        || ["build ", "create ", "make "]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
+    {
+        return trimmed.to_string();
+    }
+    format!("build {trimmed}")
 }
 
 fn resolve_inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
@@ -673,6 +706,7 @@ fn child_command(root: &Path, program: &str, args: &[&str], session: &str) -> Co
         .args(args)
         .current_dir(root)
         .env("RHEO_MOVEMENT_CHILD", "1")
+        .env("RHEO_MOVEMENT_ROOT", root)
         .env("RHEO_SESSION", session);
     command
 }
@@ -728,6 +762,7 @@ fn run_verify(root: &Path, command: &str) -> StepExecution {
         .args(["-k", "5", &seconds, "bash", "-lc", command])
         .current_dir(root)
         .env_remove("RHEO_MOVEMENT_CHILD")
+        .env_remove("RHEO_MOVEMENT_ROOT")
         .output();
     let result: Result<Output, std::io::Error> = match timeout {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Command::new("sh")
@@ -922,6 +957,15 @@ mod tests {
             visible_changed(vec![".rheo/plans/x.json".to_string(), "a.md".to_string()]),
             vec!["a.md"]
         );
+        assert_eq!(
+            generate_prompt("a 20x20 maze with ghosts, pellets, score, arrows"),
+            "build a 20x20 maze with ghosts, pellets, score, arrows"
+        );
+        assert_eq!(
+            generate_prompt("Feature: maze; Inputs: keys; Outputs: game; Acceptance: tests"),
+            "Feature: maze; Inputs: keys; Outputs: game; Acceptance: tests"
+        );
+        assert_eq!(generate_prompt("build a maze"), "build a maze");
     }
 
     #[test]
