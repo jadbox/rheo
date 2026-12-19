@@ -30,6 +30,7 @@ pub(crate) struct AskArgs {
     pub region: Option<String>,
     pub roles: Option<String>,
     pub root: Option<String>,
+    pub session: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -642,6 +643,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             region: optional_text(arguments, "region"),
             roles: optional_roles(arguments),
             root,
+            session: optional_text(arguments, "session"),
         }),
         "review" => Operation::Review(parse_review(arguments, root)?),
         "edit" => Operation::Edit(parse_edit(arguments)?),
@@ -930,6 +932,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     json!({
                         "question": {"type": "string", "description": "The question or command prompt."},
                         "source": {"type": "string", "description": "Optional document or code path; a relative path resolves under `root` or the server's working directory."},
+                        "session": {"type": "string", "description": "Optional conversation session key for typed follow-ups; defaults to `default` for this server."},
                         "root": root_property()
                     }),
                     &["question"],

@@ -1734,6 +1734,11 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         fields.insert("retries".to_string(), serde_json::json!(reply.retries));
         fields.insert("notes".to_string(), serde_json::json!(reply.notes));
         fields.insert("hint".to_string(), serde_json::json!(reply.hint));
+        let composition = reply.composition();
+        if let Err(error) = composition.validate() {
+            return Err(format!("reader composition: {error}"));
+        }
+        fields.insert("composition".to_string(), composition.to_json());
         fields.insert(
             "document_hash".to_string(),
             serde_json::json!(format!("{:016x}", document_hash)),

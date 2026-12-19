@@ -8,6 +8,9 @@
 //! gated fold write; `generate_code --write` is the gated additive codegen
 //! write. The pre-rename names are accepted for one release, not listed.
 
+use rheo_host::conversation::{
+    ConversationState, FollowupResolution, TurnObservation, TurnScope,
+};
 use rheo_host::view::WorkspaceView;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -46,6 +49,61 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
 #[derive(Default)]
 struct SessionCache {
     views: BTreeMap<PathBuf, WorkspaceView>,
+    conversations: BTreeMap<String, ConversationState>,
+}
+
+struct PendingConversation {
+    key: String,
+    session: String,
+    question: String,
+    scope: TurnScope,
+}
+
+fn conversation_key(root: &Path, session: &str) -> String {
+    format!("{}::{}", root.display(), session)
+}
+
+fn ask_scope(root: &Path, source: Option<&str>) -> TurnScope {
+    let Some(source) = source else {
+        return TurnScope::default();
+    };
+    let path = if Path::new(source).is_absolute() {
+        PathBuf::from(source)
+    } else {
+        root.join(source)
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => TurnScope::from_documents([(source, text.as_str())], None)
+            .with_source(Some(source)),
+        Err(_) => TurnScope::default().with_source(Some(source)),
+    }
+}
+
+fn attach_conversation(
+    mut structured: Value,
+    sessions: &SessionCache,
+    pending: Option<&PendingConversation>,
+) -> Value {
+    let Some(pending) = pending else {
+        return structured;
+    };
+    let Some(state) = sessions.conversations.get(&pending.key) else {
+        return structured;
+    };
+    if let Some(object) = structured.as_object_mut() {
+        object.insert(
+            "conversation".to_string(),
+            json!({
+                "session": pending.session,
+                "turns": state.turns,
+                "effective_question": pending.question,
+                "status": state.current.as_ref().map(|current| current.status.label()),
+                "pending_gap": state.current.as_ref().and_then(|current| current.pending_gap.clone()),
+                "source": state.current.as_ref().and_then(|current| current.scope.source.clone()),
+            }),
+        );
+    }
+    structured
 }
 
 impl SessionCache {
@@ -1196,8 +1254,77 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let operation = crate::operations::parse(name, &arguments)?;
+    let mut operation = crate::operations::parse(name, &arguments)?;
     let canonical = operation.canonical_name();
+    let mut pending_conversation: Option<PendingConversation> = None;
+    if matches!(operation, crate::operations::Operation::Ask(_))
+        && let crate::operations::Operation::Ask(args) = &mut operation
+    {
+        let session = args
+            .session
+            .clone()
+            .unwrap_or_else(|| "default".to_string());
+        let root_path = args
+            .root
+            .as_deref()
+            .map(PathBuf::from)
+            .map(|path| {
+                if path.is_absolute() {
+                    path
+                } else {
+                    std::env::current_dir()
+                        .map(|cwd| cwd.join(&path))
+                        .unwrap_or(path)
+                }
+            })
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        let key = conversation_key(&root_path, &session);
+        let previous = sessions.conversations.get(&key);
+        let inherited_source = args.source.clone().or_else(|| {
+            previous
+                .and_then(|state| state.current.as_ref())
+                .and_then(|current| current.scope.source.clone())
+        });
+        let scope = ask_scope(&root_path, inherited_source.as_deref());
+        match rheo_host::conversation::resolve_followup(previous, &args.question, &scope) {
+            FollowupResolution::Independent => {}
+            FollowupResolution::Rewritten { question, .. } => {
+                args.question = question;
+                if args.source.is_none() {
+                    args.source = inherited_source;
+                }
+            }
+            FollowupResolution::Clarify { reason } => {
+                let turns = previous.map_or(0, |state| state.turns);
+                let structured = json!({
+                    "status": "clarify",
+                    "operation": "ask",
+                    "reason_code": "followup_unresolved",
+                    "clarify": reason,
+                    "reason": reason,
+                    "next": ["ask a self-contained question or name the subject explicitly"],
+                    "conversation": {
+                        "session": session,
+                        "turns": turns,
+                        "status": "clarified",
+                    },
+                });
+                log_usage(canonical, 0, true, args.root.as_deref());
+                return Ok(json!({
+                    "content": [{"type": "text", "text": format!("clarify: {reason}")}],
+                    "structuredContent": structured,
+                    "isError": true
+                }));
+            }
+        }
+        let effective_scope = ask_scope(&root_path, args.source.as_deref());
+        pending_conversation = Some(PendingConversation {
+            key,
+            session,
+            question: args.question.clone(),
+            scope: effective_scope,
+        });
+    }
     if let Err(reason) = validate_expect_hashes(&arguments, &operation) {
         let root = operation.root();
         log_usage(canonical, 0, true, root);
@@ -1378,6 +1505,14 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         } else {
             None
         };
+        if let Some(pending) = pending_conversation.as_ref() {
+            let observation = TurnObservation::from_output(&result.stdout);
+            let state = sessions
+                .conversations
+                .entry(pending.key.clone())
+                .or_insert_with(|| ConversationState::new(&pending.session));
+            state.record(&pending.question, observation, pending.scope.clone());
+        }
         let mut structured = serde_json::from_str::<Value>(result.stdout.trim()).unwrap_or_else(|_| {
             json!({
                 "status": if is_error { "error" } else { "ok" },
@@ -1398,6 +1533,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         } else {
             attach_receipt_fields(structured, &result.stdout)
         };
+        let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
         let snapshot = if operation_mutates(&operation) {
             sessions.refresh(&root_path).ok()
         } else {
@@ -1479,6 +1615,14 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         }
         content.push_str(follow_text);
     }
+    if let Some(pending) = pending_conversation.as_ref() {
+        let observation = TurnObservation::from_output(&stdout_text);
+        let state = sessions
+            .conversations
+            .entry(pending.key.clone())
+            .or_insert_with(|| ConversationState::new(&pending.session));
+        state.record(&pending.question, observation, pending.scope.clone());
+    }
     let mut structured = serde_json::from_str::<Value>(&content).unwrap_or_else(|_| {
         json!({
             "status": if is_error { "error" } else { "ok" },
@@ -1495,6 +1639,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let (content, structured) = attach_suite_warning(content, structured, &operation);
     let structured = attach_edit_intent(structured, &operation);
     let structured = attach_receipt_fields(structured, &stdout_text);
+    let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],

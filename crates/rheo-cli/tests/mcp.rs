@@ -2460,3 +2460,91 @@ fn mcp_serve_flushes_and_exits_cleanly_on_sigterm() {
     let output = child.wait_with_output().expect("wait mcp");
     assert!(output.status.success(), "mcp exit: {:?}", output.status);
 }
+
+#[test]
+fn ask_followups_resolve_through_typed_session_state() {
+    let root = rheo_host::test_support::temp_crate(
+        "rheo-mcp-conversation",
+        &[
+            (
+                "notes.md",
+                "The liver is an organ that filters blood.\nThe kidney is an organ that filters blood.\n",
+            ),
+            ("extra.md", "The spleen is an organ that filters blood.\n"),
+        ],
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let ask = |id: u64, question: &str, source: Option<&str>, session: &str| {
+        let mut arguments = json!({
+            "question": question,
+            "root": root.to_string_lossy(),
+            "session": session,
+        });
+        if let Some(source) = source {
+            arguments["source"] = json!(source);
+        }
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": {"name": "ask", "arguments": arguments}
+        })
+    };
+    for request in [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+        ask(2, "what is the liver?", Some("notes.md"), "conv"),
+        ask(3, "what about the kidney?", None, "conv"),
+        ask(4, "what about it?", None, "conv"),
+        ask(5, "what is the spleen?", Some("notes.md"), "conv"),
+        ask(6, "try again", Some("extra.md"), "conv"),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    let reply = |id: u64| -> &Value {
+        responses
+            .iter()
+            .find(|response| response["id"] == id)
+            .unwrap_or_else(|| panic!("missing response {id}: {responses:?}"))
+    };
+    let text = |id: u64| -> String {
+        reply(id)["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert!(text(2).contains("definition: liver"), "{}", text(2));
+    let kidney = text(3);
+    assert!(kidney.contains("definition: kidney"), "{kidney}");
+    assert_eq!(
+        reply(3)["result"]["structuredContent"]["conversation"]["effective_question"],
+        "what is the kidney?"
+    );
+    let clarify = text(4);
+    assert!(clarify.contains("unresolved reference"), "{clarify}");
+    assert_eq!(reply(4)["result"]["structuredContent"]["status"], "clarify");
+    let unknown = text(5);
+    assert!(unknown.contains("unknown:"), "{unknown}");
+    let filled = text(6);
+    assert!(filled.contains("definition: spleen"), "{filled}");
+    assert_eq!(
+        reply(6)["result"]["structuredContent"]["conversation"]["effective_question"],
+        "what is the spleen?"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

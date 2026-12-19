@@ -1167,6 +1167,102 @@ fn how_to_answer_cites_passages_from_multiple_books() {
 }
 
 #[test]
+fn multi_book_how_to_composes_an_attested_procedure() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-compose-procedure-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    let models = dir.join("models");
+    for path in [&library, &project, &models] {
+        fs::create_dir_all(path).expect("dir");
+    }
+    let procedure = "# Baking bread\n\n1. Prepare the bread and preheat the oven to 230 C.\n2. Bake the bread in the oven until golden.\n";
+    fs::write(library.join("bread.md"), procedure).expect("bread book");
+    fs::write(
+        library.join("oven.md"),
+        "An oven heats food evenly when the rack is centered.\n",
+    )
+    .expect("oven book");
+    let output = Command::new(binary())
+        .args(["ask", "how do I bake bread in an oven?"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask composed how-to");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("aspect procedure"), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("procedure from bread.md"),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("Prepare the bread"), "{stdout}{stderr}");
+    assert!(stdout.contains("Bake the bread"), "{stdout}{stderr}");
+    assert!(
+        !stdout.contains("passages, not a procedure"),
+        "{stdout}{stderr}"
+    );
+
+    let output = Command::new(binary())
+        .args(["ask", "how do I bake bread in an oven?", "--json"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask composed how-to json");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    assert_eq!(value["reason_code"], "procedure", "{stdout}");
+    let rows = value["rows"].as_array().expect("rows");
+    let aspect = rows
+        .iter()
+        .find(|row| row["label"] == "aspect" && row["aspect"] == "procedure")
+        .unwrap_or_else(|| panic!("missing procedure aspect: {stdout}"));
+    assert_eq!(aspect["status"], "composed", "{stdout}");
+    let composition = &aspect["composition"];
+    assert_eq!(composition["kind"], "procedure", "{stdout}");
+    assert_eq!(composition["document"], "bread.md", "{stdout}");
+    let steps = composition["steps"].as_array().expect("steps");
+    assert!(steps.len() >= 2, "{stdout}");
+    for step in steps {
+        let sentence = step["sentence"].as_str().expect("sentence");
+        assert!(
+            procedure.contains(sentence),
+            "step not verbatim: {sentence:?}"
+        );
+        assert!(
+            step["proof"]
+                .as_str()
+                .is_some_and(|proof| !proof.is_empty()),
+            "{stdout}"
+        );
+        assert!(
+            step["page"].as_u64().is_some_and(|page| page > 0),
+            "{stdout}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row["label"] == "step" && row["document"] == "bread.md"),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_how_to_question_without_a_code_listing_answers_from_the_library() {
     let dir = root()
         .join("tmpagent")

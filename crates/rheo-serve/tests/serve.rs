@@ -3818,6 +3818,84 @@ fn complex_questions_answer_through_the_openai_service() {
     service.stop();
 }
 
+#[test]
+fn a_followup_resolves_against_session_state_and_a_new_document_fills_the_gap() {
+    let service = Service::start_args("conversation-state", &["--reader", "anatomy.md"]);
+    wait_for_health(&service);
+    fs::write(
+        service.root.join("anatomy.md"),
+        "The liver is an organ that filters blood.\nThe kidney is an organ that filters blood.\n",
+    )
+    .expect("anatomy reader");
+    let ask = |body: Value| -> (u16, Value) {
+        service.request_timeout(
+            "POST",
+            "/v1/chat/completions",
+            Some(body),
+            Duration::from_secs(30),
+        )
+    };
+    let content = |answer: &Value| -> String {
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content")
+            .to_string()
+    };
+
+    let (status, answer) = ask(json!({
+        "model": "rheo",
+        "session_id": "conv-test",
+        "messages": [{"role": "user", "content": "what is the liver?"}]
+    }));
+    assert_eq!(status, 200, "{answer}");
+    let first = content(&answer);
+    assert!(first.contains("definition: liver"), "{first}");
+
+    let (status, answer) = ask(json!({
+        "model": "rheo",
+        "session_id": "conv-test",
+        "messages": [{"role": "user", "content": "what about the kidney?"}]
+    }));
+    assert_eq!(status, 200, "{answer}");
+    let followup = content(&answer);
+    assert!(followup.contains("definition: kidney"), "{followup}");
+
+    let (status, answer) = ask(json!({
+        "model": "rheo",
+        "session_id": "conv-test",
+        "messages": [{"role": "user", "content": "what about it?"}]
+    }));
+    assert_eq!(status, 200, "{answer}");
+    let clarify = content(&answer);
+    assert!(clarify.contains("unresolved reference"), "{clarify}");
+
+    let (status, answer) = ask(json!({
+        "model": "rheo",
+        "session_id": "conv-test",
+        "messages": [{"role": "user", "content": "what is the spleen?"}]
+    }));
+    assert_eq!(status, 200, "{answer}");
+    let unknown = content(&answer);
+    assert!(
+        unknown.contains("unknown:") && unknown.contains("provide a document"),
+        "{unknown}"
+    );
+
+    let spleen = base64(b"The spleen is an organ that filters blood.\n");
+    let (status, answer) = ask(json!({
+        "model": "rheo",
+        "session_id": "conv-test",
+        "messages": [{"role": "user", "content": [
+            {"type": "input_file", "filename": "spleen.md", "file_data": spleen},
+            {"type": "text", "text": "try again"}
+        ]}]
+    }));
+    assert_eq!(status, 200, "{answer}");
+    let filled = content(&answer);
+    assert!(filled.contains("definition: spleen"), "{filled}");
+    service.stop();
+}
+
 /// A normal turn (calculation, JSON directive, soft assertion) is answered by
 /// the host/service directly; only special CLI-delegated ops need the `rheo`
 /// binary. Writing/attachment parity is covered by `surface_parity`; this is

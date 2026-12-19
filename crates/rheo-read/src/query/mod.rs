@@ -5,6 +5,7 @@
 //! presentation of a count the engine already proved.
 
 pub mod clause;
+pub mod composition;
 pub mod consistency;
 pub mod frames;
 pub mod measurement;

@@ -10,6 +10,7 @@
 //! `tools/call`, `resources/list`, and `resources/read`. Prose uploads stay
 //! resources; the one document reader remains `rheo-read`.
 
+use rheo_host::conversation::{ConversationState, FollowupResolution, TurnObservation, TurnScope};
 use rheo_host::paths::{default_state_dir, find_lexicons};
 use rheo_host::soft::{
     SoftAssertion, SoftFact, SoftSeed, apply as apply_soft, extract_all as extract_soft_all,
@@ -1273,6 +1274,35 @@ fn session_images_path(host: &Host, id: &str) -> std::path::PathBuf {
         .join(format!("session-{id}-images.json"))
 }
 
+fn conversation_path(host: &Host, id: &str) -> std::path::PathBuf {
+    host.cache_dir()
+        .join(SESSIONS_DIR)
+        .join(format!("session-{id}-conversation.json"))
+}
+
+fn load_session_conversation(host: &Host, id: &str) -> ConversationState {
+    let path = conversation_path(host, id);
+    let Ok(text) = fs::read_to_string(path) else {
+        return ConversationState::new(id);
+    };
+    serde_json::from_str(&text).unwrap_or_else(|_| ConversationState::new(id))
+}
+
+fn save_session_conversation(host: &Host, id: &str, state: &ConversationState) {
+    let path = conversation_path(host, id);
+    if let Some(parent) = path.parent()
+        && let Err(error) = fs::create_dir_all(parent)
+    {
+        eprintln!("conversation state {}: {error}", parent.display());
+        return;
+    }
+    if let Ok(text) = serde_json::to_string(state)
+        && let Err(error) = fs::write(&path, text)
+    {
+        eprintln!("conversation state {}: {error}", path.display());
+    }
+}
+
 /// The knowledge key the reader will use for this document. A chat document
 /// has no roster, so its roster component is 0; the lexicon and reader
 /// versions are the shared constants, so the manifest names the sidecar the
@@ -1512,6 +1542,7 @@ impl Server {
         let cache = self.host.cache_dir();
         let _ = fs::remove_file(session_path(&self.host, &session));
         let _ = fs::remove_file(session_images_path(&self.host, &session));
+        let _ = fs::remove_file(conversation_path(&self.host, &session));
         let _ = fs::remove_file(cache.join(LAST_DOCUMENTS));
         let _ = fs::remove_file(cache.join(LAST_IMAGES));
         if reader {
@@ -1585,6 +1616,7 @@ impl Server {
         }
         chat_mark("parsed", &chat_t0);
         let session = session_id(&body);
+        let mut conversation = load_session_conversation(&self.host, &session);
         let mut documents = match self.documents(raw_messages) {
             Ok(documents) => documents,
             Err(error) => return json_error(400, &error),
@@ -1604,6 +1636,8 @@ impl Server {
             let cleared = session_start(raw_messages) > 0;
             if cleared {
                 let _ = fs::remove_file(session_path(&self.host, &session));
+                let _ = fs::remove_file(conversation_path(&self.host, &session));
+                conversation = ConversationState::new(&session);
                 if session == "default"
                     && let Ok(mut last) = self.last_documents.lock()
                 {
@@ -1624,8 +1658,17 @@ impl Server {
                 } else {
                     load_session_documents(&self.host, &session)
                 };
+                let followup = matches!(
+                    rheo_host::conversation::resolve_followup(
+                        (conversation.turns > 0).then_some(&conversation),
+                        &prompt,
+                        &TurnScope::default(),
+                    ),
+                    FollowupResolution::Rewritten { .. }
+                );
                 if !saved.is_empty()
-                    && (names_a_document(&prompt, &saved)
+                    && (followup
+                        || names_a_document(&prompt, &saved)
                         || (saved.len() == 1
                             && rheo_read::discourse::is_shaped(&prompt)
                             && self
@@ -1690,8 +1733,7 @@ impl Server {
         }
         chat_mark("documents", &chat_t0);
         let turn_attached = turn_has_attachment(raw_messages);
-        let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
-        let messages = messages.as_slice();
+        let (mut messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let mut catalog =
             match tooling::catalog::Catalog::parse(body.get("tools"), &tooling::NATIVE) {
                 Ok(catalog) => catalog,
@@ -1720,11 +1762,11 @@ impl Server {
             );
         }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
-        let raw_user = last_user_content(messages).unwrap_or_default();
+        let raw_user = last_user_content(&messages).unwrap_or_default();
         let wanted_json = rheo_host::reflect::wants_json(&raw_user);
         // The directive is syntax, not content: strip it before routing, the
         // same way the CLI plugin host does, while keeping the JSON reply mode.
-        let user = rheo_host::reflect::strip_json_directive(&raw_user)
+        let mut user = rheo_host::reflect::strip_json_directive(&raw_user)
             .trim()
             .to_string();
         let format_json = body
@@ -1735,6 +1777,33 @@ impl Server {
         let json_answer = wanted_json || format_json;
         let structured_prompt =
             serde_json::from_str::<Value>(raw_user.trim()).is_ok_and(|value| value.is_object());
+        let state_scope = TurnScope::from_documents(
+            documents
+                .iter()
+                .map(|document| (document.name.as_str(), document.text.as_str())),
+            self.reader.as_deref(),
+        );
+        let mut followup_resolved = false;
+        let mut conversation_clarify: Option<String> = None;
+        match rheo_host::conversation::resolve_followup(
+            (conversation.turns > 0).then_some(&conversation),
+            &user,
+            &state_scope,
+        ) {
+            FollowupResolution::Independent => {}
+            FollowupResolution::Rewritten { question, .. } => {
+                if let Some(index) = messages.iter().rposition(|message| {
+                    message.get("role").and_then(Value::as_str) == Some("user")
+                }) {
+                    messages[index]["content"] = json!(question);
+                }
+                user = question;
+                followup_resolved = true;
+            }
+            FollowupResolution::Clarify { reason } => {
+                conversation_clarify = Some(reason);
+            }
+        }
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!(
                 "chat response_format={:?} wants_json={wanted_json} json_answer={json_answer} user={:?}",
@@ -1742,6 +1811,7 @@ impl Server {
                 user.chars().take(160).collect::<String>()
             );
         }
+        let messages = messages.as_slice();
         // S12.3: a clarification answer converts the pending disconnect
         // before the bare soft-fact recording would swallow the turn.
         let continuation = if documents.is_empty() {
@@ -1763,7 +1833,19 @@ impl Server {
         } else {
             None
         };
-        let mut intent = if let Some(intent) = continuation {
+        let mut intent = if let Some(reason) = &conversation_clarify {
+            if json_answer {
+                Intent::Direct(json!({
+                    "status": "clarify",
+                    "reason_code": "followup_unresolved",
+                    "clarify": reason,
+                    "reason": reason,
+                    "next": ["ask a self-contained question or name the subject explicitly"],
+                }))
+            } else {
+                Intent::Final(format!("clarify: {reason}"))
+            }
+        } else if let Some(intent) = continuation {
             intent
         } else if let Some(intent) = attribution_intent {
             intent
@@ -1785,13 +1867,16 @@ impl Server {
                 &documents,
                 &images,
                 json_answer,
-                turn_attached,
+                turn_attached || followup_resolved,
             ) {
                 Ok(intent) => intent,
                 Err(error) => return json_error(400, &error),
             }
         };
-        if !fact_only && let Some(matched) = rheo_host::soft::match_question(&user, &assertions) {
+        if conversation_clarify.is_none()
+            && !fact_only
+            && let Some(matched) = rheo_host::soft::match_question(&user, &assertions)
+        {
             // A soft fact is conversation memory: `Declared`, with the turn
             // that carries the assertion. It is never `Observed`.
             let fact = matched.assertion;
@@ -1883,6 +1968,7 @@ impl Server {
         chat_mark("intent_done", &chat_t0);
         let reflect = !plain && !json_answer;
         let has_documents = !documents.is_empty();
+        let observation = observe_intent(&intent);
         let completion = match intent {
             // Constructed prose: rheo's own wording, so the writing book may
             // check it. An observed answer (a retrieved story, a reader
@@ -1943,6 +2029,10 @@ impl Server {
                 Completion::text(with_document_gap_hint(content, has_documents))
             }
         };
+        if conversation_clarify.is_none() && !session_command(&user) {
+            conversation.record(&user, observation, state_scope);
+            save_session_conversation(&self.host, &session, &conversation);
+        }
         let model_snapshot = cached_model_snapshot(self.host.root());
         let completion = if json_answer {
             let mut completion = completion.into_json();
@@ -5481,6 +5571,25 @@ enum Intent {
     },
     Direct(Value),
     Refuse(String),
+}
+
+fn observe_intent(intent: &Intent) -> TurnObservation {
+    match intent {
+        Intent::Final(text) | Intent::Observed(text) => TurnObservation::from_text(text),
+        Intent::Direct(value) => TurnObservation::from_json(value),
+        Intent::Refuse(text) => {
+            let mut observation = TurnObservation::from_text(text);
+            observation.status = rheo_host::conversation::TurnStatus::Refused;
+            observation.reason_code = Some("refused".to_string());
+            observation
+        }
+        Intent::ToolCall { .. } => TurnObservation {
+            status: rheo_host::conversation::TurnStatus::Answered,
+            reason_code: None,
+            rows: Vec::new(),
+            candidates: Vec::new(),
+        },
+    }
 }
 
 struct Completion {

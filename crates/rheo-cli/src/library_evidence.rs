@@ -66,11 +66,29 @@ impl EvidenceAspect {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ComposedStep {
+    pub page: usize,
+    pub sentence: String,
+    pub marker: Option<String>,
+}
+
+/// A source-attested procedure composed from one candidate library document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ComposedProcedure {
+    pub document: String,
+    pub topic: String,
+    pub steps: Vec<ComposedStep>,
+    pub complete: bool,
+    pub gaps: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AspectEvidence {
     pub aspect: EvidenceAspect,
     pub passages: Vec<LibraryPassage>,
     pub missing: Option<String>,
+    pub composition: Option<ComposedProcedure>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -96,6 +114,13 @@ impl EvidenceReport {
 
     pub fn cited_count(&self) -> usize {
         self.passages().count()
+    }
+
+    pub fn composed_count(&self) -> usize {
+        self.aspects
+            .iter()
+            .filter(|evidence| evidence.composition.is_some())
+            .count()
     }
 }
 
@@ -259,6 +284,33 @@ pub(crate) fn plan_aspects(question: &str) -> Vec<EvidenceAspect> {
     aspects
 }
 
+/// Cheap prefilter before building the reader index: only documents with at
+/// least two explicit step markers can yield a composed procedure.
+fn has_step_list(text: &str) -> bool {
+    let mut markers = 0usize;
+    for line in text.lines().map(str::trim_start) {
+        let token = line.split_whitespace().next().unwrap_or("");
+        let numeric = token.trim_end_matches(['.', ')']);
+        let marker = numeric.chars().all(|ch| ch.is_ascii_digit()) && !numeric.is_empty()
+            || (token.starts_with('(')
+                && token.ends_with(')')
+                && token[1..token.len() - 1]
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit()))
+            || matches!(
+                token.trim_end_matches(',').to_ascii_lowercase().as_str(),
+                "first" | "then" | "next" | "finally"
+            );
+        if marker {
+            markers += 1;
+            if markers >= 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn scope_for(aspect: &EvidenceAspect) -> PassageScope<'_> {
     match aspect.kind {
         AspectKind::Procedure => PassageScope::All,
@@ -281,6 +333,7 @@ pub(crate) fn collect(
     }
     let mut aspects = Vec::new();
     let mut checked = false;
+    let mut wordnet: Option<Option<rheo_read::wordnet::WordNet>> = None;
     for aspect in planned {
         let claim = aspect.terms.join(" ");
         let (was_checked, passages) =
@@ -291,10 +344,57 @@ pub(crate) fn collect(
         } else {
             None
         };
+        let composition = if passages.is_empty() {
+            None
+        } else {
+            if wordnet.is_none() {
+                wordnet = Some(crate::ask::find_lexicons().and_then(|(dir, _)| {
+                    rheo_read::wordnet::WordNet::load_ask(
+                        &dir,
+                        Some(&rheo_read::wordnet::shared_cache_dir()),
+                    )
+                    .ok()
+                }));
+            }
+            let question = format!("how to {}", aspect.terms.join(" "));
+            let mut found = None;
+            if let Some(Some(wordnet)) = wordnet.as_ref() {
+                for passage in &passages {
+                    let text = cache.entry(passage.path.clone()).or_insert_with(|| {
+                        std::fs::read_to_string(&passage.path).unwrap_or_default()
+                    });
+                    if !has_step_list(text) {
+                        continue;
+                    }
+                    if let Some(procedure) =
+                        rheo_read::query::composition::compose_procedure(text, &question, wordnet)
+                    {
+                        found = Some(ComposedProcedure {
+                            document: passage.document.clone(),
+                            topic: procedure.topic,
+                            steps: procedure
+                                .steps
+                                .into_iter()
+                                .map(|step| ComposedStep {
+                                    page: step.page,
+                                    sentence: step.sentence,
+                                    marker: step.marker,
+                                })
+                                .collect(),
+                            complete: procedure.complete,
+                            gaps: procedure.gaps,
+                        });
+                        break;
+                    }
+                }
+            }
+            found
+        };
         aspects.push(AspectEvidence {
             aspect,
             passages,
             missing,
+            composition,
         });
     }
     // A missing concept aspect is only worth naming when another aspect

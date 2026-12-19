@@ -15,6 +15,7 @@ pub mod form_heal;
 pub mod form_contract;
 pub mod generator;
 pub mod heal;
+pub mod obligations;
 pub mod proposal;
 pub mod sqlite_kv;
 pub mod surface;

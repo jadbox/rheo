@@ -518,6 +518,7 @@ fn basis_word(word: &str, token: &str) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LibraryPassage {
     pub document: String,
+    pub path: PathBuf,
     pub page: usize,
     pub quote: String,
     pub score: f32,
@@ -930,6 +931,7 @@ pub(crate) fn passages_for_scoped(
         }
         passages.push(LibraryPassage {
             document: relpath,
+            path: path.clone(),
             page,
             quote,
             score,
@@ -998,6 +1000,7 @@ pub(crate) fn passages_for_many(
             }
             passages.push(LibraryPassage {
                 document: relpath,
+                path: path.clone(),
                 page,
                 quote,
                 score,

@@ -6041,34 +6041,62 @@ fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
     }
     let documents = report.documents();
     let cited = report.cited_count();
+    let composed = report.composed_count();
     let all_missing = cited == 0;
+    let summary = if composed > 0 {
+        format!(
+            "{} composed procedure(s), {} cited passage(s) from {} library document(s) across {} aspect(s)",
+            composed,
+            cited,
+            documents.len(),
+            report.aspects.len()
+        )
+    } else {
+        format!(
+            "{} cited passages from {} library document(s) across {} aspect(s); passages, not a procedure",
+            cited,
+            documents.len(),
+            report.aspects.len()
+        )
+    };
     if options.json {
         let mut rows = vec![Json::object(vec![
             ("label", Json::string("answer")),
-            (
-                "detail",
-                Json::string(format!(
-                    "{} cited passages from {} library document(s) across {} aspect(s); passages, not a procedure",
-                    cited,
-                    documents.len(),
-                    report.aspects.len()
-                )),
-            ),
+            ("detail", Json::string(summary.clone())),
             ("question", Json::string(options.question())),
         ])];
         for evidence in &report.aspects {
             let aspect = &evidence.aspect;
             let label = aspect.label();
-            let status = if evidence.missing.is_some() {
+            let status = if let Some(composition) = &evidence.composition {
+                if composition.complete {
+                    "composed"
+                } else {
+                    "partial"
+                }
+            } else if evidence.missing.is_some() {
                 "missing"
             } else {
                 "cited"
             };
-            let detail = match &evidence.missing {
-                Some(missing) => format!("{label}: missing — {missing}"),
-                None => format!("{label}: {} cited passage(s)", evidence.passages.len()),
+            let detail = if let Some(composition) = &evidence.composition {
+                format!(
+                    "{label}: {} from {} ({} step(s))",
+                    if composition.complete {
+                        "procedure"
+                    } else {
+                        "incomplete procedure"
+                    },
+                    composition.document,
+                    composition.steps.len()
+                )
+            } else {
+                match &evidence.missing {
+                    Some(missing) => format!("{label}: missing — {missing}"),
+                    None => format!("{label}: {} cited passage(s)", evidence.passages.len()),
+                }
             };
-            rows.push(Json::object(vec![
+            let mut aspect_row = vec![
                 ("label", Json::string("aspect")),
                 ("detail", Json::string(detail)),
                 ("aspect", Json::string(aspect.kind.id())),
@@ -6095,7 +6123,102 @@ fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
                         .unwrap_or(Json::Null),
                 ),
                 ("tier", Json::string("Observed")),
-            ]));
+            ];
+            if let Some(composition) = &evidence.composition {
+                let steps: Vec<Json> = composition
+                    .steps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, step)| {
+                        Json::object(vec![
+                            ("index", Json::number((index + 1) as f64)),
+                            (
+                                "marker",
+                                step.marker
+                                    .as_deref()
+                                    .map(Json::string)
+                                    .unwrap_or(Json::Null),
+                            ),
+                            ("page", Json::number(step.page as f64)),
+                            ("sentence", Json::string(&step.sentence)),
+                            (
+                                "proof",
+                                Json::string(rheo_reason::reader_cert::source_proof(
+                                    step.page,
+                                    &step.sentence,
+                                )),
+                            ),
+                        ])
+                    })
+                    .collect();
+                aspect_row.push((
+                    "composition",
+                    Json::object(vec![
+                        ("kind", Json::string("procedure")),
+                        (
+                            "status",
+                            Json::string(if composition.complete {
+                                "composed"
+                            } else {
+                                "partial"
+                            }),
+                        ),
+                        ("document", Json::string(&composition.document)),
+                        ("topic", Json::string(&composition.topic)),
+                        ("steps", Json::Array(steps)),
+                        (
+                            "gaps",
+                            Json::Array(
+                                composition.gaps.iter().map(Json::string).collect(),
+                            ),
+                        ),
+                    ]),
+                ));
+            }
+            rows.push(Json::object(aspect_row));
+            if let Some(composition) = &evidence.composition {
+                for (index, step) in composition.steps.iter().enumerate() {
+                    rows.push(Json::object(vec![
+                        ("label", Json::string("step")),
+                        (
+                            "detail",
+                            Json::string(format!(
+                                "{} p{} — \"{}\" [Observed]",
+                                composition.document, step.page, step.sentence
+                            )),
+                        ),
+                        ("document", Json::string(&composition.document)),
+                        ("page", Json::number(step.page as f64)),
+                        ("quote", Json::string(&step.sentence)),
+                        (
+                            "marker",
+                            step.marker
+                                .as_deref()
+                                .map(Json::string)
+                                .unwrap_or(Json::Null),
+                        ),
+                        ("index", Json::number((index + 1) as f64)),
+                        (
+                            "proof",
+                            Json::string(rheo_reason::reader_cert::source_proof(
+                                step.page,
+                                &step.sentence,
+                            )),
+                        ),
+                        ("aspect", Json::string(aspect.kind.id())),
+                        ("aspect_label", Json::string(&label)),
+                        ("tier", Json::string("Observed")),
+                    ]));
+                }
+                for gap in &composition.gaps {
+                    rows.push(Json::object(vec![
+                        ("label", Json::string("gap")),
+                        ("detail", Json::string(gap)),
+                        ("aspect", Json::string(aspect.kind.id())),
+                        ("aspect_label", Json::string(&label)),
+                    ]));
+                }
+            }
             for passage in &evidence.passages {
                 rows.push(Json::object(vec![
                     ("label", Json::string("witness")),
@@ -6130,23 +6253,54 @@ fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
                 .filter_map(|evidence| evidence.missing.clone())
                 .collect::<Vec<_>>()
                 .join("; ");
+        } else if composed > 0 {
+            envelope.reason_code = "procedure".to_string();
         } else {
             envelope.reason_code = "passages".to_string();
         }
         emit_envelope(&envelope, options);
     } else {
         println!("question: {}", options.question());
-        println!(
-            "sources: {} library document(s); {} cited passage(s) across {} aspect(s); passages, not a procedure",
-            documents.len(),
-            cited,
-            report.aspects.len()
-        );
+        if composed > 0 {
+            println!(
+                "sources: {} library document(s); {} composed procedure(s), {} cited passage(s) across {} aspect(s)",
+                documents.len(),
+                composed,
+                cited,
+                report.aspects.len()
+            );
+        } else {
+            println!(
+                "sources: {} library document(s); {} cited passage(s) across {} aspect(s); passages, not a procedure",
+                documents.len(),
+                cited,
+                report.aspects.len()
+            );
+        }
         for evidence in &report.aspects {
             let label = evidence.aspect.label();
             if evidence.passages.is_empty() {
                 if let Some(missing) = &evidence.missing {
                     println!("aspect {label}: missing — {missing} [Observed]");
+                }
+                continue;
+            }
+            if let Some(composition) = &evidence.composition {
+                println!(
+                    "aspect {label}: {} from {} ({} step(s))",
+                    if composition.complete {
+                        "procedure"
+                    } else {
+                        "incomplete procedure"
+                    },
+                    composition.document,
+                    composition.steps.len()
+                );
+                for (index, step) in composition.steps.iter().enumerate() {
+                    println!("  {}. [p{}] {}", index + 1, step.page, step.sentence.trim());
+                }
+                for gap in &composition.gaps {
+                    println!("  gap: {gap}");
                 }
                 continue;
             }
@@ -6164,9 +6318,15 @@ fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
                 );
             }
         }
-        println!(
-            "note: passages, not a procedure; each quote is from the named library document; missing aspects are named, never synthesized"
-        );
+        if composed > 0 {
+            println!(
+                "note: composed procedures copy source sentences verbatim; each step has a page span; gaps and missing aspects are named, never synthesized"
+            );
+        } else {
+            println!(
+                "note: passages, not a procedure; each quote is from the named library document; missing aspects are named, never synthesized"
+            );
+        }
     }
     Ok(Some(if all_missing { 1 } else { 0 }))
 }

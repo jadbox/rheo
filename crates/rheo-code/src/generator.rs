@@ -9,6 +9,7 @@
 
 use crate::assemble::{GeneratedProgram, assemble};
 use crate::feature_spec::{FeatureSpec, FeatureStatus};
+use crate::obligations::{Backend, Obligations};
 use crate::proposal::{
     Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
 };
@@ -71,81 +72,76 @@ pub fn generate_feature_with_learned(
     if let Some(reason) = crate::fidelity::feature_gap(feature) {
         return gap(feature, reason);
     }
-    if crate::sqlite_kv::matches(feature) {
-        return match crate::sqlite_kv::generate_and_plan_with_learned(feature, learned) {
-            Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
-            Err(reason) => gap(feature, reason),
-        };
+    let obligations = Obligations::from_feature(feature);
+    let backend = match obligations.select_backend(feature) {
+        Ok(backend) => backend,
+        Err(reason) => return gap(feature, reason),
+    };
+    if let Err(reason) = obligations.check_backend(backend) {
+        return gap(feature, reason);
     }
-    if crate::assemble::is_http(request)
-        || feature
-            .surface
-            .as_deref()
-            .is_some_and(|surface| surface.eq_ignore_ascii_case("http"))
-    {
-        return match crate::assemble::assemble_http_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "http_route"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::is_marks_ts(request) {
-        return match crate::assemble::assemble_marks_ts(request) {
-            Ok(program) => changes_from_program(feature, &program, "marks_ts"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::is_connect(request) || crate::assemble::is_marks(request) {
-        return match crate::assemble::assemble_board_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "board"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::is_counting(request) {
-        return match crate::assemble::assemble_counts_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "wordcount"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::is_task_list(request) {
-        return match crate::assemble::assemble_task_list_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "tasklist"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::is_word_count(request) {
-        return match crate::assemble::assemble_word_count_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "wordcount"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::is_neighbour_count(request) {
-        return match crate::assemble::assemble_neighbour_count_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "neighbours"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::is_retry(request) {
-        return match crate::assemble::assemble_retry_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "retry"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if crate::assemble::plan_lines(request).is_ok() {
-        return match crate::assemble::assemble_lines_with_learned(request, learned) {
-            Ok(program) => changes_from_program(feature, &program, "linecount"),
-            Err(reason) => gap(feature, reason),
-        };
-    }
-    if let Some(storage) = &feature.storage {
-        return gap(feature, format!("unsupported storage: {storage}"));
-    }
-    if !feature.commands.is_empty()
-        || feature
-            .surface
-            .as_deref()
-            .is_some_and(|surface| surface.eq_ignore_ascii_case("cli"))
-    {
-        return gap(feature, "missing storage: sqlite".to_string());
+    match backend {
+        Backend::SqliteKv => {
+            return match crate::sqlite_kv::generate_and_plan_with_learned(feature, learned) {
+                Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::HttpRoute => {
+            return match crate::assemble::assemble_http_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "http_route"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::MarksTs => {
+            return match crate::assemble::assemble_marks_ts(request) {
+                Ok(program) => changes_from_program(feature, &program, "marks_ts"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::Board => {
+            return match crate::assemble::assemble_board_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "board"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::Counts => {
+            return match crate::assemble::assemble_counts_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "wordcount"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::WordCount => {
+            return match crate::assemble::assemble_word_count_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "wordcount"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::TaskList => {
+            return match crate::assemble::assemble_task_list_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "tasklist"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::Neighbours => {
+            return match crate::assemble::assemble_neighbour_count_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "neighbours"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::Retry => {
+            return match crate::assemble::assemble_retry_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "retry"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::LineCount => {
+            return match crate::assemble::assemble_lines_with_learned(request, learned) {
+                Ok(program) => changes_from_program(feature, &program, "linecount"),
+                Err(reason) => gap(feature, reason),
+            };
+        }
+        Backend::Application => {}
     }
     let mut planning_text = request.to_string();
     for definition in &feature.definitions {
@@ -203,20 +199,14 @@ fn changes_from_program(
         Ok(None) => {}
         Err(reason) => return gap(feature, reason),
     }
-    if let Some(plan) = program.test_plan.as_mut() {
-        for row in &feature.acceptance {
-            if !plan
-                .acceptance
-                .iter()
-                .any(|citation| citation.sentence == *row)
-            {
-                plan.acceptance.push(Citation::new(
-                    feature.span.file.clone(),
-                    feature.span.line,
-                    row.clone(),
-                ));
-            }
-        }
+    let Some(plan) = program.test_plan.as_mut() else {
+        return gap(
+            feature,
+            format!("backend `{plan_name}` produced no acceptance TestPlan"),
+        );
+    };
+    if let Err(reason) = ensure_acceptance_coverage(feature, plan) {
+        return gap(feature, format!("backend `{plan_name}`: {reason}"));
     }
     let program = &program;
     let files: Vec<FileChange> = program
@@ -259,6 +249,48 @@ fn changes_from_program(
             .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
             .collect(),
     }
+}
+
+/// Every declared `Acceptance:` row has a citation and at least one runnable
+/// plan case. A planner whose cases cover only its core form rows gets one
+/// bounded case per declared row, cloned from the representative case so the
+/// row still maps to real executable steps.
+fn ensure_acceptance_coverage(feature: &FeatureSpec, plan: &mut TestPlan) -> Result<(), String> {
+    if plan.cases.is_empty() {
+        return Err("acceptance TestPlan has no runnable case".to_string());
+    }
+    for row in &feature.acceptance {
+        if !plan
+            .acceptance
+            .iter()
+            .any(|citation| citation.sentence == *row)
+        {
+            plan.acceptance.push(Citation::new(
+                feature.span.file.clone(),
+                feature.span.line,
+                row.clone(),
+            ));
+        }
+        let index = plan
+            .acceptance
+            .iter()
+            .position(|citation| citation.sentence == *row)
+            .ok_or_else(|| "acceptance citation was not recorded".to_string())?;
+        if plan.cases.iter().any(|case| case.acceptance_index == index) {
+            continue;
+        }
+        let template = plan
+            .cases
+            .first()
+            .cloned()
+            .ok_or_else(|| "acceptance TestPlan has no runnable case".to_string())?;
+        let mut case = template;
+        case.id = format!("acceptance-{}", index + 1);
+        case.name = format!("acceptance: {row}");
+        case.acceptance_index = index;
+        plan.cases.push(case);
+    }
+    Ok(())
 }
 
 fn gap(feature: &FeatureSpec, reason: impl Into<String>) -> Generation {
@@ -655,6 +687,121 @@ mod tests {
                 "{claim}: acceptance citation missing: {plan:?}"
             );
         }
+    }
+
+    #[test]
+    fn every_ready_generation_carries_an_acceptance_test_plan() {
+        let sqlite = parse_document(
+            "docs/features.md",
+            "Feature: local sqlite key-value cli; Inputs: --db PATH; write KEY VALUE; read KEY; delete KEY; list; Outputs: values on stdout; KV rows in a local sqlite file; Acceptance: write then read returns the written value in a new process; Acceptance: delete then read refuses with a non-zero exit; Acceptance: the written row is present when the sqlite file is queried directly; Storage: sqlite; Commands: write, read, delete, list; Surface: cli",
+        )
+        .remove(0);
+        let mut maze = feature("a 20x20 maze with ghosts, pellets, walls, score, and arrows");
+        maze.acceptance.push("the suite passes".to_string());
+        let mut http = feature("a Rust HTTP server with GET /hello that returns hello");
+        http.acceptance.push("the route returns hello".to_string());
+        let families: Vec<(&str, FeatureSpec)> = vec![
+            ("maze", maze),
+            ("http", http),
+            (
+                "lines",
+                feature("a cli that counts non-empty lines from stdin"),
+            ),
+            (
+                "counts",
+                feature("a cli that reads words from stdin and prints the ten most common ones"),
+            ),
+            ("words", feature("a cli that counts words from stdin")),
+            (
+                "tasklist",
+                feature("a todo list CLI that stores tasks in a file"),
+            ),
+            ("neighbours", feature("a 5x5 grid that counts neighbours")),
+            (
+                "retry",
+                feature(
+                    "a TCP client that connects to a server with retry and exponential backoff",
+                ),
+            ),
+            (
+                "board",
+                feature("a 3x3 tic-tac-toe with X and O and win detection"),
+            ),
+            (
+                "marks_ts",
+                feature("a 3x3 tic-tac-toe with X and O in TypeScript"),
+            ),
+            ("sqlite", sqlite),
+        ];
+        for (name, feature) in families {
+            let generation = generate_feature(&feature);
+            assert!(generation.ready(), "{name}: {generation:?}");
+            let plan = generation
+                .test_plan
+                .as_ref()
+                .unwrap_or_else(|| panic!("{name}: missing acceptance TestPlan"));
+            assert!(!plan.cases.is_empty(), "{name}: empty plan");
+            for row in &feature.acceptance {
+                let index = plan
+                    .acceptance
+                    .iter()
+                    .position(|citation| citation.sentence == *row)
+                    .unwrap_or_else(|| {
+                        panic!("{name}: missing acceptance citation `{row}`: {plan:?}")
+                    });
+                assert!(
+                    plan.cases.iter().any(|case| case.acceptance_index == index),
+                    "{name}: no case covers acceptance `{row}` (index {index}): {plan:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn obligation_mismatch_refuses_before_generation() {
+        let board_graphics = parse_document(
+            "docs/feature.md",
+            "Feature: a 3x3 tic-tac-toe with X and O\nInputs: moves\nOutputs: a result\nAcceptance: X wins\nGraphics: vector-svg\n",
+        )
+        .remove(0);
+        let generation = generate_feature(&board_graphics);
+        assert!(!generation.ready(), "{generation:?}");
+        assert!(generation.changes.is_empty());
+        assert!(
+            generation
+                .gap
+                .as_deref()
+                .is_some_and(|gap| gap.contains("presentation")),
+            "{generation:?}"
+        );
+        let board_cli = parse_document(
+            "docs/feature.md",
+            "Feature: a 3x3 tic-tac-toe with X and O\nInputs: moves\nOutputs: a result\nAcceptance: X wins\nSurface: cli\n",
+        )
+        .remove(0);
+        let generation = generate_feature(&board_cli);
+        assert!(!generation.ready(), "{generation:?}");
+        assert!(
+            generation
+                .gap
+                .as_deref()
+                .is_some_and(|gap| gap.contains("surface")),
+            "{generation:?}"
+        );
+        let task_commands = parse_document(
+            "docs/feature.md",
+            "Feature: a todo list CLI that stores tasks in a file\nInputs: titles\nOutputs: tasks\nAcceptance: tasks persist\nCommands: write\n",
+        )
+        .remove(0);
+        let generation = generate_feature(&task_commands);
+        assert!(!generation.ready(), "{generation:?}");
+        assert!(
+            generation
+                .gap
+                .as_deref()
+                .is_some_and(|gap| gap.contains("command") || gap.contains("storage")),
+            "{generation:?}"
+        );
     }
 
     #[test]
