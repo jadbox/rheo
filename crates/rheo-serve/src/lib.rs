@@ -1882,16 +1882,42 @@ impl Server {
             .unwrap_or(self.plain);
         chat_mark("intent_done", &chat_t0);
         let reflect = !plain && !json_answer;
+        let has_documents = !documents.is_empty();
         let completion = match intent {
             // Constructed prose: rheo's own wording, so the writing book may
             // check it. An observed answer (a retrieved story, a reader
             // passage) is evidence and passes through untouched.
-            Intent::Final(content) => Completion::text(reflect_answer(&content, reflect)),
-            Intent::Observed(content) => Completion::text(content),
+            Intent::Final(content) => {
+                let content = reflect_answer(&content, reflect);
+                Completion::text(with_document_gap_hint(content, has_documents))
+            }
+            Intent::Observed(content) => {
+                Completion::text(with_document_gap_hint(content, has_documents))
+            }
             Intent::ToolCall { name, arguments } => {
                 Completion::tool_call(self.new_call_id(), name, arguments)
             }
-            Intent::Direct(value) => {
+            Intent::Direct(mut value) => {
+                let unknown = value.get("status").and_then(Value::as_str) == Some("unknown")
+                    || value
+                        .get("answer")
+                        .and_then(Value::as_str)
+                        .is_some_and(is_unknown_answer)
+                    || value.as_str().is_some_and(is_unknown_answer);
+                if unknown {
+                    if let Some(object) = value.as_object_mut() {
+                        object
+                            .entry("next".to_string())
+                            .or_insert_with(|| json!([DOCUMENT_GAP_HINT]));
+                        if let Some(Value::String(text)) = object.get_mut("answer") {
+                            let answer = std::mem::take(text);
+                            *text = with_document_gap_hint(answer, has_documents);
+                        }
+                    } else if let Some(text) = value.as_str() {
+                        value =
+                            Value::String(with_document_gap_hint(text.to_string(), has_documents));
+                    }
+                }
                 let text = if json_answer || structured_prompt {
                     match &value {
                         Value::String(text) => text.clone(),
@@ -1905,9 +1931,17 @@ impl Server {
                 } else {
                     text
                 };
+                let text = if json_answer || structured_prompt {
+                    text
+                } else {
+                    with_document_gap_hint(text, has_documents)
+                };
                 Completion::text(text)
             }
-            Intent::Refuse(message) => Completion::text(reflect_answer(&message, reflect)),
+            Intent::Refuse(message) => {
+                let content = reflect_answer(&message, reflect);
+                Completion::text(with_document_gap_hint(content, has_documents))
+            }
         };
         let model_snapshot = cached_model_snapshot(self.host.root());
         let completion = if json_answer {
@@ -5507,6 +5541,32 @@ fn model_dir_stamp(dir: &Path) -> Vec<(String, u64, u128)> {
     stamp
 }
 
+const DOCUMENT_GAP_HINT: &str = "To fill this gap, provide a document that covers this topic (attach it to the chat or add it to the library), then ask again.";
+const ATTACHED_DOCUMENT_GAP_HINT: &str = "The provided document does not cover this topic. Provide or attach a document that covers it to fill this gap, then ask again.";
+
+fn is_unknown_answer(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    trimmed.starts_with("unknown:")
+        || trimmed.lines().any(|line| {
+            let line = line.trim();
+            line == "status: unknown" || line.ends_with(": unknown") || line.contains(": unknown;")
+        })
+        || trimmed.contains("\"status\":\"unknown\"")
+        || trimmed.contains("\"status\": \"unknown\"")
+}
+
+fn with_document_gap_hint(text: String, has_documents: bool) -> String {
+    if !is_unknown_answer(&text) || text.contains("provide a document") {
+        return text;
+    }
+    let hint = if has_documents {
+        ATTACHED_DOCUMENT_GAP_HINT
+    } else {
+        DOCUMENT_GAP_HINT
+    };
+    format!("{}\n\n{hint}", text.trim_end())
+}
+
 /// Check constructed prose against the writing book. An observed quote never
 /// passes through here; callers use `Intent::Observed` for evidence.
 fn reflect_answer(text: &str, enabled: bool) -> String {
@@ -8234,6 +8294,25 @@ mod tests {
 
     /// Serialize the two tests that set the process-global library directory.
     static LIBRARY_ENV: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn an_unknown_answer_asks_for_a_document_to_fill_the_gap() {
+        let plain = with_document_gap_hint(
+            "unknown: no cited passage in any of 29 documents (coverage 29/29)".to_string(),
+            false,
+        );
+        assert!(plain.contains("provide a document"), "{plain}");
+        assert!(plain.contains("fill this gap"), "{plain}");
+        let attached =
+            with_document_gap_hint("unknown: no definition for `quokka`".to_string(), true);
+        assert!(
+            attached.contains("provided document does not cover"),
+            "{attached}"
+        );
+        assert!(attached.contains("fill this gap"), "{attached}");
+        let known = with_document_gap_hint("the door is open".to_string(), false);
+        assert_eq!(known, "the door is open");
+    }
 
     #[test]
     fn a_reader_envelope_view_is_the_clean_chat_answer() {

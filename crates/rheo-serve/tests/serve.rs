@@ -1080,6 +1080,47 @@ fn no_reader_answers_from_every_library_text_resource() {
 }
 
 #[test]
+fn an_unknown_topic_asks_for_a_document_to_fill_the_gap() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-unknown-{}", std::process::id()));
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    fs::write(
+        &script,
+        "#!/bin/sh\nprintf 'unknown: no cited passage in any of 1 documents (coverage 1/1)\\n'\n",
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "reader-unknown-gap",
+        &[],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+        ],
+    );
+    fs::write(service.library.join("one.md"), "The door is red.\n").expect("doc");
+    wait_for_health(&service);
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model": "rheo-llm",
+            "messages": [{"role": "user", "content": "what is a quokka?"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = chat_text(&answer);
+    assert!(content.contains("unknown:"), "{content}");
+    assert!(content.contains("provide a document"), "{content}");
+    assert!(content.contains("fill this gap"), "{content}");
+
+    let _ = fs::remove_file(&script);
+}
+
+#[test]
 fn a_hung_reader_is_killed_at_its_budget_and_the_next_turn_recovers() {
     let script = root()
         .join("tmpagent")

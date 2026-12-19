@@ -923,3 +923,17 @@
   `learned_spatial_and_guarded_forms_drive_layout_and_modes`;
   `rheo-cli --test generate generate_refuses_unsupported_feature_claims_without_writing`,
   `generate_writes_application_feature_with_acceptance_test_plan`.
+
+- `[x]` **V3.10 — Unknown answers request a document gap fill.** The OpenAI
+  service appends a concrete next step whenever a chat answer is `unknown:`
+  (or a direct answer carries `status: unknown`): without an attachment it asks
+  the user to provide a document covering the topic (attach it to the chat or
+  add it to the library) and ask again; with a provided document it says that
+  document does not cover the topic and asks for another. Streaming and JSON
+  direct answers carry the same guidance; known answers are unchanged.
+  Falsifiers:
+  `rheo-serve --lib tests::an_unknown_answer_asks_for_a_document_to_fill_the_gap`;
+  `rheo-serve --test serve an_unknown_topic_asks_for_a_document_to_fill_the_gap`;
+  live OpenAI chat unknown query returns the original `unknown:` plus the
+  document-gap request (JSON and SSE), while a cited liver/kidney answer has no
+  gap hint.
