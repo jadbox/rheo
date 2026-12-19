@@ -709,9 +709,9 @@
   `LearnedContribution` with a `test` witness. `replay_source` (generated
   code) and `plan_output_digest` (plan fingerprint + replay contract) change;
   a no-active-parent/out-of-scope/already-emitted connector is advisory with
-  equal before/after digests. The plan consumer in `form_order` now ranks by
-  real plan output digest; answer/test consumers retain the participation
-  artifact projection. Falsifiers:
+  equal before/after digests. The plan consumer in `form_order` ranks by real
+  plan output digest; V3.5 replaces the answer/test participation projection
+  with real answer envelope and `TestReport` digests. Falsifiers:
   `order_plan::tests::{applying_a_highest_connector_emits_a_replayed_order_contract,a_connector_over_inactive_parents_is_advisory}`,
   `form_order::tests::{connect_ranks_connectors_by_plan_counterfactual,applying_an_active_connector_changes_assembled_program_source}`
   assert changed `order_contract` artifacts and emitted `src/main.rs`, plus
@@ -750,3 +750,34 @@
   commonality questions fall through to the library. Falsifiers:
   `rheo-cli --test holomovement ask_answers_order_questions_without_form_ids`
   (cited answer, relation wording, JSON envelope, unknown-name refusal).
+- `[x]` **V3.3 — Order-guided generation.**
+  `order_plan::apply_active_order` selects the highest connector over the
+  plan's active forms (participation plus matched core forms) and applies each
+  causal connector through `apply_connector`, emitting replayable
+  `order_contract(program,<connector>)` learned laws and listing
+  `order_contract:<connector>` in derived output. Advisory connectors leave the
+  plan and output digest unchanged. `rheo-code::generator` and
+  `rheo-cli::code_prompts::assemble_request_program` apply this in the normal
+  generation path. Falsifiers:
+  `order_plan::tests::active_order_applies_connectors_to_a_normal_plan`,
+  `generator::tests::a_maze_feature_emits_the_active_order_contract`; generated
+  `cargo test` passes with the replayed contract.
+- `[x]` **V3.4 — Cross-IR prose ↔ code through `rheo ask`.**
+  `ask` parses cross-form questions (`does <sentence> share a form with
+  <body|file>` and `what form connects <sentence> and <body>`), lowers a Rust
+  function body and a prose mechanism sentence to `CrossMember::{Spec, Core}`,
+  and answers with the common `CrossForm`, a `file:function` line citation, and
+  common/difference counts, or a named refusal (`missing_code_body`,
+  `unknown_code_body`, `unknown_function`, `unparsed_prose_claim`,
+  `no_common_form`). Falsifiers:
+  `rheo-cli --test holomovement ask_answers_cross_ir_questions_with_citations_and_refusals`.
+- `[x]` **V3.5 — Real answer envelope and `TestReport` digests.**
+  `connect_report_for_consumer` ranks the answer consumer by the actual
+  `rheo_effect::Envelope` digest built from active form answer projections and
+  an applied connector row, and the test consumer by assembling the
+  connector-applied plan, running its real `TestPlan` through `TestRunner`, and
+  digesting the resulting `TestReport` including `law_replay`. Advisory
+  connectors leave both digests unchanged. Falsifiers:
+  `form_order::tests::answer_and_test_consumers_rank_connectors_by_real_artifact_digests`;
+  `rheo-cli --test holomovement model_connect_reports_found_refusal_and_text`
+  asserts causal changed artifacts for `--answer` and `--test`.

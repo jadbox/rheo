@@ -3389,7 +3389,17 @@ pub(crate) fn assemble_request_program(
         rheo_code::assemble::assemble_retry_with_learned(request, &learned)?
     } else {
         match rheo_reason::program_plan::plan_program_with_learned(request, &learned) {
-            Ok(plan) => rheo_code::assemble::assemble(&plan, request)?,
+            Ok(plan) => {
+                let catalog = rheo_reason::form_spec::FormCatalog::from_context(&learned);
+                let application = rheo_reason::order_plan::apply_active_order(&plan, &catalog)?;
+                let mut program = rheo_code::assemble::assemble(&application.plan, request)?;
+                for applied in &application.applied {
+                    program
+                        .derived
+                        .push(format!("order_contract:{}", applied.connector));
+                }
+                program
+            }
             // A request that names a terminal program, in the words a person
             // uses ("command line", "CLI"), is a line-stream program, not a
             // grid. The cue is about how the request speaks, not one word.

@@ -8,16 +8,17 @@
 //! honestly `not_selected`.
 
 use crate::form_model::CompiledModelSnapshot;
-use rheo_reason::canonical::fnv1a64;
+use rheo_effect::{Basis, Envelope, Json};
 use rheo_reason::form_spec::{FormCatalog, FormParticipation};
 use rheo_reason::higher_form::{
     BodySkeleton, FormAtom, HigherForm, SkeletonItem, form_key, member_label,
 };
-use rheo_reason::holomovement::{ActiveArtifact, ActiveInformationGraph, ActivePremise};
+use rheo_reason::holomovement::{EnfoldedForm, ProjectionSurface, unfold_form};
 use rheo_reason::order::{Highest, Refusal};
 use rheo_reason::program_plan::ProgramPlan;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const CONNECT_SCHEMA: &str = "rheo-connect-report/v1";
 
@@ -189,22 +190,53 @@ pub fn connect_report_with_plan(
     targets: &[String],
     plan: Option<&ProgramPlan>,
 ) -> Result<ConnectReport, String> {
-    let graph = plan.map(ActiveInformationGraph::from_plan).transpose()?;
+    let context = match plan {
+        Some(plan) => ConsumerContext::Plan { plan },
+        None => ConsumerContext::None,
+    };
     build_connect_report(
         &snapshot.compiled.catalog,
         targets,
         &snapshot.snapshot_digest,
         &snapshot.holomovement_digest,
-        graph.as_ref(),
-        plan,
-        graph.as_ref().map(|_| OrderConsumer::Plan.label()),
+        &context,
     )
+}
+
+/// The consumer artifacts a connector is counterfactually tested against.
+enum ConsumerContext<'a> {
+    None,
+    Plan {
+        plan: &'a ProgramPlan,
+    },
+    Answer {
+        request: &'a str,
+        participation: FormParticipation,
+        baseline_digest: String,
+    },
+    Test {
+        request: &'a str,
+        plan: &'a ProgramPlan,
+        baseline_digest: String,
+    },
+}
+
+impl ConsumerContext<'_> {
+    fn label(&self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Plan { .. } => Some("plan"),
+            Self::Answer { .. } => Some("answer"),
+            Self::Test { .. } => Some("test"),
+        }
+    }
 }
 
 /// The same report with a request projected by a selected consumer: `plan`
 /// applies the connector as a generated order contract and compares the real
-/// plan output digest; `answer` and `test` project the request's form
-/// participation onto that surface's artifacts.
+/// plan output digest; `answer` compares the actual answer envelope digest;
+/// `test` runs the generated test plan and compares the real `TestReport`
+/// digest.
 pub fn connect_report_for_consumer(
     snapshot: &CompiledModelSnapshot,
     targets: &[String],
@@ -214,34 +246,52 @@ pub fn connect_report_for_consumer(
     let Some(request) = request else {
         return connect_report(snapshot, targets);
     };
-    let (graph, plan) = match consumer {
+    let catalog = &snapshot.compiled.catalog;
+    match consumer {
         OrderConsumer::Plan => {
             let plan = snapshot.plan_program(request)?;
-            let graph = ActiveInformationGraph::from_plan(&plan)?;
-            (graph, Some(plan))
+            let context = ConsumerContext::Plan { plan: &plan };
+            build_connect_report(
+                catalog,
+                targets,
+                &snapshot.snapshot_digest,
+                &snapshot.holomovement_digest,
+                &context,
+            )
         }
         OrderConsumer::Answer => {
-            let participation = snapshot.compiled.catalog.participation_from_prompt(request);
-            let graph = participation_graph(&participation, "answer");
-            graph.verify()?;
-            (graph, None)
+            let participation = catalog.participation_from_prompt(request);
+            let baseline_digest = answer_envelope_digest(catalog, request, &participation, None);
+            let context = ConsumerContext::Answer {
+                request,
+                participation,
+                baseline_digest,
+            };
+            build_connect_report(
+                catalog,
+                targets,
+                &snapshot.snapshot_digest,
+                &snapshot.holomovement_digest,
+                &context,
+            )
         }
         OrderConsumer::Test => {
-            let participation = snapshot.compiled.catalog.participation_from_prompt(request);
-            let graph = participation_graph(&participation, "test");
-            graph.verify()?;
-            (graph, None)
+            let plan = snapshot.plan_program(request)?;
+            let baseline_digest = test_report_digest(request, &plan)?;
+            let context = ConsumerContext::Test {
+                request,
+                plan: &plan,
+                baseline_digest,
+            };
+            build_connect_report(
+                catalog,
+                targets,
+                &snapshot.snapshot_digest,
+                &snapshot.holomovement_digest,
+                &context,
+            )
         }
-    };
-    build_connect_report(
-        &snapshot.compiled.catalog,
-        targets,
-        &snapshot.snapshot_digest,
-        &snapshot.holomovement_digest,
-        Some(&graph),
-        plan.as_ref(),
-        Some(consumer.label()),
-    )
+    }
 }
 
 /// Plan a request through the snapshot and rank the connectors against it.
@@ -253,75 +303,95 @@ pub fn connect_report_for_request(
     connect_report_for_consumer(snapshot, targets, request, OrderConsumer::Plan)
 }
 
-fn participation_graph(participation: &FormParticipation, surface: &str) -> ActiveInformationGraph {
-    let latent: Vec<&str> = participation
-        .latent
-        .iter()
-        .map(|form| form.id.as_str())
-        .collect();
-    let output_digest = format!(
-        "{:016x}",
-        fnv1a64(
+fn json_row(label: &str, detail: impl Into<String>) -> Json {
+    Json::object(vec![
+        ("label", Json::string(label)),
+        ("detail", Json::string(detail.into())),
+    ])
+}
+
+/// The answer envelope for a request: each active form's answer-surface
+/// projection, plus the connector row when one organizes an active parent.
+/// One envelope, one digest.
+fn answer_envelope(
+    catalog: &FormCatalog,
+    request: &str,
+    participation: &FormParticipation,
+    higher: Option<&HigherForm>,
+) -> Envelope {
+    let mut rows = vec![json_row("request", request)];
+    for id in &participation.active {
+        let Some(form) = catalog.find(id) else {
+            continue;
+        };
+        let projection = unfold_form(&EnfoldedForm::from_form(form), ProjectionSurface::Answer);
+        let lead = projection.text.lines().next().unwrap_or("").to_string();
+        rows.push(json_row("form", format!("{id}: {lead}")));
+    }
+    if let Some(higher) = higher {
+        rows.push(json_row(
+            "order",
             format!(
-                "{surface}|{}|{}|{}",
-                participation.active.join(","),
-                participation.demand_effects.join(","),
-                latent.join(",")
-            )
-            .as_bytes()
-        )
-    );
-    let mut premises = Vec::new();
-    let mut artifacts = Vec::new();
-    let mut edges = Vec::new();
-    if participation.active.is_empty() {
-        let premise_id = "demand:prompt".to_string();
-        premises.push(ActivePremise {
-            id: premise_id.clone(),
-            causal: true,
-            witness: Some(format!("participation:{surface}")),
-        });
-        let artifact_id = format!("{surface}:demand");
-        artifacts.push(ActiveArtifact {
-            id: artifact_id.clone(),
-            premise: premise_id.clone(),
-            witness: Some(format!("output:{output_digest}")),
-        });
-        edges.push(("demand".to_string(), premise_id.clone()));
-        edges.push((premise_id, artifact_id));
-    } else {
-        for (index, form) in participation.active.iter().enumerate() {
-            let premise_id = format!("form:{form}");
-            premises.push(ActivePremise {
-                id: premise_id.clone(),
-                causal: true,
-                witness: Some(format!(
-                    "participation:{surface}:{}",
-                    participation.demand_effects.join(",")
-                )),
-            });
-            let artifact_id = format!("{surface}:{form}:{index}");
-            artifacts.push(ActiveArtifact {
-                id: artifact_id.clone(),
-                premise: premise_id.clone(),
-                witness: Some(format!("output:{output_digest}")),
-            });
-            edges.push(("demand".to_string(), premise_id.clone()));
-            edges.push((premise_id, artifact_id));
+                "connector {} [{}] common effects: {}; obligations: {}",
+                higher.id,
+                higher.tier.label(),
+                higher.common_effects.join(", "),
+                higher.common_obligations.join("; ")
+            ),
+        ));
+        rows.push(json_row(
+            "order_contract",
+            format!("order_contract(answer,{})", higher.id),
+        ));
+    }
+    Envelope::rows(None, Basis::Declared, rows)
+}
+
+fn answer_envelope_digest(
+    catalog: &FormCatalog,
+    request: &str,
+    participation: &FormParticipation,
+    higher: Option<&HigherForm>,
+) -> String {
+    let envelope = answer_envelope(catalog, request, participation, higher);
+    format!("{:016x}", rheo_effect::document_hash(&envelope.render()))
+}
+
+static ORDER_TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// Assemble the plan, run its real test plan in a scratch root, and digest the
+/// resulting `TestReport` (including `law_replay`).
+fn test_report_digest(request: &str, plan: &ProgramPlan) -> Result<String, String> {
+    let program = rheo_code::assemble::assemble(plan, request)
+        .map_err(|reason| format!("test consumer: assemble: {reason}"))?;
+    let test_plan = program
+        .test_plan
+        .clone()
+        .ok_or_else(|| "test consumer: assembled program has no test plan".to_string())?;
+    let root = std::env::temp_dir().join(format!(
+        "rheo-order-test-{}-{}",
+        std::process::id(),
+        ORDER_TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let result = (|| -> Result<String, String> {
+        for (path, body) in &program.files {
+            let target = root.join(path);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|error| format!("test consumer: {}: {error}", parent.display()))?;
+            }
+            std::fs::write(&target, body)
+                .map_err(|error| format!("test consumer: {}: {error}", target.display()))?;
         }
-    }
-    ActiveInformationGraph {
-        demand: participation.demand_effects.clone(),
-        premises,
-        artifacts,
-        advisory: participation
-            .latent
-            .iter()
-            .map(|form| format!("latent:{}", form.id))
-            .collect(),
-        edges,
-        output_digest,
-    }
+        let runner = crate::test_runner::TestRunner::new(&root);
+        let report = runner
+            .run(&test_plan)
+            .map_err(|reason| format!("test consumer: {reason}"))?;
+        Ok(report.stable_digest())
+    })();
+    let _ = std::fs::remove_dir_all(&root);
+    result
 }
 
 fn not_selected_receipt() -> ActiveInformationReceipt {
@@ -338,54 +408,148 @@ fn not_selected_receipt() -> ActiveInformationReceipt {
     }
 }
 
-fn connector_receipt(
-    higher: &HigherForm,
-    graph: Option<&ActiveInformationGraph>,
-    plan: Option<&ProgramPlan>,
-) -> Result<ActiveInformationReceipt, String> {
-    if let Some(plan) = plan {
-        let application = rheo_reason::order_plan::apply_connector(plan, higher)?;
-        let changed = if application.applied {
-            vec![
-                format!("learned_law_replay:order_contract(program,{})", higher.id),
-                "test_plan:learned_laws".to_string(),
-            ]
-        } else {
-            Vec::new()
-        };
-        return Ok(ActiveInformationReceipt {
-            status: if application.applied {
-                "causal"
-            } else {
-                "advisory"
-            }
-            .to_string(),
-            causal: application.applied,
-            witness: application.witness,
-            next: "ranked by the plan output counterfactual".to_string(),
-            baseline_digest: application.before_digest,
-            counterfactual_digest: application.after_digest,
-            changed_artifacts: changed,
-        });
-    }
-    let Some(graph) = graph else {
-        return Ok(not_selected_receipt());
+struct ConsumerReceipt<'a> {
+    connector: &'a str,
+    baseline_digest: String,
+    counterfactual_digest: String,
+    applied: bool,
+    witness: String,
+    applied_artifact: String,
+    digest_artifact: &'a str,
+    next: &'a str,
+}
+
+fn consumer_receipt(receipt: ConsumerReceipt<'_>) -> ActiveInformationReceipt {
+    let causal = receipt.applied && receipt.baseline_digest != receipt.counterfactual_digest;
+    let changed = if causal {
+        vec![
+            receipt.applied_artifact,
+            receipt.digest_artifact.to_string(),
+        ]
+    } else {
+        Vec::new()
     };
-    let parent_premises: Vec<String> = higher
-        .parents
-        .keys()
-        .map(|parent| format!("form:{parent}"))
-        .collect();
-    let counter = graph.counterfactual_connector(&higher.id, &parent_premises);
-    Ok(ActiveInformationReceipt {
-        status: counter.status,
-        causal: counter.causal,
-        witness: counter.witness,
-        next: "ranked by the consumer artifact counterfactual".to_string(),
-        baseline_digest: counter.baseline_digest,
-        counterfactual_digest: counter.counterfactual_digest,
-        changed_artifacts: counter.changed_artifacts,
-    })
+    let witness = if receipt.applied && !causal {
+        format!(
+            "order connector `{}` applied but the consumer digest did not change",
+            receipt.connector
+        )
+    } else {
+        receipt.witness
+    };
+    ActiveInformationReceipt {
+        status: if causal { "causal" } else { "advisory" }.to_string(),
+        causal,
+        witness,
+        next: receipt.next.to_string(),
+        baseline_digest: receipt.baseline_digest,
+        counterfactual_digest: receipt.counterfactual_digest,
+        changed_artifacts: changed,
+    }
+}
+
+fn connector_receipt(
+    catalog: &FormCatalog,
+    higher: &HigherForm,
+    context: &ConsumerContext<'_>,
+) -> Result<ActiveInformationReceipt, String> {
+    match context {
+        ConsumerContext::None => Ok(not_selected_receipt()),
+        ConsumerContext::Plan { plan } => {
+            let application = rheo_reason::order_plan::apply_connector(plan, higher)?;
+            let changed = if application.applied {
+                vec![
+                    format!("learned_law_replay:order_contract(program,{})", higher.id),
+                    "test_plan:learned_laws".to_string(),
+                ]
+            } else {
+                Vec::new()
+            };
+            Ok(ActiveInformationReceipt {
+                status: if application.applied {
+                    "causal"
+                } else {
+                    "advisory"
+                }
+                .to_string(),
+                causal: application.applied,
+                witness: application.witness,
+                next: "ranked by the plan output counterfactual".to_string(),
+                baseline_digest: application.before_digest,
+                counterfactual_digest: application.after_digest,
+                changed_artifacts: changed,
+            })
+        }
+        ConsumerContext::Answer {
+            request,
+            participation,
+            baseline_digest,
+        } => {
+            let active_parents: Vec<String> = higher
+                .parents
+                .keys()
+                .filter(|parent| participation.active.iter().any(|id| id == *parent))
+                .cloned()
+                .collect();
+            let applied = !active_parents.is_empty();
+            let counterfactual = if applied {
+                answer_envelope_digest(catalog, request, participation, Some(higher))
+            } else {
+                baseline_digest.clone()
+            };
+            let witness = if applied {
+                format!(
+                    "connector `{}` organizes active answer form(s): {}",
+                    higher.id,
+                    active_parents.join(", ")
+                )
+            } else {
+                format!(
+                    "no covered parent form is active in the request answer [{}]",
+                    higher
+                        .parents
+                        .keys()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            Ok(consumer_receipt(ConsumerReceipt {
+                connector: &higher.id,
+                baseline_digest: baseline_digest.clone(),
+                counterfactual_digest: counterfactual,
+                applied,
+                witness,
+                applied_artifact: format!("answer_envelope:order_contract(answer,{})", higher.id),
+                digest_artifact: "answer_envelope:digest",
+                next: "ranked by the answer envelope counterfactual",
+            }))
+        }
+        ConsumerContext::Test {
+            request,
+            plan,
+            baseline_digest,
+        } => {
+            let application = rheo_reason::order_plan::apply_connector(plan, higher)?;
+            let counterfactual = match &application.plan {
+                Some(next) => test_report_digest(request, next)?,
+                None => baseline_digest.clone(),
+            };
+            Ok(consumer_receipt(ConsumerReceipt {
+                connector: &higher.id,
+                baseline_digest: baseline_digest.clone(),
+                counterfactual_digest: counterfactual,
+                applied: application.applied,
+                witness: application.witness,
+                applied_artifact: format!(
+                    "test_report:law_replay:order_contract(program,{})",
+                    higher.id
+                ),
+                digest_artifact: "test_report:digest",
+                next: "ranked by the TestReport counterfactual",
+            }))
+        }
+    }
 }
 
 fn build_connect_report(
@@ -393,9 +557,7 @@ fn build_connect_report(
     targets: &[String],
     snapshot_digest: &str,
     holomovement_digest: &str,
-    graph: Option<&ActiveInformationGraph>,
-    plan: Option<&ProgramPlan>,
-    consumer: Option<&str>,
+    context: &ConsumerContext<'_>,
 ) -> Result<ConnectReport, String> {
     let mut forms = Vec::new();
     let mut requested: Vec<MemberRef> = Vec::new();
@@ -427,12 +589,12 @@ fn build_connect_report(
         Highest::Found(found) => (
             "found".to_string(),
             Some(connector_report(
+                catalog,
                 &found.form,
                 &found.members,
                 &found.uncovered,
                 &key_to_id,
-                graph,
-                plan,
+                context,
             )?),
             Vec::new(),
             None,
@@ -444,12 +606,12 @@ fn build_connect_report(
                 .into_iter()
                 .map(|found| {
                     connector_report(
+                        catalog,
                         &found.form,
                         &found.members,
                         &found.uncovered,
                         &key_to_id,
-                        graph,
-                        plan,
+                        context,
                     )
                 })
                 .collect::<Result<Vec<_>, String>>()?,
@@ -463,7 +625,7 @@ fn build_connect_report(
         ),
     };
 
-    let active_information = if graph.is_none() {
+    let active_information = if context.label().is_none() {
         not_selected_receipt()
     } else if let Some(connector) = &connector {
         connector.active_information.clone()
@@ -491,7 +653,7 @@ fn build_connect_report(
             .to_string(),
             causal: causal_count > 0,
             witness: format!(
-                "{causal_count}/{} maximal connector(s) change the plan artifact projection",
+                "{causal_count}/{} maximal connector(s) change the consumer artifact projection",
                 frontier.len()
             ),
             next: "frontier remains incomparable; ranking does not collapse it".to_string(),
@@ -511,7 +673,7 @@ fn build_connect_report(
         order_height,
         requested,
         status,
-        consumer: consumer.map(str::to_string),
+        consumer: context.label().map(str::to_string),
         connector,
         frontier,
         refusal,
@@ -527,12 +689,12 @@ fn member_ref(key: &String, key_to_id: &BTreeMap<String, String>) -> MemberRef {
 }
 
 fn connector_report(
+    catalog: &FormCatalog,
     higher: &HigherForm,
     members: &[String],
     uncovered: &[String],
     key_to_id: &BTreeMap<String, String>,
-    graph: Option<&ActiveInformationGraph>,
-    plan: Option<&ProgramPlan>,
+    context: &ConsumerContext<'_>,
 ) -> Result<ConnectorReport, String> {
     let parents = higher
         .parents
@@ -631,7 +793,7 @@ fn connector_report(
             .collect(),
         differences,
         parents,
-        active_information: connector_receipt(higher, graph, plan)?,
+        active_information: connector_receipt(catalog, higher, context)?,
     })
 }
 
@@ -833,9 +995,7 @@ mod tests {
             &targets,
             "snap_test",
             "holon_test",
-            None,
-            None,
-            None,
+            &ConsumerContext::None,
         )
         .expect("report")
     }
@@ -928,9 +1088,7 @@ mod tests {
             &["unknown_form".to_string()],
             "",
             "",
-            None,
-            None,
-            None,
+            &ConsumerContext::None,
         )
         .expect_err("unknown target refuses");
         assert!(error.contains("unknown_form"), "{error}");
@@ -944,15 +1102,12 @@ mod tests {
             &LearnedContext::default(),
         )
         .expect("plan");
-        let graph = ActiveInformationGraph::from_plan(&plan).expect("active graph");
         let causal = build_connect_report(
             &catalog,
             &["game_loop".to_string(), "maze".to_string()],
             "snap_test",
             "holon_test",
-            Some(&graph),
-            Some(&plan),
-            Some("plan"),
+            &ConsumerContext::Plan { plan: &plan },
         )
         .expect("causal report");
         assert_eq!(causal.status, "found");
@@ -986,9 +1141,7 @@ mod tests {
             &["a".to_string(), "b".to_string()],
             "snap_test",
             "holon_test",
-            Some(&graph),
-            Some(&plan),
-            Some("plan"),
+            &ConsumerContext::Plan { plan: &plan },
         )
         .expect("advisory report");
         assert_eq!(advisory.status, "found");
@@ -1036,34 +1189,81 @@ mod tests {
     }
 
     #[test]
-    fn answer_and_test_consumers_rank_connectors_by_their_artifact_projection() {
+    fn answer_and_test_consumers_rank_connectors_by_real_artifact_digests() {
         let catalog = FormCatalog::from_context(&LearnedContext::default());
-        let participation = catalog.participation_from_prompt(
-            "maze board transition spawn collision role score render running",
-        );
+        let answer_request = "maze board transition spawn collision role score render running";
+        let participation = catalog.participation_from_prompt(answer_request);
         assert!(!participation.active.is_empty(), "{participation:?}");
-        for consumer in ["answer", "test"] {
-            let graph = participation_graph(&participation, consumer);
-            graph.verify().expect("participation graph verifies");
-            let report = build_connect_report(
-                &catalog,
-                &["game_loop".to_string(), "maze".to_string()],
-                "snap_test",
-                "holon_test",
-                Some(&graph),
-                None,
-                Some(consumer),
-            )
-            .expect("consumer report");
-            assert_eq!(report.status, "found");
-            assert_eq!(report.consumer.as_deref(), Some(consumer));
-            assert!(
-                report.active_information.causal,
-                "{consumer}: {:?} / {:?}",
-                report.active_information, participation.active
-            );
-            assert!(!report.active_information.changed_artifacts.is_empty());
-        }
+        let answer_baseline =
+            answer_envelope_digest(&catalog, answer_request, &participation, None);
+        let answer_report = build_connect_report(
+            &catalog,
+            &["game_loop".to_string(), "maze".to_string()],
+            "snap_test",
+            "holon_test",
+            &ConsumerContext::Answer {
+                request: answer_request,
+                participation,
+                baseline_digest: answer_baseline,
+            },
+        )
+        .expect("answer report");
+        assert_eq!(answer_report.status, "found");
+        assert_eq!(answer_report.consumer.as_deref(), Some("answer"));
+        assert!(
+            answer_report.active_information.causal,
+            "{:?}",
+            answer_report.active_information
+        );
+        assert_ne!(
+            answer_report.active_information.baseline_digest,
+            answer_report.active_information.counterfactual_digest
+        );
+        assert!(
+            answer_report
+                .active_information
+                .changed_artifacts
+                .iter()
+                .any(|artifact| artifact.contains("order_contract"))
+        );
+
+        let request = "a 12x12 maze where a player moves with arrow keys and avoids walls";
+        let plan = rheo_reason::program_plan::plan_program_with_learned(
+            request,
+            &LearnedContext::default(),
+        )
+        .expect("plan");
+        let baseline_digest = test_report_digest(request, &plan).expect("baseline TestReport");
+        let test_report = build_connect_report(
+            &catalog,
+            &["game_loop".to_string(), "maze".to_string()],
+            "snap_test",
+            "holon_test",
+            &ConsumerContext::Test {
+                request,
+                plan: &plan,
+                baseline_digest,
+            },
+        )
+        .expect("test report");
+        assert_eq!(test_report.status, "found");
+        assert_eq!(test_report.consumer.as_deref(), Some("test"));
+        assert!(
+            test_report.active_information.causal,
+            "{:?}",
+            test_report.active_information
+        );
+        assert_ne!(
+            test_report.active_information.baseline_digest,
+            test_report.active_information.counterfactual_digest
+        );
+        assert!(
+            test_report
+                .active_information
+                .changed_artifacts
+                .iter()
+                .any(|artifact| artifact.contains("order_contract"))
+        );
     }
 
     #[test]

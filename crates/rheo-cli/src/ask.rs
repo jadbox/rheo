@@ -1355,6 +1355,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::code_prompts::maybe_file_prompt(args)? {
         return Ok(code);
     }
+    if let Some(code) = maybe_cross_order_question(args)? {
+        return Ok(ExitCode::from(code));
+    }
     if let Some(code) = crate::numeric_questions(args)? {
         return Ok(code);
     }
@@ -2830,6 +2833,9 @@ fn parse_order_question(question: &str) -> Option<OrderQuestion> {
         ("what connects ", "", OrderCue::Connect),
         ("what links ", "", OrderCue::Connect),
         ("what joins ", "", OrderCue::Connect),
+        ("what form connects ", "", OrderCue::Connect),
+        ("what form links ", "", OrderCue::Connect),
+        ("what form joins ", "", OrderCue::Connect),
         ("what is the common form of ", "", OrderCue::Common),
         ("what is the common form between ", "", OrderCue::Common),
         ("what is the common form for ", "", OrderCue::Common),
@@ -3271,6 +3277,431 @@ fn maybe_order_question(options: &mut Options) -> Option<u8> {
                 &message,
                 rheo_effect::Next::question("Try two forms from the model catalog"),
             ))
+        }
+    }
+}
+
+struct CrossQuestion {
+    sentence: String,
+    target: Option<String>,
+}
+
+fn strip_prose_lead(text: &str) -> &str {
+    let trimmed = text.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for lead in [
+        "the sentence ",
+        "this sentence ",
+        "the prose ",
+        "this prose ",
+        "the claim ",
+        "the text ",
+    ] {
+        if lower.starts_with(lead) {
+            return trimmed[lead.len()..].trim();
+        }
+    }
+    trimmed
+}
+
+fn is_this_target(text: &str) -> bool {
+    matches!(
+        text.trim()
+            .trim_matches(['`', '"'])
+            .to_ascii_lowercase()
+            .as_str(),
+        "this body"
+            | "this code"
+            | "this file"
+            | "this rust body"
+            | "this rust code"
+            | "the body"
+            | "the code"
+            | "this function"
+    )
+}
+
+fn parse_cross_order_question(question: &str) -> Option<CrossQuestion> {
+    let trimmed = question.trim().trim_end_matches(['?', '.', '!']).trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.len() != trimmed.len() {
+        return None;
+    }
+    if let Some(rest) = lower.strip_prefix("does ") {
+        let cues = [
+            " share a form with ",
+            " share the same form as ",
+            " have the same form as ",
+            " match ",
+            " correspond to ",
+        ];
+        let (at, cue_len) = cues
+            .iter()
+            .find_map(|cue| rest.find(cue).map(|at| (at, cue.len())))?;
+        let left_start = "does ".len();
+        let left = strip_prose_lead(trimmed[left_start..left_start + at].trim()).trim();
+        let right = trimmed[left_start + at + cue_len..].trim();
+        if left.is_empty() || right.is_empty() {
+            return None;
+        }
+        return Some(CrossQuestion {
+            sentence: left.to_string(),
+            target: if is_this_target(right) {
+                None
+            } else {
+                Some(right.trim_matches(['`', '"']).to_string())
+            },
+        });
+    }
+    if lower.starts_with("what form connects ") {
+        let original = trimmed["what form connects ".len()..].trim();
+        let (left, right) = original.rsplit_once(" and ")?;
+        let left = left.trim();
+        let right = right.trim().trim_matches(['`', '"']).trim();
+        if left.is_empty() || right.is_empty() {
+            return None;
+        }
+        return Some(CrossQuestion {
+            sentence: left.to_string(),
+            target: if is_this_target(right) {
+                None
+            } else {
+                Some(right.to_string())
+            },
+        });
+    }
+    None
+}
+
+struct CrossTarget {
+    path: PathBuf,
+    function: Option<String>,
+}
+
+fn resolve_cross_path(raw: &str, root: Option<&Path>) -> Option<PathBuf> {
+    let raw = raw.trim().trim_matches(['`', '"']).trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    if path.is_file() {
+        return Some(path);
+    }
+    let rooted = root?.join(raw);
+    rooted.is_file().then_some(rooted)
+}
+
+fn parse_cross_target(token: &str, root: Option<&Path>) -> Option<CrossTarget> {
+    let token = token.trim().trim_matches(['`', '"']).trim();
+    if token.is_empty() {
+        return None;
+    }
+    if let Some(rest) = token.strip_prefix("function ")
+        && let Some((name, path)) = rest.split_once(" in ")
+        && let Some(path) = resolve_cross_path(path, root)
+    {
+        return Some(CrossTarget {
+            path,
+            function: Some(name.trim().trim_matches(['`', '"']).to_string()),
+        });
+    }
+    if let Some((path, name)) = token.split_once(" function ")
+        && let Some(path) = resolve_cross_path(path, root)
+    {
+        return Some(CrossTarget {
+            path,
+            function: Some(name.trim().trim_matches(['`', '"']).to_string()),
+        });
+    }
+    for (at, _) in token.match_indices(':') {
+        let path = token[..at].trim();
+        let name = token[at + 1..].trim().trim_matches(['`', '"']);
+        if !name.is_empty()
+            && let Some(path) = resolve_cross_path(path, root)
+        {
+            return Some(CrossTarget {
+                path,
+                function: Some(name.to_string()),
+            });
+        }
+    }
+    if let Some((name, path)) = token.split_once(" in ")
+        && let Some(path) = resolve_cross_path(path, root)
+    {
+        return Some(CrossTarget {
+            path,
+            function: Some(name.trim().trim_matches(['`', '"']).to_string()),
+        });
+    }
+    resolve_cross_path(token, root).map(|path| CrossTarget {
+        path,
+        function: None,
+    })
+}
+
+fn is_existing_code_path(token: &str, root: Option<&Path>) -> bool {
+    parse_cross_target(token, root)
+        .is_some_and(|target| rheo_code::code_reader::is_code_path(&target.path))
+}
+
+fn looks_like_code_target(token: &str) -> bool {
+    let token = token.trim().trim_matches(['`', '"']).trim();
+    token.contains('/')
+        || token.contains(':')
+        || token.ends_with(".rs")
+        || token.contains(" in ")
+        || token.starts_with("function ")
+        || token.contains(" function ")
+}
+
+fn maybe_cross_order_question(args: &[String]) -> Result<Option<u8>, String> {
+    let Some(common) = crate::route::parse_common(args)? else {
+        return Ok(None);
+    };
+    let root = common.root.as_deref();
+    let (question, explicit_source) = if common.prompts.is_empty() {
+        let positionals = &common.positionals;
+        if positionals.len() >= 2 && is_existing_code_path(&positionals[0], root) {
+            (positionals[1..].join(" "), Some(positionals[0].clone()))
+        } else {
+            (positionals.join(" "), None)
+        }
+    } else {
+        let source = common
+            .positionals
+            .first()
+            .filter(|token| is_existing_code_path(token, root))
+            .cloned();
+        (common.prompts.join(" "), source)
+    };
+    let Some(parsed) = parse_cross_order_question(&question) else {
+        return Ok(None);
+    };
+    let target_is_this = parsed.target.is_none();
+    let has_explicit_source = explicit_source.is_some();
+    let target = explicit_source.or(parsed.target);
+    let Some(target) = target else {
+        let options = Options {
+            json: common.json,
+            ..Options::default()
+        };
+        return Ok(Some(emit_order_refusal(
+            &options,
+            "missing_code_body",
+            "name a Rust body file or pass it as the source",
+            rheo_effect::Next::question(
+                "Pass the Rust file: rheo ask <file.rs> \"does ... share a form with this body?\"",
+            ),
+        )));
+    };
+    let resolved = parse_cross_target(&target, root);
+    let Some(resolved) = resolved else {
+        if !has_explicit_source && !target_is_this && !looks_like_code_target(&target) {
+            return Ok(None);
+        }
+        let options = Options {
+            json: common.json,
+            ..Options::default()
+        };
+        return Ok(Some(emit_order_refusal(
+            &options,
+            "unknown_code_body",
+            &format!("`{target}` is not a Rust file"),
+            rheo_effect::Next::question("Pass an existing Rust file path"),
+        )));
+    };
+    let path = resolved.path;
+    let source =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let language = rheo_code::code_reader::language_of(&path);
+    if language != rheo_code::code_reader::Language::Rust {
+        let options = Options {
+            json: common.json,
+            ..Options::default()
+        };
+        return Ok(Some(emit_order_refusal(
+            &options,
+            "unsupported_language",
+            &format!("`{}` is not a Rust file", path.display()),
+            rheo_effect::Next::question("Pass a Rust file with a function body"),
+        )));
+    }
+    let names = rheo_code::code_reader::function_names(language, &source);
+    let mentioned: Vec<String> = names
+        .iter()
+        .filter(|name| question.contains(name.as_str()) || parsed.sentence.contains(name.as_str()))
+        .cloned()
+        .collect();
+    let function = if let Some(function) = resolved.function {
+        if names.iter().any(|name| name == &function) {
+            function
+        } else {
+            let options = Options {
+                json: common.json,
+                ..Options::default()
+            };
+            return Ok(Some(emit_order_refusal(
+                &options,
+                "unknown_function",
+                &format!("function `{function}` not found in `{}`", path.display()),
+                rheo_effect::Next::question("Name an existing function"),
+            )));
+        }
+    } else if mentioned.len() == 1 {
+        mentioned[0].clone()
+    } else if names.len() == 1 {
+        names[0].clone()
+    } else {
+        let options = Options {
+            json: common.json,
+            ..Options::default()
+        };
+        let candidates = if names.is_empty() {
+            "none".to_string()
+        } else {
+            names.join(", ")
+        };
+        return Ok(Some(emit_order_refusal(
+            &options,
+            "ambiguous_code_body",
+            &format!(
+                "name one function in `{}` (found: {candidates})",
+                path.display()
+            ),
+            rheo_effect::Next::question("Name the function in the question"),
+        )));
+    };
+    let Some(function_source) =
+        rheo_code::code_reader::function_source(language, &source, &function)
+    else {
+        let options = Options {
+            json: common.json,
+            ..Options::default()
+        };
+        return Ok(Some(emit_order_refusal(
+            &options,
+            "unknown_function",
+            &format!("function `{function}` not found in `{}`", path.display()),
+            rheo_effect::Next::question("Name an existing function"),
+        )));
+    };
+    let core = rheo_rust::code_prose::core_of(function_source)
+        .or_else(|_| rheo_rust::core_ast::core_ir(&source, &function));
+    let core = match core {
+        Ok(core) => core,
+        Err(reason) => {
+            let options = Options {
+                json: common.json,
+                ..Options::default()
+            };
+            return Ok(Some(emit_order_refusal(
+                &options,
+                "unparsed_code_body",
+                &format!("cannot lower `{function}` to CoreIR: {reason}"),
+                rheo_effect::Next::question("Use a function body in the declared CoreIR fragment"),
+            )));
+        }
+    };
+    let spec = rheo_reason::spec::project_prose("prose", &parsed.sentence).or_else(|_| {
+        rheo_reason::spec::project_state_claim("prose", &parsed.sentence)
+            .ok_or_else(|| "prose sentence is outside the declared mechanism fragment".to_string())
+    });
+    let spec = match spec {
+        Ok(spec) => spec,
+        Err(reason) => {
+            let options = Options {
+                json: common.json,
+                ..Options::default()
+            };
+            return Ok(Some(emit_order_refusal(
+                &options,
+                "unparsed_prose_claim",
+                &reason,
+                rheo_effect::Next::question(
+                    "State the prose as a mechanism claim, for example: returns `1` when `n > 0`; otherwise `0`",
+                ),
+            )));
+        }
+    };
+    let options = Options {
+        json: common.json,
+        ..Options::default()
+    };
+    let prose = rheo_reason::cross_order::CrossMember::spec("prose", spec);
+    let code =
+        rheo_reason::cross_order::CrossMember::core(format!("{}:{function}", path.display()), core);
+    let line = rheo_code::code_reader::function_line(language, &source, &function);
+    let code_ref = match line {
+        Some(line) => format!("{}:{} (line {line})", path.display(), function),
+        None => format!("{}:{}", path.display(), function),
+    };
+    match rheo_reason::order::highest(&[prose, code]) {
+        rheo_reason::order::Highest::Found(found) => {
+            let lines = vec![
+                format!(
+                    "answer (cross-IR form): prose and {code_ref} share form {}",
+                    found.form.id
+                ),
+                format!("prose: {}", parsed.sentence),
+                format!("code: {code_ref}"),
+                format!(
+                    "common atoms: {}; differences: {}",
+                    found.form.common.atoms().len(),
+                    found.form.differences.len()
+                ),
+            ];
+            let fixed = Options {
+                json: common.json,
+                ..Options::default()
+            };
+            Ok(Some(emit_order_rows(&fixed, &lines)))
+        }
+        rheo_reason::order::Highest::Refused(refusal) => {
+            let message = match refusal {
+                rheo_reason::order::Refusal::NoCommonForm { .. } => {
+                    format!("no shared form: prose and {code_ref} have no common distinction")
+                }
+                rheo_reason::order::Refusal::TooFew { members } => {
+                    format!("need two distinct members; got {members}")
+                }
+                rheo_reason::order::Refusal::NotConnected { .. } => {
+                    "a shared atom did not join the prose and code grids".to_string()
+                }
+                rheo_reason::order::Refusal::Conflict { reason, .. } => reason.clone(),
+                rheo_reason::order::Refusal::FuelExhausted { level, cap } => {
+                    format!("order level {level} exceeds cap {cap}")
+                }
+                rheo_reason::order::Refusal::MalformedGrid { reason, .. } => (*reason).to_string(),
+                rheo_reason::order::Refusal::TooMany { members, cap } => {
+                    format!("{members} members exceed the order bound of {cap}")
+                }
+                rheo_reason::order::Refusal::Lossy { .. } => {
+                    "the connector lost a member key".to_string()
+                }
+            };
+            Ok(Some(emit_order_refusal(
+                &options,
+                "no_common_form",
+                &message,
+                rheo_effect::Next::question(
+                    "Use a prose sentence and body in the declared mechanism fragment",
+                ),
+            )))
+        }
+        rheo_reason::order::Highest::Frontier(items) => {
+            let mut lines = vec![format!(
+                "frontier (cross-IR form): {} incomparable connectors",
+                items.len()
+            )];
+            for item in &items {
+                lines.push(format!(
+                    "connector {}: common atoms {}; differences {}",
+                    item.form.id,
+                    item.form.common.atoms().len(),
+                    item.form.differences.len()
+                ));
+            }
+            Ok(Some(emit_order_rows(&options, &lines)))
         }
     }
 }

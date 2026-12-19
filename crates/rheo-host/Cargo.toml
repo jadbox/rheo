@@ -12,6 +12,7 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rheo-code = { path = "../rheo-code" }
+rheo-effect = { path = "../rheo-effect" }
 rheo-ts = { path = "../rheo-ts" }
 rheo-rust = { path = "../rheo-rust" }
 rheo-census = { path = "../rheo-census" }

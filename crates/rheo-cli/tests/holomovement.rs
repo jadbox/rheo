@@ -895,6 +895,45 @@ fn model_connect_reports_found_refusal_and_text() {
     assert_eq!(parsed["consumer"], "answer");
     assert_eq!(parsed["active_information"]["causal"], true);
     assert_eq!(parsed["active_information"]["status"], "causal");
+    assert!(
+        parsed["active_information"]["changed_artifacts"]
+            .as_array()
+            .is_some_and(|artifacts| artifacts.iter().any(|artifact| artifact
+                .as_str()
+                .is_some_and(|text| text.contains("answer_envelope"))))
+    );
+
+    let tested = run(
+        &[
+            "model",
+            "connect",
+            "game_loop",
+            "maze",
+            "--test",
+            "a 12x12 maze where a player moves with arrow keys and avoids walls",
+            "--model-dir",
+            model_dir,
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        tested.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&tested.stdout),
+        String::from_utf8_lossy(&tested.stderr)
+    );
+    let parsed = json(&tested);
+    assert_eq!(parsed["consumer"], "test");
+    assert_eq!(parsed["active_information"]["causal"], true);
+    assert_eq!(parsed["active_information"]["status"], "causal");
+    assert!(
+        parsed["active_information"]["changed_artifacts"]
+            .as_array()
+            .is_some_and(|artifacts| artifacts.iter().any(|artifact| artifact
+                .as_str()
+                .is_some_and(|text| text.contains("test_report"))))
+    );
 
     let refused = run(
         &[
@@ -948,6 +987,101 @@ fn model_connect_reports_found_refusal_and_text() {
         stdout.contains("order ") && stdout.contains("connector "),
         "{stdout}"
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ask_answers_cross_ir_questions_with_citations_and_refusals() {
+    let root = scratch("ask-cross");
+    let models = root.join("models");
+    let library = root.join("library");
+    let ledger_dir = root.join("ledger");
+    let text = root.join("text");
+    for dir in [&models, &library, &ledger_dir, &text] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let body = root.join("body.rs");
+    fs::write(
+        &body,
+        "pub fn t(n: i32) -> f64 {\n    if n > 0 { 2.5 } else { 1.5 }\n}\n",
+    )
+    .unwrap();
+    let envs = [
+        ("RHEO_MODEL_DIR", models.as_path()),
+        ("RHEO_LIBRARY_DIR", library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger_dir.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+    let body_text = body.display().to_string();
+    let question =
+        "does `t` returns `2.5` when `n > 0`; otherwise `1.5`. share a form with this body?";
+    let cited = run(&["ask", &body_text, question], &envs);
+    assert!(
+        cited.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&cited.stdout),
+        String::from_utf8_lossy(&cited.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&cited.stdout);
+    assert!(stdout.contains("answer (cross-IR form)"), "{stdout}");
+    assert!(stdout.contains("body.rs:t"), "{stdout}");
+    assert!(stdout.contains("line 1"), "{stdout}");
+    assert!(stdout.contains("`t` returns"), "{stdout}");
+    assert!(stdout.contains("common atoms:"), "{stdout}");
+
+    let as_json = run(&["ask", &body_text, question, "--json"], &envs);
+    assert!(as_json.status.success());
+    let parsed = json(&as_json);
+    assert_eq!(parsed["reason_code"], "order_answered", "{parsed}");
+
+    let unparsed = run(
+        &[
+            "ask",
+            &body_text,
+            "does the quick brown fox share a form with this body?",
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(!unparsed.status.success());
+    assert_eq!(json(&unparsed)["reason_code"], "unparsed_prose_claim");
+
+    let missing = run(
+        &[
+            "ask",
+            "does `t` returns `2.5` when `n > 0`; otherwise `1.5`. share a form with this body?",
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(!missing.status.success());
+    assert_eq!(json(&missing)["reason_code"], "missing_code_body");
+
+    let unknown_function = run(
+        &[
+            "ask",
+            &format!("{body_text}:missing"),
+            "does `t` returns `2.5` when `n > 0`; otherwise `1.5`. share a form with this body?",
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(!unknown_function.status.success());
+    assert_eq!(json(&unknown_function)["reason_code"], "unknown_function");
+
+    let unknown_file = run(
+        &[
+            "ask",
+            &format!(
+                "does `t` returns `2.5` when `n > 0`; otherwise `1.5`. share a form with {}?",
+                root.join("missing.rs").display()
+            ),
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(!unknown_file.status.success());
+    assert_eq!(json(&unknown_file)["reason_code"], "unknown_code_body");
     let _ = fs::remove_dir_all(&root);
 }
 

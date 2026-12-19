@@ -111,9 +111,10 @@ engineering constraints.
 3. **Active information is a form that directs a larger activity.** A small
    organization — a learned shape, law, or template — organizes planning,
    generation, retrieval, or verification. A higher connector is active only
-   when applying it changes emitted work — for plans, it generates a replayed
-   `order_contract` and changes the plan output digest — otherwise it is
-   advisory and says so. A receipt-only re-binding is not active.
+   when applying it changes emitted work — a generated plan and
+   `order_contract`, the actual answer envelope, or the real `TestReport`
+   digest — otherwise it is advisory and says so. A receipt-only re-binding is
+   not active.
 4. **The holomovement is the one movement of enfoldment and unfoldment.** Form
    and domain are two projections of one re-enfoldable ledger, not two stores
    joined by a sync hook. Lower-level outcomes feed back to revise higher
@@ -223,9 +224,12 @@ complex, many projections.
   emits a replayable `order_contract(program,<connector>)` Horn law into the
   plan's learned contributions and compares `plan_output_digest` (plan
   fingerprint + generated replay contract); a changed digest is `causal`, an
-  unchanged or inapplicable connector is `advisory`. Answer/test consumers use
-  `ActiveInformationGraph::{enfold_connector, counterfactual_connector}` over
-  their participation artifacts; no consumer is `not_selected`.
+  unchanged or inapplicable connector is `advisory`. `apply_active_order` does
+  this inside normal generation, so generated code and its tests carry the
+  active contract. `form_order` builds the actual `rheo_effect::Envelope` and
+  digest for answer consumers and runs the real `TestPlan` through
+  `TestRunner` for the `TestReport` digest of test consumers; no consumer is
+  `not_selected`.
 - **One query surface.** `rheo_host::form_order::connect_report` projects the
   snapshot catalog and optional consumer into one report; CLI `rheo model
   connect` and MCP `rheo_connect` share it.
@@ -588,6 +592,8 @@ spec lowers through `body_from_spec().lower()` to the structural body grid and
 adds effect atoms; the code body uses `core_grid`. `order::highest` returns a
 `CrossForm` with common grid atoms and differences-of-differences, unfolds
 each member by key, and refuses unrelated claims/bodies as `NoCommonForm`.
+`rheo ask` exposes this bridge as a citation-or-refusal question over a prose
+sentence and a Rust body (`does ... share a form with this body?`).
 
 **Order questions through `ask`.** `rheo ask` recognizes natural
 common/connect/related/difference shapes, resolves catalog forms from names
@@ -598,23 +604,27 @@ unresolved non-catalog commonality questions fall through to the library.
 `rheo model connect` and MCP `rheo_connect` remain the introspection/tooling
 surfaces.
 
-**Active information, not advisory noise.** A `ProgramPlan`, answer
-participation, and test participation project into an `ActiveInformationGraph`
-linking every emitted artifact to the premise that guided it. For plans,
-`order_plan::apply_connector` emits a replayable `order_contract` Horn law and
-a causal `LearnedContribution`; `plan_output_digest` covers the plan fingerprint
-and generated replay contract, so a connector changes emitted output or is
-`advisory`. For answer/test surfaces, `enfold_connector` and
-`counterfactual_connector` compare baseline and counterfactual artifact
-projections and name changed artifacts; no consumer is `not_selected`. Learned forms and higher connectors therefore earn activity
-by changing real work, not by coverage or confidence. The emitted code and
-generated tests cite their active premises and receipt digest. Participation
-recording names the active forms, latent eligible forms with missing
-slots/effects/phases/requirements/conflicts, rejected conflicts, and
-falsifiers. A refusal keeps a concise actionable `next` and carries the full
-latent evidence in one `participation` object. The mirror report names the
-abstraction scope, omissions, surface assumptions, and revision triggers; a
-hidden omission that a counterexample later shows changed an answer is a
+**Active information, not advisory noise.** A `ProgramPlan` projects into an
+`ActiveInformationGraph` linking every emitted artifact to the premise that
+guided it. For plans, `order_plan::apply_connector` emits a replayable
+`order_contract` Horn law and a causal `LearnedContribution`;
+`plan_output_digest` covers the plan fingerprint and generated replay contract,
+so a connector changes emitted output or is `advisory`. Normal generation
+applies the highest active connector through `apply_active_order`, so emitted
+code and tests carry and replay the contract. Answer consumers compare the
+actual `rheo_effect::Envelope` digest (active form answer projections plus the
+applied connector row); test consumers run the real `TestPlan` through
+`TestRunner` and compare `TestReport::stable_digest` including `law_replay`.
+Changed digests are causal and advisory connectors leave artifacts unchanged;
+no consumer is `not_selected`. Learned forms and higher connectors therefore
+earn activity by changing real work, not by coverage or confidence. The
+emitted code and generated tests cite their active premises and receipt
+digest. Participation recording names the active forms, latent eligible forms
+with missing slots/effects/phases/requirements/conflicts, rejected conflicts,
+and falsifiers. A refusal keeps a concise actionable `next` and carries the
+full latent evidence in one `participation` object. The mirror report names
+the abstraction scope, omissions, surface assumptions, and revision triggers;
+a hidden omission that a counterexample later shows changed an answer is a
 failure. `rheo model connect` and MCP `rheo_connect` expose the report with
 `Found` / `Frontier` / `Refused`, body and scope, difference tables, parent
 bindings, uncovered members, and a consumer receipt selected by
@@ -861,7 +871,7 @@ frames.
 | **Exact compaction** | A cut preserves closure or contract; unparsed or unwitnessed input refuses; every cut carries a witness. |
 | **Witnessed change** | Every mutation is a proposal admitted by a fresh oracle, a snapshot, a red-before where required, and a replayable receipt. |
 | **One order law** | Form, term, and rule distinctions lower to one grid; highest connector, frontier, or named refusal; body/scope preserved; omitted members named; order level cap refuses by name. |
-| **Counterfactual active information** | A connector is causal only when applying it changes emitted plan output or the answer/test artifact projection; unchanged is advisory; no consumer is `not_selected`. |
+| **Counterfactual active information** | A connector is causal only when applying it changes emitted plan output, the real answer envelope, or the `TestReport` digest; unchanged is advisory; no consumer is `not_selected`. |
 | **Active learning** | Forms/domains are text-free projections of one ledger; causal premises, latent potentials, mirror omissions, and feedback are recorded. |
 
 **Falsifiers.** The claim fails if any of these holds:
@@ -888,9 +898,14 @@ frames.
   higher-order event is missing or tier-promoted, or a prose `Spec`/code
   `CoreIR` pair is joined without a shared grid contact;
 - a plan connector is reported causal without changing `plan_output_digest`
-  or emitting its `order_contract` replay;
+  or emitting its `order_contract` replay, or an advisory connector changes
+  generated output;
+- an answer/test consumer is causal without a changed answer envelope or
+  `TestReport` digest;
 - a natural order question requires raw form IDs, or an unknown form name is
   answered by guessing instead of a named candidate refusal;
+- a cross-IR question omits its `file:function` citation, or refuses without a
+  named cause;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
 - a codegen `Change` row cites no requirement or oracle, omits its before-hash,
   emits `Kind::Delete`, overwrites an existing file, or is produced from an

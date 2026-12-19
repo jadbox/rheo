@@ -8,13 +8,15 @@
 //! oracle. A feature with no backend is a named gap, not a template guess.
 
 use crate::assemble::{GeneratedProgram, assemble};
-use crate::test_plan::TestPlan;
 use crate::feature_spec::{FeatureSpec, FeatureStatus};
 use crate::proposal::{
     Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
 };
+use crate::test_plan::TestPlan;
 use crate::transform::Refusal;
+use rheo_reason::form_spec::FormCatalog;
 use rheo_reason::learned::LearnedContext;
+use rheo_reason::order_plan::apply_active_order;
 use rheo_reason::program_plan::plan_program_with_learned;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -56,10 +58,7 @@ pub fn generate_feature_with_learned(
     learned: &LearnedContext,
 ) -> Generation {
     if feature.status != FeatureStatus::Defined {
-        return gap(
-            feature,
-            format!("feature is {}", feature.status.label()),
-        );
+        return gap(feature, format!("feature is {}", feature.status.label()));
     }
     let request = feature.claim.trim();
     if request.is_empty() {
@@ -157,10 +156,20 @@ pub fn generate_feature_with_learned(
         Ok(plan) => plan,
         Err(reason) => return gap(feature, reason),
     };
-    let program = match assemble(&plan, request) {
+    let catalog = FormCatalog::from_context(learned);
+    let application = match apply_active_order(&plan, &catalog) {
+        Ok(application) => application,
+        Err(reason) => return gap(feature, reason),
+    };
+    let mut program = match assemble(&application.plan, request) {
         Ok(program) => program,
         Err(reason) => return gap(feature, reason),
     };
+    for applied in &application.applied {
+        program
+            .derived
+            .push(format!("order_contract:{}", applied.connector));
+    }
     changes_from_program(feature, &program, &plan.name)
 }
 
@@ -191,11 +200,7 @@ fn changes_from_program(
     let change = Change::new(
         Kind::Generate,
         feature.span.clone(),
-        Citation::new(
-            first.clone(),
-            0,
-            format!("generated `{plan_name}` program"),
-        ),
+        Citation::new(first.clone(), 0, format!("generated `{plan_name}` program")),
         diff,
         ProposalBasis::Inferred,
         Default::default(),
@@ -224,9 +229,7 @@ fn gap(feature: &FeatureSpec, reason: impl Into<String>) -> Generation {
 }
 
 fn has_file(files: &[FileChange], name: &str) -> bool {
-    files
-        .iter()
-        .any(|file| file.path.to_str() == Some(name))
+    files.iter().any(|file| file.path.to_str() == Some(name))
 }
 
 fn oracle_for(files: &[FileChange]) -> Oracle {
@@ -336,9 +339,7 @@ mod tests {
 
     #[test]
     fn a_maze_feature_generates_one_additive_change() {
-        let feature = feature(
-            "a 20x20 maze with ghosts, pellets, walls, score, and arrows",
-        );
+        let feature = feature("a 20x20 maze with ghosts, pellets, walls, score, and arrows");
         let generation = generate_feature(&feature);
         assert!(generation.ready(), "{generation:?}");
         assert_eq!(generation.changes.len(), 1);
@@ -346,15 +347,59 @@ mod tests {
         assert_eq!(change.kind, Kind::Generate);
         assert_eq!(change.spec, feature.span);
         assert!(change.files.iter().all(|file| file.before.is_none()));
-        assert!(change
-            .before_hashes
-            .values()
-            .all(std::option::Option::is_none));
+        assert!(
+            change
+                .before_hashes
+                .values()
+                .all(std::option::Option::is_none)
+        );
         assert!(has_file(&change.files, "Cargo.toml"));
         assert!(has_file(&change.files, "src/main.rs"));
-        assert!(matches!(change.oracle, Oracle::Command(ref command) if command == "cargo test --quiet"));
+        assert!(
+            matches!(change.oracle, Oracle::Command(ref command) if command == "cargo test --quiet")
+        );
         assert!(!generation.derived.is_empty());
         assert!(!generation.templated.is_empty());
+    }
+
+    #[test]
+    fn a_maze_feature_emits_the_active_order_contract() {
+        let feature = feature("a 20x20 maze with ghosts, pellets, walls, score, and arrows");
+        let generation = generate_feature(&feature);
+        assert!(generation.ready(), "{generation:?}");
+        let source = generation.changes[0]
+            .files
+            .iter()
+            .find(|file| file.path.display().to_string() == "src/main.rs")
+            .and_then(|file| file.after.as_deref())
+            .expect("main.rs");
+        assert!(
+            source.contains("order_contract(program,"),
+            "the generated program must carry the active order contract"
+        );
+        assert!(
+            generation
+                .derived
+                .iter()
+                .any(|item| item.starts_with("order_contract:"))
+        );
+        let laws = generation
+            .test_plan
+            .as_ref()
+            .and_then(|plan| plan.learned_laws.as_ref())
+            .expect("the test plan must carry the order replay");
+        assert!(
+            laws.rules
+                .iter()
+                .any(|rule| rule.starts_with("order_contract(program,")),
+            "the replay rules must cite the emitted order contract"
+        );
+        assert!(
+            laws.expected
+                .iter()
+                .any(|fact| fact.starts_with("order_contract(program,")),
+            "the replay expectations must cite the emitted order contract"
+        );
     }
 
     #[test]
@@ -369,7 +414,10 @@ mod tests {
             .find(|file| file.path.display().to_string() == "src/main.rs")
             .and_then(|file| file.after.as_deref())
             .expect("main.rs");
-        assert!(source.contains("// Spatial form: declared_level"), "{source}");
+        assert!(
+            source.contains("// Spatial form: declared_level"),
+            "{source}"
+        );
         assert!(
             source.contains("const ACTOR_START: (i32, i32) = (1, 1);"),
             "{source}"
@@ -428,7 +476,12 @@ mod tests {
         feature.graphics = Some(format!("vector-svg; assets={manifest}"));
         let generation = generate_feature(&feature);
         assert!(generation.ready(), "{generation:?}");
-        assert!(generation.templated.iter().any(|name| name == "chase_render_vector"));
+        assert!(
+            generation
+                .templated
+                .iter()
+                .any(|name| name == "chase_render_vector")
+        );
         let source = generation.changes[0]
             .files
             .iter()
@@ -445,7 +498,12 @@ mod tests {
         let generation = generate_feature(&feature);
         assert!(!generation.ready());
         assert!(generation.changes.is_empty());
-        assert!(generation.gap.as_deref().is_some_and(|gap| gap.contains("motion")));
+        assert!(
+            generation
+                .gap
+                .as_deref()
+                .is_some_and(|gap| gap.contains("motion"))
+        );
     }
 
     #[test]
@@ -480,7 +538,12 @@ mod tests {
         .remove(0);
         let generation = generate_feature(&feature);
         assert!(!generation.ready());
-        assert!(generation.gap.as_deref().is_some_and(|gap| gap.contains("ambiguous")));
+        assert!(
+            generation
+                .gap
+                .as_deref()
+                .is_some_and(|gap| gap.contains("ambiguous"))
+        );
     }
 
     #[test]
@@ -495,10 +558,8 @@ mod tests {
             Default::default(),
             Oracle::Command("cargo test --quiet".to_string()),
         );
-        let root = std::env::temp_dir().join(format!(
-            "rheo-generation-delete-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("rheo-generation-delete-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("root");
         let error = apply_changes(&root, vec![change]).expect_err("delete");
@@ -510,17 +571,17 @@ mod tests {
     fn generation_never_emits_delete() {
         let feature = feature("a 20x20 maze with ghosts, pellets, walls, score, and arrows");
         let generation = generate_feature(&feature);
-        assert!(generation
-            .changes
-            .iter()
-            .all(|change| change.kind != Kind::Delete));
+        assert!(
+            generation
+                .changes
+                .iter()
+                .all(|change| change.kind != Kind::Delete)
+        );
     }
 
     fn scratch(tag: &str, source: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-generation-{tag}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-generation-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).expect("scratch");
         std::fs::write(
@@ -571,10 +632,8 @@ mod tests {
 
     #[test]
     fn an_empty_project_is_scaffolded_and_tested() {
-        let root = std::env::temp_dir().join(format!(
-            "rheo-generation-empty-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("rheo-generation-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("empty root");
         let generation = generate_feature(&feature(
@@ -656,19 +715,13 @@ mod tests {
             gap: None,
             test_plan: None,
         };
-        let root = std::env::temp_dir().join(format!(
-            "rheo-generation-escape-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("rheo-generation-escape-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("root");
         let error = apply_generation(&root, &generation).expect_err("escape");
         assert_eq!(error.code, "path", "{error:?}");
-        assert!(!root
-            .parent()
-            .expect("parent")
-            .join("escape.rs")
-            .exists());
+        assert!(!root.parent().expect("parent").join("escape.rs").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

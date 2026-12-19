@@ -61,10 +61,11 @@ refusal) and **no silent omission** (every uncovered member is named).
    *highest used form* only when substituting it changes the artifact
    projection (`ActiveInformationGraph::counterfactual_connector`). The
    baseline is the plan with the connector organizing its covered parents'
-   artifacts; the counterfactual is the same plan without it. A changed
-   artifact digest is `causal`, with changed artifacts named; an unchanged
-   digest is `advisory`. An order query with no consumer is honestly
-   `not_selected`.
+   artifacts; the counterfactual is the same plan without it. Plan consumers
+   compare emitted output, answer consumers compare the actual answer envelope
+   digest, and test consumers compare the real `TestReport` digest; a changed
+   digest is `causal`, with changed artifacts named, and an unchanged digest is
+   `advisory`. An order query with no consumer is honestly `not_selected`.
 8. **Derived is never observed.** A derived connector carries `Inferred`; if
    any parent is `Hypothetical`, it is `Hypothetical`. It must be re-enfolded
    as a ledger `Distinction` event with parent provenance, transformation,
@@ -165,6 +166,25 @@ refusal) and **no silent omission** (every uncovered member is named).
   named refusal (`unknown_form` lists candidates). Order questions need no
   source attachment; `--json` emits an `order_answered` or refusal envelope.
   Unresolved non-catalog commonality questions fall through to the library.
+- **V3.3 — Order-guided generation (landed).** `order_plan::apply_active_order`
+  selects the highest connector over the plan's active forms and applies each
+  causal connector through `apply_connector`, emitting replayable
+  `order_contract(program,<connector>)` learned laws and changing the output
+  digest; advisory connectors do not mutate the plan. The generator and the
+  normal request-assembly path apply it and list `order_contract:<connector>`
+  in derived output; generated tests replay the contract.
+- **V3.4 — Cross-IR prose ↔ code through `rheo ask` (landed).** `ask` parses
+  cross-form questions, lowers a Rust body and a prose mechanism sentence to
+  `CrossMember::{Spec, Core}`, and returns the common `CrossForm` with
+  `file:function` line citation and `order_answered`, or a named refusal
+  (`missing_code_body`, `unknown_code_body`, `unknown_function`,
+  `unparsed_prose_claim`, `no_common_form`).
+- **V3.5 — Real answer envelope and `TestReport` digests (landed).**
+  `connect_report_for_consumer` builds the actual `rheo_effect::Envelope` for
+  the answer consumer (active form answer projections plus the applied
+  connector row) and runs the real `TestPlan` through `TestRunner` for the test
+  consumer, comparing `TestReport::stable_digest` including `law_replay`.
+  Changed digests are causal; advisory connectors leave them unchanged.
 
 ## Falsifiers
 
@@ -190,7 +210,7 @@ refusal) and **no silent omission** (every uncovered member is named).
   `model_connect_reports_found_refusal_and_text`.
 - `higher_form::tests::{body_skeleton_generalizes_members_and_reconstructs_exactly,a_shared_body_member_alone_connects_two_forms,scope_intersection_unions_exclusions_and_restores_parent_scope,a_scope_that_excludes_another_parent_is_a_named_conflict,first_order_connectors_enfold_into_a_second_order_form,higher_orders_recursively_join_to_level_three,the_order_level_cap_refuses_with_fuel_exhausted}`;
   `holomovement::tests::{connector_counterfactual_ranks_by_changed_artifacts_not_coverage,second_order_form_requires_child_connectors_and_retracts_with_them}`;
-  `form_order::tests::answer_and_test_consumers_rank_connectors_by_their_artifact_projection`.
+  `form_order::tests::answer_and_test_consumers_rank_connectors_by_real_artifact_digests`.
 - `order_plan::tests::{applying_a_highest_connector_emits_a_replayed_order_contract,a_connector_over_inactive_parents_is_advisory}`:
   an applied connector emits `order_contract` and changes the plan output
   digest; an inactive-parent connector is advisory with equal digests.
@@ -201,3 +221,13 @@ refusal) and **no silent omission** (every uncovered member is named).
 - `rheo-cli --test holomovement ask_answers_order_questions_without_form_ids`:
   natural order question, alias resolution, JSON `order_answered` envelope,
   and unknown-name candidate refusal.
+- `order_plan::tests::active_order_applies_connectors_to_a_normal_plan`;
+  `rheo-code::generator::tests::a_maze_feature_emits_the_active_order_contract`:
+  the normal generation path emits and replays the active order contract.
+- `rheo-cli --test holomovement ask_answers_cross_ir_questions_with_citations_and_refusals`:
+  cross-IR prose/code answer with file:function line citation and named
+  refusals for unparsed prose, missing source, unknown function/file.
+- `form_order::tests::answer_and_test_consumers_rank_connectors_by_real_artifact_digests`
+  and `rheo-cli --test holomovement model_connect_reports_found_refusal_and_text`:
+  `--answer` changes the real envelope digest and `--test` changes the real
+  `TestReport` digest only when a connector applies.

@@ -673,6 +673,7 @@ dependencies = [
  "rheo-census",
  "rheo-code",
  "rheo-core",
+ "rheo-effect",
  "rheo-go",
  "rheo-host",
  "rheo-library",
