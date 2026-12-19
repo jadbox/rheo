@@ -1261,14 +1261,14 @@ impl Lexicon {
                 .all(|(left, right)| !left.is_disjoint(right))
     }
 
-    fn find_verbal(&self, words: &[String]) -> Option<String> {
+    fn find_any(&self, words: &[String]) -> Option<String> {
         if words.is_empty() {
             return None;
         }
         let variants: Vec<BTreeSet<String>> =
             words.iter().map(|word| token_variants(word)).collect();
         for entry in &self.entries {
-            if entry.property && entry.verbal && Self::matches(entry, &variants) {
+            if Self::matches(entry, &variants) {
                 return Some(entry.key.clone());
             }
         }
@@ -2066,6 +2066,7 @@ fn is_object_determiner(token: &str) -> bool {
         "the"
             | "a"
             | "an"
+            | "both"
             | "this"
             | "that"
             | "these"
@@ -2251,6 +2252,49 @@ fn object_plural(tokens: &[String]) -> bool {
         && !last.ends_with("ss")
         && !last.ends_with("us")
         && !last.ends_with("is")
+}
+
+fn coordinated_ground_parts(head: &[String]) -> Option<Vec<Vec<String>>> {
+    let cleaned: Vec<String> = head
+        .iter()
+        .filter(|token| token.as_str() != ",")
+        .cloned()
+        .collect();
+    let parts = split_all_on_word(&cleaned, "and");
+    if parts.len() < 2 {
+        return None;
+    }
+    for part in &parts {
+        if part.is_empty() {
+            return None;
+        }
+        if part.iter().any(|token| {
+            is_aux(token)
+                || is_relative_marker(token)
+                || is_preposition(token)
+                || is_object_determiner(token)
+                || matches!(
+                    token.as_str(),
+                    "if" | "when" | "while" | "because" | "then" | "that"
+                )
+        }) {
+            return None;
+        }
+        let last = part.last().map(String::as_str)?;
+        if is_irregular_plural(last)
+            || (last.len() > 2
+                && last.ends_with('s')
+                && !last.ends_with("ss")
+                && !last.ends_with("us")
+                && !last.ends_with("is"))
+        {
+            return None;
+        }
+        if is_bad_subject_end(last) {
+            return None;
+        }
+    }
+    Some(parts)
 }
 
 fn temporal_quantifier_object(tokens: &[String]) -> bool {
@@ -2543,6 +2587,8 @@ struct Parser {
     lex: Lexicon,
     fresh: usize,
     known_constants: BTreeSet<String>,
+    decompose: bool,
+    sentence_possessive: bool,
 }
 
 impl Parser {
@@ -2551,6 +2597,8 @@ impl Parser {
             lex: Lexicon::default(),
             fresh: 0,
             known_constants: BTreeSet::new(),
+            decompose: true,
+            sentence_possessive: false,
         }
     }
 
@@ -2567,20 +2615,30 @@ impl Parser {
     }
 
     fn parse_sentence(&mut self, raw: &str) -> Result<Vec<Formula>, String> {
-        let tokens = normalize_tokens(raw);
-        if tokens.is_empty() {
-            return Err("empty sentence".to_string());
-        }
-        let readings = self.parse_tokens(&tokens)?;
-        let mut readings = dedup_formulas(readings);
-        if readings.is_empty() {
-            return Err("sentence has no readings".to_string());
-        }
-        if readings.len() > MAX_SENTENCE_READINGS {
-            readings.truncate(MAX_SENTENCE_READINGS);
-            return Err("too many alternative readings for one sentence".to_string());
-        }
-        Ok(readings)
+        let lowered = raw.to_ascii_lowercase();
+        let previous_possessive = self.sentence_possessive;
+        self.sentence_possessive = lowered.contains("'s")
+            || lowered.contains("\u{2019}s")
+            || lowered.contains("s'")
+            || lowered.contains("s\u{2019}");
+        let parsed = (|| {
+            let tokens = normalize_tokens(raw);
+            if tokens.is_empty() {
+                return Err("empty sentence".to_string());
+            }
+            let readings = self.parse_tokens(&tokens)?;
+            let mut readings = dedup_formulas(readings);
+            if readings.is_empty() {
+                return Err("sentence has no readings".to_string());
+            }
+            if readings.len() > MAX_SENTENCE_READINGS {
+                readings.truncate(MAX_SENTENCE_READINGS);
+                return Err("too many alternative readings for one sentence".to_string());
+            }
+            Ok(readings)
+        })();
+        self.sentence_possessive = previous_possessive;
+        parsed
     }
 
     fn parse_tokens(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
@@ -2589,6 +2647,57 @@ impl Parser {
             return Err("empty sentence".to_string());
         }
         let first = tokens[0].as_str();
+        if tokens.len() >= 5
+            && tokens[0] == "it"
+            && tokens[1] == "is"
+            && tokens[2] == "not"
+            && tokens[3] == "true"
+            && tokens[4] == "that"
+        {
+            let inner = trim_commas(&tokens[5..]);
+            if inner.is_empty() {
+                return Err("`not true that` has no clause".to_string());
+            }
+            let readings = self.parse_tokens(inner)?;
+            return Ok(dedup_formulas(
+                readings.into_iter().map(Formula::not).collect(),
+            ));
+        }
+        if tokens.len() >= 6
+            && tokens[0] == "it"
+            && tokens[1] == "is"
+            && tokens[2] == "not"
+            && tokens[3] == "the"
+            && tokens[4] == "case"
+            && tokens[5] == "that"
+        {
+            let inner = trim_commas(&tokens[6..]);
+            if inner.is_empty() {
+                return Err("`not the case that` has no clause".to_string());
+            }
+            let readings = self.parse_tokens(inner)?;
+            return Ok(dedup_formulas(
+                readings.into_iter().map(Formula::not).collect(),
+            ));
+        }
+        if tokens.len() >= 5
+            && tokens[0] == "it"
+            && tokens[1] == "is"
+            && (tokens[2] == "true" || tokens[2] == "false")
+            && tokens[3] == "that"
+        {
+            let negate = tokens[2] == "false";
+            let inner = trim_commas(&tokens[4..]);
+            if inner.is_empty() {
+                return Err("truth wrapper has no clause".to_string());
+            }
+            let readings = self.parse_tokens(inner)?;
+            return Ok(dedup_formulas(if negate {
+                readings.into_iter().map(Formula::not).collect()
+            } else {
+                readings
+            }));
+        }
         if first == "either" {
             return self.parse_top_either(tokens);
         }
@@ -2637,10 +2746,51 @@ impl Parser {
         {
             return self.parse_there(&tokens[2..]);
         }
+        if let Some(readings) = self.try_sentence_coordination(tokens)? {
+            return Ok(readings);
+        }
         if let Some((kind, head, rest)) = classify_quantifier(tokens) {
             return self.parse_quantified(tokens, kind, head, rest);
         }
         self.parse_bare_or_ground(tokens)
+    }
+
+    fn try_sentence_coordination(
+        &mut self,
+        tokens: &[String],
+    ) -> Result<Option<Vec<Formula>>, String> {
+        for connective in ["or", "and"] {
+            for (position, token) in tokens.iter().enumerate() {
+                if token != connective || position == 0 || position + 1 >= tokens.len() {
+                    continue;
+                }
+                let left = trim_commas(&tokens[..position]);
+                let right = trim_commas(&tokens[position + 1..]);
+                if left.is_empty() || right.len() < 2 {
+                    continue;
+                }
+                let mut trial = self.clone();
+                let Ok(left_readings) = trial.parse_tokens(left) else {
+                    continue;
+                };
+                let Ok(right_readings) = trial.parse_tokens(right) else {
+                    continue;
+                };
+                let mut combined = Vec::new();
+                for l in &left_readings {
+                    for r in &right_readings {
+                        if connective == "or" {
+                            combined.push(Formula::or(vec![l.clone(), r.clone()]));
+                        } else {
+                            combined.push(Formula::and(vec![l.clone(), r.clone()]));
+                        }
+                    }
+                }
+                *self = trial;
+                return Ok(Some(dedup_formulas(combined)));
+            }
+        }
+        Ok(None)
     }
 
     fn parse_top_either(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
@@ -3002,6 +3152,15 @@ impl Parser {
                     .collect(),
             ));
         }
+        let tokens = if tokens.len() > 3
+            && tokens[0] == "at"
+            && tokens[1] == "least"
+            && tokens[2] == "one"
+        {
+            &tokens[3..]
+        } else {
+            tokens
+        };
         let var = Term::Var("x".to_string());
         let body = self.parse_predicate(tokens, &var)?;
         Ok(dedup_formulas(
@@ -3037,10 +3196,16 @@ impl Parser {
             return Ok(vec![Formula::Exists("x".to_string(), Box::new(class))]);
         }
         let _ = tokens;
+        let generic_only = rest_trimmed.iter().any(|token| {
+            matches!(
+                token.as_str(),
+                "never" | "always" | "usually" | "often" | "sometimes" | "seldom"
+            )
+        });
         let parts = self.parse_quantified_parts(tokens, kind, head, rest, false)?;
         let mut out = Vec::new();
         for (guard, body) in parts {
-            out.extend(quantified_formulas(kind, guard, body));
+            out.extend(quantified_formulas(kind, guard, body, generic_only));
         }
         Ok(dedup_formulas(out))
     }
@@ -3089,6 +3254,37 @@ impl Parser {
         let shape = validate_subject(&split.subject, false)?;
         let var = Term::Var("x".to_string());
         let definite = tokens.first().is_some_and(|token| token == "the");
+
+        if !definite
+            && shape.rel.is_none()
+            && let Some(parts) = coordinated_ground_parts(&shape.head)
+        {
+            let mut combinations: Vec<Vec<Formula>> = vec![Vec::new()];
+            for part in parts {
+                let constant = self.constant(&part)?;
+                let readings = self.parse_predicate(&split.main, &Term::Const(constant))?;
+                if readings.is_empty() {
+                    return Err("coordinated subject has no predicate reading".to_string());
+                }
+                let mut next = Vec::new();
+                for existing in &combinations {
+                    for reading in &readings {
+                        let mut list = existing.clone();
+                        list.push(reading.clone());
+                        next.push(list);
+                    }
+                }
+                combinations = next;
+                if combinations.len() > MAX_SENTENCE_READINGS {
+                    return Err("too many coordinated subject readings".to_string());
+                }
+            }
+            let formulas = combinations
+                .into_iter()
+                .map(Formula::and)
+                .collect::<Vec<_>>();
+            return Ok(dedup_formulas(formulas));
+        }
 
         let generic = !definite
             && (shape.rel.is_some()
@@ -3204,8 +3400,19 @@ impl Parser {
         var: &Term,
     ) -> Result<Option<Formula>, String> {
         let mut slice = trim_commas(tokens);
+        let mut negated = false;
         // `with a rating` and `has a rating` name the same attribute.
         if slice.first().is_some_and(|token| token == "with") && slice.len() > 1 {
+            slice = trim_commas(&slice[1..]);
+        } else if slice.first().is_some_and(|token| token == "without") && slice.len() > 1 {
+            negated = true;
+            slice = trim_commas(&slice[1..]);
+        }
+        if slice
+            .first()
+            .is_some_and(|token| matches!(token.as_str(), "no" | "not" | "never"))
+        {
+            negated = !negated;
             slice = trim_commas(&slice[1..]);
         }
         let words = content_words(slice);
@@ -3213,10 +3420,11 @@ impl Parser {
             return Ok(None);
         }
         let key = self.lex.intern(&words, true, false)?;
-        Ok(Some(Formula::Atom(Atom {
+        let atom = Formula::Atom(Atom {
             predicate: key,
             args: vec![var.clone()],
-        })))
+        });
+        Ok(Some(if negated { Formula::not(atom) } else { atom }))
     }
 
     fn intern_class_phrase(&mut self, tokens: &[String]) -> Result<Option<String>, String> {
@@ -3415,7 +3623,7 @@ impl Parser {
                 }
                 return Ok(dedup_formulas(out));
             }
-            return self.parse_predicate(&tokens[1..], subject);
+            return self.parse_predicate_mode(&tokens[1..], subject, allow_active);
         }
         if matches!(first, "not" | "never") {
             return self.parse_negated_mode(&tokens[1..], subject, allow_active);
@@ -3437,23 +3645,27 @@ impl Parser {
                 return self.parse_negated_mode(&shaped, subject, allow_active);
             }
         } else if is_strip_aux(first) {
-            let next_allow = allow_active
-                && !matches!(
-                    first,
-                    "is" | "are"
-                        | "was"
-                        | "were"
-                        | "be"
-                        | "been"
-                        | "being"
-                        | "have"
-                        | "has"
-                        | "had"
-                );
-            if tokens
+            let negated_aux = tokens
                 .get(1)
-                .is_some_and(|token| matches!(token.as_str(), "not" | "never"))
-            {
+                .is_some_and(|token| matches!(token.as_str(), "not" | "never"));
+            let next_word = if negated_aux {
+                tokens.get(2).map(String::as_str).unwrap_or("")
+            } else {
+                tokens.get(1).map(String::as_str).unwrap_or("")
+            };
+            let continuation = match first {
+                "have" | "has" | "had" => {
+                    is_passive_participle(next_word)
+                        || (next_word.len() > 4 && next_word.ends_with("ing"))
+                        || is_irregular_past(next_word)
+                }
+                "is" | "are" | "was" | "were" | "be" | "been" | "being" => {
+                    next_word.len() > 4 && next_word.ends_with("ing")
+                }
+                _ => true,
+            };
+            let next_allow = allow_active && continuation;
+            if negated_aux {
                 return self.parse_negated_mode(&tokens[2..], subject, next_allow);
             }
             return self.parse_predicate_mode(&tokens[1..], subject, next_allow);
@@ -3589,7 +3801,8 @@ impl Parser {
         {
             let head_tokens = &tokens[phrase_start..rel_prep];
             let head_words = content_words(head_tokens);
-            let head_is_known = self.lex.has_head(&head_words);
+            let head_is_known =
+                self.lex.has_head(&head_words) || self.lex.find_any(&head_words).is_some();
             if !head_words.is_empty() && (head_is_known || (article && head_words.len() == 1)) {
                 let head_key = self.lex.intern(&head_words, true, false)?;
                 if let Some(modifier) = self.parse_modifier_formula(&tokens[rel_prep..], subject)? {
@@ -3602,13 +3815,15 @@ impl Parser {
             }
         }
 
-        // `a <noun> <modifier>` where the modifier is a predicate already
-        // registered locally (e.g. `a person dependent on caffeine`).
-        if matches!(first, "a" | "an" | "the") {
+        // `a <modifier> <head-nominal>` where the suffix is a distinction
+        // already attested in this argument (e.g. `a person dependent on
+        // caffeine`, `an American basketball player`). The whole-argument
+        // prepass makes this independent of sentence order.
+        if self.decompose && !self.sentence_possessive && matches!(first, "a" | "an" | "the") {
             let words = content_words(tokens);
-            if words.len() >= 2 {
-                for split_at in 1..words.len() {
-                    if let Some(suffix_key) = self.lex.find_verbal(&words[split_at..]) {
+            if words.len() >= 3 {
+                for split_at in 1..=words.len() - 2 {
+                    if let Some(suffix_key) = self.lex.find_any(&words[split_at..]) {
                         let head_key = self.lex.intern(&words[..split_at], true, false)?;
                         let head = Formula::Atom(Atom {
                             predicate: head_key,
@@ -3899,6 +4114,7 @@ fn quantified_formulas(
     kind: QuantifierKind,
     guard: Option<Formula>,
     body: Formula,
+    generic_only: bool,
 ) -> Vec<Formula> {
     let var = "x".to_string();
     match kind {
@@ -3938,7 +4154,12 @@ fn quantified_formulas(
                     None => body,
                 }),
             );
-            vec![universal, existential]
+            let generic = Formula::and(vec![universal, existential.clone()]);
+            if generic_only {
+                vec![generic]
+            } else {
+                vec![generic, existential]
+            }
         }
     }
 }
@@ -4002,6 +4223,16 @@ fn classify_quantifier(tokens: &[String]) -> Option<(QuantifierKind, QuantifierH
             QuantifierHead::Ordinary,
             &tokens[1..],
         )),
+        "at" if tokens.get(1).is_some_and(|token| token == "least")
+            && tokens.get(2).is_some_and(|token| token == "one")
+            && tokens.len() > 3 =>
+        {
+            Some((
+                QuantifierKind::Exists,
+                QuantifierHead::Ordinary,
+                &tokens[3..],
+            ))
+        }
         _ => None,
     }
 }
@@ -4298,8 +4529,6 @@ fn dedup_formulas(readings: Vec<Formula>) -> Vec<Formula> {
 /// the shared local lexicon is anchored in premise wording; the query reuses
 /// those local distinctions.
 pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderError> {
-    let mut parser = Parser::new();
-    let mut premise_readings: Vec<(usize, Vec<Formula>)> = Vec::new();
     let premises_sentences = crate::propositional::sentences(text);
     if premises_sentences.is_empty() {
         return Err(FirstOrderError {
@@ -4309,6 +4538,18 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
             kind: RefusalKind::OutsideFragment,
         });
     }
+    // The whole argument prior to its parts: a prepass gathers local lexical
+    // distinctions across every sentence without narrowing them, so later
+    // compositional readings are order-independent.
+    let mut prepass = Parser::new();
+    prepass.decompose = false;
+    for (_, sentence) in &premises_sentences {
+        let _ = prepass.parse_sentence(sentence);
+    }
+    let _ = prepass.parse_sentence(query);
+    let mut parser = Parser::new();
+    parser.lex = prepass.lex;
+    let mut premise_readings: Vec<(usize, Vec<Formula>)> = Vec::new();
     for (line, sentence) in premises_sentences {
         let readings = parser
             .parse_sentence(&sentence)
@@ -4672,6 +4913,50 @@ mod tests {
         let text = "Every guide is a mentor.\nAll mentors guide Bob.\nAlice is a mentor.\nAll mentors praise every student.\nBob is a student.";
         assert_eq!(check(text, "Alice guides Bob."), Truth::True);
         assert_eq!(check(text, "Alice praises Bob."), Truth::True);
+    }
+
+    #[test]
+    fn compositional_nominals_and_coordinated_names_stay_attested() {
+        let text = "All Romance languages are Indo-European languages.\nFrench and Spanish are both Romance languages.";
+        assert_eq!(
+            check(text, "French is an Indo-European language."),
+            Truth::True
+        );
+        let text = "Platypus have no teeth.\nPlatypus are mammals.";
+        assert_eq!(
+            check(text, "Platypus are mammals with no teeth."),
+            Truth::True
+        );
+        // Possessive structure is not silently reduced to an intersective
+        // adjective conjunction.
+        let text =
+            "Some companies' stocks are growth companies' stocks.\nKO is a mature company's stock.";
+        assert_eq!(check(text, "KO is a company stock."), Truth::Uncertain);
+    }
+
+    #[test]
+    fn indefinite_generic_with_existential_import_and_adverbs() {
+        let text = "A duster is a household appliance that does not suck.";
+        assert_eq!(
+            check(text, "If something is a household appliance, it sucks."),
+            Truth::False
+        );
+        let text = "A hawk never lands.\nSome birds are hawks.";
+        assert_eq!(check(text, "All birds land."), Truth::False);
+    }
+
+    #[test]
+    fn sentence_coordination_truth_wrappers_and_at_least_one() {
+        let text = "Alice is happy or Bob is sad.\nAlice is not happy.";
+        assert_eq!(check(text, "Bob is sad."), Truth::True);
+        assert_eq!(
+            check("Alice is happy.", "It is not true that Alice is happy."),
+            Truth::False
+        );
+        assert_eq!(
+            check("At least one event is happy.", "Some event is happy."),
+            Truth::True
+        );
     }
 
     #[test]

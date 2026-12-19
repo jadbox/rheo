@@ -285,3 +285,24 @@
     row 33). JustLogic stays 32/32; all 1050 validate rows match a
     propositional frame and route to SAT. Clippy `-D warnings` clean for
     touched crates; MCP and service restarted.
+
+- `[x]` **V4.11 — Attested nominals, coordination, and bounded generics.**
+  Follow the whole-argument order: a prepass gathers each argument's local
+  lexical distinctions before composition, so nominal readings do not depend
+  on sentence order. Add compositional prenominal suffix decomposition only
+  from distinctions attested in the same argument; guard possessive phrases
+  from silent intersective folding; parse coordinated ground subjects as
+  separate constants; decompose bare noun+PP predicates with modifier negation
+  (`with no teeth`); allow progressive/perfect auxiliary relation phrases;
+  parse sentence-level coordination, truth wrappers, and `at least one`.
+  Indefinite generics carry the bounded generic reading (universal with
+  existential import) while retaining the specific/existential alternative
+  when no universal adverb forces the generic; universal adverbs (`never`,
+  `always`, etc.) select the generic reading.
+  - **Evidence.** `rheo-reason --lib first_order::tests::*` **23 passed**
+    (new: compositional/coordinated nominals + possessive guard, generic
+    import/adverbs, coordination/truth wrappers/at-least-one);
+    `propositional::tests::*` 12 passed; CLI test passed; JustLogic 32/32.
+    FOLIO validation CLI: **71/204 correct (34.8%)**, 80 `UNCERTAIN` label
+    mismatches (**0 wrong definite `TRUE`/`FALSE`**), 53 named refusals; up
+    from V4.10's 63/204 (+8: rows 54, 132, 137, 163, 189–192).
