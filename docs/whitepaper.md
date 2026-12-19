@@ -589,6 +589,15 @@ adds effect atoms; the code body uses `core_grid`. `order::highest` returns a
 `CrossForm` with common grid atoms and differences-of-differences, unfolds
 each member by key, and refuses unrelated claims/bodies as `NoCommonForm`.
 
+**Order questions through `ask`.** `rheo ask` recognizes natural
+common/connect/related/difference shapes, resolves catalog forms from names
+and aliases without raw form IDs, and answers from the order law: common core,
+differences, parent provenance, uncovered members, or `Frontier` / `Refused`
+(unknown names list candidates). Order questions need no source attachment;
+unresolved non-catalog commonality questions fall through to the library.
+`rheo model connect` and MCP `rheo_connect` remain the introspection/tooling
+surfaces.
+
 **Active information, not advisory noise.** A `ProgramPlan`, answer
 participation, and test participation project into an `ActiveInformationGraph`
 linking every emitted artifact to the premise that guided it. For plans,
@@ -880,6 +889,8 @@ frames.
   `CoreIR` pair is joined without a shared grid contact;
 - a plan connector is reported causal without changing `plan_output_digest`
   or emitting its `order_contract` replay;
+- a natural order question requires raw form IDs, or an unknown form name is
+  answered by guessing instead of a named candidate refusal;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
 - a codegen `Change` row cites no requirement or oracle, omits its before-hash,
   emits `Kind::Delete`, overwrites an existing file, or is produced from an

@@ -635,7 +635,7 @@ fn connector_report(
     })
 }
 
-fn body_variant_label(body: &BodySkeleton) -> &'static str {
+pub fn body_variant_label(body: &BodySkeleton) -> &'static str {
     match body {
         BodySkeleton::Composite { .. } => "composite",
         BodySkeleton::Atom { .. } => "atom",
@@ -647,7 +647,7 @@ fn body_variant_label(body: &BodySkeleton) -> &'static str {
     }
 }
 
-fn body_common_labels(body: &BodySkeleton) -> Vec<String> {
+pub fn body_common_labels(body: &BodySkeleton) -> Vec<String> {
     fn common_text(prefix: &str, item: &SkeletonItem<String>, out: &mut Vec<String>) {
         if let SkeletonItem::Common(text) = item
             && !text.is_empty()
@@ -718,7 +718,7 @@ fn body_common_labels(body: &BodySkeleton) -> Vec<String> {
     out
 }
 
-fn atom_label(atom: &FormAtom) -> String {
+pub fn atom_label(atom: &FormAtom) -> String {
     match atom {
         FormAtom::Slot(slot) => format!(
             "slot:{}:{}:{}:{}:{}",

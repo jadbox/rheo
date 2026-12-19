@@ -739,3 +739,14 @@
   `higher_form::tests::catalog_higher_orders_join_local_provenance_orders`,
   `form_model::tests::{unified_holomovement_digest_covers_forms_and_domain_and_rejects_stale_projections,ledger_reconstructs_every_layer_and_carries_provenanced_distinction_events}`,
   `rheo-cli --test holomovement`.
+- `[x]` **V3.2 — Natural order questions through `rheo ask`.**
+  `ask` recognizes `what connects X and Y`, `what do X and Y have in common /
+  share`, `how are X and Y connected / related`, `what differs between X and
+  Y` and sibling shapes; resolves catalog forms from names/aliases
+  (`game loop` → `game_loop`) without raw form IDs; answers `Found`/`Frontier`
+  with common core, differences, and parent provenance, or refuses an unknown
+  name with candidate forms. Order questions need no source attachment and
+  `--json` emits an `order_answered` envelope; unresolved non-catalog
+  commonality questions fall through to the library. Falsifiers:
+  `rheo-cli --test holomovement ask_answers_order_questions_without_form_ids`
+  (cited answer, relation wording, JSON envelope, unknown-name refusal).

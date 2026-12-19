@@ -9,6 +9,8 @@ use rheo_reason::candidates::{
     Attestation, Candidate, CandidateSource, GateDecision, gate, normalize,
 };
 use rheo_reason::canonical::fnv1a64;
+use rheo_reason::form_spec::{FormCatalog, FormSpec};
+use rheo_reason::higher_form::{FormAtom, HigherForm, form_key};
 use rheo_reason::json::Json;
 use rheo_reason::reader_cert;
 use rheo_reason::realize::realize_answer;
@@ -1080,10 +1082,9 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
     let json = args.iter().any(|arg| arg == "--json")
-        || crate::agent::prompt(&args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt));
-    if let Some(code) =
-        crate::code_prompts::maybe_build(&prompt, build_root.as_deref(), json)?
-    {
+        || crate::agent::prompt(&args)
+            .is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt));
+    if let Some(code) = crate::code_prompts::maybe_build(&prompt, build_root.as_deref(), json)? {
         return Ok(Some(code));
     }
     if let Some(code) = crate::code_prompts::maybe_update_function(&args, &prompt)? {
@@ -1997,15 +1998,9 @@ fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
     let refusal = refused.then_some(envelope.reason_code.as_str());
     let observed = observe_options_prompt(options, refusal);
     let participation = if refused {
-        observed
-            .as_ref()
-            .map(|(participation, event)| {
-                rheo_host::ledger::participation_json(
-                    participation,
-                    event.as_deref(),
-                    refusal,
-                )
-            })
+        observed.as_ref().map(|(participation, event)| {
+            rheo_host::ledger::participation_json(participation, event.as_deref(), refusal)
+        })
     } else {
         None
     };
@@ -2022,10 +2017,7 @@ fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
 fn observe_options_prompt(
     options: &Options,
     refusal: Option<&str>,
-) -> Option<(
-    rheo_reason::form_spec::FormParticipation,
-    Option<String>,
-)> {
+) -> Option<(rheo_reason::form_spec::FormParticipation, Option<String>)> {
     let prompt = options.question().trim();
     if prompt.is_empty() {
         return None;
@@ -2789,6 +2781,500 @@ fn answer_affordance(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrderCue {
+    Common,
+    Connect,
+    Related,
+    Differ,
+}
+
+struct OrderQuestion {
+    cue: OrderCue,
+    terms: Vec<String>,
+}
+
+fn order_alias(name: &str) -> String {
+    name.trim()
+        .trim_matches('`')
+        .to_ascii_lowercase()
+        .replace(['_', '-'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn split_order_terms(body: &str) -> Vec<String> {
+    let normalized = body
+        .replace(" and ", ",")
+        .replace(" & ", ",")
+        .replace(" with ", ",")
+        .replace(" vs ", ",")
+        .replace(" versus ", ",");
+    normalized
+        .split(',')
+        .map(|part| part.trim().trim_matches('`').trim().to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+fn parse_order_question(question: &str) -> Option<OrderQuestion> {
+    let lower = question
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .trim()
+        .to_ascii_lowercase();
+    let patterns = [
+        ("what do ", " have in common", OrderCue::Common),
+        ("what do ", " share", OrderCue::Common),
+        ("what connects ", "", OrderCue::Connect),
+        ("what links ", "", OrderCue::Connect),
+        ("what joins ", "", OrderCue::Connect),
+        ("what is the common form of ", "", OrderCue::Common),
+        ("what is the common form between ", "", OrderCue::Common),
+        ("what is the common form for ", "", OrderCue::Common),
+        ("how are ", " connected", OrderCue::Related),
+        ("how are ", " related", OrderCue::Related),
+        ("how are ", " linked", OrderCue::Related),
+        ("how do ", " differ", OrderCue::Differ),
+        ("what differs between ", "", OrderCue::Differ),
+    ];
+    for (prefix, suffix, cue) in patterns {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            let Some(body) = (if suffix.is_empty() {
+                Some(rest)
+            } else {
+                rest.strip_suffix(suffix)
+            }) else {
+                continue;
+            };
+            let terms = split_order_terms(body);
+            if !terms.is_empty() {
+                return Some(OrderQuestion { cue, terms });
+            }
+        }
+    }
+    if lower.contains(" in common")
+        || lower.contains(" share ")
+        || lower.starts_with("what connects ")
+        || lower.starts_with("what links ")
+        || lower.starts_with("what joins ")
+        || lower.contains(" connected")
+        || lower.contains(" related")
+        || lower.contains(" differ")
+    {
+        return Some(OrderQuestion {
+            cue: OrderCue::Common,
+            terms: Vec::new(),
+        });
+    }
+    None
+}
+
+fn order_catalog() -> FormCatalog {
+    rheo_host::form_model::load_snapshot(None)
+        .map(|snapshot| snapshot.compiled.catalog)
+        .unwrap_or_else(|_| FormCatalog::from_context(&crate::library::learned_context()))
+}
+
+fn resolve_order_term<'a>(catalog: &'a FormCatalog, term: &str) -> Option<&'a FormSpec> {
+    let mut cleaned = term.trim().trim_matches('`').trim().to_ascii_lowercase();
+    for prefix in ["the ", "a ", "an "] {
+        if let Some(rest) = cleaned.strip_prefix(prefix) {
+            cleaned = rest.trim().to_string();
+            break;
+        }
+    }
+    for suffix in [
+        " patterns",
+        " pattern",
+        " concepts",
+        " concept",
+        " forms",
+        " form",
+    ] {
+        if let Some(rest) = cleaned.strip_suffix(suffix) {
+            cleaned = rest.trim().to_string();
+            break;
+        }
+    }
+    let alias = order_alias(&cleaned);
+    if alias.is_empty() {
+        return None;
+    }
+    catalog.all().find(|form| order_alias(&form.id) == alias)
+}
+
+fn scan_order_forms(catalog: &FormCatalog, question: &str) -> Vec<FormSpec> {
+    let tokens: Vec<String> = question
+        .to_ascii_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect();
+    let mut candidates: Vec<(usize, usize, String)> = Vec::new();
+    for form in catalog.all() {
+        let alias: Vec<String> = order_alias(&form.id)
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        if alias.is_empty() || alias.len() > tokens.len() {
+            continue;
+        }
+        for start in 0..=tokens.len().saturating_sub(alias.len()) {
+            if tokens[start..start + alias.len()] == alias[..] {
+                candidates.push((start, alias.len(), form.id.clone()));
+                break;
+            }
+        }
+    }
+    candidates.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then(right.1.cmp(&left.1))
+            .then(left.2.cmp(&right.2))
+    });
+    let mut occupied = vec![false; tokens.len()];
+    let mut matched = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (start, length, id) in candidates {
+        if occupied[start..start + length].iter().any(|taken| *taken) {
+            continue;
+        }
+        occupied[start..start + length].fill(true);
+        if seen.insert(id.clone())
+            && let Some(form) = catalog.all().find(|form| form.id == id)
+        {
+            matched.push(form.clone());
+        }
+    }
+    matched
+}
+
+fn order_candidates(catalog: &FormCatalog, unknown: &[String]) -> Vec<String> {
+    let tokens: BTreeSet<String> = unknown
+        .iter()
+        .flat_map(|term| {
+            term.to_ascii_lowercase()
+                .split(|ch: char| !ch.is_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut ids: Vec<String> = catalog
+        .all()
+        .filter(|form| {
+            let alias = order_alias(&form.id);
+            alias.split_whitespace().any(|word| tokens.contains(word))
+        })
+        .map(|form| form.id.clone())
+        .collect();
+    if ids.is_empty() {
+        ids = catalog.all().map(|form| form.id.clone()).take(12).collect();
+    }
+    ids.sort();
+    ids.dedup();
+    ids.truncate(12);
+    ids
+}
+
+enum OrderResolution {
+    Forms(Vec<FormSpec>),
+    Unknown {
+        unknown: Vec<String>,
+        candidates: Vec<String>,
+    },
+    Fallthrough,
+}
+
+fn resolve_order_question(
+    catalog: &FormCatalog,
+    question: &str,
+    parsed: &OrderQuestion,
+) -> OrderResolution {
+    if !parsed.terms.is_empty() {
+        let mut resolved: Vec<FormSpec> = Vec::new();
+        let mut unknown = Vec::new();
+        for term in &parsed.terms {
+            match resolve_order_term(catalog, term) {
+                Some(form) => {
+                    if !resolved.iter().any(|known| known.id == form.id) {
+                        resolved.push(form.clone());
+                    }
+                }
+                None => unknown.push(term.clone()),
+            }
+        }
+        if unknown.is_empty() && resolved.len() >= 2 {
+            return OrderResolution::Forms(resolved);
+        }
+        if !resolved.is_empty() && !unknown.is_empty() {
+            return OrderResolution::Unknown {
+                candidates: order_candidates(catalog, &unknown),
+                unknown,
+            };
+        }
+    }
+    let scanned = scan_order_forms(catalog, question);
+    if scanned.len() >= 2 {
+        OrderResolution::Forms(scanned)
+    } else {
+        OrderResolution::Fallthrough
+    }
+}
+
+fn order_atom_text(atom: &FormAtom) -> String {
+    rheo_host::form_order::atom_label(atom)
+}
+
+fn order_connector_lines(higher: &HigherForm) -> Vec<String> {
+    let mut lines = Vec::new();
+    let members: Vec<&str> = higher.parents.keys().map(String::as_str).collect();
+    lines.push(format!(
+        "connector {} [{}] members: {}",
+        higher.id,
+        higher.tier.label(),
+        members.join(", ")
+    ));
+    let mut common = Vec::new();
+    if !higher.common_slots.is_empty() {
+        common.push(format!(
+            "slots: {}",
+            higher
+                .common_slots
+                .iter()
+                .map(|slot| slot.name.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if !higher.common_effects.is_empty() {
+        common.push(format!("effects: {}", higher.common_effects.join(", ")));
+    }
+    if !higher.common_requires.is_empty() {
+        common.push(format!("requires: {}", higher.common_requires.join(", ")));
+    }
+    if !higher.common_obligations.is_empty() {
+        common.push(format!(
+            "obligations: {}",
+            higher.common_obligations.join(", ")
+        ));
+    }
+    let body = rheo_host::form_order::body_common_labels(&higher.body);
+    if !body.is_empty() {
+        common.push(format!("body: {}", body.join(", ")));
+    }
+    lines.push(format!(
+        "common: {}",
+        if common.is_empty() {
+            "none".to_string()
+        } else {
+            common.join("; ")
+        }
+    ));
+    lines.push(format!(
+        "differences: {} metadata, {} body",
+        higher.variables.len(),
+        higher.body_variables.len()
+    ));
+    for variable in &higher.variables {
+        let values: Vec<String> = variable
+            .values
+            .iter()
+            .map(|(parent, atoms)| {
+                format!(
+                    "{parent}={}",
+                    atoms
+                        .iter()
+                        .map(order_atom_text)
+                        .collect::<Vec<_>>()
+                        .join("|")
+                )
+            })
+            .collect();
+        lines.push(format!(
+            "  {} ({}): {}",
+            variable.placeholder,
+            variable.kind,
+            values.join("; ")
+        ));
+    }
+    if !higher.scope.excludes.is_empty() {
+        lines.push(format!(
+            "scope excludes: {}",
+            higher.scope.excludes.join(", ")
+        ));
+    }
+    for (id, parent) in &higher.parents {
+        lines.push(format!(
+            "parent {id} [{}] sources: {}",
+            parent.tier.label(),
+            parent.provenance.sources.join(", ")
+        ));
+    }
+    lines
+}
+
+fn emit_order_refusal(options: &Options, code: &str, message: &str, next: rheo_effect::Next) -> u8 {
+    if options.json {
+        let envelope =
+            rheo_effect::Envelope::refused(None, rheo_effect::Basis::Declared, code, message, next);
+        emit_envelope(&envelope, options);
+    } else {
+        println!("{message}");
+    }
+    1
+}
+
+fn emit_order_rows(options: &Options, lines: &[String]) -> u8 {
+    if options.json {
+        let rows: Vec<Json> = lines
+            .iter()
+            .map(|line| {
+                let (label, detail) = line.split_once(": ").unwrap_or(("note", line.as_str()));
+                Json::object(vec![
+                    ("label", Json::string(label)),
+                    ("detail", Json::string(detail)),
+                ])
+            })
+            .collect();
+        let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
+        let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
+        envelope.reason_code = "order_answered".to_string();
+        emit_envelope(&envelope, options);
+    } else {
+        for line in lines {
+            println!("{line}");
+        }
+    }
+    0
+}
+
+fn maybe_order_question(options: &mut Options) -> Option<u8> {
+    let question = options.question().to_string();
+    let parsed = parse_order_question(&question)?;
+    let catalog = order_catalog();
+    let forms = match resolve_order_question(&catalog, &question, &parsed) {
+        OrderResolution::Fallthrough => return None,
+        OrderResolution::Unknown {
+            unknown,
+            candidates,
+        } => {
+            let message = format!(
+                "cannot resolve `{}` as a catalog form; known forms include: {}",
+                unknown.join("`, `"),
+                candidates.join(", ")
+            );
+            return Some(emit_order_refusal(
+                options,
+                "unknown_form",
+                &message,
+                rheo_effect::Next::question("Name two catalog forms, for example maze and collect"),
+            ));
+        }
+        OrderResolution::Forms(forms) => forms,
+    };
+    let ids: Vec<&str> = forms.iter().map(|form| form.id.as_str()).collect();
+    let cue = match parsed.cue {
+        OrderCue::Common => "common form",
+        OrderCue::Connect => "connection",
+        OrderCue::Related => "relation",
+        OrderCue::Differ => "difference",
+    };
+    let key_to_id: BTreeMap<String, String> = forms
+        .iter()
+        .map(|form| (form_key(form).0, form.id.clone()))
+        .collect();
+    let uncovered_ids = |keys: &[String]| -> Vec<String> {
+        keys.iter()
+            .map(|key| key_to_id.get(key).cloned().unwrap_or_else(|| key.clone()))
+            .collect()
+    };
+    match rheo_reason::order::highest(&forms) {
+        rheo_reason::order::Highest::Found(found) => {
+            let mut lines = vec![format!(
+                "answer ({cue}): {} share higher form {} [{}]",
+                ids.join(" and "),
+                found.form.id,
+                found.form.tier.label()
+            )];
+            lines.extend(order_connector_lines(&found.form));
+            if !found.uncovered.is_empty() {
+                lines.push(format!(
+                    "uncovered: {}",
+                    uncovered_ids(&found.uncovered).join(", ")
+                ));
+            }
+            Some(emit_order_rows(options, &lines))
+        }
+        rheo_reason::order::Highest::Frontier(items) => {
+            let mut lines = vec![format!(
+                "frontier ({cue}): {} incomparable maximal connectors for {}",
+                items.len(),
+                ids.join(" and ")
+            )];
+            for (index, item) in items.iter().enumerate() {
+                lines.push(format!("option {}:", index + 1));
+                lines.extend(order_connector_lines(&item.form));
+                if !item.uncovered.is_empty() {
+                    lines.push(format!(
+                        "  uncovered: {}",
+                        uncovered_ids(&item.uncovered).join(", ")
+                    ));
+                }
+            }
+            Some(emit_order_rows(options, &lines))
+        }
+        rheo_reason::order::Highest::Refused(refusal) => {
+            let (code, message) = match refusal {
+                rheo_reason::order::Refusal::NoCommonForm { members, .. } => (
+                    "no_common_form",
+                    format!(
+                        "no common form: {} share no point of contact",
+                        uncovered_ids(&members).join(" and ")
+                    ),
+                ),
+                rheo_reason::order::Refusal::TooFew { members } => (
+                    "too_few_forms",
+                    format!("need at least two distinct forms; got {members}"),
+                ),
+                rheo_reason::order::Refusal::TooMany { members, cap } => (
+                    "too_many_forms",
+                    format!("{members} forms exceed the order bound of {cap}"),
+                ),
+                rheo_reason::order::Refusal::NotConnected { members } => (
+                    "not_connected",
+                    format!(
+                        "a shared contact did not join {}",
+                        uncovered_ids(&members).join(" and ")
+                    ),
+                ),
+                rheo_reason::order::Refusal::Conflict { reason, .. } => {
+                    ("order_conflict", reason.clone())
+                }
+                rheo_reason::order::Refusal::FuelExhausted { level, cap } => (
+                    "fuel_exhausted",
+                    format!("order level {level} exceeds cap {cap}"),
+                ),
+                rheo_reason::order::Refusal::MalformedGrid { reason, .. } => {
+                    ("malformed_grid", (*reason).to_string())
+                }
+                rheo_reason::order::Refusal::Lossy { .. } => (
+                    "lossy_unfold",
+                    "the connector lost a member key".to_string(),
+                ),
+            };
+            Some(emit_order_refusal(
+                options,
+                code,
+                &message,
+                rheo_effect::Next::question("Try two forms from the model catalog"),
+            ))
+        }
+    }
+}
+
 fn ask_one(options: &mut Options) -> Result<u8, String> {
     // A construction outside the grammar's goal set names the boundary; it is
     // never read as a document question, so no missing source can shadow it.
@@ -2796,6 +3282,9 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
         && !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&prompt))
     {
         return Ok(refuse(options, &rheo_build::refusal(&prompt)));
+    }
+    if let Some(code) = maybe_order_question(options) {
+        return Ok(code);
     }
     // 8.4: two or more named documents are one scope. The reader folds the
     // question, or compares the admitted claims when the cue asks how they
@@ -3922,8 +4411,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         && (crate::library::has_books() || first.split_whitespace().count() > 1)
     {
         let explicit_missing_path = first.split_whitespace().count() == 1
-            && (first.contains('/')
-                || rheo_code::code_reader::is_code_path(Path::new(first)));
+            && (first.contains('/') || rheo_code::code_reader::is_code_path(Path::new(first)));
         if explicit_missing_path {
             return Err(format!("{first} is not a file or a directory"));
         }
@@ -3966,6 +4454,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     } else {
         match document.or_else(|| prompt_document.map(|path| path.display().to_string())) {
             Some(doc) => doc,
+            None if questions
+                .iter()
+                .any(|question| parse_order_question(question).is_some()) =>
+            {
+                // A natural form-order question needs no source attachment and
+                // must not resolve a library book just to print its attribution.
+                String::new()
+            }
             None if crate::library::has_books() => {
                 let hint_q = questions.first().map(String::as_str).unwrap_or("");
                 let (path, entry, proposed_model) = crate::library::resolve_for_question(

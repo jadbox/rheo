@@ -950,3 +950,63 @@ fn model_connect_reports_found_refusal_and_text() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn ask_answers_order_questions_without_form_ids() {
+    let root = scratch("ask-order");
+    let models = root.join("models");
+    let library = root.join("library");
+    let ledger_dir = root.join("ledger");
+    let text = root.join("text");
+    for dir in [&models, &library, &ledger_dir, &text] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let envs = [
+        ("RHEO_MODEL_DIR", models.as_path()),
+        ("RHEO_LIBRARY_DIR", library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger_dir.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+
+    let cited = run(&["ask", "what do maze and collect have in common?"], &envs);
+    assert!(
+        cited.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&cited.stdout),
+        String::from_utf8_lossy(&cited.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&cited.stdout);
+    assert!(stdout.contains("answer (common form)"), "{stdout}");
+    assert!(stdout.contains("connector "), "{stdout}");
+    assert!(stdout.contains("parent maze"), "{stdout}");
+    assert!(stdout.contains("parent collect"), "{stdout}");
+
+    let relation = run(&["ask", "how are game loop and collect related?"], &envs);
+    assert!(relation.status.success());
+    let stdout = String::from_utf8_lossy(&relation.stdout);
+    assert!(stdout.contains("answer (relation)"), "{stdout}");
+
+    let as_json = run(
+        &["ask", "what do maze and collect have in common?", "--json"],
+        &envs,
+    );
+    assert!(
+        as_json.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&as_json.stdout),
+        String::from_utf8_lossy(&as_json.stderr)
+    );
+    let parsed = json(&as_json);
+    assert_eq!(parsed["reason_code"], "order_answered", "{parsed}");
+
+    let unknown = run(&["ask", "what connects maze and no_such_form?"], &envs);
+    assert!(!unknown.status.success());
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&unknown.stdout),
+        String::from_utf8_lossy(&unknown.stderr)
+    );
+    assert!(output.contains("no_such_form"), "{output}");
+    assert!(output.contains("known forms include"), "{output}");
+    let _ = fs::remove_dir_all(&root);
+}

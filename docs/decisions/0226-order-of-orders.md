@@ -158,6 +158,13 @@ refusal) and **no silent omission** (every uncovered member is named).
   refuses stale projections, missing keys, or tier promotion. `model movement`
   reports order digest/height, first-order connectors, higher-order count,
   top level, and digest.
+- **V3.2 — Natural order questions through `rheo ask` (landed).** `ask`
+  recognizes common/connect/related/difference shapes, resolves catalog forms
+  from names and aliases without raw form IDs, and answers from the order law
+  with common core, differences, parent provenance, uncovered members, or a
+  named refusal (`unknown_form` lists candidates). Order questions need no
+  source attachment; `--json` emits an `order_answered` or refusal envelope.
+  Unresolved non-catalog commonality questions fall through to the library.
 
 ## Falsifiers
 
@@ -191,3 +198,6 @@ refusal) and **no silent omission** (every uncovered member is named).
   proves the emitted `src/main.rs` changes.
 - `cross_order::tests::{a_prose_spec_and_a_rust_body_join_on_one_grid,an_unrelated_body_is_refused_across_irs}`;
   `higher_form::tests::catalog_higher_orders_join_local_provenance_orders`.
+- `rheo-cli --test holomovement ask_answers_order_questions_without_form_ids`:
+  natural order question, alias resolution, JSON `order_answered` envelope,
+  and unknown-name candidate refusal.
