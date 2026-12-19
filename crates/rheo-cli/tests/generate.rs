@@ -215,6 +215,102 @@ fn generate_explicit_prompt_previews_and_existing_targets_refuse_overwrite() {
 }
 
 #[test]
+fn generate_refuses_unsupported_feature_claims_without_writing() {
+    let root = scratch("fidelity");
+    fs::create_dir_all(root.join("docs")).expect("docs");
+    let cases = [
+        (
+            "url.md",
+            "Feature: a Rust HTTP server with POST /shorten that stores URLs in SQLite and GET /:code that redirects\nInputs: long URL JSON body\nOutputs: short code and 302 redirect\nAcceptance: `route_response` handles POST then GET returns the original URL\n",
+            "unsupported",
+        ),
+        (
+            "ai.md",
+            "Feature: a 3x3 tic-tac-toe with an AI opponent\nInputs: moves on a 3x3 board\nOutputs: a board result\nAcceptance: `ai_move` returns a move\n",
+            "unsupported",
+        ),
+        (
+            "anchor.md",
+            "Feature: a 3x3 tic-tac-toe with X and O\nInputs: moves on a 3x3 board\nOutputs: a board result\nAcceptance: `ai_move` returns a move\n",
+            "ai_move",
+        ),
+    ];
+    for (name, text, needle) in cases {
+        let document = root.join("docs").join(name);
+        fs::write(&document, text).expect("document");
+        let out = root.join("out").join(name);
+        let output = Command::new(binary())
+            .args(["generate", document.to_str().expect("document"), "--root"])
+            .arg(&out)
+            .args(["--write", "--json"])
+            .output()
+            .expect("rheo generate");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}: {stdout}{stderr}");
+        let value = json(&output);
+        assert_eq!(value["status"], "refused", "{name}: {value}");
+        assert!(
+            value["refusals"]
+                .as_array()
+                .expect("refusals")
+                .iter()
+                .any(|reason| reason.as_str().is_some_and(|reason| reason.contains(needle))),
+            "{name}: {value}"
+        );
+        assert!(value["receipt"].is_null(), "{name}: {value}");
+        assert!(!out.exists(), "{name}: refused generation wrote files");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn generate_writes_application_feature_with_acceptance_test_plan() {
+    let root = scratch("acceptance-http");
+    let document = root.join("http.md");
+    fs::write(
+        &document,
+        "Feature: a Rust HTTP server with GET /hello that returns hello\nInputs: GET /hello\nOutputs: hello response\nAcceptance: the route returns hello\n",
+    )
+    .expect("document");
+    let out = root.join("out");
+    let output = Command::new(binary())
+        .args(["generate", document.to_str().expect("document"), "--root"])
+        .arg(&out)
+        .args(["--write", "--json"])
+        .env("RHEO_MODEL_DIR", root.join("empty-models"))
+        .env("RHEO_LIBRARY_DIR", root.join("empty-library"))
+        .env("RHEO_LEDGER_DIR", root.join("ledger"))
+        .env("RHEO_TEXT_DIR", root.join("text"))
+        .output()
+        .expect("rheo generate");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}{stderr}");
+    let value = json(&output);
+    assert_eq!(value["status"], "written", "{value}");
+    assert!(
+        !value["test_plan"]["cases"]
+            .as_array()
+            .expect("test plan cases")
+            .is_empty(),
+        "{value}"
+    );
+    assert_eq!(value["test_report"]["outcome"], "matched", "{value}");
+    assert!(
+        value["test_plan"]["acceptance"]
+            .as_array()
+            .expect("acceptance citations")
+            .iter()
+            .any(|row| row["sentence"] == "the route returns hello"),
+        "{value}"
+    );
+    assert!(value["test_report_path"].as_str().is_some_and(|path| Path::new(path).is_file()));
+    assert!(out.join("src/main.rs").is_file());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn generate_gap_looks_up_missing_concepts_in_the_global_library() {
     let scratch = scratch("library-hint");
     let library = scratch.join("library");

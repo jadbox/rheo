@@ -314,7 +314,10 @@ pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
     assemble_lines_with_learned(request, &LearnedContext::default())
 }
 
-fn lines_predicate(request: &str) -> Result<&'static str, String> {
+pub(crate) fn lines_predicate(request: &str) -> Result<&'static str, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let lower = request
         .to_lowercase()
         .replace("command line", "cli")
@@ -330,7 +333,7 @@ fn lines_predicate(request: &str) -> Result<&'static str, String> {
     }
 }
 
-fn lines_fixture(predicate: &str) -> (&'static str, &'static str) {
+pub(crate) fn lines_fixture(predicate: &str) -> (&'static str, &'static str) {
     if predicate.contains("!line.trim().is_empty()") {
         ("a\\n\\nb\\n", "2")
     } else if predicate.contains("line.trim().is_empty()") {
@@ -435,7 +438,10 @@ pub fn is_task_list(request: &str) -> bool {
     unit && cli && persist && !lower.contains("word") && !lower.contains("line count")
 }
 
-pub fn plan_task_list(_request: &str) -> Result<ProgramPlan, String> {
+pub fn plan_task_list(request: &str) -> Result<ProgramPlan, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let components = vec![
         derived_component(
             ComponentKind::Parse,
@@ -556,7 +562,10 @@ pub fn is_word_count(request: &str) -> bool {
 }
 
 /// The word-count family: one number, the words on the stream.
-pub fn plan_word_count(_request: &str) -> Result<ProgramPlan, String> {
+pub fn plan_word_count(request: &str) -> Result<ProgramPlan, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let components = vec![
         derived_component(
             ComponentKind::Parse,
@@ -635,7 +644,7 @@ pub fn assemble_word_count_from_plan(
 
 /// The counting family: a map from token to count, ordered by count and cut
 /// at a limit. The limit is the sentence's own number.
-fn counts_limit(request: &str) -> usize {
+pub(crate) fn counts_limit(request: &str) -> usize {
     let lower = request.to_lowercase();
     [
         ("twenty", 20),
@@ -657,6 +666,9 @@ fn counts_limit(request: &str) -> usize {
 }
 
 pub fn plan_counts(request: &str) -> Result<ProgramPlan, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let limit = counts_limit(request);
     let components = vec![
         derived_component(
@@ -803,6 +815,9 @@ pub fn is_marks_ts(request: &str) -> bool {
 /// The same board schema, the other language: the quantifier is `.some`, the
 /// statements are TypeScript, and only the spans are language-specific.
 pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let size = 3usize;
     let lines = geometry_runs(size, size, size);
     let body = lines
@@ -1067,6 +1082,9 @@ fn assemble_board_game_using(
     templates: &[LearnedTemplate],
     plan: Option<&ProgramPlan>,
 ) -> Result<GeneratedProgram, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let cells = board.columns * board.rows;
     let mut derived = Vec::new();
     let mut source = runs_const(board.columns, board.rows, board.run);
@@ -1188,7 +1206,7 @@ fn assemble_board_game_using(
 }
 
 /// A `WxH` board, when the request states one.
-fn board_grid(lower: &str) -> Option<(usize, usize)> {
+pub(crate) fn board_grid(lower: &str) -> Option<(usize, usize)> {
     for token in lower.split(|ch: char| !(ch.is_ascii_digit() || ch == 'x')) {
         let Some((width, height)) = token.split_once('x') else {
             continue;
@@ -1205,7 +1223,7 @@ fn board_grid(lower: &str) -> Option<(usize, usize)> {
 
 /// The win length a sentence states: `first to five`, `five in a row`,
 /// `run of four`, or a bare number beside `wins`.
-fn win_length(lower: &str) -> Option<usize> {
+pub(crate) fn win_length(lower: &str) -> Option<usize> {
     let words = [
         ("three", 3),
         ("four", 4),
@@ -1295,6 +1313,9 @@ pub fn assemble_connect(request: &str) -> Result<GeneratedProgram, String> {
 
 /// Build the plan for a board-game request (marks or connect-four shape).
 pub fn plan_board_request(request: &str) -> Result<ProgramPlan, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let lower = request.to_lowercase();
     let board = if is_connect(request) {
         Board {
@@ -2452,6 +2473,9 @@ pub fn is_neighbour_count(request: &str) -> bool {
 /// A count-only grid: the neighbour law, its test, and a demo that prints the
 /// counts. The board size is the sentence's.
 pub fn plan_neighbour_count(request: &str) -> Result<ProgramPlan, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let lower = request.to_lowercase();
     let (width, height) = rheo_reason::program_plan::grid(&lower)
         .ok_or("a neighbour count needs a grid: `<width>x<height>`")?;
@@ -2641,7 +2665,7 @@ pub fn is_http(request: &str) -> bool {
         && (lower.contains("server") || lower.contains("route") || lower.contains("endpoint"))
 }
 
-fn http_route_parts(request: &str) -> (String, String, String) {
+pub(crate) fn http_route_parts(request: &str) -> (String, String, String) {
     let method = if request.to_lowercase().contains("post") {
         "POST"
     } else {
@@ -2682,6 +2706,9 @@ fn http_route_parts(request: &str) -> (String, String, String) {
 }
 
 pub fn plan_http(request: &str) -> Result<ProgramPlan, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     if !is_http(request) {
         return Err("an http request needs a server/route cue".to_string());
     }
@@ -2772,7 +2799,7 @@ pub fn is_retry(request: &str) -> bool {
 }
 
 /// The retry count the sentence states: a small number word or digit.
-fn retry_attempts(lower: &str) -> u32 {
+pub(crate) fn retry_attempts(lower: &str) -> u32 {
     for (word, number) in [
         ("once", 1),
         ("twice", 2),
@@ -2801,6 +2828,9 @@ fn retry_attempts(lower: &str) -> u32 {
 /// deterministic test, and a demo that simulates two refusals. The real
 /// connection lives in `main`; tests never touch the network.
 pub fn plan_retry(request: &str) -> Result<ProgramPlan, String> {
+    if let Some(reason) = crate::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let attempts = retry_attempts(&request.to_lowercase());
     let components = vec![
         derived_component(

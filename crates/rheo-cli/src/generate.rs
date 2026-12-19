@@ -567,7 +567,12 @@ pub(crate) fn run_generate(
     let mut active_forms: BTreeSet<String> = BTreeSet::new();
     let mut connectors: BTreeSet<String> = BTreeSet::new();
 
-    match construction_attempt(root, &text, &label) {
+    let construction = if rheo_code::fidelity::request_gap(&text).is_some() {
+        Ok(None)
+    } else {
+        construction_attempt(root, &text, &label)
+    };
+    match construction {
         Ok(Some(attempt)) => {
             construction_mode = true;
             construction_plan = Some(attempt.plan);

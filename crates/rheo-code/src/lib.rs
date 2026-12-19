@@ -6,9 +6,11 @@
 //! `rheo-code` layer the split planned.
 
 pub mod assemble;
+pub mod acceptance;
 pub mod code_reader;
 pub mod construction;
 pub mod feature_spec;
+pub mod fidelity;
 pub mod form_heal;
 pub mod form_contract;
 pub mod generator;

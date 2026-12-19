@@ -783,7 +783,12 @@ rheo overview src/lib.rs
   oracle, test report, restore on red. It never emits `Delete` and never overwrites
   an existing file; `heal` is the corrective `Update` gate and `optimize` is the
   separate deletion/fold path. An ambiguous prompt returns `clarify`; a missing
-  backend is a named gap with advisory library passages.
+  backend is a named gap with advisory library passages. The request is checked
+  against the backend's capability boundary before write: unmodeled behaviors
+  (AI/opponent policies, conditional gates, HTTP storage/redirects, snake
+  obstacles) and unmatched acceptance identifiers refuse by name. Every declared
+  acceptance row is carried into the runnable `TestPlan`/`TestReport` and
+  receipt; learned forms are optional and never fail a deterministic base plan.
 - **Test reports.** A generated plan is previewed and run before write. Reports
   live under `.rheo/reports/<plan_id>.json`; `receipt --verify --replay` re-runs
   the plan and compares the stable digest. `RHEO_TEST_ITERATIONS` lowers the

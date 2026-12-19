@@ -68,6 +68,9 @@ pub fn generate_feature_with_learned(
     if request.is_empty() {
         return gap(feature, "feature claim is empty".to_string());
     }
+    if let Some(reason) = crate::fidelity::feature_gap(feature) {
+        return gap(feature, reason);
+    }
     if crate::sqlite_kv::matches(feature) {
         return match crate::sqlite_kv::generate_and_plan_with_learned(feature, learned) {
             Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
@@ -82,6 +85,12 @@ pub fn generate_feature_with_learned(
     {
         return match crate::assemble::assemble_http_with_learned(request, learned) {
             Ok(program) => changes_from_program(feature, &program, "http_route"),
+            Err(reason) => gap(feature, reason),
+        };
+    }
+    if crate::assemble::is_marks_ts(request) {
+        return match crate::assemble::assemble_marks_ts(request) {
+            Ok(program) => changes_from_program(feature, &program, "marks_ts"),
             Err(reason) => gap(feature, reason),
         };
     }
@@ -185,6 +194,31 @@ fn changes_from_program(
     if program.files.is_empty() {
         return gap(feature, "the assembler returned no files".to_string());
     }
+    if let Some(reason) = crate::fidelity::program_gap(Some(feature), program, plan_name) {
+        return gap(feature, reason);
+    }
+    let mut program = program.clone();
+    match crate::acceptance::plan(feature, &program, plan_name) {
+        Ok(Some(plan)) => program.test_plan = Some(plan),
+        Ok(None) => {}
+        Err(reason) => return gap(feature, reason),
+    }
+    if let Some(plan) = program.test_plan.as_mut() {
+        for row in &feature.acceptance {
+            if !plan
+                .acceptance
+                .iter()
+                .any(|citation| citation.sentence == *row)
+            {
+                plan.acceptance.push(Citation::new(
+                    feature.span.file.clone(),
+                    feature.span.line,
+                    row.clone(),
+                ));
+            }
+        }
+    }
+    let program = &program;
     let files: Vec<FileChange> = program
         .files
         .iter()
@@ -556,6 +590,71 @@ mod tests {
                 .as_deref()
                 .is_some_and(|gap| gap.contains("ambiguous"))
         );
+    }
+
+    #[test]
+    fn unsupported_feature_clauses_refuse_before_generation() {
+        for claim in [
+            "a 3x3 tic-tac-toe with an AI opponent",
+            "a Rust HTTP server with POST /shorten that stores URLs in SQLite and GET /:code that redirects",
+            "a 20x20 maze with a gate that opens when all pellets are eaten",
+            "a 12x12 snake game with obstacles",
+            "a 9x9 chess game with pieces and moves",
+        ] {
+            let feature = feature(claim);
+            let generation = generate_feature(&feature);
+            assert!(!generation.ready(), "{claim}: {generation:?}");
+            assert!(generation.changes.is_empty(), "{claim}: {generation:?}");
+            assert!(generation.gap.is_some(), "{claim}: {generation:?}");
+        }
+    }
+
+    #[test]
+    fn an_acceptance_identifier_that_is_not_generated_is_a_gap() {
+        let feature = parse_document(
+            "docs/feature.md",
+            "Feature: a 3x3 tic-tac-toe with X and O\nInputs: moves on a 3x3 board\nOutputs: a board result\nAcceptance: `ai_move` returns a move\n",
+        )
+        .remove(0);
+        let generation = generate_feature(&feature);
+        assert!(!generation.ready(), "{generation:?}");
+        assert!(
+            generation
+                .gap
+                .as_deref()
+                .is_some_and(|gap| gap.contains("ai_move")),
+            "{generation:?}"
+        );
+        assert!(generation.changes.is_empty());
+    }
+
+    #[test]
+    fn application_features_carry_acceptance_backed_test_plans() {
+        let cases = [
+            "a Rust HTTP server with GET /hello that returns hello",
+            "a cli that counts non-empty lines from stdin",
+            "a cli that reads words from stdin and prints the ten most common ones",
+            "a todo list CLI that stores tasks in a file",
+            "a 5x5 grid that counts neighbours",
+            "a TCP client that connects to a server with retry and exponential backoff",
+            "a 3x3 tic-tac-toe with X and O and win detection",
+        ];
+        for claim in cases {
+            let feature = feature(claim);
+            let generation = generate_feature(&feature);
+            assert!(generation.ready(), "{claim}: {generation:?}");
+            let plan = generation
+                .test_plan
+                .as_ref()
+                .unwrap_or_else(|| panic!("{claim}: missing acceptance test plan"));
+            assert!(!plan.cases.is_empty(), "{claim}: {plan:?}");
+            assert!(
+                plan.acceptance
+                    .iter()
+                    .any(|citation| citation.sentence == "the game advances"),
+                "{claim}: acceptance citation missing: {plan:?}"
+            );
+        }
     }
 
     #[test]

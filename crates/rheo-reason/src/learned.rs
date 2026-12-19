@@ -498,7 +498,17 @@ pub fn apply_structure(
     context: &LearnedContext,
 ) -> Result<Vec<LearnedContribution>, String> {
     let mut contributions = Vec::new();
+    let spatial_surface = plan.components.iter().any(|component| {
+        matches!(
+            component.kind,
+            ComponentKind::Adversary
+                | ComponentKind::Spawn
+                | ComponentKind::Goal
+                | ComponentKind::Collision
+        )
+    });
     if !context.spatial.is_empty()
+        && spatial_surface
         && let Some(current) = &plan.spatial
         && current.form != "declared_level"
     {
@@ -510,40 +520,27 @@ pub fn apply_structure(
                 .cmp(&left.sources.len())
                 .then_with(|| left.name.cmp(&right.name))
         });
-        let mut applied = None;
-        let mut reasons = Vec::new();
         for learned in forms {
-            match crate::spatial::solve(plan.width, plan.height, &learned.composition) {
-                Ok(layout) => {
-                    let obligation = format!(
-                        "induced composition {} over {} atoms",
-                        learned.composition.name,
-                        layout.atoms.len()
-                    );
-                    plan.start = layout.actor_start;
-                    plan.spatial = Some(layout);
-                    applied = Some((learned, obligation));
-                    break;
-                }
-                Err(reason) => reasons.push(format!("{}: {reason}", learned.name)),
+            if let Ok(layout) = crate::spatial::solve(plan.width, plan.height, &learned.composition)
+            {
+                let obligation = format!(
+                    "induced composition {} over {} atoms",
+                    learned.composition.name,
+                    layout.atoms.len()
+                );
+                plan.start = layout.actor_start;
+                plan.spatial = Some(layout);
+                contributions.push(LearnedContribution {
+                    scheme: "spatial".to_string(),
+                    form: learned.name.clone(),
+                    obligation,
+                    sources: learned.sources.iter().take(4).cloned().collect(),
+                    replay: None,
+                    witness: None,
+                });
+                break;
             }
         }
-        let Some((learned, obligation)) = applied else {
-            return Err(format!(
-                "learned spatial conflict: no composition solves {}x{} ({})",
-                plan.width,
-                plan.height,
-                reasons.join("; ")
-            ));
-        };
-        contributions.push(LearnedContribution {
-            scheme: "spatial".to_string(),
-            form: learned.name.clone(),
-            obligation,
-            sources: learned.sources.iter().take(4).cloned().collect(),
-            replay: None,
-            witness: None,
-        });
     }
     if !context.kinetic.is_empty()
         && let Some(kinetic) = &mut plan.kinetic
@@ -1072,6 +1069,10 @@ pub fn match_plan(
                 .iter()
                 .all(|atom| plan_fact_predicates.contains(&atom.pred.as_str()))
     };
+    let present_predicates: BTreeSet<String> = base_facts
+        .iter()
+        .filter_map(|fact| parse_horn_atom(fact).map(|atom| atom.pred))
+        .collect();
     let mut law_count = 0usize;
     for ((name, expression), group) in laws {
         if law_count >= 8 {
@@ -1082,7 +1083,11 @@ pub fn match_plan(
         } else if let Some(fact) = head_fact(&runtime_closure, &expression) {
             (fact, true)
         } else {
-            if required_law(&expression) {
+            let applicable = parse_horn_rule(&expression).is_some_and(|(_, body)| {
+                body.iter()
+                    .any(|atom| present_predicates.contains(&atom.pred))
+            });
+            if applicable && required_law(&expression) {
                 return Err(format!(
                     "learned law conflict: `{expression}` requires plan facts that do not derive"
                 ));
@@ -1807,6 +1812,45 @@ mod tests {
     }
 
     #[test]
+    fn inapplicable_learned_laws_do_not_break_template_free_application_plans() {
+        use crate::program_plan::{
+            CliSurface, PlanSurface, ProgramComponent, application_plan, apply_learned,
+        };
+        let plan = application_plan(
+            "retry",
+            PlanSurface::Cli(CliSurface::Retry { attempts: 3 }),
+            vec![ProgramComponent {
+                kind: ComponentKind::Retry,
+                obligation: "retry an operation with exponential backoff".to_string(),
+                realization: Realization::Derived("doubling retry law"),
+                params: Vec::new(),
+                support: Vec::new(),
+            }],
+        );
+        let context = LearnedContext {
+            model_id: Some("model_law".to_string()),
+            forms: vec![LearnedForm {
+                expression: "provides_role(?x, ?role) :- has_effect(?x, ?effect), effect_role(?effect, ?role).".to_string(),
+                ..form(
+                    "law",
+                    "provides_role",
+                    &[],
+                    &[],
+                    &[],
+                    &["provides", "role", "has", "effect", "effect", "role"],
+                    "library:books/rust_book.pdf",
+                )
+            }],
+            ..Default::default()
+        };
+        let learned = apply_learned(plan, &context).expect("inapplicable law is skipped");
+        assert!(
+            learned.learned.iter().all(|item| item.scheme != "law"),
+            "a law whose body predicates have no plan facts must not be claimed: {learned:?}"
+        );
+    }
+
+    #[test]
     fn learned_forms_constrain_plans_and_refuse_conflicts() {
         let request = "a 20x20 maze with ghosts, pellets, score, arrows";
         // A learned construction form whose phases do not fit the plan refuses.
@@ -1830,7 +1874,8 @@ mod tests {
         let unmet = LearnedContext {
             model_id: Some("model_law".to_string()),
             forms: vec![LearnedForm {
-                expression: "observed(?x) :- executed(?x, ?y).".to_string(),
+                expression: "observed(?x) :- has_component(program, ?k), executed(?x, ?y)."
+                    .to_string(),
                 ..form(
                     "law",
                     "observed",
@@ -2012,9 +2057,19 @@ mod tests {
             }],
             ..Default::default()
         };
-        let error =
-            plan_program_with_learned(request, &invalid_spatial).expect_err("spatial conflict");
-        assert!(error.contains("learned spatial conflict"), "{error}");
+        let fallback =
+            plan_program_with_learned(request, &invalid_spatial).expect("base spatial fallback");
+        assert!(
+            fallback.spatial.is_some(),
+            "an incompatible learned spatial form leaves the base layout in place"
+        );
+        assert!(
+            !fallback
+                .learned
+                .iter()
+                .any(|item| item.scheme == "spatial" && item.form == "too_large"),
+            "{fallback:?}"
+        );
 
         // A guarded form using a state outside the composed kinetic form refuses.
         let bad_kinetic = crate::kinetic::induce_guarded(

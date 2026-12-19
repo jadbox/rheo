@@ -680,6 +680,16 @@ row maps to `Generate` or `Update` `Change` rows carrying feature citation,
 file citation, before-hash, and oracle. Ambiguous input clarifies; a defined
 feature with no deterministic backend is a named gap. A gap search may attach
 cited library passages as advisory references; it never becomes code authority.
+A request is checked against what the selected backend can actually realize
+before generation: unmodeled behavior (AI/opponent policy, conditional gates,
+HTTP storage/redirects, multi-route or multi-method servers, snake obstacles)
+and unexposed acceptance code identifiers refuse by name instead of being
+silently dropped. Every declared `Acceptance:` row is carried into a runnable
+`TestPlan` (process/CLI/HTTP/board cases or the grid/storage plans), and the
+plan and report remain pinned in the generation receipt. Learned law and
+structural forms are optional overrides: they must prove their plan-fact body
+or be skipped, and an incompatible learned layout leaves the base plan intact
+rather than failing a supported family.
 
 **One application plan IR and capability order.** Board, CLI, HTTP, storage,
 and construction backends share `ProgramPlan`/`PlanSurface`, so learned
@@ -947,8 +957,13 @@ frames.
   named cause;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
 - a codegen `Change` row cites no requirement or oracle, omits its before-hash,
-  emits `Kind::Delete`, overwrites an existing file, or is produced from an
-  ambiguous prompt without a clarify response;
+  emits `Kind::Delete`, overwrites an existing file, is produced from an
+  ambiguous prompt without a clarify response, drops a requested behavior or
+  acceptance identifier without a named refusal, or writes a feature row whose
+  acceptance has no runnable TestPlan witness;
+- a learned law or structural form errors a template-free or small-board
+  application plan instead of proving its facts or falling back to the base
+  plan;
 - `generate_code` bypasses the `ChangePlan` gate, uses a lossy prose summary as
   a codegen authority, skips a missing tool, or is described as an optimizer or
   a general prose-to-game generator;

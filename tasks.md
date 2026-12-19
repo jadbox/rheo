@@ -899,3 +899,27 @@
   `movement::tests::step_act_and_artifacts_are_deterministic`;
   `rheo-cli --test movement generate_step_accepts_a_bare_feature_sentence_into_a_new_directory`,
   `sequential_prose_writes_roll_back_exactly_on_a_late_failure`.
+
+- `[x]` **V3.9 — Codegen fidelity, learned-model safety, and acceptance plans.**
+  Added `rheo-code::fidelity` preflight/program checks used by `generate` and
+  `ask build`: unsupported domain nouns (`chess`, `sudoku`), AI/opponent policy,
+  conditional gates, snake obstacles, HTTP storage/redirects and multi-route
+  requests, and acceptance code identifiers that the generated program does not
+  expose now return named gaps before writing. `rheo-code::acceptance` builds
+  deterministic process `TestPlan`s for HTTP, line-count, word-count/counts,
+  task-list, neighbour-count, retry, and board backends; feature acceptance rows
+  are pinned as plan citations and receipts carry plan/report digests.
+  Learned law matching skips inert rules whose body predicates have no plan
+  facts, and learned spatial overrides are limited to spatial game surfaces and
+  fall back to the base layout when no composition solves the board. Evidence:
+  URL/AI/anchor feature docs refuse with zero files and named reasons; supported
+  HTTP/lines/words/counts/todo/retry/neighbours/board writes run their
+  acceptance plans and match; `ask build` and `generate` build neighbours and
+  retry with the default model tree; chess/sudoku produce named domain refusals.
+  Falsifiers:
+  `rheo-code --lib generator::tests::{unsupported_feature_clauses_refuse_before_generation,an_acceptance_identifier_that_is_not_generated_is_a_gap,application_features_carry_acceptance_backed_test_plans}`;
+  `rheo-code --test application_plan learned_role_laws_do_not_break_template_free_application_plans`;
+  `rheo-reason --lib learned::tests::inapplicable_learned_laws_do_not_break_template_free_application_plans`,
+  `learned_spatial_and_guarded_forms_drive_layout_and_modes`;
+  `rheo-cli --test generate generate_refuses_unsupported_feature_claims_without_writing`,
+  `generate_writes_application_feature_with_acceptance_test_plan`.

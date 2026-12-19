@@ -3393,6 +3393,9 @@ pub(crate) fn strip_build_request(prompt: &str) -> Option<&str> {
 pub(crate) fn assemble_request_program(
     request: &str,
 ) -> Result<(rheo_code::assemble::GeneratedProgram, bool), String> {
+    if let Some(reason) = rheo_code::fidelity::request_gap(request) {
+        return Err(reason);
+    }
     let typescript = rheo_code::assemble::is_marks_ts(request);
     let learned = crate::library::learned_context();
     let program = if typescript {
@@ -3433,6 +3436,9 @@ pub(crate) fn assemble_request_program(
             Err(reason) => return Err(reason),
         }
     };
+    if let Some(reason) = rheo_code::fidelity::program_gap(None, &program, "request") {
+        return Err(reason);
+    }
     Ok((program, typescript))
 }
 

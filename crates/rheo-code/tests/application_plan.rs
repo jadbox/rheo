@@ -4,9 +4,9 @@
 use rheo_code::assemble::{
     GeneratedProgram, assemble, assemble_board_with_learned, assemble_counts,
     assemble_counts_from_plan, assemble_http, assemble_http_with_learned, assemble_lines,
-    assemble_marks_ts, assemble_neighbour_count, assemble_retry, assemble_retry_with_learned,
-    assemble_task_list, assemble_word_count, learned_code_receipt, plan_board_request,
-    plan_counts, plan_http, plan_lines, plan_retry,
+    assemble_marks_ts, assemble_neighbour_count, assemble_neighbour_count_with_learned,
+    assemble_retry, assemble_retry_with_learned, assemble_task_list, assemble_word_count,
+    learned_code_receipt, plan_board_request, plan_counts, plan_http, plan_lines, plan_retry,
 };
 use rheo_code::feature_spec::parse_prompt;
 use rheo_code::generator::generate_feature_with_learned;
@@ -710,4 +710,39 @@ fn every_surface_assembler_carries_premise_and_mirror_receipts() {
     for (label, program) in &cases {
         assert_surface_receipt(label, program);
     }
+}
+
+#[test]
+fn learned_role_laws_do_not_break_template_free_application_plans() {
+    let context = LearnedContext {
+        model_id: Some("model_law".to_string()),
+        forms: vec![LearnedForm {
+            expression:
+                "provides_role(?x, ?role) :- has_effect(?x, ?effect), effect_role(?effect, ?role)."
+                    .to_string(),
+            ..learned_form(
+                "law",
+                "provides_role",
+                &[],
+                &[],
+                &["provides", "role", "has", "effect", "effect", "role"],
+            )
+        }],
+        ..Default::default()
+    };
+    let retry = assemble_retry_with_learned(
+        "a program that connects to a TCP server and retries five times with doubling delay",
+        &context,
+    )
+    .expect("retry with learned context");
+    assert!(retry.file("src/main.rs").unwrap().contains("fn retry"));
+    let neighbours =
+        assemble_neighbour_count_with_learned("a 5x5 grid that counts neighbours", &context)
+            .expect("neighbours with learned context");
+    assert!(
+        neighbours
+            .file("src/main.rs")
+            .unwrap()
+            .contains("fn neighbours")
+    );
 }

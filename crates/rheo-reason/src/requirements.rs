@@ -73,10 +73,20 @@ impl Requirements {
             "roguelike",
             "multiplayer",
             "mmo",
+            "sudoku",
+            "chess",
         ]
         .iter()
         .copied()
-        .find(|domain| lower.contains(domain));
+        .find(|domain| {
+            if domain.contains(' ') {
+                lower.contains(domain)
+            } else {
+                lower
+                    .split(|ch: char| !ch.is_ascii_alphanumeric())
+                    .any(|token| token == *domain)
+            }
+        });
         let walled_motion = (obstacle && mover) || pickup || adversary || path_following;
         Self {
             pickup,
