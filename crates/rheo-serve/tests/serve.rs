@@ -348,6 +348,12 @@ fn openai_chat_and_mcp_tools_and_resources() {
     assert!(help_text.contains("# Rheo — the Language Derivation Engine (LDE)"));
     assert!(help_text.contains("read <path>"), "{help_text}");
     assert!(help_text.len() < 5000, "compact help too long: {}", help_text.len());
+    assert_eq!(
+        help["result"]["structuredContent"]["text"].as_str(),
+        Some(help_text),
+        "{help:?}"
+    );
+    assert_eq!(help["result"]["structuredContent"]["full"], false, "{help:?}");
 
     let (status, full) = service.request(
         "POST",
@@ -357,6 +363,12 @@ fn openai_chat_and_mcp_tools_and_resources() {
     assert_eq!(status, 200);
     let full_text = full["result"]["content"][0]["text"].as_str().expect("full help");
     assert!(full_text.contains("## Quick start"), "{full_text}");
+    assert_eq!(
+        full["result"]["structuredContent"]["text"].as_str(),
+        Some(full_text),
+        "{full:?}"
+    );
+    assert_eq!(full["result"]["structuredContent"]["full"], true, "{full:?}");
 
     let (status, read) = service.request(
         "POST",

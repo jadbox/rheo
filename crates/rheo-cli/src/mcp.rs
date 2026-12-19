@@ -1471,12 +1471,14 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         };
         log_usage(canonical, started.elapsed().as_millis(), false, None);
         return Ok(json!({
-            "content": [{"type": "text", "text": text}],
+            "content": [{"type": "text", "text": text.clone()}],
             "structuredContent": {
                 "status": "ok",
                 "operation": canonical,
                 "chars": text.len(),
-                "is_error": false
+                "is_error": false,
+                "full": full,
+                "text": text
             },
             "isError": false
         }));

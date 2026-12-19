@@ -5248,8 +5248,21 @@ impl Server {
             .unwrap_or_else(|| json!({}));
         if tool_base(name) == TOOL_RHEO_HELP {
             let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
+            let text = if full {
+                rheo_host::readme_text()
+            } else {
+                rheo_host::mcp_guide()
+            };
             return Ok(json!({
-                "content": [{"type": "text", "text": if full { rheo_host::readme_text() } else { rheo_host::mcp_guide() }}],
+                "content": [{"type": "text", "text": text.clone()}],
+                "structuredContent": {
+                    "status": "ok",
+                    "operation": TOOL_RHEO_HELP,
+                    "chars": text.len(),
+                    "is_error": false,
+                    "full": full,
+                    "text": text
+                },
                 "isError": false
             }));
         }

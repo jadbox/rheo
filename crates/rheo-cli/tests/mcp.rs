@@ -2649,6 +2649,12 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
         .expect("full help");
     assert!(full.contains("## Quick start"), "full help lacks README: {full}");
     assert!(full.len() > compact.len());
+    let full_structured = &reply(4)["result"]["structuredContent"];
+    assert_eq!(full_structured["text"].as_str(), Some(full), "{full_structured}");
+    assert_eq!(full_structured["full"], true, "{full_structured}");
+    let compact_structured = &reply(3)["result"]["structuredContent"];
+    assert_eq!(compact_structured["text"].as_str(), Some(compact), "{compact_structured}");
+    assert_eq!(compact_structured["full"], false, "{compact_structured}");
 
     let read = &reply(5)["result"];
     assert_eq!(read["isError"], false, "{read}");

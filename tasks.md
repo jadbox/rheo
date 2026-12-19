@@ -189,3 +189,22 @@
   Falsifiers: `rheo-reason --lib propositional::tests::*` (10 passed);
   `rheo-cli` `cargo check`; clippy clean for touched crates. Next: resolve
   unique nested boundaries generally and retest fresh/depth questions.
+
+- `[x]` **V4.8 — Nested propositional boundaries, MCP help content, grep
+  README.** Quote/bracket-aware candidate scanning plus unique-parse boundary
+  selection now resolves nested conditionals and `either ... or ...` frames;
+  atoms reject leftover logical/claim-frame fragments. Re-tested the four
+  depth 4–7 failures (now correct) and six fresh validation rows (depth 2–7;
+  all correct after narrowing over-broad atom rejection). Local running sample:
+  JustLogic 32/32 exact answers (depth 1 20/20, depths 2–7 2/2 each); FOLIO
+  row 0 matched Uncertain only at opaque-atom level (quantifiers still outside
+  the fragment). Falsifiers: `rheo-reason --lib propositional::tests::*`
+  (12 passed); depth 4–7 and fresh artifacts; MCP/service help tests. Fixed
+  `rheo-help {full:true}` returning only metadata in `structuredContent`: both
+  stdio MCP and service `/mcp` now include `text`, `full`, `chars`, `status`,
+  `operation`, and `is_error` in `structuredContent` as well as content text.
+  Added an explicit MCP `grep` JSON example and service `rheo_grep` parity note
+  to README. Falsifiers:
+  `rheo-cli --test mcp mcp_help_read_grep_and_write_tips_guide_the_agent`;
+  `rheo-serve --test serve openai_chat_and_mcp_tools_and_resources`;
+  clippy `-D warnings` clean for touched crates.

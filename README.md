@@ -1056,7 +1056,18 @@ for this README); call it once to discover the read/grep-first workflow.
 `read` returns the requested content plus outline/contract/coverage insights,
 hashes, and next calls; `grep` uses ripgrep candidate-file discovery when
 available (bounded walker fallback), then groups matches by function or heading
-with next reads. Write responses include `accepted`, `impact`, `tips`, `next`, and
+with next reads.
+
+```json
+{"name":"grep","arguments":{"pattern":"accepted_from","path":"crates/rheo-host","limit":20}}
+```
+
+The CLI equivalent is `rheo grep accepted_from crates/rheo-host`; on the
+service `/mcp` the same tool is `rheo_grep`. `grep` accepts `path`, `regex`,
+`ignore_case`, `limit` (1–200), `context_lines` (0–3), and `root`; it returns
+per-file matches, symbols or headings, insights, and `next` reads.
+
+Write responses include `accepted`, `impact`, `tips`, `next`, and
 `follow_up` hints. Core MCP tool text ends with one contextual footer tip
 naming the next missing surface (for example `change` and `inspect_media`
 after `read`/`grep`); `rheo-help` omits it because it is already the guide. `ask` is read-only: while coding use the typed `review`

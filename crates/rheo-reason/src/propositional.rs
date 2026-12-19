@@ -546,10 +546,64 @@ fn strip_suffix_ci<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
     }
 }
 
-fn split_ci_once<'a>(text: &'a str, delimiter: &str) -> Option<(&'a str, &'a str)> {
+/// Byte offsets of `needle` in `text`, ignoring quoted clauses and nested
+/// brackets. Natural language has no punctuation escape, so this is the one
+/// boundary scan shared by conditionals and disjunctions.
+fn positions_outside_quotes(text: &str, needle: &str) -> Vec<usize> {
     let lower = text.to_ascii_lowercase();
-    let delimiter_lower = delimiter.to_ascii_lowercase();
-    let at = lower.find(&delimiter_lower)?;
+    let needle_lower = needle.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut depth = 0i32;
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut at = 0usize;
+    while at < chars.len() {
+        let (byte_at, ch) = chars[at];
+        if matches!(ch, '\'' | '"') {
+            match quote {
+                Some(open) if open == ch => quote = None,
+                None => {
+                    let previous = at
+                        .checked_sub(1)
+                        .and_then(|index| chars.get(index))
+                        .map(|(_, ch)| *ch);
+                    let next = chars.get(at + 1).map(|(_, ch)| *ch);
+                    let apostrophe = ch == '\''
+                        && previous.is_some_and(|ch| ch.is_alphanumeric())
+                        && next.is_some_and(|ch| ch.is_alphanumeric());
+                    if !apostrophe {
+                        quote = Some(ch);
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+            continue;
+        }
+        if quote.is_none() {
+            match ch {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                _ => {}
+            }
+            if depth <= 0
+                && ch == needle_lower.chars().next().unwrap_or('\0')
+                && lower[byte_at..].starts_with(&needle_lower)
+            {
+                out.push(byte_at);
+                at += needle_lower.chars().count().max(1);
+                continue;
+            }
+        }
+        at += 1;
+    }
+    out
+}
+
+fn split_ci_once<'a>(text: &'a str, delimiter: &str) -> Option<(&'a str, &'a str)> {
+    let at = positions_outside_quotes(text, delimiter)
+        .into_iter()
+        .next()?;
     Some((
         text[..at].trim(),
         text[at + delimiter.len()..].trim(),
@@ -558,6 +612,34 @@ fn split_ci_once<'a>(text: &'a str, delimiter: &str) -> Option<(&'a str, &'a str
 
 fn canonical_atom(text: &str) -> Result<String, String> {
     let text = cleaned(text);
+    let lower = format!(" {} ", text.to_ascii_lowercase());
+    for marker in [
+        ", then ",
+        " then ",
+        " or either ",
+        " it follows that ",
+        " it can be inferred that ",
+        " it is definitely the case that ",
+        " we know that ",
+        " we also know that ",
+        " does not hold",
+        " does not reflect reality",
+        " does not correspond with reality",
+        " has no merit",
+    ] {
+        if lower.contains(marker) {
+            return Err("unparsed logical connective in proposition".to_string());
+        }
+    }
+    let trimmed = lower.trim();
+    if matches!(
+        trimmed,
+        "the statement" | "the claim" | "the notion" | "the idea"
+    ) || trimmed.starts_with("the statement,")
+        || trimmed.starts_with("the claim,")
+    {
+        return Err("incomplete assertion frame in proposition".to_string());
+    }
     let words: Vec<String> = text
         .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '\''))
         .map(|word| word.trim_matches('\''))
@@ -761,13 +843,12 @@ fn parse_conditional(text: &str, depth: usize) -> Result<Option<Formula>, String
         Ok(Some(first))
     };
     if let Some(rest) = strip_prefix_ci(text, "if ") {
-        let lower = rest.to_ascii_lowercase();
         let mut cuts: Vec<(usize, usize)> = Vec::new();
-        for (at, _) in lower.match_indices(", then ") {
+        for at in positions_outside_quotes(rest, ", then ") {
             cuts.push((at, ", then ".len()));
         }
-        for (at, _) in lower.match_indices(" then ") {
-            if at == 0 || lower.as_bytes().get(at - 1) != Some(&b',') {
+        for at in positions_outside_quotes(rest, " then ") {
+            if at == 0 || rest.as_bytes().get(at - 1) != Some(&b',') {
                 cuts.push((at, " then ".len()));
             }
         }
@@ -830,8 +911,7 @@ fn parse_conditional(text: &str, depth: usize) -> Result<Option<Formula>, String
             }
             continue;
         }
-        let lower = rest.to_ascii_lowercase();
-        let cuts: Vec<usize> = lower.match_indices(", ").map(|(at, _)| at).collect();
+        let cuts: Vec<usize> = positions_outside_quotes(rest, ", ");
         let mut valid = Vec::new();
         for at in cuts.into_iter().rev() {
             let condition = rest[..at].trim();
@@ -875,29 +955,50 @@ fn parse_disjunction(text: &str, depth: usize) -> Result<Option<Formula>, String
             parse_formula_depth(right, depth + 1)?,
         ]))
     };
+    let unique = |mut results: Vec<Formula>| -> Result<Option<Formula>, String> {
+        if results.is_empty() {
+            return Ok(None);
+        }
+        let first = results.remove(0);
+        if results.iter().any(|other| *other != first) {
+            return Err("ambiguous disjunction boundary".to_string());
+        }
+        Ok(Some(first))
+    };
+    let candidate = |rest: &str, marker: &str| -> Result<Option<Formula>, String> {
+        let positions = positions_outside_quotes(rest, marker);
+        if positions.is_empty() {
+            return Err(format!("disjunction has no `{marker}` boundary"));
+        }
+        let mut valid = Vec::new();
+        let mut fallback: Option<String> = None;
+        for at in positions {
+            let left = rest[..at].trim();
+            let right = rest[at + marker.len()..].trim();
+            if left.is_empty() || right.is_empty() {
+                fallback.get_or_insert_with(|| "empty disjunct".to_string());
+                continue;
+            }
+            match disjoin(left, right) {
+                Ok(formula) => valid.push(formula),
+                Err(error) => {
+                    fallback.get_or_insert(error);
+                }
+            }
+        }
+        if let Some(formula) = unique(valid)? {
+            return Ok(Some(formula));
+        }
+        Err(fallback.unwrap_or_else(|| "no disjunct boundary".to_string()))
+    };
     if let Some(rest) = strip_prefix_ci(text, "either one or both of these statements are true: ") {
-        let (left, right) = split_ci_once(rest, ", or ")
-            .ok_or_else(|| "disjunction has no `, or ` boundary".to_string())?;
-        return disjoin(left, right).map(Some);
+        return candidate(rest, ", or ");
     }
     if let Some(rest) = strip_prefix_ci(text, "at least one of two things is true: ") {
-        let (left, right) = split_ci_once(rest, ", or ")
-            .ok_or_else(|| "disjunction has no `, or ` boundary".to_string())?;
-        return disjoin(left, right).map(Some);
+        return candidate(rest, ", or ");
     }
     if let Some(rest) = strip_prefix_ci(text, "either ") {
-        let lower = rest.to_ascii_lowercase();
-        let positions: Vec<usize> = lower.match_indices(" or ").map(|(at, _)| at).collect();
-        if positions.len() != 1 {
-            return Err("ambiguous or nested `either ... or ...` boundary".to_string());
-        }
-        let at = positions[0];
-        let left = rest[..at].trim();
-        let right = rest[at + " or ".len()..].trim();
-        if left.is_empty() || right.is_empty() {
-            return Err("empty disjunct".to_string());
-        }
-        return disjoin(left, right).map(Some);
+        return candidate(rest, " or ");
     }
     Ok(None)
 }
@@ -975,6 +1076,24 @@ mod tests {
     fn conditional_with_nested_if_antecedent_is_parsed() {
         let text = "Whenever it is true that if the lamp is on, then the door is open, 'the bell rings' is true.\nThe claim that the bell rings does not correspond with reality.";
         let outcome = evaluate_document(text, "The claim that the lamp is on is true.").unwrap();
+        assert_eq!(outcome.truth, Truth::True);
+    }
+
+    #[test]
+    fn nested_either_disjunction_selects_the_unique_valid_boundary() {
+        let text = "It is a fact that either if the lamp is on, then the door is open or either the window is open or the bell rings.\nIt is not the case that the lamp is on.";
+        let outcome = evaluate_document(text, "The window is open or the bell rings.").unwrap();
+        assert_eq!(outcome.truth, Truth::Uncertain);
+    }
+
+
+    #[test]
+    fn embedded_either_phrase_is_an_atom_not_a_disjunction() {
+        let text = "When if the lamp is on, then the door opens when the bell rings is true, it follows that the window is open.\nIf the lamp is on, then the door opens when the bell rings.";
+        let outcome = evaluate_document(text, "The window is open.").unwrap();
+        assert_eq!(outcome.truth, Truth::True);
+        let text = "The claim that the bell is either ringing, buzzing or silent is true.";
+        let outcome = evaluate_document(text, "The bell is either ringing, buzzing or silent.").unwrap();
         assert_eq!(outcome.truth, Truth::True);
     }
 
