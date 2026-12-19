@@ -106,8 +106,10 @@ unknown answer is still structured and names the missing input or next step.
 
 Truth-value questions shaped `true, false, or uncertain: <statement>` answer
 from the supplied premises only. Propositional claim/factive frames use exact
-SAT; quantified and generic arguments use a bounded first-order tableau with
-local predicates, source spans, and `model_terms` for `UNCERTAIN`. Alternative
+SAT; quantified and relational arguments use a bounded first-order engine
+(unary and binary local predicates, active/passive voice projection, tableau
+plus finite-model/CNF fallback) with source spans and `model_terms` for
+`UNCERTAIN`. Alternative
 readings are evaluated separately and disagreement refuses by name
 (`first_order_ambiguous_reading`); unsupported forms, inconsistent premises,
 and bounds refuse as `first_order_out_of_fragment`,

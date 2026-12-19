@@ -10,11 +10,13 @@
 //! is supplied from outside the argument.
 
 use crate::propositional::Truth;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 const MAX_STEPS: usize = 10_000;
 const MAX_BRANCHES: usize = 1_024;
+const MAX_CNF_STEPS: usize = 200_000;
+const MAX_CNF_BRANCHES: usize = 20_000;
 const MAX_TERMS: usize = 16;
 const MAX_SENTENCE_READINGS: usize = 16;
 const MAX_ARGUMENT_READINGS: usize = 32;
@@ -167,6 +169,8 @@ enum Nnf {
     Exists(String, Box<Nnf>),
 }
 
+type WitnessMap = BTreeMap<(Nnf, Vec<(String, String)>), String>;
+
 fn nnf(formula: &Formula, negated: bool) -> Nnf {
     match formula {
         Formula::Atom(atom) => Nnf::Lit(if negated {
@@ -314,13 +318,27 @@ struct Branch {
     universals: Vec<(String, Nnf)>,
     instantiated: BTreeSet<(String, Nnf, String)>,
     terms: BTreeSet<String>,
+    skolem_terms: BTreeSet<String>,
     next_term: usize,
 }
 
 enum Sat {
-    Model { terms: usize },
+    Model {
+        terms: usize,
+        literals: BTreeSet<Literal>,
+        domain: Vec<String>,
+    },
     Unsat,
     Unknown,
+}
+
+fn nnf_contains_exists(formula: &Nnf) -> bool {
+    match formula {
+        Nnf::Exists(_, _) => true,
+        Nnf::Forall(_, body) => nnf_contains_exists(body),
+        Nnf::And(items) | Nnf::Or(items) => items.iter().any(nnf_contains_exists),
+        Nnf::Lit(_) => false,
+    }
 }
 
 fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
@@ -331,6 +349,8 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
         let Some(formula) = branch.pending.pop() else {
             return Sat::Model {
                 terms: branch.terms.len(),
+                literals: branch.literals.clone(),
+                domain: branch.terms.iter().cloned().collect(),
             };
         };
         budget.steps += 1;
@@ -404,7 +424,17 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                     let mut next = branch.clone();
                     next.pending.push(item);
                     match solve(next, budget) {
-                        Sat::Model { terms } => return Sat::Model { terms },
+                        Sat::Model {
+                            terms,
+                            literals,
+                            domain,
+                        } => {
+                            return Sat::Model {
+                                terms,
+                                literals,
+                                domain,
+                            };
+                        }
                         Sat::Unknown => unknown = true,
                         Sat::Unsat => {}
                     }
@@ -419,8 +449,12 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                 {
                     branch.universals.push((var.clone(), (*body).clone()));
                 }
+                let has_exists = nnf_contains_exists(&body);
                 let terms: Vec<String> = branch.terms.iter().cloned().collect();
                 for term in terms {
+                    if has_exists && branch.skolem_terms.contains(&term) {
+                        continue;
+                    }
                     let key = (var.clone(), (*body).clone(), term.clone());
                     if branch.instantiated.insert(key) {
                         branch
@@ -441,11 +475,17 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                     }
                 };
                 branch.terms.insert(fresh.clone());
+                branch.skolem_terms.insert(fresh.clone());
+                // Queue the witness body before universal instances so its
+                // literals are available to prune the new disjunctions.
                 branch
                     .pending
                     .push(substitute_nnf(&body, &var, &Term::Const(fresh.clone())));
                 let universals = branch.universals.clone();
                 for (uvar, ubody) in universals {
+                    if nnf_contains_exists(&ubody) {
+                        continue;
+                    }
                     let key = (uvar.clone(), ubody.clone(), fresh.clone());
                     if branch.instantiated.insert(key) {
                         branch.pending.push(substitute_nnf(
@@ -461,7 +501,6 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
 }
 
 fn satisfiable(premises: &[Formula], extra: Option<(&Formula, bool)>, budget: &mut Budget) -> Sat {
-    let mut terms = BTreeSet::new();
     let mut final_formulas: Vec<Formula> = premises.to_vec();
     if let Some((formula, positive)) = extra {
         final_formulas.push(if positive {
@@ -470,7 +509,38 @@ fn satisfiable(premises: &[Formula], extra: Option<(&Formula, bool)>, budget: &m
             Formula::not(formula.clone())
         });
     }
-    for formula in &final_formulas {
+    let fast = tableau_satisfiable(&final_formulas, budget);
+    match fast {
+        Sat::Unsat => return Sat::Unsat,
+        Sat::Model {
+            terms,
+            literals,
+            domain,
+        } => {
+            return Sat::Model {
+                terms,
+                literals,
+                domain,
+            };
+        }
+        Sat::Unknown => {}
+    }
+    if let Some(domain) = finite_model_satisfiable(&final_formulas, budget) {
+        return Sat::Model {
+            terms: domain,
+            literals: BTreeSet::new(),
+            domain: Vec::new(),
+        };
+    }
+    if grounded_unsat_proof(&final_formulas, budget) {
+        return Sat::Unsat;
+    }
+    Sat::Unknown
+}
+
+fn tableau_satisfiable(final_formulas: &[Formula], budget: &mut Budget) -> Sat {
+    let mut terms = BTreeSet::new();
+    for formula in final_formulas {
         collect_constants(formula, &mut terms);
     }
     let mut branch = Branch {
@@ -485,12 +555,628 @@ fn satisfiable(premises: &[Formula], extra: Option<(&Formula, bool)>, budget: &m
                 Term::Var(_) => None,
             })
             .collect(),
+        skolem_terms: BTreeSet::new(),
         next_term: 0,
     };
     if branch.terms.is_empty() {
         branch.terms.insert("c0".to_string());
     }
-    solve(branch, budget)
+    match solve(branch, budget) {
+        Sat::Model {
+            terms,
+            literals,
+            domain,
+        } => {
+            if model_satisfies(final_formulas, &domain, &literals) {
+                Sat::Model {
+                    terms,
+                    literals,
+                    domain,
+                }
+            } else {
+                Sat::Unknown
+            }
+        }
+        other => other,
+    }
+}
+
+fn model_satisfies(formulas: &[Formula], domain: &[String], literals: &BTreeSet<Literal>) -> bool {
+    let positives: BTreeSet<Atom> = literals
+        .iter()
+        .filter_map(|literal| match literal {
+            Literal::Pos(atom) => Some(atom.clone()),
+            Literal::Neg(_) => None,
+        })
+        .collect();
+    let mut env = BTreeMap::new();
+    formulas
+        .iter()
+        .all(|formula| eval_in_model(formula, domain, &mut env, &positives))
+}
+
+fn eval_in_model(
+    formula: &Formula,
+    domain: &[String],
+    env: &mut BTreeMap<String, Term>,
+    positives: &BTreeSet<Atom>,
+) -> bool {
+    match formula {
+        Formula::Atom(atom) => {
+            let args: Option<Vec<Term>> = atom
+                .args
+                .iter()
+                .map(|arg| match arg {
+                    Term::Const(_) => Some(arg.clone()),
+                    Term::Var(name) => env.get(name).cloned(),
+                })
+                .collect();
+            let Some(args) = args else {
+                return false;
+            };
+            positives.contains(&Atom {
+                predicate: atom.predicate.clone(),
+                args,
+            })
+        }
+        Formula::Not(inner) => !eval_in_model(inner, domain, env, positives),
+        Formula::And(items) => items
+            .iter()
+            .all(|item| eval_in_model(item, domain, env, positives)),
+        Formula::Or(items) => items
+            .iter()
+            .any(|item| eval_in_model(item, domain, env, positives)),
+        Formula::Implies(left, right) => {
+            !eval_in_model(left, domain, env, positives)
+                || eval_in_model(right, domain, env, positives)
+        }
+        Formula::Forall(var, body) => {
+            let previous = env.get(var).cloned();
+            let holds = domain.iter().all(|value| {
+                env.insert(var.clone(), Term::Const(value.clone()));
+                eval_in_model(body, domain, env, positives)
+            });
+            match previous {
+                Some(value) => {
+                    env.insert(var.clone(), value);
+                }
+                None => {
+                    env.remove(var);
+                }
+            }
+            holds
+        }
+        Formula::Exists(var, body) => {
+            let previous = env.get(var).cloned();
+            let holds = domain.iter().any(|value| {
+                env.insert(var.clone(), Term::Const(value.clone()));
+                eval_in_model(body, domain, env, positives)
+            });
+            match previous {
+                Some(value) => {
+                    env.insert(var.clone(), value);
+                }
+                None => {
+                    env.remove(var);
+                }
+            }
+            holds
+        }
+    }
+}
+
+struct CnfBuilder {
+    next_var: i32,
+    atom_vars: BTreeMap<String, i32>,
+    clauses: Vec<Vec<i32>>,
+}
+
+impl CnfBuilder {
+    fn new() -> Self {
+        Self {
+            next_var: 1,
+            atom_vars: BTreeMap::new(),
+            clauses: Vec::new(),
+        }
+    }
+
+    fn fresh(&mut self) -> i32 {
+        let var = self.next_var;
+        self.next_var += 1;
+        var
+    }
+
+    fn atom_var(&mut self, key: String) -> i32 {
+        if let Some(var) = self.atom_vars.get(&key) {
+            return *var;
+        }
+        let var = self.fresh();
+        self.atom_vars.insert(key, var);
+        var
+    }
+
+    fn and_lits(&mut self, children: &[i32]) -> i32 {
+        match children.len() {
+            0 => {
+                let var = self.fresh();
+                self.clauses.push(vec![var]);
+                var
+            }
+            1 => children[0],
+            _ => {
+                let var = self.fresh();
+                for child in children {
+                    self.clauses.push(vec![-var, *child]);
+                }
+                let mut clause = vec![var];
+                clause.extend(children.iter().map(|child| -child));
+                self.clauses.push(clause);
+                var
+            }
+        }
+    }
+
+    fn or_lits(&mut self, children: &[i32]) -> i32 {
+        match children.len() {
+            0 => {
+                let var = self.fresh();
+                self.clauses.push(vec![-var]);
+                var
+            }
+            1 => children[0],
+            _ => {
+                let var = self.fresh();
+                for child in children {
+                    self.clauses.push(vec![var, -child]);
+                }
+                let mut clause = vec![-var];
+                clause.extend(children.iter().copied());
+                self.clauses.push(clause);
+                var
+            }
+        }
+    }
+
+    fn implies_lits(&mut self, left: i32, right: i32) -> i32 {
+        let var = self.fresh();
+        self.clauses.push(vec![-var, -left, right]);
+        self.clauses.push(vec![var, left]);
+        self.clauses.push(vec![var, -right]);
+        var
+    }
+
+    fn encode_ground(&mut self, formula: &Formula) -> Option<i32> {
+        match formula {
+            Formula::Atom(atom) => {
+                let args: Option<Vec<String>> = atom
+                    .args
+                    .iter()
+                    .map(|arg| match arg {
+                        Term::Const(name) => Some(name.clone()),
+                        Term::Var(_) => None,
+                    })
+                    .collect();
+                let key = format!("{}|{}", atom.predicate, args?.join(","));
+                Some(self.atom_var(key))
+            }
+            Formula::Not(inner) => Some(-self.encode_ground(inner)?),
+            Formula::And(items) => {
+                let children: Option<Vec<i32>> =
+                    items.iter().map(|item| self.encode_ground(item)).collect();
+                Some(self.and_lits(&children?))
+            }
+            Formula::Or(items) => {
+                let children: Option<Vec<i32>> =
+                    items.iter().map(|item| self.encode_ground(item)).collect();
+                Some(self.or_lits(&children?))
+            }
+            Formula::Implies(left, right) => {
+                let left = self.encode_ground(left)?;
+                let right = self.encode_ground(right)?;
+                Some(self.implies_lits(left, right))
+            }
+            Formula::Forall(_, _) | Formula::Exists(_, _) => None,
+        }
+    }
+}
+
+struct FiniteEncoder {
+    domain: usize,
+    constants: BTreeMap<String, usize>,
+    builder: CnfBuilder,
+}
+
+impl FiniteEncoder {
+    fn encode(&mut self, formula: &Formula, env: &BTreeMap<String, usize>) -> Option<i32> {
+        match formula {
+            Formula::Atom(atom) => {
+                let args: Option<Vec<usize>> = atom
+                    .args
+                    .iter()
+                    .map(|arg| match arg {
+                        Term::Const(name) => self.constants.get(name).copied(),
+                        Term::Var(name) => env.get(name).copied(),
+                    })
+                    .collect();
+                let args = args?;
+                let key = format!(
+                    "{}|{}",
+                    atom.predicate,
+                    args.iter()
+                        .map(|arg| arg.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+                Some(self.builder.atom_var(key))
+            }
+            Formula::Not(inner) => Some(-self.encode(inner, env)?),
+            Formula::And(items) => {
+                let mut children = Vec::new();
+                for item in items {
+                    children.push(self.encode(item, env)?);
+                }
+                Some(self.builder.and_lits(&children))
+            }
+            Formula::Or(items) => {
+                let mut children = Vec::new();
+                for item in items {
+                    children.push(self.encode(item, env)?);
+                }
+                Some(self.builder.or_lits(&children))
+            }
+            Formula::Implies(left, right) => {
+                let left = self.encode(left, env)?;
+                let right = self.encode(right, env)?;
+                Some(self.builder.implies_lits(left, right))
+            }
+            Formula::Forall(var, body) => {
+                let mut children = Vec::new();
+                for value in 0..self.domain {
+                    let mut next = env.clone();
+                    next.insert(var.clone(), value);
+                    children.push(self.encode(body, &next)?);
+                }
+                Some(self.builder.and_lits(&children))
+            }
+            Formula::Exists(var, body) => {
+                let mut children = Vec::new();
+                for value in 0..self.domain {
+                    let mut next = env.clone();
+                    next.insert(var.clone(), value);
+                    children.push(self.encode(body, &next)?);
+                }
+                Some(self.builder.or_lits(&children))
+            }
+        }
+    }
+}
+
+fn finite_model_satisfiable(formulas: &[Formula], budget: &mut Budget) -> Option<usize> {
+    let mut terms = BTreeSet::new();
+    for formula in formulas {
+        collect_constants(formula, &mut terms);
+    }
+    let constants: Vec<String> = terms
+        .into_iter()
+        .filter_map(|term| match term {
+            Term::Const(name) => Some(name),
+            Term::Var(_) => None,
+        })
+        .collect();
+    if constants.len() > 10 {
+        return None;
+    }
+    let minimum = constants.len().max(1);
+    let maximum = minimum + 2;
+    for domain in minimum..=maximum {
+        let map: BTreeMap<String, usize> = constants
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, name)| (name, index))
+            .collect();
+        let mut encoder = FiniteEncoder {
+            domain,
+            constants: map,
+            builder: CnfBuilder::new(),
+        };
+        let mut top = Vec::new();
+        let mut ok = true;
+        for formula in formulas {
+            match encoder.encode(formula, &BTreeMap::new()) {
+                Some(literal) => top.push(literal),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            return None;
+        }
+        for literal in top {
+            encoder.builder.clauses.push(vec![literal]);
+        }
+        let variables = (encoder.builder.next_var - 1).max(0) as usize;
+        match cnf_sat(&encoder.builder.clauses, variables, budget) {
+            Some(true) => return Some(domain),
+            Some(false) => continue,
+            None => return None,
+        }
+    }
+    None
+}
+
+fn cnf_sat(clauses: &[Vec<i32>], variables: usize, budget: &mut Budget) -> Option<bool> {
+    let mut assign = vec![0i8; variables + 1];
+    let mut steps = 0usize;
+    let mut branches = 0usize;
+    let result = cnf_sat_rec(clauses, &mut assign, &mut steps, &mut branches);
+    budget.steps = budget.steps.saturating_add(steps);
+    budget.branches = budget.branches.saturating_add(branches);
+    result
+}
+
+fn cnf_sat_rec(
+    clauses: &[Vec<i32>],
+    assign: &mut [i8],
+    steps: &mut usize,
+    branches: &mut usize,
+) -> Option<bool> {
+    loop {
+        let mut changed = false;
+        for clause in clauses {
+            *steps += 1;
+            if *steps > MAX_CNF_STEPS {
+                return None;
+            }
+            let mut satisfied = false;
+            let mut unassigned = None;
+            let mut count = 0usize;
+            for literal in clause {
+                let var = literal.unsigned_abs() as usize;
+                match assign[var] {
+                    0 => {
+                        count += 1;
+                        unassigned = Some(*literal);
+                    }
+                    value => {
+                        if (value > 0) == (*literal > 0) {
+                            satisfied = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if satisfied {
+                continue;
+            }
+            if count == 0 {
+                return Some(false);
+            }
+            if count == 1 {
+                let literal = unassigned.expect("unit literal");
+                let var = literal.unsigned_abs() as usize;
+                if assign[var] == 0 {
+                    assign[var] = if literal > 0 { 1 } else { -1 };
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut chosen = None;
+    for clause in clauses {
+        let mut satisfied = false;
+        let mut unassigned = None;
+        for literal in clause {
+            let var = literal.unsigned_abs() as usize;
+            match assign[var] {
+                0 => unassigned = Some(var),
+                value => {
+                    if (value > 0) == (*literal > 0) {
+                        satisfied = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !satisfied {
+            match unassigned {
+                Some(var) => {
+                    chosen = Some(var);
+                    break;
+                }
+                None => return Some(false),
+            }
+        }
+    }
+    let Some(var) = chosen else {
+        return Some(true);
+    };
+    for value in [1i8, -1i8] {
+        *branches += 1;
+        if *branches > MAX_CNF_BRANCHES {
+            return None;
+        }
+        let mut branch = assign.to_vec();
+        branch[var] = value;
+        match cnf_sat_rec(clauses, &mut branch, steps, branches) {
+            Some(false) => continue,
+            other => return other,
+        }
+    }
+    Some(false)
+}
+
+fn env_key(env: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    env.iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
+fn collect_nnf_witnesses(
+    formula: &Nnf,
+    env: &BTreeMap<String, String>,
+    base_terms: &[String],
+    witnesses: &mut WitnessMap,
+    all_terms: &mut BTreeSet<String>,
+    next: &mut usize,
+) -> Option<()> {
+    match formula {
+        Nnf::Lit(_) => Some(()),
+        Nnf::And(items) | Nnf::Or(items) => {
+            for item in items {
+                collect_nnf_witnesses(item, env, base_terms, witnesses, all_terms, next)?;
+            }
+            Some(())
+        }
+        Nnf::Forall(var, body) => {
+            if nnf_contains_exists(body) {
+                for term in base_terms {
+                    let mut next_env = env.clone();
+                    next_env.insert(var.clone(), term.clone());
+                    collect_nnf_witnesses(body, &next_env, base_terms, witnesses, all_terms, next)?;
+                }
+            }
+            Some(())
+        }
+        Nnf::Exists(var, body) => {
+            let key = (formula.clone(), env_key(env));
+            let witness = if let Some(witness) = witnesses.get(&key) {
+                witness.clone()
+            } else {
+                let witness = format!("w{}", *next);
+                *next += 1;
+                all_terms.insert(witness.clone());
+                witnesses.insert(key, witness.clone());
+                witness
+            };
+            let mut next_env = env.clone();
+            next_env.insert(var.clone(), witness);
+            collect_nnf_witnesses(body, &next_env, base_terms, witnesses, all_terms, next)
+        }
+    }
+}
+
+fn ground_nnf(
+    formula: &Nnf,
+    env: &BTreeMap<String, String>,
+    base_terms: &[String],
+    all_terms: &[String],
+    witnesses: &WitnessMap,
+) -> Option<Formula> {
+    match formula {
+        Nnf::Lit(Literal::Pos(atom)) => Some(Formula::Atom(ground_atom(atom, env)?)),
+        Nnf::Lit(Literal::Neg(atom)) => Some(Formula::not(Formula::Atom(ground_atom(atom, env)?))),
+        Nnf::And(items) => {
+            let mut children = Vec::new();
+            for item in items {
+                children.push(ground_nnf(item, env, base_terms, all_terms, witnesses)?);
+            }
+            Some(Formula::and(children))
+        }
+        Nnf::Or(items) => {
+            let mut children = Vec::new();
+            for item in items {
+                children.push(ground_nnf(item, env, base_terms, all_terms, witnesses)?);
+            }
+            Some(Formula::or(children))
+        }
+        Nnf::Forall(var, body) => {
+            let inst_terms = if nnf_contains_exists(body) {
+                base_terms
+            } else {
+                all_terms
+            };
+            let mut children = Vec::new();
+            for term in inst_terms {
+                let mut next_env = env.clone();
+                next_env.insert(var.clone(), term.clone());
+                children.push(ground_nnf(
+                    body, &next_env, base_terms, all_terms, witnesses,
+                )?);
+            }
+            Some(Formula::and(children))
+        }
+        Nnf::Exists(var, body) => {
+            let key = (formula.clone(), env_key(env));
+            let witness = witnesses.get(&key)?;
+            let mut next_env = env.clone();
+            next_env.insert(var.clone(), witness.clone());
+            ground_nnf(body, &next_env, base_terms, all_terms, witnesses)
+        }
+    }
+}
+
+fn ground_atom(atom: &Atom, env: &BTreeMap<String, String>) -> Option<Atom> {
+    let mut args = Vec::new();
+    for arg in &atom.args {
+        match arg {
+            Term::Const(name) => args.push(Term::Const(name.clone())),
+            Term::Var(name) => args.push(Term::Const(env.get(name)?.clone())),
+        }
+    }
+    Some(Atom {
+        predicate: atom.predicate.clone(),
+        args,
+    })
+}
+
+fn grounded_unsat_proof(formulas: &[Formula], budget: &mut Budget) -> bool {
+    let nnfs: Vec<Nnf> = formulas.iter().map(|formula| nnf(formula, false)).collect();
+    let mut constants = BTreeSet::new();
+    for formula in formulas {
+        collect_constants(formula, &mut constants);
+    }
+    let mut base_terms: Vec<String> = constants
+        .into_iter()
+        .filter_map(|term| match term {
+            Term::Const(name) => Some(name),
+            Term::Var(_) => None,
+        })
+        .collect();
+    if base_terms.is_empty() {
+        base_terms.push("c0".to_string());
+    }
+    let mut witnesses = BTreeMap::new();
+    let mut all_terms_set: BTreeSet<String> = base_terms.iter().cloned().collect();
+    let mut next = 0usize;
+    for formula in &nnfs {
+        if collect_nnf_witnesses(
+            formula,
+            &BTreeMap::new(),
+            &base_terms,
+            &mut witnesses,
+            &mut all_terms_set,
+            &mut next,
+        )
+        .is_none()
+        {
+            return false;
+        }
+    }
+    let all_terms: Vec<String> = all_terms_set.into_iter().collect();
+    let mut builder = CnfBuilder::new();
+    for formula in &nnfs {
+        let Some(grounded) = ground_nnf(
+            formula,
+            &BTreeMap::new(),
+            &base_terms,
+            &all_terms,
+            &witnesses,
+        ) else {
+            return false;
+        };
+        let Some(literal) = builder.encode_ground(&grounded) else {
+            return false;
+        };
+        builder.clauses.push(vec![literal]);
+    }
+    let variables = (builder.next_var - 1).max(0) as usize;
+    matches!(cnf_sat(&builder.clauses, variables, budget), Some(false))
 }
 
 struct Decision {
@@ -524,9 +1210,14 @@ fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKin
     let (truth, proof_kind, model_terms) = match (&with_not, &with_yes) {
         (Sat::Unsat, _) => (Truth::True, "tableau", Vec::new()),
         (_, Sat::Unsat) => (Truth::False, "tableau", Vec::new()),
-        (Sat::Model { terms: not_terms }, Sat::Model { terms: yes_terms }) => {
-            (Truth::Uncertain, "model-pair", vec![*not_terms, *yes_terms])
-        }
+        (
+            Sat::Model {
+                terms: not_terms, ..
+            },
+            Sat::Model {
+                terms: yes_terms, ..
+            },
+        ) => (Truth::Uncertain, "model-pair", vec![*not_terms, *yes_terms]),
         _ => {
             return Err((
                 RefusalKind::TableauBound,
@@ -551,6 +1242,7 @@ struct LexEntry {
     key: String,
     head: bool,
     property: bool,
+    verbal: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -569,14 +1261,14 @@ impl Lexicon {
                 .all(|(left, right)| !left.is_disjoint(right))
     }
 
-    fn find(&self, words: &[String], property_only: bool) -> Option<String> {
+    fn find_verbal(&self, words: &[String]) -> Option<String> {
         if words.is_empty() {
             return None;
         }
         let variants: Vec<BTreeSet<String>> =
             words.iter().map(|word| token_variants(word)).collect();
         for entry in &self.entries {
-            if (!property_only || entry.property) && Self::matches(entry, &variants) {
+            if entry.property && entry.verbal && Self::matches(entry, &variants) {
                 return Some(entry.key.clone());
             }
         }
@@ -594,7 +1286,12 @@ impl Lexicon {
             .any(|entry| entry.head && Self::matches(entry, &variants))
     }
 
-    fn intern(&mut self, words: &[String], as_property: bool) -> Result<String, String> {
+    fn intern(
+        &mut self,
+        words: &[String],
+        as_property: bool,
+        verbal: bool,
+    ) -> Result<String, String> {
         if words.is_empty() {
             return Err("empty predicate phrase".to_string());
         }
@@ -607,6 +1304,7 @@ impl Lexicon {
         {
             if as_property {
                 entry.property = true;
+                entry.verbal |= verbal;
             } else {
                 entry.head = true;
             }
@@ -619,6 +1317,7 @@ impl Lexicon {
             key: key.clone(),
             head: !as_property,
             property: as_property,
+            verbal: as_property && verbal,
         });
         Ok(key)
     }
@@ -652,6 +1351,109 @@ fn irregular_variants(word: &str) -> Option<&'static str> {
         }
     }
     None
+}
+
+fn irregular_lemma(word: &str) -> Option<&'static str> {
+    const PAIRS: &[(&str, &[&str])] = &[
+        ("be", &["am", "is", "are", "was", "were", "been", "being"]),
+        ("become", &["became", "become"]),
+        ("begin", &["began", "begun"]),
+        ("bite", &["bit", "bitten"]),
+        ("blow", &["blew", "blown"]),
+        ("break", &["broke", "broken"]),
+        ("bring", &["brought"]),
+        ("build", &["built"]),
+        ("buy", &["bought"]),
+        ("catch", &["caught"]),
+        ("choose", &["chose", "chosen"]),
+        ("come", &["came"]),
+        ("cut", &["cut"]),
+        ("deal", &["dealt"]),
+        ("do", &["did", "done", "does"]),
+        ("draw", &["drew", "drawn"]),
+        ("drink", &["drank", "drunk"]),
+        ("drive", &["drove", "driven"]),
+        ("eat", &["ate", "eaten"]),
+        ("fall", &["fell", "fallen"]),
+        ("feed", &["fed"]),
+        ("feel", &["felt"]),
+        ("fight", &["fought"]),
+        ("find", &["found"]),
+        ("fly", &["flew", "flown"]),
+        ("forget", &["forgot", "forgotten"]),
+        ("freeze", &["froze", "frozen"]),
+        ("get", &["got", "gotten"]),
+        ("give", &["gave", "given"]),
+        ("go", &["went", "gone"]),
+        ("grow", &["grew", "grown"]),
+        ("have", &["had", "has"]),
+        ("hear", &["heard"]),
+        ("hide", &["hid", "hidden"]),
+        ("hit", &["hit"]),
+        ("hold", &["held"]),
+        ("hurt", &["hurt"]),
+        ("keep", &["kept"]),
+        ("know", &["knew", "known"]),
+        ("lay", &["laid"]),
+        ("lead", &["led"]),
+        ("leave", &["left"]),
+        ("lend", &["lent"]),
+        ("let", &["let"]),
+        ("lie", &["lay", "lain"]),
+        ("lose", &["lost"]),
+        ("make", &["made"]),
+        ("mean", &["meant"]),
+        ("meet", &["met"]),
+        ("pay", &["paid"]),
+        ("put", &["put"]),
+        ("read", &["read"]),
+        ("ride", &["rode", "ridden"]),
+        ("ring", &["rang", "rung"]),
+        ("rise", &["rose", "risen"]),
+        ("run", &["ran"]),
+        ("say", &["said"]),
+        ("see", &["saw", "seen"]),
+        ("sell", &["sold"]),
+        ("send", &["sent"]),
+        ("set", &["set"]),
+        ("shake", &["shook", "shaken"]),
+        ("shine", &["shone"]),
+        ("shoot", &["shot"]),
+        ("show", &["shown"]),
+        ("shut", &["shut"]),
+        ("sing", &["sang", "sung"]),
+        ("sink", &["sank", "sunk"]),
+        ("sit", &["sat"]),
+        ("sleep", &["slept"]),
+        ("speak", &["spoke", "spoken"]),
+        ("spend", &["spent"]),
+        ("stand", &["stood"]),
+        ("steal", &["stole", "stolen"]),
+        ("strike", &["struck", "stricken"]),
+        ("sweep", &["swept"]),
+        ("swim", &["swam", "swum"]),
+        ("take", &["took", "taken"]),
+        ("teach", &["taught"]),
+        ("tear", &["tore", "torn"]),
+        ("tell", &["told"]),
+        ("think", &["thought"]),
+        ("throw", &["threw", "thrown"]),
+        ("understand", &["understood"]),
+        ("wake", &["woke", "woken"]),
+        ("wear", &["wore", "worn"]),
+        ("win", &["won"]),
+        ("write", &["wrote", "written"]),
+    ];
+    for (base, forms) in PAIRS {
+        if forms.contains(&word) {
+            return Some(base);
+        }
+    }
+    None
+}
+
+fn is_passive_participle(word: &str) -> bool {
+    word.len() > 3 && word.ends_with("ed") || irregular_lemma(word).is_some()
 }
 
 fn is_irregular_plural(word: &str) -> bool {
@@ -934,6 +1736,9 @@ fn token_variants(token: &str) -> BTreeSet<String> {
     out.insert(word.clone());
     if let Some(other) = irregular_variants(&word) {
         out.insert(other.to_string());
+    }
+    if let Some(base) = irregular_lemma(&word) {
+        out.insert(base.to_string());
     }
     if word.len() > 3 && word.ends_with("ies") {
         out.insert(format!("{}y", &word[..word.len() - 3]));
@@ -1255,6 +2060,311 @@ fn is_closed_class_word(word: &str) -> bool {
     is_function_start(word) || is_stop_word(word) || is_aux(word) || is_pronoun(word)
 }
 
+fn is_object_determiner(token: &str) -> bool {
+    matches!(
+        token,
+        "the"
+            | "a"
+            | "an"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "some"
+            | "all"
+            | "every"
+            | "each"
+            | "any"
+            | "no"
+            | "my"
+            | "your"
+            | "his"
+            | "her"
+            | "its"
+            | "our"
+            | "their"
+    )
+}
+
+fn is_comparative_marker(token: &str) -> bool {
+    matches!(
+        token,
+        "than" | "as" | "more" | "less" | "most" | "least" | "better" | "worse"
+    )
+}
+
+fn is_leading_adverb(token: &str) -> bool {
+    (token.len() > 2 && token.ends_with("ly"))
+        || matches!(
+            token,
+            "often"
+                | "always"
+                | "usually"
+                | "sometimes"
+                | "ever"
+                | "also"
+                | "just"
+                | "still"
+                | "already"
+                | "again"
+                | "soon"
+                | "once"
+                | "twice"
+                | "well"
+                | "quite"
+                | "rather"
+                | "too"
+                | "so"
+                | "more"
+                | "less"
+                | "most"
+                | "least"
+        )
+}
+
+fn leading_adverb_count(tokens: &[String]) -> usize {
+    tokens
+        .iter()
+        .take_while(|token| is_leading_adverb(token))
+        .count()
+}
+
+fn is_relation_particle(token: &str) -> bool {
+    matches!(
+        token,
+        "up" | "down" | "out" | "off" | "back" | "away" | "around" | "apart" | "over" | "through"
+    )
+}
+
+fn is_linking_verb(token: &str) -> bool {
+    matches!(
+        token,
+        "seem"
+            | "seems"
+            | "seemed"
+            | "become"
+            | "becomes"
+            | "became"
+            | "remain"
+            | "remains"
+            | "remained"
+            | "stay"
+            | "stays"
+            | "stayed"
+            | "appear"
+            | "appears"
+            | "appeared"
+            | "look"
+            | "looks"
+            | "looked"
+            | "feel"
+            | "feels"
+            | "felt"
+            | "sound"
+            | "sounds"
+            | "sounded"
+            | "smell"
+            | "smells"
+            | "smelled"
+            | "taste"
+            | "tastes"
+            | "tasted"
+    )
+}
+
+fn is_postmodifier_start(token: &str) -> bool {
+    is_passive_participle(token)
+        || (token.len() > 4 && token.ends_with("ing"))
+        || matches!(token, "born" | "known" | "based")
+}
+
+fn is_object_pronoun(token: &str) -> bool {
+    matches!(
+        token,
+        "it" | "them"
+            | "him"
+            | "me"
+            | "us"
+            | "you"
+            | "myself"
+            | "themselves"
+            | "himself"
+            | "herself"
+            | "itself"
+    )
+}
+
+fn object_np_supported(tokens: &[String]) -> bool {
+    let tokens = trim_commas(tokens);
+    if tokens.is_empty() {
+        return false;
+    }
+    if tokens.iter().enumerate().any(|(index, token)| {
+        (is_relative_marker(token) && !(index == 0 && token == "that"))
+            || matches!(
+                token.as_str(),
+                "if" | "unless"
+                    | "because"
+                    | "while"
+                    | "when"
+                    | "where"
+                    | "whereas"
+                    | "although"
+                    | "though"
+                    | "then"
+                    | "whether"
+                    | "and"
+                    | "or"
+                    | "but"
+                    | "nor"
+            )
+            || is_aux(token)
+    }) {
+        return false;
+    }
+    if tokens.first().is_some_and(|token| {
+        is_object_pronoun(token)
+            || is_preposition(token)
+            || (is_closed_class_word(token) && !is_object_determiner(token))
+    }) {
+        return false;
+    }
+    !tokens.iter().any(|token| is_comparative_marker(token))
+}
+
+fn object_plural(tokens: &[String]) -> bool {
+    let tokens: Vec<&String> = tokens
+        .iter()
+        .filter(|token| token.as_str() != ",")
+        .collect();
+    let Some(last) = tokens.last().map(|token| token.as_str()) else {
+        return false;
+    };
+    if is_irregular_plural(last) {
+        return true;
+    }
+    if (last.len() > 3 && last.ends_with("men")) || last.ends_with("people") {
+        return true;
+    }
+    last.len() > 2
+        && last.ends_with('s')
+        && !last.ends_with("ss")
+        && !last.ends_with("us")
+        && !last.ends_with("is")
+}
+
+fn temporal_quantifier_object(tokens: &[String]) -> bool {
+    let tokens = trim_commas(tokens);
+    let first = tokens.first().map(String::as_str).unwrap_or("");
+    if !matches!(
+        first,
+        "all" | "every" | "each" | "any" | "some" | "this" | "that"
+    ) {
+        return false;
+    }
+    let next = tokens.get(1).map(String::as_str).unwrap_or("");
+    matches!(
+        next,
+        "day"
+            | "days"
+            | "week"
+            | "weeks"
+            | "month"
+            | "months"
+            | "year"
+            | "years"
+            | "morning"
+            | "mornings"
+            | "evening"
+            | "evenings"
+            | "night"
+            | "nights"
+            | "afternoon"
+            | "afternoons"
+            | "time"
+            | "times"
+            | "hour"
+            | "hours"
+            | "minute"
+            | "minutes"
+            | "moment"
+            | "moments"
+            | "weekend"
+            | "weekends"
+            | "monday"
+            | "tuesday"
+            | "wednesday"
+            | "thursday"
+            | "friday"
+            | "saturday"
+            | "sunday"
+            | "summer"
+            | "winter"
+            | "spring"
+            | "autumn"
+            | "fall"
+    )
+}
+
+fn classify_relation_tokens(
+    tokens: &[String],
+    passive: bool,
+) -> Result<Option<Vec<String>>, String> {
+    let tokens = trim_commas(tokens);
+    if tokens.is_empty() {
+        return Ok(None);
+    }
+    let core: Vec<&String> = tokens
+        .iter()
+        .filter(|token| token.as_str() != "," && !is_leading_adverb(token))
+        .collect();
+    if core.is_empty() {
+        return Ok(None);
+    }
+    let verb = core[0].as_str();
+    if is_closed_class_word(verb)
+        || is_object_determiner(verb)
+        || verb.chars().any(|ch| ch.is_ascii_digit())
+        || is_relative_marker(verb)
+    {
+        return Ok(None);
+    }
+    if passive {
+        if !is_passive_participle(verb) {
+            return Ok(None);
+        }
+    } else if is_linking_verb(verb) {
+        return Ok(None);
+    }
+    if core.len() == 1 {
+        return Ok(Some(content_words(tokens)));
+    }
+    if core.len() == 2 {
+        if is_relation_particle(core[1].as_str()) {
+            return Ok(Some(content_words(tokens)));
+        }
+        if is_preposition(core[1].as_str())
+            || is_conjunction(core[1].as_str())
+            || is_aux(core[1].as_str())
+            || is_object_determiner(core[1].as_str())
+            || is_relative_marker(core[1].as_str())
+        {
+            return Ok(None);
+        }
+        return Err("relation arity above two is outside the fragment".to_string());
+    }
+    if core[1..]
+        .iter()
+        .any(|token| is_preposition(token) || is_conjunction(token))
+    {
+        return Ok(None);
+    }
+    Err("relation arity above two is outside the fragment".to_string())
+}
+fn is_conjunction(token: &str) -> bool {
+    matches!(token, "and" | "or" | "but" | "nor")
+}
+
 // ---------------------------------------------------------------- tokenizer
 
 fn normalize_tokens(raw: &str) -> Vec<String> {
@@ -1397,6 +2507,13 @@ enum QuantifierHead {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ObjectQuantifier {
+    Exists,
+    Forall,
+    NegForall,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ImplicationMode {
     If,
     OnlyIf,
@@ -1424,13 +2541,29 @@ struct SubjectShape {
 #[derive(Clone, Debug)]
 struct Parser {
     lex: Lexicon,
+    fresh: usize,
+    known_constants: BTreeSet<String>,
 }
 
 impl Parser {
     fn new() -> Self {
         Self {
             lex: Lexicon::default(),
+            fresh: 0,
+            known_constants: BTreeSet::new(),
         }
+    }
+
+    fn fresh_var(&mut self, prefix: &str) -> String {
+        let name = format!("{prefix}{}", self.fresh);
+        self.fresh += 1;
+        name
+    }
+
+    fn constant(&mut self, tokens: &[String]) -> Result<String, String> {
+        let key = constant_key(tokens)?;
+        self.known_constants.insert(key.clone());
+        Ok(key)
     }
 
     fn parse_sentence(&mut self, raw: &str) -> Result<Vec<Formula>, String> {
@@ -1607,7 +2740,7 @@ impl Parser {
         let consequents = if consequent.first().is_some_and(|token| is_pronoun(token)) {
             if let Ok(ant_split) = self.find_clause_split(&antecedent, false) {
                 if let Ok(shape) = validate_subject(&ant_split.subject, false) {
-                    if let Ok(constant) = constant_key(&shape.head) {
+                    if let Ok(constant) = self.constant(&shape.head) {
                         let subject = Term::Const(constant);
                         self.parse_predicate(&consequent, &subject)?
                     } else {
@@ -1715,7 +2848,7 @@ impl Parser {
             if let Ok(split) = self.find_clause_split(left, false)
                 && split.number == SubjectNumber::Singular
                 && let Ok(shape) = validate_subject(&split.subject, false)
-                && let Ok(constant) = constant_key(&shape.head)
+                && let Ok(constant) = self.constant(&shape.head)
             {
                 let subject = Term::Const(constant);
                 let right_formula = self.parse_predicate(right, &subject)?;
@@ -1986,7 +3119,7 @@ impl Parser {
             }
         }
         if !generic {
-            let constant = constant_key(&shape.head)?;
+            let constant = self.constant(&shape.head)?;
             let subject = Term::Const(constant);
             let readings = self.parse_predicate(&split.main, &subject)?;
             out.extend(readings);
@@ -2079,7 +3212,7 @@ impl Parser {
         if words.is_empty() {
             return Ok(None);
         }
-        let key = self.lex.intern(&words, true)?;
+        let key = self.lex.intern(&words, true, false)?;
         Ok(Some(Formula::Atom(Atom {
             predicate: key,
             args: vec![var.clone()],
@@ -2097,7 +3230,7 @@ impl Parser {
         if words.is_empty() {
             return Ok(None);
         }
-        Ok(Some(self.lex.intern(&words, false)?))
+        Ok(Some(self.lex.intern(&words, false, false)?))
     }
 
     fn subject_guard(
@@ -2202,6 +3335,15 @@ impl Parser {
         tokens: &[String],
         subject: &Term,
     ) -> Result<Vec<Formula>, String> {
+        self.parse_predicate_mode(tokens, subject, true)
+    }
+
+    fn parse_predicate_mode(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+        allow_active: bool,
+    ) -> Result<Vec<Formula>, String> {
         let mut tokens = trim_commas(tokens);
         if tokens.is_empty() {
             return Err("empty predicate phrase".to_string());
@@ -2237,14 +3379,14 @@ impl Parser {
         }
 
         if first == "either" {
-            return self.parse_either_predicate(&tokens[1..], subject);
+            return self.parse_either_predicate_mode(&tokens[1..], subject, allow_active);
         }
         if first == "neither" {
             let Some(pos) = tokens.iter().position(|token| token == "nor") else {
                 return Err("`neither` coordination is missing `nor`".to_string());
             };
-            let left = self.parse_predicate(&tokens[1..pos], subject)?;
-            let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+            let left = self.parse_predicate_mode(&tokens[1..pos], subject, allow_active)?;
+            let right = self.parse_predicate_mode(&tokens[pos + 1..], subject, allow_active)?;
             let mut out = Vec::new();
             for l in &left {
                 for r in &right {
@@ -2263,8 +3405,8 @@ impl Parser {
                 .skip(1)
                 .find_map(|(i, token)| (token == "and").then_some(i))
             {
-                let left = self.parse_predicate(&tokens[1..pos], subject)?;
-                let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+                let left = self.parse_predicate_mode(&tokens[1..pos], subject, allow_active)?;
+                let right = self.parse_predicate_mode(&tokens[pos + 1..], subject, allow_active)?;
                 let mut out = Vec::new();
                 for l in &left {
                     for r in &right {
@@ -2276,10 +3418,10 @@ impl Parser {
             return self.parse_predicate(&tokens[1..], subject);
         }
         if matches!(first, "not" | "never") {
-            return self.parse_negated(&tokens[1..], subject);
+            return self.parse_negated_mode(&tokens[1..], subject, allow_active);
         }
         if first == "no" {
-            let inner = self.parse_predicate(&tokens[1..], subject)?;
+            let inner = self.parse_predicate_mode(&tokens[1..], subject, allow_active)?;
             return Ok(dedup_formulas(
                 inner.into_iter().map(Formula::not).collect(),
             ));
@@ -2292,16 +3434,29 @@ impl Parser {
                 let mut shaped = Vec::new();
                 shaped.push(tokens[0].clone());
                 shaped.extend_from_slice(&tokens[2..]);
-                return self.parse_negated(&shaped, subject);
+                return self.parse_negated_mode(&shaped, subject, allow_active);
             }
         } else if is_strip_aux(first) {
+            let next_allow = allow_active
+                && !matches!(
+                    first,
+                    "is" | "are"
+                        | "was"
+                        | "were"
+                        | "be"
+                        | "been"
+                        | "being"
+                        | "have"
+                        | "has"
+                        | "had"
+                );
             if tokens
                 .get(1)
                 .is_some_and(|token| matches!(token.as_str(), "not" | "never"))
             {
-                return self.parse_negated(&tokens[2..], subject);
+                return self.parse_negated_mode(&tokens[2..], subject, next_allow);
             }
-            return self.parse_predicate(&tokens[1..], subject);
+            return self.parse_predicate_mode(&tokens[1..], subject, next_allow);
         }
 
         // A nominal phrase with a relative clause: `a person who jokes …`.
@@ -2314,8 +3469,8 @@ impl Parser {
                     (matches!(token.as_str(), "who" | "which" | "that")).then_some(index)
                 })
             {
-                let head = self.parse_predicate(&tokens[..marker], subject)?;
-                let rel = self.parse_predicate(&tokens[marker + 1..], subject)?;
+                let head = self.parse_predicate_mode(&tokens[..marker], subject, allow_active)?;
+                let rel = self.parse_predicate_mode(&tokens[marker + 1..], subject, true)?;
                 let mut out = Vec::new();
                 for h in &head {
                     for r in &rel {
@@ -2328,8 +3483,8 @@ impl Parser {
             .iter()
             .position(|token| matches!(token.as_str(), "who" | "which"))
         {
-            let head = self.parse_predicate(&tokens[..marker], subject)?;
-            let rel = self.parse_predicate(&tokens[marker + 1..], subject)?;
+            let head = self.parse_predicate_mode(&tokens[..marker], subject, allow_active)?;
+            let rel = self.parse_predicate_mode(&tokens[marker + 1..], subject, true)?;
             let mut out = Vec::new();
             for h in &head {
                 for r in &rel {
@@ -2341,8 +3496,8 @@ impl Parser {
 
         // Plain disjunction, then conjunction.
         if let Some(pos) = tokens.iter().position(|token| token == "or") {
-            let left = self.parse_predicate(&tokens[..pos], subject)?;
-            let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+            let left = self.parse_predicate_mode(&tokens[..pos], subject, allow_active)?;
+            let right = self.parse_predicate_mode(&tokens[pos + 1..], subject, allow_active)?;
             let mut out = Vec::new();
             for l in &left {
                 for r in &right {
@@ -2352,8 +3507,8 @@ impl Parser {
             return Ok(dedup_formulas(out));
         }
         if let Some(pos) = tokens.iter().position(|token| token == "and") {
-            let left = self.parse_predicate(&tokens[..pos], subject)?;
-            let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+            let left = self.parse_predicate_mode(&tokens[..pos], subject, allow_active)?;
+            let right = self.parse_predicate_mode(&tokens[pos + 1..], subject, allow_active)?;
             let mut out = Vec::new();
             for l in &left {
                 for r in &right {
@@ -2397,6 +3552,28 @@ impl Parser {
             }
         }
 
+        if let Some(readings) = self.try_relation(tokens, subject, allow_active)? {
+            return Ok(readings);
+        }
+
+        // Appositive/participial postmodifier: `a stable, formed in WWE`.
+        if is_object_determiner(first)
+            && let Some(comma) = tokens.iter().position(|token| token == ",")
+            && comma > 0
+            && comma + 1 < tokens.len()
+            && is_postmodifier_start(&tokens[comma + 1])
+        {
+            let left = self.parse_predicate_mode(&tokens[..comma], subject, allow_active)?;
+            let right = self.parse_predicate_mode(&tokens[comma + 1..], subject, true)?;
+            let mut out = Vec::new();
+            for l in &left {
+                for r in &right {
+                    out.push(Formula::and(vec![l.clone(), r.clone()]));
+                }
+            }
+            return Ok(dedup_formulas(out));
+        }
+
         // Noun + PP decomposition: `a product of Baked by Melissa`,
         // `animals from Australia`. Only when the head is a known class head
         // or a single-token nominal, so `dependent on caffeine` stays one
@@ -2414,7 +3591,7 @@ impl Parser {
             let head_words = content_words(head_tokens);
             let head_is_known = self.lex.has_head(&head_words);
             if !head_words.is_empty() && (head_is_known || (article && head_words.len() == 1)) {
-                let head_key = self.lex.intern(&head_words, true)?;
+                let head_key = self.lex.intern(&head_words, true, false)?;
                 if let Some(modifier) = self.parse_modifier_formula(&tokens[rel_prep..], subject)? {
                     let head = Formula::Atom(Atom {
                         predicate: head_key,
@@ -2431,8 +3608,8 @@ impl Parser {
             let words = content_words(tokens);
             if words.len() >= 2 {
                 for split_at in 1..words.len() {
-                    if let Some(suffix_key) = self.lex.find(&words[split_at..], true) {
-                        let head_key = self.lex.intern(&words[..split_at], true)?;
+                    if let Some(suffix_key) = self.lex.find_verbal(&words[split_at..]) {
+                        let head_key = self.lex.intern(&words[..split_at], true, false)?;
                         let head = Formula::Atom(Atom {
                             predicate: head_key,
                             args: vec![subject.clone()],
@@ -2451,16 +3628,221 @@ impl Parser {
         if words.is_empty() {
             return Err(format!("empty predicate phrase `{}`", tokens.join(" ")));
         }
-        let key = self.lex.intern(&words, true)?;
+        let verbal = !is_object_determiner(first);
+        let key = self.lex.intern(&words, true, verbal)?;
         Ok(vec![Formula::Atom(Atom {
             predicate: key,
             args: vec![subject.clone()],
         })])
     }
 
-    fn parse_negated(&mut self, tokens: &[String], subject: &Term) -> Result<Vec<Formula>, String> {
+    fn try_relation(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+        allow_active: bool,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        let tokens = trim_commas(tokens);
+        if tokens.is_empty() {
+            return Ok(None);
+        }
+        // Passive: `<participle> by <agent>`.
+        if let Some(by_at) = tokens.iter().position(|token| token == "by")
+            && by_at >= 1
+            && by_at + 1 < tokens.len()
+        {
+            let relation_tokens = trim_commas(&tokens[..by_at]);
+            let agent_tokens = trim_commas(&tokens[by_at + 1..]);
+            if let Some(readings) = self.passive_relation(relation_tokens, agent_tokens, subject)? {
+                return Ok(Some(readings));
+            }
+        }
+        if !allow_active {
+            return Ok(None);
+        }
+        self.active_relation(tokens, subject)
+    }
+
+    fn passive_relation(
+        &mut self,
+        relation_tokens: &[String],
+        agent_tokens: &[String],
+        subject: &Term,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        let Some(words) = classify_relation_tokens(relation_tokens, true)? else {
+            return Ok(None);
+        };
+        if agent_tokens.is_empty() || !object_np_supported(agent_tokens) {
+            return Ok(None);
+        }
+        let key = self.lex.intern(&words, true, true)?;
+        let readings = self.relation_object_readings(&key, subject, agent_tokens, true, true)?;
+        Ok(Some(readings))
+    }
+
+    fn active_relation(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        let tokens = trim_commas(tokens);
+        if tokens.len() < 2 {
+            return Ok(None);
+        }
+        let first = tokens[0].as_str();
+        if is_object_determiner(first) {
+            return Ok(None);
+        }
+        // Direct object with an explicit determiner/quantifier.
+        if let Some(pos) = tokens
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, token)| {
+                let number_label = token == "no"
+                    && tokens
+                        .get(index + 1)
+                        .is_some_and(|next| next.chars().all(|ch| ch.is_ascii_digit()));
+                (is_object_determiner(token) && !number_label).then_some(index)
+            })
+        {
+            let relation_tokens = trim_commas(&tokens[..pos]);
+            let object_tokens = trim_commas(&tokens[pos..]);
+            if !object_np_supported(object_tokens) || temporal_quantifier_object(object_tokens) {
+                return Ok(None);
+            }
+            let Some(words) = classify_relation_tokens(relation_tokens, false)? else {
+                return Ok(None);
+            };
+            let key = self.lex.intern(&words, true, true)?;
+            let readings =
+                self.relation_object_readings(&key, subject, object_tokens, false, false)?;
+            return Ok(Some(readings));
+        }
+        // Bare object NP: leading adverbs + one verb (or verb particle) + NP.
+        let lead = leading_adverb_count(tokens);
+        if lead >= tokens.len() {
+            return Ok(None);
+        }
+        let relation_tokens = trim_commas(&tokens[..=lead]);
+        let object_tokens = trim_commas(&tokens[lead + 1..]);
+        if object_tokens.is_empty() || !object_np_supported(object_tokens) {
+            return Ok(None);
+        }
+        if object_tokens.iter().any(|token| {
+            is_preposition(token)
+                || is_comparative_marker(token)
+                || is_closed_class_word(token) && !matches!(token.as_str(), "no" | "mine")
+        }) {
+            return Ok(None);
+        }
+        let Some(words) = classify_relation_tokens(relation_tokens, false)? else {
+            return Ok(None);
+        };
+        let key = self.lex.intern(&words, true, true)?;
+        let readings = self.relation_object_readings(&key, subject, object_tokens, false, false)?;
+        Ok(Some(readings))
+    }
+
+    fn relation_object_readings(
+        &mut self,
+        relation_key: &str,
+        subject: &Term,
+        object_tokens: &[String],
+        passive_order: bool,
+        allow_bare_ambiguity: bool,
+    ) -> Result<Vec<Formula>, String> {
+        let object_tokens = trim_commas(object_tokens);
+        if object_tokens.is_empty() {
+            return Err("relation object is empty".to_string());
+        }
+        let first = object_tokens[0].as_str();
+        let atom = |this_key: &str, object: Term| {
+            Formula::Atom(Atom {
+                predicate: this_key.to_string(),
+                args: if passive_order {
+                    vec![object, subject.clone()]
+                } else {
+                    vec![subject.clone(), object]
+                },
+            })
+        };
+        if first == "the" || matches!(first, "this" | "that" | "these" | "those") {
+            let constant = self.constant(object_tokens)?;
+            return Ok(vec![atom(relation_key, Term::Const(constant))]);
+        }
+        let (kind, class_tokens) = if matches!(first, "a" | "an" | "some") {
+            (ObjectQuantifier::Exists, &object_tokens[1..])
+        } else if matches!(first, "all" | "every" | "each" | "any") {
+            (ObjectQuantifier::Forall, &object_tokens[1..])
+        } else if first == "no" {
+            (ObjectQuantifier::NegForall, &object_tokens[1..])
+        } else if matches!(
+            first,
+            "my" | "your" | "his" | "her" | "its" | "our" | "their"
+        ) {
+            (ObjectQuantifier::Exists, &object_tokens[1..])
+        } else if object_plural(object_tokens) {
+            (ObjectQuantifier::Exists, object_tokens)
+        } else if allow_bare_ambiguity {
+            let key = constant_key(object_tokens)?;
+            let known = self.known_constants.contains(&key);
+            self.known_constants.insert(key.clone());
+            let mut out = vec![atom(relation_key, Term::Const(key))];
+            if !known {
+                let var_name = self.fresh_var("y");
+                let var = Term::Var(var_name.clone());
+                if let Some(guard) = self.parse_class_formula(object_tokens, &var)? {
+                    out.push(Formula::Exists(
+                        var_name,
+                        Box::new(Formula::and(vec![guard, atom(relation_key, var)])),
+                    ));
+                    return Ok(dedup_formulas(out));
+                }
+            }
+            return Ok(dedup_formulas(out));
+        } else {
+            let constant = self.constant(object_tokens)?;
+            return Ok(vec![atom(relation_key, Term::Const(constant))]);
+        };
+        let var_name = self.fresh_var("y");
+        let var = Term::Var(var_name.clone());
+        let guard = self.parse_class_formula(class_tokens, &var)?;
+        let relation = atom(relation_key, var);
+        let quantified = match kind {
+            ObjectQuantifier::Exists => Formula::Exists(
+                var_name,
+                Box::new(match guard {
+                    Some(guard) => Formula::and(vec![guard, relation]),
+                    None => relation,
+                }),
+            ),
+            ObjectQuantifier::Forall => Formula::Forall(
+                var_name,
+                Box::new(match guard {
+                    Some(guard) => Formula::implies(guard, relation),
+                    None => relation,
+                }),
+            ),
+            ObjectQuantifier::NegForall => Formula::Forall(
+                var_name,
+                Box::new(match guard {
+                    Some(guard) => Formula::implies(guard, Formula::not(relation)),
+                    None => Formula::not(relation),
+                }),
+            ),
+        };
+        Ok(vec![quantified])
+    }
+
+    fn parse_negated_mode(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+        allow_active: bool,
+    ) -> Result<Vec<Formula>, String> {
         let rest = trim_commas(tokens);
-        let inner = self.parse_predicate(rest, subject)?;
+        let inner = self.parse_predicate_mode(rest, subject, allow_active)?;
         let mut out: Vec<Formula> = inner.into_iter().map(Formula::not).collect();
         // `not A and B` / `not A or B` can scope the negation narrowly over the
         // first conjunct. Keep both readings unless coordination is `both`.
@@ -2470,8 +3852,8 @@ impl Parser {
                 .position(|token| matches!(token.as_str(), "and" | "or"))
         {
             let op = rest[pos].as_str();
-            let left = self.parse_predicate(&rest[..pos], subject)?;
-            let right = self.parse_predicate(&rest[pos + 1..], subject)?;
+            let left = self.parse_predicate_mode(&rest[..pos], subject, allow_active)?;
+            let right = self.parse_predicate_mode(&rest[pos + 1..], subject, allow_active)?;
             for l in &left {
                 for r in &right {
                     let narrow = if op == "and" {
@@ -2486,16 +3868,17 @@ impl Parser {
         Ok(dedup_formulas(out))
     }
 
-    fn parse_either_predicate(
+    fn parse_either_predicate_mode(
         &mut self,
         tokens: &[String],
         subject: &Term,
+        allow_active: bool,
     ) -> Result<Vec<Formula>, String> {
         let Some(pos) = tokens.iter().position(|token| token == "or") else {
             return Err("`either` is missing `or`".to_string());
         };
-        let left = self.parse_predicate(&tokens[..pos], subject)?;
-        let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+        let left = self.parse_predicate_mode(&tokens[..pos], subject, allow_active)?;
+        let right = self.parse_predicate_mode(&tokens[pos + 1..], subject, allow_active)?;
         let mut out = Vec::new();
         for l in &left {
             for r in &right {
@@ -3068,6 +4451,8 @@ pub fn looks_first_order(text: &str, query: &str) -> bool {
         "the claim,",
         "the statement that",
         "the statement,",
+        "the statement '",
+        "the statement \"",
         "the notion that",
         "the idea that",
         "we know that",
@@ -3100,88 +4485,10 @@ pub fn looks_first_order(text: &str, query: &str) -> bool {
         "does not correspond",
         "is untrue",
     ];
-    if PROPOSITIONAL_FRAMES
+    !PROPOSITIONAL_FRAMES
         .iter()
         .any(|frame| combined.contains(frame))
-    {
-        return false;
-    }
-    let direct_cues = [
-        "all ",
-        "every ",
-        "each ",
-        "any ",
-        "no ",
-        "no one",
-        "noone",
-        "nobody",
-        "none",
-        "nothing",
-        "everyone",
-        "everybody",
-        "everything",
-        "someone",
-        "somebody",
-        "something",
-        "anyone",
-        "anybody",
-        "some ",
-        "either ",
-        "neither ",
-        "both ",
-        "there is ",
-        "there are ",
-    ];
-    let sentences: Vec<String> = crate::propositional::sentences(text)
-        .into_iter()
-        .map(|(_, sentence)| sentence.to_ascii_lowercase())
-        .chain(std::iter::once(query.trim().to_ascii_lowercase()))
-        .collect();
-    for sentence in &sentences {
-        let tokens = normalize_tokens(sentence);
-        if tokens.is_empty() {
-            continue;
-        }
-        let first = tokens[0].as_str();
-        if direct_cues.iter().any(|cue| sentence.starts_with(cue)) {
-            return true;
-        }
-        if matches!(first, "a" | "an") {
-            return true;
-        }
-        if is_irregular_plural(first)
-            || (first.len() > 2
-                && first.ends_with('s')
-                && !first.ends_with("ss")
-                && !first.ends_with("us"))
-        {
-            return true;
-        }
-        if tokens.iter().any(|token| token == "if") {
-            return true;
-        }
-        if tokens.iter().any(|token| {
-            matches!(
-                token.as_str(),
-                "who" | "which" | "either" | "neither" | "both"
-            )
-        }) {
-            return true;
-        }
-        // A relative `that` after a quantified/generic phrase is a first-order
-        // signal; a complement `that` alone is not.
-        if let Some(pos) = tokens.iter().position(|token| token == "that")
-            && pos > 0
-            && tokens[..pos]
-                .iter()
-                .any(|token| matches!(token.as_str(), "everyone" | "nothing" | "someone"))
-        {
-            return true;
-        }
-    }
-    false
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3316,6 +4623,58 @@ mod tests {
     }
 
     #[test]
+    fn active_and_passive_relations_share_one_atom() {
+        let text = "The teacher leads Alice.\nAlice is led by the teacher.";
+        assert_eq!(check(text, "The teacher leads Alice."), Truth::True);
+        assert_eq!(check(text, "Alice is led by the teacher."), Truth::True);
+
+        let text = "All orchestras are led by conductors.\nVienna is an orchestra.\nBeethoven leads Vienna.";
+        assert_eq!(
+            check(text, "Some conductors lead an orchestra."),
+            Truth::True
+        );
+    }
+
+    #[test]
+    fn relation_objects_bind_existentials_in_rules() {
+        let text = "Symphony No. 9 is a music piece.\nVienna Music Society is an orchestra.\nVienna Music Society premiered Symphony No. 9.";
+        assert_eq!(
+            check(text, "Some orchestras premiered music pieces."),
+            Truth::True
+        );
+    }
+
+    #[test]
+    fn relation_guards_and_object_variables_do_not_capture() {
+        let text = "Every manager leads a team.\nAlice is a manager.";
+        assert_eq!(check(text, "Alice leads a team."), Truth::True);
+    }
+
+    #[test]
+    fn double_object_arity_refuses_by_name() {
+        let error = evaluate_document(
+            "Alice gave Bob a book.\nBob is a friend.",
+            "Alice gave Bob a book.",
+        )
+        .expect_err("arity above two");
+        assert!(error.to_string().contains("arity above two"), "{error}");
+    }
+
+    #[test]
+    fn passive_bare_singular_role_ambiguity_refuses() {
+        let error = evaluate_document("Alice is led by Bob.", "Bob leads Alice.")
+            .expect_err("role ambiguity");
+        assert_eq!(error.kind, RefusalKind::AmbiguousReading, "{error}");
+    }
+
+    #[test]
+    fn relational_roles_chain_through_class_guards_and_universal_objects() {
+        let text = "Every guide is a mentor.\nAll mentors guide Bob.\nAlice is a mentor.\nAll mentors praise every student.\nBob is a student.";
+        assert_eq!(check(text, "Alice guides Bob."), Truth::True);
+        assert_eq!(check(text, "Alice praises Bob."), Truth::True);
+    }
+
+    #[test]
     fn first_order_cue_does_not_capture_justlogic_meta_frames() {
         assert!(!looks_first_order(
             "The claim that some people are right has no merit.",
@@ -3324,6 +4683,10 @@ mod tests {
         assert!(looks_first_order(
             "All squares have four sides.",
             "All squares are shapes."
+        ));
+        assert!(looks_first_order(
+            "The teacher leads Alice.",
+            "Alice is led by the teacher."
         ));
         assert!(looks_first_order(
             "If George likes music, he wants to compose.",

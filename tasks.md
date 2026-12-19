@@ -252,3 +252,36 @@
     1050 validate rows routed propositional. Clippy `-D warnings` clean for
     touched crates. Deferred: binary relations, passive/role mapping,
     synonyms/ellipsis, and world-knowledge/existential-import choices.
+
+- `[x]` **V4.10 — Binary relations and voice projection.** Extend the bounded
+  first-order fragment from monadic predicates to local arity-2 relations
+  without fixed ontology, synonym tables, or world knowledge.
+  - **Reader.** Transitive active verb phrases produce `Relation(subject,
+    object)` atoms for definite/proper objects and fresh bound object variables
+    with local class guards for indefinite/plural objects; quantifier objects
+    bind through the existing quantifier forms. Passive `be V-en by Agent`
+    canonicalizes to the active relation with agent/patient roles and keeps
+    source-line provenance. Bare-singular passive agents produce
+    constant-vs-class `Hypothetical` readings; disagreement refuses as
+    `first_order_ambiguous_reading`. Double-object (arity above two) and
+    unsupported clause forms refuse by name. Irregular verb lemmas use a
+    general morphology table only; possessives remain local flat noun phrases
+    in this slice (explicit possessive relations deferred).
+  - **Decider.** Keep the bounded tableau fast path. When it returns an open or
+    unverified model, fall back to a bounded finite-model search and a grounded
+    CNF unsatisfiability proof with guarded Skolem witnesses; finite models are
+    exact over the tested domain, grounded refutations are sound over a subset
+    of entailed instances, and exhausted bounds remain named `Unknown`.
+  - **Evidence.** `rheo-reason --lib first_order::tests::*` **20 passed**:
+    active/passive share one atom and plural agent class, object existentials
+    bind in rules, class-guard role chain + universal object, fresh variable
+    capture avoidance, double-object arity refusal, passive bare-singular role
+    ambiguity, plus all V4.9 tests. `propositional::tests::*` 12 passed;
+    `rheo-cli --test ask truth_query_first_order_entails_models_and_refuses_with_spans`
+    passed. FOLIO validation end-to-end CLI: **63/204 correct (30.9%)**, 85
+    `UNCERTAIN` label mismatches (**0 wrong definite `TRUE`/`FALSE`**), 56
+    named refusals; up from V4.9's 60/204 (rows 10, 33, 37, 43, 55, 177 now
+    answer correctly, including active/passive row 37 and comma-postmodifier
+    row 33). JustLogic stays 32/32; all 1050 validate rows match a
+    propositional frame and route to SAT. Clippy `-D warnings` clean for
+    touched crates; MCP and service restarted.
