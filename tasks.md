@@ -339,3 +339,14 @@
     ambiguities and unsupported relational fragments; remaining wrong answers
     are dominated by unguarded-sortal readings that the guarded semantics does
     not assume.
+
+- `[x]` **V4.14 — Verbless class partitions.** Parse top-level `Either <class>
+  or <class>.` as a universal disjunction when the branches have no verbal
+  reading; preserve the inclusive/exclusive ambiguity for verbal `either … or`
+  branches.
+  - **Evidence.** `first_order::tests::*` **26 passed** (new verbless-partition
+    universal composition test); CLI tests 53 passed; clippy clean. FOLIO
+    validation CLI: **84/204 correct (41.2%)**, 92 `UNCERTAIN` mismatches
+    (**0 wrong definite `TRUE`/`FALSE`**), 28 named refusals; up from V4.13's
+    83/204 (+1: row 39). JustLogic frame routing unchanged (32/32 verified). MCP
+    and service restarted.

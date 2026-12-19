@@ -2827,19 +2827,35 @@ impl Parser {
         if left_tokens.is_empty() || right_tokens.is_empty() {
             return Err("top-level `either` has an empty branch".to_string());
         }
-        let left = self.parse_tokens(left_tokens)?;
-        let right = self.parse_tokens(right_tokens)?;
-        let mut out = Vec::new();
-        for l in &left {
-            for r in &right {
-                out.push(Formula::or(vec![l.clone(), r.clone()]));
-                out.push(Formula::or(vec![
-                    Formula::and(vec![l.clone(), Formula::not(r.clone())]),
-                    Formula::and(vec![Formula::not(l.clone()), r.clone()]),
-                ]));
+        let mut trial = self.clone();
+        if let (Ok(left), Ok(right)) = (
+            trial.parse_tokens(left_tokens),
+            trial.parse_tokens(right_tokens),
+        ) {
+            let mut out = Vec::new();
+            for l in &left {
+                for r in &right {
+                    out.push(Formula::or(vec![l.clone(), r.clone()]));
+                    out.push(Formula::or(vec![
+                        Formula::and(vec![l.clone(), Formula::not(r.clone())]),
+                        Formula::and(vec![Formula::not(l.clone()), r.clone()]),
+                    ]));
+                }
             }
+            *self = trial;
+            return Ok(dedup_formulas(out));
         }
-        Ok(dedup_formulas(out))
+        // Verbless class partition: `Either <class> or <class>.`
+        let var = Term::Var("x".to_string());
+        let left = self.parse_class_formula(left_tokens, &var)?;
+        let right = self.parse_class_formula(right_tokens, &var)?;
+        match (left, right) {
+            (Some(left), Some(right)) => Ok(vec![Formula::Forall(
+                "x".to_string(),
+                Box::new(Formula::or(vec![left, right])),
+            )]),
+            _ => Err("top-level `either` has an unsupported branch".to_string()),
+        }
     }
 
     fn parse_conditional(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
@@ -5051,6 +5067,12 @@ mod tests {
         )
         .expect_err("ambiguous either/or");
         assert_eq!(error.kind, RefusalKind::AmbiguousReading, "{error}");
+    }
+
+    #[test]
+    fn verbless_either_partition_composes_universal() {
+        let text = "All cats are mammals.\nAll dogs are mammals.\nEither a cat or a dog.";
+        assert_eq!(check(text, "Everything is a mammal."), Truth::True);
     }
 
     #[test]
