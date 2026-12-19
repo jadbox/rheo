@@ -111,3 +111,80 @@ fn an_unknown_verb_refuses() {
     let (code, stdout) = run(&["ghost"]);
     assert_eq!(code, 3, "{stdout}");
 }
+
+#[test]
+fn read_and_grep_return_content_with_structural_insight() {
+    let dir = scratch("insight");
+    fs::create_dir_all(dir.join("src")).expect("src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"insight_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    fs::write(
+        dir.join("src/lib.rs"),
+        "/// Returns the sum of values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\npub fn twice(values: &[i64]) -> i64 {\n    total(values) * 2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sums() { assert_eq!(super::total(&[1, 2]), 3); }\n}\n",
+    )
+    .expect("lib");
+    let root = dir.to_str().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["read", "src/lib.rs", "--function", "total", "--root", root, "--json"])
+        .output()
+        .expect("read json");
+    assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(value["kind"], "code", "{value}");
+    assert!(value["content"].as_str().unwrap().contains("pub fn total"), "{value}");
+    assert!(!value["content"].as_str().unwrap().contains("pub fn twice"), "{value}");
+    assert!(value["function_hashes"]["total"].is_string(), "{value}");
+    assert!(
+        value["insights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["kind"] == "coverage"),
+        "{value}"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["read", "src/lib.rs", "--function", "total", "--root", root])
+        .output()
+        .expect("read text");
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("pub fn total"), "{text}");
+    assert!(text.contains("rheo insight: src/lib.rs"), "{text}");
+    assert!(text.contains("next: review"), "{text}");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["grep", "total", "--root", root, "--json"])
+        .output()
+        .expect("grep json");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let files = value["files"].as_array().expect("files");
+    let source = files.iter().find(|file| file["path"] == "src/lib.rs").expect("lib");
+    assert!(
+        source["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["symbol"]["name"] == "total" || row["symbol"]["name"] == "twice"),
+        "{value}"
+    );
+    assert!(
+        value["next"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["tool"] == "read"),
+        "{value}"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["grep", "tot", "--root", root, "--ignore-case"])
+        .output()
+        .expect("grep text");
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("rheo grep insight"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}

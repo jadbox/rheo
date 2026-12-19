@@ -52,7 +52,10 @@ fn attach_write_report(value: &mut Value) {
         "receipt_summary",
         "oracle",
         "diff_summary",
+        "accepted",
+        "impact",
         "warnings",
+        "tips",
         "next",
     ] {
         if key == "receipt_summary" {

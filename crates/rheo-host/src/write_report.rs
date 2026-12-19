@@ -170,22 +170,6 @@ fn warning_rows(value: &Value) -> Vec<Value> {
 
 fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> {
     let mut actions = Vec::new();
-    if let Some(plan) = value.get("plan_receipt").and_then(Value::as_str) {
-        actions.push(json!({
-            "action": "verify",
-            "tool": "verify",
-            "arguments": {"path": plan, "root": root},
-        }));
-    }
-    if let Some(root) = root
-        && value.get("backup").and_then(Value::as_str).is_some()
-    {
-        actions.push(json!({
-            "action": "undo",
-            "tool": "undo",
-            "arguments": {"root": root},
-        }));
-    }
     let mut reviewed = 0usize;
     let mut seen_review = std::collections::BTreeSet::new();
     if let Some(units) = value.get("changed_units").and_then(Value::as_array) {
@@ -224,6 +208,22 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
             }
         }
     }
+    if let Some(plan) = value.get("plan_receipt").and_then(Value::as_str) {
+        actions.push(json!({
+            "action": "verify",
+            "tool": "verify",
+            "arguments": {"path": plan, "root": root},
+        }));
+    }
+    if let Some(root) = root
+        && value.get("backup").and_then(Value::as_str).is_some()
+    {
+        actions.push(json!({
+            "action": "undo",
+            "tool": "undo",
+            "arguments": {"root": root},
+        }));
+    }
     let refused = value.get("status").and_then(Value::as_str) == Some("refused");
     if preview && !refused {
         actions.push(json!({
@@ -237,6 +237,260 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
         }));
     }
     actions
+}
+
+fn accepted_from(value: &Value, preview: bool) -> Value {
+    let refused = value.get("status").and_then(Value::as_str) == Some("refused");
+    let semantics = value.get("semantics").and_then(Value::as_str);
+    let test = value.get("test").and_then(Value::as_str);
+    let test_source = value.get("test_source").and_then(Value::as_str);
+    let red = value.get("red").and_then(Value::as_str);
+    let witness = value
+        .get("worktree_witness")
+        .filter(|witness| !witness.is_null())
+        .or_else(|| value.get("witness").filter(|witness| !witness.is_null()));
+    let outcome = witness
+        .and_then(|witness| witness.get("outcome"))
+        .and_then(Value::as_str);
+    let red_before = witness
+        .and_then(|witness| witness.get("red_before"))
+        .and_then(Value::as_str)
+        .or(red);
+    let red_compile = witness
+        .and_then(|witness| witness.get("red_compile"))
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| value.get("red_compile").and_then(Value::as_bool).unwrap_or(false));
+    let suite_cancelled = value
+        .get("suite_cancelled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let status = if preview {
+        if refused { "refused" } else { "preview" }
+    } else if refused {
+        "refused"
+    } else {
+        "accepted"
+    };
+    let reason = if preview {
+        if refused {
+            "not applied: the preview was refused; see warnings and next".to_string()
+        } else {
+            format!(
+                "not applied yet: preview only; planned oracle `{}` with red-before `{}`; review impact and tips, then re-run with write:true",
+                test.unwrap_or("derived suite"),
+                red.unwrap_or("planned")
+            )
+        }
+    } else if refused {
+        "not applied: the write was refused; see warnings and next".to_string()
+    } else if semantics == Some("diff/v1") {
+        format!(
+            "patch accepted: test `{}` outcome {}",
+            test.unwrap_or("provided suite"),
+            outcome.unwrap_or(if red == Some("confirmed") { "red-before confirmed" } else { "witness recorded" })
+        )
+    } else if let Some(outcome) = outcome {
+        if outcome == "passed" && red_before == Some("confirmed") {
+            format!(
+                "accepted: covering test `{}` failed before the change and passed after; red-before confirmed",
+                test.unwrap_or("derived suite")
+            )
+        } else if red_compile {
+            "accepted with a compile-only red-before on a new surface; add a behavioral test that fails without the change"
+                .to_string()
+        } else {
+            format!(
+                "accepted: witness outcome `{outcome}` for `{}` with red-before `{}`",
+                test.unwrap_or("derived suite"),
+                red_before.unwrap_or("not recorded")
+            )
+        }
+    } else if let Some(goal) = value.get("goal_check") {
+        format!(
+            "accepted: content gate passed; goal check `{}`",
+            goal.get("status").and_then(Value::as_str).unwrap_or("checked")
+        )
+    } else if value.get("shape").is_some() {
+        "accepted: structured write re-parsed and the shape check passed".to_string()
+    } else if value.get("claims").is_some() {
+        "accepted: prose re-read and the claim ledger oracle passed".to_string()
+    } else {
+        "accepted: write landed with receipt and oracle evidence".to_string()
+    };
+    json!({
+        "status": status,
+        "reason": reason,
+        "oracle": {
+            "kind": if semantics == Some("diff/v1") { "diff" } else if witness.is_some() { "code" } else { value.get("kind").and_then(Value::as_str).unwrap_or("content") },
+            "test": test,
+            "test_source": test_source,
+            "red": red,
+            "red_before": red_before,
+            "red_compile": red_compile,
+            "outcome": outcome,
+            "suite_cancelled": suite_cancelled,
+        },
+        "snapshot_before": value.get("snapshot_before"),
+        "snapshot_after": value.get("snapshot_after"),
+        "policy_digest": value.get("policy_digest"),
+    })
+}
+
+fn impact_from(value: &Value, diff: &Value, preview: bool) -> Value {
+    let mut files = std::collections::BTreeSet::new();
+    if let Some(items) = diff.get("files").and_then(Value::as_array) {
+        for file in items.iter().filter_map(Value::as_str) {
+            files.insert(file.to_string());
+        }
+    }
+    if let Some(file) = value.get("file").and_then(Value::as_str) {
+        files.insert(file.to_string());
+    }
+    if let Some(items) = value.get("files").and_then(Value::as_array) {
+        for file in items.iter().filter_map(Value::as_str) {
+            files.insert(file.to_string());
+        }
+    }
+    let mut units = Vec::new();
+    let mut symbols = Vec::new();
+    if let Some(items) = value.get("changed_units").and_then(Value::as_array) {
+        for unit in items.iter().take(24) {
+            let file = unit.get("file").and_then(Value::as_str).unwrap_or("");
+            let kind = unit.get("kind").and_then(Value::as_str).unwrap_or("unit");
+            let name = unit.get("name").and_then(Value::as_str).unwrap_or("");
+            if !file.is_empty() {
+                files.insert(file.to_string());
+            }
+            if kind == "function" && !name.is_empty() {
+                symbols.push(json!({"file": file, "name": name}));
+            }
+            units.push(json!({
+                "kind": kind,
+                "file": file,
+                "name": name,
+                "line_start": unit.get("line_start"),
+                "line_end": unit.get("line_end"),
+                "key": unit.get("key"),
+            }));
+        }
+    }
+    let added = diff.get("added").and_then(Value::as_u64).unwrap_or(0);
+    let removed = diff.get("removed").and_then(Value::as_u64).unwrap_or(0);
+    let files: Vec<String> = files.into_iter().collect();
+    let files_text = if files.is_empty() {
+        "the target".to_string()
+    } else {
+        files.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
+    };
+    let symbols_text = if symbols.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; symbols: {}",
+            symbols
+                .iter()
+                .filter_map(|symbol| symbol.get("name").and_then(Value::as_str))
+                .take(6)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    json!({
+        "status": if preview { "planned" } else { "applied" },
+        "files": files,
+        "units": units,
+        "symbols": symbols,
+        "lines": {"added": added, "removed": removed},
+        "summary": format!(
+            "{} {} ({} file(s), +{} / -{} line(s){symbols_text})",
+            if preview { "would change" } else { "changed" },
+            files_text,
+            files.len().max(1),
+            added,
+            removed
+        ),
+        "test": value.get("test"),
+        "test_source": value.get("test_source"),
+        "unchecked": value.get("unchecked"),
+        "partial": value.get("partial"),
+    })
+}
+
+fn tips_from(
+    accepted: &Value,
+    impact: &Value,
+    warnings: &[Value],
+    next: &[Value],
+    preview: bool,
+) -> Vec<Value> {
+    let mut tips = vec![
+        json!({
+            "kind": "accepted",
+            "text": accepted.get("reason").and_then(Value::as_str).unwrap_or("write recorded"),
+        }),
+        json!({
+            "kind": "impact",
+            "text": impact.get("summary").and_then(Value::as_str).unwrap_or("change recorded in the receipt"),
+        }),
+    ];
+    if accepted.get("oracle").and_then(|oracle| oracle.get("red_compile")).and_then(Value::as_bool) == Some(true) {
+        tips.push(json!({
+            "kind": "consideration",
+            "text": "red-before was compile-only on a new surface; the suite proves compilation and current tests, not that a behavioral test would notice a regression",
+        }));
+    }
+    if accepted
+        .get("oracle")
+        .and_then(|oracle| oracle.get("suite_cancelled"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        tips.push(json!({
+            "kind": "consideration",
+            "text": "the explicit suite timed out and was cancelled; the write landed without suite verification—re-run the suite before relying on it",
+        }));
+    }
+    for warning in warnings.iter().take(4) {
+        let code = warning.get("code").and_then(Value::as_str).unwrap_or("warning");
+        let message = warning.get("message").and_then(Value::as_str).unwrap_or("");
+        let next = warning.get("next").and_then(Value::as_str).unwrap_or("");
+        tips.push(json!({
+            "kind": if code == "suite_cancelled" { "consideration" } else { "warning" },
+            "code": code,
+            "text": if next.is_empty() { message.to_string() } else { format!("{message}; {next}") },
+        }));
+    }
+    if preview && accepted.get("status").and_then(Value::as_str) == Some("preview") {
+        tips.push(json!({
+            "kind": "next",
+            "action": "apply",
+            "text": "after reviewing the preview, call change with write:true (same content and expect_hashes) to apply through the gate",
+        }));
+    }
+    for action in next.iter().take(3) {
+        let action_name = action.get("action").and_then(Value::as_str).unwrap_or("next");
+        if action_name == "apply" && preview {
+            continue;
+        }
+        let tool = action.get("tool").and_then(Value::as_str).unwrap_or("");
+        let text = if let Some(plan) = action.get("command").and_then(Value::as_str) {
+            format!("run `{plan}`")
+        } else if let Some(note) = action.get("note").and_then(Value::as_str) {
+            note.to_string()
+        } else if tool.is_empty() {
+            action_name.to_string()
+        } else {
+            format!("call `{tool}` ({action_name}) {}", serde_json::to_string(action.get("arguments").unwrap_or(&Value::Null)).unwrap_or_default())
+        };
+        tips.push(json!({
+            "kind": "next",
+            "action": action_name,
+            "tool": tool,
+            "arguments": action.get("arguments"),
+            "text": text,
+        }));
+    }
+    tips
 }
 
 fn receipt_summary(receipt: &Value) -> Value {
@@ -287,11 +541,18 @@ pub fn from_receipt(receipt: &Value) -> Value {
     let warnings = warning_rows(receipt);
     let next = next_actions(root, receipt, false);
     let summary = receipt_summary(receipt);
+    let diff = receipt.get("diff_summary").cloned().unwrap_or(Value::Null);
+    let accepted = accepted_from(receipt, false);
+    let impact = impact_from(receipt, &diff, false);
+    let tips = tips_from(&accepted, &impact, &warnings, &next, false);
     json!({
         "receipt": summary,
-        "diff_summary": receipt.get("diff_summary").cloned().unwrap_or(Value::Null),
+        "diff_summary": diff,
         "oracle": oracle_from(receipt),
+        "accepted": accepted,
+        "impact": impact,
         "warnings": warnings,
+        "tips": tips,
         "next": next,
     })
 }
@@ -316,10 +577,16 @@ pub fn from_preview(preview: &Value) -> Value {
         .and_then(Value::as_str)
         .map(diff_summary)
         .unwrap_or(Value::Null);
+    let accepted = accepted_from(preview, true);
+    let impact = impact_from(preview, &diff, true);
+    let tips = tips_from(&accepted, &impact, &warnings, &next, true);
     json!({
         "oracle": oracle,
         "diff_summary": diff,
+        "accepted": accepted,
+        "impact": impact,
         "warnings": warnings,
+        "tips": tips,
         "next": next,
     })
 }
@@ -369,6 +636,17 @@ mod tests {
         assert_eq!(report["oracle"]["red_before"], "confirmed");
         assert_eq!(report["oracle"]["test_source"], "override");
         assert_eq!(report["receipt"]["restore"], "rheo undo --root /tmp/root");
+        assert_eq!(report["accepted"]["status"], "accepted", "{report}");
+        assert!(
+            report["accepted"]["reason"]
+                .as_str()
+                .is_some_and(|reason| reason.contains("covering test `cargo test`")),
+            "{report}"
+        );
+        assert_eq!(report["impact"]["lines"]["added"], 0, "{report}");
+        let tips = report["tips"].as_array().expect("tips");
+        assert!(tips.iter().any(|tip| tip["kind"] == "accepted"), "{tips:?}");
+        assert!(tips.iter().any(|tip| tip["kind"] == "warning"), "{tips:?}");
         let warnings = report["warnings"].as_array().expect("warnings");
         assert!(warnings.iter().any(|row| row["code"] == "suite_cancelled"), "{warnings:?}");
         assert!(warnings.iter().any(|row| row["code"] == "check_unknown"), "{warnings:?}");
@@ -393,6 +671,19 @@ mod tests {
         assert_eq!(report["oracle"]["planned"], true);
         assert_eq!(report["diff_summary"]["added"], 1);
         assert_eq!(report["diff_summary"]["removed"], 1);
+        assert_eq!(report["accepted"]["status"], "preview", "{report}");
+        assert!(
+            report["impact"]["summary"]
+                .as_str()
+                .is_some_and(|summary| summary.contains("doc.md")),
+            "{report}"
+        );
+        assert!(
+            report["tips"]
+                .as_array()
+                .is_some_and(|tips| tips.iter().any(|tip| tip["kind"] == "impact")),
+            "{report}"
+        );
         assert!(
             report["next"]
                 .as_array()
@@ -426,6 +717,15 @@ mod tests {
         assert_eq!(reviews[0]["arguments"]["root"], "/tmp/proj");
         assert_eq!(
             report["warnings"][0]["message"], "mismatch on total",
+            "{report}"
+        );
+        assert_eq!(report["accepted"]["status"], "refused", "{report}");
+        assert!(
+            !report["tips"]
+                .as_array()
+                .expect("tips")
+                .iter()
+                .any(|tip| tip["kind"] == "next" && tip["action"] == "apply"),
             "{report}"
         );
     }

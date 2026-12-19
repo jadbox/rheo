@@ -852,6 +852,19 @@ aliases. `undo`, `verify`, and read-only `gate` share one envelope and status
 vocabulary. CLI and MCP previews of the same operation carry the same
 `plan_hash`.
 
+**Reads and writes teach the next step.** `read` and `grep` are first-class
+MCP/CLI tools, not bare file wrappers: `read` returns requested content plus
+kind/language, line span, code outline, function contract/coverage/duplicate
+risks, content/function hashes, and concrete next calls; `grep` groups matches
+by enclosing function or Markdown section with per-file insights, bounded
+results, and next reads. Write reports add `accepted` (why the oracle admitted
+the change), `impact` (files, symbols, lines, tests), and ranked `tips`/`next`
+(accepted evidence, impact, warnings, considerations, next actions) so an agent
+understands the gate before continuing. `rheo-help` defaults to a compact MCP
+operating guide and keeps the full README behind `full:true`; follow-up hints
+rank actionable rewrite/duplicate/finding/link hints before unparsed-claim
+noise.
+
 ## 12. Library, surfaces, and service
 
 **The library is the domain, not truth.** The global library is plain files

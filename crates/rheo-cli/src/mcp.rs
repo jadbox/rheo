@@ -171,12 +171,14 @@ fn is_verdict(canonical: &str) -> bool {
 fn operation_mutates(operation: &crate::operations::Operation) -> bool {
     match operation {
         crate::operations::Operation::Ask(_)
+        | crate::operations::Operation::Read(_)
+        | crate::operations::Operation::Grep(_)
         | crate::operations::Operation::Review(_)
         | crate::operations::Operation::Summarize(_)
         | crate::operations::Operation::InspectMedia(_)
         | crate::operations::Operation::Verify(_)
         | crate::operations::Operation::Gate(_)
-        | crate::operations::Operation::Help
+        | crate::operations::Operation::Help { .. }
         | crate::operations::Operation::Demo { .. } => false,
         crate::operations::Operation::Edit(args) => args.write,
         crate::operations::Operation::Undo(_) => true,
@@ -245,7 +247,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Call `rheo-help` first for the README, build git hash, and tool guide. While writing or reviewing code: use the typed `review` tool (`path`, `mode: audit|explain|check|report`, optional `function`) or `ask` with the same prompt strings; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). Use `summarize` for a quick contract/mechanism digest and `optimize` to preview folds or dead-code candidates. Use `edit` only for a tracked file in a clean tree when a discriminating test exists; for new/untracked scaffolding use native writes and the suite, then commit first. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). `suite` is an optional test command override; a run over 60s is cancelled and the write still lands with a warning. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments; never apply automatically and pass `expect_hashes` from a hint so stale ones refuse. Use `generate_code` for a Feature document or explicit Feature prompt (preview by default; `write` applies through the gate); use `change` as the canonical plan preview/apply when unsure which write tool fits. `inspect_media` is only for local images or short videos. Prefer native read/edit tools for quick scaffolding and use Rheo for verification, review, and witnessed changes. Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow. Start with `read` (content + code outline, function contract/coverage, hashes, next calls) and `grep` (matches grouped by enclosing function/heading with per-file insight and next reads). Use `review` (audit/explain/check/report) or `ask` for contracts, cited evidence, and prose/library questions; `summarize` for a quick digest. Before editing, preview with `change` (write:false); applying with `write:true` requires a tracked clean-tree change with a discriminating test (use native writes for new scaffolding, then commit). Write responses include `oracle`, `impact`, `warnings`, `tips`, `next`, and `follow_up` hints: read the tips, follow `next`/`apply` with `expect_hashes` unchanged; stale hashes refuse. `generate_code` builds Feature-spec apps; `optimize` previews folds/dead cuts; `verify`/`gate`/`undo` check and recover. Call `rheo-help` once for the compact guide (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -513,6 +515,11 @@ fn hint_text(
         "follow-up (read-only, not applied):\n  checked: {checked} changed units, {files} files, {} hints\n",
         hints.len()
     );
+    let unparsed_total = hints
+        .iter()
+        .filter(|hint| hint["kind"] == "unparsed_claim")
+        .count();
+    let mut unparsed_shown = 0usize;
     for hint in hints {
         let id = hint["id"].as_str().unwrap_or("h_");
         let kind = hint["kind"].as_str().unwrap_or("hint");
@@ -585,6 +592,10 @@ fn hint_text(
                 }
             }
             "unparsed_claim" => {
+                if unparsed_shown >= 4 {
+                    continue;
+                }
+                unparsed_shown += 1;
                 text.push_str(&format!(
                     "  hint {id} [unparsed_claim] {file}:{} — {}\n",
                     hint["line"].as_u64().unwrap_or(0),
@@ -606,6 +617,12 @@ fn hint_text(
             }
             _ => {}
         }
+    }
+    if unparsed_total > unparsed_shown {
+        text.push_str(&format!(
+            "  … {} more unparsed_claim hint(s); see structured follow_up.hints\n",
+            unparsed_total - unparsed_shown
+        ));
     }
     if skipped > 0 || losers > 0 {
         text.push_str(&format!(
@@ -1090,6 +1107,20 @@ fn follow_up_for_edit(
         }
     }
 
+    hints.sort_by_key(|hint| {
+        let rank = match hint.get("kind").and_then(Value::as_str).unwrap_or("") {
+            "rewrite" => 0,
+            "duplicate" => 1,
+            "finding" => 2,
+            "coverage" => 3,
+            "broken_link" => 4,
+            "stale_anchor" => 5,
+            "duplicate_heading" => 6,
+            "unparsed_claim" => 9,
+            _ => 7,
+        };
+        (rank, hint.get("id").and_then(Value::as_str).unwrap_or("").to_string())
+    });
     let status = if !hints.is_empty() {
         "suggestions"
     } else {
@@ -1171,12 +1202,24 @@ fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
             object.insert(key.to_string(), value.clone());
         }
     }
-    for key in ["receipt", "oracle", "diff_summary", "next"] {
+    for key in [
+        "receipt",
+        "oracle",
+        "diff_summary",
+        "accepted",
+        "impact",
+        "warnings",
+        "tips",
+        "next",
+    ] {
         if key == "receipt" {
             if let Some(summary) = report.get("receipt") {
                 object.insert("receipt_summary".to_string(), summary.clone());
             }
         } else if let Some(value) = report.get(key) {
+            if key == "warnings" && object.contains_key(key) {
+                continue;
+            }
             object.insert(key.to_string(), value.clone());
         }
     }
@@ -1201,13 +1244,45 @@ fn attach_preview_fields(mut structured: Value, preview: &Value, root: Option<&s
             object.insert(key.clone(), value.clone());
         }
     }
-    for key in ["oracle", "diff_summary", "next"] {
+    for key in [
+        "oracle",
+        "diff_summary",
+        "accepted",
+        "impact",
+        "warnings",
+        "tips",
+        "next",
+    ] {
         if let Some(value) = report.get(key) {
             object.insert(key.to_string(), value.clone());
         }
     }
     object.insert("report".to_string(), report);
     structured
+}
+
+fn append_write_tips(content: String, structured: &Value) -> String {
+    let Some(tips) = structured
+        .get("report")
+        .and_then(|report| report.get("tips"))
+        .and_then(Value::as_array)
+    else {
+        return content;
+    };
+    if tips.is_empty() {
+        return content;
+    }
+    let mut out = content;
+    if !out.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str("\n--- rheo write tips ---\n");
+    for tip in tips {
+        let kind = tip.get("kind").and_then(Value::as_str).unwrap_or("tip");
+        let text = tip.get("text").and_then(Value::as_str).unwrap_or("");
+        out.push_str(&format!("- [{kind}] {text}\n"));
+    }
+    out
 }
 
 fn attach_suite_warning(
@@ -1339,16 +1414,24 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             "isError": true
         }));
     }
-    if matches!(operation, crate::operations::Operation::Help) {
+    if matches!(operation, crate::operations::Operation::Help { .. }) {
+        let full = matches!(
+            operation,
+            crate::operations::Operation::Help { full: true }
+        );
         let started = Instant::now();
-        let text = rheo_host::readme_text();
+        let text = if full {
+            rheo_host::readme_text()
+        } else {
+            rheo_host::mcp_guide()
+        };
         log_usage(canonical, started.elapsed().as_millis(), false, None);
         return Ok(json!({
             "content": [{"type": "text", "text": text}],
             "structuredContent": {
                 "status": "ok",
                 "operation": canonical,
-                "body": text,
+                "chars": text.len(),
                 "is_error": false
             },
             "isError": false
@@ -1521,6 +1604,15 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 "is_error": is_error,
             })
         });
+        if matches!(canonical, "read" | "grep")
+            && let Ok(report) = serde_json::from_str::<Value>(result.stdout.trim())
+        {
+            content = if canonical == "read" {
+                rheo_host::insight::render_read(&report)
+            } else {
+                rheo_host::insight::render_grep(&report)
+            };
+        }
         if let Some((_, value)) = follow_up
             && let Some(object) = structured.as_object_mut()
         {
@@ -1541,6 +1633,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         };
         let stats = sessions.stats(&root_path);
         let structured = attach_view(attach_snapshot(structured, snapshot), stats);
+        let content = append_write_tips(content, &structured);
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
         return Ok(json!({
             "content": [{"type": "text", "text": content}],
@@ -1631,6 +1724,15 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             "is_error": is_error,
         })
     });
+    if matches!(canonical, "read" | "grep")
+        && let Ok(report) = serde_json::from_str::<Value>(&stdout_text)
+    {
+        content = if canonical == "read" {
+            rheo_host::insight::render_read(&report)
+        } else {
+            rheo_host::insight::render_grep(&report)
+        };
+    }
     if let Some((_, value)) = follow_up
         && let Some(object) = structured.as_object_mut()
     {
@@ -1640,6 +1742,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let structured = attach_edit_intent(structured, &operation);
     let structured = attach_receipt_fields(structured, &stdout_text);
     let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
+    let content = append_write_tips(content, &structured);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],

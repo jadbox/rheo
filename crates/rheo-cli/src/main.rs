@@ -34,6 +34,7 @@ mod fix;
 mod gate;
 mod generate;
 mod image;
+mod insight;
 mod json_out;
 mod ledger_io;
 mod library;
@@ -307,6 +308,8 @@ fn run() -> Result<ExitCode, String> {
             return ask::ask_command(&raw[1..]);
         }
         Some("move") => return movement::command(&raw[1..]),
+        Some("read") => return insight::read_command(&raw[1..]),
+        Some("grep") => return insight::grep_command(&raw[1..]),
         Some("inspect-media") => return image::inspect_media_command(&raw[1..]),
         Some("tool") => return tool::command(&raw[1..]),
         Some("audit") => {
@@ -1210,6 +1213,8 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "ask" => ask::ask_command(&help),
+        "read" => insight::read_command(&help),
+        "grep" => insight::grep_command(&help),
         "add" => library::add_command(&help),
         "ls" => library::ls_command(&help),
         "rm" => library::rm_command(&help),
@@ -1238,6 +1243,8 @@ fn print_help() {
 Usage:
   rheo "<question>" [--root DIR]          the simple question form
   rheo tool <verb> ...                    read/grep/glob/plan/replace/download/fetch/search
+  rheo read <path> [--start N] [--end N] [--function NAME] [--root DIR] [--json]
+  rheo grep <pattern> [path] [--regex] [--ignore-case] [--limit N] [--context N] [--root DIR] [--json]
   rheo ask <source> "<question>" [-p "<question>" ...] [options]
   rheo -p "<question>" [<source>] [options]
   rheo <file.rhl> -p "<query>" [--json] [--proof]

@@ -879,6 +879,7 @@ nothing is written without `--write` (CLI) or `edit` (MCP).
 | Want | Command | Exit |
 |---|---|---|
 | What is this tree? | `rheo ask "report ./"` | 0 |
+| Read/search with structural insight | `rheo read <path> [--function NAME]`; `rheo grep <pattern> [path]` | 0/1 |
 | What does this function do? | `rheo ask "explain src/lib.rs"` | 0 |
 | Does the body match its docs? | `rheo ask "check src/lib.rs:main"` | 0/2 |
 | Is this goal witnessed? | `rheo receipt --assess src/lib.rs:main --goal "returns the sum"` | 0/1/2 |
@@ -1042,14 +1043,18 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-The registry advertises **`rheo-help`** first, then **`ask`**, **`review`**,
-**`edit`**, **`optimize`**, **`summarize`**, **`generate_code`**, **`move`**,
-**`inspect_media`**, plus the canonical **`change`** (edit/optimize/generate
-over one `ChangePlan`), **`undo`**, **`verify`**, and read-only **`gate`**
-tools. The server is named `rheo`, so agents see `rheo.ask` — no double prefix.
-`rheo-help` takes no arguments and returns the build git hash and version
-followed by this `README.md`; call it first to discover the tools and
-code-workflow recipes. `ask` is read-only: while coding use the typed `review`
+The registry advertises **`rheo-help`** first, then **`read`**, **`grep`**,
+**`ask`**, **`review`**, **`edit`**, **`optimize`**, **`summarize`**,
+**`generate_code`**, **`move`**, **`inspect_media`**, plus the canonical
+**`change`** (edit/optimize/generate over one `ChangePlan`), **`undo`**,
+**`verify`**, and read-only **`gate`** tools. The server is named `rheo`, so
+agents see `rheo.ask` — no double prefix. `rheo-help` takes no arguments and
+returns the build git hash and a compact operating guide (pass `full: true`
+for this README); call it once to discover the read/grep-first workflow.
+`read` returns the requested content plus outline/contract/coverage insights,
+hashes, and next calls; `grep` groups matches by function or heading with next
+reads. Write responses include `accepted`, `impact`, `tips`, `next`, and
+`follow_up` hints. `ask` is read-only: while coding use the typed `review`
 tool (`path`, `mode: audit|explain|check|report`, optional `function` for
 `explain`/`check`) or `ask` with `audit <path>`, `explain <path>[:<fn>]`,
 `check <path>[:<fn>]`, and `report <dir>`; it also answers
@@ -1088,8 +1093,9 @@ witness. Hyphenated aliases (`rheo-ask`, `rheo-review`, `rheo-edit`,
 `rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases,
 `read_image` and `read_screenshot` alias `inspect_media`, and `RHEO_BIN` is the
 explicit diagnostic override. The service `/mcp` endpoint also exposes
-`rheo-help` and the order-connector tool `rheo_connect` (`forms`, optional
-`plan` request, `consumer` = `plan`/`answer`/`test`, and `model_dir`). Calls
+`rheo-help`, `rheo_read`/`rheo_grep` (the same structural insight views),
+and the order-connector tool `rheo_connect` (`forms`, optional `plan` request,
+`consumer` = `plan`/`answer`/`test`, and `model_dir`). Calls
 execute in-process through one typed dispatcher and return
 `structuredContent` beside text. A refusal returns `isError: true` and the
 named reason.

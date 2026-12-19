@@ -85,3 +85,28 @@
   lib 143 passed; `application_plan` 8 passed; CLI `generate` 8 passed with the
   known pre-existing `generate_write_applies_through_the_gate_and_then_reports_no_changes`
   failure unchanged (expected 11 tests vs 7).
+- `[x]` **V4.3 — Insight read/grep, actionable write tips, and MCP adoption.**
+  A subagent audit of `rheo mcp serve` found `rheo-help` was 76 KB, the catalog
+  lacked `read`/`grep`, write `follow_up` hid actionable hints behind
+  `unparsed_claim` noise, and write responses had no explicit accepted/impact
+  summary. Added `rheo-host::insight` with `read_report`/`grep_report` and
+  renderers: `read` returns requested content plus kind/language, span, outline,
+  function contract/coverage/duplicate/risk insights, content/function hashes,
+  and concrete next calls; `grep` groups matches by enclosing function or
+  Markdown section with per-file insights, regex/ignore-case/context/limits,
+  and next reads. Exposed as `rheo read`/`rheo grep`, MCP tools `read`/`grep`
+  on `rheo mcp serve`, and `rheo_read`/`rheo_grep` on service `/mcp`.
+  `rheo-help` now returns a compact operating guide by default with
+  `full:true` for README; initialize instructions lead with read/grep and the
+  preview→write→verify loop. `write_report` adds `accepted`, `impact`, and
+  `tips` (`accepted`, `impact`, `consideration`, `next`) to structured reports
+  and text content for applied/preview/refused writes; MCP exposes `accepted`,
+  `impact`, and `tips` top-level; follow-up hints rank rewrite/finding/link
+  hints before unparsed claims and compact repeated claim noise. Falsifiers:
+  `rheo-host --lib insight::tests::*`;
+  `rheo-host --lib write_report::tests::*`;
+  `rheo-cli --test tool_command read_and_grep_return_content_with_structural_insight`;
+  `rheo-cli --test mcp mcp_help_read_grep_and_write_tips_guide_the_agent`;
+  `rheo-cli --test mcp` (34 passed);
+  `rheo-serve --test serve openai_chat_and_mcp_tools_and_resources`;
+  `rheo-serve --lib` (55 passed); clippy `-D warnings` clean for touched crates.

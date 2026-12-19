@@ -2548,3 +2548,146 @@ fn ask_followups_resolve_through_typed_session_state() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
+    let dir = git_crate("insight-mcp");
+    let after = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sum() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n";
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+        json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"rheo-help","arguments":{}}
+        }),
+        json!({
+            "jsonrpc":"2.0","id":4,"method":"tools/call",
+            "params":{"name":"rheo-help","arguments":{"full":true}}
+        }),
+        json!({
+            "jsonrpc":"2.0","id":5,"method":"tools/call",
+            "params":{"name":"read","arguments":{"path":"src/lib.rs","function":"total","root":root}}
+        }),
+        json!({
+            "jsonrpc":"2.0","id":6,"method":"tools/call",
+            "params":{"name":"grep","arguments":{"pattern":"total","root":root}}
+        }),
+        json!({
+            "jsonrpc":"2.0","id":7,"method":"tools/call",
+            "params":{"name":"change","arguments":{"path":"src/lib.rs","content":after,"goal":"total returns the sum of values","root":root,"write":false}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    let reply = |id: u64| -> &Value {
+        responses
+            .iter()
+            .find(|response| response["id"] == id)
+            .unwrap_or_else(|| panic!("missing response {id}: {responses:?}"))
+    };
+    let instructions = reply(1)["result"]["instructions"]
+        .as_str()
+        .expect("instructions");
+    assert!(instructions.contains("read"), "{instructions}");
+    assert!(instructions.contains("grep"), "{instructions}");
+    assert!(instructions.len() < 1600, "instructions too long: {}", instructions.len());
+    let tools = reply(2)["result"]["tools"].as_array().expect("tools");
+    let names: Vec<&str> = tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    for name in ["read", "grep", "ask", "review", "change"] {
+        assert!(names.contains(&name), "missing {name}: {names:?}");
+    }
+    let read_pos = names.iter().position(|name| *name == "read").unwrap();
+    let ask_pos = names.iter().position(|name| *name == "ask").unwrap();
+    assert!(read_pos < ask_pos, "read should lead the catalog: {names:?}");
+
+    let compact = reply(3)["result"]["content"][0]["text"]
+        .as_str()
+        .expect("help");
+    assert!(compact.len() < 5000, "help should be compact: {}", compact.len());
+    assert!(compact.contains("# Rheo — the Language Derivation Engine (LDE)"));
+    assert!(compact.contains("read <path>"), "{compact}");
+    assert!(!compact.contains("## Quick start"), "{compact}");
+    let full = reply(4)["result"]["content"][0]["text"]
+        .as_str()
+        .expect("full help");
+    assert!(full.contains("## Quick start"), "full help lacks README: {full}");
+    assert!(full.len() > compact.len());
+
+    let read = &reply(5)["result"];
+    assert_eq!(read["isError"], false, "{read}");
+    let read_json = &read["structuredContent"];
+    assert_eq!(read_json["kind"], "code", "{read_json}");
+    assert_eq!(read_json["path"], "src/lib.rs", "{read_json}");
+    assert!(read_json["content"].as_str().unwrap().contains("pub fn total"));
+    assert!(read_json["function_hashes"]["total"].is_string(), "{read_json}");
+    assert!(
+        read_json["insights"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()),
+        "{read_json}"
+    );
+    let read_text = read["content"][0]["text"].as_str().expect("read text");
+    assert!(read_text.contains("rheo insight: src/lib.rs"), "{read_text}");
+    assert!(read_text.contains("pub fn total"), "{read_text}");
+
+    let grep = &reply(6)["result"];
+    assert_eq!(grep["isError"], false, "{grep}");
+    let grep_json = &grep["structuredContent"];
+    let files = grep_json["files"].as_array().expect("files");
+    let source = files
+        .iter()
+        .find(|file| file["path"] == "src/lib.rs")
+        .expect("lib.rs");
+    assert!(
+        source["matches"][0]["symbol"]["name"] == "total",
+        "{grep_json}"
+    );
+    assert!(
+        grep_json["next"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["tool"] == "read")),
+        "{grep_json}"
+    );
+
+    let change = &reply(7)["result"];
+    assert_eq!(change["isError"], false, "{change}");
+    let structured = &change["structuredContent"];
+    assert_eq!(structured["status"], "preview", "{structured}");
+    assert_eq!(structured["accepted"]["status"], "preview", "{structured}");
+    assert!(
+        structured["impact"]["summary"]
+            .as_str()
+            .is_some_and(|summary| summary.contains("src/lib.rs")),
+        "{structured}"
+    );
+    assert!(
+        structured["tips"]
+            .as_array()
+            .is_some_and(|tips| tips.iter().any(|tip| tip["kind"] == "accepted")),
+        "{structured}"
+    );
+    let change_text = change["content"][0]["text"].as_str().expect("change text");
+    assert!(change_text.contains("rheo write tips"), "{change_text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

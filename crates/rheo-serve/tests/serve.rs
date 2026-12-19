@@ -281,6 +281,8 @@ fn openai_chat_and_mcp_tools_and_resources() {
         .map(|tool| tool["name"].as_str().unwrap().to_string())
         .collect();
     assert!(names.contains(&"rheo_query".to_string()));
+    assert!(names.contains(&"rheo_read".to_string()));
+    assert!(names.contains(&"rheo_grep".to_string()));
     assert!(names.contains(&"rheo_list_resources".to_string()));
     assert!(names.contains(&"rheo-help".to_string()));
 
@@ -344,6 +346,47 @@ fn openai_chat_and_mcp_tools_and_resources() {
     let help_text = help["result"]["content"][0]["text"].as_str().expect("help");
     assert!(help_text.starts_with("git "), "{help_text}");
     assert!(help_text.contains("# Rheo — the Language Derivation Engine (LDE)"));
+    assert!(help_text.contains("read <path>"), "{help_text}");
+    assert!(help_text.len() < 5000, "compact help too long: {}", help_text.len());
+
+    let (status, full) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"rheo-help","arguments":{"full":true}}})),
+    );
+    assert_eq!(status, 200);
+    let full_text = full["result"]["content"][0]["text"].as_str().expect("full help");
+    assert!(full_text.contains("## Quick start"), "{full_text}");
+
+    let (status, read) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rheo_read","arguments":{"path":"notes.txt"}}})),
+    );
+    assert_eq!(status, 200);
+    let read_json: Value = serde_json::from_str(
+        read["result"]["content"][0]["text"].as_str().expect("read text"),
+    )
+    .expect("read json");
+    assert_eq!(read_json["status"], "ok", "{read_json}");
+    assert!(
+        matches!(read_json["kind"].as_str(), Some("prose" | "text")),
+        "{read_json}"
+    );
+    assert!(read_json["content"].as_str().unwrap().contains("hello resource"));
+
+    let (status, grep) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"rheo_grep","arguments":{"pattern":"hello"}}})),
+    );
+    assert_eq!(status, 200);
+    let grep_json: Value = serde_json::from_str(
+        grep["result"]["content"][0]["text"].as_str().expect("grep text"),
+    )
+    .expect("grep json");
+    assert_eq!(grep_json["status"], "ok", "{grep_json}");
+    assert!(grep_json["total_matches"].as_u64().unwrap_or(0) >= 1, "{grep_json}");
 }
 
 #[test]

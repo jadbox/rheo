@@ -34,6 +34,28 @@ pub(crate) struct AskArgs {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct ReadArgs {
+    pub path: String,
+    pub start_line: Option<usize>,
+    pub end_line: Option<usize>,
+    pub function: Option<String>,
+    pub root: Option<String>,
+    pub json: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct GrepArgs {
+    pub pattern: String,
+    pub path: Option<String>,
+    pub regex: bool,
+    pub ignore_case: bool,
+    pub limit: usize,
+    pub context_lines: usize,
+    pub root: Option<String>,
+    pub json: bool,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct ReviewArgs {
     pub path: String,
     pub mode: String,
@@ -123,6 +145,8 @@ pub(crate) struct GateArgs {
 #[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Ask(AskArgs),
+    Read(ReadArgs),
+    Grep(GrepArgs),
     Review(ReviewArgs),
     Edit(EditArgs),
     Optimize(OptimizeArgs),
@@ -133,7 +157,7 @@ pub(crate) enum Operation {
     Undo(UndoArgs),
     Verify(VerifyArgs),
     Gate(GateArgs),
-    Help,
+    Help { full: bool },
     Demo { dir: String },
 }
 
@@ -141,6 +165,8 @@ impl Operation {
     pub(crate) fn canonical_name(&self) -> &'static str {
         match self {
             Self::Ask(_) => "ask",
+            Self::Read(_) => "read",
+            Self::Grep(_) => "grep",
             Self::Review(_) => "review",
             Self::Edit(_) => "edit",
             Self::Optimize(_) => "optimize",
@@ -151,7 +177,7 @@ impl Operation {
             Self::Undo(_) => "undo",
             Self::Verify(_) => "verify",
             Self::Gate(_) => "gate",
-            Self::Help => "rheo-help",
+            Self::Help { .. } => "rheo-help",
             Self::Demo { .. } => "demo",
         }
     }
@@ -159,6 +185,8 @@ impl Operation {
     pub(crate) fn root(&self) -> Option<&str> {
         match self {
             Self::Ask(args) => args.root.as_deref(),
+            Self::Read(args) => args.root.as_deref(),
+            Self::Grep(args) => args.root.as_deref(),
             Self::Review(args) => args.root.as_deref(),
             Self::Edit(args) => args.root.as_deref(),
             Self::Optimize(args) => args.root.as_deref(),
@@ -169,7 +197,7 @@ impl Operation {
             Self::Undo(args) => args.root.as_deref(),
             Self::Verify(args) => args.root.as_deref(),
             Self::Gate(args) => args.root.as_deref(),
-            Self::Help => None,
+            Self::Help { .. } => None,
             Self::Demo { .. } => None,
         }
     }
@@ -263,6 +291,49 @@ impl Operation {
                     args_out.push(roles.clone());
                 }
                 args_out
+            }
+            Self::Read(args) => {
+                let mut out = vec!["read".to_string(), args.path.clone()];
+                if let Some(start) = args.start_line {
+                    out.push("--start".to_string());
+                    out.push(start.to_string());
+                }
+                if let Some(end) = args.end_line {
+                    out.push("--end".to_string());
+                    out.push(end.to_string());
+                }
+                if let Some(function) = &args.function {
+                    out.push("--function".to_string());
+                    out.push(function.clone());
+                }
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out
+            }
+            Self::Grep(args) => {
+                let mut out = vec!["grep".to_string(), args.pattern.clone()];
+                if let Some(path) = &args.path {
+                    out.push(path.clone());
+                }
+                if args.regex {
+                    out.push("--regex".to_string());
+                }
+                if args.ignore_case {
+                    out.push("--ignore-case".to_string());
+                }
+                if args.limit != 50 {
+                    out.push("--limit".to_string());
+                    out.push(args.limit.to_string());
+                }
+                if args.context_lines > 0 {
+                    out.push("--context".to_string());
+                    out.push(args.context_lines.to_string());
+                }
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out
             }
             Self::Review(args) => vec!["ask".to_string(), review_question(args)],
             Self::Edit(args) => {
@@ -438,7 +509,7 @@ impl Operation {
                 out.push(args.plan.clone());
                 out
             }
-            Self::Help => vec!["help".to_string()],
+            Self::Help { .. } => vec!["help".to_string()],
             Self::Demo { dir } => vec!["demo".to_string(), dir.clone()],
         }
     }
@@ -450,6 +521,8 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "optimize" | "simplify" | "condense" => Some("optimize"),
         "summarize" | "summarise" | "overview" => Some("summarize"),
         "ask" => Some("ask"),
+        "read" => Some("read"),
+        "grep" => Some("grep"),
         "inspect-media" | "inspect_media" => Some("inspect-media"),
         "tool" => Some("tool"),
         "audit" => Some("audit"),
@@ -481,6 +554,8 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
 pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
     match name {
         "ask" | "rheo_ask" | "rheo-ask" => Some("ask"),
+        "read" | "rheo_read" | "rheo-read" => Some("read"),
+        "grep" | "rheo_grep" | "rheo-grep" => Some("grep"),
         "review" | "rheo_review" | "rheo-review" | "code_review" => Some("review"),
         "edit" | "rheo_write" | "rheo-edit" => Some("edit"),
         "optimize" | "rheo_optimize" | "rheo-optimize" => Some("optimize"),
@@ -521,6 +596,25 @@ fn optional_text(arguments: &Value, key: &str) -> Option<String> {
 
 fn optional_bool(arguments: &Value, key: &str) -> bool {
     arguments.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn optional_usize(arguments: &Value, key: &str) -> Result<Option<usize>, String> {
+    let Some(value) = arguments.get(key) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    if let Some(number) = value.as_u64() {
+        return Ok(Some(number as usize));
+    }
+    if let Some(text) = value.as_str() {
+        return text
+            .parse::<usize>()
+            .map(Some)
+            .map_err(|_| format!("`{key}` expects a non-negative integer, got `{text}`"));
+    }
+    Err(format!("`{key}` expects a non-negative integer"))
 }
 
 fn optional_panels(arguments: &Value) -> Result<Option<String>, String> {
@@ -645,6 +739,33 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             root,
             session: optional_text(arguments, "session"),
         }),
+        "read" => Operation::Read(ReadArgs {
+            path: required_text(arguments, "path")
+                .or_else(|_| required_text(arguments, "filePath"))?,
+            start_line: optional_usize(arguments, "start_line")?,
+            end_line: optional_usize(arguments, "end_line")?,
+            function: optional_text(arguments, "function"),
+            root,
+            json: arguments
+                .get("json")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+        }),
+        "grep" => Operation::Grep(GrepArgs {
+            pattern: required_text(arguments, "pattern")?,
+            path: optional_text(arguments, "path").or_else(|| optional_text(arguments, "directory")),
+            regex: optional_bool(arguments, "regex"),
+            ignore_case: optional_bool(arguments, "ignore_case"),
+            limit: optional_usize(arguments, "limit")?.unwrap_or(50).clamp(1, 200),
+            context_lines: optional_usize(arguments, "context_lines")?
+                .unwrap_or(0)
+                .min(3),
+            root,
+            json: arguments
+                .get("json")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+        }),
         "review" => Operation::Review(parse_review(arguments, root)?),
         "edit" => Operation::Edit(parse_edit(arguments)?),
         "optimize" => Operation::Optimize(OptimizeArgs {
@@ -713,7 +834,9 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             test: optional_text(arguments, "test"),
             json: optional_bool(arguments, "json"),
         }),
-        "rheo-help" => Operation::Help,
+        "rheo-help" => Operation::Help {
+            full: optional_bool(arguments, "full"),
+        },
         "demo" => Operation::Demo {
             dir: required_text(arguments, "dir")?,
         },
@@ -858,10 +981,14 @@ where
 
 /// Execute one typed operation in-process for the resident MCP server.
 pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResult, String> {
-    if matches!(operation, Operation::Help) {
+    if matches!(operation, Operation::Help { .. }) {
         return Ok(InProcessResult {
             code: Ok(std::process::ExitCode::SUCCESS),
-            stdout: rheo_host::readme_text(),
+            stdout: if matches!(operation, Operation::Help { full: true }) {
+                rheo_host::readme_text()
+            } else {
+                rheo_host::mcp_guide()
+            },
             stderr: String::new(),
         });
     }
@@ -887,6 +1014,8 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
     let canonical = operation.canonical_name();
     let (result, stdout, stderr) = capture_io(|| match canonical {
         "ask" | "review" => crate::ask::ask_command(&args),
+        "read" => crate::insight::read_command(&args),
+        "grep" => crate::insight::grep_command(&args),
         "inspect_media" => crate::image::inspect_media_command(&args),
         "edit" => crate::receipt::heal_command(&args),
         "move" => crate::movement::command(&args),
@@ -919,9 +1048,52 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "rheo-help",
-            description: "Return the Rheo build git hash and version followed by README.md. Call first when entering a project or when unsure which Rheo tool to use; includes code-workflow recipes (audit, explain, check, report, summarize) and the write gates. Read-only; no arguments.",
+            description: "Return the build git hash and a compact MCP operating guide: start with read/grep, use review/ask for contracts and citations, preview with change before write:true. Call once when entering a project. Pass `full:true` for the complete README.",
             read_only: true,
-            schema: || (json!({}), &[]),
+            schema: || {
+                (
+                    json!({
+                        "full": {"type": "boolean", "description": "Return the full README instead of the compact guide. Default false.", "default": false}
+                    }),
+                    &[],
+                )
+            },
+        },
+        ToolSpec {
+            name: "read",
+            description: "Read a file or directory and return the requested content plus structural insight: code language/outline and function contract, coverage and duplicate findings; document headings and section span; content hashes for `expect_hashes`; and concrete `next` calls. Use this instead of a plain file read when working in Rheo: one call returns the bytes and the context needed to edit safely. Supports a line range or a function name.",
+            read_only: true,
+            schema: || {
+                (
+                    json!({
+                        "path": {"type": "string", "description": "File or directory path relative to `root`."},
+                        "start_line": {"type": "integer", "minimum": 1, "description": "Optional 1-based first line."},
+                        "end_line": {"type": "integer", "minimum": 1, "description": "Optional 1-based inclusive last line."},
+                        "function": {"type": "string", "description": "Optional function name; returns its full body range and contract/coverage insight."},
+                        "root": root_property()
+                    }),
+                    &["path"],
+                )
+            },
+        },
+        ToolSpec {
+            name: "grep",
+            description: "Search file contents under `root` or a path. Returns matches grouped by file, with enclosing function (range + contract/mechanism) or Markdown section for each match, per-file insight, and concrete `next` read/review calls. Default is fixed-string; set `regex` for regular expressions or `ignore_case` for case folding. Prefer this over a plain grep in Rheo sessions.",
+            read_only: true,
+            schema: || {
+                (
+                    json!({
+                        "pattern": {"type": "string", "description": "Literal text, or a regular expression when `regex` is true."},
+                        "path": {"type": "string", "description": "Optional file or directory scope relative to `root`."},
+                        "regex": {"type": "boolean", "description": "Treat `pattern` as a regular expression. Default false.", "default": false},
+                        "ignore_case": {"type": "boolean", "description": "Case-insensitive match. Default false.", "default": false},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches per file. Default 50."},
+                        "context_lines": {"type": "integer", "minimum": 0, "maximum": 3, "description": "Optional surrounding lines per match. Default 0."},
+                        "root": root_property()
+                    }),
+                    &["pattern"],
+                )
+            },
         },
         ToolSpec {
             name: "ask",

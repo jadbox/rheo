@@ -1,0 +1,1240 @@
+//! Insight-bearing read and grep views.
+//!
+//! A read returns the requested bytes plus structural context: language/kind,
+//! line span, outline, function contracts, coverage, duplicate warnings, and
+//! content hashes usable as `expect_hashes`. A grep groups matches by file and
+//! enclosing function or document section, with next reads/reviews.
+
+use crate::doc_outline;
+use crate::session::content_digest;
+use rheo_code::code_reader::{self, Language, Verb};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+const MAX_READ_BYTES: usize = 2 * 1024 * 1024;
+const MAX_GREP_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_GREP_FILES: usize = 2000;
+const MAX_OUTLINE: usize = 80;
+
+#[derive(Clone, Debug, Default)]
+pub struct ReadOptions {
+    pub start_line: Option<usize>,
+    pub end_line: Option<usize>,
+    pub function: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GrepOptions {
+    pub path: Option<String>,
+    pub regex: bool,
+    pub ignore_case: bool,
+    pub limit: usize,
+    pub context_lines: usize,
+}
+
+impl Default for GrepOptions {
+    fn default() -> Self {
+        Self {
+            path: None,
+            regex: false,
+            ignore_case: false,
+            limit: 50,
+            context_lines: 0,
+        }
+    }
+}
+
+fn canonical_root(root: &Path) -> Result<PathBuf, String> {
+    let root = if root.is_absolute() {
+        root.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|error| format!("cwd: {error}"))?
+            .join(root)
+    };
+    root.canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))
+}
+
+fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let candidate = if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        root.join(path)
+    };
+    let target = candidate
+        .canonicalize()
+        .map_err(|_| format!("path does not exist: {path}"))?;
+    if !target.starts_with(root) {
+        return Err(format!("path escapes root: {path}"));
+    }
+    Ok(target)
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let text = relative.to_string_lossy().replace('\\', "/");
+    if text.is_empty() {
+        ".".to_string()
+    } else {
+        text
+    }
+}
+
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
+fn line_count(source: &str) -> usize {
+    source.split_inclusive('\n').count()
+}
+
+fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, String), String> {
+    let lines: Vec<&str> = source.split_inclusive('\n').collect();
+    let total = lines.len();
+    let start = options.start_line.unwrap_or(1);
+    let end = options.end_line.unwrap_or(total);
+    if total == 0 {
+        if options.start_line.is_some() || options.end_line.is_some() {
+            return Err("range is outside an empty file (0 lines)".to_string());
+        }
+        return Ok((1, 0, String::new()));
+    }
+    if start == 0 {
+        return Err("`start_line` is 1-based".to_string());
+    }
+    if end < start {
+        return Err(format!(
+            "`end_line` ({end}) is before `start_line` ({start})"
+        ));
+    }
+    if start > total || end > total {
+        return Err(format!(
+            "range {start}..{end} is outside the file (1..{total})"
+        ));
+    }
+    let content = lines[start - 1..end].concat();
+    Ok((start, end, content))
+}
+
+/// Read a file or directory with structural insight attached.
+pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Value, String> {
+    let root = canonical_root(root)?;
+    let target = resolve_in_root(&root, path)?;
+    let relative_path = relative(&root, &target);
+    if target.is_dir() {
+        let mut entries: Vec<String> = std::fs::read_dir(&target)
+            .map_err(|error| format!("{}: {error}", target.display()))?
+            .flatten()
+            .map(|entry| {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                    format!("{name}/")
+                } else {
+                    name
+                }
+            })
+            .collect();
+        entries.sort();
+        let dirs = entries.iter().filter(|entry| entry.ends_with('/')).count();
+        let files = entries.len().saturating_sub(dirs);
+        let content = entries.join("\n");
+        let mut next = Vec::new();
+        for entry in entries.iter().take(5) {
+            let child = entry.trim_end_matches('/');
+            let child_path = if relative_path == "." {
+                child.to_string()
+            } else {
+                format!("{relative_path}/{child}")
+            };
+            next.push(json!({
+                "tool": "read",
+                "arguments": {"path": child_path, "root": root.display().to_string()},
+                "why": if entry.ends_with('/') { "list directory" } else { "read file with insights" },
+            }));
+        }
+        return Ok(json!({
+            "status": "ok",
+            "path": relative_path,
+            "kind": "directory",
+            "root": root.display().to_string(),
+            "content": content,
+            "entries": entries,
+            "insights": [{"kind": "summary", "text": format!("directory: {dirs} subdirector(y/ies), {files} file(s)")}],
+            "next": next,
+        }));
+    }
+    let source = read_text_file(&target)?;
+    let total = line_count(&source);
+    let adapter = code_reader::adapter_for(&target);
+    if options.function.is_some() && (options.start_line.is_some() || options.end_line.is_some()) {
+        return Err("use either `function` or `start_line`/`end_line`, not both".to_string());
+    }
+    let (start, end, content) = if let Some(function) = &options.function {
+        let Some(adapter) = adapter else {
+            return Err(format!(
+                "`{relative_path}` is not a source file with an adapter"
+            ));
+        };
+        let Some(language) = adapter.language else {
+            return Err(format!(
+                "`{relative_path}` has no read pass for {}; {}",
+                adapter.name,
+                adapter.capabilities()
+            ));
+        };
+        if !adapter.has(Verb::Read) {
+            return Err(format!(
+                "`{relative_path}` has no read pass for {}; {}",
+                adapter.name,
+                adapter.capabilities()
+            ));
+        }
+        let (start, end) = code_reader::function_line_range(language, &source, function)
+            .ok_or_else(|| {
+                code_reader::not_a_function(
+                    language,
+                    &source,
+                    function,
+                    &format!("`{relative_path}`"),
+                )
+            })?;
+        let lines: Vec<&str> = source.split_inclusive('\n').collect();
+        let selected = lines
+            .get(start.saturating_sub(1)..end.min(lines.len()))
+            .map(|slice| slice.concat())
+            .unwrap_or_default();
+        (start, end, selected)
+    } else {
+        selected_range(&source, options)?
+    };
+    let kind = classify_kind(&target, adapter);
+    let language = adapter.and_then(|adapter| adapter.language.map(|language| language.name()));
+    let mut outline = Vec::new();
+    let mut insights = Vec::new();
+    let mut next = Vec::new();
+    let mut function_hashes = serde_json::Map::new();
+    if let Some(adapter) = adapter {
+        let language = adapter.language;
+        if let Some(language) = language {
+            let audit = if adapter.has(Verb::Read) {
+                code_reader::audit(language, &source)
+            } else {
+                Vec::new()
+            };
+            let explained = audit
+                .iter()
+                .filter(|function| function.outcome.is_ok())
+                .count();
+            if !audit.is_empty() {
+                insights.push(json!({
+                    "kind": "summary",
+                    "text": format!(
+                        "{}: {} function(s), {} explained, {} refused",
+                        adapter.name,
+                        audit.len(),
+                        explained,
+                        audit.len().saturating_sub(explained)
+                    )
+                }));
+            } else if !adapter.has(Verb::Read) {
+                insights.push(json!({
+                    "kind": "summary",
+                    "text": format!("{}: no `read` pass; {}", adapter.name, adapter.capabilities())
+                }));
+            }
+            let focus = options.function.as_deref().or_else(|| {
+                if options.start_line.is_some() || options.end_line.is_some() {
+                    audit
+                        .iter()
+                        .find(|function| {
+                            code_reader::function_line_range(language, &source, &function.name)
+                                .is_some_and(|(first, last)| first <= end && last >= start)
+                        })
+                        .map(|function| function.name.as_str())
+                } else {
+                    None
+                }
+            });
+            for (index, function) in audit.iter().enumerate() {
+                let range = code_reader::function_line_range(language, &source, &function.name);
+                if index < MAX_OUTLINE {
+                    let summary = match &function.outcome {
+                        Ok(line) => truncate(line, 180),
+                        Err(reason) => format!("refused: {}", truncate(reason, 160)),
+                    };
+                    outline.push(json!({
+                        "kind": "function",
+                        "name": function.name,
+                        "line": function.line,
+                        "start_line": range.map(|pair| pair.0),
+                        "end_line": range.map(|pair| pair.1),
+                        "summary": summary,
+                    }));
+                }
+                if let Some(slice) = code_reader::function_source(language, &source, &function.name)
+                {
+                    function_hashes.insert(
+                        function.name.clone(),
+                        json!(content_digest(slice.as_bytes())),
+                    );
+                }
+            }
+            if audit.len() > MAX_OUTLINE {
+                insights.push(json!({
+                    "kind": "truncated",
+                    "text": format!("outline shows {MAX_OUTLINE} of {} functions; use review audit for the full list", audit.len())
+                }));
+            }
+            if adapter.has(Verb::Check) {
+                match crate::update::check_file(&target) {
+                    Ok(report) => {
+                        if !report.not_exact.is_empty() {
+                            insights.push(json!({
+                                "kind": "finding",
+                                "text": format!(
+                                    "check: {} documented contract(s) differ from the body: {}",
+                                    report.not_exact.len(),
+                                    report.not_exact.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
+                                )
+                            }));
+                        }
+                        if !report.refused.is_empty() {
+                            let reasons: Vec<String> = report
+                                .refused
+                                .iter()
+                                .take(3)
+                                .map(|(name, reason)| format!("{name}: {reason}"))
+                                .collect();
+                            insights.push(json!({
+                                "kind": "consideration",
+                                "text": format!("check refused {} bod(ies): {}", report.refused.len(), reasons.join("; "))
+                            }));
+                        }
+                        if !report.unread.is_empty() {
+                            insights.push(json!({
+                                "kind": "consideration",
+                                "text": format!("check found {} unread bod(ies): {}", report.unread.len(), report.unread.iter().take(4).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", "))
+                            }));
+                        }
+                        if report.not_exact.is_empty()
+                            && report.refused.is_empty()
+                            && report.unread.is_empty()
+                            && !report.exact.is_empty()
+                        {
+                            insights.push(json!({
+                                "kind": "check",
+                                "text": format!("check: {} bod(ies) round-trip exact", report.exact.len())
+                            }));
+                        }
+                    }
+                    Err(reason) => {
+                        insights.push(json!({
+                            "kind": "consideration",
+                            "text": format!("check unavailable: {reason}")
+                        }));
+                    }
+                }
+            }
+            if let Some(name) = focus {
+                let found = audit.iter().find(|function| function.name == name);
+                let line = found.map(|function| function.line).unwrap_or(0);
+                if let Some(function) = found {
+                    match &function.outcome {
+                        Ok(line) => insights.push(json!({
+                            "kind": "contract",
+                            "line": function.line,
+                            "text": line.clone(),
+                        })),
+                        Err(reason) => insights.push(json!({
+                            "kind": "refusal",
+                            "line": function.line,
+                            "text": reason.clone(),
+                        })),
+                    }
+                }
+                if let Some(doc) = code_reader::documented_contract(language, &source, name) {
+                    insights.push(json!({
+                        "kind": "documented_contract",
+                        "line": line,
+                        "text": truncate(&doc, 260),
+                    }));
+                }
+                if let Some(verdict) =
+                    code_reader::documented_contract_verdict(language, &source, name, &target)
+                {
+                    let (kind, text) = match verdict {
+                        rheo_reason::contract::Verdict::Satisfied => (
+                            "contract",
+                            "documented contract satisfied by the body".to_string(),
+                        ),
+                        rheo_reason::contract::Verdict::Violated { law, .. } => {
+                            ("finding", format!("documented contract violated: {law}"))
+                        }
+                        rheo_reason::contract::Verdict::Refused(reason) => {
+                            ("finding", format!("documented contract refused: {reason}"))
+                        }
+                    };
+                    insights.push(json!({
+                        "kind": kind,
+                        "line": line,
+                        "text": text,
+                    }));
+                }
+                if let Some(risk) = code_reader::body_contract(language, &source, name) {
+                    insights.push(json!({"kind": "risk", "line": line, "text": risk}));
+                }
+                if language == Language::Rust
+                    && let Some(crate_dir) = cargo_root(&target)
+                {
+                    let bare = name.rsplit('.').next().unwrap_or(name);
+                    let covered = crate::update::covering_test(&crate_dir, bare);
+                    insights.push(json!({
+                        "kind": "coverage",
+                        "line": line,
+                        "text": if covered {
+                            format!("covering test references `{bare}`")
+                        } else {
+                            format!("no crate test names `{bare}`; add or strengthen a covering test")
+                        }
+                    }));
+                }
+                let bare = name.rsplit('.').next().unwrap_or(name);
+                let refs: Vec<usize> = source
+                    .lines()
+                    .enumerate()
+                    .filter(|(index, text_line)| {
+                        *index + 1 != line
+                            && text_line
+                                .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                                .any(|word| word == bare)
+                    })
+                    .map(|(index, _)| index + 1)
+                    .collect();
+                if !refs.is_empty() {
+                    insights.push(json!({
+                        "kind": "references",
+                        "line": line,
+                        "text": format!("`{bare}` appears on line(s) {}", refs.iter().take(8).map(ToString::to_string).collect::<Vec<_>>().join(", ")),
+                    }));
+                }
+                if language == Language::Rust {
+                    let facts = rheo_rust::census::bodies_in_source(&target, &source);
+                    for group in rheo_rust::census::duplicate_groups(&facts) {
+                        if group.members.iter().any(|member| {
+                            member.ends_with(&format!(":{name}"))
+                                || member.ends_with(&format!(":{bare}"))
+                        }) {
+                            insights.push(json!({
+                                "kind": "duplicate",
+                                "text": format!("duplicate body group: {}", group.members.join(", "))
+                            }));
+                        }
+                    }
+                }
+                next.push(json!({
+                    "tool": "review",
+                    "arguments": {"path": relative_path, "mode": "check", "function": name, "root": root.display().to_string()},
+                    "why": "verify the documented contract and body together",
+                }));
+                next.push(json!({
+                    "tool": "grep",
+                    "arguments": {"pattern": bare, "path": relative_path, "root": root.display().to_string()},
+                    "why": "find callers and references in this file",
+                }));
+            } else if options.function.is_none() {
+                next.push(json!({
+                    "tool": "review",
+                    "arguments": {"path": relative_path, "mode": "check", "root": root.display().to_string()},
+                    "why": "check body/doc contracts across the file",
+                }));
+                next.push(json!({
+                    "tool": "review",
+                    "arguments": {"path": relative_path, "mode": "explain", "root": root.display().to_string()},
+                    "why": "explain every function's contract and mechanism",
+                }));
+            }
+        } else {
+            insights.push(json!({
+                "kind": "summary",
+                "text": format!("{} source: no read adapter yet; {}", adapter.name, adapter.capabilities())
+            }));
+        }
+    } else if code_reader::is_prose_path(&target) {
+        let outline_data = doc_outline::outline(&source);
+        let headings = &outline_data.markdown_headings;
+        let total = line_count(&source);
+        for heading in headings.iter().take(MAX_OUTLINE) {
+            let end = headings
+                .iter()
+                .find(|next| next.line > heading.line)
+                .map(|next| next.line.saturating_sub(1))
+                .unwrap_or(total);
+            outline.push(json!({
+                "kind": "heading",
+                "level": heading.level,
+                "title": heading.title,
+                "line": heading.line,
+                "start_line": heading.line,
+                "end_line": end,
+            }));
+        }
+        insights.push(json!({
+            "kind": "summary",
+            "text": format!(
+                "prose document: {total} line(s), {} heading(s), {} code region(s), {} theory block(s)",
+                headings.len(),
+                outline_data.code_regions.len(),
+                outline_data.theory_blocks.len()
+            )
+        }));
+        if let Some(section) = headings.iter().rev().find(|heading| heading.line <= end) {
+            let section_end = headings
+                .iter()
+                .find(|next| next.line > section.line)
+                .map(|next| next.line.saturating_sub(1))
+                .unwrap_or(total);
+            insights.push(json!({
+                "kind": "section",
+                "line": section.line,
+                "text": format!("range sits in section `{}` (lines {}-{})", section.title, section.line, section_end)
+            }));
+        }
+        next.push(json!({
+            "tool": "summarize",
+            "arguments": {"path": relative_path, "root": root.display().to_string()},
+            "why": "quick labelled digest of the document"
+        }));
+        next.push(json!({
+            "tool": "review",
+            "arguments": {"path": relative_path, "mode": "report", "root": root.display().to_string()},
+            "why": "project/document report with links and contract checks"
+        }));
+    } else {
+        let mut summary = format!("text/data file: {total} line(s)");
+        if target.extension().and_then(|ext| ext.to_str()) == Some("json")
+            && let Ok(value) = serde_json::from_str::<Value>(&source)
+        {
+            let keys: Vec<String> = value
+                .as_object()
+                .map(|object| object.keys().take(12).cloned().collect())
+                .unwrap_or_default();
+            if !keys.is_empty() {
+                summary.push_str(&format!("; JSON keys: {}", keys.join(", ")));
+            }
+        }
+        insights.push(json!({"kind": "summary", "text": summary}));
+    }
+    if next.is_empty() {
+        next.push(json!({
+            "tool": "grep",
+            "arguments": {"pattern": relative_path, "root": root.display().to_string()},
+            "why": "find references to this path",
+        }));
+    }
+    Ok(json!({
+        "status": "ok",
+        "path": relative_path,
+        "kind": kind,
+        "language": language,
+        "root": root.display().to_string(),
+        "line_count": total,
+        "span": {"start_line": start, "end_line": end},
+        "content": content,
+        "hash": content_digest(source.as_bytes()),
+        "function_hashes": function_hashes,
+        "outline": outline,
+        "insights": insights,
+        "next": next,
+    }))
+}
+
+fn classify_kind(path: &Path, adapter: Option<code_reader::Adapter>) -> &'static str {
+    if adapter.is_some() {
+        return "code";
+    }
+    if code_reader::is_prose_path(path) {
+        return "prose";
+    }
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some("json" | "yaml" | "yml" | "toml" | "rhl") => "data",
+        _ => "text",
+    }
+}
+
+fn read_text_file(path: &Path) -> Result<String, String> {
+    let metadata =
+        std::fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if metadata.len() as usize > MAX_READ_BYTES {
+        return Err(format!(
+            "{} is {} bytes; the read bound is {MAX_READ_BYTES} bytes",
+            path.display(),
+            metadata.len()
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if bytes.contains(&0) {
+        return Err(format!("{}: binary file (contains NUL)", path.display()));
+    }
+    String::from_utf8(bytes).map_err(|_| format!("{}: binary file (not UTF-8)", path.display()))
+}
+
+fn cargo_root(path: &Path) -> Option<PathBuf> {
+    let mut dir = path.parent()?;
+    loop {
+        if dir.join("Cargo.toml").is_file() {
+            return Some(dir.to_path_buf());
+        }
+        dir = dir.parent()?;
+    }
+}
+
+#[derive(Clone)]
+enum LineMatcher {
+    Literal { needle: String, ignore_case: bool },
+    Regex(regex::Regex),
+}
+
+impl LineMatcher {
+    fn compile(pattern: &str, regex: bool, ignore_case: bool) -> Result<Self, String> {
+        if pattern.is_empty() {
+            return Err("`pattern` must not be empty".to_string());
+        }
+        if regex {
+            regex::RegexBuilder::new(pattern)
+                .case_insensitive(ignore_case)
+                .build()
+                .map(LineMatcher::Regex)
+                .map_err(|error| format!("invalid regex `{pattern}`: {error}"))
+        } else {
+            Ok(LineMatcher::Literal {
+                needle: if ignore_case {
+                    pattern.to_lowercase()
+                } else {
+                    pattern.to_string()
+                },
+                ignore_case,
+            })
+        }
+    }
+
+    fn matches(&self, line: &str) -> bool {
+        match self {
+            LineMatcher::Literal {
+                needle,
+                ignore_case,
+            } => {
+                if *ignore_case {
+                    line.to_lowercase().contains(needle)
+                } else {
+                    line.contains(needle)
+                }
+            }
+            LineMatcher::Regex(regex) => regex.is_match(line),
+        }
+    }
+}
+
+/// Search files under the root and group matches by enclosing symbol/section.
+pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<Value, String> {
+    let root = canonical_root(root)?;
+    let matcher = LineMatcher::compile(pattern, options.regex, options.ignore_case)?;
+    let limit = options.limit.clamp(1, 200);
+    let scope = match options.path.as_deref() {
+        Some(path) => resolve_in_root(&root, path)?,
+        None => root.clone(),
+    };
+    let scope_label = relative(&root, &scope);
+    let mut files = Vec::new();
+    let mut all = Vec::new();
+    if scope.is_dir() {
+        walk_files(&scope, &mut all);
+    } else {
+        all.push(scope.clone());
+    }
+    let mut total = 0usize;
+    let mut truncated = false;
+    for path in all {
+        let Ok(metadata) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if metadata.len() > MAX_GREP_FILE_BYTES {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        let adapter = code_reader::adapter_for(&path);
+        let language = adapter.and_then(|adapter| adapter.language);
+        let prose = code_reader::is_prose_path(&path);
+        let ranges = if let Some(language) = language {
+            code_reader::audit(language, &text)
+                .into_iter()
+                .filter_map(|function| {
+                    code_reader::function_line_range(language, &text, &function.name).map(
+                        |(start, end)| {
+                            (
+                                function.name,
+                                start,
+                                end,
+                                match function.outcome {
+                                    Ok(line) => truncate(&line, 160),
+                                    Err(reason) => format!("refused: {}", truncate(&reason, 140)),
+                                },
+                            )
+                        },
+                    )
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let headings = if prose {
+            doc_outline::outline(&text).markdown_headings
+        } else {
+            Vec::new()
+        };
+        let mut matches = Vec::new();
+        let mut symbols = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let line_number = index + 1;
+            if !matcher.matches(line) {
+                continue;
+            }
+            total += 1;
+            if matches.len() >= limit {
+                truncated = true;
+                continue;
+            }
+            let mut entry = json!({
+                "line": line_number,
+                "text": truncate(line.trim_end(), 260),
+            });
+            if let Some((name, start, end, summary)) = ranges
+                .iter()
+                .filter(|(_, start, end, _)| *start <= line_number && *end >= line_number)
+                .max_by_key(|(_, start, _, _)| *start)
+            {
+                entry["symbol"] = json!({
+                    "name": name,
+                    "start_line": start,
+                    "end_line": end,
+                    "summary": summary,
+                });
+                if !symbols.iter().any(|symbol: &Value| symbol["name"] == *name) {
+                    symbols.push(json!({
+                        "name": name,
+                        "start_line": start,
+                        "end_line": end,
+                        "summary": summary,
+                    }));
+                }
+            } else if let Some(heading) = headings
+                .iter()
+                .rev()
+                .find(|heading| heading.line <= line_number)
+            {
+                let end = headings
+                    .iter()
+                    .find(|next| next.line > heading.line)
+                    .map(|next| next.line.saturating_sub(1))
+                    .unwrap_or(lines.len());
+                entry["section"] = json!({
+                    "title": heading.title,
+                    "level": heading.level,
+                    "start_line": heading.line,
+                    "end_line": end,
+                });
+            }
+            if options.context_lines > 0 {
+                let context: Vec<Value> = (0..lines.len())
+                    .filter(|at| {
+                        *at + 1 != line_number && at.abs_diff(index) <= options.context_lines
+                    })
+                    .map(|at| json!({"line": at + 1, "text": truncate(lines[at].trim_end(), 200)}))
+                    .collect();
+                entry["context"] = Value::Array(context);
+            }
+            matches.push(entry);
+        }
+        if matches.is_empty() {
+            continue;
+        }
+        let relative_path = relative(&root, &path);
+        let mut insights = vec![json!({
+            "kind": "summary",
+            "text": if symbols.is_empty() {
+                format!("{} match(es) in {}", matches.len(), relative_path)
+            } else {
+                format!(
+                    "{} match(es) in {} function(s): {}",
+                    matches.len(),
+                    symbols.len(),
+                    symbols.iter().filter_map(|symbol| symbol["name"].as_str()).collect::<Vec<_>>().join(", ")
+                )
+            }
+        })];
+        for symbol in &symbols {
+            insights.push(json!({
+                "kind": "symbol",
+                "text": format!("{} (lines {}-{}): {}", symbol["name"].as_str().unwrap_or("?"), symbol["start_line"], symbol["end_line"], symbol["summary"].as_str().unwrap_or("")),
+            }));
+        }
+        files.push(json!({
+            "path": relative_path,
+            "kind": classify_kind(&path, adapter),
+            "language": language.map(|language| language.name()),
+            "matches": matches,
+            "insights": insights,
+            "symbols": symbols,
+        }));
+        if files.len() >= MAX_GREP_FILES || truncated {
+            if !truncated && total > 0 {
+                // The limit only truncates matches per file; stop reading more
+                // files once the bounded response is full.
+            }
+            if files.len() >= MAX_GREP_FILES {
+                truncated = true;
+                break;
+            }
+        }
+    }
+    let mut next = Vec::new();
+    let mut seen_ranges = std::collections::BTreeSet::new();
+    for file in &files {
+        let path = file["path"].as_str().unwrap_or("");
+        for symbol in file["symbols"].as_array().into_iter().flatten() {
+            let key = (
+                path.to_string(),
+                symbol["start_line"].as_u64().unwrap_or(0),
+                symbol["end_line"].as_u64().unwrap_or(0),
+            );
+            if next.len() >= 6 || !seen_ranges.insert(key.clone()) {
+                continue;
+            }
+            next.push(json!({
+                "tool": "read",
+                "arguments": {
+                    "path": path,
+                    "start_line": key.1,
+                    "end_line": key.2,
+                    "root": root.display().to_string(),
+                },
+                "why": format!("read `{}` with contract and coverage insight", symbol["name"].as_str().unwrap_or("symbol")),
+            }));
+        }
+        for entry in file["matches"].as_array().into_iter().flatten() {
+            if next.len() >= 6 {
+                break;
+            }
+            if let Some(section) = entry.get("section") {
+                let start = section["start_line"].as_u64().unwrap_or(1);
+                let end = section["end_line"].as_u64().unwrap_or(start);
+                let key = (path.to_string(), start, end);
+                if seen_ranges.insert(key.clone()) {
+                    next.push(json!({
+                        "tool": "read",
+                        "arguments": {
+                            "path": path,
+                            "start_line": start,
+                            "end_line": end,
+                            "root": root.display().to_string(),
+                        },
+                        "why": format!("read section `{}`", section["title"].as_str().unwrap_or("?")),
+                    }));
+                }
+            }
+        }
+    }
+    let files_count = files.len();
+    let mut top_insights = vec![json!({
+        "kind": "summary",
+        "text": if total == 0 {
+            format!("no matches for `{pattern}` under {scope_label}; try ignore_case, regex, or a broader path")
+        } else if truncated {
+            format!("{total} match(es) in {files_count} file(s); response capped, narrow the pattern or path")
+        } else {
+            format!("{total} match(es) in {files_count} file(s)")
+        }
+    })];
+    if truncated {
+        top_insights.push(json!({
+            "kind": "consideration",
+            "text": "results truncated; increase `limit` up to 200 or narrow the scope"
+        }));
+    }
+    Ok(json!({
+        "status": if total == 0 { "empty" } else { "ok" },
+        "pattern": pattern,
+        "scope": scope_label,
+        "root": root.display().to_string(),
+        "total_matches": total,
+        "truncated": truncated,
+        "files": files,
+        "insights": top_insights,
+        "next": next,
+    }))
+}
+
+fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
+        if out.len() >= MAX_GREP_FILES * 4 {
+            return;
+        }
+        if path.is_dir() {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            if code_reader::skipped_dir(name) {
+                continue;
+            }
+            walk_files(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+/// Human-readable rendering of a read report for CLI and MCP text content.
+pub fn render_read(report: &Value) -> String {
+    let mut out = String::new();
+    if let Some(content) = report.get("content").and_then(Value::as_str) {
+        out.push_str(content);
+    }
+    if !out.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    let path = report.get("path").and_then(Value::as_str).unwrap_or("?");
+    let kind = report.get("kind").and_then(Value::as_str).unwrap_or("file");
+    let language = report
+        .get("language")
+        .and_then(Value::as_str)
+        .map(|language| format!(" {language}"))
+        .unwrap_or_default();
+    let total = report
+        .get("line_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let span = report.get("span");
+    let span_text = span
+        .and_then(|span| {
+            let start = span.get("start_line")?.as_u64()?;
+            let end = span.get("end_line")?.as_u64()?;
+            Some(format!("lines {start}-{end} of {total}"))
+        })
+        .unwrap_or_default();
+    out.push_str(&format!(
+        "\n--- rheo insight: {path} ({kind}{language}, {span_text}) ---\n"
+    ));
+    if let Some(hash) = report.get("hash").and_then(Value::as_str) {
+        out.push_str(&format!("hash: {hash}\n"));
+    }
+    if let Some(outline) = report.get("outline").and_then(Value::as_array)
+        && !outline.is_empty()
+    {
+        out.push_str("outline:\n");
+        for item in outline.iter().take(12) {
+            let line = item.get("line").and_then(Value::as_u64).unwrap_or(0);
+            let label = item
+                .get("name")
+                .or_else(|| item.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("?");
+            let detail = item
+                .get("summary")
+                .and_then(Value::as_str)
+                .map(|summary| format!(" — {summary}"))
+                .unwrap_or_default();
+            out.push_str(&format!("  line {line}: {label}{detail}\n"));
+        }
+        let shown = outline.len().min(12);
+        if outline.len() > shown {
+            out.push_str(&format!("  … {} more\n", outline.len() - shown));
+        }
+    }
+    for insight in report
+        .get("insights")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let kind = insight
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("info");
+        let text = insight.get("text").and_then(Value::as_str).unwrap_or("");
+        let line = insight
+            .get("line")
+            .and_then(Value::as_u64)
+            .map(|line| format!(" (line {line})"))
+            .unwrap_or_default();
+        out.push_str(&format!("- [{kind}]{line} {text}\n"));
+    }
+    for step in report
+        .get("next")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let tool = step.get("tool").and_then(Value::as_str).unwrap_or("tool");
+        let args = step.get("arguments").cloned().unwrap_or(Value::Null);
+        let why = step.get("why").and_then(Value::as_str).unwrap_or("");
+        out.push_str(&format!(
+            "next: {tool} {} — {why}\n",
+            serde_json::to_string(&args).unwrap_or_default()
+        ));
+    }
+    out
+}
+
+/// Human-readable rendering of a grep report for CLI and MCP text content.
+pub fn render_grep(report: &Value) -> String {
+    let mut out = String::new();
+    for file in report
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let path = file.get("path").and_then(Value::as_str).unwrap_or("?");
+        for entry in file
+            .get("matches")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let line = entry.get("line").and_then(Value::as_u64).unwrap_or(0);
+            let text = entry.get("text").and_then(Value::as_str).unwrap_or("");
+            out.push_str(&format!("{path}:{line}: {text}\n"));
+            if let Some(symbol) = entry.get("symbol") {
+                out.push_str(&format!(
+                    "  in {} (lines {}-{}) — {}\n",
+                    symbol.get("name").and_then(Value::as_str).unwrap_or("?"),
+                    symbol
+                        .get("start_line")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    symbol.get("end_line").and_then(Value::as_u64).unwrap_or(0),
+                    symbol.get("summary").and_then(Value::as_str).unwrap_or(""),
+                ));
+            } else if let Some(section) = entry.get("section") {
+                out.push_str(&format!(
+                    "  in section `{}` (lines {}-{})\n",
+                    section.get("title").and_then(Value::as_str).unwrap_or("?"),
+                    section
+                        .get("start_line")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    section.get("end_line").and_then(Value::as_u64).unwrap_or(0),
+                ));
+            }
+        }
+    }
+    let pattern = report.get("pattern").and_then(Value::as_str).unwrap_or("");
+    out.push_str(&format!("\n--- rheo grep insight: `{pattern}` ---\n"));
+    for insight in report
+        .get("insights")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let kind = insight
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("info");
+        let text = insight.get("text").and_then(Value::as_str).unwrap_or("");
+        out.push_str(&format!("- [{kind}] {text}\n"));
+    }
+    for step in report
+        .get("next")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let tool = step.get("tool").and_then(Value::as_str).unwrap_or("tool");
+        let args = step.get("arguments").cloned().unwrap_or(Value::Null);
+        let why = step.get("why").and_then(Value::as_str).unwrap_or("");
+        out.push_str(&format!(
+            "next: {tool} {} — {why}\n",
+            serde_json::to_string(&args).unwrap_or_default()
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-insight-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        dir
+    }
+
+    #[test]
+    fn read_returns_range_hashes_outline_and_contract_insights() {
+        let dir = scratch("read-code");
+        let source = "/// Returns the sum of values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\npub fn twice(values: &[i64]) -> i64 {\n    total(values) * 2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn sums() { assert_eq!(super::total(&[1, 2]), 3); }\n}\n";
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"insight_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .expect("manifest");
+        std::fs::write(dir.join("lib.rs"), source).expect("write");
+        let report = read_report(
+            &dir,
+            "lib.rs",
+            &ReadOptions {
+                function: Some("total".to_string()),
+                ..ReadOptions::default()
+            },
+        )
+        .expect("read");
+        assert_eq!(report["kind"], "code");
+        assert_eq!(report["language"], "Rust");
+        let content = report["content"].as_str().expect("content");
+        assert!(content.contains("pub fn total"), "{content}");
+        assert!(!content.contains("pub fn twice"), "{content}");
+        assert!(
+            report["function_hashes"]["total"]
+                .as_str()
+                .is_some_and(|hash| !hash.is_empty()),
+            "{report}"
+        );
+        assert!(report["hash"].as_str().is_some(), "{report}");
+        let insights = report["insights"].as_array().expect("insights");
+        assert!(
+            insights.iter().any(|row| row["kind"] == "coverage"),
+            "{insights:?}"
+        );
+        assert!(
+            insights.iter().any(|row| row["kind"] == "contract"),
+            "{insights:?}"
+        );
+        let text = render_read(&report);
+        assert!(text.contains("rheo insight: lib.rs"), "{text}");
+        assert!(text.contains("pub fn total"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_outlines_markdown_sections_and_data_keys() {
+        let dir = scratch("read-prose");
+        std::fs::write(
+            dir.join("doc.md"),
+            "# Guide\n\nIntro paragraph.\n\n## Install\n\nRun the installer.\n",
+        )
+        .expect("write");
+        let report = read_report(
+            &dir,
+            "doc.md",
+            &ReadOptions {
+                start_line: Some(5),
+                end_line: Some(7),
+                ..ReadOptions::default()
+            },
+        )
+        .expect("read");
+        assert_eq!(report["kind"], "prose");
+        let outline = report["outline"].as_array().expect("outline");
+        assert!(
+            outline.iter().any(|row| row["title"] == "Install"),
+            "{outline:?}"
+        );
+        let insights = report["insights"].as_array().expect("insights");
+        assert!(
+            insights.iter().any(|row| row["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("section `Install`"))),
+            "{insights:?}"
+        );
+        std::fs::write(dir.join("config.json"), "{\"alpha\": 1, \"beta\": 2}\n").expect("write");
+        let data = read_report(&dir, "config.json", &ReadOptions::default()).expect("data");
+        assert_eq!(data["kind"], "data");
+        assert!(
+            data["insights"][0]["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("JSON keys: alpha, beta")),
+            "{data}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grep_groups_matches_by_function_and_section_with_next_reads() {
+        let dir = scratch("grep");
+        std::fs::write(
+            dir.join("lib.rs"),
+            "pub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\npub fn twice(values: &[i64]) -> i64 {\n    total(values) * 2\n}\n",
+        )
+        .expect("write");
+        std::fs::write(dir.join("notes.md"), "# Guide\n\nTotal the values.\n").expect("write");
+        let report = grep_report(
+            &dir,
+            "total",
+            &GrepOptions {
+                regex: true,
+                ignore_case: true,
+                ..GrepOptions::default()
+            },
+        )
+        .expect("grep");
+        assert_eq!(report["status"], "ok");
+        assert_eq!(report["total_matches"], 3, "{report}");
+        let files = report["files"].as_array().expect("files");
+        let source = files
+            .iter()
+            .find(|file| file["path"] == "lib.rs")
+            .expect("lib.rs");
+        assert!(
+            source["matches"][0]["symbol"]["name"] == "total"
+                || source["matches"][0]["symbol"]["name"] == "twice",
+            "{source}"
+        );
+        let prose = files
+            .iter()
+            .find(|file| file["path"] == "notes.md")
+            .expect("notes.md");
+        assert_eq!(prose["matches"][0]["section"]["title"], "Guide", "{prose}");
+        assert!(
+            report["next"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["tool"] == "read")),
+            "{report}"
+        );
+        let text = render_grep(&report);
+        assert!(text.contains("lib.rs:1:"), "{text}");
+        assert!(text.contains("rheo grep insight"), "{text}");
+
+        let missing = grep_report(&dir, "absent", &GrepOptions::default()).expect("empty");
+        assert_eq!(missing["status"], "empty");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

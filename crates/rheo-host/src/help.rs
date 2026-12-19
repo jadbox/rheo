@@ -13,6 +13,16 @@ pub fn readme_text() -> String {
     )
 }
 
+/// Compact MCP operating guide. The full README is available on request via
+/// `rheo-help {full: true}`; this default is short enough to call first.
+pub fn mcp_guide() -> String {
+    let hash = option_env!("RHEO_GIT_HASH").unwrap_or("unknown");
+    format!(
+        "git {hash}\nrheo {}\n\n# Rheo — the Language Derivation Engine (LDE)\n\nStart with the task, not the catalog:\n- `read <path>` — requested content plus code outline, function contract/coverage, document headings, hashes, and next calls.\n- `grep <pattern> [path]` — matches grouped by enclosing function or section with per-file insight and next reads.\n- `review <path> mode=audit|explain|check|report [function]` — typed read-only code review.\n- `ask <question> [source] [session]` — cited document/library/code answers or a named Unknown.\n- `summarize <path>` — quick labelled contract/mechanism or document digest.\n\nWriting is gated and preview-first:\n1. `change` with `content`/`path` or unified patch, `target` (optimize), or `document`/`prompt` (generate); preview is `write:false`.\n2. Inspect `oracle`, `diff_summary`, `warnings`, `impact`, `tips`, and `next`; apply with `write:true` (or `edit` for a tracked clean-tree change with a discriminating test).\n3. Pass returned `expect_hashes` and `apply` arguments unchanged for hints; stale hashes refuse.\n4. Use `verify`, `gate`, and `undo` for receipt/project checks and recovery.\n\nOther tools: `move` compound transactions, `optimize` folds/dead cuts, `generate_code` Feature-spec apps, `inspect_media` advisory images/clips.\nRules: read/grep before editing; preview before writing; every claim cites spans; missing evidence is Unknown or a named refusal. Do not use Rheo for arithmetic or general knowledge.\n\nCall `rheo-help` with `{{\"full\":true}}` for the complete README.",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 use crate::{Host, cmd_help};
 
 #[derive(Debug, Clone)]

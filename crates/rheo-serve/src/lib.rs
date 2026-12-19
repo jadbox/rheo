@@ -11,6 +11,7 @@
 //! resources; the one document reader remains `rheo-read`.
 
 use rheo_host::conversation::{ConversationState, FollowupResolution, TurnObservation, TurnScope};
+use rheo_host::insight::{GrepOptions, ReadOptions};
 use rheo_host::paths::{default_state_dir, find_lexicons};
 use rheo_host::soft::{
     SoftAssertion, SoftFact, SoftSeed, apply as apply_soft, extract_all as extract_soft_all,
@@ -171,6 +172,8 @@ const MAX_SOFT_FACTS: usize = 1024;
 const TOOL_QUERY: &str = "rheo_query";
 const TOOL_CHECK: &str = "rheo_check";
 const TOOL_READ: &str = "rheo_read_resource";
+const TOOL_FILE_READ: &str = "rheo_read";
+const TOOL_GREP: &str = "rheo_grep";
 const TOOL_LIST: &str = "rheo_list_resources";
 const TOOL_PLAN: &str = "rheo_plan";
 const TOOL_HELP: &str = "rheo_help";
@@ -5150,7 +5153,7 @@ impl Server {
                 "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "rheo", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Call rheo-help first for the README and build git hash. Call rheo_query with a program and query; use resources/read for workspace files.",
+                "instructions": "Call rheo-help once for the compact guide. Start with rheo_read and rheo_grep (content/matches plus outline, contracts, hashes and next calls), then rheo_check/rheo_query or tools/delegate for evidence and gated writes (rheo_write previews first).",
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": self.mcp_tool_definitions()})),
@@ -5244,8 +5247,9 @@ impl Server {
             .cloned()
             .unwrap_or_else(|| json!({}));
         if tool_base(name) == TOOL_RHEO_HELP {
+            let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
             return Ok(json!({
-                "content": [{"type": "text", "text": rheo_host::readme_text()}],
+                "content": [{"type": "text", "text": if full { rheo_host::readme_text() } else { rheo_host::mcp_guide() }}],
                 "isError": false
             }));
         }
@@ -5492,6 +5496,56 @@ impl Server {
                 )
                 .map_err(|error| (-32602, error))?;
                 serde_json::to_value(&report).map_err(|error| (-32603, error.to_string()))
+            }
+            TOOL_FILE_READ => {
+                let path = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
+                let options = ReadOptions {
+                    start_line: args
+                        .get("start_line")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as usize),
+                    end_line: args
+                        .get("end_line")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as usize),
+                    function: args
+                        .get("function")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                };
+                rheo_host::insight::read_report(self.host.root(), path, &options)
+                    .map_err(|error| (-32602, error))
+            }
+            TOOL_GREP => {
+                let pattern = args
+                    .get("pattern")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "pattern is required".to_string()))?;
+                let options = GrepOptions {
+                    path: args.get("path").and_then(Value::as_str).map(str::to_string),
+                    regex: args.get("regex").and_then(Value::as_bool).unwrap_or(false),
+                    ignore_case: args
+                        .get("ignore_case")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    limit: args
+                        .get("limit")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as usize)
+                        .unwrap_or(50)
+                        .clamp(1, 200),
+                    context_lines: args
+                        .get("context_lines")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as usize)
+                        .unwrap_or(0)
+                        .min(3),
+                };
+                rheo_host::insight::grep_report(self.host.root(), pattern, &options)
+                    .map_err(|error| (-32602, error))
             }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
@@ -5809,6 +5863,10 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_CONTRACT
     } else if name.ends_with(TOOL_CHECK) {
         TOOL_CHECK
+    } else if name.ends_with(TOOL_GREP) {
+        TOOL_GREP
+    } else if name.ends_with(TOOL_FILE_READ) {
+        TOOL_FILE_READ
     } else if name.ends_with(TOOL_READ) {
         TOOL_READ
     } else if name.ends_with(TOOL_LIST) {
@@ -5915,6 +5973,36 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": TOOL_FILE_READ,
+            "description": "Read a workspace file or directory with structural insight: code outline, function contracts/coverage, document headings, hashes, and next calls. Supports start_line/end_line or function.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_line": {"type": "integer", "minimum": 1},
+                    "end_line": {"type": "integer", "minimum": 1},
+                    "function": {"type": "string"}
+                },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": TOOL_GREP,
+            "description": "Search workspace files and group matches by enclosing function or Markdown section, with per-file insight and next read/review calls.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string"},
+                    "regex": {"type": "boolean"},
+                    "ignore_case": {"type": "boolean"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                    "context_lines": {"type": "integer", "minimum": 0, "maximum": 3}
+                },
+                "required": ["pattern"]
+            }
+        },
+        {
             "name": TOOL_READ,
             "description": "Read a workspace resource by rheo:/// URI or relative path.",
             "inputSchema": {
@@ -5948,8 +6036,8 @@ fn tool_definitions() -> Value {
         },
         {
             "name": TOOL_RHEO_HELP,
-            "description": "Return the current Rheo build git hash and version followed by README.md. Read-only; no arguments.",
-            "inputSchema": {"type": "object", "properties": {}}
+            "description": "Return the build git hash and a compact MCP operating guide; pass full:true for README.md. Read-only.",
+            "inputSchema": {"type": "object", "properties": {"full": {"type": "boolean", "description": "Return the full README instead of the compact guide. Default false.", "default": false}}}
         },
         {
             "name": TOOL_PLAN,
@@ -8525,6 +8613,8 @@ mod tests {
                 TOOL_ADD_FN,
                 TOOL_MODIFY_FN,
                 TOOL_WRITE,
+                TOOL_FILE_READ,
+                TOOL_GREP,
                 TOOL_READ,
                 TOOL_BUILD,
                 TOOL_HELP,
@@ -8549,6 +8639,8 @@ mod tests {
         assert_eq!(tool_base("rheo_add_function"), TOOL_ADD_FN);
         assert_eq!(tool_base("rheo_modify_function"), TOOL_MODIFY_FN);
         assert_eq!(tool_base("rheo_write"), TOOL_WRITE);
+        assert_eq!(tool_base("rheo_read"), TOOL_FILE_READ);
+        assert_eq!(tool_base("rheo_grep"), TOOL_GREP);
         assert_eq!(tool_base("rheo_connect"), TOOL_CONNECT);
         assert_eq!(tool_base("rheo_rheo_connect"), TOOL_CONNECT);
         assert_eq!(tool_base("rheo-help"), TOOL_RHEO_HELP);
