@@ -232,6 +232,7 @@ fn execute(root: &Path, plan: &MovementPlan) -> Result<MovementReceipt, String> 
         .map(|snapshot| snapshot.compiled.catalog);
     let tx = WorkspaceTransaction::capture(root)?;
     let snapshot_before = ProjectSession::open(tx.root())?.snapshot_id().to_string();
+    let movement_session = format!("movement-{}-{}", plan.digest(), std::process::id());
     let mut mark = tx.snapshot_hashes()?;
     let mut receipts: Vec<MovementStepReceipt> = Vec::new();
     let mut pending: Vec<PendingOutcome> = Vec::new();
@@ -239,7 +240,7 @@ fn execute(root: &Path, plan: &MovementPlan) -> Result<MovementReceipt, String> 
 
     for (index, step) in plan.steps.iter().enumerate() {
         let step_before = ProjectSession::open(tx.root())?.snapshot_id().to_string();
-        let execution = run_step(root, step);
+        let execution = run_step(root, step, &movement_session);
         let after_hashes = tx.snapshot_hashes()?;
         let changed_files =
             visible_changed(WorkspaceTransaction::changed_between(&mark, &after_hashes));
@@ -320,6 +321,7 @@ fn execute(root: &Path, plan: &MovementPlan) -> Result<MovementReceipt, String> 
             return Err(format!("movement rollback failed: {error}"));
         }
         let _ = tx.finish();
+        let _ = fs::remove_dir_all(root.join(".rheo/undo").join(&movement_session));
         let restored_snapshot = ProjectSession::open(root)
             .map(|session| session.snapshot_id().to_string())
             .unwrap_or_else(|_| snapshot_before.clone());
@@ -558,10 +560,10 @@ fn step_request(step: &MovementStep) -> String {
     }
 }
 
-fn run_step(root: &Path, step: &MovementStep) -> StepExecution {
+fn run_step(root: &Path, step: &MovementStep, session: &str) -> StepExecution {
     match step {
         MovementStep::Answer { question } => {
-            run_child_json(root, "answer", &["ask", "--json", "-p", question])
+            run_child_json(root, "answer", &["ask", "--json", "-p", question], session)
         }
         MovementStep::Write {
             path,
@@ -581,7 +583,7 @@ fn run_step(root: &Path, step: &MovementStep) -> StepExecution {
                 args.push(goal.clone());
             }
             let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-            run_child_json(root, "write", &borrowed)
+            run_child_json(root, "write", &borrowed, session)
         }
         MovementStep::Generate { feature, into } => {
             let target = resolve_inside(root, into);
@@ -613,7 +615,7 @@ fn run_step(root: &Path, step: &MovementStep) -> StepExecution {
                 ]
             };
             let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-            run_child_json(root, "generate", &borrowed)
+            run_child_json(root, "generate", &borrowed, session)
         }
         MovementStep::Fix { repro } => run_child_json(
             root,
@@ -628,6 +630,7 @@ fn run_step(root: &Path, step: &MovementStep) -> StepExecution {
                 "-p",
                 "Fix the failing request",
             ],
+            session,
         ),
         MovementStep::Verify { command } => run_verify(root, command),
     }
@@ -664,21 +667,22 @@ fn resolve_inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(root.join(relative_path))
 }
 
-fn child_command(root: &Path, program: &str, args: &[&str]) -> Command {
+fn child_command(root: &Path, program: &str, args: &[&str], session: &str) -> Command {
     let mut command = Command::new(program);
     command
         .args(args)
         .current_dir(root)
-        .env("RHEO_MOVEMENT_CHILD", "1");
+        .env("RHEO_MOVEMENT_CHILD", "1")
+        .env("RHEO_SESSION", session);
     command
 }
 
-fn run_child_json(root: &Path, kind: &str, args: &[&str]) -> StepExecution {
+fn run_child_json(root: &Path, kind: &str, args: &[&str], session: &str) -> StepExecution {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(error) => return failed_spawn(kind, &format!("current executable: {error}")),
     };
-    let output = match child_command(root, &exe.to_string_lossy(), args).output() {
+    let output = match child_command(root, &exe.to_string_lossy(), args, session).output() {
         Ok(output) => output,
         Err(error) => return failed_spawn(kind, &format!("spawn: {error}")),
     };

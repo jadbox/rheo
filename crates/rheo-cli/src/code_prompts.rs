@@ -3943,11 +3943,19 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 Some((target, sentence)) => (target, Some(sentence)),
                 None => (rest, None),
             };
-            let (path, name) = target
+            let Some((path, name)) = target
                 .match_indices(':')
                 .map(|(at, _)| (&target[..at], &target[at + 1..]))
                 .find(|(path, _)| Path::new(path.trim()).is_file())
-                .ok_or("a write needs `write <path>:<fn>`")?;
+            else {
+                // A natural authoring sentence (`write a hello world program
+                // in Rust`) is not a malformed `write <path>:<fn>` verb; let
+                // the construction/router boundary answer it by name.
+                if sentence.is_none() && !target.contains(':') && !target.contains('/') {
+                    return Ok(None);
+                }
+                return Err("a write needs `write <path>:<fn>`".to_string());
+            };
             let sentence =
                 sentence.map(|sentence| sentence.trim().trim_matches(['"', '\'']).trim());
             // The verb is one; the adapter is chosen by the file. A

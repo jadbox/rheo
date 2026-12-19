@@ -875,3 +875,16 @@
   `a_late_failure_restores_every_earlier_mutation_and_records_restored_outcomes`,
   `fix_step_repairs_the_reproduction_and_verifies_the_tree`,
   `an_unparsed_clause_refuses_before_any_write_or_receipt`.
+- `[x]` **V3 user-testing fixes (2026-12-19).**
+  Live OpenAI chat how-to questions now delegate to the CLI's cited
+  multi-book evidence route instead of the action planner's code-example
+  refusal; `write a hello world program in Rust` no longer fails with the
+  cryptic `write <path>:<fn>` parser error but reaches the plan/router
+  boundary; movement child undo backups use a movement-scoped session and are
+  removed on rollback so a failed compound movement leaves no misleading undo
+  target. Real-library service/CLI checks returned cited Clifford/Rust
+  passages with the missing Rust procedure, handled liver/kidney term
+  comparison in one book, delegated MCP `ask` and `move`, rolled back
+  MCP/CLI movement failures byte-for-byte, and generated/fixed code in
+  `tmpagent/`. Falsifier:
+  `rheo-serve --lib a_library_how_to_answers_with_cited_aspects_not_a_code_example_refusal`.

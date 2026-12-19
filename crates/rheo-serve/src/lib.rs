@@ -2339,6 +2339,16 @@ impl Server {
         {
             return answer;
         }
+        // An implicit-library how-to is the CLI's cited multi-book evidence
+        // answer (concept/implementation aspects with named gaps), never the
+        // action planner's code-example refusal. Delegate the whole surface
+        // to `rheo ask` so both adapters keep one routing law.
+        if documents.is_empty()
+            && target.is_none()
+            && let Some(intent) = self.library_howto_answer(&user)
+        {
+            return Ok(intent);
+        }
         // A deterministic pragmatic turn is answered exactly as the CLI
         // answers it: calculation, unit conversion, and a code-file audit.
         // Everything else still falls to the exact-only boundary below.
@@ -2658,6 +2668,49 @@ impl Server {
              {\"program\":\"...\",\"query\":\"...\"} request or enable a rheo tool."
                 .to_string(),
         ))
+    }
+
+    /// Implicit-library how-to delegation to the CLI's one evidence route.
+    /// Only a bare how-to over the configured library belongs here; attached
+    /// documents, a configured reader, and disabled libraries keep their own
+    /// scopes.
+    fn library_howto_answer(&self, user: &str) -> Option<Intent> {
+        if !self.host.library_enabled() || self.reader.is_some() {
+            return None;
+        }
+        let lower = user.trim_start().to_ascii_lowercase();
+        let how_to = [
+            "how do i ",
+            "how can i ",
+            "how should i ",
+            "how could i ",
+            "how would i ",
+            "how do we ",
+            "how can we ",
+            "how do you ",
+            "how can you ",
+            "how to ",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix));
+        if !how_to {
+            return None;
+        }
+        let binary = rheo_binary()?;
+        let output = Command::new(binary)
+            .current_dir(self.host.root())
+            .args(["ask", "-p", user])
+            .output()
+            .ok()?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if stdout.is_empty() {
+            return None;
+        }
+        if output.status.success() {
+            Some(Intent::Observed(stdout))
+        } else {
+            Some(Intent::Refuse(stdout))
+        }
     }
 
     /// Deterministic pragmatic answers shared with the CLI. A profile
@@ -9609,6 +9662,84 @@ mod tests {
         assert!(content.contains("definition: door = open"), "{content}");
         assert!(!content.contains("exact engine"), "{content}");
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_library_how_to_answers_with_cited_aspects_not_a_code_example_refusal() {
+        let _env = LIBRARY_ENV.lock().unwrap();
+        let dir = rheo_host::test_support::temp_crate(
+            "howto-evidence",
+            &[
+                (
+                    "library/clifford.md",
+                    "Clifford algebra uses a rotor to perform a rotational transformation of a vector.\n",
+                ),
+                (
+                    "library/rust_guide.md",
+                    "Rust programs manage ownership and borrowing without a garbage collector.\n",
+                ),
+            ],
+        );
+        let library_dir = dir.join("library");
+        let ledger_dir = dir.join("ledger");
+        let text_dir = dir.join("text");
+        unsafe {
+            std::env::set_var("RHEO_LIBRARY_DIR", &library_dir);
+            std::env::set_var("RHEO_LEDGER_DIR", &ledger_dir);
+            std::env::set_var("RHEO_TEXT_DIR", &text_dir);
+        }
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: true,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        if rheo_binary().is_none() {
+            eprintln!("skip: no rheo binary");
+            unsafe {
+                std::env::remove_var("RHEO_LIBRARY_DIR");
+                std::env::remove_var("RHEO_LEDGER_DIR");
+                std::env::remove_var("RHEO_TEXT_DIR");
+            }
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let messages = json!([
+            {"role": "user", "content": "how to make a Clifford rotational transform in rust?"}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(
+            content.contains("aspect concept (clifford, rotational, transform)"),
+            "{content}"
+        );
+        assert!(content.contains("passages, not a procedure"), "{content}");
+        assert!(content.contains("no attested Rust procedure"), "{content}");
+        assert!(!content.contains("no code example"), "{content}");
+        unsafe {
+            std::env::remove_var("RHEO_LIBRARY_DIR");
+            std::env::remove_var("RHEO_LEDGER_DIR");
+            std::env::remove_var("RHEO_TEXT_DIR");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

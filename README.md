@@ -90,6 +90,10 @@ scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo generate doc.md --root ./new-project --write
 ./target/release/rheo ask "build a 20x20 maze with ghosts, pellets, score, and arrows into /tmp/maze-demo"
 
+# Compound movement: typed steps under one exact transaction; any failure restores all.
+./target/release/rheo move --root . --json \
+  'answer "What is 2 + 2?"; write config.json with "{\"ready\":true}"; verify "test -f config.json"'
+
 # Project-level, guide-first, read-only.
 ./target/release/rheo ask "report ./"
 
@@ -686,6 +690,7 @@ nothing is written without `--write` (CLI) or `edit` (MCP).
 | Apply a change | `rheo heal … --write` | 0/1/2 |
 | Plan/generate a feature app | `rheo generate doc.md --root ./new-project [--write]` | 0/1 |
 | Build from a behavior prompt | `rheo ask "build <prompt> into <fresh-dir>"` | 0/1/3 |
+| Compound answer/edit/fix/generate/verify | `rheo move --root DIR "<steps>"` | 0/1/3 |
 | Learn or inspect models | `rheo train library`; `rheo model verify\|movement\|unfold` | 0/1/3 |
 | What is in this image or clip? | `rheo ask "assess shot.png"` / `"assess clip.mp4"` | 0/3 |
 
@@ -740,6 +745,11 @@ rheo heal --diff change.patch --check
 rheo gate
 # In CI/pre-commit, block on weak or compile-only changes.
 ./scripts/gate-ci.sh --test "cargo test -q"
+
+# Compound movement: answer, write, generate, fix, verify under one transaction.
+# Steps are separated by `;` or newline (max 8); any failure restores all files.
+rheo move --root . --json \
+  'answer "What is 2 + 2?"; write config.json with "{\"ready\":true}"; verify "test -f config.json"'
 
 # Feature document or explicit Feature: prompt: cited, planned, tested code.
 # --write applies through the same ChangePlan gate; existing targets refuse.
