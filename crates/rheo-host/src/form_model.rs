@@ -116,6 +116,18 @@ impl CompiledModelSnapshot {
         self.compiled.catalog_digest()
     }
 
+    /// The global order over this snapshot's catalog: a projection of the same
+    /// forms, not a second store.
+    pub fn order_lattice(
+        &self,
+    ) -> rheo_reason::order::OrderLattice<rheo_reason::form_spec::FormSpec> {
+        self.compiled.catalog.order_lattice()
+    }
+
+    pub fn order_digest(&self) -> String {
+        self.order_lattice().digest()
+    }
+
     /// Relational closure of a form in this snapshot's catalog.
     pub fn form_closure(
         &self,
@@ -144,12 +156,31 @@ impl CompiledModelSnapshot {
             .all()
             .map(|form| rheo_reason::higher_form::form_key(form).0)
             .collect();
+        let order = catalog.order_lattice();
+        let order_digest = order.digest();
+        let order_layer_id = format!("order:{order_digest}");
         let form_projection = json!({
             "catalog_digest": self.catalog_digest(),
             "builtin": catalog.builtin.len(),
             "learned": catalog.learned.len(),
             "forms": form_keys,
             "guide_digests": catalog.guide_digests,
+        });
+        let order_projection = json!({
+            "order_digest": order_digest,
+            "nodes": order.nodes.len(),
+            "edges": order.edges.len(),
+            "height": order.height(),
+            "refusals": order.refusals.len(),
+            "maximal": order
+                .maximal_nodes()
+                .iter()
+                .map(|node| json!({
+                    "id": node.id,
+                    "level": node.level,
+                    "members": node.members,
+                }))
+                .collect::<Vec<_>>(),
         });
         let domain_projection = json!({
             "model_id": self.domain.model_id,
@@ -176,6 +207,11 @@ impl CompiledModelSnapshot {
                 "form-catalog".to_string(),
                 format!("catalog:{}", self.catalog_digest()),
                 form_projection,
+            ),
+            (
+                "order-lattice".to_string(),
+                order_layer_id,
+                order_projection,
             ),
             (
                 "domain-insights".to_string(),
@@ -233,6 +269,24 @@ impl CompiledModelSnapshot {
             let (_, distinction_added) = ledger::append_distinction(ledger, &record)?;
             added |= distinction_added;
         }
+        let order = self.compiled.catalog.order_lattice();
+        let order_digest = order.digest();
+        for node in order.maximal_nodes() {
+            let Some(connector) = &node.connector else {
+                continue;
+            };
+            let record = ledger::DistinctionRecord {
+                key: connector.difference_key(),
+                form: connector.id.clone(),
+                source: "derived:order-lattice".to_string(),
+                span: format!("order:{order_digest}#{}", node.id),
+                transformation: format!("generalize:order(members={})", connector.parents.len()),
+                falsifier: "a parent failure or counterexample revises the higher form".to_string(),
+                tier: connector.tier.label().to_string(),
+            };
+            let (_, distinction_added) = ledger::append_distinction(ledger, &record)?;
+            added |= distinction_added;
+        }
         Ok(added)
     }
 
@@ -253,6 +307,54 @@ impl CompiledModelSnapshot {
                 return Err(format!(
                     "holomovement: form-catalog projection `{model_id}` disagrees with snapshot catalog `{expected}`"
                 ));
+            }
+        }
+        if let Some((model_id, projection)) = ledger.fold_holon_projection("order-lattice") {
+            let order = self.compiled.catalog.order_lattice();
+            let digest = order.digest();
+            let expected = format!("order:{digest}");
+            if model_id != expected
+                || projection
+                    .get("order_digest")
+                    .and_then(|value| value.as_str())
+                    != Some(digest.as_str())
+            {
+                return Err(format!(
+                    "holomovement: order-lattice projection `{model_id}` disagrees with snapshot order `{expected}`"
+                ));
+            }
+            let records = ledger.distinctions();
+            for node in order.maximal_nodes() {
+                let Some(connector) = &node.connector else {
+                    continue;
+                };
+                let key = connector.difference_key();
+                let tier = connector.tier.label();
+                let matching: Vec<&ledger::DistinctionRecord> =
+                    records.iter().filter(|record| record.key == key).collect();
+                if matching.is_empty() {
+                    return Err(format!(
+                        "holomovement: derived connector `{}` is missing from the ledger",
+                        connector.id
+                    ));
+                }
+                if let Some(record) = matching.iter().find(|record| record.tier != tier) {
+                    return Err(format!(
+                        "holomovement: derived connector `{}` tier `{}` does not match `{tier}`",
+                        connector.id, record.tier
+                    ));
+                }
+            }
+            for record in records
+                .iter()
+                .filter(|record| record.source == "derived:order-lattice")
+            {
+                if !matches!(record.tier.as_str(), "inferred" | "hypothetical") {
+                    return Err(format!(
+                        "holomovement: derived connector `{}` claims tier `{}`",
+                        record.form, record.tier
+                    ));
+                }
             }
         }
         if let Some((model_id, projection)) = ledger.fold_holon_projection("domain-insights") {
@@ -491,10 +593,16 @@ fn compute_holomovement_digest(
         .all()
         .map(|form| rheo_reason::higher_form::form_key(form).0)
         .collect();
+    let order = compiled.catalog.order_lattice();
     let payload = json!({
-        "schema": "rheo-holomovement/v1",
+        "schema": "rheo-holomovement/v2",
         "catalog_digest": compiled.catalog_digest(),
         "form_keys": form_keys,
+        "order_digest": order.digest(),
+        "order_height": order.height(),
+        "order_nodes": order.nodes.len(),
+        "order_edges": order.edges.len(),
+        "order_refusals": order.refusals.len(),
         "shape": shape,
         "domain": domain,
         "structural": structural,
@@ -1669,6 +1777,19 @@ mod tests {
             edited_domain.holomovement_digest
         );
         assert_eq!(projected.catalog_digest(), edited_domain.catalog_digest());
+        let order_digest = projected.order_digest();
+        assert!(
+            projected
+                .holon_projections()
+                .iter()
+                .any(|(layer, model_id, projection)| layer == "order-lattice"
+                    && model_id == &format!("order:{order_digest}")
+                    && projection
+                        .get("order_digest")
+                        .and_then(|value| value.as_str())
+                        == Some(order_digest.as_str())),
+            "the global order is one ledger projection with its digest"
+        );
 
         // Changing the form view while the ledger still carries the old
         // form-catalog projection refuses: two views disagree on a key.
@@ -1721,28 +1842,11 @@ mod tests {
         };
         // Recompute via load_snapshot after appending projections from a
         // freshly compiled snapshot built by load_snapshot's own verifier is
-        // circular; append the projection directly from the current views.
-        let form_keys: Vec<String> = snapshot
-            .compiled
-            .catalog
-            .all()
-            .map(|form| rheo_reason::higher_form::form_key(form).0)
-            .collect();
-        let form_projection = serde_json::json!({
-            "catalog_digest": snapshot.catalog_digest(),
-            "builtin": snapshot.compiled.catalog.builtin.len(),
-            "learned": snapshot.compiled.catalog.learned.len(),
-            "forms": form_keys,
-            "guide_digests": snapshot.compiled.catalog.guide_digests,
-        });
+        // circular; append the projections directly from the current views.
         assert!(
-            ledger::append_holon_projection(
-                &mut ledger_model,
-                "form-catalog",
-                &format!("catalog:{}", snapshot.catalog_digest()),
-                &form_projection,
-            )
-            .unwrap()
+            snapshot
+                .append_holon_projections(&mut ledger_model)
+                .expect("re-project current views")
         );
         ledger::save(&dir, &ledger_model).unwrap();
         let recompiled = load_snapshot(Some(&dir)).expect("re-projected");
@@ -1751,6 +1855,19 @@ mod tests {
             recompiled.holomovement_digest,
             edited_domain.holomovement_digest
         );
+
+        // A disagreeing order-lattice projection refuses by layer name.
+        let mut ledger_model = ledger::load(&dir).unwrap().unwrap();
+        ledger::append_holon_projection(
+            &mut ledger_model,
+            "order-lattice",
+            "order:stale",
+            &serde_json::json!({"order_digest": "stale"}),
+        )
+        .unwrap();
+        ledger::save(&dir, &ledger_model).unwrap();
+        let stale = load_snapshot(Some(&dir)).expect_err("stale order projection must refuse");
+        assert!(stale.contains("order-lattice"), "{stale}");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1827,6 +1944,14 @@ mod tests {
         assert!(base.append_holon_projections(&mut ledger_model).unwrap());
         let distinctions_before = ledger_model.distinctions().len();
         assert!(distinctions_before > 0);
+        assert!(
+            ledger_model
+                .distinctions()
+                .iter()
+                .any(|distinction| distinction.source == "derived:order-lattice"
+                    && distinction.tier == "inferred"),
+            "the highest connectors are re-enfolded as inferred distinctions"
+        );
         for distinction in ledger_model.distinctions() {
             assert!(!distinction.key.is_empty());
             assert!(!distinction.form.is_empty());
@@ -1858,6 +1983,11 @@ mod tests {
             projected.holomovement_digest
         );
         assert_eq!(reconstructed.catalog_digest(), projected.catalog_digest());
+        assert_eq!(
+            reconstructed.order_digest(),
+            projected.order_digest(),
+            "the ledger rebuilds the same order lattice"
+        );
         assert!(reconstructed.shape_model.is_some());
         assert!(reconstructed.domain_model.is_some());
         assert!(reconstructed.structural_value.is_some());
@@ -1871,6 +2001,25 @@ mod tests {
                 .len(),
             distinctions_before
         );
+
+        // A derived connector promoted to a stronger tier on replay refuses.
+        let mut tampered = ledger::load(&dir).unwrap().unwrap();
+        ledger::append_distinction(
+            &mut tampered,
+            &ledger::DistinctionRecord {
+                key: "derived_tampered".to_string(),
+                form: "higher_tampered".to_string(),
+                source: "derived:order-lattice".to_string(),
+                span: "order:test#tampered".to_string(),
+                transformation: "generalize:order(members=2)".to_string(),
+                falsifier: "a parent failure revises the higher form".to_string(),
+                tier: "observed".to_string(),
+            },
+        )
+        .unwrap();
+        ledger::save(&dir, &tampered).unwrap();
+        let promoted = load_snapshot(Some(&dir)).expect_err("tier promotion must refuse");
+        assert!(promoted.contains("claims tier"), "{promoted}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,0 +1,125 @@
+# 0226 — Order of orders: one distinction grid, one join law, one lattice
+
+**Status:** Accepted (2026-12-18).
+
+## Source
+
+Bohm & Hiley, *The Undivided Universe*:
+
+- **Order** (§15.6): similar differences and different similarities of those
+  differences; orders with points of contact form a structure; a hierarchy of
+  such orders is an **order of orders**.
+- **Holomovement** (§15.3): persistent forms are recurring enfoldments and
+  unfoldments of one movement, not permanent entities.
+- **Implicate/explicate** (§15.5): an explicate order is a projection; an
+  intrinsically implicate order cannot be unfolded into one local explicate
+  order at once.
+- **Active information** (§3.2): a form of low energy directs a larger
+  activity; only its form counts, and it is active only where it can inform
+  real work.
+- **Super-implicate order** (§15.11): levels of implicate order organize each
+  other; the book proposes two-way association and an open-ended hierarchy.
+- **Contact matrix** (§15.10): explicate locality is a sparse contact matrix;
+  an irreducible order is one that cannot be reduced to local contact.
+- **Limited mirrors** (§15.13): every projection abstracts and is partial.
+
+This is an engineering order, not a physical claim. The names are exact
+analogies for two obligations: **no forced global answer** (frontier or named
+refusal) and **no silent omission** (every uncovered member is named).
+
+## Law
+
+1. **One distinction grid.** Every distinction IR lowers to `DistinctionGrid`:
+   a rooted, prefix-closed `path -> (label, contact)` tree. Contact entries are
+   points of contact; non-contact entries are structure only. Atoms are
+   chain-keyed from the root, so a shared child implies shared ancestors.
+   `FormSpec`, `CoreIR` and `Rule` all project to this one global grid.
+2. **One join law.** `order::highest` and `order::build_lattice` own the
+   n-ary fold, the exact reconstruction check (`unfold(member).key ==
+   member.key`), support selection, refusal, and structure. The three IRs are
+   thin adapters: join and unfold only. No IR has its own selection order.
+3. **Highest is maximal coverage, not maximum generality.** The top of a
+   lattice is the empty form, which connects everything and says nothing. A
+   connector is valid only when non-vacuous. The highest connector covers the
+   maximal number of members with a non-vacuous common core.
+4. **Every maximal connecting subset is a contact support.** A set is
+   non-vacuous exactly when its members share a contact atom. Hence maximal
+   subsets are supports of atoms, computed exactly rather than by subset
+   search. A shared atom whose join fails is `Refusal::NotConnected`, and a
+   member grid that is unrooted or not prefix-closed is
+   `Refusal::MalformedGrid`; neither is a guess.
+5. **One connector, or a frontier, or a named refusal.** `Found` returns the
+   unique maximal connector. Incomparable maximal connectors return
+   `Frontier`, never a forced answer. No shared contact returns
+   `NoCommonForm` with distinguishing atoms. A connector that does not cover
+   every requested member reports `Enfolded::uncovered`; omission is visible.
+6. **An order of orders is structure, not a store.** `OrderLattice` nodes are
+   leaves and verified connectors; cover edges are strict containment without
+   an intermediate; a node's level is one above its deepest child. One digest
+   covers nodes and edges. The lattice is a projection, never a second truth.
+7. **Active information selects work, not truth.** A connector is the
+   *highest used form* only when removing it changes the plan/answer/test
+   digest. That is the existing `ActiveInformationGraph` counterfactual
+   (`remove_premise`); it is a separate selection layer over the order.
+8. **Derived is never observed.** A derived connector carries `Inferred`; if
+   any parent is `Hypothetical`, it is `Hypothetical`. It must be re-enfolded
+   as a ledger `Distinction` event with parent provenance, transformation,
+   scope and falsifier.
+
+## V2.0 landed slice
+
+- `crates/rheo-reason/src/order.rs`: `DistinctionGrid`, `Distinction`,
+  `highest`, `build_lattice`, `OrderLattice`, `Enfolded::uncovered`, named
+  refusals, frontier, levels, digest.
+- Adapters: `FormSpec` (`higher_form`, n-ary `anti_unify_all`),
+  `CoreIR` (general n-ary `generalize_all` and full `bind_term`),
+  `Rule` (`RuleLggN` and `generalize_all`). `cluster_arms` and `RuleLgg` now
+  delegate to the one n-ary fold.
+- `FormCatalog::{order_lattice, connect}`: the global order over the catalog
+  and the highest-connector query with `Found` / `Frontier` / `Refused`.
+- Exact fixes along the way: a rule metavariable can no longer capture a
+  source variable named `g0` (metavariables carry `?`); `HigherForm::unfold`
+  restores parent `scope`; `HigherForm` carries the derived tier (`Inferred`,
+  or `Hypothetical` if any parent is) and never `Observed`; `FormSpec`
+  reconstruction is checked by key and differences are named by placeholders;
+  a malformed (unrooted or non-prefix-closed) grid refuses by member/reason.
+
+## Open slices
+
+- **V2.1 — Lattice as one ledger projection (landed).** The `order-lattice`
+  holon layer (`order:{digest}`, counters, maximal nodes) participates in the
+  unified `rheo-holomovement/v2` digest and verification; a disagreeing
+  projection refuses by layer name. Maximal connectors are re-enfolded as
+  `Distinction` events from `derived:order-lattice` with `Inferred` or
+  `Hypothetical` tier; a missing connector or a promoted tier refuses on
+  replay. Removing layer files rebuilds the same order digest from the ledger.
+- **V2.2 — Query surface.** `rheo model connect <form...> --json` and MCP
+  `rheo_connect` returning `Found` / `Frontier` / `Refused` with common core,
+  difference table, parent bindings, uncovered keys, tier and active receipt.
+- **V2.3 — Body-level join.** `HigherForm` currently joins `FormSpec` metadata
+  and copies each parent body. Generalize `FormBody`/`Spec`/`CoreIR` bodies
+  into a common body skeleton, and intersect scope; conflicting scopes stay
+  differences, not noise.
+- **V2.4 — Active-information selection.** Rank maximal connectors by the
+  counterfactual plan/answer/test digest; an unchanged digest is `Advisory`.
+- **V2.5 — Explicit higher-order forms.** Build differences-of-differences
+  from connector tables, not only from containment levels; stop at a fixed
+  point or fuel cap with a named refusal.
+
+## Falsifiers
+
+- `cargo test -p rheo-reason --lib` (modules `order`, `higher_form`,
+  `anti_unify`, `rule_lgg`, `form_spec`): grid prefix closure, chain-keyed
+  atoms, one highest connector, frontier on incomparable pairs, named refusal,
+  lossy refusal, lattice levels and digest.
+- `form_spec::tests::the_catalog_is_one_order_with_a_deterministic_lattice_and_named_connections`:
+  the whole catalog projects to one deterministic lattice; `maze` + `collect`
+  connect; an unknown name refuses.
+- A shared child atom under differing root shapes must not connect
+  (`anti_unify::tests::a_shared_child_is_not_a_shared_root_shape`).
+- A source variable named like a metavariable must survive
+  (`rule_lgg::tests::a_source_variable_named_like_a_metavariable_is_not_rewritten`).
+- `form_model::tests::unified_holomovement_digest_covers_forms_and_domain_and_rejects_stale_projections`:
+  the `order-lattice` layer participates in the unified digest and a stale
+  order projection refuses by layer name; `rheo-cli --test holomovement`
+  expects the layer in the trained ledger.

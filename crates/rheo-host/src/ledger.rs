@@ -514,7 +514,7 @@ impl LearningLedger {
     }
 
     /// Fold a named holon projection layer (for example `form-catalog`,
-    /// `structural-model`, `form-guide` or `domain-model`).
+    /// `order-lattice`, `structural-model`, `form-guide` or `domain-model`).
     pub fn fold_holon_projection(&self, layer: &str) -> Option<(String, serde_json::Value)> {
         self.latest_projection(layer)
             .map(|(id, value)| (id.clone(), value.clone()))

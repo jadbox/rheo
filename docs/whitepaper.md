@@ -123,7 +123,12 @@ engineering constraints.
 6. **Limited mirrors.** Every form, law, and model is a bounded mirror. It
    declares its scope, omissions, and revision triggers; a counterexample
    forces refusal or revision, never silent generalization by resemblance.
-7. **Soundness before features.** A smaller exact fragment beats a larger one
+7. **Order is similar differences and different similarities.** Form, term,
+   and rule distinctions lower to one grid; one join law folds them; contacts
+   form one lattice of orders. The highest connector covers the most with a
+   non-vacuous core; incomparable maxima are a frontier, and members a
+   connector omits are named.
+8. **Soundness before features.** A smaller exact fragment beats a larger one
    that guesses. A missing link is `Unknown`; a malformed one is `Refused`.
 
 The physics is an inspiration and a discipline, not a claim that the engine is
@@ -491,11 +496,19 @@ bypasses the shared key is a second law and refuses.
 **Forms have internal relations and higher orders.** A form carries its
 `FormScope` (exclusions, falsifier), provenance tier, and relational field:
 requires, conflicts, provides, used-by, exemplars, counterexamples, and touched
-domains. Higher forms are derived by anti-unifying pairs of forms across
-domains; a higher form parameterizes the difference between its parents and
-must reconstruct both with their original keys and spans. Feedback from a
-lower verified outcome propagates upward: a failed test or contradiction can
-retract a form, domain insight, or dependent plan through one tiered ledger.
+domains. Every distinction IR (`FormSpec`, `CoreIR`, `Rule`) lowers to one
+rooted, prefix-closed `DistinctionGrid` of chain-keyed atoms. One law owns the
+n-ary join, the exact unfold check, support selection, and the global order:
+`OrderLattice` nodes are leaves and verified connectors, cover edges are
+containment, levels form an order of orders, and one digest covers the
+structure. The highest connector is maximal coverage by a non-vacuous join;
+incomparable maxima are a `Frontier`, no shared contact is a named refusal,
+and every requested member a connector does not cover is named as `uncovered`.
+Higher forms parameterize the differences between their parents and must
+reconstruct each covered parent with its original key, spans, and scope.
+Feedback from a lower verified outcome propagates upward: a failed test or
+contradiction can retract a form, domain insight, or dependent plan through one
+tiered ledger; a derived connector is `Inferred`, never `Observed`.
 
 **Active information, not advisory noise.** A `ProgramPlan` and its
 `GeneratedProgram` carry an `ActiveInformationGraph` linking every emitted

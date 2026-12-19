@@ -17,7 +17,8 @@
 //! distinction-reduction scorer wait on the e-graph (`S1.1`).
 
 use crate::core_ir::{Atom, CoreIR, Fold, Law, Loop, Node};
-use std::collections::BTreeMap;
+use crate::order::{Distinction, DistinctionGrid};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A specialization: a metavariable (`?0`, `?1`, ...) to the term it stands
 /// for. Source variables (`_0`) are not metavariables and are never bound
@@ -356,37 +357,26 @@ fn loop_lgg(left: &Loop, right: &Loop, context: &mut Context) -> CoreIR {
     }
 }
 
-/// A cluster of sibling arms: one parametric law and the finite table of rows
-/// that recovers each arm. The bound fragment is an `App` of differing
-/// arguments (a dispatch row); a `Let`/`Branch`/`Fold`/`Loop`/`Law` body is a
-/// named gap, never a guessed table.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArmCluster {
-    pub template: CoreIR,
-    pub rows: Vec<Subst>,
-}
-
-/// Enfold sibling arms: take the least general generalization of the whole
-/// set, then require every arm to specialize it. One arm that does not share
-/// the template makes the set heterogeneous, and it refuses (rule 131: a
-/// vacuous abstraction is a distinction destroyed, not a law found).
-/// Returns the value when `!(rest.is_empty())`, or `None` otherwise.
-pub fn cluster_arms(terms: &[CoreIR]) -> Option<ArmCluster> {
+/// Enfold any set of terms: one template and the finite table of substitutions
+/// that reconstruct each member. One term that does not share the template
+/// makes the set heterogeneous, and it refuses (`None`); a vacuous abstraction
+/// is a distinction destroyed, not a law found (rule 131).
+pub fn generalize_all(terms: &[CoreIR]) -> Option<ArmCluster> {
     let (first, rest) = terms.split_first()?;
     if rest.is_empty() {
-        return None;
+        return Some(ArmCluster {
+            template: first.clone(),
+            rows: vec![Subst::default()],
+        });
     }
     let mut template = first.clone();
     for term in rest {
         template = generalize(&template, term)?.term;
     }
-    if !matches!(template.node, Node::App { .. } | Node::Atom(_)) {
-        return None;
-    }
     let mut rows = Vec::new();
     for term in terms {
         let mut subst = Subst::default();
-        if !bind_row(&template, term, &mut subst) {
+        if !bind_term(&template, term, &mut subst) {
             return None;
         }
         if apply(&template, &subst).key() != term.key() {
@@ -397,10 +387,38 @@ pub fn cluster_arms(terms: &[CoreIR]) -> Option<ArmCluster> {
     Some(ArmCluster { template, rows })
 }
 
-/// Match a template against one arm, binding each metavariable to the arm's
-/// leaf. The bound fragment is `App`/`Atom`; any other template node refuses.
-fn bind_row(template: &CoreIR, term: &CoreIR, subst: &mut Subst) -> bool {
-    if let Node::Atom(Atom::Var(name)) = &template.node {
+/// A cluster of sibling arms: one parametric law and the finite table of rows
+/// that recovers each arm. The bound fragment is an `App` of differing
+/// arguments (a dispatch row); a `Let`/`Branch`/`Fold`/`Loop`/`Law` body is a
+/// named gap, never a guessed table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArmCluster {
+    pub template: CoreIR,
+    pub rows: Vec<Subst>,
+}
+
+/// Enfold sibling arms: the least general generalization of the whole set,
+/// with a table that recovers every arm. One arm that does not share the
+/// template makes the set heterogeneous, and it refuses (rule 131: a vacuous
+/// abstraction is a distinction destroyed, not a law found).
+pub fn cluster_arms(terms: &[CoreIR]) -> Option<ArmCluster> {
+    if terms.len() < 2 {
+        return None;
+    }
+    let cluster = generalize_all(terms)?;
+    if !matches!(cluster.template.node, Node::App { .. } | Node::Atom(_)) {
+        return None;
+    }
+    Some(cluster)
+}
+
+/// Match a template against one term, binding each metavariable by name. The
+/// template must cover every node shape of the term exactly; any mismatch
+/// refuses.
+fn bind_term(template: &CoreIR, term: &CoreIR, subst: &mut Subst) -> bool {
+    if let Node::Atom(Atom::Var(name)) = &template.node
+        && name.starts_with('?')
+    {
         if let Some(existing) = subst.0.get(name) {
             return existing.key() == term.key();
         }
@@ -424,9 +442,240 @@ fn bind_row(template: &CoreIR, term: &CoreIR, subst: &mut Subst) -> bool {
                 && left_args
                     .iter()
                     .zip(right_args)
-                    .all(|(left, right)| bind_row(left, right, subst))
+                    .all(|(left, right)| bind_term(left, right, subst))
+        }
+        (
+            Node::Let {
+                name: left_name,
+                value: left_value,
+                body: left_body,
+            },
+            Node::Let {
+                name: right_name,
+                value: right_value,
+                body: right_body,
+            },
+        ) => {
+            left_name == right_name
+                && bind_term(left_value, right_value, subst)
+                && bind_term(left_body, right_body, subst)
+        }
+        (
+            Node::Branch {
+                guard: left_guard,
+                then: left_then,
+                other: left_other,
+            },
+            Node::Branch {
+                guard: right_guard,
+                then: right_then,
+                other: right_other,
+            },
+        ) => {
+            bind_term(left_guard, right_guard, subst)
+                && bind_term(left_then, right_then, subst)
+                && bind_term(left_other, right_other, subst)
+        }
+        (Node::Fold(left), Node::Fold(right)) => bind_fold(left, right, subst),
+        (Node::Loop(left), Node::Loop(right)) => {
+            bind_opt(&left.completion, &right.completion, subst)
+                && bind_term(&left.header, &right.header, subst)
+                && bind_term(&left.body, &right.body, subst)
+        }
+        (Node::Seq(left_items), Node::Seq(right_items)) => {
+            left_items.len() == right_items.len()
+                && left_items
+                    .iter()
+                    .zip(right_items)
+                    .all(|(left, right)| bind_term(left, right, subst))
+        }
+        (Node::Law(left), Node::Law(right)) => {
+            left.quantifiers == right.quantifiers
+                && left.modality == right.modality
+                && left.interval == right.interval
+                && bind_opt(&left.guard, &right.guard, subst)
+                && bind_term(&left.body, &right.body, subst)
         }
         _ => false,
+    }
+}
+
+fn bind_opt(left: &Option<Box<CoreIR>>, right: &Option<Box<CoreIR>>, subst: &mut Subst) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => bind_term(left, right, subst),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn bind_fold(left: &Fold, right: &Fold, subst: &mut Subst) -> bool {
+    if left.params.len() != right.params.len() {
+        return false;
+    }
+    let step_ok = if left.step == right.step {
+        true
+    } else if left.step.starts_with('?') {
+        let atom = CoreIR::lit(right.step.clone());
+        match subst.0.get(&left.step) {
+            Some(existing) => existing.key() == atom.key(),
+            None => {
+                subst.0.insert(left.step.clone(), atom);
+                true
+            }
+        }
+    } else {
+        false
+    };
+    step_ok
+        && bind_opt(&left.init, &right.init, subst)
+        && bind_term(&left.source, &right.source, subst)
+        && left
+            .params
+            .iter()
+            .zip(&right.params)
+            .all(|(left, right)| bind_term(left, right, subst))
+        && bind_opt(&left.guard, &right.guard, subst)
+}
+
+/// Rooted structural atoms of a term: a node's path from the root plus the
+/// constructor constraints needed to reach it. Two terms share an atom only
+/// when the LGG keeps common structure at that path, so atoms are sound
+/// points of contact for the order law.
+pub fn distinction_atoms(term: &CoreIR) -> BTreeSet<String> {
+    core_grid(term).atoms()
+}
+
+/// Lower a term to the one distinction grid: every node is a contact at its
+/// rooted edge path.
+pub fn core_grid(term: &CoreIR) -> DistinctionGrid {
+    let mut grid = DistinctionGrid::new();
+    insert_node(term, Vec::new(), &mut grid);
+    grid
+}
+
+fn insert_node(term: &CoreIR, path: Vec<String>, grid: &mut DistinctionGrid) {
+    grid.insert_owned(path.clone(), node_label(&term.node), true);
+    let child = |segment: &str| {
+        let mut child = path.clone();
+        child.push(segment.to_string());
+        child
+    };
+    match &term.node {
+        Node::Atom(_) => {}
+        Node::App { args, .. } => {
+            for (index, arg) in args.iter().enumerate() {
+                insert_node(arg, child(&index.to_string()), grid);
+            }
+        }
+        Node::Let { value, body, .. } => {
+            insert_node(value, child("value"), grid);
+            insert_node(body, child("body"), grid);
+        }
+        Node::Branch { guard, then, other } => {
+            insert_node(guard, child("guard"), grid);
+            insert_node(then, child("then"), grid);
+            insert_node(other, child("other"), grid);
+        }
+        Node::Fold(fold) => {
+            if let Some(init) = &fold.init {
+                insert_node(init, child("init"), grid);
+            }
+            insert_node(&fold.source, child("source"), grid);
+            for (index, param) in fold.params.iter().enumerate() {
+                insert_node(param, child(&format!("param{index}")), grid);
+            }
+            if let Some(guard) = &fold.guard {
+                insert_node(guard, child("guard"), grid);
+            }
+        }
+        Node::Loop(loop_) => {
+            insert_node(&loop_.header, child("header"), grid);
+            insert_node(&loop_.body, child("body"), grid);
+            if let Some(completion) = &loop_.completion {
+                insert_node(completion, child("completion"), grid);
+            }
+        }
+        Node::Seq(items) => {
+            for (index, item) in items.iter().enumerate() {
+                insert_node(item, child(&index.to_string()), grid);
+            }
+        }
+        Node::Law(law) => {
+            if let Some(guard) = &law.guard {
+                insert_node(guard, child("guard"), grid);
+            }
+            insert_node(&law.body, child("body"), grid);
+        }
+    }
+}
+
+fn node_label(node: &Node) -> String {
+    match node {
+        Node::Atom(Atom::Lit(text)) => format!("lit({text})"),
+        Node::Atom(Atom::Var(name)) => format!("var({name})"),
+        Node::Atom(Atom::Place(name)) => format!("place({name})"),
+        Node::App { op, args } => format!("app({op})/{}", args.len()),
+        Node::Let { name, .. } => format!("let({name})"),
+        Node::Branch { .. } => "branch".to_string(),
+        Node::Fold(fold) => format!(
+            "fold(init={},guard={},params={})",
+            fold.init.is_some(),
+            fold.guard.is_some(),
+            fold.params.len()
+        ),
+        Node::Loop(loop_) => format!("loop(completion={})", loop_.completion.is_some()),
+        Node::Seq(items) => format!("seq({})", items.len()),
+        Node::Law(law) => format!(
+            "law(q={:?},mod={},guard={},interval={:?})",
+            law.quantifiers,
+            law.modality,
+            law.guard.is_some(),
+            law.interval
+        ),
+    }
+}
+
+impl Distinction for CoreIR {
+    type Form = ArmCluster;
+    type Key = String;
+
+    fn key(&self) -> String {
+        CoreIR::key(self)
+    }
+
+    fn grid(&self) -> DistinctionGrid {
+        core_grid(self)
+    }
+
+    fn form_grid(cluster: &ArmCluster) -> DistinctionGrid {
+        core_grid(&cluster.template)
+    }
+
+    fn enfold(members: &[CoreIR]) -> Option<ArmCluster> {
+        if members.len() < 2 {
+            return None;
+        }
+        let cluster = generalize_all(members)?;
+        if matches!(cluster.template.node, Node::Atom(Atom::Var(_))) {
+            return None;
+        }
+        Some(cluster)
+    }
+
+    fn unfold(cluster: &ArmCluster, member: &CoreIR) -> Option<CoreIR> {
+        let want = member.key();
+        cluster.rows.iter().find_map(|row| {
+            let term = apply(&cluster.template, row);
+            (term.key() == want).then_some(term)
+        })
+    }
+
+    fn is_vacuous(cluster: &ArmCluster) -> bool {
+        matches!(cluster.template.node, Node::Atom(Atom::Var(_)))
+    }
+
+    fn differences(cluster: &ArmCluster) -> usize {
+        cluster.rows.first().map(|row| row.0.len()).unwrap_or(0)
     }
 }
 
@@ -552,5 +801,55 @@ mod tests {
             CoreIR::app("count", vec![CoreIR::lit("xs")]),
         ];
         assert!(cluster_arms(&mixed).is_none());
+    }
+
+    #[test]
+    fn three_terms_fold_to_one_pattern_and_the_order_finds_it() {
+        let terms = vec![
+            reduce("items", "item.cents"),
+            reduce("entries", "entry.cents"),
+            reduce("rows", "row.cents"),
+        ];
+        let cluster = generalize_all(&terms).expect("one fold skeleton");
+        assert_eq!(cluster.rows.len(), terms.len());
+        for term in &terms {
+            let rebuilt = <CoreIR as Distinction>::unfold(&cluster, term).expect("unfold");
+            assert_eq!(rebuilt.key(), term.key());
+        }
+        match crate::order::highest(&terms) {
+            crate::order::Highest::Found(found) => {
+                assert_eq!(found.members.len(), 3);
+                assert_eq!(found.differences(), cluster.rows[0].0.len());
+            }
+            other => panic!("expected one shared fold, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_shared_child_is_not_a_shared_root_shape() {
+        let left = CoreIR::app("f", vec![CoreIR::lit("a")]);
+        let right = CoreIR::app("g", vec![CoreIR::lit("a")]);
+        assert!(
+            distinction_atoms(&left).is_disjoint(&distinction_atoms(&right)),
+            "different root operations share no rooted atom"
+        );
+        assert!(generalize(&left, &right).is_none());
+        match crate::order::highest(&[left, right]) {
+            crate::order::Highest::Refused(crate::order::Refusal::NoCommonForm { .. }) => {}
+            other => panic!("expected a named refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unrelated_terms_refuse_the_order() {
+        let fold = reduce("items", "item.cents");
+        let quote = Body::Quote {
+            value: "a + b".to_string(),
+        }
+        .lower();
+        match crate::order::highest(&[fold, quote]) {
+            crate::order::Highest::Refused(crate::order::Refusal::NoCommonForm { .. }) => {}
+            other => panic!("expected a named refusal, got {other:?}"),
+        }
     }
 }

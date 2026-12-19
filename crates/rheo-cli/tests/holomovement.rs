@@ -161,6 +161,7 @@ fn holomovement_end_to_end_user_flow() {
         .collect();
     for needed in [
         "form-catalog",
+        "order-lattice",
         "form-guide",
         "structural-model",
         "domain-insights",

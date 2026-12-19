@@ -618,3 +618,57 @@
     fragments and bibliography lines dropped. Recorded in
     `docs/experiments/2026-12-17-mcp-codegen-workflow.md`.
   - Final: rebuild and restart MCP + OpenAI service; record live checks.
+
+## V2 — Order of orders
+
+> Grounded in Bohm & Hiley, *The Undivided Universe* §3.2, §15.3–15.13.
+> Decision: [`docs/decisions/0226-order-of-orders.md`](./docs/decisions/0226-order-of-orders.md).
+
+- `[x]` **V2.0 — One distinction grid, one join law, one global lattice.**
+  Every distinction IR lowers to `order::DistinctionGrid`: a rooted,
+  prefix-closed `path -> (label, contact)` tree with chain-keyed atoms.
+  `order::{highest, build_lattice}` owns the n-ary fold, exact unfold check,
+  atom-support selection, frontier/refusal, cover edges, levels and digest.
+  `FormSpec`, `CoreIR` and `Rule` are thin adapters; `cluster_arms` and
+  `RuleLgg` delegate to the one n-ary fold (`generalize_all`). `FormCatalog::
+  {order_lattice, connect}` exposes the catalog as one order and answers
+  `Found` / `Frontier` / `Refused`; `Enfolded::uncovered` names every member a
+  connector omits. Fixed: rule metavariables can no longer capture a source
+  variable named `g0`; `HigherForm::unfold` restores parent `scope`, and a
+  derived `HigherForm` carries `Inferred`/`Hypothetical` tier (never
+  `Observed`); malformed grids refuse by member and reason.
+  Falsifier: `cargo test -p rheo-reason --lib` (`order`, `higher_form`,
+  `anti_unify`, `rule_lgg`, `form_spec`); a broken prefix-closed grid,
+  lossy unfold, or shared child under differing roots must refuse/fail.
+- `[x]` **V2.1 — Lattice as one ledger projection.** The `order-lattice` holon
+  layer (`order:{digest}`, node/edge/height/refusal counters, maximal nodes)
+  is appended with all other projections, included in the unified
+  `rheo-holomovement/v2` digest, and verified on load; a stale or disagreeing
+  order projection refuses by layer name. Maximal connectors are re-enfolded
+  as `derived:order-lattice` `Distinction` events with `Inferred`/`Hypothetical`
+  tier; a missing connector or promoted tier refuses on replay; removing layer
+  files rebuilds the same order digest from the ledger. Falsifiers:
+  `form_model::tests::{unified_holomovement_digest_covers_forms_and_domain_and_rejects_stale_projections,ledger_reconstructs_every_layer_and_carries_provenanced_distinction_events}`;
+  `rheo-cli --test holomovement` expects `order-lattice` in the trained ledger.
+- `[ ]` **V2.2 — Connect query surface.** `rheo model connect <form...>
+  --json` and MCP `rheo_connect` return `Found` / `Frontier` / `Refused` with
+  common core, difference table, parent bindings, uncovered keys, tier and
+  active-information receipt. Falsifier: a frontier prints every maximal
+  connector; an unknown form refuses by name; output is byte-identical on
+  replay.
+- `[ ]` **V2.3 — Body-level join and scope intersection.** Generalize
+  `FormBody`/`Spec`/`CoreIR` bodies into a common skeleton instead of copying
+  each parent body; intersect form scopes and keep a conflicting scope as a
+  named difference. Falsifier: a body with a changed loop/effect must not
+  unfold from a connector that erased that difference; conflicting scopes
+  refuse.
+- `[ ]` **V2.4 — Select by active information.** Rank maximal connectors by
+  the counterfactual plan/answer/test digest (`ActiveInformationGraph::
+  remove_premise`); an unchanged digest is `Advisory`, not highest used.
+  Falsifier: removing an unused connector leaves the plan digest unchanged;
+  removing a used one changes it.
+- `[ ]` **V2.5 — Explicit orders of orders.** Build differences-of-differences
+  from connector tables (not only containment levels), two-way feedback
+  revises higher levels, fixed-point or fuel-capped refusal. Falsifier: a
+  second-level connector unfolds every child connector and its members; a
+  lower failure retracts the dependent higher node.

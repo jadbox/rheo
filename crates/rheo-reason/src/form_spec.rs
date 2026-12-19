@@ -1557,6 +1557,27 @@ impl FormCatalog {
         self.builtin.iter().chain(self.learned.iter())
     }
 
+    /// Build the global order over every form in this catalog: leaves,
+    /// verified connectors, cover edges and levels. One projection, no store.
+    pub fn order_lattice(&self) -> crate::order::OrderLattice<FormSpec> {
+        let forms: Vec<FormSpec> = self.all().cloned().collect();
+        crate::order::build_lattice(&forms)
+    }
+
+    /// The highest connecting form for named catalog forms. An unknown name
+    /// refuses by name; the result carries the frontier or the named gap.
+    pub fn connect(&self, ids: &[&str]) -> Result<crate::order::Highest<FormSpec>, String> {
+        let mut forms = Vec::with_capacity(ids.len());
+        for id in ids {
+            let form = self
+                .find(id)
+                .ok_or_else(|| format!("unknown form `{id}`"))?
+                .clone();
+            forms.push(form);
+        }
+        Ok(crate::order::highest(&forms))
+    }
+
     /// Build a participatory demand from an arbitrary query prompt by matching
     /// declared slot names, effects and phases in the catalog vocabulary. No
     /// product names or hardcoded surfaces enter the demand.
@@ -1981,5 +2002,23 @@ mod tests {
                 .iter()
                 .any(|form| form.id == "needs_persist" && form.cause.contains("persist"))
         );
+    }
+
+    #[test]
+    fn the_catalog_is_one_order_with_a_deterministic_lattice_and_named_connections() {
+        let catalog = FormCatalog::from_context(&LearnedContext::default());
+        let lattice = catalog.order_lattice();
+        assert!(lattice.refusals.is_empty());
+        assert!(lattice.height() >= 1, "forms share points of contact");
+        assert_eq!(lattice.digest(), catalog.order_lattice().digest());
+        let highest = catalog.connect(&["maze", "collect"]).expect("known forms");
+        match highest {
+            crate::order::Highest::Found(found) => {
+                assert_eq!(found.members.len(), 2);
+                assert!(found.uncovered.is_empty());
+            }
+            other => panic!("expected the shared maze/collect form, got {other:?}"),
+        }
+        assert!(catalog.connect(&["unknown_form"]).is_err());
     }
 }
