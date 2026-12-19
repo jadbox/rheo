@@ -31,6 +31,7 @@ pub mod improve;
 pub mod learn;
 pub mod ledger;
 pub mod model;
+pub mod movement;
 pub mod ocr;
 pub mod outcome;
 pub mod paths;

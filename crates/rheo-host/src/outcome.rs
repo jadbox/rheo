@@ -26,6 +26,8 @@ pub struct OutcomeDraft {
     pub connectors: Vec<String>,
     pub artifacts: Vec<String>,
     pub revision_targets: Vec<String>,
+    pub plan_digest: Option<String>,
+    pub steps: Vec<String>,
 }
 
 impl OutcomeDraft {
@@ -45,6 +47,8 @@ impl OutcomeDraft {
             connectors: Vec::new(),
             artifacts: Vec::new(),
             revision_targets: Vec::new(),
+            plan_digest: None,
+            steps: Vec::new(),
         }
     }
 
@@ -71,6 +75,16 @@ impl OutcomeDraft {
 
     pub fn with_revision_targets(mut self, targets: Vec<String>) -> Self {
         self.revision_targets = targets;
+        self
+    }
+
+    pub fn with_plan_digest(mut self, digest: impl Into<String>) -> Self {
+        self.plan_digest = Some(digest.into());
+        self
+    }
+
+    pub fn with_steps(mut self, steps: Vec<String>) -> Self {
+        self.steps = steps;
         self
     }
 
@@ -109,6 +123,11 @@ impl OutcomeDraft {
             connectors: sorted_unique(self.connectors),
             artifacts: sorted_unique(self.artifacts),
             revision_targets: sorted_unique(self.revision_targets),
+            plan_digest: self
+                .plan_digest
+                .map(|digest| digest.trim().to_string())
+                .filter(|digest| !digest.is_empty()),
+            steps: sorted_unique(self.steps),
         }
     }
 }
@@ -150,6 +169,9 @@ pub fn record_outcome(
     explicit_model: Option<&Path>,
     draft: OutcomeDraft,
 ) -> Result<Option<String>, String> {
+    if ledger::movement_child() {
+        return Ok(None);
+    }
     let Ok(dir) = crate::model::model_dir(explicit_model) else {
         return Ok(None);
     };
@@ -167,6 +189,8 @@ pub fn record_outcome(
                     && outcome.request_key == record.request_key
                     && outcome.status == record.status
                     && outcome.witness == record.witness
+                    && outcome.plan_digest == record.plan_digest
+                    && outcome.steps == record.steps
         )
     }) {
         return Ok(Some(existing.id.clone()));

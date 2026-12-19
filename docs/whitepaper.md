@@ -556,6 +556,21 @@ restored `ChangePlan` receipts; generation records its active forms,
 connectors, and test-report or receipt witness. Every act is therefore a
 participating level of one movement, not an isolated surface.
 
+**One compound movement transaction.** A compound request parses into a
+bounded typed plan (at most eight steps: `answer`, `write`, `generate`, `fix`,
+`verify`; quoted payloads preserve separators). Unknown or malformed clauses
+refuse before any write. The movement owns one exact workspace snapshot and
+one outer transaction: each step runs through its existing act gate under the
+same root, its changed files are attributed, and its witness and outcome are
+linked into one receipt chain. A failure at any step restores the exact
+pre-plan byte image, including removing newly created files, and records
+restored/refused outcomes instead of publishing an applied receipt. Failed
+steps that name a form revision target re-enfold feedback before the next
+movement. A verified receipt is idempotent on an unchanged workspace and
+refuses `stale_plan` if the workspace changed. `rheo move` and MCP `move`
+share one typed operation schema; child provisional ledger writes are
+suppressed so the outer movement writes one coherent outcome chain.
+
 **Enfold and unfold are a certified round-trip.** `enfold` turns a source
 example, passage, or observed body into a canonical form key with provenance,
 spans, relations, scope, and counterexamples. `unfold` projects that key onto

@@ -40,6 +40,7 @@ mod library;
 mod library_evidence;
 mod logs;
 mod mcp;
+mod movement;
 mod operations;
 mod optimize;
 mod pacman_demo;
@@ -305,6 +306,7 @@ fn run() -> Result<ExitCode, String> {
             }
             return ask::ask_command(&raw[1..]);
         }
+        Some("move") => return movement::command(&raw[1..]),
         Some("inspect-media") => return image::inspect_media_command(&raw[1..]),
         Some("tool") => return tool::command(&raw[1..]),
         Some("audit") => {
@@ -1259,6 +1261,7 @@ Library:
   rheo summarize <document|code> [--json]
   rheo generate <document|prompt> [--root DIR] [--write] [--json]
   rheo generate --review <document> [--root DIR] [--json]
+  rheo move [--root DIR] [--json] "<steps>"   compound transaction over answer/write/generate/fix/verify
   rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--check] [--write] [--json]
   rheo heal <FILE.json|FILE.yaml> --content DOC|--from PATH|- [--write] [--json]
   rheo demo <DIR> [--json]

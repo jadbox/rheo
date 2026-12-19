@@ -851,3 +851,27 @@
   `rheo-cli --bin rheo plan::tests::one_change_plan_names_its_outcome_act_from_paths_and_oracle`;
   `rheo-cli --test outcome_loop a_code_edit_records_a_code_outcome_in_the_same_ledger`,
   `answer_document_and_generation_share_one_outcome_ledger`.
+- `[x]` **V3.8 — One compound movement transaction.**
+  Grounded in *The Undivided Universe* §15.12 (subtle levels survey and
+  organize lower levels into a whole) and §15.13 (one bounded reflection
+  contains the observer and its acts), `rheo-host::movement` owns a strict
+  bounded grammar (max 8 typed steps: `answer`, `write`, `generate`, `fix`,
+  `verify`; quoted payloads keep separators), a canonical plan digest, exact
+  workspace transaction capture/restore (including `.rheo` receipts, removing
+  files created by a failed transaction), and one `MovementReceipt` schema.
+  `rheo move` and MCP `move` execute steps through the existing act gates in
+  child processes with provisional ledger writes suppressed, attribute
+  changed files per step, record one outcome per step plus a composite
+  `movement` outcome with the plan digest and child event ids, keep child
+  forms/connectors/witnesses, and re-enfold failed step revision targets as
+  feedback before rollback. Replaying an unchanged applied plan returns the
+  persisted receipt idempotently without appending ledger events; a changed
+  workspace refuses `stale_plan`; a failure at any step restores the exact
+  pre-plan tree byte-for-byte and publishes no applied movement receipt.
+  Falsifiers:
+  `rheo-host --lib movement::tests::{compound_grammar_covers_the_typed_steps_and_refuses_unknown_shapes,quoted_step_payloads_keep_semicolons_and_newlines,workspace_transaction_restores_modified_deleted_and_new_files_exactly}`;
+  `rheo-cli --bin rheo movement::tests::{step_act_and_artifacts_are_deterministic,connector_and_revision_targets_are_extracted_from_child_json,failed_step_revision_targets_re_enfold_feedback_through_the_ledger}`;
+  `rheo-cli --test movement compound_answer_write_generate_verify_is_one_transaction_and_one_outcome_chain`,
+  `a_late_failure_restores_every_earlier_mutation_and_records_restored_outcomes`,
+  `fix_step_repairs_the_reproduction_and_verifies_the_tree`,
+  `an_unparsed_clause_refuses_before_any_write_or_receipt`.

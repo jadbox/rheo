@@ -175,9 +175,20 @@ pub struct OutcomeRecord {
     pub artifacts: Vec<String>,
     #[serde(default)]
     pub revision_targets: Vec<String>,
+    #[serde(default)]
+    pub plan_digest: Option<String>,
+    #[serde(default)]
+    pub steps: Vec<String>,
 }
 
-pub const OUTCOME_ACTS: &[&str] = &["answer", "document", "code", "fix", "generate"];
+pub const OUTCOME_ACTS: &[&str] = &[
+    "answer",
+    "document",
+    "code",
+    "fix",
+    "generate",
+    "movement",
+];
 pub const OUTCOME_STATUSES: &[&str] = &[
     "verified",
     "unknown",
@@ -185,6 +196,12 @@ pub const OUTCOME_STATUSES: &[&str] = &[
     "contradiction",
     "restored",
 ];
+
+/// A movement child runs inside an outer transaction; its provisional ledger
+/// writes are suppressed and recorded once by the transaction owner.
+pub(crate) fn movement_child() -> bool {
+    std::env::var("RHEO_MOVEMENT_CHILD").ok().as_deref() == Some("1")
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LedgerRecord {
@@ -735,6 +752,9 @@ pub fn record_unresolved(
     reason_code: &str,
     model_id: &str,
 ) -> Result<Option<String>, String> {
+    if movement_child() {
+        return Ok(None);
+    }
     let query_key = crate::finding::question_key(query);
     if query_key.is_empty() {
         return Ok(None);
@@ -834,7 +854,7 @@ pub fn record_query_participation(
     participation: &rheo_reason::form_spec::FormParticipation,
     refusal: Option<String>,
 ) -> Result<Option<String>, String> {
-    if query_key.trim().is_empty() {
+    if query_key.trim().is_empty() || movement_child() {
         return Ok(None);
     }
     let mut ledger = load(dir)?.unwrap_or_default();
@@ -1145,11 +1165,16 @@ fn verify_event(event: &LearningEvent) -> Result<(), String> {
                 || outcome.request_key.trim().is_empty()
                 || outcome.witness.trim().is_empty()
                 || outcome
+                    .plan_digest
+                    .as_deref()
+                    .is_some_and(|digest| digest.trim().is_empty())
+                || outcome
                     .active_forms
                     .iter()
                     .chain(&outcome.connectors)
                     .chain(&outcome.artifacts)
                     .chain(&outcome.revision_targets)
+                    .chain(&outcome.steps)
                     .any(|value| value.trim().is_empty())
                 || outcome
                     .active_keys

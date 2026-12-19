@@ -124,6 +124,7 @@ fn operation_mutates(operation: &crate::operations::Operation) -> bool {
         crate::operations::Operation::Undo(_) => true,
         crate::operations::Operation::Optimize(args) => args.write,
         crate::operations::Operation::GenerateCode(args) => args.write,
+        crate::operations::Operation::Move(_) => true,
     }
 }
 

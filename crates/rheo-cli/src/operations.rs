@@ -79,6 +79,13 @@ pub(crate) struct GenerateArgs {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct MoveArgs {
+    pub plan: String,
+    pub root: Option<String>,
+    pub json: bool,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct InspectMediaArgs {
     pub path: String,
     pub question: Option<String>,
@@ -120,6 +127,7 @@ pub(crate) enum Operation {
     Optimize(OptimizeArgs),
     Summarize(SummarizeArgs),
     GenerateCode(GenerateArgs),
+    Move(MoveArgs),
     InspectMedia(InspectMediaArgs),
     Undo(UndoArgs),
     Verify(VerifyArgs),
@@ -137,6 +145,7 @@ impl Operation {
             Self::Optimize(_) => "optimize",
             Self::Summarize(_) => "summarize",
             Self::GenerateCode(_) => "generate_code",
+            Self::Move(_) => "move",
             Self::InspectMedia(_) => "inspect_media",
             Self::Undo(_) => "undo",
             Self::Verify(_) => "verify",
@@ -154,6 +163,7 @@ impl Operation {
             Self::Optimize(args) => args.root.as_deref(),
             Self::Summarize(args) => args.root.as_deref(),
             Self::GenerateCode(args) => args.root.as_deref(),
+            Self::Move(args) => args.root.as_deref(),
             Self::InspectMedia(args) => args.root.as_deref(),
             Self::Undo(args) => args.root.as_deref(),
             Self::Verify(args) => args.root.as_deref(),
@@ -419,6 +429,14 @@ impl Operation {
                 }
                 out
             }
+            Self::Move(args) => {
+                let mut out = vec!["move".to_string()];
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out.push(args.plan.clone());
+                out
+            }
             Self::Help => vec!["help".to_string()],
             Self::Demo { dir } => vec!["demo".to_string(), dir.clone()],
         }
@@ -442,6 +460,7 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "heal" => Some("heal"),
         "gate" => Some("gate"),
         "generate" => Some("generate"),
+        "move" => Some("move"),
         "demo" => Some("demo"),
         "mcp" => Some("mcp"),
         "logs" => Some("logs"),
@@ -469,6 +488,7 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         "generate_code" | "rheo_generate_code" | "rheo-generate-code" => {
             Some("generate_code")
         }
+        "move" | "rheo_move" | "rheo-move" => Some("move"),
         "inspect_media" | "inspect" | "rheo_inspect_img" | "rheo_inspect_video"
         | "rheo-inspect-media" | "read_image" | "read_screenshot" => Some("inspect_media"),
         "undo" | "rheo_undo" | "rheo-undo" => Some("undo"),
@@ -655,6 +675,13 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
                 root,
             })
         }
+        "move" => Operation::Move(MoveArgs {
+            plan: optional_text(arguments, "plan")
+                .or_else(|| optional_text(arguments, "steps"))
+                .ok_or_else(|| "`plan` is required".to_string())?,
+            root,
+            json: true,
+        }),
         "inspect_media" => Operation::InspectMedia(InspectMediaArgs {
             path: required_text(arguments, "path")?,
             question: optional_text(arguments, "question"),
@@ -860,6 +887,7 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         "ask" | "review" => crate::ask::ask_command(&args),
         "inspect_media" => crate::image::inspect_media_command(&args),
         "edit" => crate::receipt::heal_command(&args),
+        "move" => crate::movement::command(&args),
         "optimize" => crate::optimize::optimize_command(&args),
         "summarize" => crate::summary::summary_command(&args),
         "undo" => crate::undo::undo_command(&args),
@@ -993,6 +1021,20 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "root": root_property()
                     }),
                     &[],
+                )
+            },
+        },
+        ToolSpec {
+            name: "move",
+            description: "One bounded compound movement transaction: parse typed steps separated by `;` or newline (max 8): `answer <question>`, `write <path> [goal \"...\"] with \"<content>\"`, `generate <feature|document> into <dir>`, `fix <reproduction>`, `verify <command>`. Per-step gates run under one exact workspace snapshot; any failure restores every earlier mutation byte-for-byte. Emits one linked receipt/outcome chain and replays an unchanged applied movement idempotently, refusing a stale workspace.",
+            read_only: false,
+            schema: || {
+                (
+                    json!({
+                        "plan": {"type": "string", "description": "Typed steps separated by `;` or newline (max 8)."},
+                        "root": root_property()
+                    }),
+                    &["plan"],
                 )
             },
         },
