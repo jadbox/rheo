@@ -110,9 +110,10 @@ engineering constraints.
    universe of the engine is not a collection of independent rows.
 3. **Active information is a form that directs a larger activity.** A small
    organization — a learned shape, law, or template — organizes planning,
-   generation, retrieval, or verification. A learned shape is active only when
-   its premise changes a plan, template, layout, code, or test — otherwise it
-   is advisory and says so.
+   generation, retrieval, or verification. A higher connector is active only
+   when applying it changes emitted work — for plans, it generates a replayed
+   `order_contract` and changes the plan output digest — otherwise it is
+   advisory and says so. A receipt-only re-binding is not active.
 4. **The holomovement is the one movement of enfoldment and unfoldment.** Form
    and domain are two projections of one re-enfoldable ledger, not two stores
    joined by a sync hook. Lower-level outcomes feed back to revise higher
@@ -218,11 +219,13 @@ complex, many projections.
   joins same-level children and records differences-of-differences. Joining
   beyond `MAX_ORDER_LEVEL` refuses as `FuelExhausted`. A second-order node
   requires its child connectors, so feedback retracts through the hierarchy.
-- **Active information is a counterfactual.** `ActiveInformationGraph::
-  {enfold_connector, counterfactual_connector}` projects a consumer (plan,
-  answer, or test) with a connector organizing its covered parents' artifacts
-  and compares baseline/counterfactual artifact digests. Changed artifacts are
-  `causal`; unchanged is `advisory`; no consumer is `not_selected`.
+- **Active information is a counterfactual.** `order_plan::apply_connector`
+  emits a replayable `order_contract(program,<connector>)` Horn law into the
+  plan's learned contributions and compares `plan_output_digest` (plan
+  fingerprint + generated replay contract); a changed digest is `causal`, an
+  unchanged or inapplicable connector is `advisory`. Answer/test consumers use
+  `ActiveInformationGraph::{enfold_connector, counterfactual_connector}` over
+  their participation artifacts; no consumer is `not_selected`.
 - **One query surface.** `rheo_host::form_order::connect_report` projects the
   snapshot catalog and optional consumer into one report; CLI `rheo model
   connect` and MCP `rheo_connect` share it.
@@ -566,12 +569,13 @@ missing connectors, and tier promotion refuse on replay.
 
 **Active information, not advisory noise.** A `ProgramPlan`, answer
 participation, and test participation project into an `ActiveInformationGraph`
-linking every emitted artifact to the premise that guided it. A connector is
-causal only when the counterfactual projection differs: `enfold_connector`
-rebinds artifacts covered by the connector's parents, `counterfactual_connector`
-compares baseline and counterfactual artifact digests, and `causal` names the
-changed artifacts; an unchanged digest is `advisory`, and no consumer attached
-is `not_selected`. Learned forms and higher connectors therefore earn activity
+linking every emitted artifact to the premise that guided it. For plans,
+`order_plan::apply_connector` emits a replayable `order_contract` Horn law and
+a causal `LearnedContribution`; `plan_output_digest` covers the plan fingerprint
+and generated replay contract, so a connector changes emitted output or is
+`advisory`. For answer/test surfaces, `enfold_connector` and
+`counterfactual_connector` compare baseline and counterfactual artifact
+projections and name changed artifacts; no consumer is `not_selected`. Learned forms and higher connectors therefore earn activity
 by changing real work, not by coverage or confidence. The emitted code and
 generated tests cite their active premises and receipt digest. Participation
 recording names the active forms, latent eligible forms with missing
@@ -826,7 +830,7 @@ frames.
 | **Exact compaction** | A cut preserves closure or contract; unparsed or unwitnessed input refuses; every cut carries a witness. |
 | **Witnessed change** | Every mutation is a proposal admitted by a fresh oracle, a snapshot, a red-before where required, and a replayable receipt. |
 | **One order law** | Form, term, and rule distinctions lower to one grid; highest connector, frontier, or named refusal; body/scope preserved; omitted members named; order level cap refuses by name. |
-| **Counterfactual active information** | A connector is causal only when substituting it changes the consumer's artifact projection; unchanged is advisory; no consumer is `not_selected`. |
+| **Counterfactual active information** | A connector is causal only when applying it changes emitted plan output or the answer/test artifact projection; unchanged is advisory; no consumer is `not_selected`. |
 | **Active learning** | Forms/domains are text-free projections of one ledger; causal premises, latent potentials, mirror omissions, and feedback are recorded. |
 
 **Falsifiers.** The claim fails if any of these holds:
@@ -849,6 +853,8 @@ frames.
 - an order lattice or derived connector disagrees with the ledger, a
   connector is promoted above `Inferred`, or a join beyond the level cap is
   silently truncated;
+- a plan connector is reported causal without changing `plan_output_digest`
+  or emitting its `order_contract` replay;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
 - a codegen `Change` row cites no requirement or oracle, omits its before-hash,
   emits `Kind::Delete`, overwrites an existing file, or is produced from an

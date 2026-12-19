@@ -698,3 +698,21 @@
   ledger projections and consumer counterfactual; §13 adds one-order and
   counterfactual guarantees and falsifiers. Falsifier: every V2 test named in
   the whitepaper §13 map remains green.
+
+## V3 — Connector application and output witness
+
+- `[x]` **V3.0 — A higher connector changes emitted plan output.**
+  `rheo_reason::order_plan::apply_connector` applies a highest connector to a
+  `ProgramPlan` only when at least one covered parent is active, the connector
+  is in scope, and the plan has a matched core form; it emits a replayable
+  `order_contract(program,<connector>)` Horn law as a causal `order`
+  `LearnedContribution` with a `test` witness. `replay_source` (generated
+  code) and `plan_output_digest` (plan fingerprint + replay contract) change;
+  a no-active-parent/out-of-scope/already-emitted connector is advisory with
+  equal before/after digests. The plan consumer in `form_order` now ranks by
+  real plan output digest; answer/test consumers retain the participation
+  artifact projection. Falsifiers:
+  `order_plan::tests::{applying_a_highest_connector_emits_a_replayed_order_contract,a_connector_over_inactive_parents_is_advisory}`,
+  `form_order::tests::{connect_ranks_connectors_by_plan_counterfactual,applying_an_active_connector_changes_assembled_program_source}`
+  assert changed `order_contract` artifacts and emitted `src/main.rs`, plus
+  CLI/MCP connect tests.

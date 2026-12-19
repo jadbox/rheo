@@ -54,6 +54,7 @@ pub mod form_style;
 pub mod higher_form;
 pub mod holomovement;
 pub mod order;
+pub mod order_plan;
 pub mod induction;
 pub mod inquiry;
 mod join;

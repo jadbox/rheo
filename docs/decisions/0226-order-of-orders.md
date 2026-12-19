@@ -138,6 +138,13 @@ refusal) and **no silent omission** (every uncovered member is named).
   `FuelExhausted`. `MovementField::insert_second_order` requires child
   connectors, so feedback retracts through the hierarchy.
 
+- **V3.0 — Emitted order contract (landed).** `order_plan::apply_connector`
+  emits a replayable `order_contract(program,<connector>)` Horn law as a
+  causal `LearnedContribution` when a covered parent is active and the plan
+  has a matched core form; `replay_source` and `plan_output_digest` change,
+  so the plan consumer ranks by real emitted output rather than artifact
+  re-binding. No active parent, out-of-scope, or already-emitted is advisory.
+
 ## Falsifiers
 
 - `cargo test -p rheo-reason --lib` (modules `order`, `higher_form`,
@@ -163,3 +170,8 @@ refusal) and **no silent omission** (every uncovered member is named).
 - `higher_form::tests::{body_skeleton_generalizes_members_and_reconstructs_exactly,a_shared_body_member_alone_connects_two_forms,scope_intersection_unions_exclusions_and_restores_parent_scope,a_scope_that_excludes_another_parent_is_a_named_conflict,first_order_connectors_enfold_into_a_second_order_form,higher_orders_recursively_join_to_level_three,the_order_level_cap_refuses_with_fuel_exhausted}`;
   `holomovement::tests::{connector_counterfactual_ranks_by_changed_artifacts_not_coverage,second_order_form_requires_child_connectors_and_retracts_with_them}`;
   `form_order::tests::answer_and_test_consumers_rank_connectors_by_their_artifact_projection`.
+- `order_plan::tests::{applying_a_highest_connector_emits_a_replayed_order_contract,a_connector_over_inactive_parents_is_advisory}`:
+  an applied connector emits `order_contract` and changes the plan output
+  digest; an inactive-parent connector is advisory with equal digests.
+  `form_order::tests::applying_an_active_connector_changes_assembled_program_source`
+  proves the emitted `src/main.rs` changes.

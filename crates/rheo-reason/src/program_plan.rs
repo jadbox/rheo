@@ -570,6 +570,15 @@ pub fn plan_fingerprint(plan: &ProgramPlan) -> String {
     format!("{:016x}", crate::canonical::fnv1a64(text.as_bytes()))
 }
 
+/// The emitted-output digest of a plan: its shape/component fingerprint plus
+/// the generated learned-law replay contract. A higher connector that emits a
+/// contract test changes this digest; a receipt-only re-binding does not.
+pub fn plan_output_digest(plan: &ProgramPlan) -> String {
+    let replay = crate::learned::replay_source(plan).unwrap_or_default();
+    let payload = format!("{}|{replay}", plan_fingerprint(plan));
+    format!("{:016x}", crate::canonical::fnv1a64(payload.as_bytes()))
+}
+
 /// A template is claimed only when the registry declares it.
 #[cfg(test)]
 fn template_or_missing(name: &'static str) -> Realization {

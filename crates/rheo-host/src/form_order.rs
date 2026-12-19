@@ -182,8 +182,8 @@ pub fn connect_report(
 }
 
 /// The same report with an optional consumer plan: maximal connectors are
-/// ranked by whether substituting them changes the plan's active-information
-/// artifact projection. Without a plan the receipt is honestly `not_selected`.
+/// applied to the plan as generated order contracts and compared by the real
+/// plan output digest. Without a plan the receipt is honestly `not_selected`.
 pub fn connect_report_with_plan(
     snapshot: &CompiledModelSnapshot,
     targets: &[String],
@@ -196,13 +196,15 @@ pub fn connect_report_with_plan(
         &snapshot.snapshot_digest,
         &snapshot.holomovement_digest,
         graph.as_ref(),
+        plan,
         graph.as_ref().map(|_| OrderConsumer::Plan.label()),
     )
 }
 
 /// The same report with a request projected by a selected consumer: `plan`
-/// uses the plan's active-information graph; `answer` and `test` project the
-/// request's form participation onto that surface's artifacts.
+/// applies the connector as a generated order contract and compares the real
+/// plan output digest; `answer` and `test` project the request's form
+/// participation onto that surface's artifacts.
 pub fn connect_report_for_consumer(
     snapshot: &CompiledModelSnapshot,
     targets: &[String],
@@ -212,19 +214,23 @@ pub fn connect_report_for_consumer(
     let Some(request) = request else {
         return connect_report(snapshot, targets);
     };
-    let graph = match consumer {
-        OrderConsumer::Plan => ActiveInformationGraph::from_plan(&snapshot.plan_program(request)?)?,
+    let (graph, plan) = match consumer {
+        OrderConsumer::Plan => {
+            let plan = snapshot.plan_program(request)?;
+            let graph = ActiveInformationGraph::from_plan(&plan)?;
+            (graph, Some(plan))
+        }
         OrderConsumer::Answer => {
             let participation = snapshot.compiled.catalog.participation_from_prompt(request);
             let graph = participation_graph(&participation, "answer");
             graph.verify()?;
-            graph
+            (graph, None)
         }
         OrderConsumer::Test => {
             let participation = snapshot.compiled.catalog.participation_from_prompt(request);
             let graph = participation_graph(&participation, "test");
             graph.verify()?;
-            graph
+            (graph, None)
         }
     };
     build_connect_report(
@@ -233,6 +239,7 @@ pub fn connect_report_for_consumer(
         &snapshot.snapshot_digest,
         &snapshot.holomovement_digest,
         Some(&graph),
+        plan.as_ref(),
         Some(consumer.label()),
     )
 }
@@ -334,9 +341,35 @@ fn not_selected_receipt() -> ActiveInformationReceipt {
 fn connector_receipt(
     higher: &HigherForm,
     graph: Option<&ActiveInformationGraph>,
-) -> ActiveInformationReceipt {
+    plan: Option<&ProgramPlan>,
+) -> Result<ActiveInformationReceipt, String> {
+    if let Some(plan) = plan {
+        let application = rheo_reason::order_plan::apply_connector(plan, higher)?;
+        let changed = if application.applied {
+            vec![
+                format!("learned_law_replay:order_contract(program,{})", higher.id),
+                "test_plan:learned_laws".to_string(),
+            ]
+        } else {
+            Vec::new()
+        };
+        return Ok(ActiveInformationReceipt {
+            status: if application.applied {
+                "causal"
+            } else {
+                "advisory"
+            }
+            .to_string(),
+            causal: application.applied,
+            witness: application.witness,
+            next: "ranked by the plan output counterfactual".to_string(),
+            baseline_digest: application.before_digest,
+            counterfactual_digest: application.after_digest,
+            changed_artifacts: changed,
+        });
+    }
     let Some(graph) = graph else {
-        return not_selected_receipt();
+        return Ok(not_selected_receipt());
     };
     let parent_premises: Vec<String> = higher
         .parents
@@ -344,7 +377,7 @@ fn connector_receipt(
         .map(|parent| format!("form:{parent}"))
         .collect();
     let counter = graph.counterfactual_connector(&higher.id, &parent_premises);
-    ActiveInformationReceipt {
+    Ok(ActiveInformationReceipt {
         status: counter.status,
         causal: counter.causal,
         witness: counter.witness,
@@ -352,7 +385,7 @@ fn connector_receipt(
         baseline_digest: counter.baseline_digest,
         counterfactual_digest: counter.counterfactual_digest,
         changed_artifacts: counter.changed_artifacts,
-    }
+    })
 }
 
 fn build_connect_report(
@@ -361,6 +394,7 @@ fn build_connect_report(
     snapshot_digest: &str,
     holomovement_digest: &str,
     graph: Option<&ActiveInformationGraph>,
+    plan: Option<&ProgramPlan>,
     consumer: Option<&str>,
 ) -> Result<ConnectReport, String> {
     let mut forms = Vec::new();
@@ -398,7 +432,8 @@ fn build_connect_report(
                 &found.uncovered,
                 &key_to_id,
                 graph,
-            )),
+                plan,
+            )?),
             Vec::new(),
             None,
         ),
@@ -414,9 +449,10 @@ fn build_connect_report(
                         &found.uncovered,
                         &key_to_id,
                         graph,
+                        plan,
                     )
                 })
-                .collect(),
+                .collect::<Result<Vec<_>, String>>()?,
             None,
         ),
         Highest::Refused(refusal) => (
@@ -496,7 +532,8 @@ fn connector_report(
     uncovered: &[String],
     key_to_id: &BTreeMap<String, String>,
     graph: Option<&ActiveInformationGraph>,
-) -> ConnectorReport {
+    plan: Option<&ProgramPlan>,
+) -> Result<ConnectorReport, String> {
     let parents = higher
         .parents
         .iter()
@@ -560,7 +597,7 @@ fn connector_report(
                 .collect(),
         })
         .collect();
-    ConnectorReport {
+    Ok(ConnectorReport {
         id: higher.id.clone(),
         key: higher.difference_key(),
         scheme: higher.scheme.label().to_string(),
@@ -594,8 +631,8 @@ fn connector_report(
             .collect(),
         differences,
         parents,
-        active_information: connector_receipt(higher, graph),
-    }
+        active_information: connector_receipt(higher, graph, plan)?,
+    })
 }
 
 fn body_variant_label(body: &BodySkeleton) -> &'static str {
@@ -791,8 +828,16 @@ mod tests {
             guide_digests: BTreeMap::new(),
         };
         let targets: Vec<String> = targets.iter().map(|target| (*target).to_string()).collect();
-        build_connect_report(&catalog, &targets, "snap_test", "holon_test", None, None)
-            .expect("report")
+        build_connect_report(
+            &catalog,
+            &targets,
+            "snap_test",
+            "holon_test",
+            None,
+            None,
+            None,
+        )
+        .expect("report")
     }
 
     #[test]
@@ -878,9 +923,16 @@ mod tests {
         assert!(!refusal.distinguishing.is_empty());
 
         let catalog = FormCatalog::from_context(&LearnedContext::default());
-        let error =
-            build_connect_report(&catalog, &["unknown_form".to_string()], "", "", None, None)
-                .expect_err("unknown target refuses");
+        let error = build_connect_report(
+            &catalog,
+            &["unknown_form".to_string()],
+            "",
+            "",
+            None,
+            None,
+            None,
+        )
+        .expect_err("unknown target refuses");
         assert!(error.contains("unknown_form"), "{error}");
     }
 
@@ -899,6 +951,7 @@ mod tests {
             "snap_test",
             "holon_test",
             Some(&graph),
+            Some(&plan),
             Some("plan"),
         )
         .expect("causal report");
@@ -912,7 +965,13 @@ mod tests {
             causal.active_information.baseline_digest,
             causal.active_information.counterfactual_digest
         );
-        assert!(!causal.active_information.changed_artifacts.is_empty());
+        assert!(
+            causal
+                .active_information
+                .changed_artifacts
+                .iter()
+                .any(|artifact| artifact.contains("order_contract"))
+        );
 
         let mut a = synth("a", &["only_shared"]);
         a.obligations = vec!["a_keeps".to_string()];
@@ -928,6 +987,7 @@ mod tests {
             "snap_test",
             "holon_test",
             Some(&graph),
+            Some(&plan),
             Some("plan"),
         )
         .expect("advisory report");
@@ -940,6 +1000,39 @@ mod tests {
         );
         assert!(advisory.active_information.changed_artifacts.is_empty());
         assert_eq!(causal.consumer.as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn applying_an_active_connector_changes_assembled_program_source() {
+        let catalog = FormCatalog::from_context(&LearnedContext::default());
+        let game = catalog.find("game_loop").expect("game_loop").clone();
+        let maze = catalog.find("maze").expect("maze").clone();
+        let connector = match rheo_reason::order::highest(&[game, maze]) {
+            Highest::Found(found) => found.form,
+            other => panic!("expected a connector, got {other:?}"),
+        };
+        let request = "a 12x12 maze where a player moves with arrow keys and avoids walls";
+        let plan = rheo_reason::program_plan::plan_program_with_learned(
+            request,
+            &LearnedContext::default(),
+        )
+        .expect("plan");
+        let applied = rheo_reason::order_plan::apply_connector(&plan, &connector).expect("apply");
+        assert!(applied.applied);
+        let applied_plan = applied.plan.expect("applied plan");
+        let before = rheo_code::assemble::assemble(&plan, request).expect("base program");
+        let after = rheo_code::assemble::assemble(&applied_plan, request).expect("applied program");
+        assert_ne!(
+            before.file("src/main.rs"),
+            after.file("src/main.rs"),
+            "the emitted program must carry the order contract"
+        );
+        assert!(
+            after
+                .file("src/main.rs")
+                .is_some_and(|source| source.contains("order_contract(program,")),
+            "the generated replay must cite the order contract"
+        );
     }
 
     #[test]
@@ -958,6 +1051,7 @@ mod tests {
                 "snap_test",
                 "holon_test",
                 Some(&graph),
+                None,
                 Some(consumer),
             )
             .expect("consumer report");

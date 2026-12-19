@@ -1067,7 +1067,7 @@ impl ActiveInformationGraph {
             artifacts,
             advisory,
             edges,
-            output_digest: crate::program_plan::plan_fingerprint(plan),
+            output_digest: crate::program_plan::plan_output_digest(plan),
         };
         graph.demote_unused_premises();
         Ok(graph)
