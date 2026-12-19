@@ -1052,8 +1052,9 @@ agents see `rheo.ask` — no double prefix. `rheo-help` takes no arguments and
 returns the build git hash and a compact operating guide (pass `full: true`
 for this README); call it once to discover the read/grep-first workflow.
 `read` returns the requested content plus outline/contract/coverage insights,
-hashes, and next calls; `grep` groups matches by function or heading with next
-reads. Write responses include `accepted`, `impact`, `tips`, `next`, and
+hashes, and next calls; `grep` uses ripgrep candidate-file discovery when
+available (bounded walker fallback), then groups matches by function or heading
+with next reads. Write responses include `accepted`, `impact`, `tips`, `next`, and
 `follow_up` hints. `ask` is read-only: while coding use the typed `review`
 tool (`path`, `mode: audit|explain|check|report`, optional `function` for
 `explain`/`check`) or `ask` with `audit <path>`, `explain <path>[:<fn>]`,

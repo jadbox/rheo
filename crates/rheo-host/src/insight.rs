@@ -640,7 +640,207 @@ impl LineMatcher {
     }
 }
 
+/// Directories a content search skips. Unlike the code-rewrite census, tests,
+/// examples, benches, and archives are user search targets; only hidden,
+/// build, vendor, and generated trees are pruned.
+const GREP_SKIP_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    "__pycache__",
+    "dist",
+    "build",
+    "out",
+    "vendor",
+    "third_party",
+    "third-party",
+    "external",
+    "deps",
+    "generated",
+    "autogen",
+    "bower_components",
+    "venv",
+    "site-packages",
+    "coverage",
+    "tmpagent",
+    "tmpagents",
+    "Pods",
+    "DerivedData",
+];
+
+fn grep_skipped_dir(name: &str) -> bool {
+    name.starts_with('.') || GREP_SKIP_DIRS.contains(&name)
+}
+
+fn rg_binary() -> PathBuf {
+    std::env::var_os("RHEO_RG_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("rg"))
+}
+
+fn rg_enabled() -> bool {
+    !matches!(
+        std::env::var("RHEO_RG").ok().as_deref(),
+        Some("0" | "off" | "false" | "walk")
+    )
+}
+
+/// First find matching files with ripgrep (`-l -0`) so a repository-wide
+/// grep never reads or analyzes non-matching files. Returns `Ok(None)` when
+/// ripgrep is unavailable or disabled, so the bounded walker remains the
+/// portable fallback.
+fn rg_matching_files(
+    root: &Path,
+    scope: &Path,
+    pattern: &str,
+    options: &GrepOptions,
+) -> Result<Option<Vec<PathBuf>>, String> {
+    if !rg_enabled() {
+        return Ok(None);
+    }
+    let mut command = std::process::Command::new(rg_binary());
+    command.current_dir(root);
+    command.args([
+        "--files-with-matches",
+        "--null",
+        "--no-messages",
+        "--color=never",
+    ]);
+    for dir in GREP_SKIP_DIRS {
+        command.arg("--glob").arg(format!("!**/{dir}/**"));
+    }
+    if options.regex {
+        // The Rust regex crate has already validated the pattern.
+    } else {
+        command.arg("--fixed-strings");
+    }
+    if options.ignore_case {
+        command.arg("--ignore-case");
+    }
+    let relative_scope = relative(root, scope);
+    command
+        .arg("--")
+        .arg(pattern)
+        .arg(if relative_scope == "." {
+            ".".to_string()
+        } else {
+            relative_scope
+        });
+    let output = match command.output() {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("ripgrep: {error}")),
+    };
+    if !output.status.success() && output.status.code() != Some(1) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("ripgrep failed: {}", stderr.trim()));
+    }
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let mut files = Vec::new();
+    for item in raw.split('\0').filter(|item| !item.is_empty()) {
+        let item = item.trim_end_matches(['\r', '\n']);
+        let path = PathBuf::from(item);
+        let path = if path.is_absolute() {
+            path
+        } else {
+            root.join(path)
+        };
+        let path = path
+            .canonicalize()
+            .unwrap_or_else(|_| path.components().collect());
+        if path.starts_with(root) && path.is_file() {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files.dedup();
+    Ok(Some(files))
+}
+
+fn candidate_files(
+    root: &Path,
+    scope: &Path,
+    pattern: &str,
+    options: &GrepOptions,
+) -> Result<(Vec<PathBuf>, &'static str), String> {
+    if !scope.is_dir() {
+        return Ok((vec![scope.to_path_buf()], "direct"));
+    }
+    if let Some(mut files) = rg_matching_files(root, scope, pattern, options)? {
+        let truncated = files.len() > MAX_GREP_FILES;
+        files.truncate(MAX_GREP_FILES);
+        let _ = truncated;
+        return Ok((files, "ripgrep"));
+    }
+    let mut all = Vec::new();
+    walk_files(scope, &mut all);
+    Ok((all, "walk"))
+}
+
+fn collect_matches(matcher: &LineMatcher, lines: &[&str], limit: usize) -> (Vec<usize>, bool) {
+    let mut indices = Vec::new();
+    let mut truncated = false;
+    for (index, line) in lines.iter().enumerate() {
+        if matcher.matches(line) {
+            if indices.len() < limit {
+                indices.push(index);
+            } else {
+                truncated = true;
+            }
+        }
+    }
+    (indices, truncated)
+}
+
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0usize];
+    for (offset, byte) in text.bytes().enumerate() {
+        if byte == b'\n' && offset + 1 < text.len() {
+            starts.push(offset + 1);
+        }
+    }
+    starts
+}
+
+fn line_at(starts: &[usize], offset: usize) -> usize {
+    match starts.binary_search(&offset) {
+        Ok(index) => index + 1,
+        Err(index) => index.max(1),
+    }
+}
+
+/// One-pass function byte ranges for grep. This deliberately avoids the full
+/// explainer/check pass: a grep only needs the enclosing name, span, and a
+/// cheap first-line summary, not a semantic contract for every function in
+/// every matching file.
+fn function_ranges(language: Language, text: &str) -> Vec<(String, usize, usize, String)> {
+    let slices = if language == Language::Rust {
+        rheo_reason::code_source::function_slices(text)
+    } else {
+        code_reader::reader(language).function_slices(text)
+    };
+    let starts = line_starts(text);
+    slices
+        .into_iter()
+        .map(|(name, start, end)| {
+            let first_line = text
+                .get(start..end)
+                .and_then(|slice| slice.lines().next())
+                .unwrap_or("")
+                .trim();
+            (
+                name,
+                line_at(&starts, start),
+                line_at(&starts, end.saturating_sub(1)),
+                truncate(first_line, 160),
+            )
+        })
+        .collect()
+}
+
 /// Search files under the root and group matches by enclosing symbol/section.
+/// When ripgrep is installed, `rg -l` finds candidate files first; only those
+/// files are read and structurally analyzed. Otherwise the bounded walker is
+/// the fallback; both paths produce the same report shape.
 pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<Value, String> {
     let root = canonical_root(root)?;
     let matcher = LineMatcher::compile(pattern, options.regex, options.ignore_case)?;
@@ -650,16 +850,11 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
         None => root.clone(),
     };
     let scope_label = relative(&root, &scope);
-    let mut files = Vec::new();
-    let mut all = Vec::new();
-    if scope.is_dir() {
-        walk_files(&scope, &mut all);
-    } else {
-        all.push(scope.clone());
-    }
+    let (candidates, engine) = candidate_files(&root, &scope, pattern, options)?;
     let mut total = 0usize;
-    let mut truncated = false;
-    for path in all {
+    let mut truncated = candidates.len() >= MAX_GREP_FILES;
+    let mut files = Vec::new();
+    for path in candidates {
         let Ok(metadata) = std::fs::metadata(&path) else {
             continue;
         };
@@ -676,31 +871,17 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
             continue;
         };
         let lines: Vec<&str> = text.lines().collect();
+        let (matched_indices, file_truncated) = collect_matches(&matcher, &lines, limit);
+        if matched_indices.is_empty() {
+            continue;
+        }
+        truncated |= file_truncated;
         let adapter = code_reader::adapter_for(&path);
         let language = adapter.and_then(|adapter| adapter.language);
         let prose = code_reader::is_prose_path(&path);
-        let ranges = if let Some(language) = language {
-            code_reader::audit(language, &text)
-                .into_iter()
-                .filter_map(|function| {
-                    code_reader::function_line_range(language, &text, &function.name).map(
-                        |(start, end)| {
-                            (
-                                function.name,
-                                start,
-                                end,
-                                match function.outcome {
-                                    Ok(line) => truncate(&line, 160),
-                                    Err(reason) => format!("refused: {}", truncate(&reason, 140)),
-                                },
-                            )
-                        },
-                    )
-                })
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
+        let ranges = language
+            .map(|language| function_ranges(language, &text))
+            .unwrap_or_default();
         let headings = if prose {
             doc_outline::outline(&text).markdown_headings
         } else {
@@ -708,16 +889,10 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
         };
         let mut matches = Vec::new();
         let mut symbols = Vec::new();
-        for (index, line) in lines.iter().enumerate() {
+        for index in matched_indices {
             let line_number = index + 1;
-            if !matcher.matches(line) {
-                continue;
-            }
             total += 1;
-            if matches.len() >= limit {
-                truncated = true;
-                continue;
-            }
+            let line = lines[index];
             let mut entry = json!({
                 "line": line_number,
                 "text": truncate(line.trim_end(), 260),
@@ -769,9 +944,6 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
             }
             matches.push(entry);
         }
-        if matches.is_empty() {
-            continue;
-        }
         let relative_path = relative(&root, &path);
         let mut insights = vec![json!({
             "kind": "summary",
@@ -782,14 +954,24 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                     "{} match(es) in {} function(s): {}",
                     matches.len(),
                     symbols.len(),
-                    symbols.iter().filter_map(|symbol| symbol["name"].as_str()).collect::<Vec<_>>().join(", ")
+                    symbols
+                        .iter()
+                        .filter_map(|symbol| symbol["name"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             }
         })];
         for symbol in &symbols {
             insights.push(json!({
                 "kind": "symbol",
-                "text": format!("{} (lines {}-{}): {}", symbol["name"].as_str().unwrap_or("?"), symbol["start_line"], symbol["end_line"], symbol["summary"].as_str().unwrap_or("")),
+                "text": format!(
+                    "{} (lines {}-{}): {}",
+                    symbol["name"].as_str().unwrap_or("?"),
+                    symbol["start_line"],
+                    symbol["end_line"],
+                    symbol["summary"].as_str().unwrap_or("")
+                ),
             }));
         }
         files.push(json!({
@@ -800,16 +982,6 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
             "insights": insights,
             "symbols": symbols,
         }));
-        if files.len() >= MAX_GREP_FILES || truncated {
-            if !truncated && total > 0 {
-                // The limit only truncates matches per file; stop reading more
-                // files once the bounded response is full.
-            }
-            if files.len() >= MAX_GREP_FILES {
-                truncated = true;
-                break;
-            }
-        }
     }
     let mut next = Vec::new();
     let mut seen_ranges = std::collections::BTreeSet::new();
@@ -832,7 +1004,10 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                     "end_line": key.2,
                     "root": root.display().to_string(),
                 },
-                "why": format!("read `{}` with contract and coverage insight", symbol["name"].as_str().unwrap_or("symbol")),
+                "why": format!(
+                    "read `{}` with contract and coverage insight",
+                    symbol["name"].as_str().unwrap_or("symbol")
+                ),
             }));
         }
         for entry in file["matches"].as_array().into_iter().flatten() {
@@ -866,7 +1041,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
         } else if truncated {
             format!("{total} match(es) in {files_count} file(s); response capped, narrow the pattern or path")
         } else {
-            format!("{total} match(es) in {files_count} file(s)")
+            format!("{total} match(es) in {files_count} file(s) ({engine})")
         }
     })];
     if truncated {
@@ -880,6 +1055,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
         "pattern": pattern,
         "scope": scope_label,
         "root": root.display().to_string(),
+        "engine": engine,
         "total_matches": total,
         "truncated": truncated,
         "files": files,
@@ -895,7 +1071,7 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     paths.sort();
     for path in paths {
-        if out.len() >= MAX_GREP_FILES * 4 {
+        if out.len() >= MAX_GREP_FILES {
             return;
         }
         if path.is_dir() {
@@ -903,7 +1079,7 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("");
-            if code_reader::skipped_dir(name) {
+            if grep_skipped_dir(name) {
                 continue;
             }
             walk_files(&path, out);
@@ -1235,6 +1411,44 @@ mod tests {
 
         let missing = grep_report(&dir, "absent", &GrepOptions::default()).expect("empty");
         assert_eq!(missing["status"], "empty");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grep_uses_ripgrep_when_available_and_keeps_the_same_search_scope() {
+        let dir = scratch("grep-engine");
+        std::fs::create_dir_all(dir.join("src")).expect("src");
+        std::fs::create_dir_all(dir.join("tests")).expect("tests");
+        std::fs::create_dir_all(dir.join("target")).expect("target");
+        std::fs::write(dir.join("src/a.rs"), "pub fn needle() {}\n").expect("a");
+        std::fs::write(dir.join("tests/b.rs"), "fn test_needle() {}\n").expect("b");
+        std::fs::write(dir.join("target/skip.rs"), "needle\n").expect("skip");
+        let report = grep_report(
+            &dir,
+            "needle",
+            &GrepOptions {
+                regex: false,
+                ignore_case: false,
+                ..GrepOptions::default()
+            },
+        )
+        .expect("grep");
+        let paths: Vec<&str> = report["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .filter_map(|file| file["path"].as_str())
+            .collect();
+        assert_eq!(paths, vec!["src/a.rs", "tests/b.rs"], "{report}");
+        let rg_available = std::process::Command::new("rg")
+            .arg("--version")
+            .output()
+            .is_ok();
+        assert_eq!(
+            report["engine"],
+            if rg_available { "ripgrep" } else { "walk" },
+            "{report}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

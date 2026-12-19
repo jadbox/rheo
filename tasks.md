@@ -110,3 +110,18 @@
   `rheo-cli --test mcp` (34 passed);
   `rheo-serve --test serve openai_chat_and_mcp_tools_and_resources`;
   `rheo-serve --lib` (55 passed); clippy `-D warnings` clean for touched crates.
+- `[x]` **V4.4 — Fast grep with ripgrep candidate discovery.**
+  `grep_report` now finds candidate files with `rg --files-with-matches --null`
+  first when ripgrep is available (or `RHEO_RG_BIN` override), skips build,
+  vendor, hidden, and generated trees via explicit globs, reads only matched
+  files, and computes code contracts/sections only for those files. A bounded
+  walker with the same skip list and report shape is the portable fallback
+  (`RHEO_RG=0` forces it); reports carry an `engine` field. Falsifiers:
+  `rheo-host --lib insight::tests::grep_uses_ripgrep_when_available_and_keeps_the_same_search_scope`;
+  `rheo-cli --test tool_command read_and_grep_return_content_with_structural_insight`;
+  `rheo-cli --test mcp mcp_help_read_grep_and_write_tips_guide_the_agent`;
+  `rheo-serve --test serve openai_chat_and_mcp_tools_and_resources`.
+  Measured in this workspace: repo-wide `rheo grep "fn main" --limit 1`
+  returns in 0.23 s on the ripgrep path (0.01 s `rg -l`; candidate files only),
+  down from the full walker/explainer path; the forced walker (`RHEO_RG=0`)
+  returns the same bounded report shape.

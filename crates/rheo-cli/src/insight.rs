@@ -66,7 +66,10 @@ pub(crate) fn read_command(args: &[String]) -> Result<ExitCode, String> {
     let path = path.ok_or_else(|| usage_read().to_string())?;
     let report = rheo_host::insight::read_report(&root, &path, &options)?;
     if json {
-        crate::json_out::print(report, &root)?;
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|error| error.to_string())?
+        );
     } else {
         print!("{}", rheo_host::insight::render_read(&report));
     }
@@ -131,7 +134,10 @@ pub(crate) fn grep_command(args: &[String]) -> Result<ExitCode, String> {
     let pattern = pattern.ok_or_else(|| usage_grep().to_string())?;
     let report = rheo_host::insight::grep_report(&root, &pattern, &options)?;
     if json {
-        crate::json_out::print(report, &root)?;
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|error| error.to_string())?
+        );
     } else {
         print!("{}", rheo_host::insight::render_grep(&report));
     }
