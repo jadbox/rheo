@@ -5301,10 +5301,19 @@ impl Server {
                 };
                 let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))
                     .map_err(|error| (-32603, error))?;
-                let plan = args.get("plan").and_then(Value::as_str);
-                let report =
-                    rheo_host::form_order::connect_report_for_request(&snapshot, &targets, plan)
-                        .map_err(|error| (-32602, error))?;
+                let request = args
+                    .get("plan")
+                    .or_else(|| args.get("request"))
+                    .and_then(Value::as_str);
+                let consumer = args
+                    .get("consumer")
+                    .and_then(Value::as_str)
+                    .and_then(rheo_host::form_order::OrderConsumer::parse)
+                    .unwrap_or(rheo_host::form_order::OrderConsumer::Plan);
+                let report = rheo_host::form_order::connect_report_for_consumer(
+                    &snapshot, &targets, request, consumer,
+                )
+                .map_err(|error| (-32602, error))?;
                 serde_json::to_value(&report).map_err(|error| (-32603, error.to_string()))
             }
             TOOL_LIST => self.list_resources(),
@@ -5749,7 +5758,8 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "forms": {"type":"array", "items":{"type":"string"}, "description":"catalog form ids or keys (at least two)"},
-                    "plan": {"type":"string", "description":"optional request to plan; ranks connectors by active-information counterfactual"},
+                    "plan": {"type":"string", "description":"optional request; ranks connectors by the selected consumer counterfactual"},
+                    "consumer": {"type":"string", "enum":["plan","answer","test"], "description":"consumer projection; default plan"},
                     "model_dir": {"type":"string", "description":"optional model directory relative to the workspace root"}
                 },
                 "required": ["forms"]

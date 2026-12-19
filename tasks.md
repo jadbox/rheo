@@ -654,8 +654,8 @@
   [--json]` and MCP `rheo_connect` share `rheo_host::form_order::
   connect_report`, returning `Found` / `Frontier` / `Refused` with common
   core, difference table, parent bindings (provenance, scope, tier), uncovered
-  members, order digest/height, snapshot digests and an advisory
-  active-information receipt (`not_selected`, `causal: false`). Form ids and
+  members, order digest/height, snapshot digests and an active-information
+  receipt (`not_selected` without a consumer; V2.4 adds ranking). Form ids and
   keys both resolve; unknown targets refuse by name. Falsifiers:
   `form_order::tests::*`; `rheo-serve --lib` `connect_tool_*` and
   `tools_list_*`; `rheo-cli --test holomovement
@@ -669,21 +669,32 @@
   exclusion naming another parent is a `ScopeConflict` and the order returns
   `Refusal::Conflict`. Falsifiers: five `higher_form::tests::*` body/scope
   tests; `form_order` JSON reports body/scope/conflict fields.
-- `[~]` **V2.4 — Plan counterfactual ranking.** `ActiveInformationGraph::
-  {enfold_connector, counterfactual_connector}` re-projects a plan with a
+- `[x]` **V2.4 — Counterfactual active-information ranking.** `ActiveInformationGraph::
+  {enfold_connector, counterfactual_connector}` re-projects a consumer with a
   connector organizing its covered parents' artifacts and compares
   baseline/counterfactual artifact digests; changed artifacts are named,
-  unchanged is `advisory`. `rheo model connect --plan REQUEST` and MCP
-  `rheo_connect` with `plan` report causal/advisory receipts; no consumer
-  remains `not_selected`. Falsifiers:
+  unchanged is `advisory`, no consumer is `not_selected`.
+  `rheo_host::form_order::OrderConsumer::{Plan, Answer, Test}` and
+  `connect_report_for_consumer` rank connectors against the plan artifact
+  graph or the answer/test participation artifact projection. CLI
+  `--plan|--answer|--test REQUEST` and MCP `rheo_connect` `consumer` report
+  the selected consumer, causal/advisory receipt and changed artifacts.
+  Falsifiers:
   `holomovement::tests::connector_counterfactual_ranks_by_changed_artifacts_not_coverage`,
-  `form_order::tests::connect_ranks_connectors_by_plan_counterfactual`, live
-  CLI/MCP tests. Open: answer/test consumer projections beyond plans.
-- `[~]` **V2.5 — Explicit higher-order forms (level 2).** `HigherForm` is a
-  `Distinction` over its common-core grid; `SecondOrderForm` joins connectors
-  and records grid-atom differences-of-differences. `MovementField::
-  insert_second_order` requires child connectors, so lower feedback retracts
-  through the hierarchy. Falsifiers:
-  `higher_form::tests::first_order_connectors_enfold_into_a_second_order_form`,
+  `form_order::tests::{connect_ranks_connectors_by_plan_counterfactual,answer_and_test_consumers_rank_connectors_by_their_artifact_projection}`,
+  CLI/MCP connect tests.
+- `[x]` **V2.5 — Explicit higher-order forms.** `HigherForm` is a `Distinction`
+  over its common-core grid; recursive `HigherOrderForm` (levels 2, 3, …)
+  joins same-level children and records grid-atom differences-of-differences.
+  `MAX_ORDER_LEVEL = 4`; a join beyond it refuses as `FuelExhausted`, never
+  silently truncates. `MovementField::insert_second_order` requires child
+  connectors, so lower feedback retracts through the hierarchy. Falsifiers:
+  `higher_form::tests::{first_order_connectors_enfold_into_a_second_order_form,higher_orders_recursively_join_to_level_three,the_order_level_cap_refuses_with_fuel_exhausted}`,
   `holomovement::tests::second_order_form_requires_child_connectors_and_retracts_with_them`.
-  Open: recursive levels beyond level 2 and fixed-point/fuel-cap refusal.
+- `[x]` **V2.6 — Whitepaper architecture and philosophy.** Whitepaper §3
+  states the process/order/active-information philosophy; §5 adds the order
+  core architecture (one distinction grid, one join law, body/scope, recursive
+  higher orders, counterfactual receipt, query surface); §9 records the
+  ledger projections and consumer counterfactual; §13 adds one-order and
+  counterfactual guarantees and falsifiers. Falsifier: every V2 test named in
+  the whitepaper §13 map remains green.

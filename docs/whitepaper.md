@@ -125,18 +125,13 @@ engineering constraints.
    forces refusal or revision, never silent generalization by resemblance.
 7. **Order is similar differences and different similarities.** Form, term,
    and rule distinctions lower to one grid; one join law folds them; contacts
-   form one lattice of orders. The highest connector covers the most with a
-   non-vacuous core; incomparable maxima are a frontier, and members a
-   connector omits are named. The query surface (`rheo model connect`, MCP
-`rheo_connect`) reports `Found`, `Frontier` or `Refused` with the common core,
-body skeleton, scope, difference table, parent bindings and uncovered members.
-Body content joins as a contact and unfold binds body differences instead of
-copying a parent body; a scope exclusion naming another parent refuses as a
-named conflict. With a consumer plan, each connector is ranked by the
-counterfactual artifact projection (`causal` or `advisory`); without one the
-receipt is honestly `not_selected`. A connector is itself a distinction: a
-`SecondOrderForm` records differences-of-differences between connectors and
-requires them, so feedback retracts through the order of orders.
+   form a structure of orders. The highest connector covers the most with a
+   non-vacuous core; incomparable maxima are a frontier, omitted members are
+   named, and body and scope differences are preserved. A connector is itself
+   a distinction, so the hierarchy of orders is open-ended; an explicit engine
+   bound refuses by name. Active information decides which forms do work: a
+   form is causal only when its counterfactual changes the artifact
+   projection, never by coverage or confidence.
 8. **Soundness before features.** A smaller exact fragment beats a larger one
    that guesses. A missing link is `Unknown`; a malformed one is `Refused`.
 
@@ -186,16 +181,51 @@ complex, many projections.
    one attested complex: terms · facts · equivalences · rules · proofs
                          spans · intervals · tiers · CoreIR/Spec/Body
                        │                    │                 │
-        deduction / equivalence      form & domain        witness gate
-        (Datalog · e-graph ·        learning movement     (ProjectSession ·
-         anti-unification ·         (LearningLedger →     OracleSpec ·
-         abduction)                  projections)         TestPlan/Report ·
-                                  │                    ChangePlan · receipt)
-                                  ▼                    │
-     discourse · contract · form catalog · plan · test · answer projections
-                                  │
+        deduction / equivalence     one distinction grid    witness gate
+        (Datalog · e-graph ·        and one join law       (ProjectSession ·
+         anti-unification ·         (FormSpec · CoreIR ·    OracleSpec ·
+         abduction)                  Rule; highest ·       TestPlan/Report ·
+                                    lattice · fuel cap)    ChangePlan · receipt)
+                       │                    │                 │
+                       └──────────┬─────────┘                 │
+                                  ▼                           │
+     discourse · contract · form catalog · order-lattice      │
+     projection · plan · test · answer projections             │
+                                  │                           ▼
                   CLI · MCP · OpenAI service · library · trace
 ```
+
+**The order core (`rheo-reason::order`, `higher_form`, `holomovement`).**
+
+- **One distinction grid.** `FormSpec`, `CoreIR`, and `Rule` lower to
+  `DistinctionGrid`: a rooted, prefix-closed tree of `path -> (label,
+  contact)` with chain-keyed atoms. An adapter supplies only the n-ary join,
+  the exact unfold, and its form grid; the order law owns selection,
+  verification, refusal, and structure.
+- **One join law and one lattice.** `order::highest` computes maximal contact
+  supports exactly and returns `Found`, `Frontier`, or a named `Refusal`
+  (`NoCommonForm`, `NotConnected`, `Conflict`, `FuelExhausted`, `Lossy`,
+  `MalformedGrid`). `order::build_lattice` adds leaves, verified connectors,
+  cover edges, levels, and one digest. Every connector names `uncovered`
+  members; no omission is silent.
+- **Body and scope are lifted, not copied.** `BodySkeleton` generalizes
+  `FormBody` position-wise into common parts plus explicit body variables;
+  unfold reconstructs each parent body exactly. Scope intersection unions
+  exclusions and combines falsifiers; an exclusion naming another parent is a
+  named `ScopeConflict` and the order refuses it.
+- **Orders are open-ended with a named cap.** `HigherForm` implements
+  `Distinction` over its common-core grid; `HigherOrderForm` (level 2, 3, …)
+  joins same-level children and records differences-of-differences. Joining
+  beyond `MAX_ORDER_LEVEL` refuses as `FuelExhausted`. A second-order node
+  requires its child connectors, so feedback retracts through the hierarchy.
+- **Active information is a counterfactual.** `ActiveInformationGraph::
+  {enfold_connector, counterfactual_connector}` projects a consumer (plan,
+  answer, or test) with a connector organizing its covered parents' artifacts
+  and compares baseline/counterfactual artifact digests. Changed artifacts are
+  `causal`; unchanged is `advisory`; no consumer is `not_selected`.
+- **One query surface.** `rheo_host::form_order::connect_report` projects the
+  snapshot catalog and optional consumer into one report; CLI `rheo model
+  connect` and MCP `rheo_connect` share it.
 
 **The layers and their owners.**
 
@@ -223,9 +253,10 @@ complex, many projections.
 **Stores are classified by authority.** Evidence and learning ledgers are
 authoritative history (reasoner evidence, `learning-ledger.rheom`, models and
 manifests, form admissions). Caches and indexes are disposable projections
-(reader ledgers, library BM25 index, compiled snapshots). Session logs, clarify
-history, traces, and soft facts are never answer authorities. A cache may be
-deleted at any time; an answer that cited it must rebuild or refuse.
+(reader ledgers, library BM25 index, compiled snapshots, the order lattice and
+`order-lattice` holon layer). Session logs, clarify history, traces, and soft
+facts are never answer authorities. A cache may be deleted at any time; an
+answer that cited it must rebuild or refuse.
 
 ## 6. One complex and its engine
 
@@ -502,28 +533,46 @@ prose, code, plan, test, answer, `game_loop`, `cli_pipeline`, `http_route`, or
 key, spans, relations, scope, body, and counterexamples. A private parser that
 bypasses the shared key is a second law and refuses.
 
-**Forms have internal relations and higher orders.** A form carries its
-`FormScope` (exclusions, falsifier), provenance tier, and relational field:
-requires, conflicts, provides, used-by, exemplars, counterexamples, and touched
-domains. Every distinction IR (`FormSpec`, `CoreIR`, `Rule`) lowers to one
-rooted, prefix-closed `DistinctionGrid` of chain-keyed atoms. One law owns the
-n-ary join, the exact unfold check, support selection, and the global order:
+**One distinction grid, one order law.** A form carries its `FormScope`
+(exclusions, falsifier), provenance tier, and relational field: requires,
+conflicts, provides, used-by, exemplars, counterexamples, and touched domains.
+Every distinction IR (`FormSpec`, `CoreIR`, `Rule`) lowers to one rooted,
+prefix-closed `DistinctionGrid` of chain-keyed atoms. One law owns the n-ary
+join, the exact unfold check, support selection, and the global order:
 `OrderLattice` nodes are leaves and verified connectors, cover edges are
 containment, levels form an order of orders, and one digest covers the
 structure. The highest connector is maximal coverage by a non-vacuous join;
 incomparable maxima are a `Frontier`, no shared contact is a named refusal,
 and every requested member a connector does not cover is named as `uncovered`.
-Higher forms parameterize the differences between their parents and must
+`BodySkeleton` lifts `FormBody` into common parts plus explicit body variables
+so unfold reconstructs each parent body exactly; body content is a contact,
+and scope intersection refuses a parent exclusion naming another parent as
+`Conflict`. Higher forms parameterize their parents' differences and
 reconstruct each covered parent with its original key, spans, and scope.
 Feedback from a lower verified outcome propagates upward: a failed test or
 contradiction can retract a form, domain insight, or dependent plan through one
 tiered ledger; a derived connector is `Inferred`, never `Observed`.
 
-**Active information, not advisory noise.** A `ProgramPlan` and its
-`GeneratedProgram` carry an `ActiveInformationGraph` linking every emitted
-template, derived function, test, and answer artifact to the premise that
-guided it. A learned form that changes a plan/template/layout/code/test digest
-is causal; an unmatched citation is demoted to advisory. The emitted code and
+**Orders of orders.** A connector is itself a distinction over its common-core
+grid. `HigherOrderForm` joins same-level children at levels 2, 3, and so on,
+recording differences-of-differences as explicit grid variables; unfolding
+returns each child connector (and its parents) exactly. The level cap is named:
+a join beyond `MAX_ORDER_LEVEL` refuses as `FuelExhausted`, never silently
+truncates. A second-order node requires its child connectors, so feedback
+retracts through the hierarchy. The `order-lattice` holon projection, its
+digest, and maximal connectors re-enfolded as `derived:order-lattice`
+`Distinction` events are part of the unified snapshot digest; stale layers,
+missing connectors, and tier promotion refuse on replay.
+
+**Active information, not advisory noise.** A `ProgramPlan`, answer
+participation, and test participation project into an `ActiveInformationGraph`
+linking every emitted artifact to the premise that guided it. A connector is
+causal only when the counterfactual projection differs: `enfold_connector`
+rebinds artifacts covered by the connector's parents, `counterfactual_connector`
+compares baseline and counterfactual artifact digests, and `causal` names the
+changed artifacts; an unchanged digest is `advisory`, and no consumer attached
+is `not_selected`. Learned forms and higher connectors therefore earn activity
+by changing real work, not by coverage or confidence. The emitted code and
 generated tests cite their active premises and receipt digest. Participation
 recording names the active forms, latent eligible forms with missing
 slots/effects/phases/requirements/conflicts, rejected conflicts, and
@@ -531,7 +580,10 @@ falsifiers. A refusal keeps a concise actionable `next` and carries the full
 latent evidence in one `participation` object. The mirror report names the
 abstraction scope, omissions, surface assumptions, and revision triggers; a
 hidden omission that a counterexample later shows changed an answer is a
-failure.
+failure. `rheo model connect` and MCP `rheo_connect` expose the report with
+`Found` / `Frontier` / `Refused`, body and scope, difference tables, parent
+bindings, uncovered members, and a consumer receipt selected by
+`--plan`/`--answer`/`--test` on the CLI or `consumer` on MCP.
 
 **A snapshot is one answer identity.** The verified model snapshot compiles
 shape, domain, structural, guide, ledger projections, and form admissions into
@@ -773,6 +825,8 @@ frames.
 | **One law, many projections** | The symbolic stratum is `Q = 0`; the geometric reading `Q = g` is justified and measured, never on the default path. |
 | **Exact compaction** | A cut preserves closure or contract; unparsed or unwitnessed input refuses; every cut carries a witness. |
 | **Witnessed change** | Every mutation is a proposal admitted by a fresh oracle, a snapshot, a red-before where required, and a replayable receipt. |
+| **One order law** | Form, term, and rule distinctions lower to one grid; highest connector, frontier, or named refusal; body/scope preserved; omitted members named; order level cap refuses by name. |
+| **Counterfactual active information** | A connector is causal only when substituting it changes the consumer's artifact projection; unchanged is advisory; no consumer is `not_selected`. |
 | **Active learning** | Forms/domains are text-free projections of one ledger; causal premises, latent potentials, mirror omissions, and feedback are recorded. |
 
 **Falsifiers.** The claim fails if any of these holds:
@@ -789,6 +843,12 @@ frames.
   with its ledger projection, or a hidden mirror omission changes an answer;
 - an active form is cited without a causal digest or an advisory form is
   counted as causal;
+- a shared point of contact yields no connector, a frontier is forced into one
+  answer, an uncovered member is hidden, a body or scope difference is copied
+  away, or a conflicting scope is admitted;
+- an order lattice or derived connector disagrees with the ledger, a
+  connector is promoted above `Inferred`, or a join beyond the level cap is
+  silently truncated;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
 - a codegen `Change` row cites no requirement or oracle, omits its before-hash,
   emits `Kind::Delete`, overwrites an existing file, or is produced from an

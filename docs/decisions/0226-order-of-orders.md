@@ -75,10 +75,11 @@ refusal) and **no silent omission** (every uncovered member is named).
    union of exclusions and a combined falsifier; an exclusion naming another
    parent is a named `ScopeConflict` and the order refuses it as `Conflict`.
 10. **Orders of orders are forms too.** A first-order connector is itself a
-    distinction whose grid is its common core; a `SecondOrderForm` joins
-    connectors with explicit differences-of-differences (grid atoms present
-    in some children and not others). A second-order node requires its child
-    connectors, so feedback on a parent retracts through the same field.
+    distinction whose grid is its common core; `HigherOrderForm` (levels 2,
+    3, …) joins same-level children with explicit differences-of-differences
+    (grid atoms present in some children and not others). A higher-order node
+    requires its children, so feedback on a parent retracts through the same
+    field.
 
 ## V2.0 landed slice
 
@@ -122,19 +123,20 @@ refusal) and **no silent omission** (every uncovered member is named).
   connect two forms. Scope intersection unions exclusions and combines
   falsifiers; a parent exclusion naming another parent is a named
   `ScopeConflict` and the order returns `Refusal::Conflict`.
-- **V2.4 — Active-information selection (plan counterfactual landed).**
-  `ActiveInformationGraph::enfold_connector` re-projects a plan with a
-  connector organizing its covered parents' artifacts;
-  `counterfactual_connector` compares baseline/counterfactual artifact
-  digests and names changed artifacts. `--plan REQUEST` / MCP `plan` ranks
-  connectors in `connect_report`. Answer/test consumer projections remain
-  open.
-- **V2.5 — Explicit higher-order forms (level 2 landed).** `HigherForm` is
-  itself a `Distinction`; `SecondOrderForm` joins connectors and records
-  grid-atom differences-of-differences. `MovementField::insert_second_order`
-  requires child connectors so feedback retracts through the hierarchy.
-  Recursive levels beyond the second and fixed-point/fuel-cap refusal remain
-  open.
+- **V2.4 — Counterfactual active-information ranking (landed).**
+  `ActiveInformationGraph::{enfold_connector, counterfactual_connector}`
+  projects a consumer with a connector organizing covered parents' artifacts
+  and compares baseline/counterfactual artifact digests; changed artifacts are
+  `causal`, unchanged is `advisory`, no consumer is `not_selected`.
+  `OrderConsumer::{Plan, Answer, Test}` selects the plan artifact graph or the
+  answer/test participation artifact projection; CLI `--plan|--answer|--test`
+  and MCP `consumer` report the selected consumer and receipt.
+- **V2.5 — Explicit higher-order forms (landed).** `HigherForm` is itself a
+  `Distinction` over its common-core grid; recursive `HigherOrderForm` joins
+  same-level children at levels 2, 3, … and records grid-atom
+  differences-of-differences. `MAX_ORDER_LEVEL` refuses a higher join as
+  `FuelExhausted`. `MovementField::insert_second_order` requires child
+  connectors, so feedback retracts through the hierarchy.
 
 ## Falsifiers
 
@@ -158,5 +160,6 @@ refusal) and **no silent omission** (every uncovered member is named).
   `rheo-serve --lib`: `connect_tool_returns_the_highest_connector_or_refusal`,
   `tools_list_has_the_engine_tools`. `rheo-cli --test holomovement`:
   `model_connect_reports_found_refusal_and_text`.
-- `higher_form::tests::{body_skeleton_generalizes_members_and_reconstructs_exactly,a_shared_body_member_alone_connects_two_forms,scope_intersection_unions_exclusions_and_restores_parent_scope,a_scope_that_excludes_another_parent_is_a_named_conflict,first_order_connectors_enfold_into_a_second_order_form}`;
-  `holomovement::tests::{connector_counterfactual_ranks_by_changed_artifacts_not_coverage,second_order_form_requires_child_connectors_and_retracts_with_them}`.
+- `higher_form::tests::{body_skeleton_generalizes_members_and_reconstructs_exactly,a_shared_body_member_alone_connects_two_forms,scope_intersection_unions_exclusions_and_restores_parent_scope,a_scope_that_excludes_another_parent_is_a_named_conflict,first_order_connectors_enfold_into_a_second_order_form,higher_orders_recursively_join_to_level_three,the_order_level_cap_refuses_with_fuel_exhausted}`;
+  `holomovement::tests::{connector_counterfactual_ranks_by_changed_artifacts_not_coverage,second_order_form_requires_child_connectors_and_retracts_with_them}`;
+  `form_order::tests::answer_and_test_consumers_rank_connectors_by_their_artifact_projection`.

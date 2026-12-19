@@ -8,17 +8,45 @@
 //! honestly `not_selected`.
 
 use crate::form_model::CompiledModelSnapshot;
-use rheo_reason::form_spec::FormCatalog;
+use rheo_reason::canonical::fnv1a64;
+use rheo_reason::form_spec::{FormCatalog, FormParticipation};
 use rheo_reason::higher_form::{
     BodySkeleton, FormAtom, HigherForm, SkeletonItem, form_key, member_label,
 };
-use rheo_reason::holomovement::ActiveInformationGraph;
+use rheo_reason::holomovement::{ActiveArtifact, ActiveInformationGraph, ActivePremise};
 use rheo_reason::order::{Highest, Refusal};
 use rheo_reason::program_plan::ProgramPlan;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const CONNECT_SCHEMA: &str = "rheo-connect-report/v1";
+
+/// The consumer whose artifact projection ranks connectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderConsumer {
+    Plan,
+    Answer,
+    Test,
+}
+
+impl OrderConsumer {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::Answer => "answer",
+            Self::Test => "test",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "plan" => Some(Self::Plan),
+            "answer" => Some(Self::Answer),
+            "test" => Some(Self::Test),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MemberRef {
@@ -138,6 +166,7 @@ pub struct ConnectReport {
     pub order_height: usize,
     pub requested: Vec<MemberRef>,
     pub status: String,
+    pub consumer: Option<String>,
     pub connector: Option<ConnectorReport>,
     pub frontier: Vec<ConnectorReport>,
     pub refusal: Option<RefusalReport>,
@@ -153,7 +182,7 @@ pub fn connect_report(
 }
 
 /// The same report with an optional consumer plan: maximal connectors are
-/// ranked by whether removing them changes the plan's active-information
+/// ranked by whether substituting them changes the plan's active-information
 /// artifact projection. Without a plan the receipt is honestly `not_selected`.
 pub fn connect_report_with_plan(
     snapshot: &CompiledModelSnapshot,
@@ -167,6 +196,44 @@ pub fn connect_report_with_plan(
         &snapshot.snapshot_digest,
         &snapshot.holomovement_digest,
         graph.as_ref(),
+        graph.as_ref().map(|_| OrderConsumer::Plan.label()),
+    )
+}
+
+/// The same report with a request projected by a selected consumer: `plan`
+/// uses the plan's active-information graph; `answer` and `test` project the
+/// request's form participation onto that surface's artifacts.
+pub fn connect_report_for_consumer(
+    snapshot: &CompiledModelSnapshot,
+    targets: &[String],
+    request: Option<&str>,
+    consumer: OrderConsumer,
+) -> Result<ConnectReport, String> {
+    let Some(request) = request else {
+        return connect_report(snapshot, targets);
+    };
+    let graph = match consumer {
+        OrderConsumer::Plan => ActiveInformationGraph::from_plan(&snapshot.plan_program(request)?)?,
+        OrderConsumer::Answer => {
+            let participation = snapshot.compiled.catalog.participation_from_prompt(request);
+            let graph = participation_graph(&participation, "answer");
+            graph.verify()?;
+            graph
+        }
+        OrderConsumer::Test => {
+            let participation = snapshot.compiled.catalog.participation_from_prompt(request);
+            let graph = participation_graph(&participation, "test");
+            graph.verify()?;
+            graph
+        }
+    };
+    build_connect_report(
+        &snapshot.compiled.catalog,
+        targets,
+        &snapshot.snapshot_digest,
+        &snapshot.holomovement_digest,
+        Some(&graph),
+        Some(consumer.label()),
     )
 }
 
@@ -176,12 +243,77 @@ pub fn connect_report_for_request(
     targets: &[String],
     request: Option<&str>,
 ) -> Result<ConnectReport, String> {
-    match request {
-        Some(request) => {
-            let plan = snapshot.plan_program(request)?;
-            connect_report_with_plan(snapshot, targets, Some(&plan))
+    connect_report_for_consumer(snapshot, targets, request, OrderConsumer::Plan)
+}
+
+fn participation_graph(participation: &FormParticipation, surface: &str) -> ActiveInformationGraph {
+    let latent: Vec<&str> = participation
+        .latent
+        .iter()
+        .map(|form| form.id.as_str())
+        .collect();
+    let output_digest = format!(
+        "{:016x}",
+        fnv1a64(
+            format!(
+                "{surface}|{}|{}|{}",
+                participation.active.join(","),
+                participation.demand_effects.join(","),
+                latent.join(",")
+            )
+            .as_bytes()
+        )
+    );
+    let mut premises = Vec::new();
+    let mut artifacts = Vec::new();
+    let mut edges = Vec::new();
+    if participation.active.is_empty() {
+        let premise_id = "demand:prompt".to_string();
+        premises.push(ActivePremise {
+            id: premise_id.clone(),
+            causal: true,
+            witness: Some(format!("participation:{surface}")),
+        });
+        let artifact_id = format!("{surface}:demand");
+        artifacts.push(ActiveArtifact {
+            id: artifact_id.clone(),
+            premise: premise_id.clone(),
+            witness: Some(format!("output:{output_digest}")),
+        });
+        edges.push(("demand".to_string(), premise_id.clone()));
+        edges.push((premise_id, artifact_id));
+    } else {
+        for (index, form) in participation.active.iter().enumerate() {
+            let premise_id = format!("form:{form}");
+            premises.push(ActivePremise {
+                id: premise_id.clone(),
+                causal: true,
+                witness: Some(format!(
+                    "participation:{surface}:{}",
+                    participation.demand_effects.join(",")
+                )),
+            });
+            let artifact_id = format!("{surface}:{form}:{index}");
+            artifacts.push(ActiveArtifact {
+                id: artifact_id.clone(),
+                premise: premise_id.clone(),
+                witness: Some(format!("output:{output_digest}")),
+            });
+            edges.push(("demand".to_string(), premise_id.clone()));
+            edges.push((premise_id, artifact_id));
         }
-        None => connect_report(snapshot, targets),
+    }
+    ActiveInformationGraph {
+        demand: participation.demand_effects.clone(),
+        premises,
+        artifacts,
+        advisory: participation
+            .latent
+            .iter()
+            .map(|form| format!("latent:{}", form.id))
+            .collect(),
+        edges,
+        output_digest,
     }
 }
 
@@ -191,7 +323,7 @@ fn not_selected_receipt() -> ActiveInformationReceipt {
         causal: false,
         witness: "no plan, answer or test digest is attached to this order query".to_string(),
         next:
-            "attach a consumer plan (`--plan`) and rank maximal connectors by counterfactual digest"
+            "attach a consumer request (`--plan`, `--answer` or `--test`) and rank maximal connectors by counterfactual digest"
                 .to_string(),
         baseline_digest: String::new(),
         counterfactual_digest: String::new(),
@@ -216,7 +348,7 @@ fn connector_receipt(
         status: counter.status,
         causal: counter.causal,
         witness: counter.witness,
-        next: "ranked by the plan artifact counterfactual".to_string(),
+        next: "ranked by the consumer artifact counterfactual".to_string(),
         baseline_digest: counter.baseline_digest,
         counterfactual_digest: counter.counterfactual_digest,
         changed_artifacts: counter.changed_artifacts,
@@ -229,6 +361,7 @@ fn build_connect_report(
     snapshot_digest: &str,
     holomovement_digest: &str,
     graph: Option<&ActiveInformationGraph>,
+    consumer: Option<&str>,
 ) -> Result<ConnectReport, String> {
     let mut forms = Vec::new();
     let mut requested: Vec<MemberRef> = Vec::new();
@@ -342,6 +475,7 @@ fn build_connect_report(
         order_height,
         requested,
         status,
+        consumer: consumer.map(str::to_string),
         connector,
         frontier,
         refusal,
@@ -615,6 +749,11 @@ fn refusal_report(
                 .collect();
             report.reason = Some(reason.clone());
         }
+        Refusal::FuelExhausted { level, cap } => {
+            report.kind = "fuel_exhausted".to_string();
+            report.count = Some(*level);
+            report.cap = Some(*cap);
+        }
         Refusal::MalformedGrid { member, reason } => {
             report.kind = "malformed_grid".to_string();
             report.member = Some(member_ref(member, key_to_id));
@@ -652,7 +791,8 @@ mod tests {
             guide_digests: BTreeMap::new(),
         };
         let targets: Vec<String> = targets.iter().map(|target| (*target).to_string()).collect();
-        build_connect_report(&catalog, &targets, "snap_test", "holon_test", None).expect("report")
+        build_connect_report(&catalog, &targets, "snap_test", "holon_test", None, None)
+            .expect("report")
     }
 
     #[test]
@@ -738,8 +878,9 @@ mod tests {
         assert!(!refusal.distinguishing.is_empty());
 
         let catalog = FormCatalog::from_context(&LearnedContext::default());
-        let error = build_connect_report(&catalog, &["unknown_form".to_string()], "", "", None)
-            .expect_err("unknown target refuses");
+        let error =
+            build_connect_report(&catalog, &["unknown_form".to_string()], "", "", None, None)
+                .expect_err("unknown target refuses");
         assert!(error.contains("unknown_form"), "{error}");
     }
 
@@ -758,6 +899,7 @@ mod tests {
             "snap_test",
             "holon_test",
             Some(&graph),
+            Some("plan"),
         )
         .expect("causal report");
         assert_eq!(causal.status, "found");
@@ -786,6 +928,7 @@ mod tests {
             "snap_test",
             "holon_test",
             Some(&graph),
+            Some("plan"),
         )
         .expect("advisory report");
         assert_eq!(advisory.status, "found");
@@ -796,6 +939,37 @@ mod tests {
             advisory.active_information.counterfactual_digest
         );
         assert!(advisory.active_information.changed_artifacts.is_empty());
+        assert_eq!(causal.consumer.as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn answer_and_test_consumers_rank_connectors_by_their_artifact_projection() {
+        let catalog = FormCatalog::from_context(&LearnedContext::default());
+        let participation = catalog.participation_from_prompt(
+            "maze board transition spawn collision role score render running",
+        );
+        assert!(!participation.active.is_empty(), "{participation:?}");
+        for consumer in ["answer", "test"] {
+            let graph = participation_graph(&participation, consumer);
+            graph.verify().expect("participation graph verifies");
+            let report = build_connect_report(
+                &catalog,
+                &["game_loop".to_string(), "maze".to_string()],
+                "snap_test",
+                "holon_test",
+                Some(&graph),
+                Some(consumer),
+            )
+            .expect("consumer report");
+            assert_eq!(report.status, "found");
+            assert_eq!(report.consumer.as_deref(), Some(consumer));
+            assert!(
+                report.active_information.causal,
+                "{consumer}: {:?} / {:?}",
+                report.active_information, participation.active
+            );
+            assert!(!report.active_information.changed_artifacts.is_empty());
+        }
     }
 
     #[test]

@@ -1583,8 +1583,13 @@ impl crate::order::Distinction for FormSpec {
     }
 }
 
-/// A difference variable of a second-order form: one grid atom bound per child
-/// connector (empty when that child does not carry the atom).
+/// Maximum explicit order-of-orders level before the join refuses with
+/// `FuelExhausted`. The book describes an open hierarchy; an engine bound is
+/// a named limit, not a guess.
+pub const MAX_ORDER_LEVEL: usize = 4;
+
+/// A difference variable of an order of orders: one grid atom bound per child
+/// (empty when that child does not carry the atom).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridDifferenceVariable {
     pub placeholder: String,
@@ -1592,28 +1597,58 @@ pub struct GridDifferenceVariable {
     pub values: BTreeMap<String, Vec<String>>,
 }
 
-/// An explicit order of orders: the join of first-order connectors. Its
-/// children are whole connectors, and its differences are differences of
-/// differences, not lattice containment alone.
+/// One child of an explicit order of orders: a first-order connector or a
+/// lower-level order of orders.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SecondOrderForm {
+pub enum OrderChild {
+    Connector(Box<HigherForm>),
+    Order(Box<HigherOrderForm>),
+}
+
+/// An explicit order of orders at any level: the join of children at the same
+/// level, with differences-of-differences. Level 2 joins first-order
+/// connectors; level 3 joins level-2 orders, and so on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HigherOrderForm {
     pub id: String,
     pub level: usize,
     pub tier: FormTier,
     pub common: DistinctionGrid,
     pub differences: Vec<GridDifferenceVariable>,
-    pub children: BTreeMap<String, HigherForm>,
+    pub children: BTreeMap<String, OrderChild>,
 }
 
-impl SecondOrderForm {
-    /// The child connector ids (the second-order parents).
+/// The level-2 name kept for callers and reports.
+pub type SecondOrderForm = HigherOrderForm;
+
+impl HigherOrderForm {
+    /// The child ids (the higher-order parents).
     pub fn child_ids(&self) -> Vec<String> {
         self.children.keys().cloned().collect()
+    }
+
+    fn order_key(&self) -> String {
+        let mut payload = format!(
+            "level={};common={};differences={:?};",
+            self.level,
+            self.common.digest(),
+            self.differences
+        );
+        for (id, child) in &self.children {
+            payload.push_str(id);
+            payload.push('=');
+            match child {
+                OrderChild::Connector(connector) => payload.push_str(&connector.difference_key()),
+                OrderChild::Order(order) => payload.push_str(&order.order_key()),
+            }
+            payload.push(';');
+        }
+        format!("order_{:016x}", fnv1a64(payload.as_bytes()))
     }
 }
 
 impl crate::order::Distinction for HigherForm {
-    type Form = SecondOrderForm;
+    type Form = HigherOrderForm;
     type Key = String;
 
     fn key(&self) -> String {
@@ -1624,11 +1659,11 @@ impl crate::order::Distinction for HigherForm {
         HigherForm::grid(self)
     }
 
-    fn form_grid(form: &SecondOrderForm) -> DistinctionGrid {
+    fn form_grid(form: &HigherOrderForm) -> DistinctionGrid {
         form.common.clone()
     }
 
-    fn enfold(members: &[HigherForm]) -> Option<SecondOrderForm> {
+    fn enfold(members: &[HigherForm]) -> Option<HigherOrderForm> {
         if members.len() < 2 {
             return None;
         }
@@ -1651,7 +1686,7 @@ impl crate::order::Distinction for HigherForm {
                 format!("{}#{}", member.id, count)
             };
             child_ids.push(id.clone());
-            children.insert(id, member.clone());
+            children.insert(id, OrderChild::Connector(Box::new(member.clone())));
         }
         let mut all_atoms: BTreeSet<String> = BTreeSet::new();
         for grid in &grids {
@@ -1690,7 +1725,7 @@ impl crate::order::Distinction for HigherForm {
         } else {
             FormTier::Inferred
         };
-        Some(SecondOrderForm {
+        Some(HigherOrderForm {
             id: format!("order_{:016x}", fnv1a64(ids.join("|").as_bytes())),
             level: 2,
             tier,
@@ -1700,20 +1735,133 @@ impl crate::order::Distinction for HigherForm {
         })
     }
 
-    fn unfold(form: &SecondOrderForm, member: &HigherForm) -> Option<HigherForm> {
+    fn unfold(form: &HigherOrderForm, member: &HigherForm) -> Option<HigherForm> {
         let want = member.difference_key();
-        form.children
-            .values()
-            .find(|child| child.difference_key() == want)
-            .cloned()
+        form.children.values().find_map(|child| match child {
+            OrderChild::Connector(connector) if connector.difference_key() == want => {
+                Some((**connector).clone())
+            }
+            _ => None,
+        })
     }
 
-    fn is_vacuous(form: &SecondOrderForm) -> bool {
+    fn is_vacuous(form: &HigherOrderForm) -> bool {
         form.common.atoms().is_empty()
     }
 
-    fn differences(form: &SecondOrderForm) -> usize {
+    fn differences(form: &HigherOrderForm) -> usize {
         form.differences.len()
+    }
+}
+
+impl crate::order::Distinction for HigherOrderForm {
+    type Form = HigherOrderForm;
+    type Key = String;
+
+    fn key(&self) -> String {
+        self.order_key()
+    }
+
+    fn grid(&self) -> DistinctionGrid {
+        self.common.clone()
+    }
+
+    fn form_grid(form: &HigherOrderForm) -> DistinctionGrid {
+        form.common.clone()
+    }
+
+    fn enfold(members: &[HigherOrderForm]) -> Option<HigherOrderForm> {
+        let first = members.first()?;
+        if members.len() < 2 || members.iter().any(|member| member.level != first.level) {
+            return None;
+        }
+        let grids: Vec<DistinctionGrid> =
+            members.iter().map(|member| member.common.clone()).collect();
+        let grid_refs: Vec<&DistinctionGrid> = grids.iter().collect();
+        let common = DistinctionGrid::common(&grid_refs);
+        let common_atoms = common.atoms();
+        if common_atoms.is_empty() {
+            return None;
+        }
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+        let mut children = BTreeMap::new();
+        let mut child_ids = Vec::new();
+        for member in members {
+            let count = seen.entry(member.id.clone()).or_insert(0);
+            *count += 1;
+            let id = if *count == 1 {
+                member.id.clone()
+            } else {
+                format!("{}#{}", member.id, count)
+            };
+            child_ids.push(id.clone());
+            children.insert(id, OrderChild::Order(Box::new(member.clone())));
+        }
+        let mut all_atoms: BTreeSet<String> = BTreeSet::new();
+        for grid in &grids {
+            all_atoms.extend(grid.atoms());
+        }
+        let mut differences = Vec::new();
+        for atom in all_atoms {
+            if common_atoms.contains(&atom) {
+                continue;
+            }
+            let mut values = BTreeMap::new();
+            for (id, grid) in child_ids.iter().zip(&grids) {
+                let present = grid.atoms().contains(&atom);
+                values.insert(
+                    id.clone(),
+                    if present {
+                        vec![atom.clone()]
+                    } else {
+                        Vec::new()
+                    },
+                );
+            }
+            differences.push(GridDifferenceVariable {
+                placeholder: format!("difference#{}", differences.len()),
+                kind: "atom",
+                values,
+            });
+        }
+        let mut ids: Vec<String> = child_ids.clone();
+        ids.sort();
+        let tier = if members
+            .iter()
+            .any(|member| member.tier == FormTier::Hypothetical)
+        {
+            FormTier::Hypothetical
+        } else {
+            FormTier::Inferred
+        };
+        Some(HigherOrderForm {
+            id: format!("order_{:016x}", fnv1a64(ids.join("|").as_bytes())),
+            level: first.level + 1,
+            tier,
+            common,
+            differences,
+            children,
+        })
+    }
+
+    fn unfold(form: &HigherOrderForm, member: &HigherOrderForm) -> Option<HigherOrderForm> {
+        let want = member.order_key();
+        form.children.values().find_map(|child| match child {
+            OrderChild::Order(order) if order.order_key() == want => Some((**order).clone()),
+            _ => None,
+        })
+    }
+
+    fn is_vacuous(form: &HigherOrderForm) -> bool {
+        form.common.atoms().is_empty()
+    }
+
+    fn differences(form: &HigherOrderForm) -> usize {
+        form.differences.len()
+    }
+
+    fn fuel(form: &HigherOrderForm) -> Option<(usize, usize)> {
+        (form.level > MAX_ORDER_LEVEL).then_some((form.level, MAX_ORDER_LEVEL))
     }
 }
 
@@ -1990,6 +2138,92 @@ mod tests {
                 );
             }
             other => panic!("expected a scope conflict refusal, got {other:?}"),
+        }
+    }
+
+    fn synth_connector(id: &str, common: &[&str], unique: &str) -> HigherForm {
+        let mut left = body_form(&format!("{id}_left"), Vec::new());
+        left.obligations = vec![format!("{id}_left_obligation")];
+        left.effects = common
+            .iter()
+            .map(|effect| (*effect).to_string())
+            .chain(std::iter::once(unique.to_string()))
+            .collect();
+        let mut right = left.clone();
+        right.id = format!("{id}_right");
+        right.obligations = vec![format!("{id}_right_obligation")];
+        anti_unify(&left, &right, id)
+    }
+
+    #[test]
+    fn higher_orders_recursively_join_to_level_three() {
+        let c1 = synth_connector("c1", &["loop", "alpha"], "u1");
+        let c2 = synth_connector("c2", &["loop", "alpha"], "u2");
+        let c3 = synth_connector("c3", &["loop", "beta"], "u3");
+        let c4 = synth_connector("c4", &["loop", "beta"], "u4");
+        let level_two =
+            |left: HigherForm, right: HigherForm| match crate::order::highest(&[left, right]) {
+                Highest::Found(found) => found.form,
+                other => panic!("expected level two, got {other:?}"),
+            };
+        let a = level_two(c1, c2);
+        let b = level_two(c3, c4);
+        assert_eq!(a.level, 2);
+        assert_eq!(b.level, 2);
+        match crate::order::highest(&[a.clone(), b.clone()]) {
+            Highest::Found(found) => {
+                assert_eq!(found.form.level, 3);
+                assert!(!found.form.common.atoms().is_empty());
+                assert!(!found.form.differences.is_empty());
+                for child in [&a, &b] {
+                    let rebuilt =
+                        <HigherOrderForm as crate::order::Distinction>::unfold(&found.form, child)
+                            .expect("child order unfolds");
+                    assert_eq!(
+                        <HigherOrderForm as crate::order::Distinction>::key(&rebuilt),
+                        <HigherOrderForm as crate::order::Distinction>::key(child)
+                    );
+                }
+            }
+            other => panic!("expected a level-three order, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_order_level_cap_refuses_with_fuel_exhausted() {
+        let grid = |extra: &str| {
+            let mut grid = DistinctionGrid::new();
+            grid.insert(&[], "form", false);
+            grid.insert(&["field"], "group", false);
+            grid.insert(&["field", "effect"], "group", false);
+            grid.insert(&["field", "effect", "loop"], "present", true);
+            if !extra.is_empty() {
+                grid.insert(&["field", "effect", extra], "present", true);
+            }
+            grid
+        };
+        let over_one = HigherOrderForm {
+            id: "cap_one".to_string(),
+            level: MAX_ORDER_LEVEL,
+            tier: FormTier::Inferred,
+            common: grid("alpha"),
+            differences: Vec::new(),
+            children: BTreeMap::new(),
+        };
+        let over_two = HigherOrderForm {
+            id: "cap_two".to_string(),
+            level: MAX_ORDER_LEVEL,
+            tier: FormTier::Inferred,
+            common: grid("beta"),
+            differences: Vec::new(),
+            children: BTreeMap::new(),
+        };
+        match crate::order::highest(&[over_one, over_two]) {
+            Highest::Refused(crate::order::Refusal::FuelExhausted { level, cap }) => {
+                assert_eq!(level, MAX_ORDER_LEVEL + 1);
+                assert_eq!(cap, MAX_ORDER_LEVEL);
+            }
+            other => panic!("expected fuel refusal, got {other:?}"),
         }
     }
 

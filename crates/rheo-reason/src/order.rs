@@ -127,6 +127,12 @@ impl DistinctionGrid {
             .collect()
     }
 
+    /// Stable digest of the grid's entries.
+    pub fn digest(&self) -> String {
+        let payload = format!("{:?}", self.entries);
+        format!("grid_{:016x}", fnv1a64(payload.as_bytes()))
+    }
+
     /// The largest prefix-closed grid common to every input.
     pub fn common(grids: &[&DistinctionGrid]) -> DistinctionGrid {
         let Some((first, rest)) = grids.split_first() else {
@@ -201,6 +207,12 @@ pub trait Distinction: Sized + Clone + Debug {
         let _ = form;
         None
     }
+
+    /// True when the connector exceeded the order's explicit level cap.
+    fn fuel(form: &Self::Form) -> Option<(usize, usize)> {
+        let _ = form;
+        None
+    }
 }
 
 /// A verified connector and the members it reconstructs.
@@ -247,6 +259,8 @@ where
         members: Vec<D::Key>,
         reason: String,
     },
+    /// The join exceeded the explicit order level cap.
+    FuelExhausted { level: usize, cap: usize },
     /// A member grid was not rooted or not prefix-closed.
     MalformedGrid {
         member: D::Key,
@@ -363,6 +377,7 @@ where
     Connected(Enfolded<D>),
     NoCommon,
     Conflict(String),
+    Fuel(usize, usize),
     Lossy(D::Key),
 }
 
@@ -377,6 +392,9 @@ fn connect<D: Distinction>(members: &[D], requested: &[D::Key]) -> JoinOutcome<D
     }
     if let Some(reason) = D::conflict(&form) {
         return JoinOutcome::Conflict(reason);
+    }
+    if let Some((level, cap)) = D::fuel(&form) {
+        return JoinOutcome::Fuel(level, cap);
     }
     for member in members {
         match D::unfold(&form, member) {
@@ -503,6 +521,9 @@ pub fn highest<D: Distinction>(members: &[D]) -> Highest<D> {
                     reason,
                 });
             }
+            JoinOutcome::Fuel(level, cap) => {
+                return Highest::Refused(Refusal::FuelExhausted { level, cap });
+            }
             JoinOutcome::Lossy(member) => return Highest::Refused(Refusal::Lossy { member }),
         }
     }
@@ -584,6 +605,7 @@ pub fn build_lattice<D: Distinction>(members: &[D]) -> OrderLattice<D> {
                 members: member_keys,
                 reason,
             }),
+            JoinOutcome::Fuel(level, cap) => refusals.push(Refusal::FuelExhausted { level, cap }),
             JoinOutcome::Lossy(member) => refusals.push(Refusal::Lossy { member }),
         }
     }

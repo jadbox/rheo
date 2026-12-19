@@ -849,6 +849,31 @@ fn model_connect_reports_found_refusal_and_text() {
             .is_some_and(|artifacts| !artifacts.is_empty())
     );
 
+    let answer = run(
+        &[
+            "model",
+            "connect",
+            "game_loop",
+            "maze",
+            "--answer",
+            "maze board transition spawn collision role score render running",
+            "--model-dir",
+            model_dir,
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        answer.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&answer.stdout),
+        String::from_utf8_lossy(&answer.stderr)
+    );
+    let parsed = json(&answer);
+    assert_eq!(parsed["consumer"], "answer");
+    assert_eq!(parsed["active_information"]["causal"], true);
+    assert_eq!(parsed["active_information"]["status"], "causal");
+
     let refused = run(
         &[
             "model",
