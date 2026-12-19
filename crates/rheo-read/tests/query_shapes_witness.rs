@@ -16,5 +16,11 @@ fn the_question_shapes_keep_their_documented_conditions() {
     assert!(is_term_comparison(
         "what is the difference between an explicate and an implicate order?"
     ));
+    assert!(is_term_comparison(
+        "how does a liver related to kidney in similarities and differences?"
+    ));
+    assert!(is_term_comparison(
+        "similarities and differences between liver and kidney"
+    ));
     assert!(!is_term_comparison("what is a distinction?"));
 }

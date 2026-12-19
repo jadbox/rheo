@@ -658,11 +658,7 @@ fn page_sentences(page: &str) -> Vec<String> {
             }
             let next = at + ch.len_utf8();
             let rest = &paragraph[next..];
-            let boundary = rest.is_empty()
-                || rest
-                    .chars()
-                    .next()
-                    .is_some_and(char::is_whitespace);
+            let boundary = rest.is_empty() || rest.chars().next().is_some_and(char::is_whitespace);
             if !boundary {
                 continue;
             }
@@ -705,14 +701,21 @@ fn bibliography_like(sentence: &str) -> bool {
 /// The best sentence in a document for the query terms: highest distinct-term
 /// overlap, then earliest page/sentence. The overall overlap and any required
 /// concept overlap both have floors, so an incidental word cannot cite.
+fn passage_min_match(term_count: usize) -> usize {
+    if term_count >= 6 { 3 } else { 2 }
+}
+
 fn best_passage(
     text: &str,
     terms: &[String],
     requirement_terms: &[String],
 ) -> Option<(usize, String, Vec<String>)> {
-    let min_match = if terms.len() >= 4 { 3 } else { 2 };
+    let min_match = passage_min_match(terms.len());
     let min_requirement = requirement_terms.len().min(2);
     let mut best: Option<(usize, usize, usize, String, Vec<String>)> = None;
+    // Cross-domain questions (a concept from one book, a language from
+    // another) rarely co-occur in one sentence. Require a majority only for
+    // long queries; short queries keep the two-term floor.
     for (page_index, page) in text.split('\u{c}').enumerate() {
         for (sentence_index, sentence) in page_sentences(page).into_iter().enumerate() {
             if sentence.len() < 24
@@ -807,6 +810,7 @@ pub(crate) fn passages_for(
         return (true, Vec::new());
     }
     let records: Vec<lib::ledger::LedgerRecord> = ledger.records.values().cloned().collect();
+    let min_match = passage_min_match(terms.len());
     let query = terms.join(" ");
     let candidate_count = (limit * 3).clamp(5, 10);
     let ranked = lib::bm25::query_ranked(&records, &query, &ledger.config, candidate_count);
@@ -828,6 +832,22 @@ pub(crate) fn passages_for(
         let Some((page, quote, matched)) = best_passage(text, &terms, &requirement_terms) else {
             continue;
         };
+        // A document whose name names a query term is on-topic at the
+        // two-term floor; an untitled match needs one more term so an
+        // incidental word pair (rotation/transform in an HTML book) cannot
+        // enter a cross-book passage set.
+        let title_hit = relpath.split(|ch: char| !ch.is_alphanumeric()).any(|word| {
+            let lower = word.to_ascii_lowercase();
+            terms.iter().any(|term| word_matches(term, &lower))
+        });
+        let required = if title_hit {
+            min_match
+        } else {
+            (min_match + 1).min(terms.len())
+        };
+        if matched.len() < required {
+            continue;
+        }
         if passages
             .iter()
             .any(|passage| passage.document == relpath && passage.quote == quote)
@@ -876,12 +896,8 @@ pub(crate) fn passages_for_many(
             continue;
         }
         let candidate_count = (limit * 3).clamp(5, 10);
-        let ranked = lib::bm25::query_ranked(
-            &records,
-            &terms.join(" "),
-            &ledger.config,
-            candidate_count,
-        );
+        let ranked =
+            lib::bm25::query_ranked(&records, &terms.join(" "), &ledger.config, candidate_count);
         let mut passages: Vec<LibraryPassage> = Vec::new();
         for (relpath, score) in ranked {
             if score <= 0.0 || passages.len() >= limit {
@@ -1250,12 +1266,14 @@ fn resolve_entry_name(target: &str) -> Result<String, String> {
 }
 
 fn name_matches(entry: &lib::Entry, query: &str) -> bool {
-    entry.name.eq_ignore_ascii_case(query)
-        || stem(entry).eq_ignore_ascii_case(query)
-        || entry
-            .name
-            .to_ascii_lowercase()
-            .starts_with(&query.to_ascii_lowercase())
+    let query = query.trim();
+    !query.is_empty()
+        && (entry.name.eq_ignore_ascii_case(query)
+            || stem(entry).eq_ignore_ascii_case(query)
+            || entry
+                .name
+                .to_ascii_lowercase()
+                .starts_with(&query.to_ascii_lowercase()))
 }
 
 fn exact_name(entry: &lib::Entry, query: &str) -> bool {
@@ -1272,6 +1290,10 @@ fn stem(entry: &lib::Entry) -> &str {
 /// The text paths a library tag names. A folder entry yields its flattened
 /// text docs; a file entry yields the file itself.
 pub(crate) fn scope_paths(tag: &str) -> Result<Vec<PathBuf>, String> {
+    let tag = tag.trim();
+    if tag.is_empty() {
+        return Err("library entry name is empty".to_string());
+    }
     let entries = lib::enumerate()?;
     let entry = entries
         .iter()
@@ -1395,6 +1417,12 @@ fn symlink_dir(_target: &Path, link: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_library_tag_is_not_a_scope() {
+        assert!(scope_paths("").is_err());
+        assert!(scope_paths("   ").is_err());
+    }
 
     #[test]
     fn retrieval_hint_drops_the_interrogative_frame() {

@@ -1167,6 +1167,107 @@ fn how_to_answer_cites_passages_from_multiple_books() {
 }
 
 #[test]
+fn a_how_to_question_without_a_code_listing_answers_from_the_library() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-prose-fallback-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    let models = dir.join("models");
+    for path in [&library, &project, &models] {
+        fs::create_dir_all(path).expect("dir");
+    }
+    fs::write(
+        library.join("clifford.md"),
+        "Clifford algebra uses a rotor to perform a rotational transformation of a vector.\n",
+    )
+    .expect("clifford book");
+    fs::write(
+        library.join("rust_guide.md"),
+        "Rust can implement the rotational transform from Clifford algebra with a rotor type.\n",
+    )
+    .expect("rust book");
+    fs::write(
+        library.join("noise.md"),
+        "A browser can rotate and transform a canvas with a button.\n",
+    )
+    .expect("noise book");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "how to make a Clifford rotational transform in rust?",
+        ])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask library how-to");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("sources: 2 library document(s)"),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("clifford.md"), "{stdout}{stderr}");
+    assert!(stdout.contains("rust_guide.md"), "{stdout}{stderr}");
+    assert!(!stdout.contains("noise.md"), "{stdout}{stderr}");
+    assert!(stdout.contains("not a procedure"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_term_comparison_question_stays_in_the_selected_library_book() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("term-comparison-scope-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    let models = dir.join("models");
+    for path in [&library, &project, &models] {
+        fs::create_dir_all(path).expect("dir");
+    }
+    fs::write(
+        library.join("medical.md"),
+        "=== page 1 ===\nThe liver is a large gland that secretes bile.\n\n=== page 2 ===\nThe kidney is a bean-shaped organ that filters blood.\n",
+    )
+    .expect("medical book");
+    fs::write(
+        library.join("cookbook.md"),
+        "The browser rotates a canvas and translates the origin.\n",
+    )
+    .expect("noise book");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "how does a liver related to kidney in similarities and differences?",
+        ])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .output()
+        .expect("ask term comparison");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("liver") && stdout.contains("kidney"),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("medical.md"), "{stdout}{stderr}");
+    assert!(!stdout.contains("comparison:"), "{stdout}{stderr}");
+    assert!(!stdout.contains("cookbook.md"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_cargo_question_without_a_source_names_the_next_step() {
     let dir = root()
         .join("tmpagent")

@@ -5,8 +5,8 @@ fn main() {
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(if demo { {demo_frames} } else { u32::MAX });
     let trace = std::env::var_os("RHEO_TRACE").is_some();
-    let _raw = RawMode::new(!demo);
-    if !demo {
+    let _raw = RawMode::new(!demo && std::env::var_os("NO_COLOR").is_none());
+    if !demo && std::env::var_os("NO_COLOR").is_none() {
         print!("\x1b[?25l");
     }
     let (tx, rx) = std::sync::mpsc::channel();

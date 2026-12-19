@@ -417,7 +417,7 @@ fn apply_lattice(
         return Err("wall_lattice needs positive blocks and pitches at least the block size".to_string());
     }
     let mut y = lattice.offset_y as i32;
-    while y + (lattice.block_h as i32) < h {
+    while y < h - 1 {
         let mut x = lattice.offset_x as i32;
         while x < w / 2 {
             for dy in 0..lattice.block_h as i32 {
@@ -446,7 +446,13 @@ fn enclosure_house(
     let mid = (h - 1) / 2;
     let half_w = enclosure.half_width as i32;
     let half_h = enclosure.half_height as i32;
-    let left = cx - half_w;
+    // An odd-width board has a central column; keep the enclosure symmetric
+    // about that column rather than straddling it like an even-width board.
+    let left = if w % 2 == 0 {
+        cx - half_w
+    } else {
+        cx - half_w + 1
+    };
     let right = cx + half_w - 1;
     let top = mid - half_h;
     let bottom = mid + half_h;
@@ -1173,7 +1179,7 @@ fn layout_source_with(layout: &Layout, used: impl Fn(&str) -> bool) -> String {
     }
     if used("LAYOUT_SYMMETRIC") {
         source.push_str(&format!(
-            "\nconst LAYOUT_SYMMETRIC: bool = {};",
+            "\n#[cfg(test)]\nconst LAYOUT_SYMMETRIC: bool = {};",
             layout.symmetric
         ));
     }
@@ -1757,6 +1763,14 @@ mod tests {
         let layout = pillar_maze(10, 10).expect("10x10 pillar");
         assert!(validate(&layout).is_ok());
         assert!(layout.is_free(layout.actor_start.0, layout.actor_start.1));
+    }
+
+    #[test]
+    fn portal_maze_solves_odd_boards_without_losing_the_last_lattice_row() {
+        let layout = portal_maze(19, 21).expect("19x21 portal");
+        assert!(layout.symmetric, "{:?}", layout.rows);
+        assert!(validate(&layout).is_ok());
+        assert!(layout.portal_row.is_some());
     }
 
     #[test]

@@ -176,10 +176,7 @@ fn files_digest(files: &[(String, String)]) -> String {
         text.push_str(source);
         text.push('\0');
     }
-    format!(
-        "{:016x}",
-        rheo_reason::canonical::fnv1a64(text.as_bytes())
-    )
+    format!("{:016x}", rheo_reason::canonical::fnv1a64(text.as_bytes()))
 }
 
 pub(crate) fn movement_for_prompt(
@@ -194,10 +191,7 @@ pub(crate) fn movement_for_prompt(
 ) {
     let catalog = FormCatalog::from_context(learned);
     let participation = catalog.participation_from_prompt(request);
-    let mirror = Some(mirror_report_from_participation(
-        &participation,
-        surface,
-    ));
+    let mirror = Some(mirror_report_from_participation(&participation, surface));
     let graph = prompt_graph(&participation, files_digest(files), surface);
     (participation, graph, mirror)
 }
@@ -873,12 +867,8 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
         ("src/game.ts".to_string(), game),
         ("src/game.test.ts".to_string(), test),
     ];
-    let (participation, active_information, mirror_report) = movement_for_prompt(
-        request,
-        &LearnedContext::default(),
-        &files,
-        "typescript",
-    );
+    let (participation, active_information, mirror_report) =
+        movement_for_prompt(request, &LearnedContext::default(), &files, "typescript");
     let mut program = GeneratedProgram {
         files,
         derived,
@@ -1490,9 +1480,15 @@ fn emit_template(
 ) -> Result<(), String> {
     let replacement = rheo_reason::template::learned_replacement(name, learned_templates)?;
     let emitted_name = replacement.map(|template| template.name.as_str());
-    if templated
-        .iter()
-        .any(|seen| seen == name || emitted_name.is_some_and(|learned| seen == learned))
+    let covered_by_learned = templated.iter().any(|seen| {
+        learned_templates
+            .iter()
+            .any(|template| &template.name == seen && template.atom_names().contains(&name))
+    });
+    if covered_by_learned
+        || templated
+            .iter()
+            .any(|seen| seen == name || emitted_name.is_some_and(|learned| seen == learned))
     {
         return Ok(());
     }
@@ -2124,6 +2120,15 @@ mod tests {
             source.contains("fn learned_open(game: &mut Game)"),
             "{source}"
         );
+        assert_eq!(
+            source.matches("fn learned_open(game: &mut Game)").count(),
+            1,
+            "{source}"
+        );
+        assert!(
+            !source.contains("fn on_window_open(game: &mut Game)"),
+            "the learned atom already owns the window rule: {source}"
+        );
         assert!(
             !source.contains("const WINDOW_TICKS: u32 = 24;"),
             "{source}"
@@ -2239,6 +2244,8 @@ mod tests {
             );
         }
         let source = configured_program.file("src/main.rs").expect("main");
+        assert!(source.contains("NO_COLOR"), "{source}");
+        assert!(source.contains("LIVES {}"), "{source}");
         for part in [
             "const START_LIVES: u32 = 5;",
             "const RELEASE_INTERVAL: u32 = 5;",

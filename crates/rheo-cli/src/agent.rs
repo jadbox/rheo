@@ -278,6 +278,13 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
         }
     }
     let Some(plan) = plan else {
+        if crate::ask::asks_how_to(&request.prompt)
+            && last_error
+                .as_deref()
+                .is_some_and(|error| error.contains("no code example"))
+        {
+            return Ok(None);
+        }
         return Err(last_error.unwrap_or_else(|| {
             format!(
                 "refused: no attested plan for `{}`; name a file and an attested source",
@@ -847,7 +854,11 @@ fn run_plan(
 
     let mut receipt_path: Option<PathBuf> = None;
     if !initial_files.is_empty() {
-        let status = if execution.verified { "applied" } else { "restored" };
+        let status = if execution.verified {
+            "applied"
+        } else {
+            "restored"
+        };
         let snapshot_after = rheo_host::session::ProjectSession::open(root)
             .map(|session| session.snapshot_id().to_string())
             .unwrap_or_default();
@@ -863,7 +874,10 @@ fn run_plan(
         } else if let Some(behavior) = &behavior
             && !behavior.ok
         {
-            Some(format!("{} failed (exit {})", behavior.command, behavior.exit))
+            Some(format!(
+                "{} failed (exit {})",
+                behavior.command, behavior.exit
+            ))
         } else {
             Some(format!("the plan did not verify (exit {})", execution.exit))
         };
@@ -884,11 +898,7 @@ fn run_plan(
             rows.push(
                 rheo_code::proposal::Change::new(
                     kind,
-                    rheo_code::proposal::Citation::new(
-                        relative.clone(),
-                        1,
-                        request.prompt.clone(),
-                    ),
+                    rheo_code::proposal::Citation::new(relative.clone(), 1, request.prompt.clone()),
                     rheo_code::proposal::Citation::new(
                         relative.clone(),
                         1,
@@ -937,9 +947,13 @@ fn run_plan(
     )
 }
 
-
 type ChangeEditPlan = (Vec<rheo_code::proposal::Change>, Vec<(PathBuf, usize)>);
-type EditRunResult = (Execution, VerifyOutcome, Option<BehaviorOutcome>, Option<PathBuf>);
+type EditRunResult = (
+    Execution,
+    VerifyOutcome,
+    Option<BehaviorOutcome>,
+    Option<PathBuf>,
+);
 
 fn planned_edit_rows(
     root: &Path,
@@ -1097,8 +1111,7 @@ fn run_change_plan_edits(
                 let mut host = CliHost::new(root, request.sandbox);
                 match host.run_command(command) {
                     Ok(output) => {
-                        let combined =
-                            format!("{}{}", output.stdout, output.stderr).to_lowercase();
+                        let combined = format!("{}{}", output.stdout, output.stderr).to_lowercase();
                         let empty = suite_is_empty(&combined);
                         let ok = output.exit == 0 || empty;
                         let outcome = BehaviorOutcome {

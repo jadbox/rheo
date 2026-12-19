@@ -46,6 +46,20 @@ fn question_and_json(args: &[String]) -> Option<(String, bool)> {
     if parts.is_empty() {
         return None;
     }
+    // A prompt that names an existing file or directory is the document
+    // route's, whether the path is the whole prompt or embedded after the
+    // question. A prompt-only riddle never cites a real path.
+    let names_existing_path = |part: &str| {
+        part.split_whitespace().any(|token| {
+            let token = token.trim_matches(|ch: char| {
+                !ch.is_ascii_alphanumeric() && !matches!(ch, '/' | '.' | '_' | '-' | '~')
+            });
+            !token.is_empty() && Path::new(token).exists()
+        })
+    };
+    if parts.iter().any(|part| names_existing_path(part)) {
+        return None;
+    }
     if parts.len() > 1
         && parts
             .iter()

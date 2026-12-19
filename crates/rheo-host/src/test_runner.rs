@@ -698,6 +698,11 @@ fn apply_env(command: &mut Command, env: &BTreeMap<String, String>, ctx: &CaseCo
     for (key, value) in env {
         command.env(key, substitute(value, &ctx.vars));
     }
+    // A test plan asserts the declared terminal frame, so host color
+    // preferences must not rewrite it. An explicit plan env still wins.
+    if !env.contains_key("NO_COLOR") {
+        command.env_remove("NO_COLOR");
+    }
     command.env("RHEO_TEST_CASE_DIR", &ctx.dir);
     if let Some(binary) = ctx.vars.get("binary") {
         command.env("RHEO_TEST_BINARY", binary);

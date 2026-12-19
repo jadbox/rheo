@@ -2994,6 +2994,21 @@ enum OrderResolution {
     Fallthrough,
 }
 
+/// A question is a source-free order question only when its order terms
+/// actually resolve against the catalog (or name a missing catalog term).
+/// Broad prose cues like "related" and "differ" also appear in ordinary
+/// library questions and must not suppress source resolution.
+fn is_resolved_order_question(question: &str) -> bool {
+    let Some(parsed) = parse_order_question(question) else {
+        return false;
+    };
+    let catalog = order_catalog();
+    !matches!(
+        resolve_order_question(&catalog, question, &parsed),
+        OrderResolution::Fallthrough
+    )
+}
+
 fn resolve_order_question(
     catalog: &FormCatalog,
     question: &str,
@@ -4887,9 +4902,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             Some(doc) => doc,
             None if questions
                 .iter()
-                .any(|question| parse_order_question(question).is_some()) =>
+                .any(|question| is_resolved_order_question(question)) =>
             {
-                // A natural form-order question needs no source attachment and
+                // A resolved form-order question needs no source attachment and
                 // must not resolve a library book just to print its attribution.
                 String::new()
             }
@@ -5864,7 +5879,7 @@ fn asks_about(question: &str) -> bool {
         || lower.contains(" say about ")
 }
 
-fn asks_how_to(question: &str) -> bool {
+pub(crate) fn asks_how_to(question: &str) -> bool {
     let lower = question.trim_start().to_lowercase();
     [
         "how do i ",

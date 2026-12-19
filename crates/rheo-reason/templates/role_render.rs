@@ -1,6 +1,9 @@
 fn {render}({state}: &{state_ty}) {
+    let plain = std::env::var_os("NO_COLOR").is_some();
     let mut out = String::with_capacity(({state}.width * {state}.height) as usize * 20 + 128);
-    out.push_str("\x1b[H");
+    if !plain {
+        out.push_str("\x1b[H");
+    }
     let actor_glyph = match {state}.dir {
         (0, -1) => '{actor_up_glyph}',
         (0, 1) => '{actor_down_glyph}',
@@ -30,16 +33,27 @@ fn {render}({state}: &{state_ty}) {
             } else {
                 ("\x1b[38;2;16;16;32m", ' ')
             };
-            out.push_str(color);
-            out.push(ch);
-            out.push_str("\x1b[0m");
+            if plain {
+                out.push(ch);
+            } else {
+                out.push_str(color);
+                out.push(ch);
+                out.push_str("\x1b[0m");
+            }
         }
         out.push('\n');
     }
-    out.push_str(&format!(
-        "\x1b[1mSCORE {:04}\x1b[0m | {controls}\n",
-        {state}.score
-    ));
+    if plain {
+        out.push_str(&format!(
+            "SCORE {:04} LIVES {} | {controls}\n",
+            {state}.score, {state}.lives
+        ));
+    } else {
+        out.push_str(&format!(
+            "\x1b[1mSCORE {:04} LIVES {}\x1b[0m | {controls}\n",
+            {state}.score, {state}.lives
+        ));
+    }
     print!("{out}");
     let _ = std::io::stdout().flush();
 }

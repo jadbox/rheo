@@ -267,6 +267,64 @@ fn review_one(
             }
         }
         _ => {
+            // Several backticked names are one multi-site feature only when
+            // each name resolves to exactly one code body. Cite every named
+            // body and check each one, rather than calling the feature
+            // ambiguous after all its symbols resolved.
+            let each_anchor_unique = anchors.iter().all(|anchor| {
+                bodies
+                    .iter()
+                    .filter(|body| matches_anchor(body, anchor))
+                    .count()
+                    == 1
+            });
+            if each_anchor_unique {
+                let mut broken: Option<String> = None;
+                for body in matches {
+                    let line = body_line(body);
+                    row.code
+                        .push(ReviewCitation::new(&body.file, line, body.name.clone()));
+                    if let Some((ok, citation)) = contract_verdict(contracts, body) {
+                        row.contracts.push(citation);
+                        if !ok {
+                            broken = Some(format!(
+                                "the doc/body contract is violated at `{}`",
+                                body.name
+                            ));
+                            break;
+                        }
+                    }
+                    match tested.and_then(|report| test_verdict(report, body)) {
+                        Some(true) => row.tests.push(ReviewCitation::new(
+                            &body.file,
+                            line,
+                            format!("{} is reachable from a test", body.name),
+                        )),
+                        Some(false) => {
+                            broken = Some(format!("no test names the code body `{}`", body.name));
+                            break;
+                        }
+                        None => {
+                            broken = Some(format!(
+                                "the public-function test report does not decide `{}`",
+                                body.name
+                            ));
+                            break;
+                        }
+                    }
+                }
+                if let Some(reason) = broken {
+                    row.status = ReviewStatus::Broken;
+                    row.reason = Some(reason);
+                } else {
+                    row.status = ReviewStatus::Implemented;
+                    row.reason = Some(format!(
+                        "{} named code sites implement the feature",
+                        row.code.len()
+                    ));
+                }
+                return row;
+            }
             row.status = ReviewStatus::Ambiguous;
             row.reason = Some(format!(
                 "`{}` matches {} code sites; the feature must name one",
@@ -672,6 +730,23 @@ mod tests {
         );
         assert_eq!(report.rows[0].status, ReviewStatus::Ambiguous);
         assert_eq!(report.counts.ambiguous, 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_feature_naming_several_tested_bodies_is_implemented() {
+        let root = crate_with(
+            "multi",
+            "pub fn step(x: i32) -> i32 {\n    x + 1\n}\n\npub fn reset(x: i32) -> i32 {\n    x - 1\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn steps_and_resets() {\n        assert_eq!(step(1), 2);\n        assert_eq!(reset(1), 0);\n    }\n}\n",
+        );
+        let report = review_document(
+            &root,
+            "doc.md",
+            "Feature: step and reset\nInputs: x\nOutputs: next\nAcceptance: `step` and `reset` both run\n",
+        );
+        assert_eq!(report.rows[0].status, ReviewStatus::Implemented);
+        assert_eq!(report.rows[0].code.len(), 2);
+        assert_eq!(report.counts.ambiguous, 0);
         let _ = fs::remove_dir_all(&root);
     }
 

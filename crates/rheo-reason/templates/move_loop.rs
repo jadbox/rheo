@@ -9,8 +9,8 @@ fn main() {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or({tick_ms});
-    let _raw = RawMode::new(!demo);
-    if !demo {
+    let _raw = RawMode::new(!demo && std::env::var_os("NO_COLOR").is_none());
+    if !demo && std::env::var_os("NO_COLOR").is_none() {
         print!("\x1b[?25l");
     }
     let (tx, rx) = std::sync::mpsc::channel();

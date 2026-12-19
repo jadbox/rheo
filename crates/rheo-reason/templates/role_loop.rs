@@ -28,8 +28,8 @@ fn main() {
                 .collect()
         })
         .unwrap_or_default();
-    let _raw = RawMode::new(!demo);
-    if !demo {
+    let _raw = RawMode::new(!demo && std::env::var_os("NO_COLOR").is_none());
+    if !demo && std::env::var_os("NO_COLOR").is_none() {
         print!("\x1b[?25l");
     }
     let (tx, rx) = std::sync::mpsc::channel();

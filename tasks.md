@@ -781,3 +781,28 @@
   `form_order::tests::answer_and_test_consumers_rank_connectors_by_real_artifact_digests`;
   `rheo-cli --test holomovement model_connect_reports_found_refusal_and_text`
   asserts causal changed artifacts for `--answer` and `--test`.
+- `[x]` **Library/order scope, how-to fallback, odd portal mazes, terminal polish (2026-12-19).**
+  `parse_options` treats an order question as source-free only when
+  `resolve_order_question` resolves it, and `scope_paths` rejects empty tags;
+  `comparison_terms` recognizes relation/similarities shapes, so a liver/kidney
+  question stays in one selected book instead of comparing all 28. A how-to code
+  request with no attested listing in candidate books falls through from the
+  action planner to the library reader; `passages_for` admits a two-term
+  cross-domain floor and filters untitled incidental matches, returning cited
+  passages from multiple books or "passages, not a procedure". `apply_lattice`
+  keeps the last row and `enclosure_house` centers odd widths, so 19x21 portal
+  mazes solve. Terminal render templates honor `NO_COLOR` plain output,
+  `role_render` shows lives, learned-template atom emission dedupes the default
+  window rule, `LAYOUT_SYMMETRIC` is test-only, `TestRunner` clears host
+  `NO_COLOR` unless a case sets it, and multi-anchor features whose anchors each
+  resolve uniquely review `implemented`. A prompt naming an existing file stays
+  on the document route rather than the prompt-only logic binder, and typed
+  `function named ...` authoring stays with the function construct. Falsifiers:
+  `rheo-cli --test cli a_how_to_question_without_a_code_listing_answers_from_the_library`,
+  `a_term_comparison_question_stays_in_the_selected_library_book`,
+  `how_to_answer_cites_passages_from_multiple_books`;
+  `rheo-cli --bin rheo feature_review::tests::a_feature_naming_several_tested_bodies_is_implemented`;
+  `rheo-reason --lib spatial::tests::portal_maze_solves_odd_boards_without_losing_the_last_lattice_row`;
+  `rheo-code --lib assemble::tests::learned_template_composition_changes_game_and_cli_without_raw_source`;
+  MCP 19x21 maze writes with 12 passing tests, zero warnings, and `NO_COLOR=1`
+  output carrying zero escape bytes.

@@ -3648,11 +3648,30 @@ pub fn comparison_answer(question: &str, document: &str) -> Result<Reply, String
 /// `how is X different to Y?` / `what is the difference between X and Y?`.
 fn comparison_terms(lower: &str) -> Option<(String, String)> {
     let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    // `... in similarities and differences` / `... similarities and
+    // differences` is an aspect suffix on a relation comparison, not a third
+    // term.
+    let question = [
+        " in similarities and differences",
+        " similarities and differences",
+        " in differences and similarities",
+        " differences and similarities",
+    ]
+    .iter()
+    .find_map(|suffix| question.strip_suffix(suffix))
+    .unwrap_or(question)
+    .trim();
     for (start, separator) in [
         ("how is ", " different from "),
         ("how is ", " different to "),
         ("how does ", " differ from "),
         ("how does ", " differ to "),
+        ("how does ", " relate to "),
+        ("how does ", " related to "),
+        ("how is ", " relate to "),
+        ("how is ", " related to "),
+        ("how does ", " compare to "),
+        ("how does ", " compare with "),
     ] {
         if let Some(rest) = question.strip_prefix(start)
             && let Some((left, right)) = rest.split_once(separator)
@@ -3667,6 +3686,8 @@ fn comparison_terms(lower: &str) -> Option<(String, String)> {
         "the differences between ",
         "difference between ",
         "differences between ",
+        "similarities and differences between ",
+        "similarities between ",
     ] {
         if let Some(rest) = question.strip_prefix(prefix)
             && let Some((left, right)) = rest.split_once(" and ")
@@ -3881,10 +3902,20 @@ fn clause_terms(text: &str, left: &str, right: &str) -> Option<String> {
 }
 
 fn clean_term(text: &str) -> String {
-    text.trim()
-        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+    let cleaned = text
         .trim()
-        .to_string()
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+        .trim();
+    let lower = cleaned.to_ascii_lowercase();
+    for article in ["a ", "an "] {
+        if lower.starts_with(article) {
+            let rest = cleaned[article.len()..].trim();
+            if !rest.is_empty() {
+                return rest.to_string();
+            }
+        }
+    }
+    cleaned.to_string()
 }
 
 fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<Reply, String> {

@@ -668,7 +668,8 @@ HTTP route, and storage flow. Forms match component obligations and
 realizations; renaming a template, game, or product keeps the same form, and
 mutating an obligation drops it. Presentation is explicit input:
 `Graphics:`/`graphics:` selects terminal glyphs or vector shapes; unknown
-tokens refuse. A missing concept names its missing law (for example path
+tokens refuse. Terminal renders emit plain ASCII under `NO_COLOR` and show
+tracked lives. A missing concept names its missing law (for example path
 following, projectile, or placement) instead of mapping to the nearest game.
 The authored families are bounded; arbitrary prose-to-program synthesis remains
 outside the fragment and is reported as such.
@@ -810,7 +811,11 @@ vocabulary. CLI and MCP previews of the same operation carry the same
 and folder symlinks plus a disposable BM25 index ledger. `rheo add` ingests;
 CLI prose/term/profile questions rank searchable documents and load one
 winner; `--reader NAME` narrows to one entry; `--all` is the explicit scope
-quantifier. `rheo serve` without `--reader` keeps the whole-library scope
+quantifier. A natural order question suppresses library attachment only when
+its order terms resolve against the catalog; an empty scope tag is never a
+scope. How-to questions without an attested code listing fall through to
+multi-book cited passages (`passages, not a procedure`), never a fabricated
+procedure. `rheo serve` without `--reader` keeps the whole-library scope
 (decision 0134). An absent library refuses rather than guesses. Every answer
 still carries its source span.
 

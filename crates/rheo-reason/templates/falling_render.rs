@@ -1,6 +1,9 @@
 fn {render}({state}: &{state_ty}) {
+    let plain = std::env::var_os("NO_COLOR").is_some();
     let mut out = String::with_capacity(({state}.width * {state}.height) as usize + 64);
-    out.push_str("\x1b[H");
+    if !plain {
+        out.push_str("\x1b[H");
+    }
     let piece = shape({state}.kind, {state}.rot);
     for y in 0..{state}.height {
         for x in 0..{state}.width {

@@ -632,6 +632,17 @@ pub(crate) fn classify(prompt: &str) -> Request {
     if plugin_bash::how_to_command(&prompt).is_some() {
         return Request::Question { prompt };
     }
+    // A typed function request with a declared signature is authored syntax,
+    // not a book-example lookup: the function construct owns its body and
+    // signature, even when the sentence opens with `make`.
+    let lower_routed = routed.to_ascii_lowercase();
+    let declares_function = (lower_routed.contains("function named")
+        || lower_routed.contains("function called")
+        || (lower_routed.contains("function") && routed.contains('(')))
+        && authors_code(&routed);
+    if declares_function {
+        return Request::Construct { prompt };
+    }
     // A `make/create/write a …` sentence may be an attested book example;
     // the shell planner resolves it and refuses by name when no listing
     // matches. Stronger authoring verbs (`build a react login form`) stay with
