@@ -35,6 +35,7 @@ pub mod contract;
 pub mod contract_py;
 pub mod contract_ts;
 pub mod core_ir;
+pub mod cross_order;
 pub mod cut_certificate;
 pub mod directives;
 pub mod domain_pack;

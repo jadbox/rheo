@@ -162,6 +162,7 @@ fn holomovement_end_to_end_user_flow() {
     for needed in [
         "form-catalog",
         "order-lattice",
+        "higher-orders",
         "form-guide",
         "structural-model",
         "domain-insights",
@@ -244,6 +245,27 @@ fn holomovement_end_to_end_user_flow() {
             .is_some_and(|note| note.contains("active") && note.contains("declared")),
         "{before_movement}"
     );
+    assert!(
+        before_movement["order_digest"]
+            .as_str()
+            .is_some_and(|digest| digest.starts_with("order_")),
+        "{before_movement}"
+    );
+    assert!(
+        before_movement["first_order_connectors"]
+            .as_u64()
+            .is_some_and(|count| count > 0),
+        "{before_movement}"
+    );
+    assert!(
+        before_movement["higher_order_digest"]
+            .as_str()
+            .is_some_and(|digest| digest.starts_with("higher_")),
+        "{before_movement}"
+    );
+    assert!(before_movement["order_height"].as_u64().is_some());
+    assert!(before_movement["higher_orders"].as_u64().is_some());
+    assert!(before_movement["higher_order_max_level"].as_u64().is_some());
 
     let backup = root.join("models-backup");
     fs::create_dir_all(&backup).unwrap();

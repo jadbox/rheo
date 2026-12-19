@@ -1456,6 +1456,15 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     report.refusals,
                     report.movement_digest
                 );
+                println!(
+                    "order: {} · height {} · {} first-order connector(s) · {} higher-order form(s) (max level {}) · {}",
+                    report.order_digest,
+                    report.order_height,
+                    report.first_order_connectors,
+                    report.higher_orders,
+                    report.higher_order_max_level,
+                    report.higher_order_digest
+                );
             }
             Ok(ExitCode::SUCCESS)
         }

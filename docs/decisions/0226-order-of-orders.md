@@ -144,6 +144,20 @@ refusal) and **no silent omission** (every uncovered member is named).
   has a matched core form; `replay_source` and `plan_output_digest` change,
   so the plan consumer ranks by real emitted output rather than artifact
   re-binding. No active parent, out-of-scope, or already-emitted is advisory.
+- **V3.1 — Cross-IR order (landed).** `cross_order::CrossMember::{Spec, Core}`
+  lowers a prose `Spec`/`Effect` (via `body_from_spec().lower()` plus effect
+  atoms) and a Rust `CoreIR` body to one `DistinctionGrid`; `order::highest`
+  returns their common `CrossForm`, unfolds both members by key, and refuses
+  unrelated pairs as `NoCommonForm`.
+- **V2.7 — Bounded higher-order ledger projection (landed).**
+  `higher_orders_of_catalog` groups forms by provenance source and joins each
+  group's maximal connectors through `maximal_higher_orders`, bounded by
+  `MAX_ORDER_LEVEL`. The `higher-orders` holon projection joins
+  `order-lattice` in the unified `rheo-holomovement/v3` digest; higher-order
+  forms re-enfold as `derived:order-lattice` `Distinction` events and replay
+  refuses stale projections, missing keys, or tier promotion. `model movement`
+  reports order digest/height, first-order connectors, higher-order count,
+  top level, and digest.
 
 ## Falsifiers
 
@@ -175,3 +189,5 @@ refusal) and **no silent omission** (every uncovered member is named).
   digest; an inactive-parent connector is advisory with equal digests.
   `form_order::tests::applying_an_active_connector_changes_assembled_program_source`
   proves the emitted `src/main.rs` changes.
+- `cross_order::tests::{a_prose_spec_and_a_rust_body_join_on_one_grid,an_unrelated_body_is_refused_across_irs}`;
+  `higher_form::tests::catalog_higher_orders_join_local_provenance_orders`.

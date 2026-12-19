@@ -8,8 +8,8 @@
 
 use crate::canonical::fnv1a64;
 use crate::form_spec::{
-    FormBody, FormMember, FormProvenance, FormScheme, FormScope, FormSlot, FormSpec, FormTier,
-    canonical,
+    FormBody, FormCatalog, FormMember, FormProvenance, FormScheme, FormScope, FormSlot, FormSpec,
+    FormTier, canonical,
 };
 use crate::order::DistinctionGrid;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1645,6 +1645,79 @@ impl HigherOrderForm {
         }
         format!("order_{:016x}", fnv1a64(payload.as_bytes()))
     }
+
+    /// Stable identity of this higher-order form for reports and the ledger.
+    pub fn difference_key(&self) -> String {
+        self.order_key()
+    }
+}
+
+/// Stable digest over a set of higher-order forms.
+pub fn higher_order_digest(orders: &[HigherOrderForm]) -> String {
+    let mut keys: Vec<String> = orders.iter().map(HigherOrderForm::difference_key).collect();
+    keys.sort();
+    format!("higher_{:016x}", fnv1a64(keys.join("|").as_bytes()))
+}
+
+/// Join the maximal connectors of local provenance orders into higher orders,
+/// recursing level by level until no two children share a contact or the
+/// level cap refuses. If a connector set exceeds the order member bound, the
+/// bound refuses rather than exploding.
+pub fn maximal_higher_orders(first_order: &[HigherForm]) -> Vec<HigherOrderForm> {
+    let mut result = Vec::new();
+    if first_order.len() < 2 {
+        return result;
+    }
+    let mut current = match crate::order::highest(first_order) {
+        crate::order::Highest::Found(found) => vec![found.form],
+        crate::order::Highest::Frontier(items) => items.into_iter().map(|item| item.form).collect(),
+        crate::order::Highest::Refused(_) => return result,
+    };
+    while !current.is_empty() {
+        result.extend(current.iter().cloned());
+        if current.len() < 2 {
+            break;
+        }
+        let next = match crate::order::highest(&current) {
+            crate::order::Highest::Found(found) => vec![found.form],
+            crate::order::Highest::Frontier(items) => {
+                items.into_iter().map(|item| item.form).collect()
+            }
+            crate::order::Highest::Refused(_) => break,
+        };
+        if next.is_empty() {
+            break;
+        }
+        current = next;
+    }
+    result
+}
+
+/// Higher-order forms derived from the catalog's local provenance orders.
+/// Forms are grouped by their first provenance source, each group's maximal
+/// connectors form one order, and cross-group orders join at higher levels.
+pub fn higher_orders_of_catalog(catalog: &FormCatalog) -> Vec<HigherOrderForm> {
+    let mut groups: BTreeMap<String, Vec<FormSpec>> = BTreeMap::new();
+    for form in catalog.all() {
+        let source = form
+            .provenance
+            .sources
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "unattested".to_string());
+        groups.entry(source).or_default().push(form.clone());
+    }
+    let mut connectors = Vec::new();
+    for forms in groups.values() {
+        let lattice = crate::order::build_lattice(forms);
+        connectors.extend(
+            lattice
+                .maximal_nodes()
+                .into_iter()
+                .filter_map(|node| node.connector.clone()),
+        );
+    }
+    maximal_higher_orders(&connectors)
 }
 
 impl crate::order::Distinction for HigherForm {
@@ -2318,6 +2391,43 @@ mod tests {
         let builtin = anti_unify(maze, collect, "higher_builtin");
         assert_eq!(builtin.tier, FormTier::Inferred);
         assert_ne!(builtin.tier, FormTier::Observed);
+    }
+
+    #[test]
+    fn catalog_higher_orders_join_local_provenance_orders() {
+        let mut forms = Vec::new();
+        for (group, effects) in [
+            ("library:one.pdf", ["loop", "alpha"]),
+            ("library:two.pdf", ["loop", "beta"]),
+        ] {
+            for side in ["left", "right"] {
+                let id = format!("{}_{}", group.replace([':', '.'], "_"), side);
+                let mut form = body_form(&id, Vec::new());
+                form.effects = effects.iter().map(|effect| (*effect).to_string()).collect();
+                form.provenance.sources = vec![group.to_string()];
+                forms.push(form);
+            }
+        }
+        let catalog = FormCatalog {
+            builtin: Vec::new(),
+            learned: forms,
+            guide_digests: BTreeMap::new(),
+        };
+        let orders = higher_orders_of_catalog(&catalog);
+        assert!(!orders.is_empty(), "two provenance orders must join");
+        assert_eq!(orders[0].level, 2);
+        assert!(
+            orders[0]
+                .common
+                .atoms()
+                .iter()
+                .any(|atom| atom.contains("loop=present"))
+        );
+        assert!(!orders[0].differences.is_empty());
+        assert_eq!(
+            higher_order_digest(&orders),
+            higher_order_digest(&higher_orders_of_catalog(&catalog))
+        );
     }
 
     #[test]

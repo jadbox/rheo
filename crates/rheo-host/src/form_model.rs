@@ -148,6 +148,11 @@ impl CompiledModelSnapshot {
         Ok(plan)
     }
 
+    /// Explicit higher-order forms over the catalog's local provenance orders.
+    pub fn higher_orders(&self) -> Vec<rheo_reason::higher_form::HigherOrderForm> {
+        rheo_reason::higher_form::higher_orders_of_catalog(&self.compiled.catalog)
+    }
+
     /// Holon projection layers derived from this snapshot. They are views of
     /// the same state, not a second store.
     pub fn holon_projections(&self) -> Vec<(String, String, serde_json::Value)> {
@@ -159,6 +164,24 @@ impl CompiledModelSnapshot {
         let order = catalog.order_lattice();
         let order_digest = order.digest();
         let order_layer_id = format!("order:{order_digest}");
+        let higher_orders = self.higher_orders();
+        let higher_digest = rheo_reason::higher_form::higher_order_digest(&higher_orders);
+        let higher_projection = json!({
+            "higher_digest": higher_digest,
+            "count": higher_orders.len(),
+            "max_level": higher_orders.iter().map(|higher| higher.level).max().unwrap_or(0),
+            "items": higher_orders
+                .iter()
+                .map(|higher| json!({
+                    "id": higher.id,
+                    "level": higher.level,
+                    "key": higher.difference_key(),
+                    "tier": higher.tier.label(),
+                    "common_atoms": higher.common.atoms().into_iter().collect::<Vec<_>>(),
+                    "differences": higher.differences.len(),
+                }))
+                .collect::<Vec<_>>(),
+        });
         let form_projection = json!({
             "catalog_digest": self.catalog_digest(),
             "builtin": catalog.builtin.len(),
@@ -212,6 +235,11 @@ impl CompiledModelSnapshot {
                 "order-lattice".to_string(),
                 order_layer_id,
                 order_projection,
+            ),
+            (
+                "higher-orders".to_string(),
+                format!("higher:{higher_digest}"),
+                higher_projection,
             ),
             (
                 "domain-insights".to_string(),
@@ -287,6 +315,27 @@ impl CompiledModelSnapshot {
             let (_, distinction_added) = ledger::append_distinction(ledger, &record)?;
             added |= distinction_added;
         }
+        let higher_orders = self.higher_orders();
+        let higher_digest = rheo_reason::higher_form::higher_order_digest(&higher_orders);
+        for higher in &higher_orders {
+            let record = ledger::DistinctionRecord {
+                key: higher.difference_key(),
+                form: higher.id.clone(),
+                source: "derived:order-lattice".to_string(),
+                span: format!("higher-orders:{higher_digest}#{}", higher.id),
+                transformation: format!(
+                    "generalize:higher-order(level={},children={})",
+                    higher.level,
+                    higher.children.len()
+                ),
+                falsifier:
+                    "a child connector failure or counterexample revises the higher-order form"
+                        .to_string(),
+                tier: higher.tier.label().to_string(),
+            };
+            let (_, distinction_added) = ledger::append_distinction(ledger, &record)?;
+            added |= distinction_added;
+        }
         Ok(added)
     }
 
@@ -342,6 +391,53 @@ impl CompiledModelSnapshot {
                     return Err(format!(
                         "holomovement: derived connector `{}` tier `{}` does not match `{tier}`",
                         connector.id, record.tier
+                    ));
+                }
+            }
+            for record in records
+                .iter()
+                .filter(|record| record.source == "derived:order-lattice")
+            {
+                if !matches!(record.tier.as_str(), "inferred" | "hypothetical") {
+                    return Err(format!(
+                        "holomovement: derived connector `{}` claims tier `{}`",
+                        record.form, record.tier
+                    ));
+                }
+            }
+        }
+        if let Some((model_id, projection)) = ledger.fold_holon_projection("higher-orders") {
+            let orders = self.higher_orders();
+            let digest = rheo_reason::higher_form::higher_order_digest(&orders);
+            let expected = format!("higher:{digest}");
+            if model_id != expected
+                || projection
+                    .get("higher_digest")
+                    .and_then(|value| value.as_str())
+                    != Some(digest.as_str())
+                || projection.get("count").and_then(|value| value.as_u64())
+                    != Some(orders.len() as u64)
+            {
+                return Err(format!(
+                    "holomovement: higher-orders projection `{model_id}` disagrees with snapshot higher orders `{expected}`"
+                ));
+            }
+            let records = ledger.distinctions();
+            for higher in &orders {
+                let key = higher.difference_key();
+                let tier = higher.tier.label();
+                let matching: Vec<&ledger::DistinctionRecord> =
+                    records.iter().filter(|record| record.key == key).collect();
+                if matching.is_empty() {
+                    return Err(format!(
+                        "holomovement: derived higher-order `{}` is missing from the ledger",
+                        higher.id
+                    ));
+                }
+                if let Some(record) = matching.iter().find(|record| record.tier != tier) {
+                    return Err(format!(
+                        "holomovement: derived higher-order `{}` tier `{}` does not match `{tier}`",
+                        higher.id, record.tier
                     ));
                 }
             }
@@ -594,8 +690,10 @@ fn compute_holomovement_digest(
         .map(|form| rheo_reason::higher_form::form_key(form).0)
         .collect();
     let order = compiled.catalog.order_lattice();
+    let higher_orders = rheo_reason::higher_form::higher_orders_of_catalog(&compiled.catalog);
+    let higher_digest = rheo_reason::higher_form::higher_order_digest(&higher_orders);
     let payload = json!({
-        "schema": "rheo-holomovement/v2",
+        "schema": "rheo-holomovement/v3",
         "catalog_digest": compiled.catalog_digest(),
         "form_keys": form_keys,
         "order_digest": order.digest(),
@@ -603,6 +701,13 @@ fn compute_holomovement_digest(
         "order_nodes": order.nodes.len(),
         "order_edges": order.edges.len(),
         "order_refusals": order.refusals.len(),
+        "higher_orders_digest": higher_digest,
+        "higher_orders_count": higher_orders.len(),
+        "higher_orders_max_level": higher_orders
+            .iter()
+            .map(|higher| higher.level)
+            .max()
+            .unwrap_or(0),
         "shape": shape,
         "domain": domain,
         "structural": structural,
@@ -1790,6 +1895,20 @@ mod tests {
                         == Some(order_digest.as_str())),
             "the global order is one ledger projection with its digest"
         );
+        let higher_digest =
+            rheo_reason::higher_form::higher_order_digest(&projected.higher_orders());
+        assert!(
+            projected
+                .holon_projections()
+                .iter()
+                .any(|(layer, model_id, projection)| layer == "higher-orders"
+                    && model_id == &format!("higher:{higher_digest}")
+                    && projection
+                        .get("higher_digest")
+                        .and_then(|value| value.as_str())
+                        == Some(higher_digest.as_str())),
+            "higher-order forms are one bounded ledger projection"
+        );
 
         // Changing the form view while the ledger still carries the old
         // form-catalog projection refuses: two views disagree on a key.
@@ -1855,6 +1974,19 @@ mod tests {
             recompiled.holomovement_digest,
             edited_domain.holomovement_digest
         );
+
+        // A disagreeing higher-orders projection refuses by layer name.
+        let mut ledger_model = ledger::load(&dir).unwrap().unwrap();
+        ledger::append_holon_projection(
+            &mut ledger_model,
+            "higher-orders",
+            "higher:stale",
+            &serde_json::json!({"higher_digest": "stale", "count": 0}),
+        )
+        .unwrap();
+        ledger::save(&dir, &ledger_model).unwrap();
+        let stale = load_snapshot(Some(&dir)).expect_err("stale higher orders must refuse");
+        assert!(stale.contains("higher-orders"), "{stale}");
 
         // A disagreeing order-lattice projection refuses by layer name.
         let mut ledger_model = ledger::load(&dir).unwrap().unwrap();

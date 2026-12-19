@@ -44,6 +44,12 @@ pub struct MovementReport {
     pub snapshot_digest: String,
     pub holomovement_digest: String,
     pub movement_digest: String,
+    pub order_digest: String,
+    pub order_height: usize,
+    pub first_order_connectors: usize,
+    pub higher_orders: usize,
+    pub higher_order_max_level: usize,
+    pub higher_order_digest: String,
     pub denominators: MovementDenominators,
     /// Plain-language definitions for each denominator so declared and active
     /// counts cannot be confused.
@@ -127,6 +133,21 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
         retractions,
         refusals,
     )?;
+    let order = snapshot.order_lattice();
+    let order_digest = order.digest();
+    let order_height = order.height();
+    let first_order_connectors = order
+        .nodes
+        .iter()
+        .filter(|node| node.connector.is_some())
+        .count();
+    let higher_orders = snapshot.higher_orders();
+    let higher_order_max_level = higher_orders
+        .iter()
+        .map(|higher| higher.level)
+        .max()
+        .unwrap_or(0);
+    let higher_order_digest = rheo_reason::higher_form::higher_order_digest(&higher_orders);
     let ledger_events = ledger.map(|ledger| ledger.events.len()).unwrap_or(0);
     let guide_forms = snapshot.guide.forms;
     let denominator_notes = BTreeMap::from([
@@ -165,6 +186,12 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
         snapshot_digest: snapshot.snapshot_digest.clone(),
         holomovement_digest: snapshot.holomovement_digest.clone(),
         movement_digest: receipt.digest.clone(),
+        order_digest,
+        order_height,
+        first_order_connectors,
+        higher_orders: higher_orders.len(),
+        higher_order_max_level,
+        higher_order_digest,
         denominators: MovementDenominators {
             forms: forms_activated,
             builtin_forms: catalog.builtin.len(),
@@ -203,11 +230,7 @@ fn domain_counts(model: Option<&DomainModel>) -> (usize, usize, usize, usize, us
         .iter()
         .filter(|domain| !model.is_retracted(&domain.id))
         .count();
-    let laws_declared = model
-        .domains
-        .iter()
-        .map(|domain| domain.laws.len())
-        .sum();
+    let laws_declared = model.domains.iter().map(|domain| domain.laws.len()).sum();
     let laws_active = model
         .domains
         .iter()
@@ -215,5 +238,11 @@ fn domain_counts(model: Option<&DomainModel>) -> (usize, usize, usize, usize, us
         .map(|domain| domain.laws.len())
         .sum();
     let retracted = model.retracted.len();
-    (domains_declared, active_domains, laws_declared, laws_active, retracted)
+    (
+        domains_declared,
+        active_domains,
+        laws_declared,
+        laws_active,
+        retracted,
+    )
 }

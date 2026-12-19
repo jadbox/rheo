@@ -716,3 +716,26 @@
   `form_order::tests::{connect_ranks_connectors_by_plan_counterfactual,applying_an_active_connector_changes_assembled_program_source}`
   assert changed `order_contract` artifacts and emitted `src/main.rs`, plus
   CLI/MCP connect tests.
+- `[x]` **V3.1 — Cross-IR order: prose `Spec`/`Effect` ↔ Rust `CoreIR`.**
+  `crates/rheo-reason/src/cross_order.rs` adds `CrossMember::{Spec, Core}` and
+  `CrossForm` over the one `DistinctionGrid`: a prose spec lowers through
+  `body_from_spec().lower()` to the same structural body grid as a Rust
+  `CoreIR` body and also carries effect atoms for spec-only differences.
+  `order::highest` finds their common form, unfolds each member by key, and
+  refuses unrelated claims/bodies as `NoCommonForm`. Falsifiers:
+  `cross_order::tests::{a_prose_spec_and_a_rust_body_join_on_one_grid,an_unrelated_body_is_refused_across_irs}`.
+- `[x]` **V2.7 — Persist/expose bounded higher-order forms.**
+  `higher_orders_of_catalog` groups forms by first provenance source, joins
+  each group's maximal connectors through `maximal_higher_orders` level by
+  level (blocked by `MAX_ORDER_LEVEL`), and exposes `higher_orders` on
+  `CompiledModelSnapshot`. A `higher-orders` holon projection (digest, count,
+  max level, items) joins `order-lattice` in the unified
+  `rheo-holomovement/v3` digest; `verify_holon_projections` refuses stale
+  higher-orders projections and missing/promoted derived higher-order
+  `Distinction` events; `append_holon_projections` re-enfolds them with
+  `derived:order-lattice` tier. `rheo model movement` reports `order_digest`,
+  `order_height`, `first_order_connectors`, `higher_orders`,
+  `higher_order_max_level`, and `higher_order_digest`. Falsifiers:
+  `higher_form::tests::catalog_higher_orders_join_local_provenance_orders`,
+  `form_model::tests::{unified_holomovement_digest_covers_forms_and_domain_and_rejects_stale_projections,ledger_reconstructs_every_layer_and_carries_provenanced_distinction_events}`,
+  `rheo-cli --test holomovement`.

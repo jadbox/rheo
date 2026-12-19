@@ -229,6 +229,15 @@ complex, many projections.
 - **One query surface.** `rheo_host::form_order::connect_report` projects the
   snapshot catalog and optional consumer into one report; CLI `rheo model
   connect` and MCP `rheo_connect` share it.
+- **Cross-IR bridge.** `cross_order::CrossMember` lowers a prose `Spec`/`Effect`
+  (through `body_from_spec().lower()` plus effect atoms) and a Rust `CoreIR`
+  body to the same rooted grid; the one order law finds their common
+  `CrossForm`, unfolds both by key, and refuses unrelated pairs.
+- **Bounded higher-order projection.** `higher_orders_of_catalog` joins local
+  provenance orders level by level up to `MAX_ORDER_LEVEL`; the
+  `higher-orders` holon layer joins `order-lattice` in the unified
+  `rheo-holomovement/v3` digest and re-enfolds derived higher-order
+  `Distinction` events with tier replay.
 
 **The layers and their owners.**
 
@@ -562,10 +571,23 @@ recording differences-of-differences as explicit grid variables; unfolding
 returns each child connector (and its parents) exactly. The level cap is named:
 a join beyond `MAX_ORDER_LEVEL` refuses as `FuelExhausted`, never silently
 truncates. A second-order node requires its child connectors, so feedback
-retracts through the hierarchy. The `order-lattice` holon projection, its
-digest, and maximal connectors re-enfolded as `derived:order-lattice`
-`Distinction` events are part of the unified snapshot digest; stale layers,
-missing connectors, and tier promotion refuse on replay.
+retracts through the hierarchy. `higher_orders_of_catalog` groups forms by
+first provenance source, joins each group's maximal connectors through
+`maximal_higher_orders` (bounded by `MAX_ORDER_LEVEL`), and exposes the
+resulting forms as the `higher-orders` holon projection (digest, count, max
+level, items). The `order-lattice` projection, higher-order projection, and
+maximal connectors re-enfolded as `derived:order-lattice` `Distinction` events
+are part of the unified `rheo-holomovement/v3` digest; stale layers, missing
+keys, and tier promotion refuse on replay. `rheo model movement` reports the
+order digest/height, first-order connector count, higher-order count, top
+level, and digest.
+
+**Cross-IR order.** `cross_order::CrossMember::{Spec, Core}` lowers a prose
+`Spec`/`Effect` and a Rust `CoreIR` body to one rooted `DistinctionGrid`: the
+spec lowers through `body_from_spec().lower()` to the structural body grid and
+adds effect atoms; the code body uses `core_grid`. `order::highest` returns a
+`CrossForm` with common grid atoms and differences-of-differences, unfolds
+each member by key, and refuses unrelated claims/bodies as `NoCommonForm`.
 
 **Active information, not advisory noise.** A `ProgramPlan`, answer
 participation, and test participation project into an `ActiveInformationGraph`
@@ -853,6 +875,9 @@ frames.
 - an order lattice or derived connector disagrees with the ledger, a
   connector is promoted above `Inferred`, or a join beyond the level cap is
   silently truncated;
+- a higher-orders projection disagrees with the snapshot, a derived
+  higher-order event is missing or tier-promoted, or a prose `Spec`/code
+  `CoreIR` pair is joined without a shared grid contact;
 - a plan connector is reported causal without changing `plan_output_digest`
   or emitting its `order_contract` replay;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
