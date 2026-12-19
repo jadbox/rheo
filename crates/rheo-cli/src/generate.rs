@@ -567,7 +567,57 @@ pub(crate) fn run_generate(
             }
             changes.extend(attempt.generation.changes);
         }
-        Ok(None) => {}
+        Ok(None) => {
+            if source_kind == "prompt"
+                && !text.contains("Feature:")
+                && !text.contains("feature:")
+            {
+                match build_attempt(&text, &label) {
+                    Ok(Some(attempt)) => {
+                        construction_mode = true;
+                        construction_plan = Some(attempt.plan);
+                        review = attempt.review;
+                        plans.push(FeaturePlan {
+                            ready: true,
+                            gap: None,
+                            derived: attempt.generation.derived,
+                            templated: attempt.generation.templated,
+                            library_checked: false,
+                            library: Vec::new(),
+                            reused_apis: Vec::new(),
+                            imports_added: Vec::new(),
+                            custom_lines: 0,
+                            custom_lines_saved: 0,
+                        });
+                        if let Some(plan) = attempt.generation.test_plan.clone() {
+                            planned_tests.push(plan);
+                        }
+                        changes.extend(attempt.generation.changes);
+                    }
+                    Ok(None) => {}
+                    Err(reason) => {
+                        let gap = reason.clone();
+                        refusals.push(reason);
+                        if review.rows.is_empty() {
+                            review = review_prompt(root, &text).1;
+                        }
+                        plans.push(FeaturePlan {
+                            ready: false,
+                            gap: Some(gap),
+                            derived: Vec::new(),
+                            templated: Vec::new(),
+                            library_checked: false,
+                            library: Vec::new(),
+                            reused_apis: Vec::new(),
+                            imports_added: Vec::new(),
+                            custom_lines: 0,
+                            custom_lines_saved: 0,
+                        });
+                        construction_mode = true;
+                    }
+                }
+            }
+        }
         Err(reason) => {
             let gap = reason.clone();
             refusals.push(reason);
@@ -1081,6 +1131,101 @@ struct ConstructionAttempt {
     review: FeatureReviewReport,
     generation: rheo_code::generator::Generation,
     plan: Value,
+}
+
+fn build_attempt(text: &str, source: &str) -> Result<Option<ConstructionAttempt>, String> {
+    let Some(request) = crate::code_prompts::strip_build_request(text) else {
+        return Ok(None);
+    };
+    let (program, typescript) = match crate::code_prompts::assemble_request_program(request) {
+        Ok(assembled) => assembled,
+        Err(reason) if reason.contains("a plan needs a grid") => return Ok(None),
+        Err(reason) => return Err(reason),
+    };
+    let files: Vec<FileChange> = program
+        .files
+        .iter()
+        .map(|(path, source)| FileChange {
+            path: PathBuf::from(path),
+            before: None,
+            after: Some(source.clone()),
+        })
+        .collect();
+    let first = files
+        .first()
+        .map(|file| file.path.clone())
+        .unwrap_or_else(|| PathBuf::from("src/lib.rs"));
+    let diff = files
+        .iter()
+        .map(|file| format!("new file {}", file.path.display()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let oracle_cmd = if typescript {
+        "node --test"
+    } else {
+        "cargo test --quiet"
+    };
+    let oracle = rheo_code::proposal::Oracle::Command(oracle_cmd.to_string());
+    let claim = text.lines().next().unwrap_or(text).trim().to_string();
+    let feature = FeatureSpec::defined(
+        source,
+        1,
+        &claim,
+        vec!["prompt request".to_string()],
+        vec!["generated program".to_string()],
+        vec!["generated suite passes".to_string()],
+    );
+    let change = Change::new(
+        Kind::Generate,
+        feature.span.clone(),
+        Citation::new(first, 0, "generated program from build prompt".to_string()),
+        diff,
+        ProposalBasis::Inferred,
+        Default::default(),
+        oracle,
+    )
+    .with_files(files);
+    let review = FeatureReviewReport {
+        rows: vec![FeatureReview {
+            feature: feature.clone(),
+            status: ReviewStatus::Missing,
+            code: vec![ReviewCitation {
+                source: change.code.file.clone(),
+                line: change.code.line,
+                detail: change.code.sentence.clone(),
+            }],
+            tests: Vec::new(),
+            contracts: Vec::new(),
+            reason: None,
+        }],
+        counts: ReviewCounts {
+            features: 1,
+            defined: 1,
+            missing: 1,
+            ..ReviewCounts::default()
+        },
+        view: None,
+    };
+    let generation = rheo_code::generator::Generation {
+        feature_id: feature.id.clone(),
+        changes: vec![change],
+        derived: program.derived,
+        templated: program.templated,
+        gap: None,
+        test_plan: None,
+    };
+    let plan_json = json!({
+        "kind": "build_request",
+        "request": request,
+        "typescript": typescript,
+        "derived": generation.derived,
+        "templated": generation.templated,
+    });
+    Ok(Some(ConstructionAttempt {
+        review,
+        generation,
+        plan: plan_json,
+    }))
 }
 
 fn construction_attempt(

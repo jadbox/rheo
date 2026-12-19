@@ -383,6 +383,49 @@ pub fn is_identifier_path(text: &str) -> bool {
         })
 }
 
+/// Strip the first token matching `matches(bare)`, dropping an immediately
+/// preceding locating preposition (`in`, `from`, `of`, `on`, `inside`) so no
+/// dangling preposition remains, and preserving trailing sentence punctuation.
+pub fn strip_named_target(question: &str, matches: impl Fn(&str) -> bool) -> String {
+    let mut tokens: Vec<&str> = question.split_whitespace().collect();
+    let Some(index) = tokens.iter().position(|token| {
+        let bare = token.trim_matches(|ch: char| {
+            matches!(
+                ch,
+                ',' | ';' | ':' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '?' | '!' | '.'
+            )
+        });
+        let bare = bare.strip_prefix('@').unwrap_or(bare);
+        let path_shaped = token.starts_with('@')
+            || token.starts_with("file://")
+            || bare.contains('/')
+            || bare.contains('.');
+        path_shaped && matches(bare)
+    }) else {
+        return question.trim().to_string();
+    };
+    let removed = tokens.remove(index);
+    let trailing = removed
+        .chars()
+        .rev()
+        .take_while(|ch| matches!(ch, '?' | '!' | '.' | ',' | ';'))
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect::<String>();
+    if index > 0 {
+        let prev = tokens[index - 1].to_ascii_lowercase();
+        if matches!(prev.as_str(), "in" | "from" | "of" | "on" | "inside") {
+            tokens.remove(index - 1);
+        }
+    }
+    let mut out = tokens.join(" ");
+    if !trailing.is_empty() && !out.is_empty() && !out.ends_with(['?', '!', '.']) {
+        out.push_str(&trailing);
+    }
+    out
+}
+
 /// Strip a leading `@` from every token that names an existing file or
 /// directory. One call runs before every parser, so the code, document, and
 /// scope routes all see the same bare path.
@@ -779,6 +822,26 @@ fn ignored(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_named_target_drops_adjacent_preposition_and_keeps_punctuation() {
+        assert_eq!(
+            strip_named_target("What is the implicate order in spec.md?", |bare| bare == "spec.md"),
+            "What is the implicate order?"
+        );
+        assert_eq!(
+            strip_named_target("What is life in the universe in spec.md?", |bare| bare == "spec.md"),
+            "What is life in the universe?"
+        );
+        assert_eq!(
+            strip_named_target("Compare alpha and spec.md", |bare| bare == "spec.md"),
+            "Compare alpha and"
+        );
+        assert_eq!(
+            strip_named_target("What is the implicate order?", |bare| bare == "spec.md"),
+            "What is the implicate order?"
+        );
+    }
 
     #[test]
     fn a_missing_document_target_is_named_and_a_prose_mention_is_not() {

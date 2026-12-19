@@ -910,7 +910,7 @@ fn run(
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_else(|_| ".".to_string());
             return Err(format!(
-                "image not found: {path} (relative to {cwd}; pass --root or an absolute path)"
+                "image not found: {path} (relative to {cwd}; pass root/--root or an absolute path)"
             ));
         };
         let candidate = root.join(path);
@@ -1526,7 +1526,7 @@ fn run_video(
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_else(|_| ".".to_string());
             return Err(format!(
-                "video not found: {path} (relative to {cwd}; pass --root or an absolute path)"
+                "video not found: {path} (relative to {cwd}; pass root/--root or an absolute path)"
             ));
         };
         let candidate = root.join(path);

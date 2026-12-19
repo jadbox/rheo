@@ -2323,6 +2323,15 @@ impl Server {
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
         }
+        // The code-reader verbs own an attached code document before the
+        // compaction verbs and before workspace-path pragmatic lookup: an
+        // attached `lib.rs` must not fail with `lib.rs is not a file`.
+        if !documents.is_empty()
+            && self.reader.is_none()
+            && let Some(answer) = self.attached_code_answer(&user, documents, json)
+        {
+            return answer;
+        }
         // A deterministic pragmatic turn is answered exactly as the CLI
         // answers it: calculation, unit conversion, and a code-file audit.
         // Everything else still falls to the exact-only boundary below.
@@ -2358,14 +2367,6 @@ impl Server {
             return Ok(Intent::Final(
                 rheo_host::improve::improve(&sentence).to_string(),
             ));
-        }
-        // The code-reader verbs own an attached code document before the
-        // compaction verbs: an audit is a read, not a rewrite.
-        if !documents.is_empty()
-            && self.reader.is_none()
-            && let Some(answer) = self.attached_code_answer(&user, documents, json)
-        {
-            return answer;
         }
         profile_mark("simplify", &intent_t0);
         if let Some(outcome) = self.simplify_for_chat(&user, system_program.as_deref(), documents) {
@@ -5796,7 +5797,8 @@ fn session_command(text: &str) -> bool {
     lower = lower.strip_suffix(" please").unwrap_or(lower).trim();
     matches!(
         lower,
-        "clear cache"
+        "clear"
+            | "clear cache"
             | "clear the cache"
             | "clear facts"
             | "clear the facts"
@@ -7039,42 +7041,12 @@ const CODE_VERBS: [&str; 5] = ["code review ", "explain ", "describe ", "audit "
 /// service resolves the document relative to its root, so `@docs/a.md` and
 /// `docs/a.md` are both targets even when the process cwd differs.
 fn question_without_document(prompt: &str, documents: &[Document]) -> String {
-    let mut removed = false;
-    prompt
-        .split_whitespace()
-        .filter(|token| {
-            if removed {
-                return true;
-            }
-            let bare = token.trim_matches(|ch: char| {
-                matches!(
-                    ch,
-                    ',' | ';' | ':' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\''
-                )
-            });
-            let bare = bare.strip_prefix('@').unwrap_or(bare);
-            // Only a path-shaped token is the document target: `why.md` names
-            // the source, but the question word `Why` must stay in the prompt.
-            let path_shaped = token.starts_with('@')
-                || token.starts_with("file://")
-                || bare.contains('/')
-                || bare.contains('.');
-            if path_shaped
-                && documents.iter().any(|document| {
-                    let basename = document.name.rsplit('/').next().unwrap_or(&document.name);
-                    document_names(bare, document)
-                        || bare.ends_with(&document.name)
-                        || bare.ends_with(basename)
-                })
-            {
-                removed = true;
-                false
-            } else {
-                true
-            }
+    rheo_effect::request::strip_named_target(prompt, |bare| {
+        documents.iter().any(|document| {
+            let basename = document.name.rsplit('/').next().unwrap_or(&document.name);
+            document_names(bare, document) || bare.ends_with(&document.name) || bare.ends_with(basename)
         })
-        .collect::<Vec<_>>()
-        .join(" ")
+    })
 }
 
 fn code_question(prompt: &str) -> Option<&str> {

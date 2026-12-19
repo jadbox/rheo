@@ -338,10 +338,16 @@ pub(crate) fn key_hash(root: &Path, key: &str) -> Result<String, String> {
     let (path_text, unit) = if let Some((file, anchor)) = key.rsplit_once('#') {
         (file, Some((UnitKind::Section, anchor.to_string())))
     } else if let Some((file, name)) = key.rsplit_once(':') {
+        let is_structured = matches!(
+            Path::new(file).extension().and_then(|ext| ext.to_str()),
+            Some("json" | "yaml" | "yml")
+        );
         if name.starts_with("claim@") {
             (file, Some((UnitKind::Claim, name.to_string())))
         } else if name.starts_with("$.") {
             (file, Some((UnitKind::Path, name.to_string())))
+        } else if is_structured {
+            (file, Some((UnitKind::Path, format!("$.{name}"))))
         } else {
             (file, Some((UnitKind::Function, name.to_string())))
         }

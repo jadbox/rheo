@@ -3921,6 +3921,12 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         && crate::library::scope_paths(first).is_err()
         && (crate::library::has_books() || first.split_whitespace().count() > 1)
     {
+        let explicit_missing_path = first.split_whitespace().count() == 1
+            && (first.contains('/')
+                || rheo_code::code_reader::is_code_path(Path::new(first)));
+        if explicit_missing_path {
+            return Err(format!("{first} is not a file or a directory"));
+        }
         let shifted = document.take().expect("document");
         words.insert(0, shifted);
     }
@@ -6390,11 +6396,7 @@ fn document_in_root(root: Option<&Path>, question: &str) -> Option<(PathBuf, Str
         }
         let path = root.join(token);
         if path.is_file() && is_document_file(&path) {
-            let cleaned = question
-                .replace(token, " ")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let cleaned = rheo_effect::request::strip_named_target(question, |bare| bare == token);
             return Some((path, cleaned));
         }
     }

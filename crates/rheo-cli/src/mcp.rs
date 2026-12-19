@@ -1125,8 +1125,15 @@ fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
     structured
 }
 
-fn attach_preview_fields(mut structured: Value, preview: &Value) -> Value {
-    let report = rheo_host::write_report::from_preview(preview);
+fn attach_preview_fields(mut structured: Value, preview: &Value, root: Option<&str>) -> Value {
+    let mut preview_with_root = preview.clone();
+    if let Some(root) = root
+        && let Some(object) = preview_with_root.as_object_mut()
+        && !object.contains_key("root")
+    {
+        object.insert("root".to_string(), json!(root));
+    }
+    let report = rheo_host::write_report::from_preview(&preview_with_root);
     let Some(object) = structured.as_object_mut() else {
         return structured;
     };
@@ -1317,7 +1324,29 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             }
             content.push_str(&format!("rheo: {error}"));
         }
-        content.push_str(&result.stderr);
+        let filtered_stderr: String = if result.code.is_ok() {
+            result
+                .stderr
+                .lines()
+                .filter(|line| {
+                    let trimmed = line.trim();
+                    !trimmed.starts_with("indexing document (")
+                        && trimmed != "building claim graph…"
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            result.stderr.clone()
+        };
+        if !filtered_stderr.is_empty() {
+            if !content.is_empty() && !content.ends_with('\n') {
+                content.push('\n');
+            }
+            content.push_str(&filtered_stderr);
+            if result.stderr.ends_with('\n') {
+                content.push('\n');
+            }
+        }
         let hard_error = result.code.is_err();
         let success = matches!(&result.code, Ok(code) if *code == ExitCode::SUCCESS);
         let is_error = if is_verdict(canonical) {
@@ -1364,7 +1393,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         let (content, structured) = attach_suite_warning(content, structured, &operation);
         let structured = attach_edit_intent(structured, &operation);
         let structured = if let Some(preview) = &preview_json {
-            attach_preview_fields(structured, preview)
+            attach_preview_fields(structured, preview, root)
         } else {
             attach_receipt_fields(structured, &result.stdout)
         };

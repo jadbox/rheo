@@ -3339,8 +3339,28 @@ pub(crate) fn maybe_build(
     Ok(None)
 }
 
+/// Strip a leading `build`/`create`/`make` verb and optional trailing
+/// ` into <dir>` clause so `generate` and `ask` share one build parser.
+pub(crate) fn strip_build_request(prompt: &str) -> Option<&str> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_lowercase();
+    for prefix in ["build ", "create ", "make "] {
+        if lower.starts_with(prefix) {
+            let rest = trimmed[prefix.len()..].trim();
+            let rest = match rest.to_lowercase().rsplit_once(" into ") {
+                Some((head_len_str, _)) => rest[..head_len_str.len()].trim(),
+                None => rest,
+            };
+            return (!rest.is_empty()).then_some(rest);
+        }
+    }
+    None
+}
+
 /// Select and assemble the deterministic program family for one request.
-fn assemble_request_program(request: &str) -> Result<(rheo_code::assemble::GeneratedProgram, bool), String> {
+pub(crate) fn assemble_request_program(
+    request: &str,
+) -> Result<(rheo_code::assemble::GeneratedProgram, bool), String> {
     let typescript = rheo_code::assemble::is_marks_ts(request);
     let learned = crate::library::learned_context();
     let program = if typescript {

@@ -626,7 +626,9 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         "review" => Operation::Review(parse_review(arguments, root)?),
         "edit" => Operation::Edit(parse_edit(arguments)?),
         "optimize" => Operation::Optimize(OptimizeArgs {
-            target: required_text(arguments, "target")?,
+            target: optional_text(arguments, "target")
+                .or_else(|| optional_text(arguments, "path"))
+                .ok_or_else(|| "`target` (or `path`) is required".to_string())?,
             write: optional_bool(arguments, "write"),
             lossy: optional_bool(arguments, "lossy"),
             json: optional_bool(arguments, "json"),
@@ -954,7 +956,8 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             schema: || {
                 (
                     json!({
-                        "target": {"type": "string", "description": "A file, directory, `FILE:FN`, or `fn NAME in FILE`."},
+                        "target": {"type": "string", "description": "A file, directory, `FILE:FN`, or `fn NAME in FILE` (`path` is accepted as an alias)."},
+                        "path": {"type": "string", "description": "Alias for `target`."},
                         "write": {"type": "boolean", "description": "Apply the gated code rewrite, or save the prose copy. Default false.", "default": false},
                         "lossy": {"type": "boolean", "description": "For a prose document, return a shortened reading summary. It drops detail, is never sound, and with `write` is saved beside the source, never over it. Default false.", "default": false},
                         "root": root_property()
@@ -1325,5 +1328,12 @@ mod tests {
             let operation = parse(name, &json!({"path": "image.png"})).unwrap();
             assert_eq!(operation.canonical_name(), "inspect_media", "{name}");
         }
+    }
+
+    #[test]
+    fn optimize_accepts_path_as_alias_for_target() {
+        let operation = parse("optimize", &json!({"path": "src/lib.rs"})).expect("optimize");
+        assert_eq!(operation.canonical_name(), "optimize");
+        assert_eq!(operation.cli_args(), vec!["optimize", "src/lib.rs"]);
     }
 }

@@ -1828,6 +1828,16 @@ fn rust_content(
     let changed = changed_functions(&before, content);
     let tests_changed = test_module(&before) != test_module(content);
     if changed.is_empty() {
+        let production_changed = rheo_reason::adapter::without_tests(&before)
+            != rheo_reason::adapter::without_tests(content);
+        if production_changed {
+            return refused(
+                file,
+                goal,
+                "the production change is not inside a function; the suite is green but the change is not witnessed",
+                as_json,
+            );
+        }
         if !tests_changed {
             return refused(file, goal, "no function or test changed", as_json);
         }

@@ -352,18 +352,20 @@ impl GoalCheck {
                 self.body_cite.as_deref().unwrap_or(""),
             ),
             "finding" => format!(
-                "finding: goal `{}` vs body `{}` ({} vs {})",
+                "finding: goal `{}` vs body `{}` ({} vs {}){}",
                 self.goal_sentence.as_deref().unwrap_or(""),
                 self.body_sentence.as_deref().unwrap_or(""),
                 self.goal_cite.as_deref().unwrap_or(""),
                 self.body_cite.as_deref().unwrap_or(""),
+                key_pair_suffix(self.goal_key.as_deref(), self.body_key.as_deref()),
             ),
             "contradicted" => format!(
-                "contradicted: goal `{}` vs doc `{}` ({} vs {})",
+                "contradicted: goal `{}` vs doc `{}` ({} vs {}){}",
                 self.goal_sentence.as_deref().unwrap_or(""),
                 self.body_sentence.as_deref().unwrap_or(""),
                 self.goal_cite.as_deref().unwrap_or(""),
                 self.body_cite.as_deref().unwrap_or(""),
+                key_pair_suffix(self.goal_key.as_deref(), self.body_key.as_deref()),
             ),
             _ => format!("refused: {}", self.reason.as_deref().unwrap_or("unknown")),
         }
@@ -381,6 +383,19 @@ impl GoalCheck {
             "body_cite": self.body_cite,
             "reason": self.reason,
         })
+    }
+}
+
+fn is_prose_literal(key: &str) -> bool {
+    key.strip_prefix("lit:\"")
+        .and_then(|rest| rest.strip_suffix('"'))
+        .is_some_and(|inner| inner.chars().any(char::is_whitespace))
+}
+
+fn key_pair_suffix(goal_key: Option<&str>, body_key: Option<&str>) -> String {
+    match (goal_key, body_key) {
+        (Some(goal), Some(body)) if goal != body => format!(" [goal={goal} vs {body}]"),
+        _ => String::new(),
     }
 }
 
@@ -423,24 +438,29 @@ pub(crate) fn goal_check(file: &str, source: &str, name: &str, goal: &str) -> Go
     let doc_body = doc_spec
         .as_ref()
         .and_then(|spec| rheo_reason::adapter::body_from_spec(spec).ok());
-    // The doc's mechanism, when it builds, is the goal's contract.
+    // The doc's mechanism, when it builds as a real mechanism or single-value
+    // literal (not an opaque multi-word prose string), is the goal's contract.
     let doc_match = match (&doc, &doc_body) {
         (Some((doc, doc_line)), Some(doc_body)) => {
             let doc_key = doc_body.key();
             if doc_key != goal_key {
-                return goal_row(
-                    "contradicted",
-                    goal,
-                    goal.to_string(),
-                    doc.clone(),
-                    goal_key,
-                    doc_key,
-                    format!("{file}:{line}"),
-                    format!("{file}:{doc_line}"),
-                    Some("the goal contradicts the doc comment".to_string()),
-                );
+                if !is_prose_literal(&doc_key) && !is_prose_literal(&goal_key) {
+                    return goal_row(
+                        "contradicted",
+                        goal,
+                        goal.to_string(),
+                        doc.clone(),
+                        goal_key,
+                        doc_key,
+                        format!("{file}:{line}"),
+                        format!("{file}:{doc_line}"),
+                        Some("the goal contradicts the doc comment".to_string()),
+                    );
+                }
+                false
+            } else {
+                true
             }
-            true
         }
         _ => false,
     };
@@ -2087,6 +2107,20 @@ mod tests {
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn prose_literal_check_only_flags_multiword_prose() {
+        assert!(super::is_prose_literal(r#"lit:"the total of all values""#));
+        assert!(!super::is_prose_literal(r#"lit:"42""#));
+        assert!(!super::is_prose_literal(
+            r#"fold(lit:"0","source"($"v",$"v"),"sum")"#
+        ));
+        assert_eq!(
+            super::key_pair_suffix(Some("fold(a)"), Some("fold(b)")),
+            " [goal=fold(a) vs fold(b)]"
+        );
+        assert_eq!(super::key_pair_suffix(Some("x"), Some("x")), "");
     }
 
     #[test]

@@ -91,9 +91,14 @@ pub fn signed_claim(spec: &Spec) -> Option<SignedClaim> {
         return None;
     }
     let subject = signed_subject(&claim.subject);
-    let (object, object_negative) = match claim.object.strip_prefix("not ") {
-        Some(rest) => (rest, true),
-        None => (claim.object.as_str(), false),
+    let (object, object_negative) = if let Some(rest) = claim.object.strip_prefix("not ") {
+        (rest, true)
+    } else if let Some(rest) = claim.object.strip_prefix("never ")
+        && !rest.contains(" without ")
+    {
+        (rest, true)
+    } else {
+        (claim.object.as_str(), false)
     };
     let predicate = signed_predicate(object);
     if subject.is_empty() || predicate.is_empty() {
@@ -1115,6 +1120,48 @@ mod tests {
             knowledge.answer(&leak),
             crate::Answer::Unknown { .. }
         ));
+    }
+
+    #[test]
+    fn signed_claim_handles_never_negation_without_breaking_necessary_condition() {
+        let neg = Spec {
+            claim: "The cache is never mutable.".to_string(),
+            effects: vec![Effect {
+                kind: "predicate",
+                subject: "The cache".to_string(),
+                relation: "is".to_string(),
+                object: "never mutable".to_string(),
+                declaration: String::new(),
+                form: "claim".to_string(),
+                binders: String::new(),
+                span: Span {
+                    source: "doc".to_string(),
+                    line: 2,
+                },
+            }],
+        };
+        let signed = signed_claim(&neg).expect("signed");
+        assert_eq!(signed.predicate, "mutable");
+        assert_eq!(signed.polarity, "negative");
+
+        let necessary = Spec {
+            claim: "A clause is never asserted without a span.".to_string(),
+            effects: vec![Effect {
+                kind: "predicate",
+                subject: "A clause".to_string(),
+                relation: "is".to_string(),
+                object: "never asserted without a span".to_string(),
+                declaration: String::new(),
+                form: "claim".to_string(),
+                binders: String::new(),
+                span: Span {
+                    source: "doc".to_string(),
+                    line: 3,
+                },
+            }],
+        };
+        let signed_nec = signed_claim(&necessary).expect("signed nec");
+        assert_eq!(signed_nec.polarity, "positive");
     }
 
     #[test]

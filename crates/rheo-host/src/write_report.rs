@@ -155,7 +155,11 @@ fn warning_rows(value: &Value) -> Vec<Value> {
                 rows.push(json!({
                     "code": format!("check_{status}"),
                     "check": name,
-                    "message": check.get("detail").cloned().unwrap_or(Value::Null),
+                    "message": check
+                        .get("detail")
+                        .or_else(|| check.get("summary"))
+                        .cloned()
+                        .unwrap_or(Value::Null),
                     "next": "review this check before relying on the write",
                 }));
             }
@@ -183,6 +187,7 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
         }));
     }
     let mut reviewed = 0usize;
+    let mut seen_review = std::collections::BTreeSet::new();
     if let Some(units) = value.get("changed_units").and_then(Value::as_array) {
         for unit in units {
             if reviewed >= 3 {
@@ -195,6 +200,10 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
                 continue;
             }
             if kind == "function" && !name.is_empty() {
+                let key = format!("fn:{file}:{name}");
+                if !seen_review.insert(key) {
+                    continue;
+                }
                 actions.push(json!({
                     "action": "review",
                     "tool": "review",
@@ -202,6 +211,10 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
                 }));
                 reviewed += 1;
             } else if matches!(kind, "section" | "claim") {
+                let key = format!("doc:{file}");
+                if !seen_review.insert(key) {
+                    continue;
+                }
                 actions.push(json!({
                     "action": "review",
                     "tool": "ask",
@@ -211,12 +224,13 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
             }
         }
     }
-    if preview {
+    let refused = value.get("status").and_then(Value::as_str) == Some("refused");
+    if preview && !refused {
         actions.push(json!({
             "action": "apply",
             "note": "re-run the same change with write: true after reviewing the preview",
         }));
-    } else if let Some(test) = value.get("test").and_then(Value::as_str) {
+    } else if !preview && let Some(test) = value.get("test").and_then(Value::as_str) {
         actions.push(json!({
             "action": "suite",
             "command": test,
@@ -284,8 +298,9 @@ pub fn from_receipt(receipt: &Value) -> Value {
 
 /// Full report for a preview envelope (no receipt yet).
 pub fn from_preview(preview: &Value) -> Value {
+    let root = preview.get("root").and_then(Value::as_str);
     let warnings = warning_rows(preview);
-    let next = next_actions(None, preview, true);
+    let next = next_actions(root, preview, true);
     let oracle = json!({
         "planned": true,
         "kind": preview.get("kind").and_then(Value::as_str).unwrap_or("content"),
@@ -382,6 +397,35 @@ mod tests {
             report["next"]
                 .as_array()
                 .is_some_and(|rows| rows.iter().any(|row| row["action"] == "apply")),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn refused_preview_omits_apply_dedupes_doc_reviews_and_reads_summary() {
+        let preview = json!({
+            "status": "refused",
+            "root": "/tmp/proj",
+            "file": "doc.md",
+            "changed_units": [
+                {"kind": "section", "file": "doc.md", "name": "a"},
+                {"kind": "claim", "file": "doc.md", "name": "c"}
+            ],
+            "checks": [
+                {"name": "total", "status": "finding", "summary": "mismatch on total"}
+            ]
+        });
+        let report = from_preview(&preview);
+        let next = report["next"].as_array().expect("next");
+        assert!(
+            !next.iter().any(|row| row["action"] == "apply"),
+            "refused preview must not suggest apply: {next:?}"
+        );
+        let reviews: Vec<_> = next.iter().filter(|row| row["action"] == "review").collect();
+        assert_eq!(reviews.len(), 1, "doc review must be deduplicated: {next:?}");
+        assert_eq!(reviews[0]["arguments"]["root"], "/tmp/proj");
+        assert_eq!(
+            report["warnings"][0]["message"], "mismatch on total",
             "{report}"
         );
     }
