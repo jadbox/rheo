@@ -135,3 +135,40 @@
   `rheo-cli --bin rheo mcp::tests::core_mcp_commands_append_one_contextual_tip`;
   `rheo-cli --test mcp mcp_help_read_grep_and_write_tips_guide_the_agent`;
   `rheo-cli --test mcp` (34 passed); clippy `-D warnings` clean.
+
+- `[x]` **V4.6 — Feedback: incremental edits, dirty snapshots, oracle
+  resolution, WGSL review check, faster large-file reviews.** (dzog agent
+  workflow feedback)
+  - `edit`/`change` accept exact `old_string`/`new_string` (aliases
+    `old`/`new`, `replace_all`); missing/ambiguous matches refuse; resulting
+    content runs the existing gate.
+  - Dirty-tree writes accept explicit `snapshot_files` (relative paths) and
+    overlay them into the detached gate worktree; receipts/output label
+    `tree.state = dirty-snapshot` with `clean: false`; without the list the
+    clean-tree refusal names the way out. Patch writes can overlay extra dirty
+    files not in the patch.
+  - Oracle resolution is explicit: `worktree_spec` sets the gate worktree cwd,
+    previews/writes/refusals carry `oracle: {command, command_template, source,
+    root, cwd, staging, env}`, and `UnknownWeakOracle` prints test/cwd/staging
+    and returns the witness.
+  - WGSL adds `Verb::Check` as a static review (non-round-trip scope, explained
+    functions as `reviewed`, compile-time/binding notes, rewrite still
+    refused); `review` check no longer fails on WGSL.
+  - Large-file review: Rust `audit` is one-pass slices (no per-function source
+    rescans), `check_rust` uses one-pass slices and bounded parallel workers,
+    inline read checks skip >128 KiB files (scoped reads call `check_file_lines`
+    on their range), `audit` skips the emit probe >128 KiB, model shape
+    projection skips >128 KiB files and caps text/rows at 12 with an omitted
+    count. Measured `crates/rheo-serve/src/lib.rs` (423 KiB): `rheo read` 0.72 s
+    (was 39 s), `audit` 0.68 s (was 29 s), `check` 0.27 s (was 32 s); MCP
+    `review check` text 584 chars (was 12,279). Falsifiers:
+    `rheo-cli --bin rheo operations::tests::incremental_edit_materializes_unique_old_new_and_forwards_snapshot_files`;
+    `rheo-cli --test content_gate a_dirty_tree_applies_with_explicit_snapshot_files_and_refuses_without_them`;
+    `rheo-cli --test content_gate a_test_that_passes_on_the_reverted_production_refuses`;
+    `rheo-cli --test wgsl check_reviews_a_wgsl_file_without_claiming_a_round_trip`;
+    `rheo-cli --test wgsl audit_reviews_a_large_wgsl_file`;
+    `rheo-host --lib` (314 passed); `rheo-code --lib` (143 passed);
+    `rheo-cli --test mcp` (34 passed); `content_gate` (26 passed); clippy
+    `-D warnings` clean for touched crates.
+  - Deferred: workspace/change-stack session bundling docs + generated gate
+    data + code in one named stack beyond one patch/snapshot transaction.

@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use serde_json::json;
@@ -82,6 +82,7 @@ struct GateOptions<'a> {
     goal: Option<&'a str>,
     intent: Option<&'a str>,
     suite: &'a OraclePolicy,
+    snapshot_files: &'a [String],
     write: bool,
     as_json: bool,
 }
@@ -93,6 +94,7 @@ pub(crate) struct ContentHeal<'a> {
     pub intent: Option<&'a str>,
     pub suite: Option<&'a str>,
     pub suite_timeout_ms: Option<u64>,
+    pub snapshot_files: &'a [String],
     pub write: bool,
     pub as_json: bool,
 }
@@ -109,6 +111,7 @@ pub(crate) struct DiffWrite<'a> {
     pub as_json: bool,
     pub suite: Option<&'a str>,
     pub suite_timeout_ms: Option<u64>,
+    pub snapshot_files: &'a [String],
     pub check: bool,
 }
 
@@ -197,6 +200,7 @@ fn run_oracle_verdict(
 /// Run one explicit verification command for a non-code write through the
 /// same worktree/oracle runner as code suites. Timed-out commands cancel and
 /// return `Cancelled`; the caller still writes with the shared warning.
+#[allow(clippy::too_many_arguments)]
 fn run_document_oracle(
     root: &Path,
     relative: &Path,
@@ -205,9 +209,9 @@ fn run_document_oracle(
     label: &str,
     command: &str,
     policy: &OraclePolicy,
+    snapshot_files: &[String],
 ) -> Result<OracleVerdict, String> {
-    let worktree = Worktree::new(root, "HEAD", "proposal", content)?;
-    link_local_inputs(root, worktree.dir());
+    let worktree = gate_worktree(root, content, snapshot_files)?;
     write_at(worktree.dir(), relative, before)?;
     let spec = policy.apply_timeout(worktree_spec(
         label,
@@ -358,6 +362,7 @@ fn structured_content(
         goal,
         intent,
         suite,
+        snapshot_files,
         write,
         as_json,
     } = options;
@@ -440,6 +445,7 @@ fn structured_content(
             "structured-oracle",
             command,
             suite,
+            snapshot_files,
         )?;
         match &verdict {
             OracleVerdict::Failed { witness } => {
@@ -554,6 +560,7 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         intent,
         suite,
         suite_timeout_ms,
+        snapshot_files,
         write,
         as_json,
     } = request;
@@ -562,6 +569,7 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         goal,
         intent,
         suite: &suite,
+        snapshot_files,
         write,
         as_json,
     };
@@ -689,6 +697,7 @@ fn script_content(
         goal,
         intent,
         suite,
+        snapshot_files,
         write,
         as_json,
     } = options;
@@ -714,6 +723,7 @@ fn script_content(
                 goal,
                 intent,
                 suite,
+                snapshot_files,
                 write,
                 as_json,
             },
@@ -865,6 +875,14 @@ fn script_content(
         ));
     }
     let diff_summary = rheo_host::write_report::diff_summary(&diffs);
+    let preview_tree = tree_preview(&root, snapshot_files)?;
+    let preview_oracle = oracle_view(
+        &test,
+        suite.test_source(),
+        &root,
+        None,
+        "planned: detached git worktree at HEAD; CARGO_TARGET_DIR=<root>/target",
+    );
     if !write {
         if as_json {
             crate::json_out::print(
@@ -881,6 +899,8 @@ fn script_content(
                     "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                     "test": test,
                     "test_source": suite.test_source(),
+                    "oracle": preview_oracle,
+                    "tree": preview_tree,
                     "red": true,
                     "diff": diffs,
                     "diff_summary": diff_summary,
@@ -898,6 +918,9 @@ fn script_content(
                 println!("goal: {name} {}", check.summary_tier(false));
             }
             println!("test: {test}");
+            if preview_tree["clean"] == false {
+                println!("tree: dirty (non-clean; pass snapshot_files to write through the gate)");
+            }
             println!(
                 "red-before: planned (assert required: the test is kept, the production is reverted)"
             );
@@ -906,9 +929,15 @@ fn script_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    ensure_clean_before_write(&root, &relative, file, true)?;
-    let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
-    link_local_inputs(&root, worktree.dir());
+    let tree = tree_state_for_write(&root, &relative, file, true, snapshot_files)?;
+    let worktree = gate_worktree(&root, content, snapshot_files)?;
+    let oracle = oracle_view(
+        &test,
+        suite.test_source(),
+        &root,
+        Some(worktree.dir()),
+        "detached git worktree at HEAD; the production/test file is reverted there for red-before and copied back only after green",
+    );
     write_at(worktree.dir(), &relative, &before)?;
     let spec = suite.apply_timeout(worktree_spec(
         "python-content",
@@ -932,11 +961,15 @@ fn script_content(
     let red = match &verdict {
         OracleVerdict::Passed { red, .. } => *red,
         OracleVerdict::Cancelled { .. } => "none (suite cancelled)",
-        OracleVerdict::WeakOracle { .. } => {
-            return refused(
+        OracleVerdict::WeakOracle { witness } => {
+            return refused_oracle(
                 file,
                 goal,
                 "the test passes on the reverted production (UnknownWeakOracle)",
+                &test,
+                suite.test_source(),
+                &oracle,
+                Some(witness),
                 as_json,
             );
         }
@@ -949,6 +982,8 @@ fn script_content(
                         "goal": goal,
                         "reason": "the suite failed on the content",
                         "test": test,
+                        "test_source": suite.test_source(),
+                        "oracle": oracle,
                         "stderr": witness_output(witness),
                         "witness": witness.to_json(),
                     }),
@@ -957,6 +992,7 @@ fn script_content(
             } else {
                 println!("content: {file}");
                 println!("status: refused (the suite failed on the content)");
+                println!("test: {test}");
                 println!("{}", witness_output(witness));
             }
             return Ok(ExitCode::from(1));
@@ -984,6 +1020,8 @@ fn script_content(
             "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
             "test": test,
             "test_source": suite.test_source(),
+            "oracle": oracle,
+            "tree": tree.to_json(),
             "red": red,
             "diff_summary": diff_summary,
             "red_stderr": red_output,
@@ -1011,6 +1049,8 @@ fn script_content(
                 "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
                 "test": test,
                 "test_source": suite.test_source(),
+                "oracle": oracle,
+                "tree": tree.to_json(),
                 "red": red,
                 "diff_summary": diff_summary,
                 "suite_cancelled": suite_cancelled,
@@ -1334,6 +1374,7 @@ fn prose_content(
         goal,
         intent,
         suite,
+        snapshot_files,
         write,
         as_json,
     } = options;
@@ -1656,8 +1697,16 @@ fn prose_content(
     let mut suite_cancelled = false;
     let mut suite_warning = None;
     let mut worktree_witness = None;
+    let mut tree_state = None;
     if let Some(command) = suite.command.as_deref() {
-        ensure_clean_before_write(&root, &relative, file, Path::new(file).exists())?;
+        let tree = tree_state_for_write(
+            &root,
+            &relative,
+            file,
+            Path::new(file).exists(),
+            snapshot_files,
+        )?;
+        tree_state = Some(tree);
         let verdict = run_document_oracle(
             &root,
             &relative,
@@ -1666,6 +1715,7 @@ fn prose_content(
             "doc-oracle",
             command,
             suite,
+            snapshot_files,
         )?;
         match &verdict {
             OracleVerdict::Failed { witness } => {
@@ -1750,6 +1800,7 @@ fn prose_content(
             "test": suite.command,
             "test_source": suite.test_source(),
             "diff_summary": rheo_host::write_report::diff_summary(&diff),
+            "tree": tree_state.as_ref().map(TreeState::to_json),
             "oracle": suite.command.as_deref().map(|command| json!({"kind": "command", "command": command, "result": if suite_cancelled { "cancelled" } else { "passed" }})),
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
@@ -1778,6 +1829,7 @@ fn prose_content(
                 "changed_units": changed_units_json,
                 "test": suite.command,
                 "test_source": suite.test_source(),
+                "tree": tree_state.as_ref().map(TreeState::to_json),
                 "diff_summary": rheo_host::write_report::diff_summary(&diff),
                 "suite_cancelled": suite_cancelled,
                 "warning": suite_warning.as_deref(),
@@ -1823,6 +1875,7 @@ fn rust_content(
         goal,
         intent,
         suite,
+        snapshot_files,
         write,
         as_json,
     } = options;
@@ -2020,6 +2073,14 @@ fn rust_content(
         )
     });
     let diff_summary = rheo_host::write_report::diff_summary(&diff);
+    let preview_tree = tree_preview(&root, snapshot_files)?;
+    let preview_oracle = oracle_view(
+        &test,
+        suite.test_source(),
+        &root,
+        None,
+        "planned: detached git worktree at HEAD; CARGO_TARGET_DIR=<root>/target",
+    );
     if !write {
         if as_json {
             crate::json_out::print(
@@ -2036,6 +2097,8 @@ fn rust_content(
                     "changed_units": changed_units_json,
                     "test": test,
                     "test_source": suite.test_source(),
+                    "oracle": preview_oracle,
+                    "tree": preview_tree,
                     "red": red_content(&before, content).is_some(),
                     "diff": diff,
                     "diff_summary": diff_summary,
@@ -2059,6 +2122,9 @@ fn rust_content(
                 }
             }
             println!("test: {test}");
+            if preview_tree["clean"] == false {
+                println!("tree: dirty (non-clean; pass snapshot_files to write through the gate)");
+            }
             println!(
                 "red-before: {}",
                 if red_content(&before, content).is_some() {
@@ -2079,7 +2145,7 @@ fn rust_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    ensure_clean_before_write(&root, &relative, file, Path::new(file).exists())?;
+    let tree = tree_state_for_write(&root, &relative, file, Path::new(file).exists(), snapshot_files)?;
     let Some(red) = red_content(&before, content) else {
         return refused(
             file,
@@ -2091,8 +2157,14 @@ fn rust_content(
     let existed = changed
         .iter()
         .any(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
-    let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
-    link_local_inputs(&root, worktree.dir());
+    let worktree = gate_worktree(&root, content, snapshot_files)?;
+    let oracle = oracle_view(
+        &test,
+        suite.test_source(),
+        &root,
+        Some(worktree.dir()),
+        "detached git worktree at HEAD; the production is reverted to before while new tests stay for red-before, then the proposed content is staged and copied back only after green",
+    );
     // Before state: the new tests with the production reverted. The probe
     // requires a red failure; the after state is the proposed content.
     write_at(worktree.dir(), &relative, &red)?;
@@ -2118,11 +2190,15 @@ fn rust_content(
     let red = match &verdict {
         OracleVerdict::Passed { red, .. } => *red,
         OracleVerdict::Cancelled { .. } => "none (suite cancelled)",
-        OracleVerdict::WeakOracle { .. } => {
-            return refused(
+        OracleVerdict::WeakOracle { witness } => {
+            return refused_oracle(
                 file,
                 goal,
                 "the test passes on the reverted production (UnknownWeakOracle)",
+                &test,
+                suite.test_source(),
+                &oracle,
+                Some(witness),
                 as_json,
             );
         }
@@ -2136,6 +2212,8 @@ fn rust_content(
                         "goal": goal,
                         "reason": "the suite failed on the content",
                         "test": test,
+                        "test_source": suite.test_source(),
+                        "oracle": oracle,
                         "stderr": witness_output(witness),
                         "witness": witness.to_json(),
                     }),
@@ -2144,6 +2222,7 @@ fn rust_content(
             } else {
                 println!("content: {file}");
                 println!("status: refused (the suite failed on the content)");
+                println!("test: {test}");
                 println!("{}", witness_output(witness));
             }
             return Ok(ExitCode::from(1));
@@ -2151,10 +2230,14 @@ fn rust_content(
     };
     let worktree_witness = verdict.into_witness();
     if !suite_cancelled && existed && red == "compile" {
-        return refused(
+        return refused_oracle(
             file,
             goal,
             "the test did not compile against the reverted production; an existing function needs an assert-red (a compile-red is a new surface)",
+            &test,
+            suite.test_source(),
+            &oracle,
+            worktree_witness.as_ref(),
             as_json,
         );
     }
@@ -2176,6 +2259,8 @@ fn rust_content(
             "kind": "rust",
             "test": test,
             "test_source": suite.test_source(),
+            "oracle": oracle,
+            "tree": tree.to_json(),
             "functions": ledger_json(&name),
             "changed_units": changed_units_json,
             "checks": checks_json,
@@ -2203,6 +2288,8 @@ fn rust_content(
                 "changed_units": changed_units_json,
                 "test": test,
                 "test_source": suite.test_source(),
+                "oracle": oracle,
+                "tree": tree.to_json(),
                 "red": red,
                 "diff_summary": diff_summary,
                 "suite_cancelled": suite_cancelled,
@@ -2258,6 +2345,7 @@ fn coverage_content(
         goal,
         intent,
         suite,
+        snapshot_files,
         write,
         as_json,
     } = options;
@@ -2268,6 +2356,14 @@ fn coverage_content(
         .and_then(|adapter| adapter.language)
         .map(|language| language.name().to_ascii_lowercase())
         .unwrap_or_else(|| "code".to_string());
+    let preview_tree = tree_preview(&root, snapshot_files)?;
+    let preview_oracle = oracle_view(
+        &test,
+        suite.test_source(),
+        &root,
+        None,
+        "planned: detached git worktree at HEAD; CARGO_TARGET_DIR=<root>/target",
+    );
     if !write {
         if as_json {
             crate::json_out::print(
@@ -2277,6 +2373,9 @@ fn coverage_content(
                     "goal": goal,
                     "intent": intent_label(intent),
                     "test": test,
+                    "test_source": suite.test_source(),
+                    "oracle": preview_oracle,
+                    "tree": preview_tree,
                     "coverage": true,
                     "red": "not applicable (test-only)",
                 }),
@@ -2293,9 +2392,15 @@ fn coverage_content(
         return Ok(ExitCode::SUCCESS);
     }
     let relative = relative_path(&root, file)?;
-    ensure_clean_before_write(&root, &relative, file, Path::new(file).exists())?;
-    let worktree = Worktree::new(&root, "HEAD", "proposal", content)?;
-    link_local_inputs(&root, worktree.dir());
+    let tree = tree_state_for_write(&root, &relative, file, Path::new(file).exists(), snapshot_files)?;
+    let worktree = gate_worktree(&root, content, snapshot_files)?;
+    let oracle = oracle_view(
+        &test,
+        suite.test_source(),
+        &root,
+        Some(worktree.dir()),
+        "detached git worktree at HEAD; the test-only content is staged there and copied back only after green",
+    );
     let spec = suite.apply_timeout(worktree_spec(
         "coverage-content",
         worktree.dir(),
@@ -2320,6 +2425,8 @@ fn coverage_content(
                     "goal": goal,
                     "reason": "the suite failed on the test-only content",
                     "test": test,
+                    "test_source": suite.test_source(),
+                    "oracle": oracle,
                     "stderr": witness_output(witness),
                     "witness": witness.to_json(),
                 }),
@@ -2354,6 +2461,8 @@ fn coverage_content(
             "coverage": true,
             "test": test,
             "test_source": suite.test_source(),
+            "oracle": oracle,
+            "tree": tree.to_json(),
             "diff_summary": diff_summary,
             "red": if suite_cancelled {
                 "none (suite cancelled)"
@@ -2378,6 +2487,8 @@ fn coverage_content(
                 "intent": intent_label(intent),
                 "test": test,
                 "test_source": suite.test_source(),
+                "oracle": oracle,
+                "tree": tree.to_json(),
                 "diff_summary": diff_summary,
                 "coverage": true,
                 "red": if suite_cancelled { "none (suite cancelled)" } else { "not applicable (test-only)" },
@@ -2495,6 +2606,55 @@ fn refused(
         println!("content: {file}");
         println!("status: refused");
         println!("reason: {reason}");
+        if let Some(next) = next {
+            println!("next: {next}");
+        }
+    }
+    Ok(ExitCode::from(1))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn refused_oracle(
+    file: &str,
+    goal: Option<&str>,
+    reason: &str,
+    test: &str,
+    test_source: &str,
+    oracle: &serde_json::Value,
+    witness: Option<&Witness>,
+    as_json: bool,
+) -> Result<ExitCode, String> {
+    let next = next_step(reason);
+    if as_json {
+        crate::json_out::print(
+            json!({
+                "status": "refused",
+                "file": file,
+                "goal": goal,
+                "reason": reason,
+                "test": test,
+                "test_source": test_source,
+                "oracle": oracle,
+                "witness": witness.map(Witness::to_json),
+                "next": next,
+            }),
+            Path::new(file),
+        )?;
+    } else {
+        println!("content: {file}");
+        println!("status: refused");
+        println!("reason: {reason}");
+        println!("test: {test}");
+        println!("test_source: {test_source}");
+        if let Some(command) = oracle.get("command").and_then(serde_json::Value::as_str) {
+            println!("oracle command: {command}");
+        }
+        if let Some(cwd) = oracle.get("cwd").and_then(serde_json::Value::as_str) {
+            println!("oracle cwd: {cwd}");
+        }
+        if let Some(staging) = oracle.get("staging").and_then(serde_json::Value::as_str) {
+            println!("oracle staging: {staging}");
+        }
         if let Some(next) = next {
             println!("next: {next}");
         }
@@ -2761,10 +2921,12 @@ fn worktree_spec(
         &real_root.display().to_string(),
         &worktree.display().to_string(),
     );
-    OracleSpec::shell(label, "crate", command, paths, BaselinePolicy::Strict, red).with_env(
-        "CARGO_TARGET_DIR",
-        real_root.join("target").display().to_string(),
-    )
+    OracleSpec::shell(label, "crate", command, paths, BaselinePolicy::Strict, red)
+        .with_cwd(worktree.display().to_string())
+        .with_env(
+            "CARGO_TARGET_DIR",
+            real_root.join("target").display().to_string(),
+        )
 }
 
 fn combined_command(commands: &[String]) -> String {
@@ -2878,27 +3040,176 @@ fn existing_dir(path: &Path) -> PathBuf {
     dir
 }
 
-/// A whole-file write needs a tracked, clean HEAD so the worktree has the
-/// before-image and the witness can revert production. Name the way out
-/// instead of making the caller infer it from a missing manifest.
-fn ensure_clean_before_write(
+/// The working-tree state the gate is about to witness. A dirty tree is
+/// admitted only when the caller names the working files to overlay into the
+/// detached gate worktree; the receipt labels that snapshot non-clean.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TreeState {
+    Clean,
+    DirtySnapshot(Vec<String>),
+}
+
+impl TreeState {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::DirtySnapshot(_) => "dirty-snapshot",
+        }
+    }
+
+    fn files(&self) -> &[String] {
+        match self {
+            Self::Clean => &[],
+            Self::DirtySnapshot(files) => files,
+        }
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "state": self.label(),
+            "clean": matches!(self, Self::Clean),
+            "snapshot_files": self.files(),
+        })
+    }
+}
+
+fn normalize_snapshot_files(
+    root: &Path,
+    snapshot_files: &[String],
+) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    for entry in snapshot_files {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path = Path::new(trimmed);
+        if path.is_absolute()
+            || path.components().any(|part| {
+                matches!(
+                    part,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
+        {
+            return Err(format!(
+                "snapshot file `{entry}` must be a path relative to {} without `..`",
+                root.display()
+            ));
+        }
+        let source = root.join(path);
+        if source.is_dir() {
+            return Err(format!(
+                "snapshot file `{entry}` is a directory; list files, not directories"
+            ));
+        }
+        let normalized = path.to_string_lossy().replace('\\', "/");
+        if !files.contains(&normalized) {
+            files.push(normalized);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn tree_preview(root: &Path, snapshot_files: &[String]) -> Result<serde_json::Value, String> {
+    if !dirty(root)? {
+        return Ok(TreeState::Clean.to_json());
+    }
+    let files = normalize_snapshot_files(root, snapshot_files)?;
+    Ok(json!({
+        "state": if files.is_empty() { "dirty" } else { "dirty-snapshot" },
+        "clean": false,
+        "snapshot_files": files,
+        "apply": if files.is_empty() {
+            Some("the tree is dirty; pass snapshot_files (the working files to overlay) to write through the gate")
+        } else {
+            None
+        },
+    }))
+}
+
+fn tree_state_for_write(
     root: &Path,
     relative: &Path,
     file: &str,
     file_exists: bool,
-) -> Result<(), String> {
+    snapshot_files: &[String],
+) -> Result<TreeState, String> {
     if file_exists && !tracked_at_head(root, relative)? {
         return Err(format!(
             "heal: {file} is not tracked in HEAD; commit it first so the write gate has a clean before-image (for bootstrap scaffolding, use your native editor and run the suite)"
         ));
     }
-    if dirty(root)? {
+    if !dirty(root)? {
+        return Ok(TreeState::Clean);
+    }
+    let files = normalize_snapshot_files(root, snapshot_files)?;
+    if files.is_empty() {
         return Err(
-            "heal: the tree has uncommitted changes; commit first (for untracked scaffolding, use your native editor and run the suite; for a working diff, use `rheo gate` or `rheo heal --diff --check`)"
+            "heal: the tree has uncommitted changes; commit first, pass `snapshot_files` listing the working files to overlay explicitly (labelled non-clean), or use your native editor for untracked scaffolding"
                 .to_string(),
         );
     }
+    Ok(TreeState::DirtySnapshot(files))
+}
+
+fn overlay_snapshot(root: &Path, worktree: &Path, snapshot_files: &[String]) -> Result<(), String> {
+    for relative in snapshot_files {
+        let source = root.join(relative);
+        let target = worktree.join(relative);
+        if source.is_file() {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("snapshot {}: {error}", target.display()))?;
+            }
+            fs::copy(&source, &target).map_err(|error| {
+                format!("snapshot {} -> {}: {error}", source.display(), target.display())
+            })?;
+        } else if !source.exists() && target.exists() {
+            let _ = fs::remove_file(&target);
+        }
+    }
     Ok(())
+}
+
+fn gate_worktree(
+    root: &Path,
+    key: &str,
+    snapshot_files: &[String],
+) -> Result<Worktree, String> {
+    let worktree = Worktree::new(root, "HEAD", "proposal", key)?;
+    link_local_inputs(root, worktree.dir());
+    overlay_snapshot(root, worktree.dir(), snapshot_files)?;
+    Ok(worktree)
+}
+
+/// The exact oracle view shown to a caller before and after a refusal: the
+/// command as executed in the gate worktree, and the cwd/staging that make the
+/// run reproducible by hand.
+fn oracle_view(
+    command: &str,
+    source: &str,
+    root: &Path,
+    worktree: Option<&Path>,
+    staging: &str,
+) -> serde_json::Value {
+    let resolved = worktree
+        .map(|worktree| command.replace(&root.display().to_string(), &worktree.display().to_string()))
+        .unwrap_or_else(|| command.to_string());
+    json!({
+        "command": resolved,
+        "command_template": command,
+        "source": source,
+        "root": root.display().to_string(),
+        "cwd": worktree
+            .map(|worktree| worktree.display().to_string())
+            .unwrap_or_else(|| root.display().to_string()),
+        "staging": staging,
+        "env": {
+            "CARGO_TARGET_DIR": root.join("target").display().to_string(),
+        },
+    })
 }
 
 /// The path relative to the repository root, for an existing or a new file.
@@ -2939,15 +3250,28 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         as_json,
         suite,
         suite_timeout_ms,
+        snapshot_files,
         check,
     } = request;
     let suite = OraclePolicy::new(suite, suite_timeout_ms);
+    let root = root_arg
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let root = git_toplevel(&root)?;
+    let snapshot = normalize_snapshot_files(&root, snapshot_files)?;
+    let effective_base = base.or_else(|| (!snapshot.is_empty()).then_some("HEAD"));
     // A check runs the same gate on the patch without copying it back; it does
     // not require a clean tree, because the patch is the caller's working diff
     // and the gate applies it in its own worktree.
     if !write && !check {
         let code = crate::diff_receipt::diff_receipt(
-            patch_arg, root_arg, scopes, base, strict, false, as_json,
+            patch_arg,
+            root_arg,
+            scopes,
+            effective_base,
+            strict,
+            false,
+            as_json,
         )?;
         if !as_json {
             println!("intent: {}", intent_label(intent));
@@ -2956,11 +3280,24 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(code));
     }
     // The receipt is the gate; a finding or a refusal stops the write.
-    let gate =
-        crate::diff_receipt::diff_receipt(patch_arg, root_arg, scopes, base, strict, true, false)?;
+    let gate = crate::diff_receipt::diff_receipt(
+        patch_arg,
+        root_arg,
+        scopes,
+        effective_base,
+        strict,
+        true,
+        false,
+    )?;
     if gate != 0 {
         let code = crate::diff_receipt::diff_receipt(
-            patch_arg, root_arg, scopes, base, strict, false, as_json,
+            patch_arg,
+            root_arg,
+            scopes,
+            effective_base,
+            strict,
+            false,
+            as_json,
         )?;
         return Ok(ExitCode::from(code));
     }
@@ -2972,12 +3309,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     if files.is_empty() {
         return diff_refused(patch_arg, "the patch names no file", None, 1, as_json);
     }
-    let root = root_arg
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let root = git_toplevel(&root)?;
-    if !check && base.is_none() && dirty(&root)? {
-        return Err("heal: the tree has uncommitted changes; commit first".to_string());
+    if !check && base.is_none() && snapshot.is_empty() && dirty(&root)? {
+        return Err("heal: the tree has uncommitted changes; commit first, pass --base REV, or pass snapshot_files listing the working files to overlay explicitly (labelled non-clean)".to_string());
     }
     let rev = git_rev(&root, base.unwrap_or("HEAD"))?;
     let code_files: Vec<String> = files
@@ -3010,6 +3343,17 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     }
     let worktree = Worktree::new(&root, &rev, "diff-write", &patch_text)?;
     link_local_inputs(&root, worktree.dir());
+    let extras: Vec<String> = snapshot
+        .iter()
+        .filter(|path| !files.contains(path))
+        .cloned()
+        .collect();
+    overlay_snapshot(&root, worktree.dir(), &extras)?;
+    let tree = if snapshot.is_empty() {
+        TreeState::Clean
+    } else {
+        TreeState::DirtySnapshot(snapshot.clone())
+    };
     let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
     for path in &files {
         before.insert(
@@ -3475,6 +3819,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             "intent": intent_label(intent),
             "test": test,
             "test_source": test_source,
+            "tree": tree.to_json(),
             "diff_summary": diff_summary,
             "tests": tests,
             "red": red_kind,
@@ -3502,6 +3847,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 "intent": intent_label(intent),
                 "test": test,
                 "test_source": test_source,
+                "tree": tree.to_json(),
                 "diff_summary": diff_summary,
                 "tests": tests,
                 "red": red_kind,

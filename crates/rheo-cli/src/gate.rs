@@ -176,6 +176,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         as_json: json,
         suite: suite.as_deref(),
         suite_timeout_ms: None,
+        snapshot_files: &[],
         check: true,
     });
     let _ = std::fs::remove_file(&patch_path);

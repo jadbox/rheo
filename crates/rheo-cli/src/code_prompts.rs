@@ -75,26 +75,35 @@ fn check_file(
 
 /// The envelope rows for one file: the summary, then each body that differs,
 /// was refused, or is visible but unread.
-fn check_rows(label: &str, report: &rheo_host::update::CheckReport) -> Vec<plugin_api::Json> {
-    // A file-level refusal is not a function: printing it in the count made a
-    // file with no body report `1 functions` and inflated every census that
-    // summed the column. The refusal stays a row; the count is bodies.
+fn check_summary(report: &rheo_host::update::CheckReport) -> String {
     let file_level = report
         .refused
         .iter()
         .filter(|(name, _)| name == "<file>")
         .count();
-    let total = report.exact.len() + report.not_exact.len() + report.refused.len() - file_level;
-    let mut rows = vec![rheo_effect::row(
-        label,
-        format!(
-            "{total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
-            report.exact.len(),
-            report.byte_exact,
-            report.not_exact.len(),
+    let total = report.exact.len()
+        + report.not_exact.len()
+        + report.reviewed.len()
+        + report.refused.len()
+        - file_level;
+    if !report.reviewed.is_empty() {
+        return format!(
+            "{total} functions, {} reviewed, {} refused",
+            report.reviewed.len(),
             report.refused.len()
-        ),
-    )];
+        );
+    }
+    format!(
+        "{total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
+        report.exact.len(),
+        report.byte_exact,
+        report.not_exact.len(),
+        report.refused.len()
+    )
+}
+
+fn check_rows(label: &str, report: &rheo_host::update::CheckReport) -> Vec<plugin_api::Json> {
+    let mut rows = vec![rheo_effect::row(label, check_summary(report))];
     for name in &report.not_exact {
         rows.push(rheo_effect::row(
             format!("{label}:{name}"),
@@ -105,6 +114,12 @@ fn check_rows(label: &str, report: &rheo_host::update::CheckReport) -> Vec<plugi
         rows.push(rheo_effect::row(
             format!("{label}:{name}"),
             format!("refused: {reason}"),
+        ));
+    }
+    for note in &report.notes {
+        rows.push(rheo_effect::row(
+            format!("{label}:review"),
+            note.trim_end().to_string(),
         ));
     }
     for (name, reason) in &report.unread {
@@ -131,10 +146,11 @@ fn check_envelope(
         refused += report.refused.len();
         differed += report.not_exact.len();
     }
-    rows.push(rheo_effect::row(
-        "scope",
-        "round-trip fidelity only; tests not run",
-    ));
+    let scope = reports
+        .iter()
+        .find_map(|(_, report)| report.scope.as_deref())
+        .unwrap_or("round-trip fidelity only; tests not run");
+    rows.push(rheo_effect::row("scope", scope));
     let source = rheo_effect::Basis::Explicit {
         target: target.to_string(),
     };
@@ -165,23 +181,14 @@ fn check_exit(report: &rheo_host::update::CheckReport) -> ExitCode {
 }
 
 fn print_check(label: &str, report: &rheo_host::update::CheckReport) {
-    // A file-level refusal is not a function: printing it in the count made a
-    // file with no body report `1 functions` and inflated every census that
-    // summed the column. The refusal stays a row; the count is bodies.
-    let file_level = report
-        .refused
-        .iter()
-        .filter(|(name, _)| name == "<file>")
-        .count();
-    let total = report.exact.len() + report.not_exact.len() + report.refused.len() - file_level;
+    println!("{label}: {}", check_summary(report));
     println!(
-        "{label}: {total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
-        report.exact.len(),
-        report.byte_exact,
-        report.not_exact.len(),
-        report.refused.len()
+        "  scope: {}",
+        report
+            .scope
+            .as_deref()
+            .unwrap_or("round-trip fidelity only; tests not run")
     );
-    println!("  scope: round-trip fidelity only; tests not run");
     if std::env::var_os("RHEO_FIDELITY").is_some() {
         println!(
             "  fidelity: {} reflowed by the writer, {} layout-only, {} canonical, {} structural",
@@ -193,6 +200,9 @@ fn print_check(label: &str, report: &rheo_host::update::CheckReport) {
     }
     for (name, reason) in &report.refused {
         println!("  {name:<24} refused: {reason}");
+    }
+    for note in &report.notes {
+        println!("  {}", note.trim_end());
     }
     if !report.unread.is_empty() {
         println!(
@@ -310,6 +320,13 @@ fn model_source_projection(
     file: &Path,
     lines: Option<(usize, usize)>,
 ) -> Option<(String, Vec<rheo_host::model::SourceShapeMatch>)> {
+    // Projecting every source line against the domain model is a whole-file
+    // pass; on a large file it dominates a review. Small files keep the model
+    // rows, large files stay fast and quiet.
+    const MODEL_SHAPES_MAX_BYTES: u64 = 128 * 1024;
+    if fs::metadata(file).ok()?.len() > MODEL_SHAPES_MAX_BYTES {
+        return None;
+    }
     let dir = rheo_host::model::model_dir(None).ok()?;
     let model = rheo_host::model::load(&dir).ok()??;
     let source = fs::read_to_string(file).ok()?;
@@ -325,12 +342,14 @@ fn model_source_projection(
     Some((model.model_id, matches))
 }
 
+const MODEL_MATCH_ROWS: usize = 12;
+
 fn append_model_matches(
     envelope: &mut rheo_effect::Envelope,
     matches: &[rheo_host::model::SourceShapeMatch],
 ) {
     if let rheo_effect::Body::Rows(rows) = &mut envelope.body {
-        for item in matches {
+        for item in matches.iter().take(MODEL_MATCH_ROWS) {
             let status = if item.known { "known" } else { "unknown" };
             rows.push(rheo_effect::row(
                 format!("shape {}", item.locator),
@@ -344,12 +363,19 @@ fn append_model_matches(
                 ),
             ));
         }
+        let omitted = matches.len().saturating_sub(MODEL_MATCH_ROWS);
+        if omitted > 0 {
+            rows.push(rheo_effect::row(
+                "shape matches",
+                format!("{omitted} more omitted; narrow with a line range or function"),
+            ));
+        }
     }
 }
 
 fn print_model_matches(model_id: &str, matches: &[rheo_host::model::SourceShapeMatch]) {
     println!("model: {model_id}");
-    for item in matches {
+    for item in matches.iter().take(MODEL_MATCH_ROWS) {
         let status = if item.known { "known" } else { "unknown" };
         println!(
             "  shape {} {} {} ({} witness{})",
@@ -359,6 +385,10 @@ fn print_model_matches(model_id: &str, matches: &[rheo_host::model::SourceShapeM
             item.witnesses,
             if item.witnesses == 1 { "" } else { "es" }
         );
+    }
+    let omitted = matches.len().saturating_sub(MODEL_MATCH_ROWS);
+    if omitted > 0 {
+        println!("  … {omitted} more shape matches omitted; narrow with a line range or function");
     }
 }
 
@@ -439,9 +469,13 @@ fn narrow_report(
     if let Some((_, reason)) = report.refused.iter().find(|(body, _)| body == name) {
         out.refused.push((name.to_string(), reason.clone()));
     }
+    if report.reviewed.iter().any(|body| body == name) {
+        out.reviewed.push(name.to_string());
+    }
     if let Some((_, reason)) = report.unread.iter().find(|(body, _)| body == name) {
         out.unread.push((name.to_string(), reason.clone()));
     }
+    out.scope = report.scope.clone();
     out
 }
 
@@ -456,6 +490,9 @@ fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contr
     if !report.exact.is_empty() {
         println!("{label}: exact");
     }
+    if !report.reviewed.is_empty() {
+        println!("{label}: reviewed");
+    }
     if !report.not_exact.is_empty() {
         println!("{label}: not exact: the body re-emits differently");
     }
@@ -465,7 +502,13 @@ fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contr
     for (_, reason) in &report.unread {
         println!("{label}: unread: {reason}");
     }
-    println!("  scope: round-trip and documented contract only; tests not run");
+    println!(
+        "  scope: {}",
+        report
+            .scope
+            .as_deref()
+            .unwrap_or("round-trip and documented contract only; tests not run")
+    );
 }
 
 /// The one-body report's prose label: the name first, the file that holds it.
@@ -482,6 +525,9 @@ fn check_named_envelope(
     if !report.exact.is_empty() {
         rows.push(rheo_effect::row(label, "exact"));
     }
+    if !report.reviewed.is_empty() {
+        rows.push(rheo_effect::row(label, "reviewed"));
+    }
     if !report.not_exact.is_empty() {
         rows.push(rheo_effect::row(
             label,
@@ -497,10 +543,11 @@ fn check_named_envelope(
     if let Some(contract) = contract {
         rows.push(rheo_effect::row(label, format!("contract: {contract}")));
     }
-    rows.push(rheo_effect::row(
-        "scope",
-        "round-trip and documented contract only; tests not run",
-    ));
+    let scope = report
+        .scope
+        .as_deref()
+        .unwrap_or("round-trip and documented contract only; tests not run");
+    rows.push(rheo_effect::row("scope", scope));
     let mut envelope = rheo_effect::Envelope::rows(
         Some(label.to_string()),
         rheo_effect::Basis::Explicit {
@@ -582,6 +629,7 @@ pub(crate) fn check_named(
     let label = named_label(&file_label, &printed);
     if narrowed.exact.is_empty()
         && narrowed.not_exact.is_empty()
+        && narrowed.reviewed.is_empty()
         && narrowed.refused.is_empty()
         && narrowed.unread.is_empty()
     {
@@ -1989,6 +2037,13 @@ fn note_emit(file: &Path) {
     if !rheo_code::code_reader::adapter_for(file)
         .is_some_and(|adapter| adapter.has(rheo_code::code_reader::Verb::Check))
     {
+        return;
+    }
+    // The emit probe re-emits every body; on a large file that turns a quick
+    // inventory into a minute-long check. Keep the note for small files and
+    // let `check` be the explicit expensive pass.
+    const EMIT_NOTE_MAX_BYTES: u64 = 128 * 1024;
+    if fs::metadata(file).map(|meta| meta.len()).unwrap_or(0) > EMIT_NOTE_MAX_BYTES {
         return;
     }
     let Ok(report) = rheo_host::update::check_file(file) else {

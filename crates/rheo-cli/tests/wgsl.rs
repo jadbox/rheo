@@ -40,7 +40,7 @@ fn audit_reads_a_wgsl_file() {
 }
 
 #[test]
-fn check_refuses_a_wgsl_file_by_name() {
+fn check_reviews_a_wgsl_file_without_claiming_a_round_trip() {
     let (dir, file) = shader("check");
     let output = Command::new(binary())
         .arg(format!("check {file}:distance_to"))
@@ -48,9 +48,10 @@ fn check_refuses_a_wgsl_file_by_name() {
         .expect("check");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("WGSL reads"), "{text}");
-    assert!(text.contains("has no WGSL pass"), "{text}");
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("reviewed"), "{text}");
+    assert!(text.contains("static WGSL review only"), "{text}");
+    assert!(text.contains("distance_to"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -261,6 +262,19 @@ fn audit_reviews_a_large_wgsl_file() {
     assert!(text.contains("unreachable from an entry point"), "{text}");
     assert!(text.contains("unused_helper"), "{text}");
     assert!(text.contains("largest: main"), "{text}");
+    let check = Command::new(binary())
+        .arg(format!("check {}", file.display()))
+        .output()
+        .expect("check");
+    let check_text = String::from_utf8_lossy(&check.stdout).into_owned()
+        + &String::from_utf8_lossy(&check.stderr);
+    assert_eq!(check.status.code(), Some(0), "{check_text}");
+    assert!(check_text.contains("reviewed"), "{check_text}");
+    assert!(
+        check_text.contains("review (compile-time factors)"),
+        "{check_text}"
+    );
+    assert!(check_text.contains("unused_helper"), "{check_text}");
     let _ = fs::remove_dir_all(&dir);
 }
 

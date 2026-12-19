@@ -67,6 +67,10 @@ pub(crate) struct ReviewArgs {
 pub(crate) struct EditArgs {
     pub path: Option<String>,
     pub content: String,
+    pub old_string: Option<String>,
+    pub new_string: Option<String>,
+    pub replace_all: bool,
+    pub snapshot_files: Vec<String>,
     pub goal: Option<String>,
     pub intent: Option<String>,
     pub base: Option<String>,
@@ -204,7 +208,34 @@ impl Operation {
 
     pub(crate) fn prepare_cli(&self) -> Result<(Vec<String>, Option<PathBuf>), String> {
         if let Self::Edit(args) = self {
-            let proposed = content_file(&args.content)?;
+            let content = match (&args.old_string, &args.new_string) {
+                (Some(old), Some(new)) => {
+                    let path = args
+                        .path
+                        .as_deref()
+                        .ok_or_else(|| "`path` is required for an old/new replacement".to_string())?;
+                    let source = std::fs::read_to_string(path)
+                        .map_err(|error| format!("edit: {path}: {error}"))?;
+                    let matches = source.matches(old).count();
+                    if matches == 0 {
+                        return Err(format!(
+                            "old_string was not found in {path}; read the file and retry with the exact current text"
+                        ));
+                    }
+                    if matches > 1 && !args.replace_all {
+                        return Err(format!(
+                            "old_string matches {matches} times in {path}; include more context or set replace_all:true"
+                        ));
+                    }
+                    if args.replace_all {
+                        source.replace(old, new)
+                    } else {
+                        source.replacen(old, new, 1)
+                    }
+                }
+                _ => args.content.clone(),
+            };
+            let proposed = content_file(&content)?;
             let cli = if args.is_patch {
                 let mut out = vec![
                     "heal".to_string(),
@@ -263,6 +294,10 @@ impl Operation {
                 out
             };
             let mut cli = cli;
+            for snapshot in &args.snapshot_files {
+                cli.push("--snapshot-file".to_string());
+                cli.push(snapshot.clone());
+            }
             if args.json {
                 cli.push("--json".to_string());
             }
@@ -666,14 +701,52 @@ fn optional_roles(arguments: &Value) -> Option<String> {
 }
 
 fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
-    let content = required_text(arguments, "content")?;
-    let is_patch = content.trim_start().starts_with("diff --git ")
-        || content
-            .lines()
-            .next()
-            .is_some_and(|line| line.trim_start().starts_with("--- "));
-    let base = optional_text(arguments, "base");
+    // Content, old_string, and new_string keep trailing newlines and
+    // indentation verbatim: trimming them rewrites the file.
+    let content_arg = text(arguments, "content").map(str::to_string);
+    let old_string = text(arguments, "old_string")
+        .or_else(|| text(arguments, "old"))
+        .map(str::to_string);
+    let new_string = text(arguments, "new_string")
+        .or_else(|| text(arguments, "new"))
+        .map(str::to_string);
+    let replace_all = optional_bool(arguments, "replace_all");
+    let snapshot_files = arguments
+        .get("snapshot_files")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|row| !row.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     let path = optional_text(arguments, "path");
+    let base = optional_text(arguments, "base");
+    if content_arg.is_some() && (old_string.is_some() || new_string.is_some()) {
+        return Err("give `content` (whole file or patch) or `old_string`+`new_string`, not both".to_string());
+    }
+    if old_string.is_some() != new_string.is_some() {
+        return Err("`old_string` and `new_string` must be given together".to_string());
+    }
+    if old_string.as_deref() == Some("") {
+        return Err("`old_string` cannot be empty".to_string());
+    }
+    if old_string.is_none() && new_string.is_none() && content_arg.is_none() {
+        return Err("`content` is required, or give `old_string` and `new_string` with `path`".to_string());
+    }
+    if (old_string.is_some() || new_string.is_some()) && base.is_some() {
+        return Err("`base` applies to a patch; omit it for an old/new replacement".to_string());
+    }
+    let content = content_arg.unwrap_or_default();
+    let is_patch = old_string.is_none()
+        && (content.trim_start().starts_with("diff --git ")
+            || content
+                .lines()
+                .next()
+                .is_some_and(|line| line.trim_start().starts_with("--- ")));
     if is_patch {
         // A patch names its own files; a redundant `path` is ignored.
     } else {
@@ -687,6 +760,10 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
     Ok(EditArgs {
         path,
         content,
+        old_string,
+        new_string,
+        replace_all,
+        snapshot_files,
         goal: optional_text(arguments, "goal"),
         intent: optional_text(arguments, "intent"),
         base,
@@ -710,7 +787,12 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         if let Some(object) = probe.as_object_mut() {
             object.remove("root");
         }
-        let inferred = if probe.get("content").is_some() {
+        let inferred = if probe.get("content").is_some()
+            || probe.get("old_string").is_some()
+            || probe.get("old").is_some()
+            || probe.get("new_string").is_some()
+            || probe.get("new").is_some()
+        {
             "edit"
         } else if probe.get("document").is_some() || probe.get("prompt").is_some() {
             "generate_code"
@@ -1133,13 +1215,17 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "edit",
-            description: "One gated mutation that applies immediately. `content` is a whole file or a unified patch; for a single-file change pass the whole file, for a multi-file change pass `git diff` output. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). `suite` is an optional test command override; omitted, the covering command is derived from the changed files. A suite run over 60s is cancelled and the write still lands with a warning. Use only for a tracked file in a clean tree when a change needs a test that fails on the reverted production; for new/untracked scaffolding use native writes and the suite, then commit first. To preview before applying, call `change` with the same `content` and `write: false` (its default): a whole file shows the diff and planned red-before, a patch runs the read-only gate check. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) as structured candidates with ids, diffs, and hash-guarded apply arguments; it never applies them. `expect_hashes` refuses a stale hint before writing. Rheo keeps an undo backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt, actual backup directory, and restore command.",
+            description: "One gated mutation that applies immediately. Give `path` + `content` (whole file), `path` + `old_string` + `new_string` (exact incremental replacement; set `replace_all` for every occurrence), or a unified `git diff` patch in `content` for multi-file changes. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). `suite` is an optional test command override; omitted, the covering command is derived from the changed files. A suite run over 60s is cancelled and the write still lands with a warning. Use only for a tracked file in a clean tree when a change needs a test that fails on the reverted production; on a dirty tree pass `snapshot_files` listing the working files to overlay into the gate worktree (labelled non-clean), and for new/untracked scaffolding use native writes and the suite, then commit first. To preview before applying, call `change` with the same arguments and `write: false` (its default): a whole file shows the diff and planned red-before, a patch runs the read-only gate check. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) as structured candidates with ids, diffs, and hash-guarded apply arguments; it never applies them. `expect_hashes` refuses a stale hint before writing. Rheo keeps an undo backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt, actual backup directory, the exact oracle command/cwd/staging, and restore command.",
             read_only: false,
             schema: || {
                 (
                     json!({
                         "path": {"type": "string", "description": "The file to write; omit for a patch."},
-                        "content": {"type": "string", "description": "The whole file, or a unified patch. Required."},
+                        "content": {"type": "string", "description": "The whole file, or a unified patch. Use `old_string`/`new_string` instead for an incremental single-file edit."},
+                        "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`. Must be unique unless `replace_all` is true."},
+                        "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
+                        "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string` instead of requiring one. Default false.", "default": false},
+                        "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Explicit working-tree file paths (relative to root) to overlay from a dirty tree into the detached gate worktree. Required to apply on a dirty tree; the receipt is labelled non-clean."},
                         "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt. Omitted writes record `intent: unset`."},
                         "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
                         "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
@@ -1148,7 +1234,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses the operation as stale_hint before writing."},
                         "root": root_property()
                     }),
-                    &["content"],
+                    &[],
                 )
             },
         },
@@ -1233,12 +1319,16 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; a suite run over 60s is cancelled and the write still lands with a warning. Preview is the default; set `write: true` to apply through the plan transaction. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
+            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `old_string`+`new_string` (+ `path`) for an exact incremental replacement, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. On a dirty tree, pass `snapshot_files` listing the working files to overlay into the gate worktree; the receipt is labelled non-clean. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; a suite run over 60s is cancelled and the write still lands with a warning. Preview is the default; set `write: true` to apply through the plan transaction. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
             read_only: true,
             schema: || (
                 json!({
                     "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
                     "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
+                    "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`."},
+                    "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
+                    "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
+                    "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Explicit working-tree files to overlay from a dirty tree into the gate worktree; required to apply on a dirty tree."},
                     "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt."},
                     "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
                     "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
@@ -1504,6 +1594,69 @@ mod tests {
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);
         }
+    }
+
+    #[test]
+    fn incremental_edit_materializes_unique_old_new_and_forwards_snapshot_files() {
+        let dir = std::env::temp_dir().join(format!("rheo-op-oldnew-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("lib.rs");
+        std::fs::write(&file, "fn a() {}\nfn b() {}\n").expect("write");
+        let path = file.display().to_string();
+        let args = json!({
+            "path": path,
+            "old_string": "fn b() {}",
+            "new_string": "fn b() { let x = 1; }",
+            "snapshot_files": ["lib.rs"],
+            "write": true
+        });
+        let op = parse("change", &args).expect("change old/new");
+        let Operation::Edit(edit) = &op else {
+            panic!("edit operation");
+        };
+        assert!(edit.snapshot_files == vec!["lib.rs".to_string()]);
+        let (cli, cleanup) = op.prepare_cli().expect("old/new cli");
+        assert!(cli.contains(&"--write".to_string()), "{cli:?}");
+        assert!(
+            cli.windows(2)
+                .any(|pair| pair[0] == "--snapshot-file" && pair[1] == "lib.rs"),
+            "{cli:?}"
+        );
+        let proposed = cli
+            .windows(2)
+            .find_map(|pair| (pair[0] == "--from").then(|| pair[1].clone()))
+            .expect("from temp");
+        assert_eq!(
+            std::fs::read_to_string(&proposed).expect("proposed"),
+            "fn a() {}\nfn b() { let x = 1; }\n"
+        );
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        std::fs::write(&file, "a a").expect("ambiguous");
+        let ambiguous = parse(
+            "change",
+            &json!({"path": path, "old_string": "a", "new_string": "b"}),
+        )
+        .expect("parse ambiguous");
+        let error = ambiguous.prepare_cli().expect_err("ambiguous replacement");
+        assert!(error.contains("matches 2 times"), "{error}");
+        let all = parse(
+            "change",
+            &json!({"path": path, "old_string": "a", "new_string": "b", "replace_all": true}),
+        )
+        .expect("replace all");
+        let (cli, cleanup) = all.prepare_cli().expect("replace all cli");
+        let proposed = cli
+            .windows(2)
+            .find_map(|pair| (pair[0] == "--from").then(|| pair[1].clone()))
+            .expect("from temp");
+        assert_eq!(std::fs::read_to_string(&proposed).expect("proposed"), "b b");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

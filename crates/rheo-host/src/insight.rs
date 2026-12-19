@@ -15,6 +15,7 @@ const MAX_READ_BYTES: usize = 2 * 1024 * 1024;
 const MAX_GREP_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_GREP_FILES: usize = 2000;
 const MAX_OUTLINE: usize = 80;
+const MAX_INLINE_CHECK_BYTES: usize = 128 * 1024;
 
 #[derive(Clone, Debug, Default)]
 pub struct ReadOptions {
@@ -222,8 +223,60 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
     if let Some(adapter) = adapter {
         let language = adapter.language;
         if let Some(language) = language {
+            let line_index = line_starts(&source);
+            let slice_ranges: std::collections::BTreeMap<String, (usize, usize)> = if adapter
+                .has(Verb::Read)
+            {
+                code_reader::reader(language)
+                    .function_slices(&source)
+                    .into_iter()
+                    .map(|(name, start, end)| (name, (start, end)))
+                    .collect()
+            } else {
+                std::collections::BTreeMap::new()
+            };
             let audit = if adapter.has(Verb::Read) {
-                code_reader::audit(language, &source)
+                if let Some(function) = &options.function {
+                    let sentence = code_reader::explain(language, &source, function);
+                    let outcome = match &sentence {
+                        Ok(text) => Ok(code_reader::contract_line(
+                            language, &source, function, text,
+                        )),
+                        Err(reason) => Err(reason.clone()),
+                    };
+                    vec![code_reader::FunctionAudit {
+                        name: function.clone(),
+                        line: code_reader::function_line(language, &source, function).unwrap_or(0),
+                        sentence,
+                        outcome,
+                    }]
+                } else if options.start_line.is_some() || options.end_line.is_some() {
+                    let mut selected = Vec::new();
+                    for (name, (at, end_at)) in slice_ranges.clone() {
+                        let first = line_at(&line_index, at);
+                        let last = line_at(&line_index, end_at.saturating_sub(1).max(at));
+                        if first > end || last < start {
+                            continue;
+                        }
+                        let sentence = code_reader::explain(language, &source, &name);
+                        let outcome = match &sentence {
+                            Ok(text) => Ok(code_reader::contract_line(
+                                language, &source, &name, text,
+                            )),
+                            Err(reason) => Err(reason.clone()),
+                        };
+                        selected.push(code_reader::FunctionAudit {
+                            name,
+                            line: first,
+                            sentence,
+                            outcome,
+                        });
+                    }
+                    selected.sort_by_key(|function| function.line);
+                    selected
+                } else {
+                    code_reader::audit(language, &source)
+                }
             } else {
                 Vec::new()
             };
@@ -253,8 +306,14 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     audit
                         .iter()
                         .find(|function| {
-                            code_reader::function_line_range(language, &source, &function.name)
-                                .is_some_and(|(first, last)| first <= end && last >= start)
+                            slice_ranges.get(&function.name).is_some_and(|(at, end_at)| {
+                                let first = line_at(&line_index, *at);
+                                let last = line_at(
+                                    &line_index,
+                                    end_at.saturating_sub(1).max(*at),
+                                );
+                                first <= end && last >= start
+                            })
                         })
                         .map(|function| function.name.as_str())
                 } else {
@@ -262,7 +321,15 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 }
             });
             for (index, function) in audit.iter().enumerate() {
-                let range = code_reader::function_line_range(language, &source, &function.name);
+                let range = slice_ranges
+                    .get(&function.name)
+                    .map(|(at, end_at)| {
+                        (
+                            line_at(&line_index, *at),
+                            line_at(&line_index, end_at.saturating_sub(1).max(*at)),
+                        )
+                    })
+                    .or_else(|| code_reader::function_line_range(language, &source, &function.name));
                 if index < MAX_OUTLINE {
                     let summary = match &function.outcome {
                         Ok(line) => truncate(line, 180),
@@ -277,8 +344,13 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                         "summary": summary,
                     }));
                 }
-                if let Some(slice) = code_reader::function_source(language, &source, &function.name)
-                {
+                let slice = slice_ranges
+                    .get(&function.name)
+                    .and_then(|(at, end_at)| source.get(*at..*end_at))
+                    .or_else(|| {
+                        code_reader::function_source(language, &source, &function.name)
+                    });
+                if let Some(slice) = slice {
                     function_hashes.insert(
                         function.name.clone(),
                         json!(content_digest(slice.as_bytes())),
@@ -292,52 +364,78 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 }));
             }
             if adapter.has(Verb::Check) {
-                match crate::update::check_file(&target) {
-                    Ok(report) => {
-                        if !report.not_exact.is_empty() {
-                            insights.push(json!({
-                                "kind": "finding",
-                                "text": format!(
-                                    "check: {} documented contract(s) differ from the body: {}",
-                                    report.not_exact.len(),
-                                    report.not_exact.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
-                                )
-                            }));
+                let scoped = options.function.is_some()
+                    || options.start_line.is_some()
+                    || options.end_line.is_some();
+                let inline = scoped || source.len() <= MAX_INLINE_CHECK_BYTES;
+                if !inline {
+                    insights.push(json!({
+                        "kind": "consideration",
+                        "text": format!(
+                            "check skipped for a large file ({} bytes; inline bound {MAX_INLINE_CHECK_BYTES}); use `review` check on a function or range",
+                            source.len()
+                        )
+                    }));
+                } else {
+                    let range = scoped.then_some([(start, end)]);
+                    match crate::update::check_file_lines(&target, range.as_ref().map(|slice| slice.as_slice())) {
+                        Ok(report) => {
+                            if !report.not_exact.is_empty() {
+                                insights.push(json!({
+                                    "kind": "finding",
+                                    "text": format!(
+                                        "check: {} documented contract(s) differ from the body: {}",
+                                        report.not_exact.len(),
+                                        report.not_exact.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
+                                    )
+                                }));
+                            }
+                            if !report.refused.is_empty() {
+                                let reasons: Vec<String> = report
+                                    .refused
+                                    .iter()
+                                    .take(3)
+                                    .map(|(name, reason)| format!("{name}: {reason}"))
+                                    .collect();
+                                insights.push(json!({
+                                    "kind": "consideration",
+                                    "text": format!("check refused {} bod(ies): {}", report.refused.len(), reasons.join("; "))
+                                }));
+                            }
+                            if !report.unread.is_empty() {
+                                insights.push(json!({
+                                    "kind": "consideration",
+                                    "text": format!("check found {} unread bod(ies): {}", report.unread.len(), report.unread.iter().take(4).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", "))
+                                }));
+                            }
+                            for note in report.notes.iter().take(6) {
+                                insights.push(json!({
+                                    "kind": "review",
+                                    "text": note.trim_end(),
+                                }));
+                            }
+                            if report.not_exact.is_empty()
+                                && report.refused.is_empty()
+                                && report.unread.is_empty()
+                                && !report.exact.is_empty()
+                            {
+                                insights.push(json!({
+                                    "kind": "check",
+                                    "text": format!("check: {} bod(ies) round-trip exact", report.exact.len())
+                                }));
+                            } else if !report.reviewed.is_empty() {
+                                insights.push(json!({
+                                    "kind": "check",
+                                    "text": format!("check: {} bod(ies) reviewed (static)", report.reviewed.len())
+                                }));
+                            }
                         }
-                        if !report.refused.is_empty() {
-                            let reasons: Vec<String> = report
-                                .refused
-                                .iter()
-                                .take(3)
-                                .map(|(name, reason)| format!("{name}: {reason}"))
-                                .collect();
+                        Err(reason) => {
                             insights.push(json!({
                                 "kind": "consideration",
-                                "text": format!("check refused {} bod(ies): {}", report.refused.len(), reasons.join("; "))
+                                "text": format!("check unavailable: {reason}")
                             }));
                         }
-                        if !report.unread.is_empty() {
-                            insights.push(json!({
-                                "kind": "consideration",
-                                "text": format!("check found {} unread bod(ies): {}", report.unread.len(), report.unread.iter().take(4).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", "))
-                            }));
-                        }
-                        if report.not_exact.is_empty()
-                            && report.refused.is_empty()
-                            && report.unread.is_empty()
-                            && !report.exact.is_empty()
-                        {
-                            insights.push(json!({
-                                "kind": "check",
-                                "text": format!("check: {} bod(ies) round-trip exact", report.exact.len())
-                            }));
-                        }
-                    }
-                    Err(reason) => {
-                        insights.push(json!({
-                            "kind": "consideration",
-                            "text": format!("check unavailable: {reason}")
-                        }));
                     }
                 }
             }

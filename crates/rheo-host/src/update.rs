@@ -260,6 +260,13 @@ pub struct CheckReport {
     pub exact: Vec<String>,
     pub not_exact: Vec<String>,
     pub refused: Vec<(String, String)>,
+    /// Bodies read by a static review pass that has no write emitter (WGSL).
+    pub reviewed: Vec<String>,
+    /// File-level review notes from a static pass (WGSL compile-time factors,
+    /// bindings); empty for round-trip checks.
+    pub notes: Vec<String>,
+    /// Optional scope label when the pass is not a write round-trip.
+    pub scope: Option<String>,
     /// Bodies the adapter can see but does not read. A silent omission is not
     /// a pass: the count is part of the report.
     pub unread: Vec<(String, String)>,
@@ -366,10 +373,56 @@ pub fn check_file_lines(
         Some(rheo_code::code_reader::Language::TypeScript) => check_ts(&source, lines),
         Some(rheo_code::code_reader::Language::Rust) => check_rust(&source, lines),
         Some(rheo_code::code_reader::Language::Python) => check_py(&source, lines),
+        Some(rheo_code::code_reader::Language::Wgsl) => check_wgsl(file, &source, lines),
         // A `Check` verb with no dispatch is a registry error, not a crash:
         // refuse it with the same true clause.
         _ => Err(no_pass()),
     }
+}
+
+/// WGSL has no write emitter, so its check is a static review: every body is
+/// read by the shared explainer, and the compile-time/binding review is
+/// attached as notes. It never claims a round-trip and never runs a GPU
+/// oracle.
+fn check_wgsl(
+    file: &Path,
+    source: &str,
+    lines: Option<&[(usize, usize)]>,
+) -> Result<CheckReport, String> {
+    let mut report = CheckReport {
+        scope: Some("static WGSL review only; no write pass or GPU oracle; tests not run".to_string()),
+        ..CheckReport::default()
+    };
+    let language = rheo_code::code_reader::Language::Wgsl;
+    for name in rheo_code::code_reader::function_names(language, source) {
+        let Some((first, last)) = rheo_code::code_reader::function_line_range(language, source, &name)
+        else {
+            report
+                .refused
+                .push((name, "no source range for the named body".to_string()));
+            continue;
+        };
+        if let Some(lines) = lines
+            && !lines.iter().any(|(from, to)| first <= *to && last >= *from)
+        {
+            continue;
+        }
+        match rheo_code::code_reader::explain(language, source, &name) {
+            Ok(_) => report.reviewed.push(name),
+            Err(reason) => report.refused.push((name, reason)),
+        }
+    }
+    for line in rheo_code::code_reader::wgsl_review(source).lines() {
+        if !line.trim().is_empty() {
+            report.notes.push(line.to_string());
+        }
+    }
+    for line in rheo_code::code_reader::wgsl_binding_review(file, source).lines() {
+        if !line.trim().is_empty() {
+            report.notes.push(line.to_string());
+        }
+    }
+    Ok(report)
 }
 
 fn line_of(source: &str, at: usize) -> usize {
@@ -384,101 +437,169 @@ fn in_scope(source: &str, start: usize, end: usize, lines: Option<&[(usize, usiz
     lines.iter().any(|(from, to)| first <= *to && last >= *from)
 }
 
+enum RustBodyVerdict {
+    Exact {
+        byte_exact: bool,
+        layout_only: bool,
+        structural: bool,
+        reflowed: bool,
+    },
+    Canonical,
+    NotExact,
+    Refused(String),
+}
+
+fn check_rust_one(name: &str, slice: &str) -> Option<RustBodyVerdict> {
+    let open = slice.find('{')?;
+    let close = slice.rfind('}')?;
+    let body = &slice[open + 1..close];
+    let made = rheo_rust::code_prose::explain_function(slice)
+        .and_then(|explanation| {
+            rheo_reason::spec::project_prose("body", &explanation)
+                .map(|spec| (spec, explanation))
+        })
+        .and_then(|(spec, explanation)| {
+            rheo_rust::synth_with(&spec, Some(slice[..open].trim()))
+                .map(|made| (made, explanation, spec))
+        });
+    Some(match made {
+        Ok((made, explanation, spec)) => {
+            let current = normalize_body(body);
+            let emitted = normalize_body(&made.body);
+            if current == emitted {
+                // The write path is a patch over the source, not a reprint:
+                // if the patch leaves the text as it was, the body is
+                // byte-exact even though the printed form differs.
+                let byte_exact =
+                    patch_text(body.trim(), made.body.trim()).as_deref() == Some(body.trim());
+                let layout_only =
+                    !byte_exact && squeezed(body) == squeezed(&made.body);
+                let structural = !byte_exact && !layout_only;
+                let reflowed = body.trim() != made.body.trim();
+                RustBodyVerdict::Exact {
+                    byte_exact,
+                    layout_only,
+                    structural,
+                    reflowed,
+                }
+            } else if rheo_reason::adapter::SpannedTerm::same_term(body, &made.body) {
+                // One term, canonically spelled: the writer's commutative
+                // order is not a different body.
+                RustBodyVerdict::Canonical
+            } else if spec
+                .effects
+                .iter()
+                .any(|effect| matches!(effect.kind, "fold" | "loop_sum" | "loop_product"))
+            {
+                // A loop the projector reads as a reduction: the writer's
+                // canonical body is the fold, one body in two spellings.
+                RustBodyVerdict::Canonical
+            } else if rheo_rust::code_prose::explain_function(&made.source).is_ok_and(|again| {
+                // 0172's law, projected to Rust: a rewrite whose sentence
+                // round-trips is a spelling of it (`collect::<T>()` versus
+                // the return type's `collect()`).
+                !sentence_body(&explanation).is_empty()
+                    && sentence_body(&explanation) == sentence_body(&again)
+            }) {
+                RustBodyVerdict::Canonical
+            } else {
+                if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
+                    // The first normalized divergence, as `check_py` prints
+                    // it: a pair whose heads look identical hides its cause
+                    // in the tail, and the index is what names the law.
+                    let at = current
+                        .bytes()
+                        .zip(emitted.bytes())
+                        .position(|(a, b)| a != b)
+                        .unwrap_or(current.len().min(emitted.len()));
+                    let low = at.saturating_sub(50);
+                    let high = (at + 60).min(current.len());
+                    let made_high = (at + 60).min(emitted.len());
+                    eprintln!(
+                        "DIAG {name}: norms differ at {at}\n  CUR {:?}\n  EMI {:?}",
+                        &current[low..high],
+                        &emitted[low..made_high]
+                    );
+                }
+                RustBodyVerdict::NotExact
+            }
+        }
+        Err(reason) => RustBodyVerdict::Refused(reason),
+    })
+}
+
 fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
-    for name in rheo_reason::code_source::library_function_names(source) {
-        let Some(slice) = rheo_reason::code_source::function_slice(source, &name) else {
-            continue;
-        };
-        let Some(at) = source.find(slice) else {
-            continue;
-        };
-        let Some(open) = slice.find('{') else {
-            continue;
-        };
-        let Some(close) = slice.rfind('}') else {
-            continue;
-        };
-        if !in_scope(source, at, at + close, lines) {
-            continue;
-        }
-        let body = &slice[open + 1..close];
-        let made = rheo_rust::code_prose::explain_function(slice)
-            .and_then(|explanation| {
-                rheo_reason::spec::project_prose("body", &explanation)
-                    .map(|spec| (spec, explanation))
+    let slices = rheo_reason::code_source::library_function_slices(source);
+    let selected: Vec<(&str, usize, usize)> = slices
+        .iter()
+        .filter(|(_, start, end)| match lines {
+            Some(lines) => in_scope(source, *start, end.saturating_sub(1).max(*start), Some(lines)),
+            None => true,
+        })
+        .map(|(name, start, end)| (name.as_str(), *start, *end))
+        .collect();
+    let run = |chunk: &[(&str, usize, usize)]| -> Vec<(String, Option<RustBodyVerdict>)> {
+        chunk
+            .iter()
+            .map(|(name, start, end)| {
+                let slice = source.get(*start..*end).unwrap_or("");
+                ((*name).to_string(), check_rust_one(name, slice))
             })
-            .and_then(|(spec, explanation)| {
-                rheo_rust::synth_with(&spec, Some(slice[..open].trim()))
-                    .map(|made| (made, explanation, spec))
-            });
-        match made {
-            Ok((made, explanation, spec)) => {
-                let current = normalize_body(body);
-                let emitted = normalize_body(&made.body);
-                if current == emitted {
-                    // The write path is a patch over the source, not a reprint:
-                    // if the patch leaves the text as it was, the body is
-                    // byte-exact even though the printed form differs.
-                    if patch_text(body.trim(), made.body.trim()).as_deref() == Some(body.trim()) {
-                        report.byte_exact += 1;
-                    } else if squeezed(body) == squeezed(&made.body) {
-                        report.layout_only += 1;
-                    } else {
-                        report.structural += 1;
-                    }
-                    // The writer's own text, before the patch keeps the source:
-                    // a body it would have reflowed is reported, not churned.
-                    if body.trim() != made.body.trim() {
-                        report.reflowed += 1;
-                    }
-                    report.exact.push(name);
-                } else if rheo_reason::adapter::SpannedTerm::same_term(body, &made.body) {
-                    // One term, canonically spelled: the writer's commutative
-                    // order is not a different body.
-                    report.canonical += 1;
-                    report.exact.push(name);
-                } else if spec
-                    .effects
-                    .iter()
-                    .any(|effect| matches!(effect.kind, "fold" | "loop_sum" | "loop_product"))
-                {
-                    // A loop the projector reads as a reduction: the writer's
-                    // canonical body is the fold, one body in two spellings.
-                    report.canonical += 1;
-                    report.exact.push(name);
-                } else if rheo_rust::code_prose::explain_function(&made.source).is_ok_and(|again| {
-                    // 0172's law, projected to Rust: a rewrite whose sentence
-                    // round-trips is a spelling of it (`collect::<T>()` versus
-                    // the return type's `collect()`).
-                    !sentence_body(&explanation).is_empty()
-                        && sentence_body(&explanation) == sentence_body(&again)
-                }) {
-                    report.canonical += 1;
-                    report.exact.push(name);
-                } else {
-                    if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
-                        // The first normalized divergence, as `check_py` prints
-                        // it: a pair whose heads look identical hides its cause
-                        // in the tail, and the index is what names the law.
-                        let at = current
-                            .bytes()
-                            .zip(emitted.bytes())
-                            .position(|(a, b)| a != b)
-                            .unwrap_or(current.len().min(emitted.len()));
-                        let low = at.saturating_sub(50);
-                        let high = (at + 60).min(current.len());
-                        let made_high = (at + 60).min(emitted.len());
-                        eprintln!(
-                            "DIAG {name}: norms differ at {at}\n  CUR {:?}\n  EMI {:?}",
-                            &current[low..high],
-                            &emitted[low..made_high]
-                        );
-                    }
-                    report.not_exact.push(name);
-                }
+            .collect()
+    };
+    const PARALLEL_MIN: usize = 8;
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(1)
+        .min(8);
+    let results: Vec<(String, Option<RustBodyVerdict>)> =
+        if selected.len() >= PARALLEL_MIN && workers > 1 {
+            let chunk_size = selected.len().div_ceil(workers);
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = selected
+                    .chunks(chunk_size)
+                    .map(|chunk| {
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|(name, start, end)| {
+                                    let slice = source.get(*start..*end).unwrap_or("");
+                                    ((*name).to_string(), check_rust_one(name, slice))
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .flat_map(|handle| handle.join().unwrap_or_default())
+                    .collect()
+            })
+        } else {
+            run(&selected)
+        };
+    for (name, verdict) in results {
+        match verdict {
+            Some(RustBodyVerdict::Exact {
+                byte_exact,
+                layout_only,
+                structural,
+                reflowed,
+            }) => {
+                report.byte_exact += usize::from(byte_exact);
+                report.layout_only += usize::from(layout_only);
+                report.structural += usize::from(structural);
+                report.reflowed += usize::from(reflowed);
+                report.exact.push(name);
             }
-            Err(reason) => report.refused.push((name, reason)),
+            Some(RustBodyVerdict::Canonical) => {
+                report.canonical += 1;
+                report.exact.push(name);
+            }
+            Some(RustBodyVerdict::NotExact) => report.not_exact.push(name),
+            Some(RustBodyVerdict::Refused(reason)) => report.refused.push((name, reason)),
+            None => {}
         }
     }
     Ok(report)

@@ -1077,20 +1077,36 @@ fn rheo_write_advertises_the_patch_shape() {
         .iter()
         .find(|tool| tool["name"] == "edit")
         .expect("rheo_write");
-    for property in ["content", "path", "goal", "suite"] {
+    for property in [
+        "content",
+        "path",
+        "old_string",
+        "new_string",
+        "goal",
+        "suite",
+    ] {
         assert_eq!(
             write["inputSchema"]["properties"][property]["type"], "string",
             "{write}"
         );
     }
-    assert_eq!(write["inputSchema"]["required"][0], "content", "{write}");
+    assert_eq!(
+        write["inputSchema"]["properties"]["replace_all"]["type"],
+        "boolean",
+        "{write}"
+    );
+    assert_eq!(
+        write["inputSchema"]["properties"]["snapshot_files"]["type"],
+        "array",
+        "{write}"
+    );
     assert!(
         !write["inputSchema"]["required"]
             .as_array()
             .expect("required")
             .iter()
-            .any(|value| value == "suite"),
-        "suite must stay optional: {write}"
+            .any(|value| value == "content" || value == "suite"),
+        "content is optional when old/new is given: {write}"
     );
     let call = responses.iter().find(|r| r["id"] == 2).expect("call");
     assert_eq!(call["error"]["code"], -32602, "{call}");

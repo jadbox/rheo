@@ -3,7 +3,7 @@
 //! The laws are shared; a language is a syntax adapter. Adding a language
 //! means one arm here and one adapter module, not another route.
 
-use rheo_reason::adapter::matching_brace;
+use rheo_reason::adapter::{CodeAdapter, matching_brace};
 use std::path::{Path, PathBuf};
 
 /// The source languages the body explainer reads.
@@ -176,10 +176,10 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
             name: "WGSL",
             language: Some(Language::Wgsl),
             // The shared sentence reader reads the Rust-shaped body; the
-            // adapter owns the spelling. `optimize` is a static safe-cut pass:
-            // unreachable functions and duplicate pure lets. `check` and the
-            // semantic rewrites do not exist for a shader yet.
-            verbs: &[Verb::Read, Verb::Optimize],
+            // adapter owns the spelling. `check` is a static review (no write
+            // emitter and no GPU oracle). `optimize` is a static safe-cut
+            // pass: unreachable functions and duplicate pure lets.
+            verbs: &[Verb::Read, Verb::Check, Verb::Optimize],
             declarations: false,
             diff_gate: false,
         },
@@ -656,6 +656,9 @@ pub fn wgsl_binding_review(path: &Path, source: &str) -> String {
 
 /// Every function in `source`, with the explainer's verdict and its reason.
 pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
+    if language == Language::Rust {
+        return audit_rust(source);
+    }
     function_names(language, source)
         .into_iter()
         // A declaration with no body (a trait method, a `declare function`) is
@@ -677,6 +680,66 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
             }
         })
         .collect()
+}
+
+/// Rust's one-pass audit: slice once, then explain and check each slice. The
+/// per-name adapter calls scan the whole source, which turns a large file into
+/// O(n^2); a qualified duplicate name still falls back to the full source so
+/// owner resolution stays exact.
+fn audit_rust(source: &str) -> Vec<FunctionAudit> {
+    let adapter = &rheo_rust::ADAPTER;
+    let slices = adapter.function_slices(source);
+    let starts = source_line_starts(source);
+    slices
+        .into_iter()
+        .map(|(name, start, end)| {
+            let slice = source.get(start..end).unwrap_or("");
+            let qualified = name.contains('.') || name.contains("::");
+            let sentence = if qualified {
+                adapter.explain(source, &name)
+            } else {
+                adapter.explain(slice, &name)
+            };
+            let outcome = match &sentence {
+                Ok(text) => {
+                    let declaration = if qualified {
+                        adapter.declaration_contract(source, &name)
+                    } else {
+                        adapter.declaration_contract(slice, &name)
+                    }
+                    .unwrap_or_else(|reason| format!("signature refused: {reason}"));
+                    let mechanism = rheo_reason::spec::project_prose("contract", text)
+                        .and_then(|spec| mechanism_summary(&spec))
+                        .unwrap_or_else(|reason| format!("none ({reason})"));
+                    Ok(format!("{declaration}; mechanism: {mechanism}"))
+                }
+                Err(reason) => Err(reason.clone()),
+            };
+            FunctionAudit {
+                name,
+                line: source_line_at(&starts, start),
+                sentence,
+                outcome,
+            }
+        })
+        .collect()
+}
+
+fn source_line_starts(source: &str) -> Vec<usize> {
+    let mut starts = vec![0usize];
+    for (offset, byte) in source.bytes().enumerate() {
+        if byte == b'\n' && offset + 1 < source.len() {
+            starts.push(offset + 1);
+        }
+    }
+    starts
+}
+
+fn source_line_at(starts: &[usize], offset: usize) -> usize {
+    match starts.binary_search(&offset) {
+        Ok(index) => index + 1,
+        Err(index) => index.max(1),
+    }
 }
 
 /// The names an adapter prints for this source. One enumeration serves the
@@ -1839,7 +1902,7 @@ mod value_chain_tests {
         let adapter = adapter_for(std::path::Path::new("room.wgsl")).expect("adapter");
         assert_eq!(adapter.language, Some(Language::Wgsl));
         assert!(adapter.has(Verb::Read));
-        assert!(!adapter.has(Verb::Check));
+        assert!(adapter.has(Verb::Check));
         let report = audit(Language::Wgsl, source);
         assert_eq!(report.len(), 2, "{report:?}");
         assert!(

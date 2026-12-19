@@ -865,7 +865,13 @@ understands the gate before continuing. `rheo-help` defaults to a compact MCP
 operating guide and keeps the full README behind `full:true`; core MCP text
 responses end with one contextual footer tip naming the next missing surface,
 and follow-up hints rank actionable rewrite/duplicate/finding/link hints before
-unparsed-claim noise.
+unparsed-claim noise. Edits accept exact incremental `old_string`/`new_string`
+replacements beside whole-file/patch forms; a dirty tree is admitted only
+against an explicit `snapshot_files` overlay and labelled `dirty-snapshot` in
+the receipt. Oracle resolution states the exact command, cwd, staging, and
+`CARGO_TARGET_DIR` before/after a refusal. WGSL `check` is a named static
+review, not a round-trip claim; large-file review skips the inline write probe
+and bounds model-shape rows so inventory/check stay fast and quiet.
 
 ## 12. Library, surfaces, and service
 

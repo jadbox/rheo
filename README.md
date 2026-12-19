@@ -773,7 +773,8 @@ the last two days is under [`docs/archive/`](./docs/archive/).
   ~0.02s warm vs ~2.8s cold and still invalidates on model edits.
 - WGSL is read-only: `dzog3d/rheo-dzog-render/src` is 14 files / 261 functions /
   0 refused; `audit` checks helpers, depth, dynamic indexing, arrays, texture
-  samples, struct copies, and `array<T, N>` limits; `check`/rewrites refuse
+  samples, struct copies, and `array<T, N>` limits; `check` runs that static
+  review with an explicit non-round-trip scope, while rewrites still refuse
   (`WGSL reads`).
 - Media: deterministic temporal scan caught floor popping/reshuffling and
   localized spikes in a 2.00s 24-frame clip (and 4/4 injected still glitches);
@@ -914,9 +915,10 @@ rheo ask "assess shot.png"              # local vision model; advisory
 rheo ask "assess clip.mp4"              # 4s max; temporal telemetry + review
 ```
 
-WGSL is read-only: `audit` and `explain` work; `check` and rewrites refuse with
-`WGSL reads`. `report` also prints `tests N public · M untested (lexical)` as a
-worklist, not the LSP law.
+WGSL is read-only: `audit`, `explain`, and static review `check` work; `check`
+names its non-round-trip scope and reports compile-time factors/bindings;
+rewrites still refuse with `WGSL reads`. `report` also prints `tests N public ·
+M untested (lexical)` as a worklist, not the LSP law.
 
 ### The one write
 
@@ -1062,14 +1064,17 @@ tool (`path`, `mode: audit|explain|check|report`, optional `function` for
 `explain`/`check`) or `ask` with `audit <path>`, `explain <path>[:<fn>]`,
 `check <path>[:<fn>]`, and `report <dir>`; it also answers
 report/audit/explain/check/simplify library and prose questions. `check` is
-round-trip and documented-contract only and never runs tests;
-`edit`/`change` take a whole file or unified patch and refuse without a
-discriminating test, a tracked file in a clean tree, and a clean before-image —
-for new/untracked scaffolding use native writes and the suite, then commit
-first. `change` with `content` previews by default (`write: false`: a whole
-file shows the diff and planned red-before; a patch runs the read-only gate
-check), and `write: true` applies through the plan; `edit` is the immediate
-write alias. Writes accept optional `intent` metadata (echoed in output and
+round-trip and documented-contract only and never runs tests (WGSL `check` is
+its static review with the scope named, not a write round-trip);
+`edit`/`change` take a whole file, an exact `old_string`/`new_string`
+replacement (`replace_all` optional), or a unified patch. They refuse without a
+discriminating test, a tracked file with a clean before-image, and a clean tree —
+pass `snapshot_files` to overlay an explicit working file set on a dirty tree
+(receipt labelled `dirty-snapshot`), and use native writes for new/untracked
+scaffolding before committing. `change` with `write: false` previews by default:
+a whole file shows the diff and planned red-before; a patch runs the read-only
+gate check; `write: true` applies through the plan; `edit` is the immediate
+write alias.` Writes accept optional `intent` metadata (echoed in output and
 stored in the receipt; omitted writes record `intent: unset`) and `suggest`
 (default true) to append change-anchored read-only hints after a successful
 code write (rewrites, duplicate groups, contract findings, coverage) with
@@ -1111,14 +1116,27 @@ first (`write: false` is the default) and apply with `write: true`.
 - **Whole file**: pass `path` and `content` (the complete new file). Omit
   `base`. Use for tracked, clean files with a discriminating test; new or
   untracked scaffolding belongs in native writes before committing.
+- **Incremental**: pass `path`, `old_string`, and `new_string` (or aliases
+  `old`/`new`); `replace_all: true` replaces every occurrence, otherwise an
+  ambiguous match refuses. The resulting file byte-exact content goes through
+  the same gate.
+- **Dirty tree snapshot**: on a dirty tree pass `snapshot_files` (paths
+  relative to root) to overlay those working files into the detached gate
+  worktree; the response/receipt carries `tree: {state: "dirty-snapshot",
+  clean: false, snapshot_files: [...]}` and the rest of the tree stays at base.
+  Without `snapshot_files` the existing clean-tree refusal stands.
 - **Patch**: pass unified `content` and omit `path` (optional `base`, default
-  `HEAD`). One patch may touch multiple files.
+  `HEAD`). One patch may touch multiple files; `snapshot_files` overlays extra
+  dirty files that the patch does not touch.
 - **Gate**: Rheo applies in a sibling worktree, runs the changed suite, keeps
   tests, reverts production for the red-before, and copies back only on green.
   A weak test, failing suite, doc contradiction, goal contradiction, frozen
   path, or unchecked mixed diff refuses; nothing is written. All whole-file
   gates (code, prose, structured JSON/YAML) share one plan-backed write
   transaction, backup/restore, receipt, and one `EditKind` dispatch table.
+  Previews and refusals carry `oracle: {command, command_template, source,
+  root, cwd, staging, env}` with the exact worktree command/cwd, and the
+  `UnknownWeakOracle` refusal reports that resolution before the next step.
 - **Metadata**: `goal` is the checked claim; `intent` is echoed and stored in
   the receipt (omitted = `unset`); `suggest` defaults to `true` and appends
   read-only, change-anchored hints (code rewrites, duplicates, contract

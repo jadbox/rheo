@@ -798,6 +798,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut strict = false;
     let mut suite: Option<String> = None;
     let mut suite_timeout_ms: Option<u64> = None;
+    let mut snapshot_files: Vec<String> = Vec::new();
     let mut check = false;
     let mut write = false;
     let mut as_json = false;
@@ -835,6 +836,11 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             "--base" => base = Some(value(args, &mut index, "heal: --base needs a revision")?),
             "--scope" => scopes.push(value(args, &mut index, "heal: --scope needs a path")?),
             "--test" => suite = Some(value(args, &mut index, "heal: --test needs a command")?),
+            "--snapshot-file" => snapshot_files.push(value(
+                args,
+                &mut index,
+                "heal: --snapshot-file needs a path",
+            )?),
             "--test-timeout-ms" => {
                 let raw = value(args, &mut index, "heal: --test-timeout-ms needs milliseconds")?;
                 suite_timeout_ms = Some(
@@ -883,6 +889,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             as_json,
             suite: suite.as_deref(),
             suite_timeout_ms,
+            snapshot_files: &snapshot_files,
             check,
         });
     }
@@ -906,6 +913,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             intent: intent.as_deref(),
             suite: suite.as_deref(),
             suite_timeout_ms,
+            snapshot_files: &snapshot_files,
             write,
             as_json,
         });
@@ -918,6 +926,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             intent: intent.as_deref(),
             suite: suite.as_deref(),
             suite_timeout_ms,
+            snapshot_files: &snapshot_files,
             write,
             as_json,
         });

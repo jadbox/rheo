@@ -163,9 +163,88 @@ fn a_test_that_passes_on_the_reverted_production_refuses() {
         output.contains("next: add or strengthen a test that fails against the old production"),
         "{output}"
     );
+    assert!(output.contains("test: cargo test"), "{output}");
+    assert!(output.contains("oracle command:"), "{output}");
+    assert!(output.contains("oracle cwd:"), "{output}");
+    assert!(output.contains("oracle staging: detached git worktree"), "{output}");
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         before
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_dirty_tree_applies_with_explicit_snapshot_files_and_refuses_without_them() {
+    let dir = repo("dirty-snapshot", COUNT);
+    fs::write(dir.join("src/extra.rs"), "pub fn extra() -> i64 { 1 }\n").expect("extra");
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "extra",
+            ],
+        )
+        .status
+        .success()
+    );
+    fs::write(dir.join("src/extra.rs"), "pub fn extra() -> i64 { 2 }\n").expect("dirty extra");
+    let after = dir.join("after.rs");
+    fs::write(&after, SUM).expect("after");
+    let lib_text = dir.join("src/lib.rs").to_string_lossy().to_string();
+    let after_text = after.to_string_lossy().to_string();
+    let base = [
+        "heal",
+        lib_text.as_str(),
+        "--from",
+        after_text.as_str(),
+        "--goal",
+        "returns the sum of values",
+        "--write",
+    ];
+    let output = Command::new(binary())
+        .args(base)
+        .output()
+        .expect("heal without snapshot");
+    let refused = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{refused}");
+    assert!(refused.contains("snapshot_files"), "{refused}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        COUNT
+    );
+    let mut with_snapshot = base.to_vec();
+    with_snapshot.extend(["--json", "--snapshot-file", "src/extra.rs"]);
+    let output = Command::new(binary())
+        .args(&with_snapshot)
+        .output()
+        .expect("heal with snapshot");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let written: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(written["status"], "written", "{written}");
+    assert_eq!(written["tree"]["state"], "dirty-snapshot", "{written}");
+    assert_eq!(written["tree"]["snapshot_files"][0], "src/extra.rs", "{written}");
+    assert!(written["oracle"]["command"].as_str().is_some(), "{written}");
+    assert!(written["oracle"]["cwd"].as_str().is_some(), "{written}");
+    assert!(written["oracle"]["staging"].as_str().is_some(), "{written}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        SUM
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("src/extra.rs")).expect("extra"),
+        "pub fn extra() -> i64 { 2 }\n"
     );
     let _ = fs::remove_dir_all(&dir);
 }
