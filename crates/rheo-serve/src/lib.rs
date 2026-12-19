@@ -10,10 +10,10 @@
 //! `tools/call`, `resources/list`, and `resources/read`. Prose uploads stay
 //! resources; the one document reader remains `rheo-read`.
 
+use rheo_host::paths::{default_state_dir, find_lexicons};
 use rheo_host::soft::{
     SoftAssertion, SoftFact, SoftSeed, apply as apply_soft, extract_all as extract_soft_all,
 };
-use rheo_host::paths::{default_state_dir, find_lexicons};
 use rheo_host::{Document, Host, HostOptions};
 use rheo_reason::parse_atom;
 use rheo_tool::mcp::{Importance, Lookup, Registry, ServerConfig};
@@ -45,8 +45,14 @@ extern "C" fn request_serve_shutdown(_signal: libc::c_int) {
 
 fn install_serve_shutdown() {
     unsafe {
-        libc::signal(libc::SIGTERM, request_serve_shutdown as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, request_serve_shutdown as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            request_serve_shutdown as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            request_serve_shutdown as *const () as libc::sighandler_t,
+        );
     }
 }
 
@@ -1036,7 +1042,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let (lock, ready) = &*active;
     let mut in_flight = lock.lock().unwrap_or_else(|error| error.into_inner());
     while *in_flight > 0 {
-        in_flight = ready.wait(in_flight).unwrap_or_else(|error| error.into_inner());
+        in_flight = ready
+            .wait(in_flight)
+            .unwrap_or_else(|error| error.into_inner());
     }
     let _ = fs::remove_file(&pid_file);
     Ok(ExitCode::SUCCESS)
@@ -1245,7 +1253,9 @@ fn session_id(body: &Value) -> String {
             Some(seed)
         });
     match seed {
-        Some(seed) if !seed.is_empty() => format!("auto-{:016x}", rheo_effect::fnv1a64(seed.as_bytes())),
+        Some(seed) if !seed.is_empty() => {
+            format!("auto-{:016x}", rheo_effect::fnv1a64(seed.as_bytes()))
+        }
         _ => "default".to_string(),
     }
 }
@@ -1856,12 +1866,8 @@ impl Server {
                 }
                 // A positive match is the document's own answer; fall through.
             } else {
-                let outcome = rheo_host::turn::soft_declared_outcome(
-                    fact,
-                    matched.agrees,
-                    turn,
-                    &user,
-                );
+                let outcome =
+                    rheo_host::turn::soft_declared_outcome(fact, matched.agrees, turn, &user);
                 intent = if json_answer {
                     Intent::Direct(outcome.json)
                 } else {
@@ -2137,7 +2143,7 @@ impl Server {
         // A writing request is planned from attested model/library findings
         // on every surface; it owns the turn even when a reference attachment
         // is present, and renders plain text unless JSON mode was requested.
-        if let Some(intent) = self.writing_answer(&user, json) {
+        if let Some(intent) = self.writing_answer(&mut user, documents, json) {
             return Ok(intent);
         }
         // A discourse question over a prose attachment is answered here, before
@@ -2437,7 +2443,9 @@ impl Server {
             if json {
                 return Ok(Intent::Direct(self.document_report(documents)));
             }
-            return Ok(Intent::Observed(rheo_host::turn::document_report_text(documents)));
+            return Ok(Intent::Observed(rheo_host::turn::document_report_text(
+                documents,
+            )));
         }
         if let Some(query) = research_request(&user)
             && let Some(name) = research_tool(catalog)
@@ -2615,7 +2623,9 @@ impl Server {
                         {
                             Ok(Intent::Refuse(answer))
                         } else {
-                            Ok(Intent::Observed(format!("source: global library\n{answer}")))
+                            Ok(Intent::Observed(format!(
+                                "source: global library\n{answer}"
+                            )))
                         }
                     }
                     Err(error) => Ok(Intent::Refuse(format!("library: {error}"))),
@@ -3922,7 +3932,12 @@ impl Server {
         Some(format!("{}. {}", assertions.join(". "), question.trim()))
     }
 
-    fn writing_answer(&self, user: &str, json: bool) -> Option<Intent> {
+    fn writing_answer(
+        &self,
+        user: &mut String,
+        documents: &[Document],
+        json: bool,
+    ) -> Option<Intent> {
         // A program/code request belongs to the code path, not to the prose
         // shape writer: `write a hello world program in Rust` is not a
         // document shape `hello world program in rust`.
@@ -3935,21 +3950,35 @@ impl Server {
             let candidate = self.host.root().join("models");
             candidate.is_dir().then_some(candidate)
         };
-        match rheo_host::form_writing::write_document(
+        let outcome = match rheo_host::form_writing::write_document(
             user,
             model_dir.as_deref(),
             self.host.library_enabled(),
         ) {
-            Ok(Some(outcome)) => Some(if json {
-                Intent::Direct(outcome.report)
-            } else if outcome.ok {
-                Intent::Observed(outcome.text.trim_end().to_string())
-            } else {
-                Intent::Refuse(outcome.text.trim_end().to_string())
-            }),
-            Ok(None) => None,
-            Err(reason) => Some(Intent::Refuse(format!("writing: {reason}"))),
+            Ok(Some(outcome)) => outcome,
+            Ok(None) => return None,
+            Err(reason) => return Some(Intent::Refuse(format!("writing: {reason}"))),
+        };
+        // A trailing shape question (`What does X do in 3 paragraphs?`) whose
+        // topic has no active domain finding is a library question, not a
+        // failed writing plan. Keep explicit write/generate/draft refusals.
+        if !outcome.ok
+            && outcome.report["reason_code"] == "unknown_topic"
+            && (self.reader.is_some()
+                || !documents.is_empty()
+                || !self.library_text_paths().unwrap_or_default().is_empty())
+            && let Some(question) = rheo_reason::form_document::question_without_writing_shape(user)
+        {
+            *user = question;
+            return None;
         }
+        Some(if json {
+            Intent::Direct(outcome.report)
+        } else if outcome.ok {
+            Intent::Observed(outcome.text.trim_end().to_string())
+        } else {
+            Intent::Refuse(outcome.text.trim_end().to_string())
+        })
     }
 
     fn inquiry_answer(&self, user: &str) -> Option<Intent> {
@@ -4098,18 +4127,17 @@ impl Server {
                 .lines()
                 .next()
                 .is_some_and(|line| line.trim_start().starts_with("--- "));
-        let write = args
-            .get("write")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let write = args.get("write").and_then(Value::as_bool).unwrap_or(false);
         let root = self.host.root();
         let path = if is_patch {
             None
         } else {
-            let raw = args
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| (-32602, "`path` is required for a whole-file write".to_string()))?;
+            let raw = args.get("path").and_then(Value::as_str).ok_or_else(|| {
+                (
+                    -32602,
+                    "`path` is required for a whole-file write".to_string(),
+                )
+            })?;
             let guarded = rheo_tool::policy::guard_path(root, Path::new(raw))
                 .map_err(|reason| (-32602, reason))?;
             Some(
@@ -4124,8 +4152,10 @@ impl Server {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
-        let proposed =
-            std::env::temp_dir().join(format!("rheo-serve-write-{}-{stamp}.tmp", std::process::id()));
+        let proposed = std::env::temp_dir().join(format!(
+            "rheo-serve-write-{}-{stamp}.tmp",
+            std::process::id()
+        ));
         fs::write(&proposed, content).map_err(|error| (-32603, format!("write: {error}")))?;
         let binary =
             rheo_binary().ok_or_else(|| (-32603, "the rheo binary was not found".to_string()))?;
@@ -7044,7 +7074,9 @@ fn question_without_document(prompt: &str, documents: &[Document]) -> String {
     rheo_effect::request::strip_named_target(prompt, |bare| {
         documents.iter().any(|document| {
             let basename = document.name.rsplit('/').next().unwrap_or(&document.name);
-            document_names(bare, document) || bare.ends_with(&document.name) || bare.ends_with(basename)
+            document_names(bare, document)
+                || bare.ends_with(&document.name)
+                || bare.ends_with(basename)
         })
     })
 }
@@ -8122,7 +8154,10 @@ mod tests {
             ]
         });
         let (text, _) = reader_envelope_view(&scope);
-        assert_eq!(text, "unknown: no cited passage in any of 29 documents (coverage 29/29)");
+        assert_eq!(
+            text,
+            "unknown: no cited passage in any of 29 documents (coverage 29/29)"
+        );
         assert_eq!(text.matches("Hamlet").count(), 0);
     }
 

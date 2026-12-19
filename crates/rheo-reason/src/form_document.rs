@@ -163,6 +163,38 @@ fn parse_count_shape(phrase: &str) -> Option<(Option<usize>, String)> {
     (!shape_phrase.is_empty()).then(|| (count, shape_phrase.to_string()))
 }
 
+fn split_question_writing_shape(request: &str) -> Option<(&str, usize, String)> {
+    let lower = request.to_ascii_lowercase();
+    if ["generate ", "write ", "draft "]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+    {
+        return None;
+    }
+    // A question can ask for a writing shape directly: `what is X in 3
+    // paragraphs`. The trailing count+shape is the writing cue; any other
+    // question falls through to the ordinary reader.
+    let at = lower.rfind(" in ")?;
+    let (Some(count), shape) = parse_count_shape(lower[at + 4..].trim())? else {
+        return None;
+    };
+    let prefix = request[..at].trim();
+    if prefix.is_empty() {
+        return None;
+    }
+    Some((prefix, count, shape))
+}
+
+/// Strip a trailing writing-shape cue from a question-form prompt, keeping a
+/// reader question for the attested library path: `What does a kidney do in 3
+/// paragraphs?` → `What does a kidney do?`. Explicit `write`/`generate`/`draft`
+/// requests keep their shape and are never rewritten.
+pub fn question_without_writing_shape(request: &str) -> Option<String> {
+    let request = request.trim().trim_end_matches(['?', '.', '!']).trim();
+    let (prefix, _, _) = split_question_writing_shape(request)?;
+    Some(format!("{prefix}?"))
+}
+
 /// Parse a generic writing request into a goal without hardcoding genre names:
 /// `generate 4 paragraphs about Clifford math` → shape `paragraph`, count 4;
 /// `generate a paper about Clifford math` → shape `paper` from the guide;
@@ -192,15 +224,9 @@ pub fn parse_writing_goal(request: &str) -> Option<PlanGoal> {
         }
         return Some(goal);
     }
-    // A question can ask for a writing shape directly: `what is X in 3
-    // paragraphs`. The trailing count+shape is the writing cue; any other
-    // question falls through to the ordinary reader.
-    let at = lower.rfind(" in ")?;
-    let (prefix, suffix) = (&lower[..at], lower[at + 4..].trim());
-    let (Some(count), shape) = parse_count_shape(suffix)? else {
-        return None;
-    };
-    let mut topic = prefix.trim();
+    let (prefix, count, shape) = split_question_writing_shape(request)?;
+    let topic = prefix.to_ascii_lowercase();
+    let mut topic = topic.as_str();
     if let Some(rest) = topic.strip_prefix("what does ")
         && let Some(subject) = rest.strip_suffix(" do")
     {
@@ -1247,6 +1273,13 @@ renderer: paper_sections
         assert_eq!(does.shape.as_deref(), Some("paragraph"));
         assert_eq!(does.count, Some(3));
         assert_eq!(does.topic.as_deref(), Some("a kidney"));
+        assert_eq!(
+            question_without_writing_shape("What does a kidney do in 3 paragraphs?").as_deref(),
+            Some("What does a kidney do?")
+        );
+        assert!(
+            question_without_writing_shape("generate 4 paragraphs about Clifford math").is_none()
+        );
         assert!(parse_writing_goal("no cue").is_none());
     }
 

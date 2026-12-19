@@ -91,7 +91,7 @@ edit-loop step.
 [`scripts/openai-probe.py`](../scripts/openai-probe.py) is the reusable smoke
 probe for a running `rheo serve` (`--base-url`, `--timeout`, `--case`, `--json`,
 `--skip-slow`). It covers exact math, JSON directives, probability, linear
-algebra, soft assertions, writing (including the kidney refusal and shell
+algebra, soft assertions, writing (including the kidney library answer and shell
 regression), profile, and attachments with explicit expectations.
 
 ## Prompt bank (hard cases)

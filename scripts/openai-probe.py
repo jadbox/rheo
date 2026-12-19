@@ -72,10 +72,10 @@ CASES: list[Case] = [
         contains=["answer: no", "declared by you", "Germany is not a fun place"],
     ),
     Case(
-        "writing_kidney_refusal",
+        "writing_kidney_library",
         "What does a kidney do in 3 paragraphs?",
-        contains=["unknown topic", "a kidney"],
-        not_contains=["what_is_a_shell", "restricted_shell", "doc_claim", "template"],
+        contains=["kidney"],
+        not_contains=["unknown topic", "what_is_a_shell", "restricted_shell", "doc_claim", "template"],
     ),
     Case(
         "writing_clifford",

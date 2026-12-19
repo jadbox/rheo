@@ -388,6 +388,69 @@ fn chat_writing_requests_return_cited_text_not_resource_json() {
 }
 
 #[test]
+fn unresolved_shape_question_falls_back_to_the_library_reader() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-shape-{}", std::process::id()));
+    let capture = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-shape-{}.args", std::process::id()));
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    fs::write(
+        &script,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$RHEO_TEST_ARGS\"\nprintf 'kidney library answer\\n'\n",
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let model_dir = rheo_host::test_support::writing_model_dir("serve-writing-library-fallback");
+    let model_dir_text = model_dir.to_string_lossy().to_string();
+    let service = Service::start_args_env(
+        "writing-library-fallback",
+        &[],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+            ("RHEO_MODEL_DIR", &model_dir_text),
+            ("RHEO_TEST_ARGS", capture.to_str().expect("capture path")),
+        ],
+    );
+    fs::write(
+        service.library.join("kidney.md"),
+        "The kidney filters blood.\n",
+    )
+    .expect("library kidney");
+    wait_for_health(&service);
+
+    let answer = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role": "user", "content": "What does a kidney do in 3 paragraphs?"}]),
+    );
+    let content = chat_text(&answer);
+    assert!(content.contains("source: global library"), "{content}");
+    assert!(content.contains("kidney library answer"), "{content}");
+    assert!(!content.contains("unknown topic"), "{content}");
+    let seen = fs::read_to_string(&capture).expect("reader args");
+    assert!(
+        seen.lines().any(|line| line == "What does a kidney do?"),
+        "{seen}"
+    );
+    assert!(!seen.contains("in 3 paragraphs"), "{seen}");
+
+    let explicit = chat_messages(
+        &service,
+        json!([]),
+        json!([{"role": "user", "content": "Write 3 paragraphs about a kidney"}]),
+    );
+    let content = chat_text(&explicit);
+    assert!(content.contains("unknown topic `a kidney`"), "{content}");
+
+    let _ = fs::remove_file(&script);
+    let _ = fs::remove_file(&capture);
+}
+
+#[test]
 fn chat_json_receipts_report_the_verified_model_snapshot() {
     let fixture = rheo_host::test_support::writing_model_dir("serve-model-snapshot-fixture");
     let service = Service::start("model-snapshot");
@@ -1529,10 +1592,7 @@ fn an_input_image_attachment_uses_the_advisory_vision_path() {
     let content = chat_text(&answer);
     assert!(content.contains("A test scene: a red door"), "{content}");
     assert!(content.contains("advisory, not attested"), "{content}");
-    assert!(
-        content.contains("image: uploads/image.jpg"),
-        "{content}"
-    );
+    assert!(content.contains("image: uploads/image.jpg"), "{content}");
     let seen = fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("inspect-media"), "{seen}");
     assert!(seen.contains("--json"), "{seen}");
@@ -2927,11 +2987,17 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
         "write":false
     }));
     let preview_text = chat_text(&preview);
-    let preview_value: Value =
-        serde_json::from_str(preview_text).unwrap_or_else(|error| panic!("{error}: {preview_text}"));
+    let preview_value: Value = serde_json::from_str(preview_text)
+        .unwrap_or_else(|error| panic!("{error}: {preview_text}"));
     assert_eq!(preview_value["status"], "preview", "{preview_value}");
-    assert_eq!(preview_value["changed_units"][0]["kind"], "path", "{preview_value}");
-    assert_eq!(preview_value["report"]["oracle"]["planned"], true, "{preview_value}");
+    assert_eq!(
+        preview_value["changed_units"][0]["kind"], "path",
+        "{preview_value}"
+    );
+    assert_eq!(
+        preview_value["report"]["oracle"]["planned"], true,
+        "{preview_value}"
+    );
     assert_eq!(fs::read_to_string(&file).expect("file"), "{\"a\":1}\n");
 
     let applied = call(json!({
@@ -2941,10 +3007,13 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
         "intent":"add b"
     }));
     let applied_text = chat_text(&applied);
-    let applied_value: Value =
-        serde_json::from_str(applied_text).unwrap_or_else(|error| panic!("{error}: {applied_text}"));
+    let applied_value: Value = serde_json::from_str(applied_text)
+        .unwrap_or_else(|error| panic!("{error}: {applied_text}"));
     assert_eq!(applied_value["status"], "written", "{applied_value}");
-    assert!(applied_value["report"]["receipt"]["plan_id"].is_string(), "{applied_value}");
+    assert!(
+        applied_value["report"]["receipt"]["plan_id"].is_string(),
+        "{applied_value}"
+    );
     assert!(
         applied_value["report"]["next"]
             .as_array()
@@ -2980,7 +3049,10 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
         .expect("mcp text");
     let mcp_value: Value = serde_json::from_str(mcp_text).expect("mcp report json");
     assert_eq!(mcp_value["status"], "written", "{mcp_value}");
-    assert!(mcp_value["report"]["receipt"]["plan_id"].is_string(), "{mcp_value}");
+    assert!(
+        mcp_value["report"]["receipt"]["plan_id"].is_string(),
+        "{mcp_value}"
+    );
     service.stop();
 }
 
