@@ -10,7 +10,7 @@ use crate::form_spec::{
     Cardinality, FormBody, FormCatalog, FormDemand, FormParticipation, FormProvenance, FormScheme,
     FormScope, FormSlot, FormSpec, FormTier, Grounding, LatentForm, SlotKind,
 };
-use crate::higher_form::{HigherForm, form_key};
+use crate::higher_form::{HigherForm, SecondOrderForm, form_key};
 use crate::program_plan::ProgramPlan;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -965,6 +965,20 @@ pub struct ActiveInformationGraph {
     pub output_digest: String,
 }
 
+/// The receipt of one counterfactual substitution: active information is
+/// judged by whether the artifact projection changes, not by coverage or
+/// confidence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CounterfactualReceipt {
+    pub candidate: String,
+    pub status: String,
+    pub causal: bool,
+    pub baseline_digest: String,
+    pub counterfactual_digest: String,
+    pub changed_artifacts: Vec<String>,
+    pub witness: String,
+}
+
 impl ActiveInformationGraph {
     /// Project a plan and its learned contributions into one active-information
     /// graph. Every component artifact must have an active premise; commentary
@@ -1154,6 +1168,93 @@ impl ActiveInformationGraph {
         before != self.premises.len()
     }
 
+    /// Re-run the projection with `connector_id` as the organizing premise for
+    /// artifacts that cited one of its covered parent premises. If no artifact
+    /// cites a covered parent, the graph is returned unchanged: there is no
+    /// work for the connector to inform.
+    pub fn enfold_connector(&self, connector_id: &str, parent_premise_ids: &[String]) -> Self {
+        let premise_id = format!("order:{connector_id}");
+        let mut organized = self.clone();
+        let mut changed = Vec::new();
+        for artifact in &mut organized.artifacts {
+            if parent_premise_ids
+                .iter()
+                .any(|parent| parent == &artifact.premise)
+            {
+                artifact.premise = premise_id.clone();
+                changed.push(artifact.id.clone());
+            }
+        }
+        if changed.is_empty() {
+            return self.clone();
+        }
+        if !organized
+            .premises
+            .iter()
+            .any(|premise| premise.id == premise_id)
+        {
+            organized.premises.push(ActivePremise {
+                id: premise_id.clone(),
+                causal: true,
+                witness: Some(format!("order:{connector_id}")),
+            });
+        }
+        organized
+            .edges
+            .push(("demand".to_string(), premise_id.clone()));
+        for artifact_id in &changed {
+            organized
+                .edges
+                .push((premise_id.clone(), artifact_id.clone()));
+        }
+        organized
+    }
+
+    /// Counterfactual ranking for one connector: compare the artifact
+    /// projection with the connector organizing its parents against the same
+    /// projection without it. An unchanged digest is advisory; a changed
+    /// artifact binding is causal, with the changed artifacts named.
+    pub fn counterfactual_connector(
+        &self,
+        connector_id: &str,
+        parent_premise_ids: &[String],
+    ) -> CounterfactualReceipt {
+        let organized = self.enfold_connector(connector_id, parent_premise_ids);
+        let baseline_digest = self.artifact_digest();
+        let counterfactual_digest = organized.artifact_digest();
+        let mut changed_artifacts: Vec<String> = self
+            .artifacts
+            .iter()
+            .zip(&organized.artifacts)
+            .filter(|(without, with)| without.premise != with.premise)
+            .map(|(without, _)| without.id.clone())
+            .collect();
+        changed_artifacts.sort();
+        changed_artifacts.dedup();
+        let causal = baseline_digest != counterfactual_digest && !changed_artifacts.is_empty();
+        let witness = if causal {
+            format!(
+                "connector `{connector_id}` organizes {} artifact(s): {}",
+                changed_artifacts.len(),
+                changed_artifacts.join(", ")
+            )
+        } else {
+            format!(
+                "no emitted artifact cites covered parent premises [{}]",
+                parent_premise_ids.join(", ")
+            )
+        };
+        CounterfactualReceipt {
+            candidate: format!("order:{connector_id}"),
+            status: if causal { "causal" } else { "advisory" }.to_string(),
+            causal,
+            baseline_digest,
+            counterfactual_digest,
+            changed_artifacts,
+            witness,
+        }
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "demand": self.demand,
@@ -1260,6 +1361,24 @@ impl MovementField {
                 kind: InsightKind::Higher,
                 requires,
                 falsifier: "a parent failure or counterexample revises the higher form".to_string(),
+                active: true,
+            },
+        );
+    }
+
+    /// Insert an explicit second-order form: it requires its child connectors,
+    /// so a lower failure retracts the child and then the order of orders
+    /// through the same feedback path.
+    pub fn insert_second_order(&mut self, higher: &SecondOrderForm) {
+        self.nodes.insert(
+            higher.id.clone(),
+            InsightNode {
+                id: higher.id.clone(),
+                kind: InsightKind::Higher,
+                requires: higher.child_ids(),
+                falsifier:
+                    "a child connector failure or counterexample revises the second-order form"
+                        .to_string(),
                 active: true,
             },
         );
@@ -1785,6 +1904,75 @@ mod tests {
         // Even if the full digest changed, an artifact still tied to the
         // deleted premise keeps an explicit dangling edge, not a false claim.
         assert!(graph.artifact_digest() != before_artifacts || graph.verify().is_err());
+    }
+
+    #[test]
+    fn connector_counterfactual_ranks_by_changed_artifacts_not_coverage() {
+        let plan = crate::program_plan::plan_program(
+            "a 12x12 maze where a player moves with arrow keys and avoids walls",
+        )
+        .expect("plan");
+        let graph = ActiveInformationGraph::from_plan(&plan).expect("active graph");
+        let parent_premise = graph
+            .artifacts
+            .iter()
+            .map(|artifact| artifact.premise.clone())
+            .find(|premise| premise.starts_with("form:"))
+            .expect("an artifact cites a form premise");
+        let causal = graph.counterfactual_connector(
+            "higher_maze",
+            std::slice::from_ref(&parent_premise),
+        );
+        assert!(causal.causal, "{causal:?}");
+        assert_eq!(causal.status, "causal");
+        assert_ne!(causal.baseline_digest, causal.counterfactual_digest);
+        assert!(!causal.changed_artifacts.is_empty());
+        let organized = graph.enfold_connector("higher_maze", &[parent_premise]);
+        organized.verify().expect("organized graph verifies");
+
+        let advisory =
+            graph.counterfactual_connector("higher_unused", &["form:not_active".to_string()]);
+        assert!(!advisory.causal);
+        assert_eq!(advisory.status, "advisory");
+        assert_eq!(advisory.baseline_digest, advisory.counterfactual_digest);
+        assert!(advisory.changed_artifacts.is_empty());
+    }
+
+    #[test]
+    fn second_order_form_requires_child_connectors_and_retracts_with_them() {
+        let mut parent = FormSpec::new(
+            "parent_form",
+            FormScheme::Composite,
+            FormBody::Composite {
+                members: Vec::new(),
+            },
+            FormTier::Observed,
+        );
+        parent.obligations = vec!["keeps state".to_string()];
+        let mut other = parent.clone();
+        other.id = "other_form".to_string();
+        let mut far = parent.clone();
+        far.id = "far_form".to_string();
+        let first = crate::higher_form::anti_unify(&parent, &other, "first_order");
+        let sibling = crate::higher_form::anti_unify(&parent, &far, "second_child");
+        let second = <crate::higher_form::HigherForm as crate::order::Distinction>::enfold(&[
+            first.clone(),
+            sibling.clone(),
+        ])
+        .expect("second-order form");
+        let mut field = MovementField::default();
+        field.insert_form(&parent);
+        field.insert_form(&other);
+        field.insert_form(&far);
+        field.insert_higher(&first);
+        field.insert_higher(&sibling);
+        field.insert_second_order(&second);
+        let removed = field
+            .apply_feedback("parent_form", "failed_test", "test:contract")
+            .expect("feedback");
+        assert!(removed.contains(&second.id), "{removed:?}");
+        assert!(removed.contains(&first.id));
+        assert!(removed.contains(&sibling.id));
     }
 
     #[test]

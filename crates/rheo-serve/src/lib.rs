@@ -5301,8 +5301,10 @@ impl Server {
                 };
                 let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))
                     .map_err(|error| (-32603, error))?;
-                let report = rheo_host::form_order::connect_report(&snapshot, &targets)
-                    .map_err(|error| (-32602, error))?;
+                let plan = args.get("plan").and_then(Value::as_str);
+                let report =
+                    rheo_host::form_order::connect_report_for_request(&snapshot, &targets, plan)
+                        .map_err(|error| (-32602, error))?;
                 serde_json::to_value(&report).map_err(|error| (-32603, error.to_string()))
             }
             TOOL_LIST => self.list_resources(),
@@ -5747,6 +5749,7 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "forms": {"type":"array", "items":{"type":"string"}, "description":"catalog form ids or keys (at least two)"},
+                    "plan": {"type":"string", "description":"optional request to plan; ranks connectors by active-information counterfactual"},
                     "model_dir": {"type":"string", "description":"optional model directory relative to the workspace root"}
                 },
                 "required": ["forms"]
@@ -8552,9 +8555,29 @@ mod tests {
         assert_eq!(found["connector"]["tier"], "inferred");
         assert_eq!(found["active_information"]["causal"], false);
         assert_eq!(found["active_information"]["status"], "not_selected");
-        let refused = call(json!(["game_loop", "maze"]));
+        let refused = call(json!(["game_loop", "terminal_render"]));
         assert_eq!(refused["status"], "refused");
         assert_eq!(refused["refusal"]["kind"], "no_common_form");
+        let ranked = service
+            .call_tool(&json!({
+                "name": "rheo_connect",
+                "arguments": {
+                    "forms": ["game_loop", "maze"],
+                    "plan": "a 12x12 maze where a player moves with arrow keys and avoids walls",
+                    "model_dir": "models"
+                }
+            }))
+            .expect("ranked connect tool");
+        let text = ranked["content"][0]["text"].as_str().expect("text");
+        let parsed: Value = serde_json::from_str(text).expect("json");
+        assert_eq!(parsed["status"], "found");
+        assert_eq!(parsed["active_information"]["causal"], true);
+        assert_eq!(parsed["active_information"]["status"], "causal");
+        assert!(
+            parsed["active_information"]["changed_artifacts"]
+                .as_array()
+                .is_some_and(|artifacts| !artifacts.is_empty())
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

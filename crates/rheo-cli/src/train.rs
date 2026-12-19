@@ -581,6 +581,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
     let mut outcome: Option<String> = None;
     let mut witness: Option<String> = None;
     let mut connect_targets: Vec<String> = Vec::new();
+    let mut plan_request: Option<String> = None;
     let mut code_path: Option<PathBuf> = None;
     let mut reason: Option<String> = None;
     let mut model_dir: Option<PathBuf> = None;
@@ -605,7 +606,8 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                      holomovement with denominators and a stable digest; `connect <form>...`\n\
                      returns the highest connecting form, frontier or named refusal with\n\
                      common core, differences, parent bindings and active-information\n\
-                     receipt; `unfold <form|key>\n\
+                     receipt (`--plan REQUEST` ranks connectors by plan counterfactual);\n\
+                     `unfold <form|key>\n\
                      --surface NAME` reconstructs prose, code, plan, test, answer, game_loop,\n\
                      cli_pipeline, http_route or storage_flow; `enfold <form|key>\n\
                      --source SOURCE --span SPAN` attaches a cited source span to a catalog\n\
@@ -634,6 +636,13 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     .get(index + 1)
                     .ok_or_else(|| "`--reason` requires text".to_string())?;
                 reason = Some(value.clone());
+                index += 2;
+            }
+            "--plan" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--plan` requires a request".to_string())?;
+                plan_request = Some(value.clone());
                 index += 2;
             }
             "--surface" => {
@@ -1439,7 +1448,11 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                 );
             }
             let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
-            let report = rheo_host::form_order::connect_report(&snapshot, &connect_targets)?;
+            let report = rheo_host::form_order::connect_report_for_request(
+                &snapshot,
+                &connect_targets,
+                plan_request.as_deref(),
+            )?;
             if json_out {
                 println!(
                     "{}",

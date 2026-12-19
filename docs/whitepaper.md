@@ -129,9 +129,14 @@ engineering constraints.
    non-vacuous core; incomparable maxima are a frontier, and members a
    connector omits are named. The query surface (`rheo model connect`, MCP
 `rheo_connect`) reports `Found`, `Frontier` or `Refused` with the common core,
-difference table, parent bindings and uncovered members; an order query
-carries an explicit advisory active-information receipt until a consumer plan
-selects it.
+body skeleton, scope, difference table, parent bindings and uncovered members.
+Body content joins as a contact and unfold binds body differences instead of
+copying a parent body; a scope exclusion naming another parent refuses as a
+named conflict. With a consumer plan, each connector is ranked by the
+counterfactual artifact projection (`causal` or `advisory`); without one the
+receipt is honestly `not_selected`. A connector is itself a distinction: a
+`SecondOrderForm` records differences-of-differences between connectors and
+requires them, so feedback retracts through the order of orders.
 8. **Soundness before features.** A smaller exact fragment beats a larger one
    that guesses. A missing link is `Unknown`; a malformed one is `Refused`.
 

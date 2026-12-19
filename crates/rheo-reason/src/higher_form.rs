@@ -8,7 +8,8 @@
 
 use crate::canonical::fnv1a64;
 use crate::form_spec::{
-    FormBody, FormProvenance, FormScheme, FormScope, FormSlot, FormSpec, FormTier, canonical,
+    FormBody, FormMember, FormProvenance, FormScheme, FormScope, FormSlot, FormSpec, FormTier,
+    canonical,
 };
 use crate::order::DistinctionGrid;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,11 +88,77 @@ pub struct FormDifferenceVariable {
     pub values: BTreeMap<String, Vec<FormAtom>>,
 }
 
+/// One body difference binding for a parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BodyAtom {
+    Whole(FormBody),
+    Member(FormMember),
+    Requirement(String, String),
+    Text(String),
+    Parent(Option<String>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormBodyVariable {
+    pub placeholder: String,
+    pub kind: &'static str,
+    pub slot: usize,
+    /// Parent id -> the atom this parent supplies (empty when a sequence is
+    /// shorter than the skeleton position).
+    pub values: BTreeMap<String, Vec<BodyAtom>>,
+}
+
+/// One position of a generalized sequence or scalar field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SkeletonItem<T> {
+    Common(T),
+    Difference(usize),
+}
+
+/// A generative body skeleton: common parts plus explicit difference slots.
+/// Unfolding binds each difference slot to reconstruct the parent body, not
+/// copy it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BodySkeleton {
+    Composite {
+        members: Vec<SkeletonItem<FormMember>>,
+    },
+    Atom {
+        effect: SkeletonItem<String>,
+        backend: SkeletonItem<String>,
+        params: Vec<SkeletonItem<String>>,
+        fields: Vec<SkeletonItem<String>>,
+    },
+    Core {
+        parent: SkeletonItem<Option<String>>,
+        requirements: Vec<SkeletonItem<(String, String)>>,
+        observation: Vec<SkeletonItem<String>>,
+    },
+    Spatial,
+    Kinetic,
+    Learned {
+        constraints: Vec<SkeletonItem<String>>,
+        phases: Vec<SkeletonItem<String>>,
+        tokens: Vec<SkeletonItem<String>>,
+        expression: SkeletonItem<String>,
+    },
+    /// Different body variants: the whole body is one explicit difference.
+    Whole(SkeletonItem<FormBody>),
+}
+
+/// A parent scope exclusion that names another parent: the join is formally
+/// possible but the intersected scope is contradictory.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ScopeConflict {
+    pub parent: String,
+    pub excludes: String,
+    pub conflicts_with: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HigherParent {
     pub id: String,
     pub scheme: FormScheme,
-    pub body: FormBody,
     pub defaults: BTreeMap<String, String>,
     pub styles: BTreeMap<String, String>,
     pub scope: FormScope,
@@ -115,6 +182,13 @@ pub struct HigherForm {
     pub common_order: Vec<(String, String)>,
     pub common_guards: Vec<String>,
     pub common_obligations: Vec<String>,
+    pub body: BodySkeleton,
+    pub body_variables: Vec<FormBodyVariable>,
+    /// Intersection of the parent scopes: union of exclusions and a combined
+    /// falsifier.
+    pub scope: FormScope,
+    /// Parent exclusions that contradict another parent's identity.
+    pub scope_conflicts: Vec<ScopeConflict>,
     pub variables: Vec<FormDifferenceVariable>,
     pub parents: BTreeMap<String, HigherParent>,
 }
@@ -130,7 +204,7 @@ impl HigherForm {
         let mut form = FormSpec::new(
             parent.id.clone(),
             parent.scheme.clone(),
-            parent.body.clone(),
+            self.reconstruct_body(parent_id)?,
             parent.tier,
         );
         form.slots = self.common_slots.clone();
@@ -166,6 +240,128 @@ impl HigherForm {
         Ok(form)
     }
 
+    fn reconstruct_body(&self, parent_id: &str) -> Result<FormBody, String> {
+        let text = |atom: &BodyAtom| match atom {
+            BodyAtom::Text(value) => Some(value.clone()),
+            _ => None,
+        };
+        match &self.body {
+            BodySkeleton::Composite { members } => Ok(FormBody::Composite {
+                members: self.sequence_items(members, parent_id, |atom| match atom {
+                    BodyAtom::Member(member) => Some(member.clone()),
+                    _ => None,
+                })?,
+            }),
+            BodySkeleton::Atom {
+                effect,
+                backend,
+                params,
+                fields,
+            } => Ok(FormBody::Atom {
+                effect: self.scalar_item(effect, parent_id, text)?,
+                backend: self.scalar_item(backend, parent_id, text)?,
+                params: self.sequence_items(params, parent_id, text)?,
+                fields: self.sequence_items(fields, parent_id, text)?,
+            }),
+            BodySkeleton::Core {
+                parent,
+                requirements,
+                observation,
+            } => Ok(FormBody::Core {
+                parent: self.scalar_item(parent, parent_id, |atom| match atom {
+                    BodyAtom::Parent(parent) => Some(parent.clone()),
+                    _ => None,
+                })?,
+                requirements: self.sequence_items(requirements, parent_id, |atom| match atom {
+                    BodyAtom::Requirement(slot, obligation) => {
+                        Some((slot.clone(), obligation.clone()))
+                    }
+                    _ => None,
+                })?,
+                observation: self.sequence_items(observation, parent_id, text)?,
+            }),
+            BodySkeleton::Spatial => Ok(FormBody::Spatial),
+            BodySkeleton::Kinetic => Ok(FormBody::Kinetic),
+            BodySkeleton::Learned {
+                constraints,
+                phases,
+                tokens,
+                expression,
+            } => Ok(FormBody::Learned {
+                constraints: self.sequence_items(constraints, parent_id, text)?,
+                phases: self.sequence_items(phases, parent_id, text)?,
+                tokens: self.sequence_items(tokens, parent_id, text)?,
+                expression: self.scalar_item(expression, parent_id, text)?,
+            }),
+            BodySkeleton::Whole(item) => self.scalar_item(item, parent_id, |atom| match atom {
+                BodyAtom::Whole(body) => Some(body.clone()),
+                _ => None,
+            }),
+        }
+    }
+
+    fn scalar_item<T: Clone>(
+        &self,
+        item: &SkeletonItem<T>,
+        parent_id: &str,
+        atom: impl Fn(&BodyAtom) -> Option<T>,
+    ) -> Result<T, String> {
+        match item {
+            SkeletonItem::Common(value) => Ok(value.clone()),
+            SkeletonItem::Difference(index) => {
+                let value = self
+                    .body_variables
+                    .get(*index)
+                    .and_then(|variable| variable.values.get(parent_id))
+                    .and_then(|values| values.first())
+                    .ok_or_else(|| {
+                        format!(
+                            "higher form `{}`: body variable #{index} has no value for parent `{parent_id}`",
+                            self.id
+                        )
+                    })?;
+                atom(value).ok_or_else(|| {
+                    format!(
+                        "higher form `{}`: body variable #{index} has the wrong atom kind for parent `{parent_id}`",
+                        self.id
+                    )
+                })
+            }
+        }
+    }
+
+    fn sequence_items<T: Clone>(
+        &self,
+        items: &[SkeletonItem<T>],
+        parent_id: &str,
+        atom: impl Fn(&BodyAtom) -> Option<T>,
+    ) -> Result<Vec<T>, String> {
+        let mut out = Vec::new();
+        for item in items {
+            match item {
+                SkeletonItem::Common(value) => out.push(value.clone()),
+                SkeletonItem::Difference(index) => {
+                    let Some(value) = self
+                        .body_variables
+                        .get(*index)
+                        .and_then(|variable| variable.values.get(parent_id))
+                        .and_then(|values| values.first())
+                    else {
+                        continue;
+                    };
+                    let Some(value) = atom(value) else {
+                        return Err(format!(
+                            "higher form `{}`: body variable #{index} has the wrong atom kind for parent `{parent_id}`",
+                            self.id
+                        ));
+                    };
+                    out.push(value);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// True when the common core is empty: the connector erased every
     /// distinction and is not a law.
     pub fn is_vacuous(&self) -> bool {
@@ -176,12 +372,13 @@ impl HigherForm {
             && self.common_order.is_empty()
             && self.common_guards.is_empty()
             && self.common_obligations.is_empty()
+            && !body_skeleton_has_contact(&self.body)
     }
 
     /// The explicit differences that keep this connector from erasing its
     /// parents.
     pub fn differences(&self) -> usize {
-        self.variables.len()
+        self.variables.len() + self.body_variables.len()
     }
 
     /// The common core lowered to the one distinction grid.
@@ -199,13 +396,14 @@ impl HigherForm {
                 obligations: &self.common_obligations,
             },
         );
+        push_body_skeleton_grid(&mut grid, &self.body);
         grid
     }
 
     /// Stable digest of the common core and the difference table.
     pub fn difference_key(&self) -> String {
         let payload = format!(
-            "id={};tier={:?};common={:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?};variables={:?}",
+            "id={};tier={:?};common={:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?};body={:?};body_variables={:?};scope={:?};scope_conflicts={:?};variables={:?}",
             self.id,
             self.tier,
             self.common_slots,
@@ -215,6 +413,10 @@ impl HigherForm {
             self.common_order,
             self.common_guards,
             self.common_obligations,
+            self.body,
+            self.body_variables,
+            self.scope,
+            self.scope_conflicts,
             self.variables
         );
         format!("higher_{:016x}", fnv1a64(payload.as_bytes()))
@@ -348,11 +550,327 @@ fn parent_ids<'a>(forms: &[&'a FormSpec]) -> Vec<(String, &'a FormSpec)> {
     out
 }
 
+fn sequence_skeleton<T: Clone + PartialEq + Eq>(
+    values: &[Vec<T>],
+    bindings: &[(String, &FormSpec)],
+    variables: &mut Vec<FormBodyVariable>,
+    kind: &'static str,
+    atom: fn(T) -> BodyAtom,
+) -> Vec<SkeletonItem<T>> {
+    let count = values.iter().map(Vec::len).max().unwrap_or(0);
+    let mut items = Vec::new();
+    for index in 0..count {
+        let slice: Vec<Option<&T>> = values.iter().map(|items| items.get(index)).collect();
+        let all_same = slice[0].is_some() && slice.iter().all(|item| *item == slice[0]);
+        if all_same {
+            items.push(SkeletonItem::Common(
+                slice[0].expect("checked present").clone(),
+            ));
+        } else {
+            let variable_index = variables.len();
+            let mut var_values = BTreeMap::new();
+            for ((parent_id, _), item) in bindings.iter().zip(&slice) {
+                var_values.insert(
+                    parent_id.clone(),
+                    item.cloned().map(atom).into_iter().collect(),
+                );
+            }
+            variables.push(FormBodyVariable {
+                placeholder: format!("body_{kind}#{variable_index}"),
+                kind,
+                slot: index,
+                values: var_values,
+            });
+            items.push(SkeletonItem::Difference(variable_index));
+        }
+    }
+    items
+}
+
+fn scalar_skeleton<T: Clone + PartialEq + Eq>(
+    values: &[T],
+    bindings: &[(String, &FormSpec)],
+    variables: &mut Vec<FormBodyVariable>,
+    kind: &'static str,
+    atom: fn(T) -> BodyAtom,
+) -> SkeletonItem<T> {
+    if values.iter().all(|value| value == &values[0]) {
+        return SkeletonItem::Common(values[0].clone());
+    }
+    let variable_index = variables.len();
+    let mut var_values = BTreeMap::new();
+    for ((parent_id, _), value) in bindings.iter().zip(values) {
+        var_values.insert(parent_id.clone(), vec![atom(value.clone())]);
+    }
+    variables.push(FormBodyVariable {
+        placeholder: format!("body_{kind}#{variable_index}"),
+        kind,
+        slot: 0,
+        values: var_values,
+    });
+    SkeletonItem::Difference(variable_index)
+}
+
+fn body_variant(body: &FormBody) -> &'static str {
+    match body {
+        FormBody::Composite { .. } => "composite",
+        FormBody::Atom { .. } => "atom",
+        FormBody::Core { .. } => "core",
+        FormBody::Spatial => "spatial",
+        FormBody::Kinetic => "kinetic",
+        FormBody::Learned { .. } => "learned",
+    }
+}
+
+pub fn member_label(member: &FormMember) -> String {
+    format!(
+        "{}:{}:{}:{}",
+        member.component,
+        member.realization,
+        member.obligation,
+        member.support.join(",")
+    )
+}
+
+fn body_skeleton(
+    forms: &[&FormSpec],
+    bindings: &[(String, &FormSpec)],
+    variables: &mut Vec<FormBodyVariable>,
+) -> BodySkeleton {
+    let same_variant = forms
+        .windows(2)
+        .all(|pair| body_variant(&pair[0].body) == body_variant(&pair[1].body));
+    if !same_variant {
+        let bodies: Vec<FormBody> = forms.iter().map(|form| form.body.clone()).collect();
+        return BodySkeleton::Whole(scalar_skeleton(
+            &bodies,
+            bindings,
+            variables,
+            "body",
+            BodyAtom::Whole,
+        ));
+    }
+    match &forms[0].body {
+        FormBody::Composite { .. } => {
+            let member_lists: Vec<Vec<FormMember>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Composite { members } => members.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            BodySkeleton::Composite {
+                members: sequence_skeleton(
+                    &member_lists,
+                    bindings,
+                    variables,
+                    "member",
+                    BodyAtom::Member,
+                ),
+            }
+        }
+        FormBody::Atom { .. } => {
+            let effects: Vec<String> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Atom { effect, .. } => effect.clone(),
+                    _ => String::new(),
+                })
+                .collect();
+            let backends: Vec<String> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Atom { backend, .. } => backend.clone(),
+                    _ => String::new(),
+                })
+                .collect();
+            let params: Vec<Vec<String>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Atom { params, .. } => params.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            let fields: Vec<Vec<String>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Atom { fields, .. } => fields.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            BodySkeleton::Atom {
+                effect: scalar_skeleton(&effects, bindings, variables, "effect", BodyAtom::Text),
+                backend: scalar_skeleton(&backends, bindings, variables, "backend", BodyAtom::Text),
+                params: sequence_skeleton(&params, bindings, variables, "param", BodyAtom::Text),
+                fields: sequence_skeleton(&fields, bindings, variables, "field", BodyAtom::Text),
+            }
+        }
+        FormBody::Core { .. } => {
+            let parents: Vec<Option<String>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Core { parent, .. } => parent.clone(),
+                    _ => None,
+                })
+                .collect();
+            let requirements: Vec<Vec<(String, String)>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Core { requirements, .. } => requirements.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            let observation: Vec<Vec<String>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Core { observation, .. } => observation.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            BodySkeleton::Core {
+                parent: scalar_skeleton(&parents, bindings, variables, "parent", BodyAtom::Parent),
+                requirements: sequence_skeleton(
+                    &requirements,
+                    bindings,
+                    variables,
+                    "requirement",
+                    |(slot, obligation)| BodyAtom::Requirement(slot, obligation),
+                ),
+                observation: sequence_skeleton(
+                    &observation,
+                    bindings,
+                    variables,
+                    "observation",
+                    BodyAtom::Text,
+                ),
+            }
+        }
+        FormBody::Spatial => BodySkeleton::Spatial,
+        FormBody::Kinetic => BodySkeleton::Kinetic,
+        FormBody::Learned { .. } => {
+            let constraints: Vec<Vec<String>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Learned { constraints, .. } => constraints.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            let phases: Vec<Vec<String>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Learned { phases, .. } => phases.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            let tokens: Vec<Vec<String>> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Learned { tokens, .. } => tokens.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            let expressions: Vec<String> = forms
+                .iter()
+                .map(|form| match &form.body {
+                    FormBody::Learned { expression, .. } => expression.clone(),
+                    _ => String::new(),
+                })
+                .collect();
+            BodySkeleton::Learned {
+                constraints: sequence_skeleton(
+                    &constraints,
+                    bindings,
+                    variables,
+                    "constraint",
+                    BodyAtom::Text,
+                ),
+                phases: sequence_skeleton(&phases, bindings, variables, "phase", BodyAtom::Text),
+                tokens: sequence_skeleton(&tokens, bindings, variables, "token", BodyAtom::Text),
+                expression: scalar_skeleton(
+                    &expressions,
+                    bindings,
+                    variables,
+                    "expression",
+                    BodyAtom::Text,
+                ),
+            }
+        }
+    }
+}
+
+fn intersect_scopes(forms: &[&FormSpec]) -> FormScope {
+    let mut excludes: Vec<String> = forms
+        .iter()
+        .flat_map(|form| form.scope.excludes.iter().cloned())
+        .collect();
+    excludes.sort();
+    excludes.dedup();
+    let falsifiers: BTreeSet<String> = forms
+        .iter()
+        .map(|form| form.scope.falsifier.clone())
+        .collect();
+    let falsifier = if falsifiers.len() == 1 {
+        falsifiers.into_iter().next().unwrap_or_default()
+    } else {
+        format!(
+            "any parent falsifier revises the higher form: {}",
+            falsifiers.into_iter().collect::<Vec<_>>().join(" | ")
+        )
+    };
+    FormScope {
+        excludes,
+        falsifier,
+    }
+}
+
+fn form_conflicts_with(form: &FormSpec, token: &str) -> bool {
+    form.id.eq_ignore_ascii_case(token)
+        || form
+            .slots
+            .iter()
+            .any(|slot| slot.name.eq_ignore_ascii_case(token))
+        || form
+            .effects
+            .iter()
+            .any(|effect| effect.eq_ignore_ascii_case(token))
+        || form
+            .requires
+            .iter()
+            .any(|require| require.eq_ignore_ascii_case(token))
+}
+
+fn derive_scope_conflicts(forms: &[&FormSpec]) -> Vec<ScopeConflict> {
+    let mut conflicts = Vec::new();
+    for source in forms {
+        for exclude in &source.scope.excludes {
+            let token = exclude.trim();
+            if token.is_empty() {
+                continue;
+            }
+            for target in forms {
+                if target.id == source.id {
+                    continue;
+                }
+                if form_conflicts_with(target, token) {
+                    conflicts.push(ScopeConflict {
+                        parent: source.id.clone(),
+                        excludes: token.to_string(),
+                        conflicts_with: target.id.clone(),
+                    });
+                }
+            }
+        }
+    }
+    conflicts.sort();
+    conflicts.dedup();
+    conflicts
+}
+
 /// Anti-unify any number of forms into one higher order of similar
-/// differences. Every parent keeps its own identity, body, provenance, scope
-/// and tier; the common structural core is the intersection, and every
-/// difference becomes a named variable bound per parent. `None` only when
-/// the set is empty.
+/// differences. Every parent keeps its own identity, provenance, scope and
+/// tier; the common structural core and body skeleton are shared, and every
+/// difference becomes a named variable bound per parent. `None` only when the
+/// set is empty.
 pub fn anti_unify_all(forms: &[&FormSpec], id: impl Into<String>) -> Option<HigherForm> {
     let parents = parent_ids(forms);
     if parents.is_empty() {
@@ -495,6 +1013,11 @@ pub fn anti_unify_all(forms: &[&FormSpec], id: impl Into<String>) -> Option<High
         FormAtom::Obligation,
     );
 
+    let mut body_variables = Vec::new();
+    let body = body_skeleton(forms, &parents, &mut body_variables);
+    let scope = intersect_scopes(forms);
+    let scope_conflicts = derive_scope_conflicts(forms);
+
     let mut parent_map = BTreeMap::new();
     for (parent_id, form) in &parents {
         parent_map.insert(
@@ -502,7 +1025,6 @@ pub fn anti_unify_all(forms: &[&FormSpec], id: impl Into<String>) -> Option<High
             HigherParent {
                 id: parent_id.clone(),
                 scheme: form.scheme.clone(),
-                body: form.body.clone(),
                 defaults: form.defaults.clone(),
                 styles: form.styles.clone(),
                 scope: form.scope.clone(),
@@ -523,6 +1045,10 @@ pub fn anti_unify_all(forms: &[&FormSpec], id: impl Into<String>) -> Option<High
         common_order,
         common_guards,
         common_obligations,
+        body,
+        body_variables,
+        scope,
+        scope_conflicts,
         variables,
         parents: parent_map,
     })
@@ -621,6 +1147,351 @@ fn push_form_fields(grid: &mut DistinctionGrid, fields: &FormFields<'_>) {
     }
 }
 
+fn common_text_has_contact(item: &SkeletonItem<String>) -> bool {
+    matches!(item, SkeletonItem::Common(text) if !text.is_empty())
+}
+
+fn body_skeleton_has_contact(body: &BodySkeleton) -> bool {
+    match body {
+        BodySkeleton::Composite { members } => members
+            .iter()
+            .any(|item| matches!(item, SkeletonItem::Common(_))),
+        BodySkeleton::Atom {
+            effect,
+            backend,
+            params,
+            fields,
+        } => {
+            common_text_has_contact(effect)
+                || common_text_has_contact(backend)
+                || params.iter().any(common_text_has_contact)
+                || fields.iter().any(common_text_has_contact)
+        }
+        BodySkeleton::Core {
+            parent,
+            requirements,
+            observation,
+        } => {
+            matches!(parent, SkeletonItem::Common(Some(_)))
+                || requirements
+                    .iter()
+                    .any(|item| matches!(item, SkeletonItem::Common((slot, obligation)) if !slot.is_empty() || !obligation.is_empty()))
+                || observation.iter().any(common_text_has_contact)
+        }
+        BodySkeleton::Spatial | BodySkeleton::Kinetic => false,
+        BodySkeleton::Learned {
+            constraints,
+            phases,
+            tokens,
+            expression,
+        } => {
+            common_text_has_contact(expression)
+                || constraints.iter().any(common_text_has_contact)
+                || phases.iter().any(common_text_has_contact)
+                || tokens.iter().any(common_text_has_contact)
+        }
+        BodySkeleton::Whole(item) => matches!(item, SkeletonItem::Common(_)),
+    }
+}
+
+fn push_body_sequence_grid(
+    grid: &mut DistinctionGrid,
+    field: &str,
+    items: &[SkeletonItem<String>],
+) {
+    if !items.iter().any(common_text_has_contact) {
+        return;
+    }
+    grid.insert(&["field", "body", field], "group", false);
+    for (index, item) in items.iter().enumerate() {
+        if let SkeletonItem::Common(text) = item
+            && !text.is_empty()
+        {
+            grid.insert_owned(
+                vec![
+                    "field".to_string(),
+                    "body".to_string(),
+                    field.to_string(),
+                    index.to_string(),
+                ],
+                text.clone(),
+                true,
+            );
+        }
+    }
+}
+
+fn push_form_body_grid(grid: &mut DistinctionGrid, body: &FormBody) {
+    grid.insert(&["field", "body"], body_variant(body), false);
+    match body {
+        FormBody::Composite { members } => {
+            if !members.is_empty() {
+                grid.insert(&["field", "body", "member"], "group", false);
+            }
+            for (index, member) in members.iter().enumerate() {
+                grid.insert_owned(
+                    vec![
+                        "field".to_string(),
+                        "body".to_string(),
+                        "member".to_string(),
+                        index.to_string(),
+                    ],
+                    member_label(member),
+                    true,
+                );
+            }
+        }
+        FormBody::Atom {
+            effect,
+            backend,
+            params,
+            fields,
+        } => {
+            if !effect.is_empty() {
+                grid.insert(&["field", "body", "effect"], effect, true);
+            }
+            if !backend.is_empty() {
+                grid.insert(&["field", "body", "backend"], backend, true);
+            }
+            if !params.is_empty() {
+                grid.insert(&["field", "body", "param"], "group", false);
+            }
+            for (index, param) in params.iter().enumerate() {
+                if !param.is_empty() {
+                    grid.insert_owned(
+                        vec![
+                            "field".to_string(),
+                            "body".to_string(),
+                            "param".to_string(),
+                            index.to_string(),
+                        ],
+                        param.clone(),
+                        true,
+                    );
+                }
+            }
+            if !fields.is_empty() {
+                grid.insert(&["field", "body", "field"], "group", false);
+            }
+            for (index, field) in fields.iter().enumerate() {
+                if !field.is_empty() {
+                    grid.insert_owned(
+                        vec![
+                            "field".to_string(),
+                            "body".to_string(),
+                            "field".to_string(),
+                            index.to_string(),
+                        ],
+                        field.clone(),
+                        true,
+                    );
+                }
+            }
+        }
+        FormBody::Core {
+            parent,
+            requirements,
+            observation,
+        } => {
+            if let Some(parent) = parent {
+                grid.insert(&["field", "body", "parent"], parent, true);
+            }
+            if !requirements.is_empty() {
+                grid.insert(&["field", "body", "requirement"], "group", false);
+            }
+            for (index, (slot, obligation)) in requirements.iter().enumerate() {
+                grid.insert_owned(
+                    vec![
+                        "field".to_string(),
+                        "body".to_string(),
+                        "requirement".to_string(),
+                        index.to_string(),
+                    ],
+                    format!("{slot}:{obligation}"),
+                    true,
+                );
+            }
+            if !observation.is_empty() {
+                grid.insert(&["field", "body", "observation"], "group", false);
+            }
+            for (index, item) in observation.iter().enumerate() {
+                if !item.is_empty() {
+                    grid.insert_owned(
+                        vec![
+                            "field".to_string(),
+                            "body".to_string(),
+                            "observation".to_string(),
+                            index.to_string(),
+                        ],
+                        item.clone(),
+                        true,
+                    );
+                }
+            }
+        }
+        FormBody::Learned {
+            constraints,
+            phases,
+            tokens,
+            expression,
+        } => {
+            if !expression.is_empty() {
+                grid.insert(&["field", "body", "expression"], expression, true);
+            }
+            for (field, items) in [
+                ("constraint", constraints),
+                ("phase", phases),
+                ("token", tokens),
+            ] {
+                if items.is_empty() {
+                    continue;
+                }
+                grid.insert(&["field", "body", field], "group", false);
+                for (index, item) in items.iter().enumerate() {
+                    if !item.is_empty() {
+                        grid.insert_owned(
+                            vec![
+                                "field".to_string(),
+                                "body".to_string(),
+                                field.to_string(),
+                                index.to_string(),
+                            ],
+                            item.clone(),
+                            true,
+                        );
+                    }
+                }
+            }
+        }
+        FormBody::Spatial | FormBody::Kinetic => {}
+    }
+}
+
+fn push_body_skeleton_grid(grid: &mut DistinctionGrid, body: &BodySkeleton) {
+    if let BodySkeleton::Whole(SkeletonItem::Common(body)) = body {
+        push_form_body_grid(grid, body);
+        return;
+    }
+    let variant = match body {
+        BodySkeleton::Composite { .. } => "composite",
+        BodySkeleton::Atom { .. } => "atom",
+        BodySkeleton::Core { .. } => "core",
+        BodySkeleton::Spatial => "spatial",
+        BodySkeleton::Kinetic => "kinetic",
+        BodySkeleton::Learned { .. } => "learned",
+        BodySkeleton::Whole(_) => "mixed",
+    };
+    grid.insert(&["field", "body"], variant, false);
+    match body {
+        BodySkeleton::Composite { members } => {
+            if !members
+                .iter()
+                .any(|item| matches!(item, SkeletonItem::Common(_)))
+            {
+                return;
+            }
+            grid.insert(&["field", "body", "member"], "group", false);
+            for (index, item) in members.iter().enumerate() {
+                if let SkeletonItem::Common(member) = item {
+                    grid.insert_owned(
+                        vec![
+                            "field".to_string(),
+                            "body".to_string(),
+                            "member".to_string(),
+                            index.to_string(),
+                        ],
+                        member_label(member),
+                        true,
+                    );
+                }
+            }
+        }
+        BodySkeleton::Atom {
+            effect,
+            backend,
+            params,
+            fields,
+        } => {
+            if let SkeletonItem::Common(effect) = effect
+                && !effect.is_empty()
+            {
+                grid.insert(&["field", "body", "effect"], effect, true);
+            }
+            if let SkeletonItem::Common(backend) = backend
+                && !backend.is_empty()
+            {
+                grid.insert(&["field", "body", "backend"], backend, true);
+            }
+            push_body_sequence_grid(grid, "param", params);
+            push_body_sequence_grid(grid, "field", fields);
+        }
+        BodySkeleton::Core {
+            parent,
+            requirements,
+            observation,
+        } => {
+            if let SkeletonItem::Common(Some(parent)) = parent {
+                grid.insert(&["field", "body", "parent"], parent, true);
+            }
+            if requirements
+                .iter()
+                .any(|item| matches!(item, SkeletonItem::Common((slot, obligation)) if !slot.is_empty() || !obligation.is_empty()))
+            {
+                grid.insert(&["field", "body", "requirement"], "group", false);
+                for (index, item) in requirements.iter().enumerate() {
+                    if let SkeletonItem::Common((slot, obligation)) = item {
+                        grid.insert_owned(
+                            vec![
+                                "field".to_string(),
+                                "body".to_string(),
+                                "requirement".to_string(),
+                                index.to_string(),
+                            ],
+                            format!("{slot}:{obligation}"),
+                            true,
+                        );
+                    }
+                }
+            }
+            if observation.iter().any(common_text_has_contact) {
+                grid.insert(&["field", "body", "observation"], "group", false);
+                for (index, item) in observation.iter().enumerate() {
+                    if let SkeletonItem::Common(text) = item
+                        && !text.is_empty()
+                    {
+                        grid.insert_owned(
+                            vec![
+                                "field".to_string(),
+                                "body".to_string(),
+                                "observation".to_string(),
+                                index.to_string(),
+                            ],
+                            text.clone(),
+                            true,
+                        );
+                    }
+                }
+            }
+        }
+        BodySkeleton::Learned {
+            constraints,
+            phases,
+            tokens,
+            expression,
+        } => {
+            if let SkeletonItem::Common(expression) = expression
+                && !expression.is_empty()
+            {
+                grid.insert(&["field", "body", "expression"], expression, true);
+            }
+            push_body_sequence_grid(grid, "constraint", constraints);
+            push_body_sequence_grid(grid, "phase", phases);
+            push_body_sequence_grid(grid, "token", tokens);
+        }
+        BodySkeleton::Spatial | BodySkeleton::Kinetic | BodySkeleton::Whole(_) => {}
+    }
+}
+
 /// The full form lowered to the one distinction grid.
 pub fn form_grid(form: &FormSpec) -> DistinctionGrid {
     let mut grid = DistinctionGrid::new();
@@ -636,6 +1507,7 @@ pub fn form_grid(form: &FormSpec) -> DistinctionGrid {
             obligations: &form.obligations,
         },
     );
+    push_form_body_grid(&mut grid, &form.body);
     grid
 }
 
@@ -689,6 +1561,159 @@ impl crate::order::Distinction for FormSpec {
 
     fn differences(higher: &HigherForm) -> usize {
         higher.differences()
+    }
+
+    fn conflict(higher: &HigherForm) -> Option<String> {
+        if higher.scope_conflicts.is_empty() {
+            return None;
+        }
+        Some(
+            higher
+                .scope_conflicts
+                .iter()
+                .map(|conflict| {
+                    format!(
+                        "`{}` excludes `{}` from `{}`",
+                        conflict.parent, conflict.excludes, conflict.conflicts_with
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    }
+}
+
+/// A difference variable of a second-order form: one grid atom bound per child
+/// connector (empty when that child does not carry the atom).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridDifferenceVariable {
+    pub placeholder: String,
+    pub kind: &'static str,
+    pub values: BTreeMap<String, Vec<String>>,
+}
+
+/// An explicit order of orders: the join of first-order connectors. Its
+/// children are whole connectors, and its differences are differences of
+/// differences, not lattice containment alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecondOrderForm {
+    pub id: String,
+    pub level: usize,
+    pub tier: FormTier,
+    pub common: DistinctionGrid,
+    pub differences: Vec<GridDifferenceVariable>,
+    pub children: BTreeMap<String, HigherForm>,
+}
+
+impl SecondOrderForm {
+    /// The child connector ids (the second-order parents).
+    pub fn child_ids(&self) -> Vec<String> {
+        self.children.keys().cloned().collect()
+    }
+}
+
+impl crate::order::Distinction for HigherForm {
+    type Form = SecondOrderForm;
+    type Key = String;
+
+    fn key(&self) -> String {
+        self.difference_key()
+    }
+
+    fn grid(&self) -> DistinctionGrid {
+        HigherForm::grid(self)
+    }
+
+    fn form_grid(form: &SecondOrderForm) -> DistinctionGrid {
+        form.common.clone()
+    }
+
+    fn enfold(members: &[HigherForm]) -> Option<SecondOrderForm> {
+        if members.len() < 2 {
+            return None;
+        }
+        let grids: Vec<DistinctionGrid> = members.iter().map(HigherForm::grid).collect();
+        let grid_refs: Vec<&DistinctionGrid> = grids.iter().collect();
+        let common = DistinctionGrid::common(&grid_refs);
+        let common_atoms = common.atoms();
+        if common_atoms.is_empty() {
+            return None;
+        }
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+        let mut children = BTreeMap::new();
+        let mut child_ids = Vec::new();
+        for member in members {
+            let count = seen.entry(member.id.clone()).or_insert(0);
+            *count += 1;
+            let id = if *count == 1 {
+                member.id.clone()
+            } else {
+                format!("{}#{}", member.id, count)
+            };
+            child_ids.push(id.clone());
+            children.insert(id, member.clone());
+        }
+        let mut all_atoms: BTreeSet<String> = BTreeSet::new();
+        for grid in &grids {
+            all_atoms.extend(grid.atoms());
+        }
+        let mut differences = Vec::new();
+        for atom in all_atoms {
+            if common_atoms.contains(&atom) {
+                continue;
+            }
+            let mut values = BTreeMap::new();
+            for (id, grid) in child_ids.iter().zip(&grids) {
+                let present = grid.atoms().contains(&atom);
+                values.insert(
+                    id.clone(),
+                    if present {
+                        vec![atom.clone()]
+                    } else {
+                        Vec::new()
+                    },
+                );
+            }
+            differences.push(GridDifferenceVariable {
+                placeholder: format!("difference#{}", differences.len()),
+                kind: "atom",
+                values,
+            });
+        }
+        let mut ids: Vec<String> = child_ids.clone();
+        ids.sort();
+        let tier = if members
+            .iter()
+            .any(|member| member.tier == FormTier::Hypothetical)
+        {
+            FormTier::Hypothetical
+        } else {
+            FormTier::Inferred
+        };
+        Some(SecondOrderForm {
+            id: format!("order_{:016x}", fnv1a64(ids.join("|").as_bytes())),
+            level: 2,
+            tier,
+            common,
+            differences,
+            children,
+        })
+    }
+
+    fn unfold(form: &SecondOrderForm, member: &HigherForm) -> Option<HigherForm> {
+        let want = member.difference_key();
+        form.children
+            .values()
+            .find(|child| child.difference_key() == want)
+            .cloned()
+    }
+
+    fn is_vacuous(form: &SecondOrderForm) -> bool {
+        form.common.atoms().is_empty()
+    }
+
+    fn differences(form: &SecondOrderForm) -> usize {
+        form.differences.len()
     }
 }
 
@@ -843,15 +1868,180 @@ mod tests {
     #[test]
     fn an_unrelated_form_is_named_uncovered_not_dropped() {
         let catalog = FormCatalog::from_context(&LearnedContext::default());
-        let game = catalog.find("game_loop").unwrap().clone();
+        let unrelated = sample_form("unrelated", "effect_unrelated");
         let maze = catalog.find("maze").unwrap().clone();
         let collect = catalog.find("collect").unwrap().clone();
-        match highest_connecting_form(&[game.clone(), maze, collect]) {
+        match highest_connecting_form(&[unrelated.clone(), maze, collect]) {
             Highest::Found(found) => {
                 assert_eq!(found.members.len(), 2);
-                assert_eq!(found.uncovered, vec![form_key(&game).0]);
+                assert_eq!(found.uncovered, vec![form_key(&unrelated).0]);
             }
             other => panic!("expected the shared core with a gap, got {other:?}"),
+        }
+    }
+
+    fn member(component: &str, obligation: &str) -> FormMember {
+        FormMember {
+            component: component.to_string(),
+            obligation: obligation.to_string(),
+            realization: format!("template:{component}"),
+            support: vec![format!("support:{obligation}")],
+        }
+    }
+
+    fn body_form(id: &str, members: Vec<FormMember>) -> FormSpec {
+        let mut form = FormSpec::new(
+            id,
+            FormScheme::Composite,
+            FormBody::Composite { members },
+            FormTier::Builtin,
+        );
+        form.obligations = vec![format!("{id}_obligation")];
+        form
+    }
+
+    #[test]
+    fn body_skeleton_generalizes_members_and_reconstructs_exactly() {
+        let shared = member("render", "writes the frame");
+        let left = body_form(
+            "left_body",
+            vec![shared.clone(), member("input", "reads keys")],
+        );
+        let right = body_form(
+            "right_body",
+            vec![
+                shared.clone(),
+                member("state", "stores progress"),
+                member("score", "adds points"),
+            ],
+        );
+        let higher = anti_unify(&left, &right, "higher_body");
+        assert!(
+            !higher.body_variables.is_empty(),
+            "differing body members become explicit differences"
+        );
+        let body_grid = higher.grid();
+        assert!(
+            body_grid
+                .atoms()
+                .iter()
+                .any(|atom| atom.contains(&member_label(&shared))),
+            "a common body member is a point of contact"
+        );
+        assert_eq!(higher.unfold("left_body").unwrap().body, left.body);
+        assert_eq!(higher.unfold("right_body").unwrap().body, right.body);
+    }
+
+    #[test]
+    fn a_shared_body_member_alone_connects_two_forms() {
+        let shared = member("render", "writes the frame");
+        let left = body_form("left_only_body", vec![shared.clone()]);
+        let right = body_form("right_only_body", vec![shared]);
+        match highest_connecting_form(&[left, right]) {
+            Highest::Found(found) => {
+                assert_eq!(found.members.len(), 2);
+                assert!(!HigherForm::is_vacuous(&found.form));
+            }
+            other => panic!("expected the shared body member to connect, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scope_intersection_unions_exclusions_and_restores_parent_scope() {
+        let mut left = sample_form("left_scope", "e1");
+        left.scope = FormScope {
+            excludes: vec!["quantum".to_string(), "z".to_string()],
+            falsifier: "left counterexample".to_string(),
+        };
+        let mut right = sample_form("right_scope", "e2");
+        right.scope = FormScope {
+            excludes: vec!["classical".to_string(), "z".to_string()],
+            falsifier: "right counterexample".to_string(),
+        };
+        let higher = anti_unify(&left, &right, "higher_scope");
+        assert_eq!(
+            higher.scope.excludes,
+            vec![
+                "classical".to_string(),
+                "quantum".to_string(),
+                "z".to_string()
+            ]
+        );
+        assert!(higher.scope.falsifier.contains("any parent falsifier"));
+        assert!(higher.scope_conflicts.is_empty());
+        assert_eq!(higher.unfold("left_scope").unwrap().scope, left.scope);
+        assert_eq!(higher.unfold("right_scope").unwrap().scope, right.scope);
+    }
+
+    #[test]
+    fn a_scope_that_excludes_another_parent_is_a_named_conflict() {
+        let mut left = sample_form("alpha", "shared_one");
+        left.scope.excludes = vec!["beta".to_string()];
+        let right = sample_form("beta", "shared_two");
+        let direct = anti_unify(&left, &right, "higher_conflict");
+        assert_eq!(direct.scope_conflicts.len(), 1);
+        assert_eq!(direct.scope_conflicts[0].parent, "alpha");
+        assert_eq!(direct.scope_conflicts[0].conflicts_with, "beta");
+        match highest_connecting_form(&[left, right]) {
+            Highest::Refused(crate::order::Refusal::Conflict { reason, .. }) => {
+                assert!(
+                    reason.contains("alpha") && reason.contains("beta"),
+                    "{reason}"
+                );
+            }
+            other => panic!("expected a scope conflict refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn first_order_connectors_enfold_into_a_second_order_form() {
+        let left = body_form(
+            "left_order",
+            vec![
+                member("render", "writes"),
+                FormMember {
+                    component: "shared".to_string(),
+                    obligation: "one".to_string(),
+                    realization: "template:shared".to_string(),
+                    support: vec![],
+                },
+            ],
+        );
+        let right = body_form(
+            "right_order",
+            vec![
+                member("state", "stores"),
+                FormMember {
+                    component: "shared".to_string(),
+                    obligation: "two".to_string(),
+                    realization: "template:shared".to_string(),
+                    support: vec![],
+                },
+            ],
+        );
+        let mut a = left.clone();
+        a.effects = vec!["loop".to_string(), "render".to_string()];
+        let mut b = right.clone();
+        b.effects = vec!["loop".to_string(), "render".to_string()];
+        let first = anti_unify(&a, &b, "first_order");
+        let mut c = left;
+        c.effects = vec!["loop".to_string(), "state".to_string()];
+        let mut d = right;
+        d.effects = vec!["loop".to_string(), "state".to_string()];
+        let second = anti_unify(&c, &d, "second_order_child");
+        match crate::order::highest(&[first.clone(), second.clone()]) {
+            Highest::Found(found) => {
+                assert_eq!(found.members.len(), 2);
+                assert!(!found.form.common.atoms().is_empty());
+                assert!(!found.form.differences.is_empty());
+                for child in [&first, &second] {
+                    let rebuilt =
+                        <HigherForm as crate::order::Distinction>::unfold(&found.form, child)
+                            .expect("child unfolds");
+                    assert_eq!(rebuilt.difference_key(), child.difference_key());
+                }
+            }
+            other => panic!("expected one second-order connector, got {other:?}"),
         }
     }
 

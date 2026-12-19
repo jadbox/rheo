@@ -1,17 +1,22 @@
 //! The order-of-orders query surface over one verified snapshot.
 //!
-//! One report covers `Found`, `Frontier` and `Refused`: the common core, the
-//! difference table, parent bindings with provenance and tier, uncovered
-//! members, the order digest/height, and a truthful active-information
-//! receipt (an order query attaches no plan or answer digest, so the
-//! connector is advisory until a consumer selects it).
+//! One report covers `Found`, `Frontier` and `Refused`: the common core, body
+//! skeleton, scope and conflicts, difference table, parent bindings with
+//! provenance and tier, uncovered members, the order digest/height, and a
+//! truthful active-information receipt. With a consumer plan each connector is
+//! ranked by the artifact-projection counterfactual; without one it is
+//! honestly `not_selected`.
 
 use crate::form_model::CompiledModelSnapshot;
 use rheo_reason::form_spec::FormCatalog;
-use rheo_reason::higher_form::{FormAtom, HigherForm, form_key};
+use rheo_reason::higher_form::{
+    BodySkeleton, FormAtom, HigherForm, SkeletonItem, form_key, member_label,
+};
+use rheo_reason::holomovement::ActiveInformationGraph;
 use rheo_reason::order::{Highest, Refusal};
+use rheo_reason::program_plan::ProgramPlan;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const CONNECT_SCHEMA: &str = "rheo-connect-report/v1";
 
@@ -77,6 +82,23 @@ pub struct ActiveInformationReceipt {
     pub causal: bool,
     pub witness: String,
     pub next: String,
+    pub baseline_digest: String,
+    pub counterfactual_digest: String,
+    pub changed_artifacts: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BodyReport {
+    pub variant: String,
+    pub common: Vec<String>,
+    pub differences: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ScopeConflictReport {
+    pub parent: String,
+    pub excludes: String,
+    pub conflicts_with: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -88,8 +110,12 @@ pub struct ConnectorReport {
     pub members: Vec<MemberRef>,
     pub uncovered: Vec<MemberRef>,
     pub common: CommonCoreReport,
+    pub body: BodyReport,
+    pub scope: ScopeReport,
+    pub scope_conflicts: Vec<ScopeConflictReport>,
     pub differences: Vec<DifferenceReport>,
     pub parents: Vec<ParentReport>,
+    pub active_information: ActiveInformationReceipt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -123,12 +149,78 @@ pub fn connect_report(
     snapshot: &CompiledModelSnapshot,
     targets: &[String],
 ) -> Result<ConnectReport, String> {
+    connect_report_with_plan(snapshot, targets, None)
+}
+
+/// The same report with an optional consumer plan: maximal connectors are
+/// ranked by whether removing them changes the plan's active-information
+/// artifact projection. Without a plan the receipt is honestly `not_selected`.
+pub fn connect_report_with_plan(
+    snapshot: &CompiledModelSnapshot,
+    targets: &[String],
+    plan: Option<&ProgramPlan>,
+) -> Result<ConnectReport, String> {
+    let graph = plan.map(ActiveInformationGraph::from_plan).transpose()?;
     build_connect_report(
         &snapshot.compiled.catalog,
         targets,
         &snapshot.snapshot_digest,
         &snapshot.holomovement_digest,
+        graph.as_ref(),
     )
+}
+
+/// Plan a request through the snapshot and rank the connectors against it.
+pub fn connect_report_for_request(
+    snapshot: &CompiledModelSnapshot,
+    targets: &[String],
+    request: Option<&str>,
+) -> Result<ConnectReport, String> {
+    match request {
+        Some(request) => {
+            let plan = snapshot.plan_program(request)?;
+            connect_report_with_plan(snapshot, targets, Some(&plan))
+        }
+        None => connect_report(snapshot, targets),
+    }
+}
+
+fn not_selected_receipt() -> ActiveInformationReceipt {
+    ActiveInformationReceipt {
+        status: "not_selected".to_string(),
+        causal: false,
+        witness: "no plan, answer or test digest is attached to this order query".to_string(),
+        next:
+            "attach a consumer plan (`--plan`) and rank maximal connectors by counterfactual digest"
+                .to_string(),
+        baseline_digest: String::new(),
+        counterfactual_digest: String::new(),
+        changed_artifacts: Vec::new(),
+    }
+}
+
+fn connector_receipt(
+    higher: &HigherForm,
+    graph: Option<&ActiveInformationGraph>,
+) -> ActiveInformationReceipt {
+    let Some(graph) = graph else {
+        return not_selected_receipt();
+    };
+    let parent_premises: Vec<String> = higher
+        .parents
+        .keys()
+        .map(|parent| format!("form:{parent}"))
+        .collect();
+    let counter = graph.counterfactual_connector(&higher.id, &parent_premises);
+    ActiveInformationReceipt {
+        status: counter.status,
+        causal: counter.causal,
+        witness: counter.witness,
+        next: "ranked by the plan artifact counterfactual".to_string(),
+        baseline_digest: counter.baseline_digest,
+        counterfactual_digest: counter.counterfactual_digest,
+        changed_artifacts: counter.changed_artifacts,
+    }
 }
 
 fn build_connect_report(
@@ -136,6 +228,7 @@ fn build_connect_report(
     targets: &[String],
     snapshot_digest: &str,
     holomovement_digest: &str,
+    graph: Option<&ActiveInformationGraph>,
 ) -> Result<ConnectReport, String> {
     let mut forms = Vec::new();
     let mut requested: Vec<MemberRef> = Vec::new();
@@ -162,13 +255,6 @@ fn build_connect_report(
     let lattice = rheo_reason::order::build_lattice(&forms);
     let order_digest = lattice.digest();
     let order_height = lattice.height();
-    let active_information = ActiveInformationReceipt {
-        status: "not_selected".to_string(),
-        causal: false,
-        witness: "no plan, answer or test digest is attached to this order query".to_string(),
-        next: "attach a consumer plan and rank maximal connectors by counterfactual digest"
-            .to_string(),
-    };
 
     let (status, connector, frontier, refusal) = match rheo_reason::order::highest(&forms) {
         Highest::Found(found) => (
@@ -178,6 +264,7 @@ fn build_connect_report(
                 &found.members,
                 &found.uncovered,
                 &key_to_id,
+                graph,
             )),
             Vec::new(),
             None,
@@ -188,7 +275,13 @@ fn build_connect_report(
             items
                 .into_iter()
                 .map(|found| {
-                    connector_report(&found.form, &found.members, &found.uncovered, &key_to_id)
+                    connector_report(
+                        &found.form,
+                        &found.members,
+                        &found.uncovered,
+                        &key_to_id,
+                        graph,
+                    )
                 })
                 .collect(),
             None,
@@ -199,6 +292,46 @@ fn build_connect_report(
             Vec::new(),
             Some(refusal_report(&refusal, &key_to_id)),
         ),
+    };
+
+    let active_information = if graph.is_none() {
+        not_selected_receipt()
+    } else if let Some(connector) = &connector {
+        connector.active_information.clone()
+    } else if !frontier.is_empty() {
+        let mut causal_count = 0usize;
+        let mut changed = BTreeSet::new();
+        for connector in &frontier {
+            if connector.active_information.causal {
+                causal_count += 1;
+            }
+            changed.extend(
+                connector
+                    .active_information
+                    .changed_artifacts
+                    .iter()
+                    .cloned(),
+            );
+        }
+        ActiveInformationReceipt {
+            status: if causal_count > 0 {
+                "causal"
+            } else {
+                "advisory"
+            }
+            .to_string(),
+            causal: causal_count > 0,
+            witness: format!(
+                "{causal_count}/{} maximal connector(s) change the plan artifact projection",
+                frontier.len()
+            ),
+            next: "frontier remains incomparable; ranking does not collapse it".to_string(),
+            baseline_digest: String::new(),
+            counterfactual_digest: String::new(),
+            changed_artifacts: changed.into_iter().collect(),
+        }
+    } else {
+        not_selected_receipt()
     };
 
     Ok(ConnectReport {
@@ -228,6 +361,7 @@ fn connector_report(
     members: &[String],
     uncovered: &[String],
     key_to_id: &BTreeMap<String, String>,
+    graph: Option<&ActiveInformationGraph>,
 ) -> ConnectorReport {
     let parents = higher
         .parents
@@ -306,9 +440,111 @@ fn connector_report(
             .map(|key| member_ref(key, key_to_id))
             .collect(),
         common,
+        body: BodyReport {
+            variant: body_variant_label(&higher.body).to_string(),
+            common: body_common_labels(&higher.body),
+            differences: higher.body_variables.len(),
+        },
+        scope: ScopeReport {
+            excludes: higher.scope.excludes.clone(),
+            falsifier: higher.scope.falsifier.clone(),
+        },
+        scope_conflicts: higher
+            .scope_conflicts
+            .iter()
+            .map(|conflict| ScopeConflictReport {
+                parent: conflict.parent.clone(),
+                excludes: conflict.excludes.clone(),
+                conflicts_with: conflict.conflicts_with.clone(),
+            })
+            .collect(),
         differences,
         parents,
+        active_information: connector_receipt(higher, graph),
     }
+}
+
+fn body_variant_label(body: &BodySkeleton) -> &'static str {
+    match body {
+        BodySkeleton::Composite { .. } => "composite",
+        BodySkeleton::Atom { .. } => "atom",
+        BodySkeleton::Core { .. } => "core",
+        BodySkeleton::Spatial => "spatial",
+        BodySkeleton::Kinetic => "kinetic",
+        BodySkeleton::Learned { .. } => "learned",
+        BodySkeleton::Whole(_) => "mixed",
+    }
+}
+
+fn body_common_labels(body: &BodySkeleton) -> Vec<String> {
+    fn common_text(prefix: &str, item: &SkeletonItem<String>, out: &mut Vec<String>) {
+        if let SkeletonItem::Common(text) = item
+            && !text.is_empty()
+        {
+            out.push(format!("{prefix}:{text}"));
+        }
+    }
+    let mut out = Vec::new();
+    match body {
+        BodySkeleton::Composite { members } => {
+            for (index, item) in members.iter().enumerate() {
+                if let SkeletonItem::Common(member) = item {
+                    out.push(format!("member[{index}]:{}", member_label(member)));
+                }
+            }
+        }
+        BodySkeleton::Atom {
+            effect,
+            backend,
+            params,
+            fields,
+        } => {
+            common_text("effect", effect, &mut out);
+            common_text("backend", backend, &mut out);
+            for (index, item) in params.iter().enumerate() {
+                common_text(&format!("param[{index}]"), item, &mut out);
+            }
+            for (index, item) in fields.iter().enumerate() {
+                common_text(&format!("field[{index}]"), item, &mut out);
+            }
+        }
+        BodySkeleton::Core {
+            parent,
+            requirements,
+            observation,
+        } => {
+            if let SkeletonItem::Common(Some(parent)) = parent {
+                out.push(format!("parent:{parent}"));
+            }
+            for (index, item) in requirements.iter().enumerate() {
+                if let SkeletonItem::Common((slot, obligation)) = item {
+                    out.push(format!("requirement[{index}]:{slot}:{obligation}"));
+                }
+            }
+            for (index, item) in observation.iter().enumerate() {
+                common_text(&format!("observation[{index}]"), item, &mut out);
+            }
+        }
+        BodySkeleton::Spatial | BodySkeleton::Kinetic | BodySkeleton::Whole(_) => {}
+        BodySkeleton::Learned {
+            constraints,
+            phases,
+            tokens,
+            expression,
+        } => {
+            common_text("expression", expression, &mut out);
+            for (field, items) in [
+                ("constraint", constraints),
+                ("phase", phases),
+                ("token", tokens),
+            ] {
+                for (index, item) in items.iter().enumerate() {
+                    common_text(&format!("{field}[{index}]"), item, &mut out);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn atom_label(atom: &FormAtom) -> String {
@@ -371,6 +607,14 @@ fn refusal_report(
                 .map(|key| member_ref(key, key_to_id))
                 .collect();
         }
+        Refusal::Conflict { members, reason } => {
+            report.kind = "conflict".to_string();
+            report.members = members
+                .iter()
+                .map(|key| member_ref(key, key_to_id))
+                .collect();
+            report.reason = Some(reason.clone());
+        }
         Refusal::MalformedGrid { member, reason } => {
             report.kind = "malformed_grid".to_string();
             report.member = Some(member_ref(member, key_to_id));
@@ -408,7 +652,7 @@ mod tests {
             guide_digests: BTreeMap::new(),
         };
         let targets: Vec<String> = targets.iter().map(|target| (*target).to_string()).collect();
-        build_connect_report(&catalog, &targets, "snap_test", "holon_test").expect("report")
+        build_connect_report(&catalog, &targets, "snap_test", "holon_test", None).expect("report")
     }
 
     #[test]
@@ -435,6 +679,9 @@ mod tests {
         assert_eq!(connector.parents.len(), 3);
         assert_eq!(connector.differences.len(), 1);
         assert_eq!(connector.differences[0].values["a"], vec!["effect:render"]);
+        assert_eq!(connector.body.variant, "kinetic");
+        assert!(connector.scope_conflicts.is_empty());
+        assert_eq!(connector.active_information.status, "not_selected");
     }
 
     #[test]
@@ -491,9 +738,64 @@ mod tests {
         assert!(!refusal.distinguishing.is_empty());
 
         let catalog = FormCatalog::from_context(&LearnedContext::default());
-        let error = build_connect_report(&catalog, &["unknown_form".to_string()], "", "")
+        let error = build_connect_report(&catalog, &["unknown_form".to_string()], "", "", None)
             .expect_err("unknown target refuses");
         assert!(error.contains("unknown_form"), "{error}");
+    }
+
+    #[test]
+    fn connect_ranks_connectors_by_plan_counterfactual() {
+        let catalog = FormCatalog::from_context(&LearnedContext::default());
+        let plan = rheo_reason::program_plan::plan_program_with_learned(
+            "a 12x12 maze where a player moves with arrow keys and avoids walls",
+            &LearnedContext::default(),
+        )
+        .expect("plan");
+        let graph = ActiveInformationGraph::from_plan(&plan).expect("active graph");
+        let causal = build_connect_report(
+            &catalog,
+            &["game_loop".to_string(), "maze".to_string()],
+            "snap_test",
+            "holon_test",
+            Some(&graph),
+        )
+        .expect("causal report");
+        assert_eq!(causal.status, "found");
+        assert!(
+            causal.active_information.causal,
+            "{:?}",
+            causal.active_information
+        );
+        assert_ne!(
+            causal.active_information.baseline_digest,
+            causal.active_information.counterfactual_digest
+        );
+        assert!(!causal.active_information.changed_artifacts.is_empty());
+
+        let mut a = synth("a", &["only_shared"]);
+        a.obligations = vec!["a_keeps".to_string()];
+        let mut b = synth("b", &["only_shared"]);
+        b.obligations = vec!["b_keeps".to_string()];
+        let advisory = build_connect_report(
+            &FormCatalog {
+                builtin: vec![a, b],
+                learned: Vec::new(),
+                guide_digests: BTreeMap::new(),
+            },
+            &["a".to_string(), "b".to_string()],
+            "snap_test",
+            "holon_test",
+            Some(&graph),
+        )
+        .expect("advisory report");
+        assert_eq!(advisory.status, "found");
+        assert!(!advisory.active_information.causal);
+        assert_eq!(advisory.active_information.status, "advisory");
+        assert_eq!(
+            advisory.active_information.baseline_digest,
+            advisory.active_information.counterfactual_digest
+        );
+        assert!(advisory.active_information.changed_artifacts.is_empty());
     }
 
     #[test]

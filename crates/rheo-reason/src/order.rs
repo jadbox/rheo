@@ -194,6 +194,13 @@ pub trait Distinction: Sized + Clone + Debug {
 
     /// Number of explicit difference variables in the connector.
     fn differences(form: &Self::Form) -> usize;
+
+    /// A named conflict that makes the join unusable (for example a
+    /// contradictory scope). The default is no conflict.
+    fn conflict(form: &Self::Form) -> Option<String> {
+        let _ = form;
+        None
+    }
 }
 
 /// A verified connector and the members it reconstructs.
@@ -235,6 +242,11 @@ where
     },
     /// A shared atom did not yield a join: the adapter's grid is unsound.
     NotConnected { members: Vec<D::Key> },
+    /// The join exists but is unusable because of a named conflict.
+    Conflict {
+        members: Vec<D::Key>,
+        reason: String,
+    },
     /// A member grid was not rooted or not prefix-closed.
     MalformedGrid {
         member: D::Key,
@@ -342,22 +354,34 @@ fn node_id<K: Debug>(prefix: &str, members: &[K]) -> String {
     format!("{prefix}_{:016x}", fnv1a64(payload.as_bytes()))
 }
 
+/// The outcome of trying to build the n-ary connector for a set of members.
+enum JoinOutcome<D: Distinction>
+where
+    D::Form: Clone + Debug,
+    D::Key: Clone + Debug,
+{
+    Connected(Enfolded<D>),
+    NoCommon,
+    Conflict(String),
+    Lossy(D::Key),
+}
+
 /// Build the n-ary connector for `members`, verify every reconstruction, and
 /// name the first member that fails.
-fn connect<D: Distinction>(
-    members: &[D],
-    requested: &[D::Key],
-) -> Result<Option<Enfolded<D>>, D::Key> {
+fn connect<D: Distinction>(members: &[D], requested: &[D::Key]) -> JoinOutcome<D> {
     let Some(form) = D::enfold(members) else {
-        return Ok(None);
+        return JoinOutcome::NoCommon;
     };
     if D::is_vacuous(&form) {
-        return Ok(None);
+        return JoinOutcome::NoCommon;
+    }
+    if let Some(reason) = D::conflict(&form) {
+        return JoinOutcome::Conflict(reason);
     }
     for member in members {
         match D::unfold(&form, member) {
             Some(rebuilt) if D::key(&rebuilt) == D::key(member) => {}
-            _ => return Err(D::key(member)),
+            _ => return JoinOutcome::Lossy(D::key(member)),
         }
     }
     let member_keys: Vec<D::Key> = members.iter().map(D::key).collect();
@@ -366,11 +390,11 @@ fn connect<D: Distinction>(
         .filter(|key| !member_keys.contains(key))
         .cloned()
         .collect();
-    Ok(Some(Enfolded {
+    JoinOutcome::Connected(Enfolded {
         form,
         members: member_keys,
         uncovered,
-    }))
+    })
 }
 
 /// Deduplicate and sort members by identity key.
@@ -467,13 +491,19 @@ pub fn highest<D: Distinction>(members: &[D]) -> Highest<D> {
     for support in &maximal {
         let group: Vec<D> = support.iter().map(|&index| unique[index].clone()).collect();
         match connect(&group, &requested) {
-            Ok(Some(connector)) => connectors.push(connector),
-            Ok(None) => {
+            JoinOutcome::Connected(connector) => connectors.push(connector),
+            JoinOutcome::NoCommon => {
                 return Highest::Refused(Refusal::NotConnected {
                     members: group.iter().map(D::key).collect(),
                 });
             }
-            Err(member) => return Highest::Refused(Refusal::Lossy { member }),
+            JoinOutcome::Conflict(reason) => {
+                return Highest::Refused(Refusal::Conflict {
+                    members: group.iter().map(D::key).collect(),
+                    reason,
+                });
+            }
+            JoinOutcome::Lossy(member) => return Highest::Refused(Refusal::Lossy { member }),
         }
     }
     if connectors.len() == 1 {
@@ -535,7 +565,7 @@ pub fn build_lattice<D: Distinction>(members: &[D]) -> OrderLattice<D> {
         let group: Vec<D> = support.iter().map(|&index| unique[index].clone()).collect();
         let member_keys: Vec<D::Key> = group.iter().map(D::key).collect();
         match connect(&group, &requested) {
-            Ok(Some(connector)) => {
+            JoinOutcome::Connected(connector) => {
                 let grid = D::form_grid(&connector.form);
                 supports.push(member_keys.iter().cloned().collect());
                 nodes.push(LatticeNode {
@@ -547,10 +577,14 @@ pub fn build_lattice<D: Distinction>(members: &[D]) -> OrderLattice<D> {
                     connector: Some(connector.form),
                 });
             }
-            Ok(None) => refusals.push(Refusal::NotConnected {
+            JoinOutcome::NoCommon => refusals.push(Refusal::NotConnected {
                 members: member_keys,
             }),
-            Err(member) => refusals.push(Refusal::Lossy { member }),
+            JoinOutcome::Conflict(reason) => refusals.push(Refusal::Conflict {
+                members: member_keys,
+                reason,
+            }),
+            JoinOutcome::Lossy(member) => refusals.push(Refusal::Lossy { member }),
         }
     }
 

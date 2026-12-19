@@ -810,13 +810,51 @@ fn model_connect_reports_found_refusal_and_text() {
     );
     assert_eq!(parsed["active_information"]["causal"], false);
     assert_eq!(parsed["order_height"], 1);
+    assert_eq!(parsed["connector"]["body"]["variant"], "core");
+    assert_eq!(
+        parsed["connector"]["scope_conflicts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    let causal = run(
+        &[
+            "model",
+            "connect",
+            "game_loop",
+            "maze",
+            "--plan",
+            "a 12x12 maze where a player moves with arrow keys and avoids walls",
+            "--model-dir",
+            model_dir,
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        causal.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&causal.stdout),
+        String::from_utf8_lossy(&causal.stderr)
+    );
+    let parsed = json(&causal);
+    assert_eq!(parsed["status"], "found");
+    assert_eq!(parsed["active_information"]["causal"], true);
+    assert_eq!(parsed["active_information"]["status"], "causal");
+    assert!(
+        parsed["active_information"]["changed_artifacts"]
+            .as_array()
+            .is_some_and(|artifacts| !artifacts.is_empty())
+    );
 
     let refused = run(
         &[
             "model",
             "connect",
             "game_loop",
-            "maze",
+            "terminal_render",
             "--model-dir",
             model_dir,
             "--json",

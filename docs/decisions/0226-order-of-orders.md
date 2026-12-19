@@ -58,13 +58,27 @@ refusal) and **no silent omission** (every uncovered member is named).
    an intermediate; a node's level is one above its deepest child. One digest
    covers nodes and edges. The lattice is a projection, never a second truth.
 7. **Active information selects work, not truth.** A connector is the
-   *highest used form* only when removing it changes the plan/answer/test
-   digest. That is the existing `ActiveInformationGraph` counterfactual
-   (`remove_premise`); it is a separate selection layer over the order.
+   *highest used form* only when substituting it changes the artifact
+   projection (`ActiveInformationGraph::counterfactual_connector`). The
+   baseline is the plan with the connector organizing its covered parents'
+   artifacts; the counterfactual is the same plan without it. A changed
+   artifact digest is `causal`, with changed artifacts named; an unchanged
+   digest is `advisory`. An order query with no consumer is honestly
+   `not_selected`.
 8. **Derived is never observed.** A derived connector carries `Inferred`; if
    any parent is `Hypothetical`, it is `Hypothetical`. It must be re-enfolded
    as a ledger `Distinction` event with parent provenance, transformation,
    scope and falsifier.
+9. **Body and scope are distinctions.** `FormBody` lowers to a generative
+   `BodySkeleton`: common parts plus difference slots; unfold binds those
+   slots to reconstruct each parent body exactly. Scope intersection is the
+   union of exclusions and a combined falsifier; an exclusion naming another
+   parent is a named `ScopeConflict` and the order refuses it as `Conflict`.
+10. **Orders of orders are forms too.** A first-order connector is itself a
+    distinction whose grid is its common core; a `SecondOrderForm` joins
+    connectors with explicit differences-of-differences (grid atoms present
+    in some children and not others). A second-order node requires its child
+    connectors, so feedback on a parent retracts through the same field.
 
 ## V2.0 landed slice
 
@@ -101,15 +115,26 @@ refusal) and **no silent omission** (every uncovered member is named).
   explicit active-information receipt (`not_selected`, `causal: false`) until a
   consumer plan ranks connectors. Form ids and form keys both resolve; an
   unknown target refuses by name.
-- **V2.3 — Body-level join.** `HigherForm` currently joins `FormSpec` metadata
-  and copies each parent body. Generalize `FormBody`/`Spec`/`CoreIR` bodies
-  into a common body skeleton, and intersect scope; conflicting scopes stay
-  differences, not noise.
-- **V2.4 — Active-information selection.** Rank maximal connectors by the
-  counterfactual plan/answer/test digest; an unchanged digest is `Advisory`.
-- **V2.5 — Explicit higher-order forms.** Build differences-of-differences
-  from connector tables, not only from containment levels; stop at a fixed
-  point or fuel cap with a named refusal.
+- **V2.3 — Body-level join and scope intersection (landed).** `BodySkeleton`
+  generalizes `FormBody` position-wise (common parts + explicit body
+  variables); unfold reconstructs each parent body exactly, not by copying.
+  Body content is a contact in the grid, so a shared member/field alone can
+  connect two forms. Scope intersection unions exclusions and combines
+  falsifiers; a parent exclusion naming another parent is a named
+  `ScopeConflict` and the order returns `Refusal::Conflict`.
+- **V2.4 — Active-information selection (plan counterfactual landed).**
+  `ActiveInformationGraph::enfold_connector` re-projects a plan with a
+  connector organizing its covered parents' artifacts;
+  `counterfactual_connector` compares baseline/counterfactual artifact
+  digests and names changed artifacts. `--plan REQUEST` / MCP `plan` ranks
+  connectors in `connect_report`. Answer/test consumer projections remain
+  open.
+- **V2.5 — Explicit higher-order forms (level 2 landed).** `HigherForm` is
+  itself a `Distinction`; `SecondOrderForm` joins connectors and records
+  grid-atom differences-of-differences. `MovementField::insert_second_order`
+  requires child connectors so feedback retracts through the hierarchy.
+  Recursive levels beyond the second and fixed-point/fuel-cap refusal remain
+  open.
 
 ## Falsifiers
 
@@ -129,7 +154,9 @@ refusal) and **no silent omission** (every uncovered member is named).
   order projection refuses by layer name; `rheo-cli --test holomovement`
   expects the layer in the trained ledger.
 - `form_order::tests::*`: found/frontier/refused reports, uncovered members,
-  key-as-target, unknown target. `rheo-serve --lib`:
-  `connect_tool_returns_the_highest_connector_or_refusal`,
+  key-as-target, unknown target, plan counterfactual causal/advisory.
+  `rheo-serve --lib`: `connect_tool_returns_the_highest_connector_or_refusal`,
   `tools_list_has_the_engine_tools`. `rheo-cli --test holomovement`:
   `model_connect_reports_found_refusal_and_text`.
+- `higher_form::tests::{body_skeleton_generalizes_members_and_reconstructs_exactly,a_shared_body_member_alone_connects_two_forms,scope_intersection_unions_exclusions_and_restores_parent_scope,a_scope_that_excludes_another_parent_is_a_named_conflict,first_order_connectors_enfold_into_a_second_order_form}`;
+  `holomovement::tests::{connector_counterfactual_ranks_by_changed_artifacts_not_coverage,second_order_form_requires_child_connectors_and_retracts_with_them}`.

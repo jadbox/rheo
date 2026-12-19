@@ -660,19 +660,30 @@
   `form_order::tests::*`; `rheo-serve --lib` `connect_tool_*` and
   `tools_list_*`; `rheo-cli --test holomovement
   model_connect_reports_found_refusal_and_text`.
-- `[ ]` **V2.3 — Body-level join and scope intersection.** Generalize
-  `FormBody`/`Spec`/`CoreIR` bodies into a common skeleton instead of copying
-  each parent body; intersect form scopes and keep a conflicting scope as a
-  named difference. Falsifier: a body with a changed loop/effect must not
-  unfold from a connector that erased that difference; conflicting scopes
-  refuse.
-- `[ ]` **V2.4 — Select by active information.** Rank maximal connectors by
-  the counterfactual plan/answer/test digest (`ActiveInformationGraph::
-  remove_premise`); an unchanged digest is `Advisory`, not highest used.
-  Falsifier: removing an unused connector leaves the plan digest unchanged;
-  removing a used one changes it.
-- `[ ]` **V2.5 — Explicit orders of orders.** Build differences-of-differences
-  from connector tables (not only containment levels), two-way feedback
-  revises higher levels, fixed-point or fuel-capped refusal. Falsifier: a
-  second-level connector unfolds every child connector and its members; a
-  lower failure retracts the dependent higher node.
+- `[x]` **V2.3 — Body-level join and scope intersection.** `BodySkeleton`
+  generalizes `FormBody` position-wise into common parts plus explicit body
+  variables; unfold reconstructs each parent body exactly (not copied). Body
+  content joins the grid as a contact, so a shared member/field alone can
+  connect forms; a changed body difference changes the reconstructed key.
+  Scope intersection unions exclusions and combines falsifiers; a parent
+  exclusion naming another parent is a `ScopeConflict` and the order returns
+  `Refusal::Conflict`. Falsifiers: five `higher_form::tests::*` body/scope
+  tests; `form_order` JSON reports body/scope/conflict fields.
+- `[~]` **V2.4 — Plan counterfactual ranking.** `ActiveInformationGraph::
+  {enfold_connector, counterfactual_connector}` re-projects a plan with a
+  connector organizing its covered parents' artifacts and compares
+  baseline/counterfactual artifact digests; changed artifacts are named,
+  unchanged is `advisory`. `rheo model connect --plan REQUEST` and MCP
+  `rheo_connect` with `plan` report causal/advisory receipts; no consumer
+  remains `not_selected`. Falsifiers:
+  `holomovement::tests::connector_counterfactual_ranks_by_changed_artifacts_not_coverage`,
+  `form_order::tests::connect_ranks_connectors_by_plan_counterfactual`, live
+  CLI/MCP tests. Open: answer/test consumer projections beyond plans.
+- `[~]` **V2.5 — Explicit higher-order forms (level 2).** `HigherForm` is a
+  `Distinction` over its common-core grid; `SecondOrderForm` joins connectors
+  and records grid-atom differences-of-differences. `MovementField::
+  insert_second_order` requires child connectors, so lower feedback retracts
+  through the hierarchy. Falsifiers:
+  `higher_form::tests::first_order_connectors_enfold_into_a_second_order_form`,
+  `holomovement::tests::second_order_form_requires_child_connectors_and_retracts_with_them`.
+  Open: recursive levels beyond level 2 and fixed-point/fuel-cap refusal.
