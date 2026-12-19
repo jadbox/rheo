@@ -1447,3 +1447,94 @@ fn a_self_contradicting_answer_is_exit_2() {
     assert!(!value["rows"][0]["contradictions"].is_null(), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn truth_query_first_order_entails_models_and_refuses_with_spans() {
+    let dir = temp("first-order-truth");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("first-order dir");
+    let model_dir = dir.join("no-model");
+    fs::create_dir_all(&model_dir).expect("empty model dir");
+
+    let theorem = dir.join("syllogism.md");
+    fs::write(
+        &theorem,
+        "All squares have four sides.\nAll four-sided things are shapes.\n",
+    )
+    .expect("theorem");
+    let json = Command::new(binary())
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .args([
+            theorem.to_str().expect("path"),
+            "true, false, or uncertain: All squares are shapes.",
+            "--json",
+        ])
+        .output()
+        .expect("first-order entailment");
+    let stdout = String::from_utf8_lossy(&json.stdout);
+    assert_eq!(json.status.code(), Some(0), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(value["rows"][0]["answer"], "TRUE", "{stdout}");
+    assert_eq!(value["rows"][0]["basis"], "first_order_tableau", "{stdout}");
+    assert_eq!(value["rows"][0]["proof_kind"], "tableau", "{stdout}");
+    assert_eq!(
+        value["rows"][0]["spans"],
+        serde_json::json!(["p1", "p2"]),
+        "{stdout}"
+    );
+
+    let open = dir.join("open.md");
+    fs::write(
+        &open,
+        "All rabbits are cute.\nSome turtles exist.\nRock is still.\n",
+    )
+    .expect("open");
+    let text = Command::new(binary())
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .args([
+            open.to_str().expect("path"),
+            "true, false, or uncertain: Rock is a turtle.",
+        ])
+        .output()
+        .expect("first-order open");
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert_eq!(text.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("answer: UNCERTAIN"), "{stdout}");
+    assert!(stdout.contains("model-pair"), "{stdout}");
+    assert!(
+        stdout.contains("models: both sides satisfiable"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("spans: p1, p2, p3"), "{stdout}");
+
+    let outside = dir.join("outside.md");
+    fs::write(
+        &outside,
+        "All people whose dogs bark are tired.\nRina is tired.\n",
+    )
+    .expect("outside");
+    let refused = Command::new(binary())
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .args([
+            outside.to_str().expect("path"),
+            "true, false, or uncertain: Rina is tired.",
+            "--json",
+        ])
+        .output()
+        .expect("first-order refusal");
+    let stdout = String::from_utf8_lossy(&refused.stdout);
+    assert_eq!(refused.status.code(), Some(1), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(
+        value["reason_code"], "first_order_out_of_fragment",
+        "{stdout}"
+    );
+    assert_eq!(value["status"], "refused", "{stdout}");
+    assert!(
+        value["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("relative pronoun")),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

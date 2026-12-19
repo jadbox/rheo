@@ -1,0 +1,3333 @@
+//! A bounded first-order fragment over controlled English.
+//!
+//! The whole argument is the unit: sentences are read into typed formulas over
+//! local predicates and terms, each sentence keeping its source line. A
+//! bounded semantic tableau decides entailment/refutation (`True`/`False`);
+//! two open models decide `Uncertain`; an exhausted bound or unsupported form
+//! is a named `Unknown` refusal. Alternative readings (inclusive/exclusive
+//! `either … or …`, generic/existential `a/an …`) are evaluated separately:
+//! agreement yields that answer, disagreement refuses as ambiguous. Nothing
+//! is supplied from outside the argument.
+
+use crate::propositional::Truth;
+use std::collections::BTreeSet;
+use std::fmt;
+
+const MAX_STEPS: usize = 10_000;
+const MAX_BRANCHES: usize = 1_024;
+const MAX_TERMS: usize = 16;
+const MAX_SENTENCE_READINGS: usize = 16;
+const MAX_ARGUMENT_READINGS: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusalKind {
+    OutsideFragment,
+    AmbiguousReading,
+    InconsistentPremises,
+    TableauBound,
+}
+
+impl RefusalKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::OutsideFragment => "first_order_out_of_fragment",
+            Self::AmbiguousReading => "first_order_ambiguous_reading",
+            Self::InconsistentPremises => "first_order_inconsistent_premises",
+            Self::TableauBound => "first_order_tableau_bound",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstOrderError {
+    pub line: Option<usize>,
+    pub sentence: String,
+    pub reason: String,
+    pub kind: RefusalKind,
+}
+
+impl fmt::Display for FirstOrderError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.line {
+            Some(line) => write!(
+                formatter,
+                "line {line}: {}: `{}`",
+                self.reason, self.sentence
+            ),
+            None => write!(formatter, "{}: `{}`", self.reason, self.sentence),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub truth: Truth,
+    pub predicates: usize,
+    pub terms: usize,
+    pub premises: Vec<usize>,
+    pub proof_kind: &'static str,
+    pub steps: usize,
+    pub branches: usize,
+    pub readings: usize,
+    pub model_terms: Vec<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Term {
+    Const(String),
+    Var(String),
+}
+
+impl Term {
+    fn substitute(&self, var: &str, value: &Term) -> Term {
+        match self {
+            Term::Var(name) if name == var => value.clone(),
+            _ => self.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Atom {
+    predicate: String,
+    args: Vec<Term>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Formula {
+    Atom(Atom),
+    Not(Box<Formula>),
+    And(Vec<Formula>),
+    Or(Vec<Formula>),
+    Implies(Box<Formula>, Box<Formula>),
+    Forall(String, Box<Formula>),
+    Exists(String, Box<Formula>),
+}
+
+impl Formula {
+    fn not(inner: Formula) -> Formula {
+        Formula::Not(Box::new(inner))
+    }
+
+    fn and(items: Vec<Formula>) -> Formula {
+        match items.len() {
+            0 => Formula::And(Vec::new()),
+            1 => items.into_iter().next().expect("one item"),
+            _ => Formula::And(items),
+        }
+    }
+
+    fn or(items: Vec<Formula>) -> Formula {
+        match items.len() {
+            0 => Formula::Or(Vec::new()),
+            1 => items.into_iter().next().expect("one item"),
+            _ => Formula::Or(items),
+        }
+    }
+
+    fn implies(left: Formula, right: Formula) -> Formula {
+        Formula::Implies(Box::new(left), Box::new(right))
+    }
+}
+
+fn nnf_and(items: Vec<Nnf>) -> Nnf {
+    let mut out = Vec::new();
+    for item in items {
+        match item {
+            Nnf::And(children) => out.extend(children),
+            other => out.push(other),
+        }
+    }
+    Nnf::And(out)
+}
+
+fn nnf_or(items: Vec<Nnf>) -> Nnf {
+    let mut out = Vec::new();
+    for item in items {
+        match item {
+            Nnf::Or(children) => out.extend(children),
+            other => out.push(other),
+        }
+    }
+    Nnf::Or(out)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Literal {
+    Pos(Atom),
+    Neg(Atom),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Nnf {
+    Lit(Literal),
+    And(Vec<Nnf>),
+    Or(Vec<Nnf>),
+    Forall(String, Box<Nnf>),
+    Exists(String, Box<Nnf>),
+}
+
+fn nnf(formula: &Formula, negated: bool) -> Nnf {
+    match formula {
+        Formula::Atom(atom) => Nnf::Lit(if negated {
+            Literal::Neg(atom.clone())
+        } else {
+            Literal::Pos(atom.clone())
+        }),
+        Formula::Not(inner) => nnf(inner, !negated),
+        Formula::And(items) => {
+            let mapped: Vec<Nnf> = items.iter().map(|item| nnf(item, negated)).collect();
+            if negated {
+                nnf_or(mapped)
+            } else {
+                nnf_and(mapped)
+            }
+        }
+        Formula::Or(items) => {
+            let mapped: Vec<Nnf> = items.iter().map(|item| nnf(item, negated)).collect();
+            if negated {
+                nnf_and(mapped)
+            } else {
+                nnf_or(mapped)
+            }
+        }
+        Formula::Implies(left, right) => {
+            if negated {
+                nnf_and(vec![nnf(left, false), nnf(right, true)])
+            } else {
+                nnf_or(vec![nnf(left, true), nnf(right, false)])
+            }
+        }
+        Formula::Forall(var, body) => {
+            if negated {
+                Nnf::Exists(var.clone(), Box::new(nnf(body, true)))
+            } else {
+                Nnf::Forall(var.clone(), Box::new(nnf(body, false)))
+            }
+        }
+        Formula::Exists(var, body) => {
+            if negated {
+                Nnf::Forall(var.clone(), Box::new(nnf(body, true)))
+            } else {
+                Nnf::Exists(var.clone(), Box::new(nnf(body, false)))
+            }
+        }
+    }
+}
+
+fn substitute_nnf(formula: &Nnf, var: &str, value: &Term) -> Nnf {
+    match formula {
+        Nnf::Lit(Literal::Pos(atom)) => Nnf::Lit(Literal::Pos(substitute_atom(atom, var, value))),
+        Nnf::Lit(Literal::Neg(atom)) => Nnf::Lit(Literal::Neg(substitute_atom(atom, var, value))),
+        Nnf::And(items) => nnf_and(
+            items
+                .iter()
+                .map(|item| substitute_nnf(item, var, value))
+                .collect(),
+        ),
+        Nnf::Or(items) => nnf_or(
+            items
+                .iter()
+                .map(|item| substitute_nnf(item, var, value))
+                .collect(),
+        ),
+        Nnf::Forall(bound, body) => {
+            if bound == var {
+                formula.clone()
+            } else {
+                Nnf::Forall(bound.clone(), Box::new(substitute_nnf(body, var, value)))
+            }
+        }
+        Nnf::Exists(bound, body) => {
+            if bound == var {
+                formula.clone()
+            } else {
+                Nnf::Exists(bound.clone(), Box::new(substitute_nnf(body, var, value)))
+            }
+        }
+    }
+}
+
+fn substitute_atom(atom: &Atom, var: &str, value: &Term) -> Atom {
+    Atom {
+        predicate: atom.predicate.clone(),
+        args: atom
+            .args
+            .iter()
+            .map(|arg| arg.substitute(var, value))
+            .collect(),
+    }
+}
+
+fn collect_constants(formula: &Formula, terms: &mut BTreeSet<Term>) {
+    match formula {
+        Formula::Atom(atom) => {
+            for arg in &atom.args {
+                if matches!(arg, Term::Const(_)) {
+                    terms.insert(arg.clone());
+                }
+            }
+        }
+        Formula::Not(inner) => collect_constants(inner, terms),
+        Formula::And(items) | Formula::Or(items) => {
+            for item in items {
+                collect_constants(item, terms);
+            }
+        }
+        Formula::Implies(left, right) => {
+            collect_constants(left, terms);
+            collect_constants(right, terms);
+        }
+        Formula::Forall(_, body) | Formula::Exists(_, body) => collect_constants(body, terms),
+    }
+}
+
+fn collect_predicates(formula: &Formula, out: &mut BTreeSet<String>) {
+    match formula {
+        Formula::Atom(atom) => {
+            out.insert(atom.predicate.clone());
+        }
+        Formula::Not(inner) => collect_predicates(inner, out),
+        Formula::And(items) | Formula::Or(items) => {
+            for item in items {
+                collect_predicates(item, out);
+            }
+        }
+        Formula::Implies(left, right) => {
+            collect_predicates(left, out);
+            collect_predicates(right, out);
+        }
+        Formula::Forall(_, body) | Formula::Exists(_, body) => collect_predicates(body, out),
+    }
+}
+
+#[derive(Default)]
+struct Budget {
+    steps: usize,
+    branches: usize,
+}
+
+#[derive(Clone)]
+struct Branch {
+    pending: Vec<Nnf>,
+    literals: BTreeSet<Literal>,
+    universals: Vec<(String, Nnf)>,
+    instantiated: BTreeSet<(String, Nnf, String)>,
+    terms: BTreeSet<String>,
+    next_term: usize,
+}
+
+enum Sat {
+    Model { terms: usize },
+    Unsat,
+    Unknown,
+}
+
+fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
+    loop {
+        if budget.steps >= MAX_STEPS || budget.branches >= MAX_BRANCHES {
+            return Sat::Unknown;
+        }
+        let Some(formula) = branch.pending.pop() else {
+            return Sat::Model {
+                terms: branch.terms.len(),
+            };
+        };
+        budget.steps += 1;
+        match formula {
+            Nnf::Lit(literal) => {
+                let opposite = match &literal {
+                    Literal::Pos(atom) => Literal::Neg(atom.clone()),
+                    Literal::Neg(atom) => Literal::Pos(atom.clone()),
+                };
+                if branch.literals.contains(&opposite) {
+                    return Sat::Unsat;
+                }
+                branch.literals.insert(literal);
+            }
+            Nnf::And(items) => {
+                for item in items {
+                    branch.pending.push(item);
+                }
+            }
+            Nnf::Or(items) => {
+                if items.is_empty() {
+                    return Sat::Unsat;
+                }
+                let mut candidates = Vec::new();
+                let mut satisfied = false;
+                for item in items {
+                    match &item {
+                        Nnf::Lit(literal) => {
+                            if branch.literals.contains(literal) {
+                                satisfied = true;
+                                break;
+                            }
+                            let opposite = match literal {
+                                Literal::Pos(atom) => Literal::Neg(atom.clone()),
+                                Literal::Neg(atom) => Literal::Pos(atom.clone()),
+                            };
+                            if branch.literals.contains(&opposite) {
+                                continue;
+                            }
+                        }
+                        Nnf::And(children) if children.is_empty() => continue,
+                        _ => {}
+                    }
+                    candidates.push(item);
+                }
+                if satisfied {
+                    continue;
+                }
+                if candidates.is_empty() {
+                    return Sat::Unsat;
+                }
+                candidates.sort_by_key(|item| match item {
+                    Nnf::Lit(Literal::Neg(_)) => 0,
+                    Nnf::Lit(Literal::Pos(_)) => 1,
+                    Nnf::And(_) => 2,
+                    Nnf::Or(_) => 3,
+                    _ => 4,
+                });
+                if candidates.len() == 1 {
+                    branch
+                        .pending
+                        .push(candidates.into_iter().next().expect("one disjunct"));
+                    continue;
+                }
+                let mut unknown = false;
+                for item in candidates {
+                    budget.branches += 1;
+                    if budget.branches >= MAX_BRANCHES {
+                        return Sat::Unknown;
+                    }
+                    let mut next = branch.clone();
+                    next.pending.push(item);
+                    match solve(next, budget) {
+                        Sat::Model { terms } => return Sat::Model { terms },
+                        Sat::Unknown => unknown = true,
+                        Sat::Unsat => {}
+                    }
+                }
+                return if unknown { Sat::Unknown } else { Sat::Unsat };
+            }
+            Nnf::Forall(var, body) => {
+                if !branch
+                    .universals
+                    .iter()
+                    .any(|(known_var, known)| known_var == &var && known == &*body)
+                {
+                    branch.universals.push((var.clone(), (*body).clone()));
+                }
+                let terms: Vec<String> = branch.terms.iter().cloned().collect();
+                for term in terms {
+                    let key = (var.clone(), (*body).clone(), term.clone());
+                    if branch.instantiated.insert(key) {
+                        branch
+                            .pending
+                            .push(substitute_nnf(&body, &var, &Term::Const(term)));
+                    }
+                }
+            }
+            Nnf::Exists(var, body) => {
+                if branch.terms.len() >= MAX_TERMS {
+                    return Sat::Unknown;
+                }
+                let fresh = loop {
+                    let name = format!("sk{}", branch.next_term);
+                    branch.next_term += 1;
+                    if !branch.terms.contains(&name) {
+                        break name;
+                    }
+                };
+                branch.terms.insert(fresh.clone());
+                branch
+                    .pending
+                    .push(substitute_nnf(&body, &var, &Term::Const(fresh.clone())));
+                let universals = branch.universals.clone();
+                for (uvar, ubody) in universals {
+                    let key = (uvar.clone(), ubody.clone(), fresh.clone());
+                    if branch.instantiated.insert(key) {
+                        branch.pending.push(substitute_nnf(
+                            &ubody,
+                            &uvar,
+                            &Term::Const(fresh.clone()),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn satisfiable(premises: &[Formula], extra: Option<(&Formula, bool)>, budget: &mut Budget) -> Sat {
+    let mut terms = BTreeSet::new();
+    let mut final_formulas: Vec<Formula> = premises.to_vec();
+    if let Some((formula, positive)) = extra {
+        final_formulas.push(if positive {
+            formula.clone()
+        } else {
+            Formula::not(formula.clone())
+        });
+    }
+    for formula in &final_formulas {
+        collect_constants(formula, &mut terms);
+    }
+    let mut branch = Branch {
+        pending: final_formulas.iter().map(|f| nnf(f, false)).collect(),
+        literals: BTreeSet::new(),
+        universals: Vec::new(),
+        instantiated: BTreeSet::new(),
+        terms: terms
+            .into_iter()
+            .filter_map(|term| match term {
+                Term::Const(name) => Some(name),
+                Term::Var(_) => None,
+            })
+            .collect(),
+        next_term: 0,
+    };
+    if branch.terms.is_empty() {
+        branch.terms.insert("c0".to_string());
+    }
+    solve(branch, budget)
+}
+
+struct Decision {
+    truth: Truth,
+    proof_kind: &'static str,
+    steps: usize,
+    branches: usize,
+    model_terms: Vec<usize>,
+}
+
+fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKind, String)> {
+    let mut budget = Budget::default();
+    let base = satisfiable(premises, None, &mut budget);
+    match base {
+        Sat::Unsat => {
+            return Err((
+                RefusalKind::InconsistentPremises,
+                "the premises are inconsistent".to_string(),
+            ));
+        }
+        Sat::Unknown => {
+            return Err((
+                RefusalKind::TableauBound,
+                "premise satisfiability exceeded the tableau bound".to_string(),
+            ));
+        }
+        Sat::Model { .. } => {}
+    }
+    let with_not = satisfiable(premises, Some((query, false)), &mut budget);
+    let with_yes = satisfiable(premises, Some((query, true)), &mut budget);
+    let (truth, proof_kind, model_terms) = match (&with_not, &with_yes) {
+        (Sat::Unsat, _) => (Truth::True, "tableau", Vec::new()),
+        (_, Sat::Unsat) => (Truth::False, "tableau", Vec::new()),
+        (Sat::Model { terms: not_terms }, Sat::Model { terms: yes_terms }) => {
+            (Truth::Uncertain, "model-pair", vec![*not_terms, *yes_terms])
+        }
+        _ => {
+            return Err((
+                RefusalKind::TableauBound,
+                "the tableau search exceeded its bound before a verdict".to_string(),
+            ));
+        }
+    };
+    Ok(Decision {
+        truth,
+        proof_kind,
+        steps: budget.steps,
+        branches: budget.branches,
+        model_terms,
+    })
+}
+
+// ---------------------------------------------------------------- lexicon
+
+#[derive(Clone, Debug)]
+struct LexEntry {
+    variants: Vec<BTreeSet<String>>,
+    key: String,
+    head: bool,
+    property: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Lexicon {
+    entries: Vec<LexEntry>,
+    next: usize,
+}
+
+impl Lexicon {
+    fn matches(entry: &LexEntry, variants: &[BTreeSet<String>]) -> bool {
+        entry.variants.len() == variants.len()
+            && entry
+                .variants
+                .iter()
+                .zip(variants)
+                .all(|(left, right)| !left.is_disjoint(right))
+    }
+
+    fn find(&self, words: &[String], property_only: bool) -> Option<String> {
+        if words.is_empty() {
+            return None;
+        }
+        let variants: Vec<BTreeSet<String>> =
+            words.iter().map(|word| token_variants(word)).collect();
+        for entry in &self.entries {
+            if (!property_only || entry.property) && Self::matches(entry, &variants) {
+                return Some(entry.key.clone());
+            }
+        }
+        None
+    }
+
+    fn has_head(&self, words: &[String]) -> bool {
+        if words.is_empty() {
+            return false;
+        }
+        let variants: Vec<BTreeSet<String>> =
+            words.iter().map(|word| token_variants(word)).collect();
+        self.entries
+            .iter()
+            .any(|entry| entry.head && Self::matches(entry, &variants))
+    }
+
+    fn intern(&mut self, words: &[String], as_property: bool) -> Result<String, String> {
+        if words.is_empty() {
+            return Err("empty predicate phrase".to_string());
+        }
+        let variants: Vec<BTreeSet<String>> =
+            words.iter().map(|word| token_variants(word)).collect();
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|entry| Self::matches(entry, &variants))
+        {
+            if as_property {
+                entry.property = true;
+            } else {
+                entry.head = true;
+            }
+            return Ok(entry.key.clone());
+        }
+        let key = format!("p{}:{}", self.next, words.join("_"));
+        self.next += 1;
+        self.entries.push(LexEntry {
+            variants,
+            key: key.clone(),
+            head: !as_property,
+            property: as_property,
+        });
+        Ok(key)
+    }
+}
+
+fn irregular_variants(word: &str) -> Option<&'static str> {
+    const PAIRS: &[(&str, &str)] = &[
+        ("people", "person"),
+        ("children", "child"),
+        ("men", "man"),
+        ("women", "woman"),
+        ("mice", "mouse"),
+        ("geese", "goose"),
+        ("feet", "foot"),
+        ("teeth", "tooth"),
+        ("oxen", "ox"),
+        ("indices", "index"),
+        ("matrices", "matrix"),
+        ("analyses", "analysis"),
+        ("bases", "basis"),
+        ("crises", "crisis"),
+        ("criteria", "criterion"),
+        ("phenomena", "phenomenon"),
+    ];
+    for (plural, singular) in PAIRS {
+        if word == *plural {
+            return Some(singular);
+        }
+        if word == *singular {
+            return Some(plural);
+        }
+    }
+    None
+}
+
+fn is_irregular_plural(word: &str) -> bool {
+    matches!(
+        word,
+        "people"
+            | "children"
+            | "men"
+            | "women"
+            | "mice"
+            | "geese"
+            | "feet"
+            | "teeth"
+            | "oxen"
+            | "indices"
+            | "matrices"
+            | "analyses"
+            | "bases"
+            | "crises"
+            | "criteria"
+            | "phenomena"
+            | "police"
+            | "cattle"
+            | "media"
+            | "data"
+            | "series"
+            | "species"
+            | "fish"
+            | "sheep"
+            | "deer"
+            | "aircraft"
+            | "offspring"
+            | "headquarters"
+    )
+}
+
+fn is_irregular_past(word: &str) -> bool {
+    matches!(
+        word,
+        "read"
+            | "left"
+            | "put"
+            | "cut"
+            | "let"
+            | "set"
+            | "hit"
+            | "hurt"
+            | "cost"
+            | "burst"
+            | "cast"
+            | "split"
+            | "spread"
+            | "bet"
+            | "shut"
+            | "shed"
+            | "thrust"
+            | "broadcast"
+            | "forecast"
+            | "upset"
+            | "quit"
+            | "rid"
+            | "slid"
+            | "hung"
+            | "dug"
+            | "stuck"
+            | "struck"
+            | "swung"
+            | "brought"
+            | "bought"
+            | "caught"
+            | "taught"
+            | "thought"
+            | "fought"
+            | "sought"
+            | "felt"
+            | "kept"
+            | "slept"
+            | "swept"
+            | "wept"
+            | "met"
+            | "sent"
+            | "spent"
+            | "built"
+            | "lent"
+            | "bent"
+            | "meant"
+            | "dealt"
+            | "heard"
+            | "held"
+            | "told"
+            | "sold"
+            | "stood"
+            | "understood"
+            | "found"
+            | "bound"
+            | "wound"
+            | "ground"
+            | "fed"
+            | "led"
+            | "fled"
+            | "bled"
+            | "sped"
+            | "lit"
+            | "sat"
+            | "ran"
+            | "sang"
+            | "rang"
+            | "swam"
+            | "began"
+            | "drank"
+            | "sank"
+            | "shrank"
+            | "threw"
+            | "drew"
+            | "grew"
+            | "knew"
+            | "flew"
+            | "blew"
+            | "gave"
+            | "took"
+            | "shook"
+            | "drove"
+            | "wrote"
+            | "rode"
+            | "rose"
+            | "chose"
+            | "froze"
+            | "spoke"
+            | "broke"
+            | "woke"
+            | "stole"
+            | "hid"
+            | "bit"
+            | "ate"
+            | "saw"
+            | "came"
+            | "became"
+            | "went"
+            | "made"
+            | "said"
+            | "paid"
+            | "laid"
+            | "won"
+            | "lost"
+            | "beaten"
+            | "broken"
+            | "chosen"
+    )
+}
+
+fn is_preposition(word: &str) -> bool {
+    matches!(
+        word,
+        "of" | "in"
+            | "on"
+            | "at"
+            | "to"
+            | "from"
+            | "with"
+            | "by"
+            | "for"
+            | "about"
+            | "into"
+            | "onto"
+            | "over"
+            | "under"
+            | "after"
+            | "before"
+            | "between"
+            | "among"
+            | "through"
+            | "during"
+            | "without"
+            | "within"
+            | "against"
+            | "across"
+            | "behind"
+            | "below"
+            | "beneath"
+            | "beside"
+            | "besides"
+            | "beyond"
+            | "inside"
+            | "outside"
+            | "near"
+            | "off"
+            | "toward"
+            | "towards"
+            | "upon"
+            | "per"
+            | "via"
+    )
+}
+
+fn is_bad_subject_end(token: &str) -> bool {
+    token == ","
+        || matches!(
+            token,
+            "a" | "an"
+                | "the"
+                | "this"
+                | "that"
+                | "these"
+                | "those"
+                | "who"
+                | "whom"
+                | "whose"
+                | "which"
+                | "what"
+                | "and"
+                | "or"
+                | "but"
+                | "nor"
+                | "if"
+                | "then"
+                | "than"
+                | "as"
+                | "because"
+                | "while"
+                | "when"
+                | "where"
+                | "whereas"
+                | "although"
+                | "though"
+                | "unless"
+                | "until"
+                | "whether"
+                | "not"
+                | "never"
+                | "no"
+                | "of"
+                | "in"
+                | "on"
+                | "at"
+                | "to"
+                | "from"
+                | "with"
+                | "by"
+                | "for"
+                | "about"
+                | "into"
+                | "onto"
+                | "over"
+                | "under"
+                | "after"
+                | "before"
+                | "between"
+                | "among"
+                | "through"
+                | "during"
+                | "without"
+                | "within"
+                | "against"
+                | "across"
+                | "behind"
+                | "below"
+                | "beneath"
+                | "beside"
+                | "besides"
+                | "beyond"
+                | "inside"
+                | "outside"
+                | "near"
+                | "off"
+                | "toward"
+                | "towards"
+                | "upon"
+                | "per"
+                | "via"
+        )
+        || is_aux(token)
+}
+
+fn token_variants(token: &str) -> BTreeSet<String> {
+    let word = token.to_ascii_lowercase();
+    let mut out = BTreeSet::new();
+    if word.is_empty() {
+        return out;
+    }
+    out.insert(word.clone());
+    if let Some(other) = irregular_variants(&word) {
+        out.insert(other.to_string());
+    }
+    if word.len() > 3 && word.ends_with("ies") {
+        out.insert(format!("{}y", &word[..word.len() - 3]));
+    }
+    if word.len() > 3 && word.ends_with("ied") {
+        out.insert(format!("{}y", &word[..word.len() - 3]));
+    }
+    if word.len() > 4 && word.ends_with("oes") {
+        out.insert(word[..word.len() - 2].to_string());
+    }
+    if word.len() > 3
+        && word.ends_with("es")
+        && ["s", "x", "z", "ch", "sh"]
+            .iter()
+            .any(|suffix| word[..word.len() - 2].ends_with(suffix))
+    {
+        out.insert(word[..word.len() - 2].to_string());
+    }
+    if word.len() > 2
+        && word.ends_with('s')
+        && !word.ends_with("ss")
+        && !word.ends_with("us")
+        && !word.ends_with("is")
+    {
+        out.insert(word[..word.len() - 1].to_string());
+    }
+    if word.len() > 3 && word.ends_with("ed") {
+        out.insert(word[..word.len() - 2].to_string());
+        if word.len() > 4 {
+            out.insert(word[..word.len() - 1].to_string());
+        }
+    }
+    if word.len() > 4 && word.ends_with("ing") {
+        let base = &word[..word.len() - 3];
+        out.insert(base.to_string());
+        let bytes = base.as_bytes();
+        if bytes.len() >= 2 && bytes[bytes.len() - 1] == bytes[bytes.len() - 2] {
+            out.insert(base[..base.len() - 1].to_string());
+        }
+        if base.chars().last().is_some_and(|ch| !"aeiou".contains(ch)) {
+            out.insert(format!("{base}e"));
+        }
+    }
+    out
+}
+
+fn is_stop_word(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "an"
+            | "the"
+            | "am"
+            | "is"
+            | "are"
+            | "was"
+            | "were"
+            | "be"
+            | "been"
+            | "being"
+            | "have"
+            | "has"
+            | "had"
+            | "do"
+            | "does"
+            | "did"
+            | "will"
+            | "shall"
+            | "cannot"
+            | "ought"
+            | "i"
+            | "me"
+            | "my"
+            | "mine"
+            | "we"
+            | "us"
+            | "our"
+            | "ours"
+            | "you"
+            | "your"
+            | "yours"
+            | "he"
+            | "him"
+            | "his"
+            | "she"
+            | "her"
+            | "hers"
+            | "it"
+            | "its"
+            | "they"
+            | "them"
+            | "their"
+            | "theirs"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "who"
+            | "whom"
+            | "whose"
+            | "which"
+            | "what"
+            | "someone"
+            | "somebody"
+            | "something"
+            | "anyone"
+            | "anybody"
+            | "anything"
+            | "everyone"
+            | "everybody"
+            | "everything"
+            | "nobody"
+            | "nothing"
+            | "none"
+            | "and"
+            | "or"
+            | "but"
+            | "nor"
+            | "so"
+            | "if"
+            | "then"
+            | "than"
+            | "as"
+            | "because"
+            | "while"
+            | "when"
+            | "where"
+            | "whereas"
+            | "although"
+            | "though"
+            | "unless"
+            | "until"
+            | "whether"
+            | "not"
+            | "never"
+            | "no"
+            | "neither"
+            | "either"
+            | "both"
+    )
+}
+
+fn content_words(tokens: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for token in tokens {
+        if token == "," {
+            continue;
+        }
+        for part in token.split('-') {
+            if !part.is_empty() && !is_stop_word(part) {
+                out.push(part.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn is_pronoun(token: &str) -> bool {
+    matches!(
+        token,
+        "he" | "she" | "they" | "it" | "his" | "her" | "their" | "its" | "we" | "you" | "i"
+    )
+}
+
+fn is_relative_marker(token: &str) -> bool {
+    matches!(token, "who" | "which" | "that" | "whose" | "whom")
+}
+
+fn is_modal(token: &str) -> bool {
+    matches!(
+        token,
+        "can" | "could" | "may" | "might" | "must" | "would" | "should"
+    )
+}
+
+fn is_strip_aux(token: &str) -> bool {
+    matches!(
+        token,
+        "is" | "are"
+            | "was"
+            | "were"
+            | "be"
+            | "been"
+            | "being"
+            | "have"
+            | "has"
+            | "had"
+            | "do"
+            | "does"
+            | "did"
+            | "will"
+            | "shall"
+    )
+}
+
+fn is_aux(token: &str) -> bool {
+    is_strip_aux(token) || is_modal(token)
+}
+
+fn is_function_start(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "an"
+            | "the"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "my"
+            | "your"
+            | "his"
+            | "her"
+            | "its"
+            | "our"
+            | "their"
+            | "i"
+            | "me"
+            | "we"
+            | "us"
+            | "you"
+            | "he"
+            | "him"
+            | "she"
+            | "it"
+            | "they"
+            | "them"
+            | "who"
+            | "whom"
+            | "whose"
+            | "which"
+            | "what"
+            | "someone"
+            | "somebody"
+            | "something"
+            | "anyone"
+            | "anybody"
+            | "anything"
+            | "everyone"
+            | "everybody"
+            | "everything"
+            | "nobody"
+            | "nothing"
+            | "none"
+            | "some"
+            | "any"
+            | "every"
+            | "each"
+            | "all"
+            | "no"
+            | "not"
+            | "never"
+            | "and"
+            | "or"
+            | "but"
+            | "nor"
+            | "if"
+            | "then"
+            | "than"
+            | "as"
+            | "because"
+            | "while"
+            | "when"
+            | "where"
+            | "whereas"
+            | "although"
+            | "though"
+            | "unless"
+            | "until"
+            | "whether"
+            | "of"
+            | "in"
+            | "on"
+            | "at"
+            | "to"
+            | "from"
+            | "with"
+            | "by"
+            | "for"
+            | "about"
+            | "into"
+            | "onto"
+            | "over"
+            | "under"
+            | "after"
+            | "before"
+            | "between"
+            | "among"
+            | "through"
+            | "during"
+            | "without"
+            | "within"
+            | "against"
+            | "across"
+            | "behind"
+            | "below"
+            | "beneath"
+            | "beside"
+            | "besides"
+            | "beyond"
+            | "inside"
+            | "outside"
+            | "near"
+            | "off"
+            | "toward"
+            | "towards"
+            | "upon"
+            | "per"
+            | "via"
+            | "both"
+            | "either"
+            | "neither"
+            | "another"
+            | "other"
+            | "such"
+            | "very"
+    )
+}
+
+fn is_closed_class_word(word: &str) -> bool {
+    is_function_start(word) || is_stop_word(word) || is_aux(word) || is_pronoun(word)
+}
+
+// ---------------------------------------------------------------- tokenizer
+
+fn normalize_tokens(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim_start();
+    let raw = if let Some(rest) = trimmed.strip_prefix('[') {
+        match rest.find(']') {
+            Some(end) => &rest[end + 1..],
+            None => trimmed,
+        }
+    } else {
+        trimmed
+    };
+    let lowered = raw.to_lowercase().replace('’', "'");
+    let mut raw_tokens = Vec::new();
+    let mut current = String::new();
+    for ch in lowered.chars() {
+        if ch.is_alphanumeric() || ch == '\'' || ch == '_' || ch == '-' {
+            current.push(ch);
+        } else if ch == ',' {
+            if !current.is_empty() {
+                raw_tokens.push(std::mem::take(&mut current));
+            }
+            raw_tokens.push(",".to_string());
+        } else if !current.is_empty() {
+            raw_tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        raw_tokens.push(current);
+    }
+    let mut out = Vec::new();
+    for token in raw_tokens {
+        if token == "," {
+            out.push(token);
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if lower == "cannot" {
+            out.push("can".to_string());
+            out.push("not".to_string());
+            continue;
+        }
+        if let Some(base) = lower.strip_suffix("n't") {
+            let replacement = match base {
+                "ca" => None,
+                "wo" => Some(("will", "not")),
+                "sha" => Some(("shall", "not")),
+                _ => Some((base, "not")),
+            };
+            if base == "ca" {
+                out.push("can".to_string());
+                out.push("not".to_string());
+            } else if let Some((head, tail)) = replacement {
+                out.push(head.to_string());
+                out.push(tail.to_string());
+            }
+            continue;
+        }
+        if let Some(base) = lower.strip_suffix("'s") {
+            let expanded = match base {
+                "it" | "that" | "there" | "he" | "she" | "who" | "what" | "here" => {
+                    Some((base, "is"))
+                }
+                "let" => Some(("let", "us")),
+                _ => None,
+            };
+            if let Some((head, tail)) = expanded {
+                out.push(head.to_string());
+                out.push(tail.to_string());
+            } else if !base.is_empty() {
+                out.push(base.to_string());
+            }
+            continue;
+        }
+        for (suffix, expansion) in [
+            ("'re", "are"),
+            ("'ve", "have"),
+            ("'ll", "will"),
+            ("'d", "would"),
+            ("'m", "am"),
+        ] {
+            if let Some(base) = lower.strip_suffix(suffix) {
+                if !base.is_empty() {
+                    out.push(base.to_string());
+                    out.push(expansion.to_string());
+                }
+                break;
+            }
+        }
+        if lower.ends_with("'re")
+            || lower.ends_with("'ve")
+            || lower.ends_with("'ll")
+            || lower.ends_with("'d")
+            || lower.ends_with("'m")
+        {
+            continue;
+        }
+        let cleaned = lower.replace('\'', "");
+        if !cleaned.is_empty() {
+            out.push(cleaned);
+        }
+    }
+    while out.first().is_some_and(|token| token == ",") {
+        out.remove(0);
+    }
+    while out.last().is_some_and(|token| token == ",") {
+        out.pop();
+    }
+    out
+}
+
+// ---------------------------------------------------------------- parser
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SubjectNumber {
+    Singular,
+    Plural,
+    Ambiguous,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VerbForm {
+    Singular,
+    Plural,
+    Neutral,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuantifierKind {
+    Forall,
+    NegForall,
+    Exists,
+    Indefinite,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum QuantifierHead {
+    Ordinary,
+    Special,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImplicationMode {
+    If,
+    OnlyIf,
+    Biconditional,
+}
+
+#[derive(Clone, Debug)]
+struct Split {
+    subject: Vec<String>,
+    main: Vec<String>,
+    number: SubjectNumber,
+    tier: u8,
+    coordinator: bool,
+}
+
+#[derive(Clone, Debug)]
+struct SubjectShape {
+    special: bool,
+    head: Vec<String>,
+    rel: Option<Vec<String>>,
+    modifier: Option<Vec<String>>,
+    number: SubjectNumber,
+}
+
+#[derive(Clone, Debug)]
+struct Parser {
+    lex: Lexicon,
+}
+
+impl Parser {
+    fn new() -> Self {
+        Self {
+            lex: Lexicon::default(),
+        }
+    }
+
+    fn parse_sentence(&mut self, raw: &str) -> Result<Vec<Formula>, String> {
+        let tokens = normalize_tokens(raw);
+        if tokens.is_empty() {
+            return Err("empty sentence".to_string());
+        }
+        let readings = self.parse_tokens(&tokens)?;
+        let mut readings = dedup_formulas(readings);
+        if readings.is_empty() {
+            return Err("sentence has no readings".to_string());
+        }
+        if readings.len() > MAX_SENTENCE_READINGS {
+            readings.truncate(MAX_SENTENCE_READINGS);
+            return Err("too many alternative readings for one sentence".to_string());
+        }
+        Ok(readings)
+    }
+
+    fn parse_tokens(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+        let tokens = trim_commas(tokens);
+        if tokens.is_empty() {
+            return Err("empty sentence".to_string());
+        }
+        let first = tokens[0].as_str();
+        if first == "either" {
+            return self.parse_top_either(tokens);
+        }
+        if first == "if" {
+            return self.parse_conditional(tokens);
+        }
+        if let Some(if_at) = tokens
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, token)| (token == "if").then_some(index))
+        {
+            // `A if B`, `A if and only if B`, `A only if B`.
+            let window = if if_at + 3 < tokens.len()
+                && tokens[if_at + 1] == "and"
+                && tokens[if_at + 2] == "only"
+                && tokens[if_at + 3] == "if"
+            {
+                Some((if_at, if_at + 4))
+            } else {
+                None
+            };
+            if let Some((start, right_start)) = window {
+                return self.parse_postposed_conditional(
+                    &tokens[..start],
+                    &tokens[right_start..],
+                    ImplicationMode::Biconditional,
+                );
+            }
+            if if_at > 0 && tokens[if_at - 1] == "only" {
+                return self.parse_postposed_conditional(
+                    &tokens[..if_at - 1],
+                    &tokens[if_at + 1..],
+                    ImplicationMode::OnlyIf,
+                );
+            }
+            return self.parse_postposed_conditional(
+                &tokens[..if_at],
+                &tokens[if_at + 1..],
+                ImplicationMode::If,
+            );
+        }
+        if first == "there"
+            && let Some(rest) = tokens.get(1)
+            && matches!(rest.as_str(), "is" | "are" | "was" | "were")
+        {
+            return self.parse_there(&tokens[2..]);
+        }
+        if let Some((kind, head, rest)) = classify_quantifier(tokens) {
+            return self.parse_quantified(tokens, kind, head, rest);
+        }
+        self.parse_bare_or_ground(tokens)
+    }
+
+    fn parse_top_either(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+        let rest = trim_commas(&tokens[1..]);
+        let Some(pos) = rest.iter().position(|token| token == "or") else {
+            return Err("top-level `either` is missing `or`".to_string());
+        };
+        let left_tokens = trim_commas(&rest[..pos]);
+        let right_tokens = trim_commas(&rest[pos + 1..]);
+        if left_tokens.is_empty() || right_tokens.is_empty() {
+            return Err("top-level `either` has an empty branch".to_string());
+        }
+        let left = self.parse_tokens(left_tokens)?;
+        let right = self.parse_tokens(right_tokens)?;
+        let mut out = Vec::new();
+        for l in &left {
+            for r in &right {
+                out.push(Formula::or(vec![l.clone(), r.clone()]));
+                out.push(Formula::or(vec![
+                    Formula::and(vec![l.clone(), Formula::not(r.clone())]),
+                    Formula::and(vec![Formula::not(l.clone()), r.clone()]),
+                ]));
+            }
+        }
+        Ok(dedup_formulas(out))
+    }
+
+    fn parse_conditional(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+        // `If A, then B`, `If A then B`, `If A, B`, and `If and only if A, B`.
+        let (rest, biconditional) = if tokens.len() >= 4
+            && tokens[1] == "and"
+            && tokens[2] == "only"
+            && tokens[3] == "if"
+        {
+            (&tokens[4..], true)
+        } else {
+            (&tokens[1..], false)
+        };
+        let rest = trim_commas(rest);
+        if rest.is_empty() {
+            return Err("conditional has no antecedent".to_string());
+        }
+        let (then_at, consequent_start) =
+            if let Some(at) = rest.iter().position(|token| token == "then") {
+                (at, at + 1)
+            } else if let Some(at) = rest.iter().position(|token| token == ",") {
+                (at, at + 1)
+            } else if let Some(at) = rest.iter().enumerate().skip(2).find_map(|(index, token)| {
+                matches!(token.as_str(), "he" | "she" | "it" | "they" | "we").then_some(index)
+            }) {
+                // Conditional without punctuation: the pronoun starts the
+                // consequent, so it belongs to the consequent.
+                (at, at)
+            } else {
+                return Err("conditional has no `then` boundary".to_string());
+            };
+        let mut antecedent = trim_commas(&rest[..then_at]).to_vec();
+        if antecedent.last().is_some_and(|token| token == ",") {
+            antecedent.pop();
+        }
+        let mut consequent = trim_commas(&rest[consequent_start..]).to_vec();
+        if consequent.first().is_some_and(|token| token == "then") {
+            consequent.remove(0);
+        }
+        trim_commas_in_place(&mut antecedent);
+        trim_commas_in_place(&mut consequent);
+        if antecedent.is_empty() || consequent.is_empty() {
+            return Err("conditional has an empty clause".to_string());
+        }
+
+        let generic = self.is_generic_antecedent(&antecedent)?;
+        if generic {
+            if biconditional {
+                return Err("generic biconditional is outside the fragment".to_string());
+            }
+            let antecedent_readings = self.parse_generic_antecedent(&antecedent)?;
+            let consequent_readings = self.parse_generic_consequent(&consequent)?;
+            let var = "x".to_string();
+            let mut out = Vec::new();
+            for (guard, body) in &antecedent_readings {
+                for cons in &consequent_readings {
+                    let antecedent_formula = match guard {
+                        Some(guard) => Formula::and(vec![guard.clone(), body.clone()]),
+                        None => body.clone(),
+                    };
+                    let implication = Formula::implies(antecedent_formula, cons.clone());
+                    out.push(Formula::Forall(var.clone(), Box::new(implication)));
+                    if out.len() > MAX_SENTENCE_READINGS {
+                        return Err("too many conditional readings".to_string());
+                    }
+                }
+            }
+            return Ok(dedup_formulas(out));
+        }
+
+        let antecedents = self.parse_tokens(&antecedent)?;
+        let consequents = if consequent.first().is_some_and(|token| is_pronoun(token)) {
+            if let Ok(ant_split) = self.find_clause_split(&antecedent, false) {
+                if let Ok(shape) = validate_subject(&ant_split.subject, false) {
+                    if let Ok(constant) = constant_key(&shape.head) {
+                        let subject = Term::Const(constant);
+                        self.parse_predicate(&consequent, &subject)?
+                    } else {
+                        self.parse_tokens(&consequent)?
+                    }
+                } else {
+                    self.parse_tokens(&consequent)?
+                }
+            } else {
+                self.parse_tokens(&consequent)?
+            }
+        } else {
+            self.parse_tokens(&consequent)?
+        };
+        let mut out = Vec::new();
+        for left in &antecedents {
+            for right in &consequents {
+                if biconditional {
+                    out.push(Formula::and(vec![
+                        Formula::implies(left.clone(), right.clone()),
+                        Formula::implies(right.clone(), left.clone()),
+                    ]));
+                } else {
+                    out.push(Formula::implies(left.clone(), right.clone()));
+                }
+                if out.len() > MAX_SENTENCE_READINGS {
+                    return Err("too many conditional readings".to_string());
+                }
+            }
+        }
+        Ok(dedup_formulas(out))
+    }
+
+    fn parse_postposed_conditional(
+        &mut self,
+        left_tokens: &[String],
+        right_tokens: &[String],
+        mode: ImplicationMode,
+    ) -> Result<Vec<Formula>, String> {
+        let left = trim_commas(left_tokens);
+        let right = trim_commas(right_tokens);
+        if left.is_empty() || right.is_empty() {
+            return Err("conditional has an empty clause".to_string());
+        }
+        let right_starts_pronoun = right
+            .first()
+            .is_some_and(|token| matches!(token.as_str(), "he" | "she" | "it" | "they" | "we"));
+        if right_starts_pronoun {
+            if let Some((kind, head, rest)) = classify_quantifier(left) {
+                if rest
+                    .last()
+                    .is_some_and(|token| matches!(token.as_str(), "exist" | "exists"))
+                {
+                    return Err(
+                        "existential postposed conditional is outside the fragment".to_string()
+                    );
+                }
+                let parts = self.parse_quantified_parts(left, kind, head, rest, true)?;
+                let var = Term::Var("x".to_string());
+                let antecedent = self.parse_predicate(right, &var)?;
+                let mut out = Vec::new();
+                for (guard, body) in parts {
+                    for ant in &antecedent {
+                        let guarded_ant = match &guard {
+                            Some(guard) => Formula::and(vec![guard.clone(), ant.clone()]),
+                            None => ant.clone(),
+                        };
+                        match mode {
+                            ImplicationMode::If => out.push(Formula::Forall(
+                                "x".to_string(),
+                                Box::new(Formula::implies(guarded_ant, body.clone())),
+                            )),
+                            ImplicationMode::OnlyIf => out.push(Formula::Forall(
+                                "x".to_string(),
+                                Box::new(Formula::implies(
+                                    match &guard {
+                                        Some(guard) => {
+                                            Formula::and(vec![guard.clone(), body.clone()])
+                                        }
+                                        None => body.clone(),
+                                    },
+                                    ant.clone(),
+                                )),
+                            )),
+                            ImplicationMode::Biconditional => out.push(Formula::Forall(
+                                "x".to_string(),
+                                Box::new(Formula::and(vec![
+                                    Formula::implies(guarded_ant, body.clone()),
+                                    Formula::implies(
+                                        match &guard {
+                                            Some(guard) => {
+                                                Formula::and(vec![guard.clone(), body.clone()])
+                                            }
+                                            None => body.clone(),
+                                        },
+                                        ant.clone(),
+                                    ),
+                                ])),
+                            )),
+                        }
+                    }
+                }
+                return Ok(dedup_formulas(out));
+            }
+            if let Ok(split) = self.find_clause_split(left, false)
+                && split.number == SubjectNumber::Singular
+                && let Ok(shape) = validate_subject(&split.subject, false)
+                && let Ok(constant) = constant_key(&shape.head)
+            {
+                let subject = Term::Const(constant);
+                let right_formula = self.parse_predicate(right, &subject)?;
+                let left_formula = self.parse_tokens(left)?;
+                let mut out = Vec::new();
+                for l in &left_formula {
+                    for r in &right_formula {
+                        match mode {
+                            ImplicationMode::If => out.push(Formula::implies(r.clone(), l.clone())),
+                            ImplicationMode::OnlyIf => {
+                                out.push(Formula::implies(l.clone(), r.clone()))
+                            }
+                            ImplicationMode::Biconditional => {
+                                out.push(Formula::and(vec![
+                                    Formula::implies(l.clone(), r.clone()),
+                                    Formula::implies(r.clone(), l.clone()),
+                                ]));
+                            }
+                        }
+                    }
+                }
+                return Ok(dedup_formulas(out));
+            }
+        }
+        let left_formulas = self.parse_tokens(left)?;
+        let right_formulas = self.parse_tokens(right)?;
+        let mut out = Vec::new();
+        for l in &left_formulas {
+            for r in &right_formulas {
+                match mode {
+                    ImplicationMode::If => out.push(Formula::implies(r.clone(), l.clone())),
+                    ImplicationMode::OnlyIf => out.push(Formula::implies(l.clone(), r.clone())),
+                    ImplicationMode::Biconditional => {
+                        out.push(Formula::and(vec![
+                            Formula::implies(l.clone(), r.clone()),
+                            Formula::implies(r.clone(), l.clone()),
+                        ]));
+                    }
+                }
+            }
+        }
+        Ok(dedup_formulas(out))
+    }
+
+    fn is_generic_antecedent(&mut self, tokens: &[String]) -> Result<bool, String> {
+        if classify_quantifier(tokens).is_some() {
+            return Ok(true);
+        }
+        let first = tokens.first().map(String::as_str).unwrap_or("");
+        if is_irregular_plural(first) || matches!(first, "people" | "police" | "cattle") {
+            return Ok(true);
+        }
+        if let Ok(split) = self.find_clause_split(tokens, false) {
+            if split.number == SubjectNumber::Plural {
+                return Ok(true);
+            }
+            if split.number == SubjectNumber::Ambiguous && split_main_is_plural(&split.main) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn parse_generic_antecedent(
+        &mut self,
+        tokens: &[String],
+    ) -> Result<Vec<(Option<Formula>, Formula)>, String> {
+        if let Some((kind, head, rest)) = classify_quantifier(tokens) {
+            if matches!(kind, QuantifierKind::NegForall) {
+                return Err("negative generic conditional is outside the fragment".to_string());
+            }
+            if rest
+                .last()
+                .is_some_and(|token| matches!(token.as_str(), "exist" | "exists"))
+            {
+                return Err(
+                    "existential antecedent is outside the conditional fragment".to_string()
+                );
+            }
+            return self.parse_quantified_parts(tokens, kind, head, rest, true);
+        }
+        let split = self.find_clause_split(tokens, false)?;
+        let shape = validate_subject(&split.subject, false)?;
+        let var = Term::Var("x".to_string());
+        let guards = self.subject_guard(&shape, &var)?;
+        let body = self.parse_predicate(&split.main, &var)?;
+        let mut out = Vec::new();
+        for guard in guards {
+            for body_item in &body {
+                out.push((guard.clone(), body_item.clone()));
+            }
+        }
+        Ok(out)
+    }
+
+    fn parse_generic_consequent(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+        let tokens = trim_commas(tokens);
+        let var = Term::Var("x".to_string());
+        let first = tokens.first().map(String::as_str).unwrap_or("");
+        if matches!(
+            first,
+            "a" | "an" | "the" | "all" | "every" | "each" | "any" | "no" | "some"
+        ) || classify_quantifier(tokens).is_some()
+        {
+            if let Some((kind, head, rest)) = classify_quantifier(tokens) {
+                let parts = self.parse_quantified_parts(tokens, kind, head, rest, true)?;
+                let readings = parts
+                    .into_iter()
+                    .map(|(guard, body)| match guard {
+                        Some(guard) => Formula::implies(guard, body),
+                        None => body,
+                    })
+                    .collect();
+                return Ok(dedup_formulas(readings));
+            }
+            let split = self.find_clause_split(tokens, false)?;
+            let shape = validate_subject(&split.subject, false)?;
+            let guards = self.subject_guard(&shape, &var)?;
+            let body = self.parse_predicate(&split.main, &var)?;
+            let mut readings = Vec::new();
+            for guard in guards {
+                for body_item in &body {
+                    readings.push(match guard.clone() {
+                        Some(guard) => Formula::implies(guard, body_item.clone()),
+                        None => body_item.clone(),
+                    });
+                }
+            }
+            return Ok(dedup_formulas(readings));
+        }
+        if is_pronoun(first) || is_aux(first) || matches!(first, "not" | "never") {
+            return self.parse_predicate(tokens, &var);
+        }
+        if let Ok(readings) = self.parse_tokens(tokens) {
+            return Ok(readings);
+        }
+        self.parse_predicate(tokens, &var)
+    }
+
+    fn parse_there(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+        let tokens = trim_commas(tokens);
+        if tokens.is_empty() {
+            return Err("empty existential sentence".to_string());
+        }
+        if tokens[0] == "no" {
+            let var = Term::Var("x".to_string());
+            let body = self.parse_predicate(&tokens[1..], &var)?;
+            return Ok(dedup_formulas(
+                body.into_iter()
+                    .map(|item| Formula::Forall("x".to_string(), Box::new(Formula::not(item))))
+                    .collect(),
+            ));
+        }
+        let var = Term::Var("x".to_string());
+        let body = self.parse_predicate(tokens, &var)?;
+        Ok(dedup_formulas(
+            body.into_iter()
+                .map(|item| Formula::Exists("x".to_string(), Box::new(item)))
+                .collect(),
+        ))
+    }
+
+    fn parse_quantified(
+        &mut self,
+        tokens: &[String],
+        kind: QuantifierKind,
+        head: QuantifierHead,
+        rest: &[String],
+    ) -> Result<Vec<Formula>, String> {
+        let rest_trimmed = trim_commas(rest);
+        if rest_trimmed.len() >= 2
+            && matches!(
+                rest_trimmed.last().map(String::as_str),
+                Some("exist" | "exists")
+            )
+            && matches!(kind, QuantifierKind::Exists | QuantifierKind::Indefinite)
+        {
+            let subject_tokens = &rest_trimmed[..rest_trimmed.len() - 1];
+            let var = Term::Var("x".to_string());
+            let class = self.parse_class_formula(subject_tokens, &var)?;
+            let Some(class) = class else {
+                return Err("empty existential subject".to_string());
+            };
+            let _ = tokens;
+            let _ = head;
+            return Ok(vec![Formula::Exists("x".to_string(), Box::new(class))]);
+        }
+        let _ = tokens;
+        let parts = self.parse_quantified_parts(tokens, kind, head, rest, false)?;
+        let mut out = Vec::new();
+        for (guard, body) in parts {
+            out.extend(quantified_formulas(kind, guard, body));
+        }
+        Ok(dedup_formulas(out))
+    }
+
+    /// Returns (guard, body) readings over the bound variable `x`. For a
+    /// conditional antecedent, `pure_parts` returns the guard and body before
+    /// the universal wrapper so the consequent can share the variable.
+    fn parse_quantified_parts(
+        &mut self,
+        _tokens: &[String],
+        kind: QuantifierKind,
+        head: QuantifierHead,
+        rest: &[String],
+        pure_parts: bool,
+    ) -> Result<Vec<(Option<Formula>, Formula)>, String> {
+        let rest = trim_commas(rest);
+        if rest.is_empty() {
+            return Err("quantifier has no subject".to_string());
+        }
+        let _ = pure_parts;
+        let special = matches!(head, QuantifierHead::Special);
+        let split = self.find_clause_split(rest, special)?;
+        let shape = validate_subject(&split.subject, special)?;
+        let var = Term::Var("x".to_string());
+        let guards = self.subject_guard(&shape, &var)?;
+        let mut body = self.parse_predicate(&split.main, &var)?;
+        if matches!(kind, QuantifierKind::NegForall) {
+            body = body.into_iter().map(Formula::not).collect();
+        }
+        let mut out = Vec::new();
+        for guard_item in guards {
+            for body_item in &body {
+                out.push((guard_item.clone(), body_item.clone()));
+            }
+        }
+        if out.len() > MAX_SENTENCE_READINGS {
+            return Err("too many quantified readings".to_string());
+        }
+        Ok(out)
+    }
+
+    fn parse_bare_or_ground(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+        // `The <name> …` is a ground definite clause; other bare subjects are
+        // classified by number/agreement.
+        let split = self.find_clause_split(tokens, false)?;
+        let shape = validate_subject(&split.subject, false)?;
+        let var = Term::Var("x".to_string());
+        let definite = tokens.first().is_some_and(|token| token == "the");
+
+        let generic = !definite
+            && (shape.rel.is_some()
+                || split.number == SubjectNumber::Plural
+                || (split.number == SubjectNumber::Ambiguous
+                    && matches!(split.number, SubjectNumber::Ambiguous)
+                    && (split.coordinator || split_main_is_plural(&split.main))));
+        let both_readings = !definite
+            && shape.rel.is_none()
+            && split.number == SubjectNumber::Ambiguous
+            && !split.coordinator
+            && !split_main_is_plural(&split.main);
+
+        let mut out = Vec::new();
+        if generic || both_readings {
+            let guards = self.subject_guard(&shape, &var)?;
+            let body = self.parse_predicate(&split.main, &var)?;
+            for guard_item in guards {
+                for body_item in &body {
+                    out.push(match &guard_item {
+                        Some(guard) => Formula::Forall(
+                            "x".to_string(),
+                            Box::new(Formula::implies(guard.clone(), body_item.clone())),
+                        ),
+                        None => Formula::Forall("x".to_string(), Box::new(body_item.clone())),
+                    });
+                }
+            }
+        }
+        if !generic {
+            let constant = constant_key(&shape.head)?;
+            let subject = Term::Const(constant);
+            let readings = self.parse_predicate(&split.main, &subject)?;
+            out.extend(readings);
+        }
+        if out.is_empty() {
+            return Err("sentence is outside the first-order fragment".to_string());
+        }
+        Ok(dedup_formulas(out))
+    }
+
+    fn parse_class_formula(
+        &mut self,
+        tokens: &[String],
+        var: &Term,
+    ) -> Result<Option<Formula>, String> {
+        let mut cleaned: Vec<String> = tokens
+            .iter()
+            .filter(|token| token.as_str() != ",")
+            .cloned()
+            .collect();
+        // `All of X` / `some of X`: the partitive `of` is not a predicate.
+        if cleaned.first().is_some_and(|token| token == "of") && cleaned.len() > 1 {
+            cleaned.remove(0);
+        }
+        if cleaned.is_empty() {
+            return Ok(None);
+        }
+        let parts = split_all_on_word(&cleaned, "and");
+        let mut formulas = Vec::new();
+        for part in parts {
+            if let Some(formula) = self.parse_class_part(&part, var)? {
+                formulas.push(formula);
+            }
+        }
+        match formulas.len() {
+            0 => Ok(None),
+            1 => Ok(Some(formulas.into_iter().next().expect("one"))),
+            _ => Ok(Some(Formula::or(formulas))),
+        }
+    }
+
+    fn parse_class_part(&mut self, part: &[String], var: &Term) -> Result<Option<Formula>, String> {
+        let part = trim_commas(part);
+        if part.is_empty() {
+            return Ok(None);
+        }
+        let prep_at = part
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, token)| is_preposition(token).then_some(index));
+        if let Some(index) = prep_at {
+            let head = self.intern_class_phrase(&part[..index])?;
+            let modifier = self.parse_modifier_formula(&part[index..], var)?;
+            return match (head, modifier) {
+                (Some(head_key), Some(modifier)) => Ok(Some(Formula::and(vec![
+                    Formula::Atom(Atom {
+                        predicate: head_key,
+                        args: vec![var.clone()],
+                    }),
+                    modifier,
+                ]))),
+                (Some(head_key), None) => Ok(Some(Formula::Atom(Atom {
+                    predicate: head_key,
+                    args: vec![var.clone()],
+                }))),
+                (None, Some(modifier)) => Ok(Some(modifier)),
+                (None, None) => Ok(None),
+            };
+        }
+        Ok(self.intern_class_phrase(part)?.map(|key| {
+            Formula::Atom(Atom {
+                predicate: key,
+                args: vec![var.clone()],
+            })
+        }))
+    }
+
+    fn parse_modifier_formula(
+        &mut self,
+        tokens: &[String],
+        var: &Term,
+    ) -> Result<Option<Formula>, String> {
+        let mut slice = trim_commas(tokens);
+        // `with a rating` and `has a rating` name the same attribute.
+        if slice.first().is_some_and(|token| token == "with") && slice.len() > 1 {
+            slice = trim_commas(&slice[1..]);
+        }
+        let words = content_words(slice);
+        if words.is_empty() {
+            return Ok(None);
+        }
+        let key = self.lex.intern(&words, true)?;
+        Ok(Some(Formula::Atom(Atom {
+            predicate: key,
+            args: vec![var.clone()],
+        })))
+    }
+
+    fn intern_class_phrase(&mut self, tokens: &[String]) -> Result<Option<String>, String> {
+        let mut words = content_words(tokens);
+        while words
+            .last()
+            .is_some_and(|word| token_variants(word).contains("thing"))
+        {
+            words.pop();
+        }
+        if words.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(self.lex.intern(&words, false)?))
+    }
+
+    fn subject_guard(
+        &mut self,
+        shape: &SubjectShape,
+        var: &Term,
+    ) -> Result<Vec<Option<Formula>>, String> {
+        let mut guards: Vec<Option<Formula>> = vec![None];
+        if !shape.head.is_empty() && !shape.special {
+            let class = self.parse_class_formula(&shape.head, var)?;
+            guards = match class {
+                Some(formula) => vec![Some(formula)],
+                None => vec![None],
+            };
+        }
+        if let Some(modifier) = &shape.modifier {
+            let mod_readings = self.parse_predicate(modifier, var)?;
+            let mut next = Vec::new();
+            for guard in &guards {
+                for item in &mod_readings {
+                    let combined = match guard {
+                        Some(existing) => Formula::and(vec![existing.clone(), item.clone()]),
+                        None => item.clone(),
+                    };
+                    next.push(Some(combined));
+                }
+            }
+            guards = next;
+        }
+        if let Some(rel) = &shape.rel {
+            let rel_readings = self.parse_predicate(rel, var)?;
+            let mut next = Vec::new();
+            for guard in &guards {
+                for item in &rel_readings {
+                    let combined = match guard {
+                        Some(existing) => Formula::and(vec![existing.clone(), item.clone()]),
+                        None => item.clone(),
+                    };
+                    next.push(Some(combined));
+                }
+            }
+            guards = next;
+        }
+        Ok(guards)
+    }
+
+    fn find_clause_split(&self, tokens: &[String], special: bool) -> Result<Split, String> {
+        let tokens = trim_commas(tokens);
+        if tokens.is_empty() {
+            return Err("empty clause".to_string());
+        }
+        if tokens
+            .iter()
+            .any(|token| matches!(token.as_str(), "whose" | "whom"))
+        {
+            return Err("relative pronoun is outside the fragment".to_string());
+        }
+        let mut best: Option<(u8, usize, Split)> = None;
+        let max = tokens.len();
+        let start = usize::from(!special);
+        for index in start..max {
+            let subject = trim_commas(&tokens[..index]).to_vec();
+            let main = trim_commas(&tokens[index..]).to_vec();
+            if main.is_empty() {
+                continue;
+            }
+            if !special && subject.is_empty() {
+                continue;
+            }
+            let shape = match validate_subject(&subject, special) {
+                Ok(shape) => shape,
+                Err(_) => continue,
+            };
+            let first_main = main.first().map(String::as_str).unwrap_or("");
+            let Some((tier, form, coordinator)) = classify_starter(first_main) else {
+                continue;
+            };
+            let Some(resolved) = agree(shape.number, form) else {
+                continue;
+            };
+            let candidate = Split {
+                subject,
+                main,
+                number: resolved,
+                tier,
+                coordinator,
+            };
+            let key = (candidate.tier, index);
+            if best
+                .as_ref()
+                .is_none_or(|(best_tier, best_index, _)| key < (*best_tier, *best_index))
+            {
+                best = Some((candidate.tier, index, candidate));
+            }
+        }
+        best.map(|(_, _, split)| split)
+            .ok_or_else(|| "sentence has no subject/verb boundary in the fragment".to_string())
+    }
+
+    fn parse_predicate(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+    ) -> Result<Vec<Formula>, String> {
+        let mut tokens = trim_commas(tokens);
+        if tokens.is_empty() {
+            return Err("empty predicate phrase".to_string());
+        }
+        // Leading pronouns refer back to the subject.
+        while let Some(first) = tokens.first() {
+            if is_pronoun(first) {
+                tokens = trim_commas(&tokens[1..]);
+            } else {
+                break;
+            }
+        }
+        if tokens.is_empty() {
+            return Err("empty predicate phrase".to_string());
+        }
+        let first = tokens[0].as_str();
+        if tokens.iter().any(|token| {
+            matches!(
+                token.as_str(),
+                "if" | "unless"
+                    | "because"
+                    | "while"
+                    | "when"
+                    | "where"
+                    | "whereas"
+                    | "although"
+                    | "though"
+                    | "then"
+                    | "whether"
+            )
+        }) {
+            return Err("embedded clause is outside the first-order fragment".to_string());
+        }
+
+        if first == "either" {
+            return self.parse_either_predicate(&tokens[1..], subject);
+        }
+        if first == "neither" {
+            let Some(pos) = tokens.iter().position(|token| token == "nor") else {
+                return Err("`neither` coordination is missing `nor`".to_string());
+            };
+            let left = self.parse_predicate(&tokens[1..pos], subject)?;
+            let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+            let mut out = Vec::new();
+            for l in &left {
+                for r in &right {
+                    out.push(Formula::and(vec![
+                        Formula::not(l.clone()),
+                        Formula::not(r.clone()),
+                    ]));
+                }
+            }
+            return Ok(dedup_formulas(out));
+        }
+        if first == "both" {
+            if let Some(pos) = tokens
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(i, token)| (token == "and").then_some(i))
+            {
+                let left = self.parse_predicate(&tokens[1..pos], subject)?;
+                let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+                let mut out = Vec::new();
+                for l in &left {
+                    for r in &right {
+                        out.push(Formula::and(vec![l.clone(), r.clone()]));
+                    }
+                }
+                return Ok(dedup_formulas(out));
+            }
+            return self.parse_predicate(&tokens[1..], subject);
+        }
+        if matches!(first, "not" | "never") {
+            return self.parse_negated(&tokens[1..], subject);
+        }
+        if first == "no" {
+            let inner = self.parse_predicate(&tokens[1..], subject)?;
+            return Ok(dedup_formulas(
+                inner.into_iter().map(Formula::not).collect(),
+            ));
+        }
+        if is_modal(first) {
+            if tokens
+                .get(1)
+                .is_some_and(|token| matches!(token.as_str(), "not" | "never"))
+            {
+                let mut shaped = Vec::new();
+                shaped.push(tokens[0].clone());
+                shaped.extend_from_slice(&tokens[2..]);
+                return self.parse_negated(&shaped, subject);
+            }
+        } else if is_strip_aux(first) {
+            if tokens
+                .get(1)
+                .is_some_and(|token| matches!(token.as_str(), "not" | "never"))
+            {
+                return self.parse_negated(&tokens[2..], subject);
+            }
+            return self.parse_predicate(&tokens[1..], subject);
+        }
+
+        // A nominal phrase with a relative clause: `a person who jokes …`.
+        if matches!(first, "a" | "an" | "the") {
+            if let Some(marker) = tokens
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(index, token)| {
+                    (matches!(token.as_str(), "who" | "which" | "that")).then_some(index)
+                })
+            {
+                let head = self.parse_predicate(&tokens[..marker], subject)?;
+                let rel = self.parse_predicate(&tokens[marker + 1..], subject)?;
+                let mut out = Vec::new();
+                for h in &head {
+                    for r in &rel {
+                        out.push(Formula::and(vec![h.clone(), r.clone()]));
+                    }
+                }
+                return Ok(dedup_formulas(out));
+            }
+        } else if let Some(marker) = tokens
+            .iter()
+            .position(|token| matches!(token.as_str(), "who" | "which"))
+        {
+            let head = self.parse_predicate(&tokens[..marker], subject)?;
+            let rel = self.parse_predicate(&tokens[marker + 1..], subject)?;
+            let mut out = Vec::new();
+            for h in &head {
+                for r in &rel {
+                    out.push(Formula::and(vec![h.clone(), r.clone()]));
+                }
+            }
+            return Ok(dedup_formulas(out));
+        }
+
+        // Plain disjunction, then conjunction.
+        if let Some(pos) = tokens.iter().position(|token| token == "or") {
+            let left = self.parse_predicate(&tokens[..pos], subject)?;
+            let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+            let mut out = Vec::new();
+            for l in &left {
+                for r in &right {
+                    out.push(Formula::or(vec![l.clone(), r.clone()]));
+                }
+            }
+            return Ok(dedup_formulas(out));
+        }
+        if let Some(pos) = tokens.iter().position(|token| token == "and") {
+            let left = self.parse_predicate(&tokens[..pos], subject)?;
+            let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+            let mut out = Vec::new();
+            for l in &left {
+                for r in &right {
+                    out.push(Formula::and(vec![l.clone(), r.clone()]));
+                }
+            }
+            return Ok(dedup_formulas(out));
+        }
+
+        // Reject an embedded finite clause unless it is a complement after
+        // `that`/`whether` (`unaware that caffeine is a drug`).
+        if tokens
+            .iter()
+            .any(|token| matches!(token.as_str(), "whose" | "whom"))
+        {
+            return Err("relative pronoun is outside the fragment".to_string());
+        }
+        let mut complement = false;
+        for (index, token) in tokens.iter().enumerate() {
+            if matches!(token.as_str(), "that" | "whether") {
+                complement = true;
+            }
+            if index > 0
+                && matches!(
+                    token.as_str(),
+                    "is" | "are"
+                        | "was"
+                        | "were"
+                        | "has"
+                        | "have"
+                        | "had"
+                        | "does"
+                        | "do"
+                        | "did"
+                        | "will"
+                        | "shall"
+                )
+                && !complement
+            {
+                return Err("embedded clause is outside the first-order fragment".to_string());
+            }
+        }
+
+        // Noun + PP decomposition: `a product of Baked by Melissa`,
+        // `animals from Australia`. Only when the head is a known class head
+        // or a single-token nominal, so `dependent on caffeine` stays one
+        // property.
+        let article = matches!(first, "a" | "an" | "the");
+        let phrase_start = usize::from(article);
+        if phrase_start < tokens.len()
+            && let Some(rel_prep) = tokens
+                .iter()
+                .enumerate()
+                .skip(phrase_start + 1)
+                .find_map(|(index, token)| is_preposition(token).then_some(index))
+        {
+            let head_tokens = &tokens[phrase_start..rel_prep];
+            let head_words = content_words(head_tokens);
+            let head_is_known = self.lex.has_head(&head_words);
+            if !head_words.is_empty() && (head_is_known || (article && head_words.len() == 1)) {
+                let head_key = self.lex.intern(&head_words, true)?;
+                if let Some(modifier) = self.parse_modifier_formula(&tokens[rel_prep..], subject)? {
+                    let head = Formula::Atom(Atom {
+                        predicate: head_key,
+                        args: vec![subject.clone()],
+                    });
+                    return Ok(vec![Formula::and(vec![head, modifier])]);
+                }
+            }
+        }
+
+        // `a <noun> <modifier>` where the modifier is a predicate already
+        // registered locally (e.g. `a person dependent on caffeine`).
+        if matches!(first, "a" | "an" | "the") {
+            let words = content_words(tokens);
+            if words.len() >= 2 {
+                for split_at in 1..words.len() {
+                    if let Some(suffix_key) = self.lex.find(&words[split_at..], true) {
+                        let head_key = self.lex.intern(&words[..split_at], true)?;
+                        let head = Formula::Atom(Atom {
+                            predicate: head_key,
+                            args: vec![subject.clone()],
+                        });
+                        let suffix = Formula::Atom(Atom {
+                            predicate: suffix_key,
+                            args: vec![subject.clone()],
+                        });
+                        return Ok(vec![Formula::and(vec![head, suffix])]);
+                    }
+                }
+            }
+        }
+
+        let words = content_words(tokens);
+        if words.is_empty() {
+            return Err(format!("empty predicate phrase `{}`", tokens.join(" ")));
+        }
+        let key = self.lex.intern(&words, true)?;
+        Ok(vec![Formula::Atom(Atom {
+            predicate: key,
+            args: vec![subject.clone()],
+        })])
+    }
+
+    fn parse_negated(&mut self, tokens: &[String], subject: &Term) -> Result<Vec<Formula>, String> {
+        let rest = trim_commas(tokens);
+        let inner = self.parse_predicate(rest, subject)?;
+        let mut out: Vec<Formula> = inner.into_iter().map(Formula::not).collect();
+        // `not A and B` / `not A or B` can scope the negation narrowly over the
+        // first conjunct. Keep both readings unless coordination is `both`.
+        if !rest.first().is_some_and(|token| token == "both")
+            && let Some(pos) = rest
+                .iter()
+                .position(|token| matches!(token.as_str(), "and" | "or"))
+        {
+            let op = rest[pos].as_str();
+            let left = self.parse_predicate(&rest[..pos], subject)?;
+            let right = self.parse_predicate(&rest[pos + 1..], subject)?;
+            for l in &left {
+                for r in &right {
+                    let narrow = if op == "and" {
+                        Formula::and(vec![Formula::not(l.clone()), r.clone()])
+                    } else {
+                        Formula::or(vec![Formula::not(l.clone()), r.clone()])
+                    };
+                    out.push(narrow);
+                }
+            }
+        }
+        Ok(dedup_formulas(out))
+    }
+
+    fn parse_either_predicate(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+    ) -> Result<Vec<Formula>, String> {
+        let Some(pos) = tokens.iter().position(|token| token == "or") else {
+            return Err("`either` is missing `or`".to_string());
+        };
+        let left = self.parse_predicate(&tokens[..pos], subject)?;
+        let right = self.parse_predicate(&tokens[pos + 1..], subject)?;
+        let mut out = Vec::new();
+        for l in &left {
+            for r in &right {
+                // Inclusive reading.
+                out.push(Formula::or(vec![l.clone(), r.clone()]));
+                // Exclusive reading.
+                out.push(Formula::or(vec![
+                    Formula::and(vec![l.clone(), Formula::not(r.clone())]),
+                    Formula::and(vec![Formula::not(l.clone()), r.clone()]),
+                ]));
+            }
+        }
+        Ok(dedup_formulas(out))
+    }
+}
+
+fn quantified_formulas(
+    kind: QuantifierKind,
+    guard: Option<Formula>,
+    body: Formula,
+) -> Vec<Formula> {
+    let var = "x".to_string();
+    match kind {
+        QuantifierKind::Forall => vec![Formula::Forall(
+            var,
+            Box::new(match guard {
+                Some(guard) => Formula::implies(guard, body),
+                None => body,
+            }),
+        )],
+        QuantifierKind::NegForall => vec![Formula::Forall(
+            var,
+            Box::new(match guard {
+                Some(guard) => Formula::implies(guard, body),
+                None => body,
+            }),
+        )],
+        QuantifierKind::Exists => vec![Formula::Exists(
+            var,
+            Box::new(match guard {
+                Some(guard) => Formula::and(vec![guard, body]),
+                None => body,
+            }),
+        )],
+        QuantifierKind::Indefinite => {
+            let universal = Formula::Forall(
+                var.clone(),
+                Box::new(match guard.clone() {
+                    Some(guard) => Formula::implies(guard, body.clone()),
+                    None => body.clone(),
+                }),
+            );
+            let existential = Formula::Exists(
+                var,
+                Box::new(match guard {
+                    Some(guard) => Formula::and(vec![guard, body]),
+                    None => body,
+                }),
+            );
+            vec![universal, existential]
+        }
+    }
+}
+
+fn classify_quantifier(tokens: &[String]) -> Option<(QuantifierKind, QuantifierHead, &[String])> {
+    let first = tokens.first()?.as_str();
+    let second = tokens.get(1).map(String::as_str);
+    match first {
+        "all" | "every" | "each" | "any" => Some((
+            QuantifierKind::Forall,
+            QuantifierHead::Ordinary,
+            &tokens[1..],
+        )),
+        "no" => {
+            if matches!(second, Some("one" | "thing")) {
+                Some((
+                    QuantifierKind::NegForall,
+                    QuantifierHead::Special,
+                    &tokens[2..],
+                ))
+            } else {
+                Some((
+                    QuantifierKind::NegForall,
+                    QuantifierHead::Ordinary,
+                    &tokens[1..],
+                ))
+            }
+        }
+        "none" => Some((
+            QuantifierKind::NegForall,
+            QuantifierHead::Special,
+            &tokens[1..],
+        )),
+        "nobody" => Some((
+            QuantifierKind::NegForall,
+            QuantifierHead::Special,
+            &tokens[1..],
+        )),
+        "nothing" => Some((
+            QuantifierKind::NegForall,
+            QuantifierHead::Special,
+            &tokens[1..],
+        )),
+        "someone" | "somebody" | "something" => Some((
+            QuantifierKind::Exists,
+            QuantifierHead::Special,
+            &tokens[1..],
+        )),
+        "some" => Some((
+            QuantifierKind::Exists,
+            QuantifierHead::Ordinary,
+            &tokens[1..],
+        )),
+        "everyone" | "everybody" | "everything" | "anyone" | "anybody" | "anything" => Some((
+            QuantifierKind::Forall,
+            QuantifierHead::Special,
+            &tokens[1..],
+        )),
+        "a" | "an" => Some((
+            QuantifierKind::Indefinite,
+            QuantifierHead::Ordinary,
+            &tokens[1..],
+        )),
+        _ => None,
+    }
+}
+
+fn validate_subject(tokens: &[String], special: bool) -> Result<SubjectShape, String> {
+    let tokens = trim_commas(tokens);
+    if tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "if" | "when"
+                | "while"
+                | "because"
+                | "where"
+                | "whereas"
+                | "although"
+                | "though"
+                | "unless"
+                | "until"
+                | "whether"
+                | "then"
+        )
+    }) {
+        return Err("subject contains an embedded clause".to_string());
+    }
+    if tokens.is_empty() {
+        if special {
+            return Ok(SubjectShape {
+                special: true,
+                head: Vec::new(),
+                rel: None,
+                modifier: None,
+                number: SubjectNumber::Singular,
+            });
+        }
+        return Err("empty subject".to_string());
+    }
+    if let Some(marker) = tokens.iter().position(|token| is_relative_marker(token)) {
+        if matches!(tokens[marker].as_str(), "whose" | "whom") {
+            return Err("relative pronoun is outside the fragment".to_string());
+        }
+        let head = tokens[..marker].to_vec();
+        let rel = tokens[marker + 1..].to_vec();
+        if rel.is_empty() {
+            return Err("relative clause has no predicate".to_string());
+        }
+        if !special && head.is_empty() {
+            return Err("relative clause has no head noun".to_string());
+        }
+        if head
+            .iter()
+            .any(|token| is_aux(token) || matches!(token.as_str(), "not" | "never"))
+        {
+            return Err("subject head contains a verb".to_string());
+        }
+        if content_words(&head).is_empty() && !special {
+            return Err("relative clause has no head noun".to_string());
+        }
+        if content_words(&rel).is_empty() {
+            return Err("relative clause has no predicate".to_string());
+        }
+        if rel.last().is_some_and(|token| is_bad_subject_end(token)) {
+            return Err("relative clause ends in a function word".to_string());
+        }
+        if rel
+            .iter()
+            .any(|token| matches!(token.as_str(), "whose" | "whom"))
+        {
+            return Err("relative pronoun is outside the fragment".to_string());
+        }
+        let number = if special && head.is_empty() {
+            SubjectNumber::Singular
+        } else {
+            subject_number(&head)?
+        };
+        let modifier = if special && !head.is_empty() {
+            Some(head.clone())
+        } else {
+            None
+        };
+        return Ok(SubjectShape {
+            special,
+            head: if special { Vec::new() } else { head },
+            rel: Some(rel),
+            modifier,
+            number,
+        });
+    }
+    if tokens
+        .iter()
+        .any(|token| is_aux(token) || matches!(token.as_str(), "not" | "never"))
+    {
+        return Err("subject contains a verb".to_string());
+    }
+    if tokens.last().is_some_and(|token| is_bad_subject_end(token)) {
+        return Err("subject ends in a function word".to_string());
+    }
+    if special {
+        let number = if content_words(tokens).is_empty() {
+            return Err("modifier is empty".to_string());
+        } else {
+            SubjectNumber::Singular
+        };
+        return Ok(SubjectShape {
+            special: true,
+            head: Vec::new(),
+            rel: None,
+            modifier: Some(tokens.to_vec()),
+            number,
+        });
+    }
+    let number = subject_number(tokens)?;
+    Ok(SubjectShape {
+        special: false,
+        head: tokens.to_vec(),
+        rel: None,
+        modifier: None,
+        number,
+    })
+}
+
+fn subject_number(head: &[String]) -> Result<SubjectNumber, String> {
+    let cleaned: Vec<String> = head
+        .iter()
+        .filter(|token| token.as_str() != ",")
+        .flat_map(|token| token.split('-').map(str::to_string))
+        .collect();
+    if cleaned.len() == 1 && is_pronoun(&cleaned[0]) {
+        return Ok(match cleaned[0].as_str() {
+            "they" | "we" => SubjectNumber::Plural,
+            "you" => SubjectNumber::Ambiguous,
+            _ => SubjectNumber::Singular,
+        });
+    }
+    // A leading prepositional phrase modifies the head noun; number comes
+    // from the noun before the first preposition.
+    let mut prefix = Vec::new();
+    for token in &cleaned {
+        if is_preposition(token) && !prefix.is_empty() {
+            break;
+        }
+        prefix.push(token.clone());
+    }
+    if prefix.is_empty() {
+        prefix = cleaned;
+    }
+    if prefix.iter().any(|token| token == "and") {
+        if content_words(&prefix).is_empty() {
+            return Err("empty subject".to_string());
+        }
+        return Ok(SubjectNumber::Plural);
+    }
+    let words = content_words(&prefix);
+    let last = words
+        .last()
+        .cloned()
+        .ok_or_else(|| "subject has no content word".to_string())?;
+    if matches!(
+        last.as_str(),
+        "one"
+            | "everyone"
+            | "someone"
+            | "anyone"
+            | "nobody"
+            | "nothing"
+            | "everything"
+            | "something"
+            | "anything"
+    ) {
+        return Ok(SubjectNumber::Singular);
+    }
+    if is_irregular_plural(&last) {
+        return Ok(SubjectNumber::Plural);
+    }
+    if (last.len() > 3 && last.ends_with("men")) || last.ends_with("people") {
+        return Ok(SubjectNumber::Ambiguous);
+    }
+    if last.len() > 2 && last.ends_with('s') && !last.ends_with("ss") {
+        return Ok(SubjectNumber::Ambiguous);
+    }
+    Ok(SubjectNumber::Singular)
+}
+
+fn classify_starter(first: &str) -> Option<(u8, VerbForm, bool)> {
+    if matches!(first, "either" | "both" | "neither") {
+        return Some((0, VerbForm::Neutral, true));
+    }
+    match first {
+        "is" | "was" | "has" | "does" => return Some((0, VerbForm::Singular, false)),
+        "are" | "were" | "have" | "do" => return Some((0, VerbForm::Plural, false)),
+        "will" | "would" | "shall" | "should" | "can" | "could" | "may" | "might" | "must"
+        | "had" => return Some((0, VerbForm::Neutral, false)),
+        _ => {}
+    }
+    if matches!(first, "never" | "not") {
+        return Some((1, VerbForm::Neutral, false));
+    }
+    if is_closed_class_word(first) {
+        return None;
+    }
+    if is_irregular_past(first) {
+        return Some((1, VerbForm::Neutral, false));
+    }
+    if first.len() > 2 && first.ends_with('s') && !first.ends_with("ss") {
+        return Some((1, VerbForm::Singular, false));
+    }
+    if first.len() > 3 && (first.ends_with("ed") || first.ends_with("ing")) {
+        return Some((1, VerbForm::Neutral, false));
+    }
+    if first.len() > 2 && first.ends_with("ly") {
+        return Some((1, VerbForm::Neutral, false));
+    }
+    Some((1, VerbForm::Plural, false))
+}
+
+fn agree(number: SubjectNumber, form: VerbForm) -> Option<SubjectNumber> {
+    match (number, form) {
+        (SubjectNumber::Singular, VerbForm::Plural)
+        | (SubjectNumber::Plural, VerbForm::Singular) => None,
+        (SubjectNumber::Singular, _) => Some(SubjectNumber::Singular),
+        (SubjectNumber::Plural, _) => Some(SubjectNumber::Plural),
+        (SubjectNumber::Ambiguous, VerbForm::Singular) => Some(SubjectNumber::Singular),
+        (SubjectNumber::Ambiguous, VerbForm::Plural) => Some(SubjectNumber::Plural),
+        (SubjectNumber::Ambiguous, VerbForm::Neutral) => Some(SubjectNumber::Ambiguous),
+    }
+}
+
+fn split_main_is_plural(main: &[String]) -> bool {
+    let first = trim_commas(main).first().map(String::as_str).unwrap_or("");
+    matches!(
+        classify_starter(first),
+        Some((0, VerbForm::Plural, _)) | Some((1, VerbForm::Plural, _))
+    )
+}
+
+fn trim_commas(tokens: &[String]) -> &[String] {
+    let mut start = 0;
+    let mut end = tokens.len();
+    while start < end && tokens[start] == "," {
+        start += 1;
+    }
+    while end > start && tokens[end - 1] == "," {
+        end -= 1;
+    }
+    &tokens[start..end]
+}
+
+fn trim_commas_in_place(tokens: &mut Vec<String>) {
+    while tokens.first().is_some_and(|token| token == ",") {
+        tokens.remove(0);
+    }
+    while tokens.last().is_some_and(|token| token == ",") {
+        tokens.pop();
+    }
+}
+
+fn split_all_on_word(tokens: &[String], word: &str) -> Vec<Vec<String>> {
+    let mut parts = vec![Vec::new()];
+    for token in tokens {
+        if token == word {
+            parts.push(Vec::new());
+        } else {
+            parts.last_mut().expect("part").push(token.clone());
+        }
+    }
+    parts
+}
+
+fn constant_key(head: &[String]) -> Result<String, String> {
+    let mut words: Vec<String> = head
+        .iter()
+        .filter(|token| token.as_str() != ",")
+        .cloned()
+        .collect();
+    if words.first().is_some_and(|token| token == "the") {
+        words.remove(0);
+    }
+    if words.is_empty() {
+        return Err("empty ground subject".to_string());
+    }
+    Ok(words.join("_"))
+}
+
+fn dedup_formulas(readings: Vec<Formula>) -> Vec<Formula> {
+    readings
+        .into_iter()
+        .collect::<BTreeSet<Formula>>()
+        .into_iter()
+        .collect()
+}
+
+// ---------------------------------------------------------------- entry points
+
+/// Evaluate a truth-value query over `text`. The document is parsed first so
+/// the shared local lexicon is anchored in premise wording; the query reuses
+/// those local distinctions.
+pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderError> {
+    let mut parser = Parser::new();
+    let mut premise_readings: Vec<(usize, Vec<Formula>)> = Vec::new();
+    let premises_sentences = crate::propositional::sentences(text);
+    if premises_sentences.is_empty() {
+        return Err(FirstOrderError {
+            line: None,
+            sentence: query.to_string(),
+            reason: "no premises to evaluate".to_string(),
+            kind: RefusalKind::OutsideFragment,
+        });
+    }
+    for (line, sentence) in premises_sentences {
+        let readings = parser
+            .parse_sentence(&sentence)
+            .map_err(|reason| FirstOrderError {
+                line: Some(line),
+                sentence: sentence.clone(),
+                reason,
+                kind: RefusalKind::OutsideFragment,
+            })?;
+        premise_readings.push((line, readings));
+    }
+    let query_readings = parser.parse_sentence(query).map_err(|reason| {
+        let kind = if reason.contains("too many") || reason.contains("ambiguous") {
+            RefusalKind::AmbiguousReading
+        } else {
+            RefusalKind::OutsideFragment
+        };
+        FirstOrderError {
+            line: None,
+            sentence: query.to_string(),
+            reason,
+            kind,
+        }
+    })?;
+
+    let mut combinations: Vec<(Vec<Formula>, Formula)> =
+        vec![(Vec::new(), Formula::And(Vec::new()))];
+    let mut first = true;
+    for (_, readings) in &premise_readings {
+        let mut next = Vec::new();
+        for (premises, _) in &combinations {
+            for reading in readings {
+                let mut list = premises.clone();
+                list.push(reading.clone());
+                if first || next.len() < MAX_ARGUMENT_READINGS * MAX_ARGUMENT_READINGS {
+                    next.push((list, Formula::And(Vec::new())));
+                }
+            }
+        }
+        combinations = next;
+        first = false;
+        if combinations.len() > MAX_ARGUMENT_READINGS {
+            return Err(FirstOrderError {
+                line: None,
+                sentence: query.to_string(),
+                reason: format!(
+                    "more than {MAX_ARGUMENT_READINGS} combined readings across the argument"
+                ),
+                kind: RefusalKind::AmbiguousReading,
+            });
+        }
+    }
+    let mut full: Vec<(Vec<Formula>, Formula)> = Vec::new();
+    for (premises, _) in combinations {
+        for query_reading in &query_readings {
+            full.push((premises.clone(), query_reading.clone()));
+        }
+    }
+    if full.len() > MAX_ARGUMENT_READINGS {
+        return Err(FirstOrderError {
+            line: Some(premises_sentences_len(text)),
+            sentence: query.to_string(),
+            reason: format!(
+                "more than {MAX_ARGUMENT_READINGS} combined readings across the argument"
+            ),
+            kind: RefusalKind::AmbiguousReading,
+        });
+    }
+    let mut results: Vec<Truth> = Vec::new();
+    let mut decisions = Vec::new();
+    for (premises, query_formula) in &full {
+        match decide(premises, query_formula) {
+            Ok(decision) => {
+                if !results.contains(&decision.truth) {
+                    results.push(decision.truth);
+                }
+                decisions.push(decision);
+            }
+            Err((kind, reason)) => {
+                return Err(FirstOrderError {
+                    line: None,
+                    sentence: query.to_string(),
+                    reason,
+                    kind,
+                });
+            }
+        }
+    }
+    if results.len() > 1 {
+        let labels: Vec<&str> = results.iter().map(|truth| truth.label()).collect();
+        return Err(FirstOrderError {
+            line: None,
+            sentence: query.to_string(),
+            reason: format!(
+                "alternative readings disagree ({}); refusing to collapse them",
+                labels.join(" / ")
+            ),
+            kind: RefusalKind::AmbiguousReading,
+        });
+    }
+    let Some(first_decision) = decisions.first() else {
+        return Err(FirstOrderError {
+            line: None,
+            sentence: query.to_string(),
+            reason: "no evaluable reading".to_string(),
+            kind: RefusalKind::OutsideFragment,
+        });
+    };
+    let mut predicates = BTreeSet::new();
+    let mut terms = BTreeSet::new();
+    for (premises, query_formula) in &full {
+        for formula in premises.iter().chain(std::iter::once(query_formula)) {
+            collect_predicates(formula, &mut predicates);
+            collect_constants(formula, &mut terms);
+        }
+    }
+    Ok(Outcome {
+        truth: first_decision.truth,
+        predicates: predicates.len(),
+        terms: terms.len(),
+        premises: premise_readings.iter().map(|(line, _)| *line).collect(),
+        proof_kind: first_decision.proof_kind,
+        steps: decisions.iter().map(|d| d.steps).sum(),
+        branches: decisions.iter().map(|d| d.branches).sum(),
+        readings: decisions.len(),
+        model_terms: first_decision.model_terms.clone(),
+    })
+}
+
+fn premises_sentences_len(text: &str) -> usize {
+    crate::propositional::sentences(text).len().max(1)
+}
+
+/// Whether the argument uses first-order structure rather than the
+/// propositional claim/factive frames of a meta-language argument.
+pub fn looks_first_order(text: &str, query: &str) -> bool {
+    let combined = format!("{} {}", text, query).to_ascii_lowercase();
+    const PROPOSITIONAL_FRAMES: &[&str] = &[
+        "the claim that",
+        "the claim,",
+        "the statement that",
+        "the statement,",
+        "the notion that",
+        "the idea that",
+        "we know that",
+        "when we know",
+        "once we know",
+        "one may reasonably assume",
+        "we can assume",
+        "assuming the statement",
+        "assuming the claim",
+        "assuming that",
+        "assuming it is",
+        "provided that",
+        "given that",
+        "whenever it is",
+        "so long as",
+        "on the condition",
+        "should it be",
+        "it is rational",
+        "it is reasonable",
+        "it is fair",
+        "it is a fact that",
+        "it is a common misconception",
+        "there is good reason to believe",
+        "those that suggest",
+        "some people mistakenly",
+        "many people rightly",
+        "it follows that",
+        "can be inferred",
+        "does not hold",
+        "does not correspond",
+        "is untrue",
+    ];
+    if PROPOSITIONAL_FRAMES
+        .iter()
+        .any(|frame| combined.contains(frame))
+    {
+        return false;
+    }
+    let direct_cues = [
+        "all ",
+        "every ",
+        "each ",
+        "any ",
+        "no ",
+        "no one",
+        "noone",
+        "nobody",
+        "none",
+        "nothing",
+        "everyone",
+        "everybody",
+        "everything",
+        "someone",
+        "somebody",
+        "something",
+        "anyone",
+        "anybody",
+        "some ",
+        "either ",
+        "neither ",
+        "both ",
+        "there is ",
+        "there are ",
+    ];
+    let sentences: Vec<String> = crate::propositional::sentences(text)
+        .into_iter()
+        .map(|(_, sentence)| sentence.to_ascii_lowercase())
+        .chain(std::iter::once(query.trim().to_ascii_lowercase()))
+        .collect();
+    for sentence in &sentences {
+        let tokens = normalize_tokens(sentence);
+        if tokens.is_empty() {
+            continue;
+        }
+        let first = tokens[0].as_str();
+        if direct_cues.iter().any(|cue| sentence.starts_with(cue)) {
+            return true;
+        }
+        if matches!(first, "a" | "an") {
+            return true;
+        }
+        if is_irregular_plural(first)
+            || (first.len() > 2
+                && first.ends_with('s')
+                && !first.ends_with("ss")
+                && !first.ends_with("us"))
+        {
+            return true;
+        }
+        if tokens.iter().any(|token| token == "if") {
+            return true;
+        }
+        if tokens.iter().any(|token| {
+            matches!(
+                token.as_str(),
+                "who" | "which" | "either" | "neither" | "both"
+            )
+        }) {
+            return true;
+        }
+        // A relative `that` after a quantified/generic phrase is a first-order
+        // signal; a complement `that` alone is not.
+        if let Some(pos) = tokens.iter().position(|token| token == "that")
+            && pos > 0
+            && tokens[..pos]
+                .iter()
+                .any(|token| matches!(token.as_str(), "everyone" | "nothing" | "someone"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(text: &str, query: &str) -> Truth {
+        evaluate_document(text, query).expect("evaluate").truth
+    }
+
+    #[test]
+    fn universal_syllogism_entails_its_conclusion() {
+        let text = "All squares have four sides.\nAll four-sided things are shapes.";
+        assert_eq!(check(text, "All squares are shapes."), Truth::True);
+    }
+
+    #[test]
+    fn ground_fact_and_universal_rule_chain() {
+        let text =
+            "All aliens are extraterrestrial.\nNo extraterrestrial is human.\nMarvin is an alien.";
+        assert_eq!(check(text, "Marvin is human."), Truth::False);
+        assert_eq!(check(text, "Marvin is extraterrestrial."), Truth::True);
+    }
+
+    #[test]
+    fn existential_witness_and_missing_relation_are_uncertain() {
+        let text = "All rabbits are cute.\nSome turtles exist.\nRock is still.";
+        let outcome = evaluate_document(text, "Rock is a turtle.").expect("evaluate");
+        assert_eq!(outcome.truth, Truth::Uncertain);
+        assert_eq!(outcome.model_terms.len(), 2);
+    }
+
+    #[test]
+    fn relative_clause_with_guard_is_applied() {
+        let text = "All students who regularly drink coffee are dependent on caffeine.\nRina is a student.\nRina regularly drinks coffee.";
+        assert_eq!(check(text, "Rina is dependent on caffeine."), Truth::True);
+    }
+
+    #[test]
+    fn either_or_ambiguity_disagreement_refuses() {
+        let error = evaluate_document(
+            "Alice is a student.\nEither Alice is a student or Alice is a teacher.",
+            "Alice is not a teacher.",
+        )
+        .expect_err("ambiguous either/or");
+        assert_eq!(error.kind, RefusalKind::AmbiguousReading, "{error}");
+    }
+
+    #[test]
+    fn indefinite_generic_ambiguity_disagreement_refuses() {
+        let error = evaluate_document("A dog is a mammal.", "All dogs are mammals.")
+            .expect_err("ambiguous generic");
+        assert_eq!(error.kind, RefusalKind::AmbiguousReading, "{error}");
+    }
+
+    #[test]
+    fn inconsistent_premises_refuse_by_kind() {
+        let error = evaluate_document("Marvin is human.\nMarvin is not human.", "Marvin is human.")
+            .expect_err("inconsistent");
+        assert_eq!(error.kind, RefusalKind::InconsistentPremises, "{error}");
+    }
+
+    #[test]
+    fn postposed_and_biconditional_conditionals_parse() {
+        let text = "Maya will play violin if and only if she never injures her fingers.";
+        assert_eq!(
+            check(
+                text,
+                "If Maya plays violin, then Maya does not injure her fingers."
+            ),
+            Truth::True
+        );
+        let text = "All pets are friendly if they are dogs.\nRex is a dog and a pet.";
+        assert_eq!(check(text, "Rex is friendly."), Truth::True);
+    }
+
+    #[test]
+    fn noun_phrase_pp_decomposition_is_consistent() {
+        let text = "All students in the class are kind.\nRina is a student in the class.";
+        assert_eq!(check(text, "Rina is kind."), Truth::True);
+    }
+
+    #[test]
+    fn negation_scope_ambiguity_disagrees_and_refuses() {
+        let error = evaluate_document(
+            "Stephen is not a centerback.\nStephen is a defender.",
+            "Stephen is not both a centerback and a defender.",
+        );
+        assert_eq!(error.expect("wide not both").truth, Truth::True);
+
+        let text = "Stephen is not a centerback.\nStephen is a defender.";
+        assert_eq!(
+            check(text, "Stephen is not a centerback and a defender."),
+            Truth::True
+        );
+    }
+
+    #[test]
+    fn modal_predicates_are_not_collapsed() {
+        let text = "If George can compose and wants to compose, he will compose.\nIf George likes music, he wants to compose.\nIf George has access to a program, he can compose.";
+        assert_eq!(
+            check(
+                text,
+                "If George likes music and has access to a program, he will compose."
+            ),
+            Truth::True
+        );
+        // The converse direction is not forced by the premises.
+        assert_eq!(
+            evaluate_document(
+                "If George likes music, he wants to compose.\nIf George has access to a program, he can compose.\nIf George can compose and wants to compose, he will compose.",
+                "If George will not compose, George can not compose."
+            )
+            .expect("modal")
+            .truth,
+            Truth::Uncertain
+        );
+    }
+
+    #[test]
+    fn embedded_clause_refuses_by_name() {
+        let error = evaluate_document(
+            "All people whose dogs bark are tired.\nRina is a person whose dogs bark.",
+            "Rina is tired.",
+        )
+        .expect_err("relative pronoun");
+        assert!(error.to_string().contains("relative pronoun"), "{error}");
+        let error = evaluate_document(
+            "A hawk lands when it is hungry.\nA hawk is a bird.",
+            "A hawk is hungry.",
+        )
+        .expect_err("embedded temporal clause");
+        assert!(error.to_string().contains("embedded clause"), "{error}");
+    }
+
+    #[test]
+    fn first_order_cue_does_not_capture_justlogic_meta_frames() {
+        assert!(!looks_first_order(
+            "The claim that some people are right has no merit.",
+            "Those that suggest it are right."
+        ));
+        assert!(looks_first_order(
+            "All squares have four sides.",
+            "All squares are shapes."
+        ));
+        assert!(looks_first_order(
+            "If George likes music, he wants to compose.",
+            "If George likes music, he will compose."
+        ));
+    }
+}

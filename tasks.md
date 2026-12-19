@@ -208,3 +208,47 @@
   `rheo-cli --test mcp mcp_help_read_grep_and_write_tips_guide_the_agent`;
   `rheo-serve --test serve openai_chat_and_mcp_tools_and_resources`;
   clippy `-D warnings` clean for touched crates.
+
+- `[x]` **V4.9 — Bounded first-order truth answers for FOLIO and polish.**
+  Added pure `rheo_reason::first_order`: a bounded monadic first-order fragment
+  over controlled English. The whole argument is the unit; predicates and
+  terms are a local lexicon built from the argument with morphological variants
+  only (no ontology, benchmark lookup, FOLIO annotations, embeddings, or LLM in
+  the answer path). Every sentence keeps its source line.
+  - **Reader.** Typed formulas over unary predicates, constants, bound
+    variables, `not`/`and`/`or`/`implies`/`forall`/`exists`; quantifiers
+    (`all/every/each/any/no/some/a/an`, `everyone/someone/nothing`,
+    `there is/are`), relative clauses, noun+PP decomposition, coordination,
+    negation, leading/postposed/`only if`/`if and only if` conditionals with
+    pronoun consequents, and ground/definite facts. Alternative readings
+    (inclusive/exclusive `either … or …`, generic/existential `a/an`,
+    wide/narrow negation over `and`/`or`) are evaluated separately; agreement
+    returns the answer, disagreement refuses `first_order_ambiguous_reading`.
+    Unsupported forms refuse by name; no quantified sentence falls through to
+    an opaque atom. Binary/transitive relations, passive roles, and lexical
+    synonyms are deferred.
+  - **Decider.** Bounded semantic tableau with NNF flattening and literal
+    pruning: `True`/`False` require an unsatisfiability proof; `Uncertain`
+    carries two open models with term counts; premise inconsistency, bounds,
+    and ambiguous readings map to named refusal kinds. Verdicts cite premise
+    spans and proof/model warrants.
+  - **Wiring and polish.** `rheo ask` truth-value queries route quantified
+    arguments to the first-order layer while propositional meta-frames keep
+    exact SAT. JSON/text answers carry `answer`, `basis`, `proof_kind`,
+    `steps`, `branches`, `readings`, `model_terms`, and spans; refusals use
+    `first_order_*` reason codes. Documented the fragment and refusal boundary
+    in README and whitepaper; sentence splitting now preserves
+    abbreviations such as `No.` and `U.S.`.
+  - **Evidence.** `rheo-reason --lib first_order::tests::*` (14 passed);
+    `rheo-reason --lib propositional::tests::*` (12 passed);
+    `rheo-cli --test ask truth_query_first_order_entails_models_and_refuses_with_spans`
+    (passed). Manual sequential FOLIO validation rows 1–10 via
+    `select_question.py` (gold read after engine run): **3/10 passed**; row 0
+    retest genuinely passes first-order (model-pair `UNCERTAIN`, no opaque
+    atoms). Local scoreboard: JustLogic 32/32 (100.0%), FOLIO 4/11 (36.4%);
+    full FOLIO validation end-to-end CLI diagnostic: **60/204 correct
+    (29.4%)**, 88 `UNCERTAIN` label mismatches (0 wrong definite `TRUE`/
+    `FALSE`), 56 named refusals. JustLogic regression stayed 32/32 and all
+    1050 validate rows routed propositional. Clippy `-D warnings` clean for
+    touched crates. Deferred: binary relations, passive/role mapping,
+    synonyms/ellipsis, and world-knowledge/existential-import choices.

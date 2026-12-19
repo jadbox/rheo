@@ -104,6 +104,16 @@ library answers carry `status`, `reason`, `reason_code`, `next`, and `rows`
 answers use typed fields such as `exact`, `answer`, and `basis`. A refused or
 unknown answer is still structured and names the missing input or next step.
 
+Truth-value questions shaped `true, false, or uncertain: <statement>` answer
+from the supplied premises only. Propositional claim/factive frames use exact
+SAT; quantified and generic arguments use a bounded first-order tableau with
+local predicates, source spans, and `model_terms` for `UNCERTAIN`. Alternative
+readings are evaluated separately and disagreement refuses by name
+(`first_order_ambiguous_reading`); unsupported forms, inconsistent premises,
+and bounds refuse as `first_order_out_of_fragment`,
+`first_order_inconsistent_premises`, or `first_order_tableau_bound`. A
+quantified sentence is never answered as an opaque atom.
+
 ### 3. Review, change, and verify code
 
 ```bash

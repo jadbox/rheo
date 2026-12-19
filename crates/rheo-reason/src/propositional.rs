@@ -115,7 +115,7 @@ pub fn truth_query(question: &str) -> Option<String> {
 /// Split a document into sentences with 1-based line numbers, skipping blank
 /// lines and Markdown headings. A period inside a quoted clause does not end
 /// the sentence.
-fn sentences(text: &str) -> Vec<(usize, String)> {
+pub(crate) fn sentences(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (index, raw) in text.lines().enumerate() {
         let line = index + 1;
@@ -146,8 +146,11 @@ fn sentences(text: &str) -> Vec<(usize, String)> {
             current.push(ch);
             if matches!(ch, '.' | '!' | '?') && quote.is_none() {
                 let next = chars.get(at + 1);
-                let boundary = next.is_none_or(|next| next.is_whitespace())
-                    || next.is_some_and(|next| next.is_uppercase() || *next == '\'' || *next == '"');
+                let boundary = (next.is_none_or(|next| next.is_whitespace())
+                    || next.is_some_and(|next| {
+                        next.is_uppercase() || *next == '\'' || *next == '"'
+                    }))
+                    && !(ch == '.' && abbreviation_before(&chars, at));
                 if boundary {
                     let sentence = current.trim();
                     if !sentence.is_empty() {
@@ -163,6 +166,27 @@ fn sentences(text: &str) -> Vec<(usize, String)> {
         }
     }
     out
+}
+
+fn abbreviation_before(chars: &[char], at: usize) -> bool {
+    let mut start = at;
+    while start > 0 && !chars[start - 1].is_whitespace() {
+        start -= 1;
+    }
+    let token: String = chars[start..at].iter().collect();
+    if token.is_empty() {
+        return false;
+    }
+    let lower = token.to_ascii_lowercase();
+    const ABBREVIATIONS: &[&str] = &[
+        "no", "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "fig",
+        "figs", "vol", "ch", "eq", "approx", "inc", "ltd", "corp", "co", "dept", "est", "al", "cf",
+        "u.s", "u.k", "u.n",
+    ];
+    if ABBREVIATIONS.contains(&lower.as_str()) {
+        return true;
+    }
+    token.chars().count() == 1 && token.chars().all(|ch| ch.is_uppercase())
 }
 
 /// Evaluate a truth-value question against a document's premises. The query is

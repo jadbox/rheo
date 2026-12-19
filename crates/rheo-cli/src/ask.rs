@@ -2044,6 +2044,9 @@ fn envelope_target(options: &Options) -> &Path {
 }
 
 fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> u8 {
+    if rheo_reason::first_order::looks_first_order(text, statement) {
+        return emit_first_order_answer(options, text, statement);
+    }
     match rheo_reason::propositional::evaluate_document(text, statement) {
         Ok(outcome) => {
             let label = outcome.truth.label();
@@ -2115,6 +2118,109 @@ fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> 
                     &reason,
                     rheo_effect::Next::question(
                         "Restate each premise without quantifiers or idioms outside propositional frames",
+                    ),
+                );
+                emit_envelope(&envelope, options);
+            } else {
+                println!("unknown: {reason}");
+            }
+            1
+        }
+    }
+}
+
+fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8 {
+    match rheo_reason::first_order::evaluate_document(text, statement) {
+        Ok(outcome) => {
+            let label = outcome.truth.label();
+            let explanation = match outcome.truth {
+                rheo_reason::propositional::Truth::True => "the premises entail the statement",
+                rheo_reason::propositional::Truth::False => {
+                    "the premises entail the negation of the statement"
+                }
+                rheo_reason::propositional::Truth::Uncertain => {
+                    "the premises entail neither the statement nor its negation; models exist for both sides"
+                }
+            };
+            let mut lines: Vec<usize> = outcome.premises.clone();
+            lines.sort_unstable();
+            lines.dedup();
+            let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(label)),
+                    ("answer", plugin_api::Json::string(label)),
+                    ("basis", plugin_api::Json::string("first_order_tableau")),
+                    ("explanation", plugin_api::Json::string(explanation)),
+                    ("proof_kind", plugin_api::Json::string(outcome.proof_kind)),
+                    ("predicates", plugin_api::Json::number(outcome.predicates)),
+                    ("terms", plugin_api::Json::number(outcome.terms)),
+                    ("steps", plugin_api::Json::number(outcome.steps)),
+                    ("branches", plugin_api::Json::number(outcome.branches)),
+                    ("readings", plugin_api::Json::number(outcome.readings)),
+                    (
+                        "model_terms",
+                        plugin_api::Json::array(
+                            outcome
+                                .model_terms
+                                .iter()
+                                .map(|count| plugin_api::Json::number(*count))
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        "spans",
+                        plugin_api::Json::array(
+                            spans
+                                .iter()
+                                .map(|span| plugin_api::Json::string(span.clone()))
+                                .collect(),
+                        ),
+                    ),
+                ]);
+                let envelope = rheo_effect::Envelope::rows(
+                    Some(options.document.clone()),
+                    rheo_effect::Basis::Explicit {
+                        target: options.document.clone(),
+                    },
+                    vec![row],
+                );
+                emit_envelope(&envelope, options);
+            } else {
+                println!("answer: {label}");
+                println!(
+                    "basis: first-order {} over {} predicate(s), {} constant(s); {explanation}",
+                    outcome.proof_kind, outcome.predicates, outcome.terms
+                );
+                if outcome.proof_kind == "model-pair" {
+                    println!(
+                        "models: both sides satisfiable with {} and {} term(s)",
+                        outcome.model_terms.first().copied().unwrap_or(0),
+                        outcome.model_terms.get(1).copied().unwrap_or(0)
+                    );
+                }
+                if outcome.readings > 1 {
+                    println!("readings: {} agreeing reading(s)", outcome.readings);
+                }
+                if !spans.is_empty() {
+                    println!("spans: {}", spans.join(", "));
+                }
+            }
+            0
+        }
+        Err(error) => {
+            let reason = format!("first-order: {error}");
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    Some(options.document.clone()),
+                    rheo_effect::Basis::Explicit {
+                        target: options.document.clone(),
+                    },
+                    error.kind.code(),
+                    &reason,
+                    rheo_effect::Next::question(
+                        "Use explicit quantifiers, simple copular predicates, or list the missing form",
                     ),
                 );
                 emit_envelope(&envelope, options);
