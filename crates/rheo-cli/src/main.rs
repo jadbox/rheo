@@ -37,6 +37,7 @@ mod image;
 mod json_out;
 mod ledger_io;
 mod library;
+mod library_evidence;
 mod logs;
 mod mcp;
 mod operations;

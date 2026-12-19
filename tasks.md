@@ -806,3 +806,26 @@
   `rheo-code --lib assemble::tests::learned_template_composition_changes_game_and_cli_without_raw_source`;
   MCP 19x21 maze writes with 12 passing tests, zero warnings, and `NO_COLOR=1`
   output carrying zero escape bytes.
+- `[x]` **V3.6 — Multi-book evidence composition.**
+  `library_evidence` plans declared aspects for an implicit-library how-to:
+  concept, procedure, and one implementation per named language. Each aspect
+  reuses `passages_for_scoped` over the same BM25 ledger, scoping implementation
+  passages to title-matching language books and concept passages to the rest;
+  rows are marked `Observed`, partial evidence names missing aspects (for
+  example `no attested Rust procedure`), and all-missing evidence returns
+  `unknown`/`no_attested_passage` with exit 1 instead of falling through to a
+  guessed procedure. Output is capped per aspect and deduped by document/quote.
+  `rheo ask` answers library how-tos before the command/code planners while
+  explicit folders, files, scopes, workspace prompts, and `-p` code-example
+  plans keep their routes. Prefix matching requires a four-letter stem to take
+  an inflectional suffix, so `metal` no longer matches `met` in a Rust book.
+  Falsifiers:
+  `rheo-cli --bin rheo library_evidence::tests::a_language_how_to_splits_into_concept_and_implementation_aspects`,
+  `library::tests::prefix_matching_does_not_stretch_short_terms`;
+  `rheo-cli --test cli multi_book_evidence_names_a_missing_implementation_aspect`,
+  `a_language_how_to_prefers_evidence_over_a_code_listing`,
+  `all_missing_evidence_returns_unknown_with_named_aspects`,
+  `a_term_comparison_question_stays_in_the_selected_library_book`.
+  Real-library checks: Clifford/Rust cites two concept passages and names the
+  missing Rust procedure; `remove rust from metal` and `bake bread in an oven`
+  return named missing aspects; liver/kidney stays a single-book comparison.

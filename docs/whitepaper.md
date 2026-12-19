@@ -815,9 +815,13 @@ quantifier. A natural order question suppresses library attachment only when
 its order terms resolve against the catalog; an empty scope tag is never a
 scope. How-to questions without an attested code listing fall through to
 multi-book cited passages (`passages, not a procedure`), never a fabricated
-procedure. `rheo serve` without `--reader` keeps the whole-library scope
-(decision 0134). An absent library refuses rather than guesses. Every answer
-still carries its source span.
+procedure. Evidence is composed per declared aspect: a concept, a procedure,
+or an implementation in a named language. Each aspect cites the same ledger
+under a declared document scope, rows are marked `Observed`, partial evidence
+names its missing aspects, and all-missing evidence is `unknown` with a named
+reason rather than a synthesized answer. `rheo serve` without `--reader` keeps
+the whole-library scope (decision 0134). An absent library refuses rather than
+guesses. Every answer still carries its source span.
 
 **Scope is explicit and visible.** In a multi-document scope, witness order is
 title- and context-aware without changing coverage: a source whose title names

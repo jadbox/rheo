@@ -52,10 +52,19 @@ pub(crate) fn prompt_and_document(args: &[String]) -> Option<(String, Option<Str
         .map(|request| (request.prompt, request.document))
 }
 
-/// Run the agent plugin when the prompt is an action; return `None` otherwise
-/// so the caller falls through to the normal answer path.
-pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {
-    maybe_run_with_root(args, None)
+/// `ask` prefers cited library evidence for an implicit-library how-to; the
+/// agent remains the code-example planner for `-p` and explicit targets.
+pub(crate) fn maybe_run_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(request) = parse_request(args)? else {
+        return Ok(None);
+    };
+    if request.document.is_none()
+        && crate::library::has_books()
+        && crate::ask::asks_library_how_to(&request.prompt)
+    {
+        return Ok(None);
+    }
+    finish_request(request, None)
 }
 
 /// `root` is the global `--root` value lifted before argument routing.
@@ -69,6 +78,10 @@ pub(crate) fn maybe_run_with_root(
     if let Some(root) = root {
         request.root = Some(root.to_path_buf());
     }
+    finish_request(request, root)
+}
+
+fn finish_request(request: Request, root: Option<&Path>) -> Result<Option<ExitCode>, String> {
     // A machine answer is one envelope, a refusal included: an error on a
     // mutating request must not print prose to stderr and no JSON.
     let json = request.json;
@@ -188,8 +201,17 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
         && crate::library::has_books()
         && !rheo_build::claims(&crate::plugin_host::clean_action_prompt(&request.prompt))
     {
-        for (label, path) in crate::library::resolve_basis_candidates(&request.prompt, request.top)?
+        let resolved = match crate::library::resolve_basis_candidates(&request.prompt, request.top)
         {
+            Ok(resolved) => resolved,
+            // With a library present, a how-to code request that cannot name
+            // a basis book falls through to the evidence reader instead of
+            // dying before it can search the library. No library keeps the
+            // original documented-source refusal.
+            Err(_) if crate::ask::asks_how_to(&request.prompt) => return Ok(None),
+            Err(reason) => return Err(reason),
+        };
+        for (label, path) in resolved {
             candidates.push((Some(label), path));
         }
     } else {

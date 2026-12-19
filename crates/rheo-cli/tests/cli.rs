@@ -1217,6 +1217,258 @@ fn a_how_to_question_without_a_code_listing_answers_from_the_library() {
     assert!(stdout.contains("rust_guide.md"), "{stdout}{stderr}");
     assert!(!stdout.contains("noise.md"), "{stdout}{stderr}");
     assert!(stdout.contains("not a procedure"), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("aspect concept (clifford, rotational, transform)"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains("aspect implementation (Rust)"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stdout.contains("missing —"), "{stdout}{stderr}");
+    assert!(stdout.contains("[Observed]"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_language_how_to_without_a_code_listing_reaches_evidence_reader() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-go-evidence-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    let models = dir.join("models");
+    for path in [&library, &project, &models] {
+        fs::create_dir_all(path).expect("dir");
+    }
+    fs::write(
+        library.join("go_guide.md"),
+        "Go's net/http package makes a web server program concise and composable.\n",
+    )
+    .expect("go book");
+    let output = Command::new(binary())
+        .args(["ask", "how do I write a web server in go?"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask go evidence");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("aspect implementation (Go): 1 cited passage(s)"),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("go_guide.md"), "{stdout}{stderr}");
+    assert!(stdout.contains("[Observed]"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn multi_book_evidence_names_a_missing_implementation_aspect() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-evidence-missing-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    let models = dir.join("models");
+    for path in [&library, &project, &models] {
+        fs::create_dir_all(path).expect("dir");
+    }
+    fs::write(
+        library.join("clifford_a.md"),
+        "Clifford algebra multiplies vectors and expresses a rotational transformation with a rotor.\n",
+    )
+    .expect("concept book a");
+    fs::write(
+        library.join("clifford_b.md"),
+        "Clifford numbers represent orthogonal transformations and rotational operators.\n",
+    )
+    .expect("concept book b");
+    fs::write(
+        library.join("rust_guide.md"),
+        "Rust programs manage ownership and borrowing without a garbage collector.\n",
+    )
+    .expect("rust book");
+    fs::write(
+        library.join("decoy.md"),
+        "Read the file aloud in the garden before the rain.\n",
+    )
+    .expect("decoy");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "how to make a Clifford rotational transform in rust?",
+            "--json",
+        ])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask evidence");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    assert_eq!(value["reason_code"], "passages", "{stdout}");
+    let rows = value["rows"].as_array().expect("rows");
+    let concept_docs: Vec<&str> = rows
+        .iter()
+        .filter(|row| row["label"] == "witness" && row["aspect"] == "concept")
+        .filter_map(|row| row["document"].as_str())
+        .collect();
+    assert!(concept_docs.contains(&"clifford_a.md"), "{stdout}");
+    assert!(concept_docs.contains(&"clifford_b.md"), "{stdout}");
+    assert!(!concept_docs.contains(&"rust_guide.md"), "{stdout}");
+    let missing = rows
+        .iter()
+        .find(|row| row["label"] == "aspect" && row["aspect"] == "implementation")
+        .expect("implementation aspect");
+    assert_eq!(missing["status"], "missing", "{stdout}");
+    assert_eq!(missing["language"], "Rust", "{stdout}");
+    assert!(
+        missing["missing"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("no attested Rust procedure")),
+        "{stdout}"
+    );
+    assert_eq!(missing["tier"], "Observed", "{stdout}");
+    assert!(
+        rows.iter()
+            .filter(|row| row["label"] == "witness")
+            .all(|row| row["tier"] == "Observed"),
+        "{stdout}"
+    );
+
+    fs::write(
+        library.join("rust_guide.md"),
+        "Rust can read a file with std::fs::read_to_string.\n",
+    )
+    .expect("rust read file");
+    let read = Command::new(binary())
+        .args(["ask", "how do I read a file in rust?", "--json"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask read file");
+    let stdout = String::from_utf8_lossy(&read.stdout);
+    let stderr = String::from_utf8_lossy(&read.stderr);
+    assert_eq!(read.status.code(), Some(0), "{stdout}{stderr}");
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    let documents: Vec<&str> = value["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter_map(|row| row["document"].as_str())
+        .collect();
+    assert_eq!(documents, vec!["rust_guide.md"], "{stdout}");
+    assert!(!documents.contains(&"decoy.md"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_language_how_to_prefers_evidence_over_a_code_listing() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-evidence-routing-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    let models = dir.join("models");
+    for path in [&library, &project, &models] {
+        fs::create_dir_all(path).expect("dir");
+    }
+    fs::write(
+        library.join("rust_guide.md"),
+        "Filename: main.rs\nfn main() {\nprintln!(\"web\");\n}\nA web server in Rust uses std::net.\nListing 1-1: A web server program.\n$ rustc main.rs\n",
+    )
+    .expect("rust book");
+    let output = Command::new(binary())
+        .args(["ask", "how do I make a web server in Rust?"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask rust how-to evidence");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("aspect implementation (Rust)"),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("rust_guide.md"), "{stdout}{stderr}");
+    assert!(!stdout.contains("Proceed?"), "{stdout}{stderr}");
+    assert!(!stdout.contains("plan:"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn all_missing_evidence_returns_unknown_with_named_aspects() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("howto-evidence-unknown-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let library = dir.join("lib");
+    let project = dir.join("project");
+    let models = dir.join("models");
+    for path in [&library, &project, &models] {
+        fs::create_dir_all(path).expect("dir");
+    }
+    fs::write(
+        library.join("garden.md"),
+        "A quiet garden grows tomatoes in summer.\n",
+    )
+    .expect("garden book");
+    let output = Command::new(binary())
+        .args(["ask", "how do I bake bread in an oven?", "--json"])
+        .current_dir(&project)
+        .env("RHEO_LIBRARY_DIR", &library)
+        .env("RHEO_LEDGER_DIR", dir.join("ledger"))
+        .env("RHEO_TEXT_DIR", dir.join("text"))
+        .env("RHEO_MODEL_DIR", &models)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask unknown evidence");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    assert_eq!(value["status"], "unknown", "{stdout}");
+    assert_eq!(value["reason_code"], "no_attested_passage", "{stdout}");
+    let rows = value["rows"].as_array().expect("rows");
+    assert!(rows.len() <= 4, "{stdout}");
+    let aspect = rows
+        .iter()
+        .find(|row| row["label"] == "aspect" && row["aspect"] == "procedure")
+        .expect("procedure aspect");
+    assert_eq!(aspect["status"], "missing", "{stdout}");
+    assert_eq!(aspect["tier"], "Observed", "{stdout}");
+    assert!(
+        aspect["missing"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("no cited procedure passage")),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

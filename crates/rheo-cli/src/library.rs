@@ -515,7 +515,7 @@ fn basis_word(word: &str, token: &str) -> bool {
 }
 
 /// One cited passage or concept match found in a library document.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LibraryPassage {
     pub document: String,
     pub page: usize,
@@ -614,9 +614,36 @@ pub(crate) fn query_terms(text: &str) -> Vec<String> {
 }
 
 fn word_matches(term: &str, word: &str) -> bool {
-    word == term
-        || (term.len() >= 3 && word.starts_with(term))
-        || (word.len() >= 3 && term.starts_with(word))
+    if word == term {
+        return true;
+    }
+    let (short, long) = if term.len() <= word.len() {
+        (term, word)
+    } else {
+        (word, term)
+    };
+    if short.len() < 4 || !long.starts_with(short) {
+        return false;
+    }
+    // Longer shared stems are safe prefixes; a four-letter stem needs an
+    // inflectional suffix so `met` never matches `metal` or `file` `filter`.
+    short.len() >= 5
+        || matches!(
+            long.strip_prefix(short),
+            Some(
+                "s" | "es"
+                    | "ed"
+                    | "d"
+                    | "ing"
+                    | "er"
+                    | "ers"
+                    | "est"
+                    | "ly"
+                    | "al"
+                    | "ion"
+                    | "ions"
+            )
+        )
 }
 
 /// Split one page into complete sentence candidates: join wrapped lines
@@ -775,6 +802,37 @@ fn best_passage(
     best.map(|(_, page, _, quote, matched)| (page + 1, quote, matched))
 }
 
+/// Which library documents a passage search may draw from. Evidence aspects
+/// scope implementation passages to language-named books and concept passages
+/// to the remaining books, without creating a second index.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PassageScope<'a> {
+    All,
+    TitleTerms(&'a [String]),
+    WithoutTitleTerms(&'a [String]),
+}
+
+impl PassageScope<'_> {
+    fn allows(self, relpath: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::TitleTerms(terms) => title_matches_terms(relpath, terms),
+            Self::WithoutTitleTerms(terms) => !title_matches_terms(relpath, terms),
+        }
+    }
+
+    fn grants_topic(self) -> bool {
+        matches!(self, Self::TitleTerms(_))
+    }
+}
+
+fn title_matches_terms(relpath: &str, terms: &[String]) -> bool {
+    relpath.split(|ch: char| !ch.is_alphanumeric()).any(|word| {
+        let lower = word.to_ascii_lowercase();
+        terms.iter().any(|term| word_matches(term, &lower))
+    })
+}
+
 /// Search every indexed library document for passages matching `claim`. When
 /// `requirement` names a missing concept, at least two of its terms must also
 /// occur in the passage. Multiple books are searched and cited independently.
@@ -783,6 +841,18 @@ pub(crate) fn passages_for(
     requirement: Option<&str>,
     limit: usize,
     cache: &mut BTreeMap<PathBuf, String>,
+) -> (bool, Vec<LibraryPassage>) {
+    passages_for_scoped(claim, requirement, limit, cache, PassageScope::All)
+}
+
+/// The same search under one declared document scope: all documents, only
+/// title-matching documents, or all documents except title-matches.
+pub(crate) fn passages_for_scoped(
+    claim: &str,
+    requirement: Option<&str>,
+    limit: usize,
+    cache: &mut BTreeMap<PathBuf, String>,
+    scope: PassageScope<'_>,
 ) -> (bool, Vec<LibraryPassage>) {
     if !lib::has_entries() {
         return (false, Vec::new());
@@ -809,7 +879,15 @@ pub(crate) fn passages_for(
     if !ledger.config.is_fitted() {
         return (true, Vec::new());
     }
-    let records: Vec<lib::ledger::LedgerRecord> = ledger.records.values().cloned().collect();
+    let records: Vec<lib::ledger::LedgerRecord> = ledger
+        .records
+        .values()
+        .filter(|record| scope.allows(&record.relpath))
+        .cloned()
+        .collect();
+    if records.is_empty() {
+        return (true, Vec::new());
+    }
     let min_match = passage_min_match(terms.len());
     let query = terms.join(" ");
     let candidate_count = (limit * 3).clamp(5, 10);
@@ -832,19 +910,15 @@ pub(crate) fn passages_for(
         let Some((page, quote, matched)) = best_passage(text, &terms, &requirement_terms) else {
             continue;
         };
-        // A document whose name names a query term is on-topic at the
-        // two-term floor; an untitled match needs one more term so an
-        // incidental word pair (rotation/transform in an HTML book) cannot
-        // enter a cross-book passage set.
-        let title_hit = relpath.split(|ch: char| !ch.is_alphanumeric()).any(|word| {
-            let lower = word.to_ascii_lowercase();
-            terms.iter().any(|term| word_matches(term, &lower))
-        });
-        let required = if title_hit {
-            min_match
-        } else {
-            (min_match + 1).min(terms.len())
-        };
+        // A document whose name names a query term (or the declared scope) is
+        // on-topic at the two-term floor; an untitled match needs one more
+        // term so an incidental word pair (rotation/transform in an HTML book)
+        // cannot enter a cross-book passage set.
+        let title_hit = scope.grants_topic() || title_matches_terms(&relpath, &terms);
+        // An untitled document needs one more matching term than a titled
+        // one; if the question has too few terms for that floor it cannot
+        // cite there at all.
+        let required = if title_hit { min_match } else { min_match + 1 };
         if matched.len() < required {
             continue;
         }
@@ -1422,6 +1496,15 @@ mod tests {
     fn an_empty_library_tag_is_not_a_scope() {
         assert!(scope_paths("").is_err());
         assert!(scope_paths("   ").is_err());
+    }
+
+    #[test]
+    fn prefix_matching_does_not_stretch_short_terms() {
+        assert!(!word_matches("metal", "met"));
+        assert!(!word_matches("file", "filter"));
+        assert!(word_matches("transform", "transformations"));
+        assert!(word_matches("rotational", "rotation"));
+        assert!(word_matches("read", "reading"));
     }
 
     #[test]

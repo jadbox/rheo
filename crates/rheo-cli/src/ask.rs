@@ -1385,7 +1385,10 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = maybe_construct(args)? {
         return Ok(code);
     }
-    if let Some(code) = crate::agent::maybe_run(args)? {
+    if let Some(code) = maybe_library_howto(args)? {
+        return Ok(code);
+    }
+    if let Some(code) = crate::agent::maybe_run_ask(args)? {
         return Ok(code);
     }
     // `report ./` is the read-only project inventory, not a document question;
@@ -5897,74 +5900,220 @@ pub(crate) fn asks_how_to(question: &str) -> bool {
     .any(|prefix| lower.starts_with(prefix))
 }
 
-/// Answer an implicit-library how-to from cited passages across all matching
-/// books. This is evidence, not a synthesized procedure; it returns `None`
-/// when no library passage meets the term floors so the normal reader path can
-/// still answer or refuse.
-fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
-    let mut cache = BTreeMap::new();
-    let (checked, passages) = crate::library::passages_for(options.question(), None, 4, &mut cache);
-    if !checked || passages.is_empty() {
+/// A how-to about the current workspace is a command question, not an
+/// implicit-library evidence request.
+pub(crate) fn asks_workspace_how_to(question: &str) -> bool {
+    let lower = question.to_ascii_lowercase();
+    [
+        "this folder",
+        "this directory",
+        "this project",
+        "this repo",
+        "this repository",
+        "this tree",
+        "current folder",
+        "current directory",
+        "current project",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
+/// Whether an implicit `ask` how-to should be answered from library evidence
+/// before the command/code planners.
+pub(crate) fn asks_library_how_to(question: &str) -> bool {
+    asks_how_to(question)
+        && !asks_workspace_how_to(question)
+        && plugin_bash::how_to_command(question).is_none()
+        && !plugin_bash::writes_named_file(&crate::plugin_host::clean_action_prompt(question))
+}
+
+/// Answer an implicit-library how-to before source resolution; explicit
+/// folders, files, readers, and scope flags keep their named path.
+fn maybe_library_howto(args: &[String]) -> Result<Option<ExitCode>, String> {
+    if !crate::library::has_books() {
         return Ok(None);
     }
-    let documents: BTreeSet<&str> = passages
-        .iter()
-        .map(|passage| passage.document.as_str())
-        .collect();
+    let Some(common) = crate::route::parse_common(args)? else {
+        return Ok(None);
+    };
+    if !asks_library_how_to(&common.prompt)
+        || document_in_question(&common.prompt).is_some()
+        || common.rest.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "--document"
+                    | "--profile"
+                    | "--reader"
+                    | "--scope-tag"
+                    | "--through-scope"
+                    | "--constants"
+                    | "--map"
+                    | "--against"
+                    | "--cert"
+                    | "--what-if"
+            )
+        })
+    {
+        return Ok(None);
+    }
+    for value in &common.positionals {
+        if Path::new(value).is_file()
+            || Path::new(value).is_dir()
+            || glob_like(value)
+            || (!value.contains(char::is_whitespace) && crate::library::scope_paths(value).is_ok())
+        {
+            return Ok(None);
+        }
+    }
+    let options = Options {
+        json: common.json,
+        questions: vec![common.prompt],
+        ..Options::default()
+    };
+    Ok(answer_library_howto(&options)?.map(ExitCode::from))
+}
+
+/// Answer an implicit-library how-to from cited passages per declared aspect
+/// across matching books. This is evidence, not a synthesized procedure; a
+/// partial evidence set names its missing aspects, and an all-missing aspect
+/// set returns `Unknown` instead of falling through to a guessed procedure.
+fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
+    let mut cache = BTreeMap::new();
+    let (checked, report) = crate::library_evidence::collect(options.question(), 4, &mut cache);
+    if !checked || report.aspects.is_empty() {
+        return Ok(None);
+    }
+    let documents = report.documents();
+    let cited = report.cited_count();
+    let all_missing = cited == 0;
     if options.json {
         let mut rows = vec![Json::object(vec![
             ("label", Json::string("answer")),
             (
                 "detail",
                 Json::string(format!(
-                    "{} cited passages from {} library document(s); passages, not a procedure",
-                    passages.len(),
-                    documents.len()
+                    "{} cited passages from {} library document(s) across {} aspect(s); passages, not a procedure",
+                    cited,
+                    documents.len(),
+                    report.aspects.len()
                 )),
             ),
             ("question", Json::string(options.question())),
         ])];
-        for passage in &passages {
+        for evidence in &report.aspects {
+            let aspect = &evidence.aspect;
+            let label = aspect.label();
+            let status = if evidence.missing.is_some() {
+                "missing"
+            } else {
+                "cited"
+            };
+            let detail = match &evidence.missing {
+                Some(missing) => format!("{label}: missing — {missing}"),
+                None => format!("{label}: {} cited passage(s)", evidence.passages.len()),
+            };
             rows.push(Json::object(vec![
-                ("label", Json::string("witness")),
+                ("label", Json::string("aspect")),
+                ("detail", Json::string(detail)),
+                ("aspect", Json::string(aspect.kind.id())),
+                ("aspect_label", Json::string(&label)),
+                ("status", Json::string(status)),
                 (
-                    "detail",
-                    Json::string(format!(
-                        "{} p{} — \"{}\"",
-                        passage.document, passage.page, passage.quote
-                    )),
+                    "terms",
+                    Json::array(aspect.terms.iter().map(Json::string).collect()),
                 ),
-                ("document", Json::string(&passage.document)),
-                ("page", Json::number(passage.page as f64)),
-                ("quote", Json::string(&passage.quote)),
                 (
-                    "matched",
-                    Json::array(passage.matched.iter().map(Json::string).collect()),
+                    "language",
+                    aspect
+                        .language
+                        .as_deref()
+                        .map(Json::string)
+                        .unwrap_or(Json::Null),
                 ),
+                (
+                    "missing",
+                    evidence
+                        .missing
+                        .as_deref()
+                        .map(Json::string)
+                        .unwrap_or(Json::Null),
+                ),
+                ("tier", Json::string("Observed")),
             ]));
+            for passage in &evidence.passages {
+                rows.push(Json::object(vec![
+                    ("label", Json::string("witness")),
+                    (
+                        "detail",
+                        Json::string(format!(
+                            "{} p{} — \"{}\" [Observed]",
+                            passage.document, passage.page, passage.quote
+                        )),
+                    ),
+                    ("document", Json::string(&passage.document)),
+                    ("page", Json::number(passage.page as f64)),
+                    ("quote", Json::string(&passage.quote)),
+                    (
+                        "matched",
+                        Json::array(passage.matched.iter().map(Json::string).collect()),
+                    ),
+                    ("aspect", Json::string(aspect.kind.id())),
+                    ("aspect_label", Json::string(&label)),
+                    ("tier", Json::string("Observed")),
+                ]));
+            }
         }
         let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
         let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
-        envelope.reason_code = "passages".to_string();
+        if all_missing {
+            envelope = envelope.with_status(rheo_effect::Status::Unknown);
+            envelope.reason_code = "no_attested_passage".to_string();
+            envelope.reason = report
+                .aspects
+                .iter()
+                .filter_map(|evidence| evidence.missing.clone())
+                .collect::<Vec<_>>()
+                .join("; ");
+        } else {
+            envelope.reason_code = "passages".to_string();
+        }
         emit_envelope(&envelope, options);
     } else {
         println!("question: {}", options.question());
         println!(
-            "sources: {} library document(s); cited passages (not a procedure)",
-            documents.len()
+            "sources: {} library document(s); {} cited passage(s) across {} aspect(s); passages, not a procedure",
+            documents.len(),
+            cited,
+            report.aspects.len()
         );
-        for passage in &passages {
+        for evidence in &report.aspects {
+            let label = evidence.aspect.label();
+            if evidence.passages.is_empty() {
+                if let Some(missing) = &evidence.missing {
+                    println!("aspect {label}: missing — {missing} [Observed]");
+                }
+                continue;
+            }
             println!(
-                "  - {} p{} — \"{}\" (matched: {})",
-                passage.document,
-                passage.page,
-                passage.quote,
-                passage.matched.join(", ")
+                "aspect {label}: {} cited passage(s)",
+                evidence.passages.len()
             );
+            for passage in &evidence.passages {
+                println!(
+                    "  - {} p{} — \"{}\" [Observed] (matched: {})",
+                    passage.document,
+                    passage.page,
+                    passage.quote,
+                    passage.matched.join(", ")
+                );
+            }
         }
-        println!("note: passages, not a procedure; each quote is from the named library document");
+        println!(
+            "note: passages, not a procedure; each quote is from the named library document; missing aspects are named, never synthesized"
+        );
     }
-    Ok(Some(0))
+    Ok(Some(if all_missing { 1 } else { 0 }))
 }
 
 /// Detect explicit user intent asking for a suggestion (`suggest ...`,
