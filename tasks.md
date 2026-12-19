@@ -172,3 +172,20 @@
     `-D warnings` clean for touched crates.
   - Deferred: workspace/change-stack session bundling docs + generated gate
     data + code in one named stack beyond one patch/snapshot transaction.
+
+- `[x]` **V4.7 — Propositional reasoning growth checkpoint (manual benchmark).**
+  Added pure `rheo_reason::propositional`: recursive natural-language assertion,
+  negation, conditional and explicit-disjunction frames over opaque inner
+  propositions; exact SAT entailment/refutation over the query's connected
+  component with named errors outside the fragment. `rheo ask` answers
+  embedded "true, false, or uncertain: <statement>" questions with
+  TRUE/FALSE/UNCERTAIN, premise spans, and named refusal on out-of-fragment
+  input. Local untracked `benchmarks/` holds primary JustLogic and secondary
+  FOLIO projects plus `select_question.py`, `results.jsonl`, `score.py`.
+  Measured at checkpoint (validation, one-question selection): **22/26 passed
+  (84.6%)** — depth 1 20/20, depth 2 1/1, depth 3 1/1, depth 4–7 0/4 with
+  each failure a named `ambiguous conditional boundary` refusal on nested
+  frames. No benchmark vocabulary in core; no outside knowledge used.
+  Falsifiers: `rheo-reason --lib propositional::tests::*` (10 passed);
+  `rheo-cli` `cargo check`; clippy clean for touched crates. Next: resolve
+  unique nested boundaries generally and retest fresh/depth questions.

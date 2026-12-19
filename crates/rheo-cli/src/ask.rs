@@ -1337,6 +1337,25 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
+    if let Ok(options) = parse_options(args)
+        && options.constants.is_none()
+        && options.map_path.is_none()
+        && options.questions.len() == 1
+        && let Some(statement) =
+            rheo_reason::propositional::truth_query(&options.questions[0])
+    {
+        let text = load_document_with_progress(
+            &options.document,
+            options.cache_dir.as_deref(),
+            options.refresh,
+            options.progress(),
+        )?;
+        return Ok(ExitCode::from(emit_propositional_answer(
+            &options,
+            &text,
+            &statement,
+        )));
+    }
     if let Some(code) = crate::tool_exec::maybe_tool(args)? {
         return Ok(code);
     }
@@ -1414,6 +1433,24 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     let mut options = parse_options(args)?;
     if options.constants.is_some() || options.map_path.is_some() {
         return Ok(ExitCode::from(ask_join(&options)?));
+    }
+    if options.constants.is_none()
+        && options.map_path.is_none()
+        && options.questions.len() == 1
+        && let Some(statement) =
+            rheo_reason::propositional::truth_query(&options.questions[0])
+    {
+        let text = load_document_with_progress(
+            &options.document,
+            options.cache_dir.as_deref(),
+            options.refresh,
+            options.progress(),
+        )?;
+        return Ok(ExitCode::from(emit_propositional_answer(
+            &options,
+            &text,
+            &statement,
+        )));
     }
     // A directive in the prompt ("respond in json") is the same as `--json`.
     if options
@@ -2003,6 +2040,89 @@ fn envelope_target(options: &Options) -> &Path {
         Path::new(".")
     } else {
         Path::new(&options.document)
+    }
+}
+
+fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> u8 {
+    match rheo_reason::propositional::evaluate_document(text, statement) {
+        Ok(outcome) => {
+            let label = outcome.truth.label();
+            let explanation = match outcome.truth {
+                rheo_reason::propositional::Truth::True => {
+                    "the premises entail the statement"
+                }
+                rheo_reason::propositional::Truth::False => {
+                    "the premises entail the negation of the statement"
+                }
+                rheo_reason::propositional::Truth::Uncertain => {
+                    "the premises entail neither the statement nor its negation"
+                }
+            };
+            let mut lines: Vec<usize> = outcome.premises.clone();
+            lines.sort_unstable();
+            lines.dedup();
+            let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
+            if options.json {
+                let row = plugin_api::Json::object(vec![
+                    ("label", plugin_api::Json::string("answer")),
+                    ("detail", plugin_api::Json::string(label)),
+                    ("answer", plugin_api::Json::string(label)),
+                    (
+                        "basis",
+                        plugin_api::Json::string("propositional_entailment"),
+                    ),
+                    ("explanation", plugin_api::Json::string(explanation)),
+                    ("atoms", plugin_api::Json::number(outcome.atoms)),
+                    (
+                        "spans",
+                        plugin_api::Json::array(
+                            spans
+                                .iter()
+                                .map(|span| plugin_api::Json::string(span.clone()))
+                                .collect(),
+                        ),
+                    ),
+                ]);
+                let envelope = rheo_effect::Envelope::rows(
+                    Some(options.document.clone()),
+                    rheo_effect::Basis::Explicit {
+                        target: options.document.clone(),
+                    },
+                    vec![row],
+                );
+                emit_envelope(&envelope, options);
+            } else {
+                println!("answer: {label}");
+                println!(
+                    "basis: propositional entailment over {} atom(s); {explanation}",
+                    outcome.atoms
+                );
+                if !spans.is_empty() {
+                    println!("spans: {}", spans.join(", "));
+                }
+            }
+            0
+        }
+        Err(error) => {
+            let reason = format!("propositional fragment: {error}");
+            if options.json {
+                let envelope = rheo_effect::Envelope::refused(
+                    Some(options.document.clone()),
+                    rheo_effect::Basis::Explicit {
+                        target: options.document.clone(),
+                    },
+                    "propositional_out_of_fragment",
+                    &reason,
+                    rheo_effect::Next::question(
+                        "Restate each premise without quantifiers or idioms outside propositional frames",
+                    ),
+                );
+                emit_envelope(&envelope, options);
+            } else {
+                println!("unknown: {reason}");
+            }
+            1
+        }
     }
 }
 
@@ -3943,6 +4063,9 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
         .map(|page| page.text.as_str())
         .collect::<Vec<_>>()
         .join("\n");
+    if let Some(statement) = rheo_reason::propositional::truth_query(options.question()) {
+        return Ok(emit_propositional_answer(options, &full_text, &statement));
+    }
     let title = full_text
         .chars()
         .take(6000)

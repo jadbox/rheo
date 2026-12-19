@@ -76,6 +76,7 @@ pub mod presentation;
 pub mod program_plan;
 pub mod project_complex;
 pub mod proof;
+pub mod propositional;
 pub mod propose;
 pub mod prose;
 pub mod prose_plan;
