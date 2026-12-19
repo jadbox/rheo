@@ -118,9 +118,10 @@ engineering constraints.
 4. **The holomovement is the one movement of enfoldment and unfoldment.** Form
    and domain are two projections of one re-enfoldable ledger, not two stores
    joined by a sync hook. Every answer, document edit, code change, repair, and
-   generation records one outcome with its witness in that ledger; lower-level
-   outcomes feed back to revise higher forms; a change in one insight
-   re-enfolds every surface.
+   generation records one outcome with its witness in that ledger; a compound
+   request is one bounded reflection whose steps share one transaction and roll
+   back as one movement; lower-level outcomes feed back to revise higher forms;
+   a change in one insight re-enfolds every surface.
 5. **Form, not magnitude.** Counts of tokens or repeats do not add truth. The
    smallest distinct set that preserves the closure or contract is stronger
    than a larger redundant set.
@@ -137,7 +138,9 @@ engineering constraints.
    form is causal only when its counterfactual changes the artifact
    projection, never by coverage or confidence.
 8. **Soundness before features.** A smaller exact fragment beats a larger one
-   that guesses. A missing link is `Unknown`; a malformed one is `Refused`.
+   that guesses. A missing link is `Unknown`; a malformed one is `Refused`. An
+   `Unknown` names the missing witness and, at a conversational boundary, asks
+   for the covering document rather than borrowing an unattested answer.
 
 The physics is an inspiration and a discipline, not a claim that the engine is
 a quantum theory. The checkable law is the witness.
@@ -569,7 +572,11 @@ steps that name a form revision target re-enfold feedback before the next
 movement. A verified receipt is idempotent on an unchanged workspace and
 refuses `stale_plan` if the workspace changed. `rheo move` and MCP `move`
 share one typed operation schema; child provisional ledger writes are
-suppressed so the outer movement writes one coherent outcome chain.
+suppressed so the outer movement writes one coherent outcome chain. Child gate
+state (plans, undo, heal receipts, sandbox configuration) stays under the
+movement root, and rollback removes movement-created receipts and state; an
+explicit write target inside a skipped snapshot directory is still read as a
+file fact, so a supported step does not false-refuse `stale_snapshot`.
 
 **Enfold and unfold are a certified round-trip.** `enfold` turns a source
 example, passage, or observed body into a canonical form key with provenance,
@@ -891,6 +898,15 @@ observed local environment facts (OS/kernel, working directory, host, user,
 home, shell, CPU, memory, local date/time) as narrow host-fact intents, routes
 prose to `rheo-read`, previews attached code read-only, uses advisory vision
 for image attachments, and applies named workspace writes only with consent.
+With `--reader NAME`, attached prose uses that reader; without one, attachments
+return a resource report and the whole-library text scope answers prose
+questions. Code how-to questions delegate to the cited multi-book evidence
+path instead of forcing an unrelated listing example. An `unknown` chat or
+direct answer keeps its original `unknown:` reason and appends a concrete
+gap-fill step: without an attachment it asks for a document covering the topic
+(attach it to the chat or add it to the library) and asks again; with a
+provided document that does not cover the topic it asks for another. JSON
+direct answers carry the same `next` step; known answers are unchanged.
 Snapshot digests verify the model layer; warm responses cache the verified
 digest by model-file metadata; a changed layer invalidates it. The service is
 loopback-only by default and is not an authentication boundary. Trace logs
@@ -915,10 +931,11 @@ frames.
 | **Provenance per derivation** | Every answer points at a rule, premise, and span; a fact is an oriented distinction, not a token prediction. |
 | **A checked certificate** | `.rheom` carries closure and hashes; `check` verifies steps, tiers, intervals, and roots without re-running closure. |
 | **State as interval** | Change is not contradiction: `--as-of` decides; a later death does not contradict an earlier life. |
-| **Unknown abstains** | A well-formed question the ledger cannot settle is `Unknown` with the missing link, never a guess or a zero. |
+| **Unknown abstains** | A well-formed question the ledger cannot settle is `Unknown` with the missing link, never a guess or a zero; a service reply names the document-gap next step. |
 | **One law, many projections** | The symbolic stratum is `Q = 0`; the geometric reading `Q = g` is justified and measured, never on the default path. |
 | **Exact compaction** | A cut preserves closure or contract; unparsed or unwitnessed input refuses; every cut carries a witness. |
 | **Witnessed change** | Every mutation is a proposal admitted by a fresh oracle, a snapshot, a red-before where required, and a replayable receipt. |
+| **One bounded movement** | A compound sequence runs under one snapshot and outcome chain; any failure restores the exact pre-plan tree, unchanged replay is idempotent, and a changed workspace refuses `stale_plan`. |
 | **One order law** | Form, term, and rule distinctions lower to one grid; highest connector, frontier, or named refusal; body/scope preserved; omitted members named; order level cap refuses by name. |
 | **Counterfactual active information** | A connector is causal only when applying it changes emitted plan output, the real answer envelope, or the `TestReport` digest; unchanged is advisory; no consumer is `not_selected`. |
 | **Active learning** | Forms/domains are text-free projections of one ledger; causal premises, latent potentials, mirror omissions, and feedback are recorded. |
@@ -956,6 +973,12 @@ frames.
 - a cross-IR question omits its `file:function` citation, or refuses without a
   named cause;
 - a generated tree is hand-edited, or a generated file is proposed as a source;
+- a compound movement leaves an earlier step mutated after a later failure,
+  leaves child state behind on rollback, publishes an applied receipt on
+  failure, appends duplicates on unchanged replay, or accepts a changed
+  workspace as the same plan;
+- a service unknown answer withholds the document-gap next step, or a cited
+  answer acquires one;
 - a codegen `Change` row cites no requirement or oracle, omits its before-hash,
   emits `Kind::Delete`, overwrites an existing file, is produced from an
   ambiguous prompt without a clarify response, drops a requested behavior or

@@ -20,7 +20,14 @@ agrees.
   append-only movement ledger; every projection is verified and every active
   contribution is causal or marked advisory.
 - **Answers.** Every admitted claim carries a source span; a missing premise is
-  `Unknown` or a named refusal, never a guess.
+  `Unknown` or a named refusal, never a guess. The local OpenAI service asks
+  for a document when it has no attested passage.
+- **V3.** Order-guided generation (`order_contract` + replay), cross-IR
+  prose↔code questions, natural order questions, multi-book evidence aspects,
+  outcome re-enfoldment, one compound movement transaction, and bounded codegen
+  with request-fidelity refusals and acceptance-backed test plans. See
+  [`tasks.md`](./tasks.md#v3--connector-application-and-output-witness) and
+  [`docs/decisions/0226-order-of-orders.md`](./docs/decisions/0226-order-of-orders.md).
 
 > One complex, two projections, one order, one ledger.
 > A fact is a distinction; a rule is its flux; a query is an observer
@@ -30,11 +37,13 @@ agrees.
 
 This repository is `rheo-lde`; the project is **Rheo**; the category is **LDE**.
 
-**Start here:** [Quick start](#quick-start) · [For agents](#for-agents) ·
+**Start here:** [Quick start](#quick-start) ·
+[Practical guide](#practical-guide) · [For agents](#for-agents) ·
 [What is proved today](#what-is-proved-today) ·
 [What it refuses](#what-it-refuses)
 
-**Contents:** [What an LDE is](#what-an-lde-is) ·
+**Contents:** [Practical guide](#practical-guide) ·
+[What an LDE is](#what-an-lde-is) ·
 [What Rheo uniquely does](#what-rheo-uniquely-does) ·
 [Two hemispheres](#two-hemispheres-one-agent) ·
 [The six acts](#the-six-acts) · [The one complex](#the-one-complex) ·
@@ -44,103 +53,269 @@ This repository is `rheo-lde`; the project is **Rheo**; the category is **LDE**.
 
 ## Quick start
 
+The fastest path is: build once, check the environment, run the bundled demo,
+then use the surface that matches your task. `book.pdf` below is a placeholder
+for a PDF/text file you have; `examples/demo` is self-contained.
+
+### 1. Build, check, and run the demo
+
 ```bash
 cargo build --release
 # or: cargo install --path crates/rheo-cli   (installs `rheo` on PATH)
 
-# First run: fetch the lexicons (WordNet, VerbNet) and check the setup.
+# Lexicons (WordNet/VerbNet), optional tools, and local setup.
 ./target/release/rheo doctor --fix
 
 # One command, six acts, on a scratch copy of a bundled crate (writes the copy).
 scratch="$(mktemp -d)/demo"; cp -r examples/demo "$scratch"
 ./target/release/rheo demo "$scratch"
+```
 
-# A cited answer, or a refusal that names what the ledger holds.
+`rheo demo` must end with `acts: 6/6` and `unsupported: 0`. Exit codes are
+stable across commands: `0` proven/valid, `1` unknown or refused, `2`
+contradiction, `3` error.
+
+### 2. Ask a cited question
+
+```bash
+# A document you have; replace book.pdf with your file.
 ./target/release/rheo ask book.pdf "who was possessed?"
 ./target/release/rheo ask book.pdf "how many summarize events"
 ./target/release/rheo ask book.pdf --overview
+
+# A narrow observed host fact (no model, no library).
 ./target/release/rheo ask "what is my current operating system?"
 
-# Exact arithmetic, LP, linear algebra, logic riddles, and seeded probability.
+# Exact arithmetic, linear algebra, logic, and seeded probability.
 ./target/release/rheo ask "What is 12% of 80?"
 ./target/release/rheo ask "Solve the system: x + y = 5, x - y = 1. What is x?"
 ./target/release/rheo ask "Socrates is a man. Every man is a mortal. Does it follow that Socrates is a mortal?"
 ./target/release/rheo ask "2d6: sum 7"
 
-# Code: explain, audit, check, and gate a rewrite.
+# Add documents once, then ask the library.
+./target/release/rheo add book.pdf
+./target/release/rheo ask books "does any of the books mention gold?"
+./target/release/rheo ask --reader books "what is a closure in Rust?"
+```
+
+Use `--json` when another program consumes the answer. Prose, code, and
+library answers carry `status`, `reason`, `reason_code`, `next`, and `rows`
+(plus `source`/`target`/`model_id` when applicable); exact math and host-fact
+answers use typed fields such as `exact`, `answer`, and `basis`. A refused or
+unknown answer is still structured and names the missing input or next step.
+
+### 3. Review, change, and verify code
+
+```bash
+# Read-only code review.
+./target/release/rheo ask "report ./"
 ./target/release/rheo ask "explain separator_key in crates/rheo-reason/src/synth_body.rs"
 ./target/release/rheo ask "audit crates/rheo-read/src"
 ./target/release/rheo ask "check crates/rheo-reason/src/synth_body.rs:separator_key"
+
+# Certified folds/dead cuts, preview then gate: git must be clean.
 ./target/release/rheo optimize crates/rheo-reason/src/optimize.rs
 ./target/release/rheo optimize crates/rheo-reason/src/optimize.rs --write
-# Directory preview lists dead-code candidates; --write deletes only versioned
-# clean targets behind the suite gate and .rheo/undo snapshot.
-./target/release/rheo optimize .
+./target/release/rheo optimize .                 # directory preview
 
-# A whole-file change: goal, suite, and red-before.
+# Whole-file or multi-file change with one ChangePlan gate.
 ./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values"
-
-# A multi-file patch: receipt, suite, red-before, then copy.
+./target/release/rheo heal src/lib.rs --from new.rs --goal "returns the sum of values" --write
 ./target/release/rheo heal --diff change.patch --goal "returns the sum of values" --write
+./target/release/rheo heal --diff change.patch --test "cargo test --features v7" --write
 
-# Feature document or explicit Feature: prompt -> planned, tested, cited code.
-# Preview is the default; --write applies only through the ChangePlan gate.
+# Read-only checks before commit / in CI.
+./target/release/rheo heal --diff change.patch --check
+./target/release/rheo gate
+./scripts/gate-ci.sh --test "cargo test -q"
+```
+
+A write is preview unless `--write` is present (or `write: true` on MCP). The
+gate runs the covering test, keeps the test while reverting production for the
+red-before, restores on red, and leaves a receipt under `.rheo/plans/`.
+
+### 4. Generate bounded code and run a compound movement
+
+```bash
+# Feature document or explicit Feature:/Inputs:/Outputs:/Acceptance: prompt.
+# Preview is the default; --write uses the same ChangePlan gate and never overwrites.
 ./target/release/rheo generate --review doc.md
-./target/release/rheo generate doc.md --root ./new-project --json
-./target/release/rheo generate doc.md --root ./new-project --write
-./target/release/rheo ask "build a 20x20 maze with ghosts, pellets, score, and arrows into /tmp/maze-demo"
+./target/release/rheo generate doc.md --root ./feature-project --json
+./target/release/rheo generate doc.md --root ./feature-project --write
+./target/release/rheo generate --prompt \
+  'Feature: a 20x20 maze with ghosts, pellets, walls, score, and arrows; Inputs: arrows; Outputs: a maze game; Acceptance: `maze` runs and the suite passes' \
+  --root ./maze-project --write
 
-# Compound movement: typed steps under one exact transaction; any failure restores all.
+# One behavior prompt -> a bounded program (fresh target directory).
+./target/release/rheo ask "build a 20x20 maze with ghosts, pellets, score, and arrows into ./prompt-project"
+
+# Compound movement: answer, write, generate, fix, verify under one transaction.
+# Steps are separated by `;` or newline (max 8); any failure restores all files.
 ./target/release/rheo move --root . --json \
   'answer "What is 2 + 2?"; write config.json with "{\"ready\":true}"; verify "test -f config.json"'
+```
 
-# Project-level, guide-first, read-only.
-./target/release/rheo ask "report ./"
+### 5. Learn, serve, and inspect
 
-# A patch is audited read-only in a detached worktree: frozen paths,
-# doc/body contracts, architecture, and proved prose contradictions.
-./target/release/rheo receipt --diff change.patch --scope src
-
-# The discourse graph: a text's own definitions, arguments, contrasts, examples.
-./target/release/rheo-discourse docs/philosophy.md \
-  "How does the implicate order differ from the explicate order?"
-
-# Global library: add once, ask by name.
-./target/release/rheo add book.pdf
-./target/release/rheo ask books "does any of the books mention gold?"
-./target/release/rheo ask -p "what is a closure in Rust?" --reader books
-
-# Learn text-free shape/domain/form models locally (stored under ./models/).
-./target/release/rheo train library            # shape + domain models
+```bash
+# Text-free shape/domain/form models live under ./models/ (git-ignored).
+./target/release/rheo train library
 ./target/release/rheo train crates/rheo-host
-./target/release/rheo train domains library    # domain model only
-./target/release/rheo train usage --root .
-
-# Inspect and move the learned forms: verify, stats, findings, ledger, movement,
-# unfold/enfold round-trip, and lower-level feedback.
 ./target/release/rheo model verify
-./target/release/rheo model stats
-./target/release/rheo model findings "ownership"
-./target/release/rheo model ledger
 ./target/release/rheo model movement
-./target/release/rheo model unfold game_loop --surface plan
-./target/release/rheo model enfold game_loop --source docs/guide.md --span p3
-./target/release/rheo model feedback game_loop --outcome "test failed" --witness "cargo test"
-./target/release/rheo model retract <domain_id> --reason "..."
 
-# Advisory image or short-video assessment (local VLM, never attested).
+# OpenAI-compatible local service (loopback only).
+./target/release/rheo serve start --bind 127.0.0.1:8787 --root .
+./target/release/rheo serve status
+./target/release/rheo serve stop
+
+# Advisory image/short-video assessment (local VLM; never attested).
 ./target/release/rheo ask "assess shot.png"
 ./target/release/rheo ask "assess clip.mp4"
 ```
-
-Exit codes: `0` proven/valid, `1` unknown or refused, `2` contradiction, `3`
-error. `--json` returns `status`, `reason`, and `rows`; `rows` is empty unless
-the status is an answer.
 
 The launch gate is `scripts/release-gate.sh`: build, clippy with `-D warnings`,
 the strict workspace suite, the bundled demo, and `doctor`. The strict gate
 turns absence into a failure: a missing corpus, lexicon, or binary is named,
 never silently green.
+
+---
+
+## Practical guide
+
+### Choose the surface
+
+| You want to... | Use | Notes |
+|---|---|---|
+| Ask a cited question over a file, folder, codebase, or library | `rheo ask ...` | Read-only; `--json` envelope; `--reader NAME` narrows the library; `--all` expands multi-document scope |
+| Review or change code | `rheo ask "audit/explain/check ..."`, `rheo heal`, `rheo gate`, `rheo optimize` | Preview by default; `--write` runs the witness; clean git tree for code writes |
+| Turn a feature spec into an app | `rheo generate ...` | Feature document or explicit `Feature:` fields; bounded backends; acceptance TestPlan/Report |
+| Run several acts atomically | `rheo move --root DIR "<steps>"` | `answer/write/generate/fix/verify`; rollback restores the exact pre-plan tree |
+| Let an agent call Rheo tools | `rheo mcp serve` (stdio) or `/mcp` on the service | Call `rheo-help` first; `ask` is read-only, `change` previews by default |
+| Chat from an OpenAI client | `rheo serve start ...` | `/v1/chat/completions` (JSON or SSE); loopback-only, not authentication |
+| Teach/retrain symbolic models | `rheo train ...`, `rheo model ...` | Text-free projections of one learning ledger; `model verify` checks consistency |
+| Inspect an image or short clip | `rheo ask "assess ..."` | Advisory local VLM; temporal scan + review; never `Observed` |
+
+### What you get back
+
+- **Text answer:** rendered rows with spans/citations and a status.
+- **JSON answer:** `rheo ask --json` returns a machine-readable envelope:
+  prose/code/library answers carry `status`, `reason`, `reason_code`, `next`,
+  `rows`, and when relevant `source`, `target`, and `model_id`; exact math and
+  host-fact answers carry typed fields (`exact`, `answer`, `basis`).
+- **Refusal/unknown:** a named reason and `next` step, never a silent zero or a
+  guessed fact. If the service knows no cited passage, it asks you to provide a
+  document covering the topic.
+- **Write receipt:** plan id/hash, applied files, oracle/witness, undo path,
+  and receipt path under `.rheo/plans/`; `receipt --verify [--replay]` checks it.
+- **Generated app report:** `FeatureSpec` review, cited changes, `TestPlan`,
+  `TestReport`, write receipt, and bound limits; unsupported request claims and
+  acceptance identifiers refuse before writing.
+
+### Six common workflows
+
+1. **Answer from a document or the library**
+   ```bash
+   rheo add path/to/book.pdf
+   rheo ask path/to/notes.md "what is the lamp?"
+   rheo ask --reader books "what is a closure in Rust?"
+   rheo ask books "does any of the books mention gold?"
+   ```
+   If the answer is missing, add a document that covers the topic and ask again;
+   a clean negative is about the searched scope, never a claim about the world.
+
+2. **Review code, then land one gated change**
+   ```bash
+   rheo ask "report ./"
+   rheo ask "audit src/lib.rs"
+   rheo ask "check src/lib.rs:main"
+   git diff > change.patch
+   rheo heal --diff change.patch --check
+   rheo heal --diff change.patch --goal "returns the sum of values" --write
+   rheo receipt --verify <receipt-path> --replay
+   ```
+   Use native writes to bootstrap new/untracked scaffolding, then commit before
+   using the gated write paths. `optimize` is the separate certified fold/dead
+   cut path; `heal` is corrective.
+
+3. **Generate a bounded app from a feature spec**
+   ```bash
+   rheo generate --review feature.md
+   rheo generate feature.md --root ./new-project --json
+   rheo generate feature.md --root ./new-project --write
+   ```
+   The generator is form-driven and additive. Unsupported behavior (for
+   example AI/opponent policy, conditional gates, HTTP storage/redirects, or
+   arbitrary domains) refuses by name; an unmatched acceptance identifier also
+   refuses. Check the preview before `--write`.
+
+4. **Do several things under one rollback boundary**
+   ```bash
+   rheo move --root . --json \
+     'write config.json with "{\"ready\":true}"; verify "test -f config.json"'
+   rheo move --root . --json \
+     'write notes.txt with "draft\\n"; fix "cargo test"; verify "cargo test"'
+   ```
+   A failure at any step restores every earlier file change and records a
+   restored outcome; the applied movement receipt is written only on success.
+
+5. **Serve a chat or MCP client**
+   ```bash
+   rheo serve start --bind 127.0.0.1:8787 --root .
+   curl -sS http://127.0.0.1:8787/v1/chat/completions \
+     -H 'Content-Type: application/json' \
+     -d '{"model":"rheo","messages":[{"role":"user","content":"what is the difference between the liver and the kidney?"}]}'
+   ```
+   Add `--reader books` or `--reader path/to/book.txt` for a scoped prose
+   reader. Without `--reader`, the service searches every readable text
+   resource in the global library; attached prose stays a resource report.
+   Unknown chat answers include a request to provide a covering document.
+
+6. **Ask what two forms share, or match prose to code**
+   ```bash
+   rheo ask "what do maze and collect have in common?"
+   rheo ask "how are game loop and collect related?"
+   rheo model connect maze collect
+   # Cross-IR: a Rust body file against a prose mechanism sentence.
+   rheo ask body.rs 'does `t` returns `2.5` when `n > 0`; otherwise `1.5`. share a form with this body?'
+   ```
+   Order questions resolve catalog forms by name or alias and return the highest
+   connector, common core, differences, parent provenance, and uncovered
+   members, or a frontier/named refusal listing candidates. Cross-IR questions
+   cite `file:function` with its line or refuse with a named cause such as
+   `unparsed_prose_claim`, `missing_code_body`, or `no_common_form`.
+
+### Local state, configuration, and cleanup
+
+- **Global library:** `$RHEO_LIBRARY_DIR` or
+  `~/.config/rheo-llm/library` (plain files/symlinked folders; BM25 index is
+  disposable).
+- **Models:** `./models/` unless `RHEO_MODEL_DIR` is set; `learning-ledger.rheom`
+  is the authoritative history, model files are verified projections.
+- **Workspace state:** `.rheo/plans/` receipts, `.rheo/undo/` session backups,
+  `.rheo/reports/` test reports, `.rheo/heal/` receipts; all local and safe to
+  inspect before deleting. `rheo undo --root DIR` restores the latest session
+  plan only when post-plan hashes still match.
+- **Service state/cache:** `$XDG_STATE_HOME/rheo` or `~/.local/state/rheo`;
+  `rheo serve clear` resets documents/reader cache as named.
+- **Trace logs:** `~/.cache/rheo/trace/` (one JSONL event per request plus raw
+  answer sidecar); diagnostic only, never an answer source. `RHEO_TRACE_LOG=0`
+  disables them.
+- **Tools and sandboxes:** `rheo doctor --fix` installs/checks lexicons; use
+  `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` for a strict gate that turns a
+  missing corpus, lexicon, or binary into a failure.
+
+### Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `missing WordNet` / no lexicons | `rheo doctor --fix` or `scripts/install-lexicons.sh`; set `RHEO_LEXICONS` |
+| Library question answers `unknown` | `rheo ls` and add the covering document with `rheo add`; a clean negative names its scope |
+| Write refuses `stale_snapshot`/`stale_plan` | Commit or clean the workspace, then rerun; preview first |
+| Write refuses untracked/dirty file | Commit the file and use a clean tree; bootstrap scaffolding natively first |
+| `check` returns no test result | `check` is round-trip/contract only; use `rheo gate`, `rheo heal --write`, or the crate suite |
+| Reader timeout / service slow | Raise `RHEO_READER_TIMEOUT_SECS` for a cold index; check `rheo serve status` |
+| Service accessible beyond loopback | It is loopback-only by default; add authentication before exposing it |
 
 ---
 
@@ -203,6 +378,25 @@ A claim, an effect, a contract, a span, and a fold are the same object.
 `Fold`, `Loop`, `Seq`, `Law`); `Spec::key()` is ordered effects without spans;
 a prose claim and a code body are one operation when their keys are equal. The
 paired fixture table gates prose → spec → code and code → contract → prose.
+
+### Order, active information, and movement
+
+- **One order law.** Forms, terms, prose specs, and code bodies lower to one
+  distinction grid. `rheo ask "what do maze and collect have in common?"`,
+  `rheo model connect`, and MCP `rheo_connect` return the highest connector,
+  common core, differences, parents, and uncovered members, or a frontier or
+  named refusal. Cross-IR `rheo ask` compares a prose claim with a Rust body
+  and cites `file:function`.
+- **Active information.** A connector is causal only when applying it changes
+  emitted work: a generated plan and replayable `order_contract`, the real
+  answer envelope, or the real `TestReport` digest. An unchanged or
+  inapplicable connector is advisory and says so. Higher-order connectors join
+  same-level forms up to a named cap; feedback retracts their dependents.
+- **One compound movement.** `rheo move` and MCP `move` run up to eight typed
+  steps (`answer`, `write`, `generate`, `fix`, `verify`) under one workspace
+  snapshot and outcome chain. Any failure restores the pre-plan bytes exactly;
+  replay on an unchanged workspace is idempotent, and a changed workspace
+  refuses `stale_plan`.
 
 ### Proof-carrying compaction and certified rewrites
 
@@ -289,7 +483,9 @@ explicit behavior prompt into cited, deterministic code:
   Every assertion is `matched`, `mismatch`, or `refused`; missing tools refuse
   before write; OCR reuses one shared Tesseract path. Reports are written under
   `.rheo/reports/<plan_id>.json` and pinned by stable digest in the
-  `change-plan/v1` receipt; `receipt --verify --replay` re-runs the plan.
+  `change-plan/v1` receipt; `receipt --verify --replay` re-runs the plan. Every
+  declared `Acceptance:` row becomes a runnable plan case; unmodeled requested
+  behavior and unexposed acceptance identifiers refuse by name before write.
 - **Bounded repair.** A failed pass may re-emit templates through the same
   writer and re-run, capped at three iterations (or lower via
   `RHEO_TEST_ITERATIONS`). A generated tree is a projection: edit the
@@ -847,7 +1043,7 @@ The MCP server is stdio, not the HTTP service:
 ```
 
 The registry advertises **`rheo-help`** first, then **`ask`**, **`review`**,
-**`edit`**, **`optimize`**, **`summarize`**, **`generate_code`**,
+**`edit`**, **`optimize`**, **`summarize`**, **`generate_code`**, **`move`**,
 **`inspect_media`**, plus the canonical **`change`** (edit/optimize/generate
 over one `ChangePlan`), **`undo`**, **`verify`**, and read-only **`gate`**
 tools. The server is named `rheo`, so agents see `rheo.ask` — no double prefix.
@@ -881,17 +1077,20 @@ directory, `restore: rheo undo --root <root>`, and the plan receipt;
 `write` for the gated write; `summarize` gives a quick read-only
 contract/mechanism digest for code or a labelled lossy condensation for prose;
 `generate_code` exposes `document` or `prompt`, `root`, and `write` for cited
-additive codegen; `inspect_media` assesses an image or short video; `undo`
+additive codegen; `move` runs one bounded compound transaction (`plan`, `root`);
+`inspect_media` assesses an image or short video; `undo`
 restores the latest session plan; `verify` verifies a receipt/plan hash and
 after-images; `gate --plan` accepts a verified applied plan as the read-only
 witness. Hyphenated aliases (`rheo-ask`, `rheo-review`, `rheo-edit`,
-`rheo-optimize`, `rheo-summarize`, `rheo-generate-code`,
+`rheo-optimize`, `rheo-summarize`, `rheo-generate-code`, `rheo-move`,
 `rheo-inspect-media`, `rheo-change`, `rheo-undo`, `rheo-verify`, `rheo-gate`,
 `rheo-help`) resolve to the same operations; the pre-rename names (`rheo_ask`,
 `rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases,
 `read_image` and `read_screenshot` alias `inspect_media`, and `RHEO_BIN` is the
 explicit diagnostic override. The service `/mcp` endpoint also exposes
-`rheo-help`. Calls execute in-process through one typed dispatcher and return
+`rheo-help` and the order-connector tool `rheo_connect` (`forms`, optional
+`plan` request, `consumer` = `plan`/`answer`/`test`, and `model_dir`). Calls
+execute in-process through one typed dispatcher and return
 `structuredContent` beside text. A refusal returns `isError: true` and the
 named reason.
 
@@ -1043,7 +1242,11 @@ user, home, shell, CPU, memory, local date/time), routes prose to the bounded
 reader, uses the verified snapshot digest (cached by model-file metadata), and
 keeps the normal turn pipeline shared with CLI/MCP. The surface-parity gate
 runs plain, JSON, soft-assertion, writing, and attachment turns across all
-three surfaces. Image attachments route to advisory vision.
+three surfaces. Image attachments route to advisory vision. With `--reader NAME`
+attached prose uses that reader; without a reader, attachments are returned as
+resources and the global-library text scope answers prose questions. An
+unknown answer returns the original `unknown:` reason plus a request to provide
+a document covering the topic; JSON direct answers carry the same `next` step.
 
 The service is **loopback-only**. The auto namespace prevents accidental
 cross-chat mixing, but it is not authentication: a malicious client can set
@@ -1052,11 +1255,14 @@ sessions before exposing the port. Reader children are bounded by
 `RHEO_READER_TIMEOUT_SECS` (default 30s), killed and reaped on timeout.
 
 JSON mode (`response_format: {"type":"json_object"}`) returns
-`{status, kind, answer, cites}`.
+`{status, kind, answer, cites}` and carries `next` when the answer is unknown.
 
 ```bash
 rheo serve start --bind 127.0.0.1:8787 --root . --reader book
 rheo serve status
+curl -sS http://127.0.0.1:8787/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"rheo","messages":[{"role":"user","content":"what is the difference between the liver and the kidney?"}]}'
 rheo serve stop
 ```
 
@@ -1064,9 +1270,10 @@ rheo serve stop
 
 One change, one gate, one receipt. `report` chooses, `receipt --assess` checks
 a claim, `heal` writes, `receipt --diff` reviews. A refusal is an answer: it
-names the missing citation, failing test, or frozen path. A proposal has an ID,
-both citations, its oracle, and a diff; apply it with `accept N` or `--yes`. A
-cut write needs `--suite=<cmd>`; preview is free.
+names the missing citation, failing test, or frozen path. Preview is the
+default; applying a change with `--write` (or MCP `write: true`) runs the
+derived oracle and suite, or the explicit `--test`/`suite` override. Use
+`receipt --verify --replay` to re-run a stored oracle witness.
 
 ## Philosophy, in six statements
 
@@ -1115,8 +1322,10 @@ cut write needs `--suite=<cmd>`; preview is free.
   authority and derived/session boundaries.
 - [`docs/decisions/`](./docs/decisions) — settled choices, including
   [`0224`](./docs/decisions/0224-codegen-testing-planner.md) (testing planner
-  and codegen) and [`0225`](./docs/decisions/0225-reader-context-and-budget.md)
-  (library ranking and reader budget).
+  and codegen), [`0225`](./docs/decisions/0225-reader-context-and-budget.md)
+  (library ranking and reader budget), and
+  [`0226`](./docs/decisions/0226-order-of-orders.md) (V3 order of orders and
+  active information).
 - [`docs/experiments/2026-12-17-rust-game-user-testing.md`](./docs/experiments/2026-12-17-rust-game-user-testing.md)
   — game-codegen battery and generality limits.
 - [`docs/experiments/2026-12-17-mcp-codegen-workflow.md`](./docs/experiments/2026-12-17-mcp-codegen-workflow.md)
