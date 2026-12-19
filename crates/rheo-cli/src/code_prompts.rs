@@ -3255,12 +3255,20 @@ fn print_build_json(program: &rheo_code::assemble::GeneratedProgram, dir: &std::
             serde_json::json!(dir.display().to_string()),
         );
         object.insert("derived".to_string(), serde_json::json!(program.derived));
-        object.insert("templated".to_string(), serde_json::json!(program.templated));
-        object.insert("files".to_string(), serde_json::json!(program
-            .files
-            .iter()
-            .map(|(path, _)| path.clone())
-            .collect::<Vec<_>>()));
+        object.insert(
+            "templated".to_string(),
+            serde_json::json!(program.templated),
+        );
+        object.insert(
+            "files".to_string(),
+            serde_json::json!(
+                program
+                    .files
+                    .iter()
+                    .map(|(path, _)| path.clone())
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     if let Ok(text) = serde_json::to_string_pretty(&value) {
         println!("{text}");
@@ -3482,11 +3490,8 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(3)
             .clamp(1, 3);
-        let outcome = rheo_host::test_runner::run_test_loop(
-            &runner,
-            test_plan,
-            max_iterations,
-            |report| {
+        let outcome =
+            rheo_host::test_runner::run_test_loop(&runner, test_plan, max_iterations, |report| {
                 // A failed pass resumes the codegen loop: re-emit from the
                 // current declared templates and write only differing files
                 // through this same Rheo writer.
@@ -3512,9 +3517,8 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
                     let _ = report;
                 }
                 Ok(changed)
-            },
-        )
-        .map_err(|error| format!("test plan: {error}"))?;
+            })
+            .map_err(|error| format!("test plan: {error}"))?;
         if json {
             eprintln!("{}", outcome.report.render_text());
             eprintln!("iterations: {}/{}", outcome.iterations, max_iterations);
@@ -4248,7 +4252,17 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 }
                 Err(_) => {
                     if let Some(missing) = rheo_code::code_reader::path_like_token(target) {
-                        return Err(format!("{missing} is not a file or a directory"));
+                        let exists = Path::new(&missing).exists()
+                            || root
+                                .as_deref()
+                                .is_some_and(|root| root.join(&missing).exists());
+                        if !exists {
+                            return Err(format!("{missing} is not a file or a directory"));
+                        }
+                        // A path mentioned inside a prose question exists:
+                        // leave it to the shared target router, which focuses
+                        // the code file instead of refusing an embedded path.
+                        return Ok(None);
                     }
                 }
                 _ => {}

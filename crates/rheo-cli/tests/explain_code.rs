@@ -51,8 +51,14 @@ fn a_free_form_question_returns_evidence_not_a_refusal() {
     assert!(stdout.contains("code focus:"), "{stdout}");
     assert!(stdout.contains("classify:"), "{stdout}");
     assert!(stdout.contains("body:"), "{stdout}");
-    assert!(stdout.contains("attested structure, not a prose answer"), "{stdout}");
-    assert!(!stderr.contains("use a compaction or audit prompt"), "{stderr}");
+    assert!(
+        stdout.contains("attested structure, not a prose answer"),
+        "{stdout}"
+    );
+    assert!(
+        !stderr.contains("use a compaction or audit prompt"),
+        "{stderr}"
+    );
     // The spec resolver no longer steals a "for a …" question from a source.
     let (stdout, stderr, code) = ask(&path, "Review this function for a collision edge case.");
     assert_eq!(code, Some(0), "{stdout:?} {stderr}");
@@ -96,6 +102,40 @@ fn a_function_is_explained_from_its_body() {
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
 
+#[test]
+fn a_question_with_the_path_in_the_sentence_focuses_that_file() {
+    let dir = rheo_host::test_support::temp_crate("explain-in-path", &[("lib.rs", SOURCE)]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .current_dir(&dir)
+        .args(["ask", "explain add and classify in lib.rs"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout:?} {stderr}");
+    assert!(stdout.contains("code focus:"), "{stdout:?} {stderr}");
+    assert!(
+        stdout.contains("add") && stdout.contains("classify"),
+        "{stdout}"
+    );
+    assert!(!stderr.contains("is not a file or a directory"), "{stderr}");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args([
+            "ask",
+            "explain add and classify in lib.rs",
+            "--root",
+            dir.to_str().unwrap(),
+        ])
+        .output()
+        .expect("rooted run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout:?} {stderr}");
+    assert!(stdout.contains("code focus:"), "{stdout:?} {stderr}");
+    assert!(!stderr.contains("is not a file or a directory"), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
 
 const PLACE_SOURCE: &str = r#"/// Planar/film spatial place segmentation: sequential whole-video structural
 /// places without colour, palette or observer pose.
@@ -113,10 +153,8 @@ pub fn spatial_place_assignment(values: &[i64]) -> i64 {
 
 #[test]
 fn a_multiline_contract_and_cited_evidence_answer_a_semantic_question() {
-    let dir = rheo_host::test_support::temp_crate(
-        "place-focus",
-        &[("observed_level.rs", PLACE_SOURCE)],
-    );
+    let dir =
+        rheo_host::test_support::temp_crate("place-focus", &[("observed_level.rs", PLACE_SOURCE)]);
     let path = dir.join("observed_level.rs");
     let question = "Does structural_place_groups avoid palette/colour heuristics, and what does spatial_place_assignment use for place identity?";
     let (stdout, stderr, code) = ask(&path, question);
