@@ -71,6 +71,9 @@ pub enum LearningEvent {
     Feedback {
         feedback: FeedbackRecord,
     },
+    Outcome {
+        outcome: OutcomeRecord,
+    },
     Distinction {
         distinction: DistinctionRecord,
     },
@@ -148,6 +151,40 @@ pub struct FeedbackRecord {
     pub witness: String,
     pub removed: Vec<String>,
 }
+
+/// One observed act outcome in the same movement ledger: what act ran, under
+/// which active forms/connectors, with which witness and changed artifacts.
+/// Failed acts may name revision targets that are re-enfolded as feedback.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutcomeRecord {
+    pub act: String,
+    pub request_key: String,
+    pub status: String,
+    pub witness: String,
+    #[serde(default)]
+    pub snapshot_digest: Option<String>,
+    #[serde(default)]
+    pub holomovement_digest: Option<String>,
+    #[serde(default)]
+    pub active_forms: Vec<String>,
+    #[serde(default)]
+    pub active_keys: Vec<(String, String)>,
+    #[serde(default)]
+    pub connectors: Vec<String>,
+    #[serde(default)]
+    pub artifacts: Vec<String>,
+    #[serde(default)]
+    pub revision_targets: Vec<String>,
+}
+
+pub const OUTCOME_ACTS: &[&str] = &["answer", "document", "code", "fix", "generate"];
+pub const OUTCOME_STATUSES: &[&str] = &[
+    "verified",
+    "unknown",
+    "refused",
+    "contradiction",
+    "restored",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LedgerRecord {
@@ -314,6 +351,7 @@ impl LearningLedger {
                 LearningEvent::Unresolved { .. } => "unresolved",
                 LearningEvent::Query { .. } => "query",
                 LearningEvent::Feedback { .. } => "feedback",
+                LearningEvent::Outcome { .. } => "outcome",
                 LearningEvent::Distinction { .. } => "distinction",
             };
             *counts.entry(kind.to_string()).or_default() += 1;
@@ -589,6 +627,16 @@ impl LearningLedger {
             .iter()
             .filter_map(|record| match &record.event {
                 LearningEvent::Feedback { feedback } => Some(feedback.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn outcomes(&self) -> Vec<OutcomeRecord> {
+        self.events
+            .iter()
+            .filter_map(|record| match &record.event {
+                LearningEvent::Outcome { outcome } => Some(outcome.clone()),
                 _ => None,
             })
             .collect()
@@ -1088,6 +1136,27 @@ fn verify_event(event: &LearningEvent) -> Result<(), String> {
                 || feedback.removed.is_empty()
             {
                 return Err("learning ledger: malformed feedback event".to_string());
+            }
+        }
+        LearningEvent::Outcome { outcome } => {
+            let malformed = || "learning ledger: malformed outcome event".to_string();
+            if !OUTCOME_ACTS.contains(&outcome.act.as_str())
+                || !OUTCOME_STATUSES.contains(&outcome.status.as_str())
+                || outcome.request_key.trim().is_empty()
+                || outcome.witness.trim().is_empty()
+                || outcome
+                    .active_forms
+                    .iter()
+                    .chain(&outcome.connectors)
+                    .chain(&outcome.artifacts)
+                    .chain(&outcome.revision_targets)
+                    .any(|value| value.trim().is_empty())
+                || outcome
+                    .active_keys
+                    .iter()
+                    .any(|(form, key)| form.trim().is_empty() || key.trim().is_empty())
+            {
+                return Err(malformed());
             }
         }
         LearningEvent::Distinction { distinction } => {

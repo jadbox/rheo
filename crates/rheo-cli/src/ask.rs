@@ -1550,8 +1550,15 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             }
         }
         let code = ask_one(&mut options)?;
-        if !options.json && code == 0 {
-            let _ = observe_options_prompt(&options, None);
+        if !options.json
+            && code == 0
+            && let Some((participation, _)) = observe_options_prompt(&options, None)
+        {
+            let witness = format!(
+                "answer_text:{:016x}",
+                rheo_effect::document_hash(options.question())
+            );
+            record_answer_outcome(&options, &participation, "verified", &witness);
         }
         failed |= code != 0;
         severity = severity.max(code);
@@ -2003,6 +2010,24 @@ fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
     let refused = envelope.status() != rheo_effect::Status::Ok;
     let refusal = refused.then_some(envelope.reason_code.as_str());
     let observed = observe_options_prompt(options, refusal);
+    if let Some((participation, _)) = &observed {
+        let status = match envelope.status() {
+            rheo_effect::Status::Ok => "verified",
+            rheo_effect::Status::Unknown => "unknown",
+            rheo_effect::Status::Refused => {
+                if envelope.reason_code.contains("contradict") {
+                    "contradiction"
+                } else {
+                    "refused"
+                }
+            }
+        };
+        let witness = format!(
+            "envelope:{:016x}",
+            rheo_effect::document_hash(&envelope.render())
+        );
+        record_answer_outcome(options, participation, status, &witness);
+    }
     let participation = if refused {
         observed.as_ref().map(|(participation, event)| {
             rheo_host::ledger::participation_json(participation, event.as_deref(), refusal)
@@ -2016,6 +2041,21 @@ fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
         options.model_id.as_deref(),
         participation,
     );
+}
+
+/// Record the one answer outcome in the shared movement ledger. The query
+/// participation event is separate; this carries the act status, active forms
+/// and witness so later movement reports and feedback share the same ledger.
+fn record_answer_outcome(
+    options: &Options,
+    participation: &rheo_reason::form_spec::FormParticipation,
+    status: &str,
+    witness: &str,
+) {
+    let draft =
+        rheo_host::outcome::OutcomeDraft::new("answer", options.question(), status, witness)
+            .with_participation(participation);
+    let _ = rheo_host::outcome::record_outcome(None, draft);
 }
 
 /// Derive the observer participation for the current question and append one
@@ -4515,12 +4555,27 @@ fn answer_conjoined(options: &mut Options) -> Result<Option<u8>, String> {
     if parts.len() <= 1 {
         return Ok(None);
     }
+    let part_count = parts.len();
     let mut severity = 0u8;
     for part in parts {
         let mut sub = options.clone();
         sub.questions = vec![part];
         severity = severity.max(ask_one(&mut sub)?);
         options.ledger = sub.ledger.clone();
+    }
+    let status = match severity {
+        0 => "verified",
+        2 => "contradiction",
+        _ => "unknown",
+    };
+    let refusal = (severity != 0).then_some(status);
+    if let Some((participation, _)) = observe_options_prompt(options, refusal) {
+        record_answer_outcome(
+            options,
+            &participation,
+            status,
+            &format!("conjoined:{status}:{part_count}"),
+        );
     }
     Ok(Some(severity))
 }
@@ -9484,7 +9539,16 @@ fn unknown(options: &Options, message: &str) -> u8 {
         envelope.reason = message.to_string();
         emit_envelope(&envelope, options);
     } else {
-        let _ = observe_options_prompt(options, Some("no_attested_answer"));
+        if let Some((participation, _)) =
+            observe_options_prompt(options, Some("no_attested_answer"))
+        {
+            record_answer_outcome(
+                options,
+                &participation,
+                "unknown",
+                "refusal:no_attested_answer",
+            );
+        }
         println!("unknown: {message}");
     }
     1
@@ -9500,7 +9564,16 @@ fn refuse(options: &Options, message: &str) -> u8 {
         );
         emit_envelope(&envelope, options);
     } else {
-        let _ = observe_options_prompt(options, Some("unsupported_request"));
+        if let Some((participation, _)) =
+            observe_options_prompt(options, Some("unsupported_request"))
+        {
+            record_answer_outcome(
+                options,
+                &participation,
+                "refused",
+                "refusal:unsupported_request",
+            );
+        }
         println!("refused: {message}");
     }
     1

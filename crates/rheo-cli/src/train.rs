@@ -1401,6 +1401,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         "unresolved_questions": ledger.unresolved_questions(),
                         "queries": ledger.queries(),
                         "feedback": ledger.feedback(),
+                        "outcomes": ledger.outcomes(),
                         "holomovement_digest": ledger.holomovement_digest(),
                         "event_log": ledger.events,
                         "model": rheo_host::ledger::ledger_path(&dir).display().to_string(),
@@ -1449,9 +1450,10 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                     report.re_enfoldments
                 );
                 println!(
-                    "distinctions: {} · causal digests: {} · retractions: {} · refusals: {} · movement: {}",
+                    "distinctions: {} · causal digests: {} · outcomes: {} · retractions: {} · refusals: {} · movement: {}",
                     report.distinct_distinctions,
                     report.causal_digests,
+                    report.outcomes,
                     report.retractions,
                     report.refusals,
                     report.movement_digest

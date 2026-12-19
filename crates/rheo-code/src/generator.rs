@@ -34,6 +34,10 @@ pub struct Generation {
     pub gap: Option<String>,
     /// Deterministic behavior plan, when the backend provides one.
     pub test_plan: Option<TestPlan>,
+    /// Active catalog forms that selected the generated mechanism.
+    pub active_forms: Vec<String>,
+    /// Order connectors emitted as replayable contracts into the plan.
+    pub connectors: Vec<String>,
 }
 
 impl Generation {
@@ -214,6 +218,12 @@ fn changes_from_program(
         templated: program.templated.clone(),
         gap: None,
         test_plan: program.test_plan.clone(),
+        active_forms: program.participation.active.clone(),
+        connectors: program
+            .derived
+            .iter()
+            .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
+            .collect(),
     }
 }
 
@@ -225,6 +235,8 @@ fn gap(feature: &FeatureSpec, reason: impl Into<String>) -> Generation {
         templated: Vec::new(),
         gap: Some(reason.into()),
         test_plan: None,
+        active_forms: Vec::new(),
+        connectors: Vec::new(),
     }
 }
 
@@ -627,6 +639,8 @@ mod tests {
             templated: Vec::new(),
             gap: None,
             test_plan: None,
+            active_forms: Vec::new(),
+            connectors: Vec::new(),
         }
     }
 
@@ -714,6 +728,8 @@ mod tests {
             templated: Vec::new(),
             gap: None,
             test_plan: None,
+            active_forms: Vec::new(),
+            connectors: Vec::new(),
         };
         let root =
             std::env::temp_dir().join(format!("rheo-generation-escape-{}", std::process::id()));

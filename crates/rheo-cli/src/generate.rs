@@ -517,6 +517,26 @@ fn should_lookup_gap(gap: &str) -> bool {
         || lower.contains("no deterministic backend")
 }
 
+fn record_generate_outcome(
+    source: &str,
+    status: &str,
+    witness: &str,
+    active_forms: &BTreeSet<String>,
+    connectors: &BTreeSet<String>,
+    artifacts: Vec<String>,
+) {
+    let draft = rheo_host::outcome::OutcomeDraft::new(
+        "generate",
+        format!("generate:{source}"),
+        status,
+        witness,
+    )
+    .with_forms(active_forms.iter().cloned().collect())
+    .with_connectors(connectors.iter().cloned().collect())
+    .with_artifacts(artifacts);
+    let _ = rheo_host::outcome::record_outcome(None, draft);
+}
+
 pub(crate) fn run_generate(
     root: &Path,
     input: Input,
@@ -544,12 +564,16 @@ pub(crate) fn run_generate(
     let mut construction_plan: Option<Value> = None;
     let mut construction_mode = false;
     let mut planned_tests: Vec<rheo_code::test_plan::TestPlan> = Vec::new();
+    let mut active_forms: BTreeSet<String> = BTreeSet::new();
+    let mut connectors: BTreeSet<String> = BTreeSet::new();
 
     match construction_attempt(root, &text, &label) {
         Ok(Some(attempt)) => {
             construction_mode = true;
             construction_plan = Some(attempt.plan);
             review = attempt.review;
+            active_forms.extend(attempt.generation.active_forms.iter().cloned());
+            connectors.extend(attempt.generation.connectors.iter().cloned());
             plans.push(FeaturePlan {
                 ready: true,
                 gap: None,
@@ -568,15 +592,14 @@ pub(crate) fn run_generate(
             changes.extend(attempt.generation.changes);
         }
         Ok(None) => {
-            if source_kind == "prompt"
-                && !text.contains("Feature:")
-                && !text.contains("feature:")
-            {
+            if source_kind == "prompt" && !text.contains("Feature:") && !text.contains("feature:") {
                 match build_attempt(&text, &label) {
                     Ok(Some(attempt)) => {
                         construction_mode = true;
                         construction_plan = Some(attempt.plan);
                         review = attempt.review;
+                        active_forms.extend(attempt.generation.active_forms.iter().cloned());
+                        connectors.extend(attempt.generation.connectors.iter().cloned());
                         plans.push(FeaturePlan {
                             ready: true,
                             gap: None,
@@ -752,7 +775,8 @@ pub(crate) fn run_generate(
                     continue;
                 }
             }
-            let generation = generate_feature_with_learned(&row.feature, &crate::library::learned_context());
+            let generation =
+                generate_feature_with_learned(&row.feature, &crate::library::learned_context());
             if !generation.ready() {
                 let gap = generation
                     .gap
@@ -817,6 +841,8 @@ pub(crate) fn run_generate(
             if let Some(plan) = generation.test_plan.clone() {
                 planned_tests.push(plan);
             }
+            active_forms.extend(generation.active_forms.iter().cloned());
+            connectors.extend(generation.connectors.iter().cloned());
             for change in &generation.changes {
                 for file in &change.files {
                     planned_paths.insert(file.path.clone());
@@ -907,10 +933,7 @@ pub(crate) fn run_generate(
                         let path = runner.write_report(&report)?;
                         paths_written.push(path);
                         if report.status() != rheo_code::test_plan::CaseStatus::Matched {
-                            return Err(format!(
-                                "test plan failed\n{}",
-                                report.render_text()
-                            ));
+                            return Err(format!("test plan failed\n{}", report.render_text()));
                         }
                         collected.push(report);
                     }
@@ -972,7 +995,9 @@ pub(crate) fn run_generate(
                             test_report_json = Some(if collected.len() == 1 {
                                 collected[0].to_json()
                             } else {
-                                Value::Array(collected.iter().map(|report| report.to_json()).collect())
+                                Value::Array(
+                                    collected.iter().map(|report| report.to_json()).collect(),
+                                )
                             });
                             test_report_text = Some(
                                 collected
@@ -1003,6 +1028,9 @@ pub(crate) fn run_generate(
                                 }
                             }
                         }
+                        let receipt_path = applied.receipt.clone();
+                        let applied_files = applied.files.clone();
+                        let applied_rows = applied.rows.clone();
                         receipt = Some(WriteReceipt {
                             applied: applied.rows,
                             files: applied.files,
@@ -1013,10 +1041,38 @@ pub(crate) fn run_generate(
                             plan_id: applied.plan_id,
                             plan_hash: applied.plan_hash,
                             receipt: Some(applied.receipt.clone()),
-                            test_plan_digest: plan_digest,
-                            test_report_digest: report_digest,
+                            test_plan_digest: plan_digest.clone(),
+                            test_report_digest: report_digest.clone(),
                             test_report_path: first_report_path,
                         });
+                        let witness = report_digest
+                            .as_deref()
+                            .map(|digest| format!("test_report:{digest}"))
+                            .unwrap_or_else(|| {
+                                format!(
+                                    "receipt:{:016x}",
+                                    std::fs::read_to_string(&receipt_path)
+                                        .map(|text| rheo_effect::document_hash(&text))
+                                        .unwrap_or_default()
+                                )
+                            });
+                        let artifacts: Vec<String> = applied_rows
+                            .iter()
+                            .map(|row| format!("row:{row}"))
+                            .chain(
+                                applied_files
+                                    .iter()
+                                    .map(|path| format!("file:{}", path.display())),
+                            )
+                            .collect();
+                        record_generate_outcome(
+                            &label,
+                            "verified",
+                            &witness,
+                            &active_forms,
+                            &connectors,
+                            artifacts,
+                        );
                         // The receipt describes the tree after the gate wrote it.
                         review = review_document(root, &label, &text);
                         for (row, plan) in review.rows.iter().zip(&mut plans) {
@@ -1027,6 +1083,28 @@ pub(crate) fn run_generate(
                     }
                     Err(refusal) => {
                         status = "refused";
+                        let witness = format!(
+                            "generate_refusal:{}:{}",
+                            refusal.code,
+                            rheo_host::learn::short_digest(&refusal.detail)
+                        );
+                        let artifacts: Vec<String> = changes
+                            .iter()
+                            .flat_map(|change| change.files.iter())
+                            .map(|file| format!("file:{}", file.path.display()))
+                            .collect();
+                        record_generate_outcome(
+                            &label,
+                            if refusal.code == "oracle" {
+                                "restored"
+                            } else {
+                                "refused"
+                            },
+                            &witness,
+                            &active_forms,
+                            &connectors,
+                            artifacts,
+                        );
                         refusals.push(format!("{}: {}", refusal.code, refusal.detail));
                     }
                 }
@@ -1206,6 +1284,12 @@ fn build_attempt(text: &str, source: &str) -> Result<Option<ConstructionAttempt>
         },
         view: None,
     };
+    let active_forms = program.participation.active.clone();
+    let connectors: Vec<String> = program
+        .derived
+        .iter()
+        .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
+        .collect();
     let generation = rheo_code::generator::Generation {
         feature_id: feature.id.clone(),
         changes: vec![change],
@@ -1213,6 +1297,8 @@ fn build_attempt(text: &str, source: &str) -> Result<Option<ConstructionAttempt>
         templated: program.templated,
         gap: None,
         test_plan: None,
+        active_forms,
+        connectors,
     };
     let plan_json = json!({
         "kind": "build_request",
@@ -1343,6 +1429,12 @@ fn construction_attempt(
         },
         view: None,
     };
+    let active_forms = program.participation.active.clone();
+    let connectors: Vec<String> = program
+        .derived
+        .iter()
+        .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
+        .collect();
     let generation = rheo_code::generator::Generation {
         feature_id: feature.id.clone(),
         changes: vec![change],
@@ -1350,6 +1442,8 @@ fn construction_attempt(
         templated: program.templated,
         gap: None,
         test_plan: None,
+        active_forms,
+        connectors,
     };
     let plan_json = json!({
         "shape_id": plan.shape_id,

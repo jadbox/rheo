@@ -3220,6 +3220,30 @@ fn record_program_query(
     );
 }
 
+fn record_build_outcome(
+    request: &str,
+    program: &rheo_code::assemble::GeneratedProgram,
+    dir: &std::path::Path,
+    status: &str,
+    witness: &str,
+) {
+    let connectors: Vec<String> = program
+        .derived
+        .iter()
+        .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
+        .collect();
+    let artifacts: Vec<String> = program
+        .files
+        .iter()
+        .map(|(path, _)| format!("file:{}:{}", dir.display(), path))
+        .collect();
+    let draft = rheo_host::outcome::OutcomeDraft::new("generate", request, status, witness)
+        .with_participation(&program.participation)
+        .with_connectors(connectors)
+        .with_artifacts(artifacts);
+    let _ = rheo_host::outcome::record_outcome(None, draft);
+}
+
 fn record_program_refusal(request: &str, refusal: &str) {
     let Ok(dir) = rheo_host::model::model_dir(None) else {
         return;
@@ -3539,11 +3563,25 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
             println!("test report: {}", outcome.report_path.display());
         }
         if outcome.report.status() != rheo_code::test_plan::CaseStatus::Matched {
+            record_build_outcome(
+                request,
+                &program,
+                dir,
+                "restored",
+                &format!("test_report:{}", outcome.report.stable_digest()),
+            );
             return Err(format!(
                 "the generated program did not match its test plan:\n{}",
                 outcome.report.render_text()
             ));
         }
+        record_build_outcome(
+            request,
+            &program,
+            dir,
+            "verified",
+            &format!("test_report:{}", outcome.report.stable_digest()),
+        );
         if json {
             print_build_json(&program, dir);
         }
@@ -3552,6 +3590,7 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
     // A TypeScript crate is a library: its node tests are the demonstration.
     if typescript {
         build_say(json, "node --test: ok");
+        record_build_outcome(request, &program, dir, "verified", "build:node_test_ok");
         if json {
             print_build_json(&program, dir);
         }
@@ -3585,6 +3624,7 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
             json,
             &format!("cli: {}", String::from_utf8_lossy(&demo.stdout).trim()),
         );
+        record_build_outcome(request, &program, dir, "verified", "build:cli_demo_ok");
         if json {
             print_build_json(&program, dir);
         }
@@ -3607,6 +3647,7 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
         .unwrap_or("demo ran")
         .to_string();
     build_say(json, &last);
+    record_build_outcome(request, &program, dir, "verified", "build:demo_ok");
     if json {
         print_build_json(&program, dir);
     }

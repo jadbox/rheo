@@ -56,6 +56,26 @@ fn guide_label(id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+fn record_writing_outcome(
+    model_dir: &Path,
+    question: &str,
+    status: &str,
+    witness: &str,
+    shape: Option<&str>,
+    revision_target: Option<&str>,
+) {
+    let mut draft = crate::outcome::OutcomeDraft::new("document", question, status, witness)
+        .with_artifacts(vec![format!("shape:{}", shape.unwrap_or("unknown"))]);
+    if let Some(shape) = shape {
+        draft = draft.with_forms(vec![shape.to_string()]);
+    }
+    if let Some(target) = revision_target {
+        draft = draft.with_revision_targets(vec![target.to_string()]);
+    }
+    let _ = crate::outcome::record_outcome(Some(model_dir), draft);
+}
+
+#[allow(clippy::too_many_arguments)]
 fn refusal(
     reason_code: &str,
     reason: String,
@@ -63,7 +83,22 @@ fn refusal(
     topic: &str,
     compiled: &form_model::CompiledFormModel,
     snapshot_digest: &str,
+    model_dir: &Path,
+    question: &str,
+    revision_target: Option<&str>,
 ) -> WritingOutcome {
+    let witness = format!(
+        "writing_refusal:{reason_code}:{}",
+        crate::learn::short_digest(&reason)
+    );
+    record_writing_outcome(
+        model_dir,
+        question,
+        "refused",
+        &witness,
+        Some(shape),
+        revision_target,
+    );
     let report = json!({
         "status": "refused",
         "reason_code": reason_code,
@@ -128,12 +163,14 @@ pub fn write_document(
         .clone()
         .ok_or_else(|| "writing goal has no shape".to_string())?;
     let topic = goal.topic.clone().unwrap_or_default();
+    let snapshot = form_model::load_snapshot(explicit_model)?;
+    let model_dir = snapshot.dir.clone();
     let form_model::CompiledModelSnapshot {
         compiled,
         snapshot_digest,
         domain_model,
         ..
-    } = form_model::load_snapshot(explicit_model)?;
+    } = snapshot;
     let shape = if compiled.catalog.find(&requested_shape).is_some() {
         requested_shape
     } else if let Some(learned) = learned_document_shape(&compiled, &requested_shape) {
@@ -151,6 +188,9 @@ pub fn write_document(
                 &topic,
                 &compiled,
                 &snapshot_digest,
+                &model_dir,
+                question,
+                None,
             )));
         }
         return Ok(None);
@@ -178,6 +218,9 @@ pub fn write_document(
             &topic,
             &compiled,
             &snapshot_digest,
+            &model_dir,
+            question,
+            None,
         )));
     }
     let goal = goal.topic(resolved.canonical.clone());
@@ -196,6 +239,9 @@ pub fn write_document(
                 &resolved.canonical,
                 &compiled,
                 &snapshot_digest,
+                &model_dir,
+                question,
+                None,
             )));
         }
     };
@@ -213,6 +259,9 @@ pub fn write_document(
                     &resolved.canonical,
                     &compiled,
                     &snapshot_digest,
+                    &model_dir,
+                    question,
+                    Some(&plan.form.id),
                 )));
             }
         };
@@ -225,6 +274,9 @@ pub fn write_document(
                 &resolved.canonical,
                 &compiled,
                 &snapshot_digest,
+                &model_dir,
+                question,
+                Some(&plan.form.id),
             )));
         }
         let parse = json!({
@@ -244,6 +296,9 @@ pub fn write_document(
                     &resolved.canonical,
                     &compiled,
                     &snapshot_digest,
+                    &model_dir,
+                    question,
+                    Some(&plan.form.id),
                 )));
             }
         };
@@ -256,6 +311,9 @@ pub fn write_document(
                 &resolved.canonical,
                 &compiled,
                 &snapshot_digest,
+                &model_dir,
+                question,
+                Some(&plan.form.id),
             )));
         }
         (text, parse.to_json(), Value::Null)
@@ -304,6 +362,18 @@ pub fn write_document(
         },
     });
     let text_out = format!("{}\n\n---\n{}\n", text.trim_end(), receipt);
+    record_writing_outcome(
+        &model_dir,
+        question,
+        "verified",
+        &format!(
+            "writing:{}:{}:parse_ok={parse_ok}",
+            plan.form.id,
+            crate::learn::short_digest(&text)
+        ),
+        Some(&plan.form.id),
+        None,
+    );
     Ok(Some(WritingOutcome {
         report,
         text: text_out,
@@ -558,12 +628,8 @@ renderer: paragraph_default
                 .is_empty()
         );
         assert!(outcome.report["guide_digests"].is_object());
-        let snapshot =
-            form_model::load_snapshot(Some(&dir)).expect("writing model snapshot");
-        assert_eq!(
-            outcome.report["model_snapshot"],
-            snapshot.snapshot_digest
-        );
+        let snapshot = form_model::load_snapshot(Some(&dir)).expect("writing model snapshot");
+        assert_eq!(outcome.report["model_snapshot"], snapshot.snapshot_digest);
         assert_eq!(
             outcome.report["meta"]["model_snapshot"],
             snapshot.snapshot_digest
@@ -580,6 +646,38 @@ renderer: paragraph_default
                 .unwrap()
                 .contains("missing required slot")
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_document_write_records_one_movement_outcome() {
+        let dir = model_dir();
+        crate::ledger::save(&dir, &crate::ledger::LearningLedger::default()).unwrap();
+        let outcome = write_document("what is Clifford math in 2 paragraphs", Some(&dir), false)
+            .expect("write")
+            .expect("writing route");
+        assert!(outcome.ok, "{}", outcome.report);
+        let outcome = write_document("what is Clifford math in 2 paragraphs", Some(&dir), false)
+            .expect("write replay")
+            .expect("writing route replay");
+        assert!(outcome.ok, "{}", outcome.report);
+        let ledger = crate::ledger::load(&dir).unwrap().unwrap();
+        let outcomes = ledger.outcomes();
+        assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+        assert_eq!(outcomes[0].act, "document");
+        assert_eq!(outcomes[0].status, "verified");
+        assert!(
+            outcomes[0]
+                .active_forms
+                .iter()
+                .any(|form| form == "paragraph")
+        );
+        assert!(outcomes[0].witness.starts_with("writing:"));
+        assert!(outcomes[0].snapshot_digest.is_some());
+        let snapshot = form_model::load_snapshot(Some(&dir)).unwrap();
+        let report = crate::form_movement::movement_report(&snapshot).unwrap();
+        assert_eq!(report.outcomes, 1);
+        assert_eq!(report.outcomes_by_act.get("document"), Some(&1));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -829,3 +829,25 @@
   Real-library checks: Clifford/Rust cites two concept passages and names the
   missing Rust procedure; `remove rust from metal` and `bake bread in an oven`
   return named missing aspects; liver/kidney stays a single-book comparison.
+- `[x]` **V3.7 — Outcome re-enfoldment across answers, documents, and code.**
+  Grounded in *The Undivided Universe* §3.2 (active information), §15.11
+  (two-way relations between implicate levels), §15.12 (subtle levels and
+  recollection from the whole), and §15.13 (limited mirrors), the new
+  `rheo-host::outcome` loop records one `Outcome` event per act in the shared
+  learning ledger: request key, status, witness digest, snapshot and
+  holomovement digests, active forms/keys, order connectors, changed artifact
+  keys, and optional revision targets. Replays are idempotent; a failed
+  outcome with a revision target re-enfolds `Feedback` through the same ledger,
+  so later snapshots/plans retract the form and its dependents without a second
+  store. `rheo ask` records envelope, text, refusal, and conjoined composite
+  answer outcomes; `write_document` records document outcomes and names failed
+  document forms as revision targets; `ChangePlan` writes record verified or
+  restored code/fix/document outcomes from their receipts; `generate` records
+  active forms, connectors, and test-report/receipt witnesses; direct builds
+  record generator outcomes. `rheo model ledger` exposes `outcomes` and
+  `rheo model movement` publishes outcome totals by act. Falsifiers:
+  `rheo-host --lib outcome::tests::{outcomes_replay_idempotently_and_surface_in_movement,a_failed_outcome_re_envelops_feedback_and_retracts_dependents}`,
+  `form_writing::tests::a_document_write_records_one_movement_outcome`;
+  `rheo-cli --bin rheo plan::tests::one_change_plan_names_its_outcome_act_from_paths_and_oracle`;
+  `rheo-cli --test outcome_loop a_code_edit_records_a_code_outcome_in_the_same_ledger`,
+  `answer_document_and_generation_share_one_outcome_ledger`.

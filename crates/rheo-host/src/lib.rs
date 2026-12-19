@@ -32,6 +32,7 @@ pub mod learn;
 pub mod ledger;
 pub mod model;
 pub mod ocr;
+pub mod outcome;
 pub mod paths;
 mod plan;
 mod program;

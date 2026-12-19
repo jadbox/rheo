@@ -34,6 +34,7 @@ pub struct MovementDenominators {
     pub laws_declared: usize,
     pub laws_active: usize,
     pub ledger_events: usize,
+    pub outcomes: usize,
     pub surfaces: usize,
 }
 
@@ -63,6 +64,8 @@ pub struct MovementReport {
     pub causal_digests: usize,
     pub retractions: usize,
     pub refusals: usize,
+    pub outcomes: usize,
+    pub outcomes_by_act: BTreeMap<String, usize>,
     pub distinctions: Vec<String>,
     pub domain_mirror: Option<crate::domain::DomainMirrorReport>,
 }
@@ -149,6 +152,11 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
         .unwrap_or(0);
     let higher_order_digest = rheo_reason::higher_form::higher_order_digest(&higher_orders);
     let ledger_events = ledger.map(|ledger| ledger.events.len()).unwrap_or(0);
+    let outcomes = ledger.map(|ledger| ledger.outcomes()).unwrap_or_default();
+    let mut outcomes_by_act = BTreeMap::new();
+    for outcome in &outcomes {
+        *outcomes_by_act.entry(outcome.act.clone()).or_default() += 1;
+    }
     let guide_forms = snapshot.guide.forms;
     let denominator_notes = BTreeMap::from([
         (
@@ -179,6 +187,10 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
             "projected_surfaces".to_string(),
             "named unfold surfaces: prose, code, plan, test, answer, game_loop, cli_pipeline, http_route, storage_flow".to_string(),
         ),
+        (
+            "outcomes".to_string(),
+            "recorded act outcomes (answer, document, code, fix, generate) in the one ledger".to_string(),
+        ),
     ]);
     Ok(MovementReport {
         schema: "rheo-holomovement-report/v1".to_string(),
@@ -202,6 +214,7 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
             laws_declared: domain_counts.2,
             laws_active: domain_counts.3,
             ledger_events,
+            outcomes: outcomes.len(),
             surfaces: ALL_SURFACES.len(),
         },
         denominator_notes,
@@ -214,6 +227,8 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
         causal_digests: receipt.causal_digests,
         retractions: receipt.retractions,
         refusals: receipt.refusals,
+        outcomes: outcomes.len(),
+        outcomes_by_act,
         distinctions: distinctions.into_iter().collect(),
         domain_mirror: domain_model.map(DomainModel::mirror_report),
     })

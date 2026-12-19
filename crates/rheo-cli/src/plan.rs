@@ -219,7 +219,9 @@ fn contract_for_citations(
             "refused",
             format!(
                 "claim:{}|{}|{}",
-                spec.sentence, code.sentence, refusal.as_deref().unwrap_or_default()
+                spec.sentence,
+                code.sentence,
+                refusal.as_deref().unwrap_or_default()
             ),
             Vec::new(),
         ),
@@ -409,10 +411,7 @@ pub(crate) fn versioned_clean(root: &Path, file: &Path) -> bool {
             .is_some_and(|output| output.status.success() && output.stdout.is_empty())
 }
 
-fn read_session_state(
-    session: &ProjectSession,
-    path: &Path,
-) -> Result<DiskState, Refusal> {
+fn read_session_state(session: &ProjectSession, path: &Path) -> Result<DiskState, Refusal> {
     match session.read(path) {
         Ok(Some(text)) => Ok(DiskState {
             existed: true,
@@ -537,13 +536,14 @@ fn apply_inner(
     let root_input = root
         .canonicalize()
         .map_err(|error| Refusal::new("root", format!("{}: {error}", root.display())))?;
-    let project_session = ProjectSession::open(&root_input)
-        .map_err(|error| Refusal::new("session", error))?;
+    let project_session =
+        ProjectSession::open(&root_input).map_err(|error| Refusal::new("session", error))?;
     let root = project_session.root().to_path_buf();
     let mut all_frozen = frozen.clone();
     all_frozen.extend(project_session.frozen().iter().cloned());
     let session = crate::undo::session_id(session);
     let snapshot_before = project_session.snapshot_id().to_string();
+    let spec_id = witness_spec.map(|(spec, _)| spec.id.clone());
 
     let mut initial: BTreeMap<PathBuf, DiskState> = BTreeMap::new();
     let mut working: BTreeMap<PathBuf, DiskState> = BTreeMap::new();
@@ -698,8 +698,8 @@ fn apply_inner(
     let recorded_witness: Option<Witness>;
     let snapshot_after;
     if let Some((spec, _)) = witness_spec {
-        let after_session = ProjectSession::open(&root)
-            .map_err(|error| Refusal::new("session", error))?;
+        let after_session =
+            ProjectSession::open(&root).map_err(|error| Refusal::new("session", error))?;
         let probe = witness_probe.expect("probe captured");
         let witness = witness::finish_witness(&project_session, &after_session, spec, probe)
             .map_err(|error| Refusal::new("oracle", error))?;
@@ -721,19 +721,21 @@ fn apply_inner(
                 Some(&witness),
             )
             .ok();
+            record_plan_outcome(plan, spec_id.as_deref(), "restored", receipt.as_deref());
             return Err(Refusal::new(
                 "oracle",
                 format!(
                     "{reason}; reverted plan {}{}",
                     plan.plan_id,
                     receipt
+                        .as_ref()
                         .map(|path| format!(" (receipt {})", path.display()))
                         .unwrap_or_default()
                 ),
             ));
         }
-        let final_session = ProjectSession::open(&root)
-            .map_err(|error| Refusal::new("session", error))?;
+        let final_session =
+            ProjectSession::open(&root).map_err(|error| Refusal::new("session", error))?;
         snapshot_after = final_session.snapshot_id().to_string();
         recorded_witness = Some(witness);
     } else {
@@ -771,19 +773,21 @@ fn apply_inner(
                 Some(&witness),
             )
             .ok();
+            record_plan_outcome(plan, spec_id.as_deref(), "restored", receipt.as_deref());
             return Err(Refusal::new(
                 "oracle",
                 format!(
                     "{reason}; reverted plan {}{}",
                     plan.plan_id,
                     receipt
+                        .as_ref()
                         .map(|path| format!(" (receipt {})", path.display()))
                         .unwrap_or_default()
                 ),
             ));
         }
-        let after_session = ProjectSession::open(&root)
-            .map_err(|error| Refusal::new("session", error))?;
+        let after_session =
+            ProjectSession::open(&root).map_err(|error| Refusal::new("session", error))?;
         snapshot_after = after_session.snapshot_id().to_string();
         let witness = closure_witness(
             &root,
@@ -815,12 +819,14 @@ fn apply_inner(
             recorded_witness.as_ref(),
         )
         .ok();
+        record_plan_outcome(plan, spec_id.as_deref(), "restored", receipt.as_deref());
         return Err(Refusal::new(
             "oracle",
             format!(
                 "{reason}; reverted plan {}{}",
                 plan.plan_id,
                 receipt
+                    .as_ref()
                     .map(|path| format!(" (receipt {})", path.display()))
                     .unwrap_or_default()
             ),
@@ -842,6 +848,7 @@ fn apply_inner(
         &snapshot_after,
         recorded_witness.as_ref(),
     )?;
+    record_plan_outcome(plan, spec_id.as_deref(), "verified", Some(&receipt));
     Ok(PlanApplied {
         plan_id: plan.plan_id.clone(),
         plan_hash: plan.plan_hash.clone(),
@@ -854,6 +861,60 @@ fn apply_inner(
         snapshot_after,
         witness: recorded_witness,
     })
+}
+
+fn record_plan_outcome(
+    plan: &ChangePlan,
+    spec_id: Option<&str>,
+    status: &str,
+    receipt: Option<&Path>,
+) {
+    // The generation surface records its own outcome with the program's
+    // active forms and order connectors; do not duplicate it here.
+    if spec_id.is_some_and(|id| id == "generate") {
+        return;
+    }
+    let touched = touched_paths(&plan.rows);
+    let act = plan_outcome_act(plan, spec_id, &touched);
+    let witness = receipt
+        .and_then(|path| fs::read_to_string(path).ok())
+        .map(|text| format!("{:016x}", rheo_effect::document_hash(&text)))
+        .map(|digest| format!("receipt:{digest}"))
+        .unwrap_or_else(|| format!("plan:{}:{status}", plan.plan_hash));
+    let mut artifacts: Vec<String> = plan
+        .rows
+        .iter()
+        .map(|row| format!("row:{}", row.id))
+        .collect();
+    artifacts.extend(
+        touched
+            .into_iter()
+            .map(|path| format!("file:{}", path.display())),
+    );
+    let draft = rheo_host::outcome::OutcomeDraft::new(
+        act,
+        format!("plan:{}", plan.plan_hash),
+        status,
+        witness,
+    )
+    .with_artifacts(artifacts);
+    let _ = rheo_host::outcome::record_outcome(None, draft);
+}
+
+fn plan_outcome_act(plan: &ChangePlan, spec_id: Option<&str>, touched: &[PathBuf]) -> &'static str {
+    if plan.rows.iter().all(|row| row.kind == Kind::Generate) {
+        "generate"
+    } else if spec_id.is_some_and(|id| id.contains("repair") || id.contains("fix")) {
+        "fix"
+    } else if !touched.is_empty()
+        && touched
+            .iter()
+            .all(|path| !rheo_code::code_reader::is_code_path(path))
+    {
+        "document"
+    } else {
+        "code"
+    }
 }
 
 fn file_change_row(
@@ -1314,7 +1375,9 @@ pub(crate) fn record_edit_receipt(
         summary: if passed {
             "agent edit passed".to_string()
         } else {
-            oracle_error.unwrap_or("agent edit did not verify").to_string()
+            oracle_error
+                .unwrap_or("agent edit did not verify")
+                .to_string()
         },
     };
     write_receipt(
@@ -1543,7 +1606,12 @@ fn verify_receipt_value(
         .unwrap_or("default");
     let session = ProjectSession::open(&root)
         .map_err(|error| format!("change-plan receipt: session: {error}"))?;
-    if value.get("snapshot_after").and_then(Value::as_str).is_none() && status == "applied" {
+    if value
+        .get("snapshot_after")
+        .and_then(Value::as_str)
+        .is_none()
+        && status == "applied"
+    {
         return Err("change-plan receipt: missing snapshot_after".to_string());
     }
     let mut parent = value
@@ -1608,9 +1676,7 @@ fn verify_receipt_value(
         if report.get("digest").and_then(Value::as_str) != Some(recorded_digest) {
             return Err("change-plan receipt: test report digest mismatch".to_string());
         }
-        if status == "applied"
-            && report.get("outcome").and_then(Value::as_str) != Some("matched")
-        {
+        if status == "applied" && report.get("outcome").and_then(Value::as_str) != Some("matched") {
             return Err("change-plan receipt: applied test report did not match".to_string());
         }
         if let Some(plan_digest) = value.get("test_plan_digest").and_then(Value::as_str) {
@@ -1632,7 +1698,7 @@ fn verify_receipt_value(
                     .map_err(|error| format!("change-plan receipt: test replay: {error}"))?;
                 if replayed.stable_digest() != recorded_digest {
                     return Err(
-                        "change-plan receipt: replayed test report digest mismatch".to_string(),
+                        "change-plan receipt: replayed test report digest mismatch".to_string()
                     );
                 }
             }
@@ -1641,8 +1707,7 @@ fn verify_receipt_value(
     let recorded_witness = match value.get("witness") {
         Some(Value::Null) | None => None,
         Some(witness) => Some(
-            Witness::from_json(witness)
-                .map_err(|error| format!("change-plan receipt: {error}"))?,
+            Witness::from_json(witness).map_err(|error| format!("change-plan receipt: {error}"))?,
         ),
     };
     if let Some(witness) = &recorded_witness {
@@ -1792,12 +1857,7 @@ mod tests {
         let root = temp("duplicate-plan");
         fs::write(root.join("a.txt"), "old").unwrap();
         commit_base(&root);
-        let plan = ChangePlan::new(vec![row(
-            Kind::Update,
-            "a.txt",
-            Some("old"),
-            Some("new"),
-        )]);
+        let plan = ChangePlan::new(vec![row(Kind::Update, "a.txt", Some("old"), Some("new"))]);
         let spec = OracleSpec::shell(
             "same",
             "worktree",
@@ -1979,12 +2039,7 @@ mod tests {
         let root = temp("frozen-policy");
         fs::write(root.join("a.txt"), "old").unwrap();
         fs::write(root.join("rheo.toml"), "frozen = [\"a.txt\"]\n").unwrap();
-        let plan = ChangePlan::new(vec![row(
-            Kind::Update,
-            "a.txt",
-            Some("old"),
-            Some("new"),
-        )]);
+        let plan = ChangePlan::new(vec![row(Kind::Update, "a.txt", Some("old"), Some("new"))]);
         let error = apply(
             &plan,
             &root,
@@ -1997,6 +2052,40 @@ mod tests {
         assert_eq!(error.code, "frozen", "{error:?}");
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn one_change_plan_names_its_outcome_act_from_paths_and_oracle() {
+        let doc = ChangePlan::new(vec![row(
+            Kind::Update,
+            "docs/readme.md",
+            Some("old"),
+            Some("new"),
+        )]);
+        assert_eq!(
+            plan_outcome_act(&doc, None, &[PathBuf::from("docs/readme.md")]),
+            "document"
+        );
+        let code = ChangePlan::new(vec![row(
+            Kind::Update,
+            "src/lib.rs",
+            Some("old"),
+            Some("new"),
+        )]);
+        assert_eq!(
+            plan_outcome_act(&code, None, &[PathBuf::from("src/lib.rs")]),
+            "code"
+        );
+        assert_eq!(
+            plan_outcome_act(&code, Some("fix-repro"), &[PathBuf::from("src/lib.rs")]),
+            "fix"
+        );
+        let generated =
+            ChangePlan::new(vec![row(Kind::Generate, "src/main.rs", None, Some("new"))]);
+        assert_eq!(
+            plan_outcome_act(&generated, None, &[PathBuf::from("src/main.rs")]),
+            "generate"
+        );
     }
 
     #[test]

@@ -117,8 +117,10 @@ engineering constraints.
    not active.
 4. **The holomovement is the one movement of enfoldment and unfoldment.** Form
    and domain are two projections of one re-enfoldable ledger, not two stores
-   joined by a sync hook. Lower-level outcomes feed back to revise higher
-   forms; a change in one insight re-enfolds every surface.
+   joined by a sync hook. Every answer, document edit, code change, repair, and
+   generation records one outcome with its witness in that ledger; lower-level
+   outcomes feed back to revise higher forms; a change in one insight
+   re-enfolds every surface.
 5. **Form, not magnitude.** Counts of tokens or repeats do not add truth. The
    smallest distinct set that preserves the closure or contract is stronger
    than a larger redundant set.
@@ -533,13 +535,26 @@ from its source line.
 
 **One learning ledger, many projections.** The append-only `LearningLedger`
 records observations, proposals, judgments, conflicts, exchanges, ablations,
-retractions, feedback, query participation, and enfolded distinctions. Shape,
-domain, structural, guide, and form-catalog views are verified projections of
-that movement, compiled into one `CompiledModelSnapshot` with one snapshot
-digest and one holomovement digest. A snapshot can reconstruct its layers from
-ledger projections; a changed or stale projection refuses. `rheo model verify`
-replays the layers and cross-links; `rheo model movement` publishes the
-movement denominators and stable digest; `rheo model ledger` exposes the chain.
+retractions, feedback, query participation, act outcomes, and enfolded
+distinctions. Shape, domain, structural, guide, and form-catalog views are
+verified projections of that movement, compiled into one
+`CompiledModelSnapshot` with one snapshot digest and one holomovement digest.
+A snapshot can reconstruct its layers from ledger projections; a changed or
+stale projection refuses. `rheo model verify` replays the layers and
+cross-links; `rheo model movement` publishes the movement denominators, act
+outcomes, and stable digest; `rheo model ledger` exposes the chain.
+
+**One outcome loop across acts.** `rheo-host::outcome` records one `Outcome`
+event per answer, document write, code edit/fix, or generation in the same
+ledger: request hash, status, witness digest, snapshot/holomovement digests,
+active forms and keys, applied order connectors, changed artifact keys, and
+optional revision targets. Replays are idempotent. A failed outcome whose
+witness falsifies a named form is re-enfolded as `Feedback`, so the next
+snapshot retracts that form and its dependents without a manual sync. Complex
+conjoined answers record a composite outcome; code changes record verified or
+restored `ChangePlan` receipts; generation records its active forms,
+connectors, and test-report or receipt witness. Every act is therefore a
+participating level of one movement, not an isolated surface.
 
 **Enfold and unfold are a certified round-trip.** `enfold` turns a source
 example, passage, or observed body into a canonical form key with provenance,
