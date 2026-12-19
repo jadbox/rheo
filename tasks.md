@@ -306,3 +306,20 @@
     FOLIO validation CLI: **71/204 correct (34.8%)**, 80 `UNCERTAIN` label
     mismatches (**0 wrong definite `TRUE`/`FALSE`**), 53 named refusals; up
     from V4.10's 63/204 (+8: rows 54, 132, 137, 163, 189–192).
+
+- `[x]` **V4.12 — Participial postmodifiers, title constants, and adverb/aux
+  order.** Parse reduced participial postmodifiers on subject and nominal
+  phrases (`students instructed by professor David`, `a student working in the
+  lab`, `a novel written in 2003`) into head class + modifier formula, with the
+  head number taken from the attested nominal prefix; treat titled names
+  (`professor David`, etc.) as definite constants for passive agents; skip
+  internal auxiliaries in infinitives (`to have`) and reorder leading positive
+  adverbs before auxiliaries; keep known ground constants ending in `s`
+  (`James`) ground even with coordination. Preserve guarded semantics and
+  zero definite wrong answers.
+  - **Evidence.** `first_order::tests::*` **24 passed** (new participial /
+    known-constant composition test); propositional 12; CLI test; JustLogic
+    32/32; clippy clean. FOLIO validation CLI: **77/204 correct (38.2%)**, 84
+    `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**), 43 named
+    refusals; up from V4.11's 71/204 (rows 157–160 now correct, plus the
+    previously folded rows). Committed/pushed and MCP/service restarted.

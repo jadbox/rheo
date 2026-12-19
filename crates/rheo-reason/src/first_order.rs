@@ -2889,7 +2889,7 @@ impl Parser {
         let antecedents = self.parse_tokens(&antecedent)?;
         let consequents = if consequent.first().is_some_and(|token| is_pronoun(token)) {
             if let Ok(ant_split) = self.find_clause_split(&antecedent, false) {
-                if let Ok(shape) = validate_subject(&ant_split.subject, false) {
+                if let Ok(shape) = validate_subject(&ant_split.subject, false, &self.lex) {
                     if let Ok(constant) = self.constant(&shape.head) {
                         let subject = Term::Const(constant);
                         self.parse_predicate(&consequent, &subject)?
@@ -2997,7 +2997,7 @@ impl Parser {
             }
             if let Ok(split) = self.find_clause_split(left, false)
                 && split.number == SubjectNumber::Singular
-                && let Ok(shape) = validate_subject(&split.subject, false)
+                && let Ok(shape) = validate_subject(&split.subject, false, &self.lex)
                 && let Ok(constant) = self.constant(&shape.head)
             {
                 let subject = Term::Const(constant);
@@ -3081,7 +3081,7 @@ impl Parser {
             return self.parse_quantified_parts(tokens, kind, head, rest, true);
         }
         let split = self.find_clause_split(tokens, false)?;
-        let shape = validate_subject(&split.subject, false)?;
+        let shape = validate_subject(&split.subject, false, &self.lex)?;
         let var = Term::Var("x".to_string());
         let guards = self.subject_guard(&shape, &var)?;
         let body = self.parse_predicate(&split.main, &var)?;
@@ -3115,7 +3115,7 @@ impl Parser {
                 return Ok(dedup_formulas(readings));
             }
             let split = self.find_clause_split(tokens, false)?;
-            let shape = validate_subject(&split.subject, false)?;
+            let shape = validate_subject(&split.subject, false, &self.lex)?;
             let guards = self.subject_guard(&shape, &var)?;
             let body = self.parse_predicate(&split.main, &var)?;
             let mut readings = Vec::new();
@@ -3228,7 +3228,7 @@ impl Parser {
         let _ = pure_parts;
         let special = matches!(head, QuantifierHead::Special);
         let split = self.find_clause_split(rest, special)?;
-        let shape = validate_subject(&split.subject, special)?;
+        let shape = validate_subject(&split.subject, special, &self.lex)?;
         let var = Term::Var("x".to_string());
         let guards = self.subject_guard(&shape, &var)?;
         let mut body = self.parse_predicate(&split.main, &var)?;
@@ -3251,7 +3251,7 @@ impl Parser {
         // `The <name> …` is a ground definite clause; other bare subjects are
         // classified by number/agreement.
         let split = self.find_clause_split(tokens, false)?;
-        let shape = validate_subject(&split.subject, false)?;
+        let shape = validate_subject(&split.subject, false, &self.lex)?;
         let var = Term::Var("x".to_string());
         let definite = tokens.first().is_some_and(|token| token == "the");
 
@@ -3286,13 +3286,18 @@ impl Parser {
             return Ok(dedup_formulas(formulas));
         }
 
+        let known_ground = !definite
+            && shape.rel.is_none()
+            && constant_key(&shape.head).is_ok_and(|key| self.known_constants.contains(&key));
         let generic = !definite
+            && !known_ground
             && (shape.rel.is_some()
                 || split.number == SubjectNumber::Plural
                 || (split.number == SubjectNumber::Ambiguous
                     && matches!(split.number, SubjectNumber::Ambiguous)
                     && (split.coordinator || split_main_is_plural(&split.main))));
         let both_readings = !definite
+            && !known_ground
             && shape.rel.is_none()
             && split.number == SubjectNumber::Ambiguous
             && !split.coordinator
@@ -3361,6 +3366,17 @@ impl Parser {
         let part = trim_commas(part);
         if part.is_empty() {
             return Ok(None);
+        }
+        if let Some((head_tokens, modifier_tokens)) = split_participial_modifier(part, &self.lex) {
+            let head = self.parse_class_part(head_tokens, var)?;
+            let modifier_readings = self.parse_predicate(modifier_tokens, var)?;
+            if modifier_readings.len() == 1 {
+                let modifier = modifier_readings.into_iter().next().expect("one");
+                return match head {
+                    Some(head) => Ok(Some(Formula::and(vec![head, modifier]))),
+                    None => Ok(Some(modifier)),
+                };
+            }
         }
         let prep_at = part
             .iter()
@@ -3508,7 +3524,7 @@ impl Parser {
             if !special && subject.is_empty() {
                 continue;
             }
-            let shape = match validate_subject(&subject, special) {
+            let shape = match validate_subject(&subject, special, &self.lex) {
                 Ok(shape) => shape,
                 Err(_) => continue,
             };
@@ -3566,6 +3582,15 @@ impl Parser {
         }
         if tokens.is_empty() {
             return Err("empty predicate phrase".to_string());
+        }
+        let lead = leading_adverb_count(tokens);
+        if lead > 0
+            && lead < tokens.len()
+            && (is_aux(&tokens[lead]) || matches!(tokens[lead].as_str(), "not" | "never"))
+        {
+            let mut reordered: Vec<String> = tokens[lead..].to_vec();
+            reordered.extend(tokens[..lead].iter().cloned());
+            return self.parse_predicate_mode(&reordered, subject, allow_active);
         }
         let first = tokens[0].as_str();
         if tokens.iter().any(|token| {
@@ -3744,6 +3769,9 @@ impl Parser {
                 complement = true;
             }
             if index > 0
+                && tokens
+                    .get(index - 1)
+                    .is_none_or(|previous| previous != "to")
                 && matches!(
                     token.as_str(),
                     "is" | "are"
@@ -3766,6 +3794,21 @@ impl Parser {
 
         if let Some(readings) = self.try_relation(tokens, subject, allow_active)? {
             return Ok(readings);
+        }
+
+        // Reduced participial postmodifier: `a student working in the lab`,
+        // `a novel written in 2003`.
+        if let Some((head_tokens, modifier_tokens)) = split_participial_modifier(tokens, &self.lex)
+        {
+            let head = self.parse_predicate_mode(head_tokens, subject, false)?;
+            let modifier = self.parse_predicate_mode(modifier_tokens, subject, true)?;
+            let mut out = Vec::new();
+            for h in &head {
+                for m in &modifier {
+                    out.push(Formula::and(vec![h.clone(), m.clone()]));
+                }
+            }
+            return Ok(dedup_formulas(out));
         }
 
         // Appositive/participial postmodifier: `a stable, formed in WWE`.
@@ -3999,6 +4042,9 @@ impl Parser {
             (ObjectQuantifier::Exists, &object_tokens[1..])
         } else if object_plural(object_tokens) {
             (ObjectQuantifier::Exists, object_tokens)
+        } else if allow_bare_ambiguity && looks_like_titled_name(object_tokens) {
+            let constant = self.constant(object_tokens)?;
+            return Ok(vec![atom(relation_key, Term::Const(constant))]);
         } else if allow_bare_ambiguity {
             let key = constant_key(object_tokens)?;
             let known = self.known_constants.contains(&key);
@@ -4237,7 +4283,11 @@ fn classify_quantifier(tokens: &[String]) -> Option<(QuantifierKind, QuantifierH
     }
 }
 
-fn validate_subject(tokens: &[String], special: bool) -> Result<SubjectShape, String> {
+fn validate_subject(
+    tokens: &[String],
+    special: bool,
+    lex: &Lexicon,
+) -> Result<SubjectShape, String> {
     let tokens = trim_commas(tokens);
     if tokens.iter().any(|token| {
         matches!(
@@ -4343,7 +4393,27 @@ fn validate_subject(tokens: &[String], special: bool) -> Result<SubjectShape, St
             number,
         });
     }
-    let number = subject_number(tokens)?;
+    let mut number = subject_number(tokens)?;
+    if tokens.len() > 1 {
+        for index in 1..tokens.len() {
+            let modifier_start = if tokens[index] == "," {
+                tokens
+                    .get(index + 1)
+                    .is_some_and(|token| is_subject_modifier_start(token))
+            } else {
+                is_subject_modifier_start(&tokens[index])
+            };
+            if !modifier_start {
+                continue;
+            }
+            let prefix = trim_commas(&tokens[..index]);
+            let words = content_words(prefix);
+            if !words.is_empty() && lex.find_any(&words).is_some() {
+                number = subject_number(prefix)?;
+                break;
+            }
+        }
+    }
     Ok(SubjectShape {
         special: false,
         head: tokens.to_vec(),
@@ -4351,6 +4421,69 @@ fn validate_subject(tokens: &[String], special: bool) -> Result<SubjectShape, St
         modifier: None,
         number,
     })
+}
+
+fn split_participial_modifier<'a>(
+    tokens: &'a [String],
+    lex: &Lexicon,
+) -> Option<(&'a [String], &'a [String])> {
+    for index in 1..tokens.len() {
+        if !is_subject_modifier_start(&tokens[index]) {
+            continue;
+        }
+        let prefix = trim_commas(&tokens[..index]);
+        let modifier = trim_commas(&tokens[index..]);
+        if prefix.is_empty() || modifier.is_empty() {
+            continue;
+        }
+        if prefix.last().is_some_and(|token| is_bad_subject_end(token)) {
+            continue;
+        }
+        let words = content_words(prefix);
+        if !words.is_empty() && lex.find_any(&words).is_some() {
+            return Some((prefix, modifier));
+        }
+    }
+    None
+}
+
+fn looks_like_titled_name(tokens: &[String]) -> bool {
+    if tokens.len() < 2 {
+        return false;
+    }
+    if !tokens.iter().all(|token| {
+        token != ","
+            && !is_preposition(token)
+            && !is_aux(token)
+            && !matches!(token.as_str(), "not" | "never" | "and" | "or")
+    }) {
+        return false;
+    }
+    matches!(
+        tokens[0].as_str(),
+        "professor"
+            | "dr"
+            | "mr"
+            | "mrs"
+            | "ms"
+            | "miss"
+            | "sir"
+            | "lady"
+            | "lord"
+            | "king"
+            | "queen"
+            | "coach"
+            | "captain"
+            | "president"
+            | "judge"
+            | "saint"
+    )
+}
+
+fn is_subject_modifier_start(token: &str) -> bool {
+    is_passive_participle(token)
+        || (token.len() > 4 && token.ends_with("ing"))
+        || matches!(token, "born" | "known" | "based")
 }
 
 fn subject_number(head: &[String]) -> Result<SubjectNumber, String> {
@@ -4957,6 +5090,18 @@ mod tests {
             check("At least one event is happy.", "Some event is happy."),
             Truth::True
         );
+    }
+
+    #[test]
+    fn participial_postmodifiers_and_known_constants_compose() {
+        let text = "All students working in the lab are instructed by professor David.\nAll students instructed by professor David are taking the database course.\nJames is a student working in the lab.";
+        assert_eq!(
+            check(text, "James is taking the database course."),
+            Truth::True
+        );
+        let text = "James is happy.\nJames either is happy or sad.";
+        assert_eq!(check(text, "James is happy."), Truth::True);
+        assert_eq!(check(text, "James is kind or a manager."), Truth::Uncertain);
     }
 
     #[test]
