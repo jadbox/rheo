@@ -1261,6 +1261,50 @@ fn attach_preview_fields(mut structured: Value, preview: &Value, root: Option<&s
     structured
 }
 
+/// One-line MCP-only footer that keeps the full tool surface in recent
+/// context after an agent starts using another tool. It is contextual so the
+/// next missing capability is named, never a generic banner repeated verbatim
+/// on every response. JSON-only tools (`generate_code`) keep their payload
+/// parseable and do not receive the footer.
+fn mcp_footer_tip(canonical: &str) -> Option<&'static str> {
+    match canonical {
+        "read" | "grep" => Some(
+            "tip: keep Rheo MCP in the loop — use `change` (write:true) for gated edits and `inspect_media` for images.",
+        ),
+        "edit" | "optimize" | "move" => Some(
+            "tip: keep Rheo MCP in the loop — use `read`/`grep` for context and `inspect_media` for images.",
+        ),
+        "inspect_media" => Some(
+            "tip: keep Rheo MCP in the loop — use `read`/`grep` for context and `change` (write:true) for gated edits.",
+        ),
+        "ask" | "review" | "summarize" | "verify" | "gate" | "undo" => Some(
+            "tip: keep Rheo MCP in the loop — use `read`/`grep` for structure, `change` (write:true) for gated edits, and `inspect_media` for images.",
+        ),
+        _ => None,
+    }
+}
+
+fn append_mcp_tip(content: String, canonical: &str) -> String {
+    let Some(tip) = mcp_footer_tip(canonical) else {
+        return content;
+    };
+    if content.contains(tip) {
+        return content;
+    }
+    let mut out = content;
+    if !out.is_empty() {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        if !out.ends_with("\n\n") {
+            out.push('\n');
+        }
+    }
+    out.push_str(tip);
+    out.push('\n');
+    out
+}
+
 fn append_write_tips(content: String, structured: &Value) -> String {
     let Some(tips) = structured
         .get("report")
@@ -1634,6 +1678,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         let stats = sessions.stats(&root_path);
         let structured = attach_view(attach_snapshot(structured, snapshot), stats);
         let content = append_write_tips(content, &structured);
+        let content = append_mcp_tip(content, canonical);
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
         return Ok(json!({
             "content": [{"type": "text", "text": content}],
@@ -1743,6 +1788,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let structured = attach_receipt_fields(structured, &stdout_text);
     let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
     let content = append_write_tips(content, &structured);
+    let content = append_mcp_tip(content, canonical);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],
@@ -1882,4 +1928,45 @@ fn live_exe(exe: PathBuf) -> PathBuf {
         }
     }
     exe
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn core_mcp_commands_append_one_contextual_tip() {
+        for canonical in [
+            "read",
+            "grep",
+            "edit",
+            "optimize",
+            "move",
+            "inspect_media",
+            "ask",
+            "review",
+            "summarize",
+            "verify",
+            "gate",
+            "undo",
+        ] {
+            let text = append_mcp_tip("out".to_string(), canonical);
+            assert!(text.contains("tip: keep Rheo MCP in the loop"), "{canonical}: {text}");
+            assert_eq!(text.matches("tip: keep Rheo MCP in the loop").count(), 1);
+            assert_eq!(append_mcp_tip(text.clone(), canonical), text, "{canonical}");
+        }
+        assert_eq!(
+            append_mcp_tip("out".to_string(), "rheo-help"),
+            "out",
+            "help is already the guide and must not repeat a tip"
+        );
+        assert_eq!(
+            append_mcp_tip("{}".to_string(), "generate_code"),
+            "{}",
+            "JSON-only output must remain parseable"
+        );
+        assert!(mcp_footer_tip("read").unwrap().contains("change"));
+        assert!(mcp_footer_tip("edit").unwrap().contains("read"));
+        assert!(mcp_footer_tip("inspect_media").unwrap().contains("grep"));
+    }
 }

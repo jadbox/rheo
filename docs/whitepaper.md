@@ -862,9 +862,10 @@ insights, bounded results, and next reads. Write reports add `accepted` (why the
 the change), `impact` (files, symbols, lines, tests), and ranked `tips`/`next`
 (accepted evidence, impact, warnings, considerations, next actions) so an agent
 understands the gate before continuing. `rheo-help` defaults to a compact MCP
-operating guide and keeps the full README behind `full:true`; follow-up hints
-rank actionable rewrite/duplicate/finding/link hints before unparsed-claim
-noise.
+operating guide and keeps the full README behind `full:true`; core MCP text
+responses end with one contextual footer tip naming the next missing surface,
+and follow-up hints rank actionable rewrite/duplicate/finding/link hints before
+unparsed-claim noise.
 
 ## 12. Library, surfaces, and service
 

@@ -125,3 +125,13 @@
   returns in 0.23 s on the ripgrep path (0.01 s `rg -l`; candidate files only),
   down from the full walker/explainer path; the forced walker (`RHEO_RG=0`)
   returns the same bounded report shape.
+
+- `[x]` **V4.5 — MCP adoption footer tips.** Core `rheo mcp serve` tool text
+  responses append one contextual footer tip naming the next missing surface
+  (`read`/`grep` → `change`/`inspect_media`, `edit`/`optimize`/`move` →
+  `read`/`grep` and `inspect_media`, `inspect_media` → `read`/`grep` and
+  `change`, evidence tools → all three). `rheo-help`, `generate_code` JSON
+  payloads, and idempotent repeats omit the tip. Falsifiers:
+  `rheo-cli --bin rheo mcp::tests::core_mcp_commands_append_one_contextual_tip`;
+  `rheo-cli --test mcp mcp_help_read_grep_and_write_tips_guide_the_agent`;
+  `rheo-cli --test mcp` (34 passed); clippy `-D warnings` clean.

@@ -2650,6 +2650,9 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     let read_text = read["content"][0]["text"].as_str().expect("read text");
     assert!(read_text.contains("rheo insight: src/lib.rs"), "{read_text}");
     assert!(read_text.contains("pub fn total"), "{read_text}");
+    assert!(read_text.contains("tip: keep Rheo MCP in the loop"), "{read_text}");
+    assert!(read_text.contains("`change`"), "{read_text}");
+    assert!(read_text.contains("`inspect_media`"), "{read_text}");
 
     let grep = &reply(6)["result"];
     assert_eq!(grep["isError"], false, "{grep}");
@@ -2669,6 +2672,9 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
             .is_some_and(|rows| rows.iter().any(|row| row["tool"] == "read")),
         "{grep_json}"
     );
+    let grep_text = grep["content"][0]["text"].as_str().expect("grep text");
+    assert!(grep_text.contains("rheo grep insight"), "{grep_text}");
+    assert!(grep_text.contains("tip: keep Rheo MCP in the loop"), "{grep_text}");
 
     let change = &reply(7)["result"];
     assert_eq!(change["isError"], false, "{change}");
@@ -2689,5 +2695,8 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     );
     let change_text = change["content"][0]["text"].as_str().expect("change text");
     assert!(change_text.contains("rheo write tips"), "{change_text}");
+    assert!(change_text.contains("tip: keep Rheo MCP in the loop"), "{change_text}");
+    assert!(change_text.contains("`read`/`grep`"), "{change_text}");
+    assert!(change_text.contains("`inspect_media`"), "{change_text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
