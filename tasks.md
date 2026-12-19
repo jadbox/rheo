@@ -323,3 +323,19 @@
     `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**), 43 named
     refusals; up from V4.11's 71/204 (rows 157–160 now correct, plus the
     previously folded rows). Committed/pushed and MCP/service restarted.
+
+- `[x]` **V4.13 — Temporal, possessive-predicate, and invariant-subject
+  breadth.** Treat leading/trailing `when`/`whenever` clauses as conditionals,
+  strip anaphoric `that <noun>` consequent subjects, pass through linking verbs
+  (`become`, `seem`, `remain`, ...), allow internal copulas for possessive
+  predicate properties (`its survival rate is low`), relax `all` + invariant
+  plural agreement, and avoid mistaking an object `by` phrase for passive
+  voice in `read the book “Walden” by Henry Thoreau`.
+  - **Evidence.** `first_order::tests::*` **25 passed**; propositional 12;
+    CLI test; JustLogic 32/32; clippy clean. FOLIO validation CLI: **83/204
+    correct (40.7%)**, 91 `UNCERTAIN` mismatches (**0 wrong definite
+    `TRUE`/`FALSE`**), 30 named refusals; up from V4.12's 77/204 (+6). MCP and
+    service restarted. Remaining refusals are dominated by binding/coordination
+    ambiguities and unsupported relational fragments; remaining wrong answers
+    are dominated by unguarded-sortal readings that the guarded semantics does
+    not assume.

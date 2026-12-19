@@ -2365,6 +2365,9 @@ fn classify_relation_tokens(
     if core.is_empty() {
         return Ok(None);
     }
+    if core.iter().any(|token| is_object_determiner(token)) {
+        return Ok(None);
+    }
     let verb = core[0].as_str();
     if is_closed_class_word(verb)
         || is_object_determiner(verb)
@@ -2387,7 +2390,8 @@ fn classify_relation_tokens(
         if is_relation_particle(core[1].as_str()) {
             return Ok(Some(content_words(tokens)));
         }
-        if is_preposition(core[1].as_str())
+        if passive
+            || is_preposition(core[1].as_str())
             || is_conjunction(core[1].as_str())
             || is_aux(core[1].as_str())
             || is_object_determiner(core[1].as_str())
@@ -2397,9 +2401,10 @@ fn classify_relation_tokens(
         }
         return Err("relation arity above two is outside the fragment".to_string());
     }
-    if core[1..]
-        .iter()
-        .any(|token| is_preposition(token) || is_conjunction(token))
+    if passive
+        || core[1..]
+            .iter()
+            .any(|token| is_preposition(token) || is_conjunction(token))
     {
         return Ok(None);
     }
@@ -2704,6 +2709,25 @@ impl Parser {
         if first == "if" {
             return self.parse_conditional(tokens);
         }
+        if matches!(first, "when" | "whenever") {
+            let mut rewritten = tokens.to_vec();
+            rewritten[0] = "if".to_string();
+            return self.parse_conditional(&rewritten);
+        }
+        if let Some(when_at) = tokens
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, token)| {
+                matches!(token.as_str(), "when" | "whenever").then_some(index)
+            })
+        {
+            return self.parse_postposed_conditional(
+                &tokens[..when_at],
+                &tokens[when_at + 1..],
+                ImplicationMode::If,
+            );
+        }
         if let Some(if_at) = tokens
             .iter()
             .enumerate()
@@ -2888,7 +2912,7 @@ impl Parser {
 
         let antecedents = self.parse_tokens(&antecedent)?;
         let consequents = if consequent.first().is_some_and(|token| is_pronoun(token)) {
-            if let Ok(ant_split) = self.find_clause_split(&antecedent, false) {
+            if let Ok(ant_split) = self.find_clause_split(&antecedent, false, false) {
                 if let Ok(shape) = validate_subject(&ant_split.subject, false, &self.lex) {
                     if let Ok(constant) = self.constant(&shape.head) {
                         let subject = Term::Const(constant);
@@ -2939,7 +2963,7 @@ impl Parser {
             .first()
             .is_some_and(|token| matches!(token.as_str(), "he" | "she" | "it" | "they" | "we"));
         if right_starts_pronoun {
-            if let Some((kind, head, rest)) = classify_quantifier(left) {
+            let generic_parts = if let Some((kind, head, rest)) = classify_quantifier(left) {
                 if rest
                     .last()
                     .is_some_and(|token| matches!(token.as_str(), "exist" | "exists"))
@@ -2948,7 +2972,13 @@ impl Parser {
                         "existential postposed conditional is outside the fragment".to_string()
                     );
                 }
-                let parts = self.parse_quantified_parts(left, kind, head, rest, true)?;
+                Some(self.parse_quantified_parts(left, kind, head, rest, true)?)
+            } else if self.is_generic_antecedent(left)? {
+                Some(self.parse_generic_antecedent(left)?)
+            } else {
+                None
+            };
+            if let Some(parts) = generic_parts {
                 let var = Term::Var("x".to_string());
                 let antecedent = self.parse_predicate(right, &var)?;
                 let mut out = Vec::new();
@@ -2995,7 +3025,7 @@ impl Parser {
                 }
                 return Ok(dedup_formulas(out));
             }
-            if let Ok(split) = self.find_clause_split(left, false)
+            if let Ok(split) = self.find_clause_split(left, false, false)
                 && split.number == SubjectNumber::Singular
                 && let Ok(shape) = validate_subject(&split.subject, false, &self.lex)
                 && let Ok(constant) = self.constant(&shape.head)
@@ -3051,7 +3081,7 @@ impl Parser {
         if is_irregular_plural(first) || matches!(first, "people" | "police" | "cattle") {
             return Ok(true);
         }
-        if let Ok(split) = self.find_clause_split(tokens, false) {
+        if let Ok(split) = self.find_clause_split(tokens, false, false) {
             if split.number == SubjectNumber::Plural {
                 return Ok(true);
             }
@@ -3080,7 +3110,7 @@ impl Parser {
             }
             return self.parse_quantified_parts(tokens, kind, head, rest, true);
         }
-        let split = self.find_clause_split(tokens, false)?;
+        let split = self.find_clause_split(tokens, false, false)?;
         let shape = validate_subject(&split.subject, false, &self.lex)?;
         let var = Term::Var("x".to_string());
         let guards = self.subject_guard(&shape, &var)?;
@@ -3097,6 +3127,18 @@ impl Parser {
     fn parse_generic_consequent(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
         let tokens = trim_commas(tokens);
         let var = Term::Var("x".to_string());
+        let stripped_anaphor = tokens.len() > 2
+            && tokens[0] == "that"
+            && !is_closed_class_word(&tokens[1])
+            && !is_aux(&tokens[1]);
+        let tokens = if stripped_anaphor {
+            trim_commas(&tokens[2..])
+        } else {
+            tokens
+        };
+        if stripped_anaphor {
+            return self.parse_predicate(tokens, &var);
+        }
         let first = tokens.first().map(String::as_str).unwrap_or("");
         if matches!(
             first,
@@ -3114,7 +3156,7 @@ impl Parser {
                     .collect();
                 return Ok(dedup_formulas(readings));
             }
-            let split = self.find_clause_split(tokens, false)?;
+            let split = self.find_clause_split(tokens, false, false)?;
             let shape = validate_subject(&split.subject, false, &self.lex)?;
             let guards = self.subject_guard(&shape, &var)?;
             let body = self.parse_predicate(&split.main, &var)?;
@@ -3227,7 +3269,8 @@ impl Parser {
         }
         let _ = pure_parts;
         let special = matches!(head, QuantifierHead::Special);
-        let split = self.find_clause_split(rest, special)?;
+        let relax_plural = matches!(kind, QuantifierKind::Forall | QuantifierKind::NegForall);
+        let split = self.find_clause_split(rest, special, relax_plural)?;
         let shape = validate_subject(&split.subject, special, &self.lex)?;
         let var = Term::Var("x".to_string());
         let guards = self.subject_guard(&shape, &var)?;
@@ -3250,7 +3293,7 @@ impl Parser {
     fn parse_bare_or_ground(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
         // `The <name> …` is a ground definite clause; other bare subjects are
         // classified by number/agreement.
-        let split = self.find_clause_split(tokens, false)?;
+        let split = self.find_clause_split(tokens, false, false)?;
         let shape = validate_subject(&split.subject, false, &self.lex)?;
         let var = Term::Var("x".to_string());
         let definite = tokens.first().is_some_and(|token| token == "the");
@@ -3501,7 +3544,12 @@ impl Parser {
         Ok(guards)
     }
 
-    fn find_clause_split(&self, tokens: &[String], special: bool) -> Result<Split, String> {
+    fn find_clause_split(
+        &self,
+        tokens: &[String],
+        special: bool,
+        relax_plural: bool,
+    ) -> Result<Split, String> {
         let tokens = trim_commas(tokens);
         if tokens.is_empty() {
             return Err("empty clause".to_string());
@@ -3532,8 +3580,15 @@ impl Parser {
             let Some((tier, form, coordinator)) = classify_starter(first_main) else {
                 continue;
             };
-            let Some(resolved) = agree(shape.number, form) else {
-                continue;
+            let resolved = match agree(shape.number, form) {
+                Some(number) => number,
+                None if relax_plural
+                    && shape.number == SubjectNumber::Singular
+                    && form == VerbForm::Plural =>
+                {
+                    SubjectNumber::Plural
+                }
+                None => continue,
             };
             let candidate = Split {
                 subject,
@@ -3572,6 +3627,12 @@ impl Parser {
         if tokens.is_empty() {
             return Err("empty predicate phrase".to_string());
         }
+        let leading_possessive = tokens.first().is_some_and(|token| {
+            matches!(
+                token.as_str(),
+                "my" | "your" | "his" | "her" | "its" | "our" | "their"
+            )
+        });
         // Leading pronouns refer back to the subject.
         while let Some(first) = tokens.first() {
             if is_pronoun(first) {
@@ -3593,6 +3654,40 @@ impl Parser {
             return self.parse_predicate_mode(&reordered, subject, allow_active);
         }
         let first = tokens[0].as_str();
+        let allow_internal_copula = leading_possessive || is_object_determiner(first);
+        if matches!(
+            first,
+            "become"
+                | "becomes"
+                | "became"
+                | "remain"
+                | "remains"
+                | "remained"
+                | "seem"
+                | "seems"
+                | "seemed"
+                | "stay"
+                | "stays"
+                | "stayed"
+                | "look"
+                | "looks"
+                | "looked"
+                | "feel"
+                | "feels"
+                | "felt"
+                | "sound"
+                | "sounds"
+                | "sounded"
+                | "smell"
+                | "smells"
+                | "smelled"
+                | "taste"
+                | "tastes"
+                | "tasted"
+        ) && tokens.len() > 1
+        {
+            return self.parse_predicate_mode(&tokens[1..], subject, false);
+        }
         if tokens.iter().any(|token| {
             matches!(
                 token.as_str(),
@@ -3769,6 +3864,7 @@ impl Parser {
                 complement = true;
             }
             if index > 0
+                && !allow_internal_copula
                 && tokens
                     .get(index - 1)
                     .is_none_or(|previous| previous != "to")
@@ -4431,6 +4527,29 @@ fn split_participial_modifier<'a>(
         if !is_subject_modifier_start(&tokens[index]) {
             continue;
         }
+        if let Some(next) = tokens.get(index + 1) {
+            let continuation_ok = is_preposition(next)
+                || matches!(
+                    next.as_str(),
+                    "that"
+                        | "who"
+                        | "which"
+                        | "whom"
+                        | "whose"
+                        | "to"
+                        | "not"
+                        | "never"
+                        | "and"
+                        | "or"
+                )
+                || is_aux(next)
+                || is_pronoun(next)
+                || is_object_determiner(next)
+                || is_leading_adverb(next);
+            if !continuation_ok {
+                continue;
+            }
+        }
         let prefix = trim_commas(&tokens[..index]);
         let modifier = trim_commas(&tokens[index..]);
         if prefix.is_empty() || modifier.is_empty() {
@@ -4440,7 +4559,32 @@ fn split_participial_modifier<'a>(
             continue;
         }
         let words = content_words(prefix);
-        if !words.is_empty() && lex.find_any(&words).is_some() {
+        if words.is_empty() {
+            continue;
+        }
+        let closed = words.iter().any(|word| {
+            is_closed_class_word(word)
+                || word.chars().all(|ch| ch.is_ascii_digit())
+                || matches!(
+                    word.as_str(),
+                    "one"
+                        | "two"
+                        | "three"
+                        | "four"
+                        | "five"
+                        | "six"
+                        | "seven"
+                        | "eight"
+                        | "nine"
+                        | "ten"
+                        | "first"
+                        | "second"
+                        | "third"
+                        | "last"
+                        | "next"
+                )
+        });
+        if !closed && (lex.find_any(&words).is_some() || words.len() <= 2) {
             return Some((prefix, modifier));
         }
     }
@@ -4989,10 +5133,10 @@ mod tests {
         .expect_err("relative pronoun");
         assert!(error.to_string().contains("relative pronoun"), "{error}");
         let error = evaluate_document(
-            "A hawk lands when it is hungry.\nA hawk is a bird.",
+            "A hawk lands because it is hungry.\nA hawk is a bird.",
             "A hawk is hungry.",
         )
-        .expect_err("embedded temporal clause");
+        .expect_err("embedded causal clause");
         assert!(error.to_string().contains("embedded clause"), "{error}");
     }
 
@@ -5102,6 +5246,33 @@ mod tests {
         let text = "James is happy.\nJames either is happy or sad.";
         assert_eq!(check(text, "James is happy."), Truth::True);
         assert_eq!(check(text, "James is kind or a manager."), Truth::Uncertain);
+    }
+
+    #[test]
+    fn temporal_linking_possessive_invariant_and_by_object_relations() {
+        let text = "When a person is kind, that person gains knowledge.\nIf a person gains knowledge, they become smarter.";
+        assert_eq!(
+            check(text, "If a person is kind, then they become smarter."),
+            Truth::True
+        );
+        let text = "If something is a deadly disease, then its survival rate is low.\nAll severe cancers are deadly diseases.";
+        assert_eq!(
+            check(
+                text,
+                "If something is a severe cancer, then its survival rate is low."
+            ),
+            Truth::True
+        );
+        let text = "All quokka are mammals.\nAll mammals are animals.";
+        assert_eq!(check(text, "All quokka are animals."), Truth::True);
+        let text = "Harry read the book \u{201c}Walden\u{201d} by Henry Thoreau.";
+        assert_eq!(
+            check(
+                text,
+                "Harry read the book \u{201c}Walden\u{201d} by Henry Thoreau."
+            ),
+            Truth::True
+        );
     }
 
     #[test]
