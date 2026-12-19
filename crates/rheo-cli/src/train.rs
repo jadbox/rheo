@@ -1494,6 +1494,30 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         connector.common.obligations.len(),
                         connector.differences.len()
                     );
+                    println!(
+                        "  body: {} · common: {} · differences: {}",
+                        connector.body.variant,
+                        if connector.body.common.is_empty() {
+                            "none".to_string()
+                        } else {
+                            connector.body.common.join(", ")
+                        },
+                        connector.body.differences
+                    );
+                    if !connector.scope_conflicts.is_empty() {
+                        println!(
+                            "  scope conflicts: {}",
+                            connector
+                                .scope_conflicts
+                                .iter()
+                                .map(|conflict| format!(
+                                    "{} excludes {} from {}",
+                                    conflict.parent, conflict.excludes, conflict.conflicts_with
+                                ))
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        );
+                    }
                 };
                 if let Some(connector) = &report.connector {
                     print_connector(connector);
