@@ -420,8 +420,13 @@ struct ConsumerReceipt<'a> {
 }
 
 fn consumer_receipt(receipt: ConsumerReceipt<'_>) -> ActiveInformationReceipt {
-    let causal = receipt.applied && receipt.baseline_digest != receipt.counterfactual_digest;
-    let changed = if causal {
+    let baseline = receipt.baseline_digest;
+    let counterfactual = if receipt.applied {
+        receipt.counterfactual_digest
+    } else {
+        baseline.clone()
+    };
+    let changed = if receipt.applied {
         vec![
             receipt.applied_artifact,
             receipt.digest_artifact.to_string(),
@@ -429,22 +434,31 @@ fn consumer_receipt(receipt: ConsumerReceipt<'_>) -> ActiveInformationReceipt {
     } else {
         Vec::new()
     };
-    let witness = if receipt.applied && !causal {
-        format!(
-            "order connector `{}` applied but the consumer digest did not change",
-            receipt.connector
-        )
-    } else {
-        receipt.witness
-    };
+    let connector = receipt.connector.to_string();
+    let original_witness = receipt.witness;
+    let measured = rheo_reason::field::CounterfactualReceipt::measure(
+        connector.clone(),
+        baseline,
+        counterfactual,
+        changed,
+        |causal, _, _| {
+            if receipt.applied && !causal {
+                format!(
+                    "order connector `{connector}` applied but the consumer digest did not change"
+                )
+            } else {
+                original_witness
+            }
+        },
+    );
     ActiveInformationReceipt {
-        status: if causal { "causal" } else { "advisory" }.to_string(),
-        causal,
-        witness,
+        status: measured.status,
+        causal: measured.causal,
+        witness: measured.witness,
         next: receipt.next.to_string(),
-        baseline_digest: receipt.baseline_digest,
-        counterfactual_digest: receipt.counterfactual_digest,
-        changed_artifacts: changed,
+        baseline_digest: measured.baseline_digest,
+        counterfactual_digest: measured.counterfactual_digest,
+        changed_artifacts: measured.changed_artifacts,
     }
 }
 
@@ -457,28 +471,19 @@ fn connector_receipt(
         ConsumerContext::None => Ok(not_selected_receipt()),
         ConsumerContext::Plan { plan } => {
             let application = rheo_reason::order_plan::apply_connector(plan, higher)?;
-            let changed = if application.applied {
-                vec![
-                    format!("learned_law_replay:order_contract(program,{})", higher.id),
-                    "test_plan:learned_laws".to_string(),
-                ]
-            } else {
-                Vec::new()
-            };
-            Ok(ActiveInformationReceipt {
-                status: if application.applied {
-                    "causal"
-                } else {
-                    "advisory"
-                }
-                .to_string(),
-                causal: application.applied,
-                witness: application.witness,
-                next: "ranked by the plan output counterfactual".to_string(),
+            Ok(consumer_receipt(ConsumerReceipt {
+                connector: &higher.id,
                 baseline_digest: application.before_digest,
                 counterfactual_digest: application.after_digest,
-                changed_artifacts: changed,
-            })
+                applied: application.applied,
+                witness: application.witness,
+                applied_artifact: format!(
+                    "learned_law_replay:order_contract(program,{})",
+                    higher.id
+                ),
+                digest_artifact: "test_plan:learned_laws",
+                next: "ranked by the plan output counterfactual",
+            }))
         }
         ConsumerContext::Answer {
             request,

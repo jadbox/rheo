@@ -117,6 +117,14 @@ cells and project `Spec` from them; `field::tests::*` and
 `first_order::tests::formula_readings_are_field_cells_projected_to_specs`
 cover the carrier and projection.
 
+V5 adds the field witness/law counterfactual path: `field::tests::*` cover
+support merging, append-only replay, qualifier-sensitive grids, law masking as
+one `CounterfactualReceipt`, and sealed `Witness` replay;
+`first_order::tests::{relative_guard_is_an_admitted_field_law_and_masks_causally,truth_wrappers_are_table_driven_and_admitted_laws}`
+cover admitted enfoldment cells, causal law masking, and table-driven sentence
+wrappers; `cross_ledger::tests::cross_ledger_nodes_and_witness_project_from_one_field`
+covers field-projected nodes/sources and certificate witness replay.
+
 First-order relative clauses use one guard law: a relative predicate is
 admitted only when it is subject-relative (`animals that are extinct`) and its
 guard composes with the object's class guard; explicit-subject/object-gap

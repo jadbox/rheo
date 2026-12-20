@@ -87,8 +87,7 @@ fn answer_with_mask(
     };
     let counterfactual_envelope = result_envelope(query, &counterfactual_result);
     let counterfactual_digest = envelope_digest(&counterfactual_envelope);
-    let causal = baseline_digest != counterfactual_digest;
-    let changed_artifacts = if causal {
+    let changed_artifacts = if baseline_digest != counterfactual_digest {
         let mut changed = vec!["cross_envelope".to_string()];
         if let Ok(certificate) = &baseline_result {
             changed.push(format!("connector:{}", certificate.connector.id));
@@ -99,35 +98,34 @@ fn answer_with_mask(
     } else {
         Vec::new()
     };
-    let witness = if causal {
-        if let Ok(certificate) = &baseline_result {
-            format!(
-                "masking connector `{}` removed the lawful cross-projection certificate `{}` from the answer envelope",
-                certificate.connector.id, certificate.digest
-            )
-        } else {
-            format!(
-                "masking connector `{candidate}` changed the cross-projection answer envelope digest"
-            )
-        }
-    } else if candidate.is_empty() {
-        format!(
-            "no cross-projection connector was selected; the refusal envelope is unchanged ({baseline_digest})"
-        )
-    } else {
-        format!(
-            "masking connector `{candidate}` did not change the cross-projection answer envelope digest ({baseline_digest})"
-        )
-    };
-    let receipt = CounterfactualReceipt {
-        candidate,
-        status: if causal { "causal" } else { "advisory" }.to_string(),
-        causal,
+    let receipt = CounterfactualReceipt::measure(
+        candidate.clone(),
         baseline_digest,
         counterfactual_digest,
         changed_artifacts,
-        witness,
-    };
+        |causal, baseline_digest, _| {
+            if causal {
+                if let Ok(certificate) = &baseline_result {
+                    format!(
+                        "masking connector `{}` removed the lawful cross-projection certificate `{}` from the answer envelope",
+                        certificate.connector.id, certificate.digest
+                    )
+                } else {
+                    format!(
+                        "masking connector `{candidate}` changed the cross-projection answer envelope digest"
+                    )
+                }
+            } else if candidate.is_empty() {
+                format!(
+                    "no cross-projection connector was selected; the refusal envelope is unchanged ({baseline_digest})"
+                )
+            } else {
+                format!(
+                    "masking connector `{candidate}` did not change the cross-projection answer envelope digest ({baseline_digest})"
+                )
+            }
+        },
+    );
     CrossAnswer {
         query: query.to_string(),
         envelope: baseline_envelope,

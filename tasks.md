@@ -801,28 +801,73 @@ tier, scope, interval, or order level.
   0 wrong definite**; ProofWriter open **181/199** (18 NAF-dependent), closed
   **199/199**, 0 refused, 199 replayed.
 
-- `[ ]` **V5.1 — Express one parser law as an admitted enfoldment.** Pilot the
-  V4.39 relative guard as field data: one enfoldment/guard cell projects once
-  to the formula reading, `Spec`, proof, and cross-projection; masking it
-  changes a digest or reports `advisory`. Falsifiers: relative-guard tests,
-  first-order, FOLIO `0 wrong definite`, ProofWriter.
+- `[x]` **V5.1 — Express one parser law as an admitted enfoldment.** The
+  V4.39 relative-object guard is admitted as a field enfoldment cell
+  (`Cell::enfoldment`, `Field::enfold`), formula effect cells carry their
+  admitted rule laws in `Support::laws`, and `Outcome` owns one `Field`.
+  `Outcome::law_receipt` masks a law and compares the field digest: changed is
+  causal, unchanged is advisory. `RuleId::RelativeObjectClass` is now noted by
+  object-relative guard composition and subject/object guard provenance is
+  separated. Falsifiers:
+  `first_order::tests::relative_guard_is_an_admitted_field_law_and_masks_causally`
+  (field enfoldment cell, cells carrying `relative_object_class`, Spec
+  projection, witness replay, causal active law and advisory unused law);
+  `field::tests::law_mask_is_a_causal_or_advisory_counterfactual`; first-order
+  **43**; FOLIO **0 wrong definite**; ProofWriter unchanged.
 
-- `[ ]` **V5.2 — One proof/witness carrier.** Move first-order tableau/readings
-  onto the shared proof/witness/field events; the tableau stays a search
-  strategy, not a second semantic store. Falsifiers: proof replay,
-  first-order, ProofWriter replay.
+- `[x]` **V5.2 — One proof/witness carrier.** Add `field::Witness` /
+  `WitnessStep`: a witness is a sealed projection of `Field` events (observe /
+  admit / enfold) with one digest, replayed against the field (`verify`) and
+  intact on its own (`is_intact`). `Outcome` admits the query conclusion as a
+  field proof cell and stores `proof_witness`; `Outcome::replay_witness`
+  rebuilds it from the field and movement. `SemanticClaimCertificate` carries
+  a sealed `cross_claim` witness. The tableau remains a search/decision
+  strategy over the same field/witness carrier, not a separate proof store.
+  Falsifiers: `field::tests::witness_projects_field_movement_and_replays`;
+  `first_order::tests::relative_guard_is_an_admitted_field_law_and_masks_causally`
+  (`replay_witness`); `cross_ledger::tests::cross_ledger_nodes_and_witness_project_from_one_field`
+  (`witness.is_intact`); ProofWriter dev replay **181/199** open, **199/199**
+  closed, 199 replayed.
 
-- `[ ]` **V5.3 — Cross-ledger as field projection.** Replace
-  `SemanticClaimNode`/`CrossLedger` storage with field cells/projections; keep
-  cross-projection joins on the same order law and stale replay refusal.
-  Falsifiers: `cross_ledger` **6**, `cross_answer` **2**, `self_dogfood` **5**.
+- `[x]` **V5.3 — Cross-ledger as field projection.** `CrossLedger` now stores
+  one `Field` plus only the thin `CrossMember` IR adapters needed by the shared
+  order join; `SemanticClaimNode`s and source digests are reconstructed
+  projections over field cells (`CrossLedger::nodes`, `field()`), not a
+  parallel node map or source map. Certificate witness/digest participates in
+  replay; stale source digests still refuse. Falsifiers:
+  `cross_ledger::tests::cross_ledger_nodes_and_witness_project_from_one_field`
+  (field movement digest changes on new projection, replay equals field,
+  nodes/sources project, witness intact, certificate replays); `cross_ledger`
+  **7**; `rheo-host cross_answer` **2**; `self_dogfood` **5**.
 
-- `[ ]` **V5.4 — One active-information delta.** One mask/project/compare-digest
-  law for readings, frames, connectors, plans, tests, and answers; only changed
-  digests are causal. Falsifiers: `cross_answer`, `order_plan`, `form_order`
-  mask tests.
+- `[x]` **V5.4 — One active-information delta.** Move `CounterfactualReceipt`
+  to `field`: `measure` is the one law (changed digest -> causal with named
+  changed artifacts; unchanged -> advisory with artifacts cleared; `is_valid`
+  checks the invariants). Re-export from `holomovement`; route
+  `ActiveInformationGraph::counterfactual_connector`, `rheo_host::cross_answer`,
+  and `rheo_host::form_order` plan/answer/test consumer receipts through it;
+  field law masking uses the same receipt. Falsifiers:
+  `field::tests::law_mask_is_a_causal_or_advisory_counterfactual`;
+  `holomovement` **12**; `rheo-host form_order` **8** (causal/advisory
+  plan/answer/test receipts); `cross_answer` **2**.
 
-- `[ ]` **V5.5 — Parser/frame laws as data.** Move open-class construction
-  branches into admitted enfoldments/construction tables; surface adapters
-  propose only. Falsifiers: constructor ablation, benchmark gates with zero
-  wrong definite answers, replay from the field.
+- `[x]` **V5.5 — Parser/frame laws as data.** Add `SENTENCE_WRAPPERS` and
+  `RELATIVE_MARKERS`/`OBJECT_RELATIVE_MARKERS` tables in `local_frame`; parse
+  truth wrappers by table, use table markers for relative clauses, and admit
+  every active parser/frame rule as an enfoldment cell in the outcome field.
+  Existing `RAW_FRAME_RULES`, `PHRASE_REWRITES`, `COMPANION_RULES`,
+  `DISJOINTNESS_RULES`, `ROLE_FRAME_RULES`, `CONTAINMENT_RULES`, and
+  `FRAME_CONSTRUCTORS` remain data tables. Surface adapters propose readings;
+  the field gate records law admission. Falsifiers:
+  `first_order::tests::truth_wrappers_are_table_driven_and_admitted_laws`;
+  `first_order::tests::frame_constructors_are_causally_active` (each enabled
+  constructor admits an enfoldment cell and has a causal law receipt; disabled
+  constructor changes the digest); first-order **43**; FOLIO **100/204 correct,
+  0 wrong definite**; ProofWriter unchanged.
+
+- **V5 final verification (2026-12-20).** `rheo-reason --lib` **957 passed**;
+  `rheo-host --lib` **316 passed** (14 ignored); `proofwriter` **3**;
+  `cross_ledger` **7**; `self_dogfood` **5**; clippy `-D warnings` clean.
+  FOLIO validation unchanged at **100/204 correct, 0 wrong definite, 78
+  uncertain, 26 refusals**; ProofWriter dev slice open **181/199** (18
+  NAF-dependent), closed **199/199**, 0 refused, 199 replayed.

@@ -99,6 +99,7 @@ pub enum RuleId {
     TemporalConditional,
     Copula,
     Modal,
+    TruthWrapper,
     Negation,
     Coordination,
     Relation,
@@ -148,6 +149,7 @@ impl RuleId {
             Self::TemporalConditional => "rule:temporal_conditional",
             Self::Copula => "rule:copula",
             Self::Modal => "rule:modal",
+            Self::TruthWrapper => "rule:truth_wrapper",
             Self::Negation => "rule:negation",
             Self::Coordination => "rule:coordination",
             Self::Relation => "rule:relation",
@@ -197,6 +199,7 @@ impl RuleId {
             Self::TemporalConditional => "when/whenever conditional projection",
             Self::Copula => "copular projection",
             Self::Modal => "modal auxiliary handling",
+            Self::TruthWrapper => "truth wrapper around a proposition",
             Self::Negation => "negation projection",
             Self::Coordination => "coordination projection",
             Self::Relation => "binary relation projection",
@@ -441,6 +444,48 @@ pub const PHRASE_REWRITES: &[PhraseRewriteRule] = &[PhraseRewriteRule {
 }];
 
 #[derive(Clone, Copy, Debug)]
+pub struct SentenceWrapperRule {
+    pub rule: RuleId,
+    pub trigger: &'static [&'static str],
+    pub negate: bool,
+    pub missing: &'static str,
+    pub description: &'static str,
+}
+
+pub const SENTENCE_WRAPPERS: &[SentenceWrapperRule] = &[
+    SentenceWrapperRule {
+        rule: RuleId::TruthWrapper,
+        trigger: &["it", "is", "not", "true", "that"],
+        negate: true,
+        missing: "`not true that` has no clause",
+        description: "it is not true that <clause>",
+    },
+    SentenceWrapperRule {
+        rule: RuleId::TruthWrapper,
+        trigger: &["it", "is", "not", "the", "case", "that"],
+        negate: true,
+        missing: "`not the case that` has no clause",
+        description: "it is not the case that <clause>",
+    },
+    SentenceWrapperRule {
+        rule: RuleId::TruthWrapper,
+        trigger: &["it", "is", "true", "that"],
+        negate: false,
+        missing: "truth wrapper has no clause",
+        description: "it is true that <clause>",
+    },
+    SentenceWrapperRule {
+        rule: RuleId::TruthWrapper,
+        trigger: &["it", "is", "false", "that"],
+        negate: true,
+        missing: "truth wrapper has no clause",
+        description: "it is false that <clause>",
+    },
+];
+
+pub const RELATIVE_MARKERS: &[&str] = &["who", "which", "that", "whose", "whom"];
+pub const OBJECT_RELATIVE_MARKERS: &[&str] = &["who", "which", "that"];
+
 pub struct CompanionRule {
     pub rule: RuleId,
     pub connector: &'static [&'static str],

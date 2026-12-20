@@ -11,7 +11,7 @@
 //! carry typed frame, rule, and span provenance from the whole-argument
 //! prepass through each parse.
 
-use crate::field::{Cell, CellSpan, Polarity, Support};
+use crate::field::{Cell, CellSpan, CounterfactualReceipt, Field, Polarity, Support, Witness};
 use crate::local_frame::{
     AmbiguityKind, ConstructorStage, FrameConstructorKind, FrameProvenance, LocalFrameLedger,
     MissingLink, MissingLinkKind, RawFrameKind, RawFrameRule, ReadingProvenance, RelationDirection,
@@ -107,6 +107,10 @@ pub struct Outcome {
     pub named_terms: Vec<String>,
     pub claims: Vec<ClaimFact>,
     pub argument_forms: Vec<OutcomeForm>,
+    /// One movement over the formula readings and admitted parser/frame laws.
+    pub field: Field,
+    /// One replayable witness over that field and the deciding proof step.
+    pub proof_witness: Witness,
 }
 
 fn claim_frame_line(frame: Option<&FrameProvenance>) -> usize {
@@ -271,6 +275,21 @@ impl Outcome {
             })
             .collect()
     }
+
+    pub fn field_digest(&self) -> String {
+        self.field.digest()
+    }
+
+    /// Mask one parser/frame law in the field and compare the projection:
+    /// changed field digest is causal, unchanged is advisory.
+    pub fn law_receipt(&self, law: &str) -> CounterfactualReceipt {
+        self.field.law_receipt(law)
+    }
+
+    /// Replay the proof/witness and the movement that produced it.
+    pub fn replay_witness(&self) -> bool {
+        self.proof_witness.verify(&self.field) && Field::replay(self.field.events()) == self.field
+    }
 }
 
 fn formula_term(term: &Term) -> String {
@@ -305,6 +324,7 @@ fn formula_effect_cells(
     object: String,
     binders: &str,
     span: &Span,
+    laws: &BTreeSet<String>,
 ) -> Vec<Cell> {
     let polarity = if kind == "negation" || kind.starts_with("negated_") {
         Polarity::Negative
@@ -313,8 +333,8 @@ fn formula_effect_cells(
     };
     let support = Support {
         spans: vec![CellSpan::new(span.source.clone(), span.line)],
-        premises: Vec::new(),
-        rule: None,
+        laws: laws.clone(),
+        ..Support::default()
     };
     let fields = [
         ("kind", kind.to_string()),
@@ -338,16 +358,18 @@ fn formula_effect_cells(
         .collect()
 }
 
-struct FormulaProjection {
+struct FormulaProjection<'a> {
     cells: Vec<Cell>,
     next_effect: usize,
+    laws: &'a BTreeSet<String>,
 }
 
-impl FormulaProjection {
-    fn new() -> Self {
+impl<'a> FormulaProjection<'a> {
+    fn new(laws: &'a BTreeSet<String>) -> Self {
         Self {
             cells: Vec::new(),
             next_effect: 0,
+            laws,
         }
     }
 
@@ -365,13 +387,13 @@ impl FormulaProjection {
         let index = self.next_effect;
         self.next_effect += 1;
         self.cells.extend(formula_effect_cells(
-            index, kind, form, subject, relation, object, binders, span,
+            index, kind, form, subject, relation, object, binders, span, self.laws,
         ));
     }
 }
 
 fn push_guard_effects(
-    projection: &mut FormulaProjection,
+    projection: &mut FormulaProjection<'_>,
     frame: Option<&FrameProvenance>,
     span: &Span,
 ) {
@@ -400,7 +422,7 @@ fn push_atom_effects(
     negated: bool,
     frames: &[FrameProvenance],
     span: &Span,
-    projection: &mut FormulaProjection,
+    projection: &mut FormulaProjection<'_>,
 ) -> String {
     let frame = frames.iter().find(|frame| frame.key == atom.predicate);
     push_guard_effects(projection, frame, span);
@@ -450,7 +472,7 @@ fn push_formula_effects(
     formula: &Formula,
     frames: &[FrameProvenance],
     span: &Span,
-    projection: &mut FormulaProjection,
+    projection: &mut FormulaProjection<'_>,
 ) -> String {
     match formula {
         Formula::Atom(atom) => push_atom_effects(atom, false, frames, span, projection),
@@ -550,12 +572,13 @@ fn formula_projection(
     formula: &Formula,
     frames: &[FrameProvenance],
     line: usize,
+    laws: &BTreeSet<String>,
 ) -> (String, Vec<Cell>) {
     let span = Span {
         source: String::new(),
         line,
     };
-    let mut projection = FormulaProjection::new();
+    let mut projection = FormulaProjection::new(laws);
     let claim = push_formula_effects(formula, frames, &span, &mut projection);
     (claim, projection.cells)
 }
@@ -2677,7 +2700,7 @@ fn is_pronoun(token: &str) -> bool {
 }
 
 fn is_relative_marker(token: &str) -> bool {
-    matches!(token, "who" | "which" | "that" | "whose" | "whom")
+    crate::local_frame::RELATIVE_MARKERS.contains(&token)
 }
 
 fn is_modal(token: &str) -> bool {
@@ -3006,7 +3029,9 @@ fn object_relative_split(tokens: &[String]) -> Option<(&[String], &[String])> {
         .enumerate()
         .skip(1)
         .find_map(|(index, token)| {
-            matches!(token.as_str(), "who" | "which" | "that").then_some(index)
+            crate::local_frame::OBJECT_RELATIVE_MARKERS
+                .contains(&token.as_str())
+                .then_some(index)
         })?;
     let head = trim_commas(&tokens[..marker]);
     let rel = trim_commas(&tokens[marker + 1..]);
@@ -3663,13 +3688,13 @@ impl Parser {
         }
     }
 
-    fn note_guard_formula(&mut self, formula: &Formula) {
+    fn note_guard_formula(&mut self, formula: &Formula, rule: RuleId) {
         let mut keys = Vec::new();
         Self::collect_formula_atoms(formula, &mut keys);
         for (key, _) in keys {
             self.sentence_guards.insert(key);
         }
-        self.note_rule(RuleId::SubjectGuard);
+        self.note_rule(rule);
         self.note_formula_atoms(formula);
     }
 
@@ -4021,56 +4046,25 @@ impl Parser {
             ])]);
         }
         let first = tokens[0].as_str();
-        if tokens.len() >= 5
-            && tokens[0] == "it"
-            && tokens[1] == "is"
-            && tokens[2] == "not"
-            && tokens[3] == "true"
-            && tokens[4] == "that"
-        {
-            let inner = trim_commas(&tokens[5..]);
-            if inner.is_empty() {
-                return Err("`not true that` has no clause".to_string());
+        for wrapper in crate::local_frame::SENTENCE_WRAPPERS {
+            if tokens.len() >= wrapper.trigger.len()
+                && tokens
+                    .iter()
+                    .zip(wrapper.trigger.iter())
+                    .all(|(left, right)| left == right)
+            {
+                self.note_rule(wrapper.rule);
+                let inner = trim_commas(&tokens[wrapper.trigger.len()..]);
+                if inner.is_empty() {
+                    return Err(wrapper.missing.to_string());
+                }
+                let readings = self.parse_tokens(inner)?;
+                return Ok(dedup_formulas(if wrapper.negate {
+                    readings.into_iter().map(Formula::not).collect()
+                } else {
+                    readings
+                }));
             }
-            let readings = self.parse_tokens(inner)?;
-            return Ok(dedup_formulas(
-                readings.into_iter().map(Formula::not).collect(),
-            ));
-        }
-        if tokens.len() >= 6
-            && tokens[0] == "it"
-            && tokens[1] == "is"
-            && tokens[2] == "not"
-            && tokens[3] == "the"
-            && tokens[4] == "case"
-            && tokens[5] == "that"
-        {
-            let inner = trim_commas(&tokens[6..]);
-            if inner.is_empty() {
-                return Err("`not the case that` has no clause".to_string());
-            }
-            let readings = self.parse_tokens(inner)?;
-            return Ok(dedup_formulas(
-                readings.into_iter().map(Formula::not).collect(),
-            ));
-        }
-        if tokens.len() >= 5
-            && tokens[0] == "it"
-            && tokens[1] == "is"
-            && (tokens[2] == "true" || tokens[2] == "false")
-            && tokens[3] == "that"
-        {
-            let negate = tokens[2] == "false";
-            let inner = trim_commas(&tokens[4..]);
-            if inner.is_empty() {
-                return Err("truth wrapper has no clause".to_string());
-            }
-            let readings = self.parse_tokens(inner)?;
-            return Ok(dedup_formulas(if negate {
-                readings.into_iter().map(Formula::not).collect()
-            } else {
-                readings
-            }));
         }
         if first == "either" {
             return self.parse_top_either(tokens);
@@ -5116,7 +5110,9 @@ impl Parser {
             }
         }
         if let Some(marker) = part.iter().enumerate().skip(1).find_map(|(index, token)| {
-            matches!(token.as_str(), "that" | "which" | "who").then_some(index)
+            crate::local_frame::OBJECT_RELATIVE_MARKERS
+                .contains(&token.as_str())
+                .then_some(index)
         }) {
             self.note_rule(RuleId::RelativeObjectClass);
             let head = self.parse_class_part(&part[..marker], var)?;
@@ -5279,7 +5275,7 @@ impl Parser {
             guards = next;
         }
         for guard in guards.iter().flatten() {
-            self.note_guard_formula(guard);
+            self.note_guard_formula(guard, RuleId::SubjectGuard);
         }
         Ok(guards)
     }
@@ -5975,7 +5971,8 @@ impl Parser {
                 .enumerate()
                 .skip(1)
                 .find_map(|(index, token)| {
-                    (matches!(token.as_str(), "who" | "which" | "that")).then_some(index)
+                    (crate::local_frame::OBJECT_RELATIVE_MARKERS.contains(&token.as_str()))
+                        .then_some(index)
                 })
             {
                 if relative_has_explicit_subject(&tokens[marker + 1..]) {
@@ -6731,8 +6728,7 @@ impl Parser {
                 let var_name = self.fresh_var("y");
                 let var = Term::Var(var_name.clone());
                 if let Some(guard) = self.parse_class_formula(object_tokens, &var)? {
-                    self.note_guard_formula(&guard);
-                    self.note_rule(RuleId::ObjectGuard);
+                    self.note_guard_formula(&guard, RuleId::ObjectGuard);
                     self.note_ambiguity(AmbiguityKind::PassiveBareRole);
                     out.push(Formula::Exists(
                         var_name,
@@ -6751,6 +6747,7 @@ impl Parser {
         let base_guard = self.parse_class_formula(class_tokens, &var)?;
         let mut guards: Vec<Option<Formula>> = vec![base_guard];
         if let Some((_, rel_tokens)) = relative {
+            self.note_rule(RuleId::RelativeObjectClass);
             let rel_formulas = self.parse_predicate(rel_tokens, &var)?;
             let mut next = Vec::new();
             for guard in &guards {
@@ -6765,8 +6762,7 @@ impl Parser {
             guards = next;
         }
         for guard_formula in guards.iter().flatten() {
-            self.note_guard_formula(guard_formula);
-            self.note_rule(RuleId::ObjectGuard);
+            self.note_guard_formula(guard_formula, RuleId::ObjectGuard);
         }
         let relation = atom(relation_key, var);
         let mut out = Vec::new();
@@ -7689,10 +7685,24 @@ fn evaluate_document_inner(
         });
     };
     let frames = parser.frames.frames();
+    let premise_laws: BTreeMap<usize, BTreeSet<String>> = reading_provenance
+        .iter()
+        .filter_map(|trace| {
+            trace
+                .line
+                .map(|line| (line, trace.rules.iter().cloned().collect()))
+        })
+        .collect();
+    let query_laws: BTreeSet<String> = reading_provenance
+        .iter()
+        .filter(|trace| trace.span == "query")
+        .flat_map(|trace| trace.rules.iter().cloned())
+        .collect();
     let mut argument_forms = Vec::new();
     for (line, readings) in &source_premise_readings {
+        let laws = premise_laws.get(line).cloned().unwrap_or_default();
         for formula in readings {
-            let (claim, cells) = formula_projection(formula, &frames, *line);
+            let (claim, cells) = formula_projection(formula, &frames, *line, &laws);
             argument_forms.push(OutcomeForm {
                 line: Some(*line),
                 claim,
@@ -7701,13 +7711,37 @@ fn evaluate_document_inner(
         }
     }
     for formula in &query_readings {
-        let (claim, cells) = formula_projection(formula, &frames, 0);
+        let (claim, cells) = formula_projection(formula, &frames, 0, &query_laws);
         argument_forms.push(OutcomeForm {
             line: None,
             claim,
             cells,
         });
     }
+    let mut field = Field::new();
+    for form in &argument_forms {
+        for cell in &form.cells {
+            field.observe(cell.clone());
+        }
+    }
+    for trace in &reading_provenance {
+        let span = CellSpan::new(trace.span.clone(), trace.line.unwrap_or(0));
+        let premises: Vec<String> = trace.frames.iter().cloned().collect();
+        for law in &trace.rules {
+            let cell = Cell::enfoldment(law.clone(), premises.clone(), span.clone());
+            field.enfold(law.clone(), premises.clone(), cell);
+        }
+    }
+    let conclusion = format!("{}:{}", first_decision.truth.label(), query);
+    field.admit(
+        Cell::new(
+            vec!["proof".to_string(), "conclusion".to_string()],
+            conclusion.clone(),
+        )
+        .with_law(first_decision.proof_kind),
+        first_decision.proof_kind,
+    );
+    let proof_witness = Witness::from_field(&field, "first_order", conclusion);
     let frame_words: BTreeMap<&str, &[String]> = frames
         .iter()
         .map(|frame| (frame.key.as_str(), frame.words.as_slice()))
@@ -7779,7 +7813,7 @@ fn evaluate_document_inner(
     let branches: usize = decisions.iter().map(|d| d.branches).sum();
     let readings = decisions.len();
     let digest_text = format!(
-        "{:?}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}",
+        "{:?}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{}",
         first_decision.truth,
         first_decision.proof_kind,
         predicates.len(),
@@ -7791,6 +7825,8 @@ fn evaluate_document_inner(
         reading_provenance,
         missing_links,
         active_rules,
+        field.digest(),
+        proof_witness.digest,
     );
     let reading_digest = format!("{:016x}", crate::adapter::fnv_str(&digest_text));
     let named_terms: Vec<String> = terms
@@ -7819,6 +7855,8 @@ fn evaluate_document_inner(
         named_terms,
         claims,
         argument_forms,
+        field,
+        proof_witness,
     })
 }
 
@@ -8480,6 +8518,19 @@ mod tests {
             let enabled = evaluate_document(text, query).expect("enabled evaluation");
             assert!(!enabled.reading_digest.is_empty());
             assert!(enabled.active_rules.contains(&rule.code().to_string()));
+            assert!(enabled.replay_witness());
+            let receipt = enabled.law_receipt(rule.code());
+            assert!(
+                receipt.causal && receipt.is_valid(),
+                "{kind:?}: {receipt:?}"
+            );
+            assert!(
+                enabled.field.cells().any(|(_, cell)| {
+                    cell.path.first().map(String::as_str) == Some("enfoldment")
+                        && cell.path.get(1).map(String::as_str) == Some(rule.code())
+                }),
+                "{kind:?} missing admitted enfoldment cell"
+            );
             let disabled = evaluate_document_with_disabled(text, query, &BTreeSet::from([kind]));
             let changed = match disabled {
                 Ok(outcome) => outcome.reading_digest != enabled.reading_digest,
@@ -8648,6 +8699,64 @@ mod tests {
                 |effect| effect.kind == "predicate" && effect.object == "dependent_on_caffeine"
             )
         );
+    }
+
+    #[test]
+    fn relative_guard_is_an_admitted_field_law_and_masks_causally() {
+        let outcome = evaluate_document(
+            "Some animals to be bred-back resemble animals that are extinct.\nAurochs are extinct.",
+            "Aurochs are extinct.",
+        )
+        .expect("relative guard argument");
+        assert_eq!(outcome.truth, Truth::True);
+        let law = RuleId::RelativeObjectClass.code();
+        assert!(
+            outcome.active_rules.contains(&law.to_string()),
+            "{:?}",
+            outcome.active_rules
+        );
+        assert!(
+            outcome.field.cells().any(|(_, cell)| {
+                cell.path.first().map(String::as_str) == Some("enfoldment")
+                    && cell.path.get(1).map(String::as_str) == Some(law)
+            }),
+            "missing admitted relative enfoldment cell"
+        );
+        assert!(
+            outcome
+                .argument_forms
+                .iter()
+                .flat_map(|form| &form.cells)
+                .any(|cell| { cell.label == "extinct" && cell.support.laws.contains(law) })
+        );
+        assert!(outcome.replay_witness());
+        let used = outcome.law_receipt(law);
+        assert!(used.causal && used.is_valid(), "{used:?}");
+        let unused = outcome.law_receipt(RuleId::DonkeyConditional.code());
+        assert!(!unused.causal && unused.is_valid(), "{unused:?}");
+        assert!(outcome.argument_specs("doc.md").iter().any(|spec| {
+            spec.effects
+                .iter()
+                .any(|effect| effect.kind == "predicate" && effect.object == "extinct")
+        }));
+    }
+
+    #[test]
+    fn truth_wrappers_are_table_driven_and_admitted_laws() {
+        assert!(!crate::local_frame::SENTENCE_WRAPPERS.is_empty());
+        let outcome = evaluate_document("Alice is happy.", "It is not true that Alice is happy.")
+            .expect("truth wrapper");
+        assert_eq!(outcome.truth, Truth::False);
+        let law = RuleId::TruthWrapper.code();
+        assert!(
+            outcome.active_rules.contains(&law.to_string()),
+            "{:?}",
+            outcome.active_rules
+        );
+        let receipt = outcome.law_receipt(law);
+        assert!(receipt.causal && receipt.is_valid(), "{receipt:?}");
+        let unused = outcome.law_receipt(RuleId::NamedListAssertion.code());
+        assert!(!unused.causal && unused.is_valid(), "{unused:?}");
     }
 
     #[test]

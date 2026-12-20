@@ -49,22 +49,30 @@ order law.
 2. **One grid lowering.** `Cell::grid()` lowers a cell to the shared rooted,
    prefix-closed `DistinctionGrid`; the contact value carries polarity, tier,
    scope, and label so opposite or guarded distinctions cannot silently join.
-3. **One movement.** `field::Field` is append-only: `Observe`, `Admit`, and
-   `Retract` events. Cells are a materialized projection; `Field::replay`
-   rebuilds them from the movement and `digest()` covers the materialization.
+3. **One movement.** `field::Field` is append-only: `Observe`, `Admit`,
+   `Enfold`, and `Retract` events. Cells are a materialized projection;
+   `Field::replay` rebuilds them from the movement and `digest()` covers the
+   materialization. `Field::witness`/`Witness` is a sealed projection of that
+   movement; `Field::masked_by_law` and `law_receipt` are its law
+   counterfactual.
 4. **Qualifiers stay explicit.** Polarity, tier, scope, interval, and order
    level remain separate dimensions on the one cell. Undivided wholeness is
    not untyped flattening.
 5. **Many projections, no duplicate stores.** `Formula`, `Spec`, claims,
    proofs, and envelopes are views over cells. `OutcomeForm` stores its claim
    label and cells; `Outcome::argument_specs` re-spans the cells and projects
-   `Spec` from them instead of storing a second semantic copy.
+   `Spec` from them instead of storing a second semantic copy. `CrossLedger`
+   stores one `Field` plus thin `CrossMember` order adapters; its
+   `SemanticClaimNode`s and source digests are reconstructed projections, and
+   certificates carry a sealed field `Witness`.
 6. **Adapters propose; the gate admits.** Parsers, code adapters, and plugins
    propose cells or enfoldments. Only admitted events enter the field; no
    adapter writes final answers or hidden facts.
-7. **Active information is a projection difference.** A cell, law, frame, or
-   connector is active only when masking it changes the actual projected
-   envelope, proof, plan, or test digest. Unchanged is `advisory`.
+7. **Active information is a projection difference.** `field::CounterfactualReceipt::measure`
+   is the one delta: a cell, law, frame, or connector is active only when
+   masking it changes the actual projected field, envelope, proof, plan, or
+   test digest. Changed digests are causal with named artifacts; unchanged is
+   `advisory` with changed artifacts cleared.
 
 ## V5.0 landed slice
 
@@ -81,28 +89,42 @@ order law.
   uncertain, 26 refusals; ProofWriter dev open **181/199** (18 NAF-dependent),
   closed **199/199**, 0 refused, 199 replayed.
 
-## Open slices
+## V5.1–V5.5 landed slices
 
-- **V5.1 — Express one parser law as an admitted enfoldment.** Pilot the V4.39
-  relative guard as field data: one enfoldment/guard cell projects once to the
-  formula reading, `Spec`, proof, and cross-projection; masking it changes a
-  digest or reports `advisory`. Falsifiers: relative-guard tests, first-order,
-  FOLIO `0 wrong definite`, ProofWriter.
-- **V5.2 — One proof/witness carrier.** Move first-order tableau/readings onto
-  the shared proof/witness/field events; tableau remains a search strategy, not
-  a second semantic store. Falsifiers: proof replay, first-order, ProofWriter
-  replay.
-- **V5.3 — Cross-ledger as field projection.** Replace
-  `SemanticClaimNode`/`CrossLedger` storage with field cells/projections; keep
-  cross-projection joins on the same order law and stale replay refusal.
-  Falsifiers: `cross_ledger` **6**, `cross_answer` **2**, `self_dogfood` **5**.
-- **V5.4 — One active-information delta.** One mask/project/compare-digest law
-  for readings, frames, connectors, plans, tests, answers. Falsifiers:
-  `cross_answer`, `order_plan`, `form_order` masks.
-- **V5.5 — Parser/frame laws as data.** Move open-class construction branches
-  into admitted enfoldments/construction tables; each surface adapter proposes
-  only. Falsifiers: constructor ablation, benchmark gates with zero wrong
-  definite answers, replay from the field.
+- **V5.1 — Admitted parser law enfoldments.** `Support::laws` carries admitted
+  rules; `Cell::enfoldment`/`Field::enfold` record active parser/frame laws;
+  `Outcome::field` owns the movement; object-relative guard composition notes
+  `rule:relative_object_class`; `Outcome::law_receipt` is causal for used laws
+  and advisory for unused ones. Falsifier:
+  `first_order::tests::relative_guard_is_an_admitted_field_law_and_masks_causally`.
+- **V5.2 — One witness carrier.** `field::{Witness, WitnessStep}` seals a
+  projection of field events; `Outcome::proof_witness`/`replay_witness` and
+  `SemanticClaimCertificate::witness` share it. The tableau remains a search
+  strategy; no second proof store exists. Falsifiers:
+  `field::tests::witness_projects_field_movement_and_replays`,
+  `Outcome::replay_witness`, `cross_ledger_nodes_and_witness_project_from_one_field`.
+- **V5.3 — Cross-ledger as field projection.** `CrossLedger` stores one
+  `Field` and thin `CrossMember` adapters; nodes/sources project from field
+  cells; certificate replay includes the witness and stale sources still
+  refuse. Falsifier:
+  `cross_ledger::tests::cross_ledger_nodes_and_witness_project_from_one_field`.
+- **V5.4 — One active-information delta.**
+  `field::CounterfactualReceipt::measure` owns causal/advisory status and
+  changed-artifact hygiene; `holomovement`, `cross_answer`, and `form_order`
+  consumer receipts all route through it. Falsifiers: field law mask, host
+  form-order 8, cross-answer 2.
+- **V5.5 — Parser/frame laws as data.** `SENTENCE_WRAPPERS`,
+  `RELATIVE_MARKERS`, and existing frame constructor/rewrite/rule tables drive
+  parsing; every active rule is admitted as an enfoldment cell and masking it
+  is measured by the one delta. Falsifiers:
+  `truth_wrappers_are_table_driven_and_admitted_laws`,
+  `frame_constructors_are_causally_active`.
+
+Final V5 verification: `rheo-reason --lib` **957 passed**; `rheo-host --lib`
+**316 passed** (14 ignored); `proofwriter` **3**; `cross_ledger` **7**;
+`self_dogfood` **5**; clippy clean; FOLIO **100/204 correct, 0 wrong
+definite**; ProofWriter open **181/199** (18 NAF-dependent), closed
+**199/199**, 0 refused, 199 replayed.
 
 ## Falsifiers
 

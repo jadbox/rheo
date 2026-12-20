@@ -6,6 +6,7 @@
 //! the same key, provenance, relations and counterexamples.
 
 use crate::canonical::fnv1a64;
+pub use crate::field::CounterfactualReceipt;
 use crate::form_spec::{
     Cardinality, FormBody, FormCatalog, FormDemand, FormParticipation, FormProvenance, FormScheme,
     FormScope, FormSlot, FormSpec, FormTier, Grounding, LatentForm, SlotKind,
@@ -965,20 +966,6 @@ pub struct ActiveInformationGraph {
     pub output_digest: String,
 }
 
-/// The receipt of one counterfactual substitution: active information is
-/// judged by whether the artifact projection changes, not by coverage or
-/// confidence.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CounterfactualReceipt {
-    pub candidate: String,
-    pub status: String,
-    pub causal: bool,
-    pub baseline_digest: String,
-    pub counterfactual_digest: String,
-    pub changed_artifacts: Vec<String>,
-    pub witness: String,
-}
-
 impl ActiveInformationGraph {
     /// Project a plan and its learned contributions into one active-information
     /// graph. Every component artifact must have an active premise; commentary
@@ -1231,28 +1218,24 @@ impl ActiveInformationGraph {
             .collect();
         changed_artifacts.sort();
         changed_artifacts.dedup();
-        let causal = baseline_digest != counterfactual_digest && !changed_artifacts.is_empty();
-        let witness = if causal {
-            format!(
-                "connector `{connector_id}` organizes {} artifact(s): {}",
-                changed_artifacts.len(),
-                changed_artifacts.join(", ")
-            )
-        } else {
-            format!(
-                "no emitted artifact cites covered parent premises [{}]",
-                parent_premise_ids.join(", ")
-            )
-        };
-        CounterfactualReceipt {
-            candidate: format!("order:{connector_id}"),
-            status: if causal { "causal" } else { "advisory" }.to_string(),
-            causal,
+        let changed_count = changed_artifacts.len();
+        let changed_list = changed_artifacts.join(", ");
+        let parent_list = parent_premise_ids.join(", ");
+        CounterfactualReceipt::measure(
+            format!("order:{connector_id}"),
             baseline_digest,
             counterfactual_digest,
             changed_artifacts,
-            witness,
-        }
+            |causal, _, _| {
+                if causal {
+                    format!(
+                        "connector `{connector_id}` organizes {changed_count} artifact(s): {changed_list}"
+                    )
+                } else {
+                    format!("no emitted artifact cites covered parent premises [{parent_list}]")
+                }
+            },
+        )
     }
 
     pub fn to_json(&self) -> Value {
@@ -1919,10 +1902,8 @@ mod tests {
             .map(|artifact| artifact.premise.clone())
             .find(|premise| premise.starts_with("form:"))
             .expect("an artifact cites a form premise");
-        let causal = graph.counterfactual_connector(
-            "higher_maze",
-            std::slice::from_ref(&parent_premise),
-        );
+        let causal =
+            graph.counterfactual_connector("higher_maze", std::slice::from_ref(&parent_premise));
         assert!(causal.causal, "{causal:?}");
         assert_eq!(causal.status, "causal");
         assert_ne!(causal.baseline_digest, causal.counterfactual_digest);
@@ -2438,9 +2419,15 @@ mod tests {
         }
         assert!(count > 0);
         let graph = FormGraph::from_catalog(&catalog);
-        graph.verify().expect("every builtin form has provenance and a relation edge");
+        graph
+            .verify()
+            .expect("every builtin form has provenance and a relation edge");
         for form in catalog.all() {
-            assert!(graph.closure(form.id.as_str()).is_some(), "closure missing {}", form.id);
+            assert!(
+                graph.closure(form.id.as_str()).is_some(),
+                "closure missing {}",
+                form.id
+            );
         }
     }
 }

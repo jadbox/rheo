@@ -20,7 +20,7 @@
 use crate::canonical::fnv1a64;
 use crate::complex::Tier;
 use crate::order::DistinctionGrid;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Polarity {
@@ -73,11 +73,12 @@ impl CellSpan {
 }
 
 /// Evidence for a distinction. Support is excluded from cell identity.
+/// `laws` names every admitted enfoldment that contributed to the cell.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Support {
     pub spans: Vec<CellSpan>,
     pub premises: Vec<String>,
-    pub rule: Option<String>,
+    pub laws: BTreeSet<String>,
 }
 
 impl Support {
@@ -92,9 +93,7 @@ impl Support {
                 self.premises.push(premise.clone());
             }
         }
-        if self.rule.is_none() {
-            self.rule.clone_from(&other.rule);
-        }
+        self.laws.extend(other.laws.iter().cloned());
     }
 
     fn key(&self) -> String {
@@ -103,10 +102,11 @@ impl Support {
             .iter()
             .map(|span| format!("{}@{}", span.source, span.line))
             .collect::<Vec<_>>();
+        let laws: Vec<String> = self.laws.iter().cloned().collect();
         encode_parts(&[
             encode_list(&spans),
             encode_list(&self.premises),
-            self.rule.clone().unwrap_or_default(),
+            encode_list(&laws),
         ])
     }
 }
@@ -165,6 +165,38 @@ impl Cell {
     pub fn with_span(mut self, source: impl Into<String>, line: usize) -> Self {
         self.support.spans.push(CellSpan::new(source, line));
         self
+    }
+
+    pub fn with_law(mut self, law: impl Into<String>) -> Self {
+        self.support.laws.insert(law.into());
+        self
+    }
+
+    pub fn with_laws(mut self, laws: impl IntoIterator<Item = String>) -> Self {
+        self.support.laws.extend(laws);
+        self
+    }
+
+    /// One admitted parser/frame law in the same carrier as the reading it
+    /// organizes. It is non-contact structure; the laws it supports are the
+    /// cells' `Support::laws`.
+    pub fn enfoldment(law: impl Into<String>, premises: Vec<String>, span: CellSpan) -> Self {
+        let law = law.into();
+        let mut support = Support {
+            spans: vec![span],
+            premises,
+            ..Support::default()
+        };
+        support.laws.insert(law.clone());
+        Self {
+            path: vec!["enfoldment".to_string(), law.clone()],
+            label: law,
+            contact: false,
+            polarity: Polarity::Positive,
+            tier: Tier::Observed,
+            scope: Scope::default(),
+            support,
+        }
     }
 
     /// Replace support spans for a projection onto a named source.
@@ -229,12 +261,194 @@ impl Cell {
     }
 }
 
+/// One active-information comparison: only a changed projection digest is
+/// causal; changed artifacts are cleared when the digest is unchanged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CounterfactualReceipt {
+    pub candidate: String,
+    pub status: String,
+    pub causal: bool,
+    pub baseline_digest: String,
+    pub counterfactual_digest: String,
+    pub changed_artifacts: Vec<String>,
+    pub witness: String,
+}
+
+impl CounterfactualReceipt {
+    pub fn measure<F>(
+        candidate: impl Into<String>,
+        baseline_digest: impl Into<String>,
+        counterfactual_digest: impl Into<String>,
+        changed_artifacts: Vec<String>,
+        witness: F,
+    ) -> Self
+    where
+        F: FnOnce(bool, &str, &str) -> String,
+    {
+        let baseline_digest = baseline_digest.into();
+        let counterfactual_digest = counterfactual_digest.into();
+        let causal = baseline_digest != counterfactual_digest;
+        let changed_artifacts = if causal {
+            changed_artifacts
+        } else {
+            Vec::new()
+        };
+        let witness = witness(causal, &baseline_digest, &counterfactual_digest);
+        Self {
+            candidate: candidate.into(),
+            status: if causal { "causal" } else { "advisory" }.to_string(),
+            causal,
+            baseline_digest,
+            counterfactual_digest,
+            changed_artifacts,
+            witness,
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        match self.status.as_str() {
+            "causal" => {
+                self.causal
+                    && self.baseline_digest != self.counterfactual_digest
+                    && !self.changed_artifacts.is_empty()
+            }
+            "advisory" => {
+                !self.causal
+                    && self.baseline_digest == self.counterfactual_digest
+                    && self.changed_artifacts.is_empty()
+            }
+            _ => false,
+        }
+    }
+}
+
+/// One step in a replayable proof/witness: a law applied to premise cell keys
+/// producing one conclusion cell key.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WitnessStep {
+    pub rule: String,
+    pub premises: Vec<String>,
+    pub conclusion: String,
+}
+
+/// One proof/witness projection over a field movement. It carries no second
+/// semantic store: `Witness::from_field` rebuilds every step from the field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Witness {
+    pub kind: String,
+    pub conclusion: String,
+    pub steps: Vec<WitnessStep>,
+    pub digest: String,
+}
+
+impl Witness {
+    pub fn from_field(
+        field: &Field,
+        kind: impl Into<String>,
+        conclusion: impl Into<String>,
+    ) -> Self {
+        let mut steps = Vec::new();
+        for event in field.events() {
+            match event {
+                FieldEvent::Enfold {
+                    law,
+                    premises,
+                    cell,
+                } => steps.push(WitnessStep {
+                    rule: law.clone(),
+                    premises: premises.clone(),
+                    conclusion: cell.key(),
+                }),
+                FieldEvent::Admit { cell, law } => steps.push(WitnessStep {
+                    rule: law.clone(),
+                    premises: cell.support.premises.clone(),
+                    conclusion: cell.key(),
+                }),
+                FieldEvent::Observe { cell } => {
+                    if cell.support.laws.is_empty() {
+                        steps.push(WitnessStep {
+                            rule: "observe".to_string(),
+                            premises: cell.support.premises.clone(),
+                            conclusion: cell.key(),
+                        });
+                    } else {
+                        for law in &cell.support.laws {
+                            steps.push(WitnessStep {
+                                rule: law.clone(),
+                                premises: cell.support.premises.clone(),
+                                conclusion: cell.key(),
+                            });
+                        }
+                    }
+                }
+                FieldEvent::Retract { .. } => {}
+            }
+        }
+        Self::seal(kind.into(), conclusion.into(), steps)
+    }
+
+    pub fn seal(kind: String, conclusion: String, mut steps: Vec<WitnessStep>) -> Self {
+        steps.sort();
+        steps.dedup();
+        let encoded_steps: Vec<String> = steps
+            .iter()
+            .map(|step| {
+                encode_parts(&[
+                    step.rule.clone(),
+                    encode_list(&step.premises),
+                    step.conclusion.clone(),
+                ])
+            })
+            .collect();
+        let payload = encode_parts(&[
+            kind.clone(),
+            conclusion.clone(),
+            encode_list(&encoded_steps),
+        ]);
+        let digest = format!("witness_{:016x}", fnv1a64(payload.as_bytes()));
+        Self {
+            kind,
+            conclusion,
+            steps,
+            digest,
+        }
+    }
+
+    /// True when the digest matches the witness's own sealed content.
+    pub fn is_intact(&self) -> bool {
+        Self::seal(
+            self.kind.clone(),
+            self.conclusion.clone(),
+            self.steps.clone(),
+        ) == *self
+    }
+
+    /// A witness is valid iff it is intact and replaying it from the same
+    /// field reproduces the exact steps, conclusion, and digest.
+    pub fn verify(&self, field: &Field) -> bool {
+        self.is_intact() && Self::from_field(field, &self.kind, &self.conclusion) == *self
+    }
+}
+
 /// One event in the append-only movement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldEvent {
-    Observe { cell: Cell },
-    Admit { cell: Cell, law: String },
-    Retract { cell: String, reason: String },
+    Observe {
+        cell: Cell,
+    },
+    Admit {
+        cell: Cell,
+        law: String,
+    },
+    Enfold {
+        law: String,
+        premises: Vec<String>,
+        cell: Cell,
+    },
+    Retract {
+        cell: String,
+        reason: String,
+    },
 }
 
 /// One movement: events are authoritative; cells are a rebuildable projection.
@@ -276,10 +490,33 @@ impl Field {
     }
 
     pub fn admit(&mut self, cell: Cell, law: impl Into<String>) -> String {
+        let law = law.into();
+        let mut cell = cell;
+        cell.support.laws.insert(law.clone());
         let key = Self::insert(&mut self.cells, &cell);
-        self.events.push(FieldEvent::Admit {
+        self.events.push(FieldEvent::Admit { cell, law });
+        key
+    }
+
+    /// Admit one enfoldment law cell with explicit premise cells.
+    pub fn enfold(
+        &mut self,
+        law: impl Into<String>,
+        premises: Vec<String>,
+        mut cell: Cell,
+    ) -> String {
+        let law = law.into();
+        cell.support.laws.insert(law.clone());
+        for premise in &premises {
+            if !cell.support.premises.contains(premise) {
+                cell.support.premises.push(premise.clone());
+            }
+        }
+        let key = Self::insert(&mut self.cells, &cell);
+        self.events.push(FieldEvent::Enfold {
+            law,
+            premises,
             cell,
-            law: law.into(),
         });
         key
     }
@@ -300,7 +537,9 @@ impl Field {
         let mut cells = BTreeMap::new();
         for event in events {
             match event {
-                FieldEvent::Observe { cell } | FieldEvent::Admit { cell, .. } => {
+                FieldEvent::Observe { cell }
+                | FieldEvent::Admit { cell, .. }
+                | FieldEvent::Enfold { cell, .. } => {
                     Self::insert(&mut cells, cell);
                 }
                 FieldEvent::Retract { cell, .. } => {
@@ -312,6 +551,60 @@ impl Field {
             cells,
             events: events.to_vec(),
         }
+    }
+
+    /// Counterfactual projection with one law masked. Any cell supported by
+    /// the law is withheld; an unused law leaves the projection unchanged.
+    pub fn masked_by_law(&self, law: &str) -> Field {
+        let mut cells = BTreeMap::new();
+        let mut events = Vec::new();
+        for event in &self.events {
+            match event {
+                FieldEvent::Observe { cell }
+                | FieldEvent::Admit { cell, .. }
+                | FieldEvent::Enfold { cell, .. } => {
+                    if cell.support.laws.contains(law) {
+                        continue;
+                    }
+                    Self::insert(&mut cells, cell);
+                    events.push(event.clone());
+                }
+                FieldEvent::Retract { cell, .. } => {
+                    if cells.remove(cell).is_some() {
+                        events.push(event.clone());
+                    }
+                }
+            }
+        }
+        Self { cells, events }
+    }
+
+    /// One active-information counterfactual over a named law: changed field
+    /// digest is causal; unchanged is advisory.
+    pub fn law_receipt(&self, law: &str) -> CounterfactualReceipt {
+        let baseline = self.digest();
+        let masked = self.masked_by_law(law);
+        let counterfactual = masked.digest();
+        let changed = if baseline != counterfactual {
+            vec![format!("field:law:{law}")]
+        } else {
+            Vec::new()
+        };
+        CounterfactualReceipt::measure(
+            format!("law:{law}"),
+            baseline,
+            counterfactual,
+            changed,
+            |causal, baseline, counterfactual| {
+                if causal {
+                    format!(
+                        "masking law `{law}` changed the field digest ({baseline} -> {counterfactual})"
+                    )
+                } else {
+                    format!("masking law `{law}` left the field digest unchanged ({baseline})")
+                }
+            },
+        )
     }
 
     /// Deterministic digest of the materialized state, including support.
@@ -387,6 +680,46 @@ mod tests {
         assert_ne!(field.digest(), digest);
         assert!(!field.retract(&key, "already gone"));
         assert_eq!(Field::replay(field.events()), field);
+    }
+
+    #[test]
+    fn law_mask_is_a_causal_or_advisory_counterfactual() {
+        let mut field = Field::new();
+        let ef = Cell::enfoldment(
+            "rule:relative_object_class",
+            vec!["guard:x:animal".to_string()],
+            CellSpan::new("p1", 1),
+        );
+        field.enfold(
+            "rule:relative_object_class",
+            ef.support.premises.clone(),
+            ef,
+        );
+        let used = field.law_receipt("rule:relative_object_class");
+        assert!(used.causal && used.is_valid());
+        let unused = field.law_receipt("rule:donkey_conditional");
+        assert!(!unused.causal && unused.is_valid());
+        assert_eq!(field.masked_by_law("rule:donkey_conditional"), field);
+    }
+
+    #[test]
+    fn witness_projects_field_movement_and_replays() {
+        let mut field = Field::new();
+        let premise =
+            Cell::new(vec!["effect".to_string(), "0".to_string()], "cat").with_span("p1", 1);
+        let premise_key = field.observe(premise);
+        let conclusion =
+            Cell::new(vec!["effect".to_string(), "1".to_string()], "animal").with_span("p1", 1);
+        field.enfold("frame:class_phrase", vec![premise_key], conclusion);
+        let witness = Witness::from_field(&field, "test", "query");
+        assert!(!witness.steps.is_empty());
+        assert!(witness.verify(&field));
+        let mut changed = field.clone();
+        changed.observe(Cell::new(
+            vec!["effect".to_string(), "2".to_string()],
+            "mammal",
+        ));
+        assert!(!witness.verify(&changed));
     }
 
     #[test]

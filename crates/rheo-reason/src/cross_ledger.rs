@@ -7,6 +7,7 @@
 use crate::adapter::fnv_str;
 use crate::core_ir::CoreIR;
 use crate::cross_order::{CrossForm, CrossMember};
+use crate::field::{Cell, Field, Witness, WitnessStep};
 use crate::first_order::Outcome;
 use crate::order::{Distinction, Highest, Refusal};
 use crate::spec::Spec;
@@ -97,14 +98,17 @@ pub struct SemanticClaimCertificate {
     pub code: SemanticClaimNode,
     pub connector: CrossConnector,
     pub edges: Vec<DerivationEdge>,
+    pub witness: Witness,
     pub digest: String,
 }
 
+/// The ledger is one field movement plus thin `CrossMember` IR adapters for
+/// the shared order join. Nodes and sources are projections over field cells,
+/// never a second semantic store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CrossLedger {
-    nodes: BTreeMap<String, SemanticClaimNode>,
+    field: Field,
     forms: BTreeMap<String, CrossMember>,
-    sources: BTreeMap<String, String>,
 }
 
 enum PairJoin {
@@ -277,23 +281,353 @@ fn gap(
     }
 }
 
+#[derive(Default)]
+struct NodeProjection {
+    projection: Option<Projection>,
+    subject: String,
+    predicate: String,
+    object: Option<String>,
+    polarity: bool,
+    distinctions: BTreeSet<String>,
+    form_key: Option<String>,
+    grid_atoms: BTreeSet<String>,
+    source: String,
+    span: String,
+    source_digest: String,
+    rules: BTreeSet<String>,
+}
+
 impl CrossLedger {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn sources(&self) -> &BTreeMap<String, String> {
-        &self.sources
+    pub fn field(&self) -> &Field {
+        &self.field
     }
 
-    pub fn claims(&self) -> Vec<&SemanticClaimNode> {
-        self.nodes.values().collect()
+    pub fn sources(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for (_, cell) in self.field.cells() {
+            if cell.path.len() == 3 && cell.path[0] == "cross" && cell.path[1] == "source" {
+                out.insert(cell.path[2].clone(), cell.label.clone());
+            }
+        }
+        out
+    }
+
+    pub fn claims(&self) -> Vec<SemanticClaimNode> {
+        self.nodes().into_values().collect()
+    }
+
+    fn source_digest_for(&self, source: &str) -> Option<String> {
+        self.field.cells().find_map(|(_, cell)| {
+            (cell.path.len() == 3
+                && cell.path[0] == "cross"
+                && cell.path[1] == "source"
+                && cell.path[2] == source)
+                .then(|| cell.label.clone())
+        })
     }
 
     fn is_current(&self, node: &SemanticClaimNode) -> bool {
-        self.sources
-            .get(&node.source)
-            .is_none_or(|digest| *digest == node.source_digest)
+        self.source_digest_for(&node.source)
+            .is_none_or(|digest| digest == node.source_digest)
+    }
+
+    fn projection_cell(
+        path: Vec<String>,
+        label: impl Into<String>,
+        contact: bool,
+        source: &str,
+        span: &str,
+        source_digest: &str,
+    ) -> Cell {
+        let mut cell = Cell::new(path, label)
+            .with_contact(contact)
+            .with_span(source, 0);
+        cell.support.premises.push(format!("span:{span}"));
+        cell.support
+            .premises
+            .push(format!("digest:{source_digest}"));
+        cell
+    }
+
+    fn clear_prefix(&mut self, prefix: &[String]) {
+        let keys: Vec<String> = self
+            .field
+            .cells()
+            .filter(|(_, cell)| cell.path.starts_with(prefix))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in keys {
+            self.field.retract(&key, "cross projection update");
+        }
+    }
+
+    fn clear_scalar(&mut self, path: &[String]) {
+        let keys: Vec<String> = self
+            .field
+            .cells()
+            .filter(|(_, cell)| cell.path == path)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in keys {
+            self.field.retract(&key, "cross projection update");
+        }
+    }
+
+    fn set_scalar(
+        &mut self,
+        path: Vec<String>,
+        value: Option<&str>,
+        source: &str,
+        span: &str,
+        source_digest: &str,
+    ) {
+        self.clear_scalar(&path);
+        if let Some(value) = value {
+            self.field.observe(Self::projection_cell(
+                path,
+                value,
+                false,
+                source,
+                span,
+                source_digest,
+            ));
+        }
+    }
+
+    fn record_set(
+        &mut self,
+        id: &str,
+        attr: &str,
+        value: &str,
+        source: &str,
+        span: &str,
+        source_digest: &str,
+    ) {
+        self.field.observe(Self::projection_cell(
+            vec![
+                "cross".to_string(),
+                "node".to_string(),
+                id.to_string(),
+                attr.to_string(),
+                value.to_string(),
+            ],
+            value,
+            true,
+            source,
+            span,
+            source_digest,
+        ));
+    }
+
+    fn record_source(&mut self, source: &str, source_digest: &str) {
+        let path = vec![
+            "cross".to_string(),
+            "source".to_string(),
+            source.to_string(),
+        ];
+        self.set_scalar(path, Some(source_digest), source, "source", source_digest);
+    }
+
+    fn set_node_attr(
+        &mut self,
+        id: &str,
+        attr: &str,
+        value: Option<&str>,
+        source: &str,
+        span: &str,
+        source_digest: &str,
+    ) {
+        let path = vec![
+            "cross".to_string(),
+            "node".to_string(),
+            id.to_string(),
+            attr.to_string(),
+        ];
+        self.set_scalar(path, value, source, span, source_digest);
+    }
+
+    fn write_node(&mut self, node: &SemanticClaimNode) {
+        self.record_source(&node.source, &node.source_digest);
+        self.clear_prefix(&["cross".to_string(), "node".to_string(), node.id.clone()]);
+        self.set_node_attr(
+            &node.id,
+            "projection",
+            Some(node.projection.label()),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "subject",
+            Some(&node.subject),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "predicate",
+            Some(&node.predicate),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "object",
+            node.object.as_deref(),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "polarity",
+            Some(if node.polarity { "true" } else { "false" }),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "form_key",
+            node.form_key.as_deref(),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "source",
+            Some(&node.source),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "span",
+            Some(&node.span),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        self.set_node_attr(
+            &node.id,
+            "source_digest",
+            Some(&node.source_digest),
+            &node.source,
+            &node.span,
+            &node.source_digest,
+        );
+        for distinction in &node.distinctions {
+            self.record_set(
+                &node.id,
+                "distinction",
+                distinction,
+                &node.source,
+                &node.span,
+                &node.source_digest,
+            );
+        }
+        for atom in &node.grid_atoms {
+            self.record_set(
+                &node.id,
+                "grid_atom",
+                atom,
+                &node.source,
+                &node.span,
+                &node.source_digest,
+            );
+        }
+        for rule in &node.rules {
+            self.record_set(
+                &node.id,
+                "rule",
+                rule,
+                &node.source,
+                &node.span,
+                &node.source_digest,
+            );
+        }
+    }
+
+    fn record_member(&mut self, id: &str, kind: &str, source: &str, span: &str, digest: &str) {
+        let path = vec![
+            "cross".to_string(),
+            "member".to_string(),
+            id.to_string(),
+            "kind".to_string(),
+        ];
+        self.set_scalar(path, Some(kind), source, span, digest);
+    }
+
+    fn nodes(&self) -> BTreeMap<String, SemanticClaimNode> {
+        let mut builders: BTreeMap<String, NodeProjection> = BTreeMap::new();
+        for (_, cell) in self.field.cells() {
+            let path = &cell.path;
+            if path.len() < 4 || path[0] != "cross" || path[1] != "node" {
+                continue;
+            }
+            let id = path[2].clone();
+            let attr = path[3].as_str();
+            let node = builders.entry(id).or_default();
+            match attr {
+                "projection" => {
+                    node.projection = match cell.label.as_str() {
+                        "prose" => Some(Projection::Prose),
+                        "code" => Some(Projection::Code),
+                        _ => None,
+                    };
+                }
+                "subject" => node.subject = cell.label.clone(),
+                "predicate" => node.predicate = cell.label.clone(),
+                "object" => node.object = Some(cell.label.clone()),
+                "polarity" => node.polarity = cell.label == "true",
+                "form_key" => node.form_key = Some(cell.label.clone()),
+                "source" => node.source = cell.label.clone(),
+                "span" => node.span = cell.label.clone(),
+                "source_digest" => node.source_digest = cell.label.clone(),
+                "distinction" if path.len() >= 5 => {
+                    node.distinctions.insert(cell.label.clone());
+                }
+                "grid_atom" if path.len() >= 5 => {
+                    node.grid_atoms.insert(cell.label.clone());
+                }
+                "rule" if path.len() >= 5 => {
+                    node.rules.insert(cell.label.clone());
+                }
+                _ => {}
+            }
+        }
+        builders
+            .into_iter()
+            .filter_map(|(id, node)| {
+                Some((
+                    id.clone(),
+                    SemanticClaimNode {
+                        id,
+                        projection: node.projection?,
+                        subject: node.subject,
+                        predicate: node.predicate,
+                        object: node.object,
+                        polarity: node.polarity,
+                        distinctions: node.distinctions,
+                        form_key: node.form_key,
+                        grid_atoms: node.grid_atoms,
+                        source: node.source,
+                        span: node.span,
+                        source_digest: node.source_digest,
+                        rules: node.rules,
+                    },
+                ))
+            })
+            .collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -316,45 +650,85 @@ impl CrossLedger {
             ),
             Projection::Code => code_claim_id(source, subject),
         };
+        self.record_source(source, source_digest);
+        self.set_node_attr(
+            &id,
+            "projection",
+            Some(projection.label()),
+            source,
+            span,
+            source_digest,
+        );
+        self.set_node_attr(&id, "subject", Some(subject), source, span, source_digest);
+        self.set_node_attr(
+            &id,
+            "predicate",
+            Some(predicate),
+            source,
+            span,
+            source_digest,
+        );
+        self.set_node_attr(&id, "object", object, source, span, source_digest);
+        self.set_node_attr(
+            &id,
+            "polarity",
+            Some(if polarity { "true" } else { "false" }),
+            source,
+            span,
+            source_digest,
+        );
+        self.set_node_attr(&id, "source", Some(source), source, span, source_digest);
+        self.set_node_attr(&id, "span", Some(span), source, span, source_digest);
+        self.set_node_attr(
+            &id,
+            "source_digest",
+            Some(source_digest),
+            source,
+            span,
+            source_digest,
+        );
         let distinctions = distinctions(&format!(
             "{} {} {}",
             subject,
             predicate,
             object.unwrap_or("")
         ));
-        let claim = self
-            .nodes
-            .entry(id.clone())
-            .or_insert_with(|| SemanticClaimNode {
-                id: id.clone(),
-                projection,
-                subject: subject.to_string(),
-                predicate: predicate.to_string(),
-                object: object.map(str::to_string),
-                polarity,
-                distinctions: BTreeSet::new(),
-                form_key: None,
-                grid_atoms: BTreeSet::new(),
-                source: source.to_string(),
-                span: span.to_string(),
-                source_digest: source_digest.to_string(),
-                rules: BTreeSet::new(),
-            });
-        claim.distinctions.extend(distinctions);
-        claim.rules.insert(rule.to_string());
-        claim.source_digest = source_digest.to_string();
-        claim.span = span.to_string();
+        for distinction in &distinctions {
+            self.record_set(&id, "distinction", distinction, source, span, source_digest);
+        }
+        self.record_set(&id, "rule", rule, source, span, source_digest);
         id
     }
 
-    fn attach_prose_form(&mut self, id: &str, spec: &Spec) {
+    fn attach_prose_form(
+        &mut self,
+        id: &str,
+        spec: &Spec,
+        source: &str,
+        span: &str,
+        source_digest: &str,
+    ) {
         let member = CrossMember::spec(id.to_string(), spec.clone());
         let grid_atoms = member.grid().atoms();
-        if let Some(node) = self.nodes.get_mut(id) {
-            node.form_key = Some(spec.key());
-            node.grid_atoms = grid_atoms;
-            node.rules.insert("prose:spec".to_string());
+        self.set_node_attr(
+            id,
+            "form_key",
+            Some(&spec.key()),
+            source,
+            span,
+            source_digest,
+        );
+        self.clear_prefix(&[
+            "cross".to_string(),
+            "node".to_string(),
+            id.to_string(),
+            "grid_atom".to_string(),
+        ]);
+        for atom in grid_atoms {
+            self.record_set(id, "grid_atom", &atom, source, span, source_digest);
         }
+        self.record_set(id, "rule", "prose:spec", source, span, source_digest);
+        self.record_member(id, "spec", source, span, source_digest);
         self.forms.insert(id.to_string(), member);
     }
 
@@ -369,8 +743,7 @@ impl CrossLedger {
         if spec.claim.trim().is_empty() && spec.effects.is_empty() {
             return Err("prose spec is empty".to_string());
         }
-        self.sources
-            .insert(source.to_string(), source_digest.to_string());
+        self.record_source(source, source_digest);
         let form_key = spec.key();
         let id = format!(
             "prose:form:{source}:{span}#{:016x}",
@@ -404,7 +777,8 @@ impl CrossLedger {
             source_digest: source_digest.to_string(),
             rules,
         };
-        self.nodes.insert(id.clone(), node);
+        self.write_node(&node);
+        self.record_member(&id, "spec", source, span, source_digest);
         self.forms.insert(id, member);
         Ok(1)
     }
@@ -419,8 +793,7 @@ impl CrossLedger {
         if outcome.reading_provenance.is_empty() {
             return Err("prose reading has no provenance".to_string());
         }
-        self.sources
-            .insert(source.to_string(), source_digest.to_string());
+        self.record_source(source, source_digest);
         let specs = outcome.claim_specs(source);
         let mut added = 0usize;
         let mut attached_keys = BTreeSet::new();
@@ -439,7 +812,7 @@ impl CrossLedger {
                 source_digest,
                 "prose:claim",
             );
-            self.attach_prose_form(&id, spec);
+            self.attach_prose_form(&id, spec, source, span, source_digest);
             attached_keys.insert(spec.key());
             added += 1;
         }
@@ -477,8 +850,7 @@ impl CrossLedger {
         if function.trim().is_empty() || explanation.trim().is_empty() {
             return Err("code projection needs a function and explanation".to_string());
         }
-        self.sources
-            .insert(source.to_string(), source_digest.to_string());
+        self.record_source(source, source_digest);
         let normalized_explanation = explanation.split_whitespace().collect::<Vec<_>>().join(" ");
         self.insert_claim(
             Projection::Code,
@@ -509,8 +881,7 @@ impl CrossLedger {
         if function.trim().is_empty() || explanation.trim().is_empty() {
             return Err("code projection needs a function and explanation".to_string());
         }
-        self.sources
-            .insert(source.to_string(), source_digest.to_string());
+        self.record_source(source, source_digest);
         let normalized_explanation = explanation.split_whitespace().collect::<Vec<_>>().join(" ");
         let form_key = core.key();
         let id = code_claim_id(source, function);
@@ -535,7 +906,8 @@ impl CrossLedger {
             source_digest: source_digest.to_string(),
             rules,
         };
-        self.nodes.insert(id.clone(), node);
+        self.write_node(&node);
+        self.record_member(&id, "core", source, span, source_digest);
         self.forms.insert(id, member);
         Ok(1)
     }
@@ -558,8 +930,7 @@ impl CrossLedger {
         if spec.claim.trim().is_empty() && spec.effects.is_empty() {
             return Err("code spec is empty".to_string());
         }
-        self.sources
-            .insert(source.to_string(), source_digest.to_string());
+        self.record_source(source, source_digest);
         let normalized_explanation = explanation.split_whitespace().collect::<Vec<_>>().join(" ");
         let form_key = spec.key();
         let id = code_claim_id(source, function);
@@ -585,7 +956,8 @@ impl CrossLedger {
             source_digest: source_digest.to_string(),
             rules,
         };
-        self.nodes.insert(id.clone(), node);
+        self.write_node(&node);
+        self.record_member(&id, "contract", source, span, source_digest);
         self.forms.insert(id, member);
         Ok(1)
     }
@@ -627,8 +999,8 @@ impl CrossLedger {
         masked_connector: Option<&str>,
     ) -> Result<SemanticClaimCertificate, CrossGap> {
         let distinction = distinction.to_ascii_lowercase();
-        let prose_nodes: Vec<&SemanticClaimNode> = self
-            .nodes
+        let nodes = self.nodes();
+        let prose_nodes: Vec<&SemanticClaimNode> = nodes
             .values()
             .filter(|node| {
                 node.projection == Projection::Prose
@@ -646,8 +1018,7 @@ impl CrossLedger {
                 format!("missing link: no prose claim or form attests `{distinction}`"),
             ));
         }
-        let code_nodes: Vec<&SemanticClaimNode> = self
-            .nodes
+        let code_nodes: Vec<&SemanticClaimNode> = nodes
             .values()
             .filter(|node| {
                 node.projection == Projection::Code
@@ -736,12 +1107,34 @@ impl CrossLedger {
                     rule: "code_core_in_cross_order".to_string(),
                 },
             ];
+            let conclusion = format!("{}:{}", distinction, connector.id);
+            let mut steps = vec![
+                WitnessStep {
+                    rule: "prose_claim".to_string(),
+                    premises: vec![prose.source.clone(), prose.span.clone()],
+                    conclusion: prose.id.clone(),
+                },
+                WitnessStep {
+                    rule: "code_claim".to_string(),
+                    premises: vec![code.source.clone(), code.span.clone()],
+                    conclusion: code.id.clone(),
+                },
+            ];
+            for edge in &edges {
+                steps.push(WitnessStep {
+                    rule: edge.rule.clone(),
+                    premises: vec![edge.from.clone()],
+                    conclusion: edge.to.clone(),
+                });
+            }
+            let witness = Witness::seal("cross_claim".to_string(), conclusion, steps);
             let mut certificate = SemanticClaimCertificate {
                 distinction: distinction.clone(),
                 prose: prose.clone(),
                 code: code.clone(),
                 connector,
                 edges,
+                witness,
                 digest: String::new(),
             };
             certificate.digest = claim_certificate_digest(&certificate);
@@ -795,14 +1188,13 @@ impl CrossLedger {
     }
 
     pub fn query_shared_distinction(&self) -> Result<SemanticClaimCertificate, CrossGap> {
-        let prose: BTreeSet<String> = self
-            .nodes
+        let nodes = self.nodes();
+        let prose: BTreeSet<String> = nodes
             .values()
             .filter(|node| node.projection == Projection::Prose && self.is_current(node))
             .flat_map(|node| node.distinctions.iter().cloned())
             .collect();
-        let code: BTreeSet<String> = self
-            .nodes
+        let code: BTreeSet<String> = nodes
             .values()
             .filter(|node| node.projection == Projection::Code && self.is_current(node))
             .flat_map(|node| node.distinctions.iter().cloned())
@@ -892,12 +1284,13 @@ impl CrossLedger {
 
 fn claim_certificate_digest(certificate: &SemanticClaimCertificate) -> String {
     let text = format!(
-        "{}|{:?}|{:?}|{:?}|{:?}",
+        "{}|{:?}|{:?}|{:?}|{:?}|{}",
         certificate.distinction,
         certificate.prose,
         certificate.code,
         certificate.connector,
-        certificate.edges
+        certificate.edges,
+        certificate.witness.digest
     );
     format!("{:016x}", fnv_str(&text))
 }
@@ -1184,7 +1577,7 @@ mod tests {
                 &ambiguous,
             )
             .expect("ambiguous reading");
-        let disjunctions: Vec<&SemanticClaimNode> = forms
+        let disjunctions: Vec<SemanticClaimNode> = forms
             .claims()
             .into_iter()
             .filter(|node| {
@@ -1199,6 +1592,45 @@ mod tests {
             disjunctions.len() >= 2,
             "ambiguous readings must remain distinct forms: {disjunctions:?}"
         );
+    }
+
+    #[test]
+    fn cross_ledger_nodes_and_witness_project_from_one_field() {
+        let prose = "Anne is smart.";
+        let outcome = evaluate_document(prose, prose).expect("prose");
+        let code_spec = crate::spec::project_prose("src/lib.rs", prose).expect("code contract");
+        let mut ledger = CrossLedger::new();
+        ledger
+            .add_prose_reading("docs/claim.md", "line 1", &source_digest(prose), &outcome)
+            .expect("prose reading");
+        let before = ledger.field().digest();
+        assert_eq!(
+            Field::replay(ledger.field().events()),
+            ledger.field().clone()
+        );
+        ledger
+            .add_code_spec(
+                "src/lib.rs",
+                "line 1",
+                &source_digest("fn anne_smart() -> bool { true }"),
+                "anne_smart",
+                "Anne is smart.",
+                &code_spec,
+            )
+            .expect("code contract");
+        assert_ne!(before, ledger.field().digest());
+        assert_eq!(
+            ledger.sources().get("docs/claim.md"),
+            Some(&source_digest(prose))
+        );
+        let certificate = ledger.query_shared_distinction().expect("connector");
+        assert!(certificate.witness.is_intact());
+        assert!(ledger.replay_claim(&certificate));
+        assert!(ledger.claims().iter().any(|node| {
+            node.projection == Projection::Prose
+                && node.form_key.is_some()
+                && !node.grid_atoms.is_empty()
+        }));
     }
 
     #[test]
