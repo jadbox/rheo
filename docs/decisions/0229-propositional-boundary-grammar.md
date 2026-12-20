@@ -31,6 +31,13 @@ vocabulary or gold label enters the parser.
    same quote, and recurse on the interior. This handles nested same-quote
    claims such as `'if ..., then the statement '...' can be considered false'
    is true` without closing at the inner quote.
+6. **Content `then`, internal periods.** When no leftover `if` remains, admit
+   `then` only after a be/aux/modal/conjunction so prose such as `can then
+   enter` or `dried and then sold` is content, while malformed conditional
+   fragments still refuse. Sentence splitting ignores a `.` followed by
+   lowercase text or `, . : ;`, and trailing punctuation/space is stripped
+   repeatedly (`cleaned`), keeping `a. cost`, `. ,`, and `. . .` inside one
+   sentence.
 
 ## Evidence
 
@@ -38,14 +45,15 @@ vocabulary or gold label enters the parser.
   - `possessive_apostrophe_does_not_hide_conditional_marker`
   - `comma_conditional_prefers_quoted_consequent_over_condition_lists`
   - `correlative_either_matches_outer_or_across_nested_either`
-- Full local JustLogic validation: **1011/1050 correct** (from 866; 944 at
-  V7.0), **4 wrong definite** (all four gold-`Uncertain` rows repeat the
-  derived conclusion as the question: 138, 1254, 1747, 1326), **14 wrong
-  uncertain**, **21 refused** (from 156 after V6, 60 at V7.0). Remaining
-  refusals: 17 unparsed nested connective, 2 ambiguous disjunction, 1 empty
-  proposition, 1 missing `or` boundary. V7.1 test:
-  `nested_quoted_claim_consequent_parses_without_quote_collision`; propositional
-  **16 passed**.
+- Full local JustLogic validation: **1023/1050 correct** (from 866; 944 V7.0,
+  1011 V7.1), **4 wrong definite** (all four gold-`Uncertain` rows repeat the
+  derived conclusion as the question: 138, 1254, 1747, 1326), **15 wrong
+  uncertain**, **8 refused** (from 156 after V6, 21 at V7.1). Remaining
+  refusals: 6 unparsed nested connective, 2 ambiguous disjunction. V7.1/V7.2
+  tests: `nested_quoted_claim_consequent_parses_without_quote_collision`,
+  `content_adverb_then_is_not_a_conditional_leftover`,
+  `sentence_boundaries_keep_internal_periods_before_lowercase_or_punctuation`;
+  propositional **18 passed**.
 - FOLIO unchanged: **101/204 correct, 0 wrong definite, 81 uncertain, 22
   refusals**.
 

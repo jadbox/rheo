@@ -145,12 +145,20 @@ pub(crate) fn sentences(text: &str) -> Vec<(usize, String)> {
             }
             current.push(ch);
             if matches!(ch, '.' | '!' | '?') && quote.is_none() {
-                let next = chars.get(at + 1);
-                let boundary = (next.is_none_or(|next| next.is_whitespace())
-                    || next.is_some_and(|next| {
-                        next.is_uppercase() || *next == '\'' || *next == '"'
-                    }))
-                    && !(ch == '.' && abbreviation_before(&chars, at));
+                let mut look = at + 1;
+                while let Some(next) = chars.get(look)
+                    && next.is_whitespace()
+                {
+                    look += 1;
+                }
+                let next_significant = chars.get(look).copied();
+                let boundary = match next_significant {
+                    None => true,
+                    Some('.') | Some(',') | Some(':') | Some(';') => false,
+                    Some(next) => {
+                        next.is_uppercase() || next == '\'' || next == '"' || next == '('
+                    }
+                } && !(ch == '.' && abbreviation_before(&chars, at));
                 if boundary {
                     let sentence = current.trim();
                     if !sentence.is_empty() {
@@ -526,7 +534,7 @@ fn sat_solve(clauses: &[Vec<i32>], assign: &mut [i8]) -> bool {
 // ---------------------------------------------------------------- parser
 
 fn cleaned(input: &str) -> String {
-    let mut text = input.trim().trim_end_matches(['.', '!', '?']).trim();
+    let mut text = input.trim().trim_end_matches(['.', '!', '?', ' ']).trim();
     loop {
         let next = strip_matching_quotes(text);
         if next.len() == text.len() {
@@ -641,12 +649,64 @@ fn split_ci_once<'a>(text: &'a str, delimiter: &str) -> Option<(&'a str, &'a str
     ))
 }
 
+fn only_adverbial_then(lower: &str) -> bool {
+    let mut rest = lower;
+    while let Some(at) = rest.find(" then ") {
+        let before = rest[..at].trim_end();
+        let previous = before
+            .split_whitespace()
+            .next_back()
+            .unwrap_or("")
+            .trim_matches(',');
+        let adverbial = matches!(
+            previous,
+            "is" | "are"
+                | "was"
+                | "were"
+                | "be"
+                | "been"
+                | "am"
+                | "can"
+                | "could"
+                | "may"
+                | "might"
+                | "must"
+                | "will"
+                | "would"
+                | "should"
+                | "shall"
+                | "do"
+                | "does"
+                | "did"
+                | "has"
+                | "have"
+                | "had"
+                | "and"
+                | "but"
+                | "so"
+        );
+        if !adverbial {
+            return false;
+        }
+        rest = &rest[at + " then ".len()..];
+    }
+    true
+}
+
 fn canonical_atom(text: &str) -> Result<String, String> {
     let text = cleaned(text);
     let lower = format!(" {} ", text.to_ascii_lowercase());
+    let has_if = lower.split_whitespace().any(|word| word == "if");
+    if has_if {
+        for marker in [", then ", " then "] {
+            if lower.contains(marker) {
+                return Err("unparsed logical connective in proposition".to_string());
+            }
+        }
+    } else if !only_adverbial_then(&lower) {
+        return Err("unparsed logical connective in proposition".to_string());
+    }
     for marker in [
-        ", then ",
-        " then ",
         " or either ",
         " it follows that ",
         " it can be inferred that ",
@@ -1226,6 +1286,33 @@ mod tests {
         let text = "Whenever it is true that it rains, 'if the ground is wet, then the statement 'the door is open' can be considered false' is true.\nIt rains.\nThe ground is wet.";
         let outcome = evaluate_document(text, "The door is open.").expect("nested quoted claim");
         assert_eq!(outcome.truth, Truth::False);
+    }
+
+    #[test]
+    fn content_adverb_then_is_not_a_conditional_leftover() {
+        let text = "Provided that nonpotable substances can then enter the potable water system, we know that atheists often use a similar argument to undermine theism.";
+        let outcome = evaluate_document(
+            text,
+            "Atheists often use a similar argument to undermine theism.",
+        )
+        .expect("can then");
+        assert_eq!(outcome.truth, Truth::Uncertain);
+        let text = "Provided that natural buttermilk is dried and then sold to pancake companies, we know that atheists often use a similar argument to undermine theism.";
+        let outcome = evaluate_document(
+            text,
+            "Atheists often use a similar argument to undermine theism.",
+        )
+        .expect("and then");
+        assert_eq!(outcome.truth, Truth::Uncertain);
+    }
+
+    #[test]
+    fn sentence_boundaries_keep_internal_periods_before_lowercase_or_punctuation() {
+        let parts = sentences("The a. cost is high. Next is one.");
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert!(parts[0].1.contains("a. cost"), "{parts:?}");
+        let parts = sentences("Provided that the lamp is on. , we know that the door is open.");
+        assert_eq!(parts.len(), 1, "{parts:?}");
     }
 
     #[test]

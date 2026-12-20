@@ -977,3 +977,18 @@ tier, scope, interval, or order level.
   refused** (was 60); remaining refusals: 17 unparsed nested connective, 2
   ambiguous disjunction, 1 empty proposition, 1 missing `or` boundary. FOLIO
   unchanged **101/204 correct, 0 wrong definite, 81 uncertain, 22 refusals**.
+
+- `[x]` **V7.2 — Content `then` and internal periods.** Allow `then` as
+  content only when no conditional `if` is left and its predecessor is a
+  be/aux/modal/conjunction; otherwise keep refusing leftover conditional
+  markers. Fix sentence splitting so `.` followed by lowercase text or
+  punctuation (`,`, `.`, `:`, `;`) is internal, and trim repeated trailing
+  punctuation/space in `cleaned`. Falsifiers:
+  `propositional::tests::content_adverb_then_is_not_a_conditional_leftover`,
+  `propositional::tests::sentence_boundaries_keep_internal_periods_before_lowercase_or_punctuation`;
+  `propositional` **18 passed**. Full local JustLogic validation
+  **1023/1050 correct** (was 1011), **4 wrong definite** (same four
+  same-proposition artifacts), **15 wrong uncertain**, **8 refused** (was 21);
+  remaining refusals: 6 unparsed nested connective, 2 ambiguous disjunction.
+  FOLIO unchanged **101/204 correct, 0 wrong definite, 81 uncertain, 22
+  refusals**.
