@@ -14,9 +14,28 @@ const DEFAULT_TIMEOUT: u64 = 180;
 /// one-second frames. A longer clip refuses; trim it first.
 const MAX_VIDEO_SECONDS: f64 = 4.0;
 const MAX_VIDEO_FRAMES: usize = 4;
-const MAX_FRAMES_PER_REQUEST: usize = 2;
+/// Two-frame panel review is implemented below but disabled for now. Flip this
+/// switch to re-enable two-frame strips, roles, and comparison prompts; the
+/// active request limit follows it.
+const TWO_FRAME_PANELS_ENABLED: bool = false;
+pub(crate) const MAX_FRAMES_PER_REQUEST: usize = if TWO_FRAME_PANELS_ENABLED { 2 } else { 1 };
 const IMAGE_MAX_TOKENS: u32 = 2048;
-const PANEL_LIMIT: &str = "Rheo image assessment accepts one or two frames max per request";
+
+pub(crate) fn panel_limit() -> &'static str {
+    if TWO_FRAME_PANELS_ENABLED {
+        "Rheo image assessment accepts one or two frames max per request"
+    } else {
+        "Rheo image assessment accepts one frame per request (two-frame review is disabled)"
+    }
+}
+
+pub(crate) fn panel_choices() -> &'static str {
+    if TWO_FRAME_PANELS_ENABLED {
+        "1, 2, or 2x1"
+    } else {
+        "1"
+    }
+}
 
 const ROLE: &str =
     "You are a careful visual scene analyst. Assess this image for a general reader.";
@@ -689,7 +708,7 @@ fn roles_arg(args: &[String]) -> Result<Vec<String>, String> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Grid {
+pub(crate) struct Grid {
     cols: usize,
     rows: usize,
 }
@@ -702,6 +721,45 @@ impl Grid {
     }
 }
 
+/// Parse a panel grid string. The two-frame shape (2 or 2x1) stays parsed so
+/// it can be re-enabled with `TWO_FRAME_PANELS_ENABLED`; while the switch is
+/// off the active frame limit rejects it by name.
+pub(crate) fn parse_panel_grid(value: &str) -> Result<Grid, String> {
+    let value = value.trim();
+    let (cols, rows) = match value.split_once('x').or_else(|| value.split_once('X')) {
+        Some((cols, rows)) => (cols, rows),
+        None => (value, "1"),
+    };
+    let parse = |part: &str| {
+        part.parse::<usize>().map_err(|_| {
+            format!(
+                "{}: `panels` needs {} (got `{value}`)",
+                panel_limit(),
+                panel_choices()
+            )
+        })
+    };
+    let cols = parse(cols)?;
+    let rows = parse(rows)?;
+    // Panel review is implemented up to a two-frame strip, left to right; the
+    // active frame limit below disables two frames when the switch is off.
+    if cols < 1 || rows < 1 || cols > 2 || rows > 1 {
+        return Err(format!(
+            "{}: `panels` got `{value}` (use {})",
+            panel_limit(),
+            panel_choices()
+        ));
+    }
+    if cols * rows > MAX_FRAMES_PER_REQUEST {
+        return Err(format!(
+            "{}: `panels` got `{value}` (use {})",
+            panel_limit(),
+            panel_choices()
+        ));
+    }
+    Ok(Grid { cols, rows })
+}
+
 fn panels_arg(args: &[String]) -> Result<Grid, String> {
     let value = args
         .windows(2)
@@ -712,24 +770,7 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
     let Some(value) = value else {
         return Ok(Grid::ONE);
     };
-    let (cols, rows) = match value.split_once('x').or_else(|| value.split_once('X')) {
-        Some((cols, rows)) => (cols, rows),
-        None => (value.as_str(), "1"),
-    };
-    let parse = |part: &str| {
-        part.parse::<usize>()
-            .map_err(|_| format!("{PANEL_LIMIT}: `--panels` needs 1, 2, or 2x1 (got `{value}`)"))
-    };
-    let cols = parse(cols)?;
-    let rows = parse(rows)?;
-    // Panel review is experimental and limited to a two-frame strip. The
-    // ordering rule is therefore only left to right.
-    if cols < 1 || rows < 1 || cols > 2 || rows > 1 {
-        return Err(format!(
-            "{PANEL_LIMIT}: `--panels` got `{value}` (use 1, 2, or 2x1)"
-        ));
-    }
-    Ok(Grid { cols, rows })
+    parse_panel_grid(&value)
 }
 
 pub(crate) fn command_exists(program: &str) -> bool {
@@ -938,7 +979,8 @@ fn run(
         let frames = cols * rows;
         if frames > MAX_FRAMES_PER_REQUEST {
             return Err(format!(
-                "image appears to be a composite of multiple frames (at least {frames} detected: {cols}x{rows}); {PANEL_LIMIT} — split it into one- or two-frame images first"
+                "image appears to be a composite of multiple frames (at least {frames} detected: {cols}x{rows}); {} — split it into single-frame images first",
+                panel_limit()
             ));
         }
     }
@@ -981,7 +1023,11 @@ fn run(
         );
     }
     if !roles.is_empty() {
-        return Err("`--roles` needs panels (use --panels N or COLSxROWS)".to_string());
+        return Err(if TWO_FRAME_PANELS_ENABLED {
+            "`--roles` needs panels (use --panels N or COLSxROWS)".to_string()
+        } else {
+            "`--roles` is for two-frame panels, which are disabled; only one frame is accepted per request".to_string()
+        });
     }
     let (assessment, boxes) = assess_image(
         &file, dimensions, question, None, &backend, timeout, region, None,
@@ -2582,7 +2628,7 @@ fn labelled(content: &str, key: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-/// Detect a regular tiled contact sheet/composite of more than two frames.
+/// Detect a regular tiled contact sheet/composite above the active frame limit.
 ///
 /// The scan decodes one small luma raster with ffmpeg (longest side 512),
 /// projects column/row boundary differences, and accepts only an equal grid
@@ -3026,7 +3072,30 @@ mod tests {
     }
 
     #[test]
-    fn composite_grid_detects_a_2x2_tiles_and_allows_a_2x1_strip() {
+    fn single_frame_panels_are_accepted_and_two_frame_panels_stay_disabled() {
+        assert_eq!(parse_panel_grid("1"), Ok(Grid::ONE));
+        assert_eq!(parse_panel_grid("1x1"), Ok(Grid::ONE));
+        for value in ["2", "2x1", "2X1", "3", "2x2"] {
+            let error = parse_panel_grid(value).expect_err(value);
+            assert!(error.contains("accepts one frame per request"), "{error}");
+            assert!(error.contains("two-frame review is disabled"), "{error}");
+        }
+    }
+
+    #[test]
+    fn two_frame_prompt_logic_is_retained_behind_the_disabled_switch() {
+        let grid = Grid { cols: 2, rows: 1 };
+        let roles = vec!["source".to_string(), "render".to_string()];
+        let prompt =
+            build_comparison_review_prompt("Compare the panels.", Some((64, 32)), grid, &roles);
+        assert!(prompt.contains("LEFT panel"), "{prompt}");
+        assert!(prompt.contains("RIGHT panel"), "{prompt}");
+        assert!(prompt.contains("role: `source`"), "{prompt}");
+        assert!(prompt.contains("role: `render`"), "{prompt}");
+    }
+
+    #[test]
+    fn composite_grid_detects_tiled_and_two_frame_strips() {
         let (w, h) = (128usize, 64usize);
         let mut strip = vec![0u8; w * 3 * h];
         for y in 0..h {
@@ -3039,7 +3108,7 @@ mod tests {
                 strip[i + 2] = value;
             }
         }
-        assert_eq!(detect_composite_grid(w, h, &strip), None);
+        assert_eq!(detect_composite_grid(w, h, &strip), Some((2, 1)));
         let mut grid = vec![0u8; w * 3 * h];
         for y in 0..h {
             for x in 0..w {

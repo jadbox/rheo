@@ -7807,9 +7807,8 @@ by the server at 6 fps with 1024 image tokens and a 32k context (the one-shot
 fallback samples up to four frames); a longer clip refuses (trim it first).
 An image or video source with any question is the focused assessment:
 `rheo ask <image.jpg|png> "Analyze this frame for clipping."`.
-`--panels 2` splits an image contact sheet into two equal columns and assesses
-each; one or two frames max per request (more than two refuses). `--roles a,b`
-labels the two panels left to right.
+Only one frame is accepted per request (two-frame panel review is disabled for
+now; `--panels 2`/`2x1` and `--roles` refuse).
 
 Tool calls, plans, and prose edits (JSON in the question):
       {{"tool":"read","arguments":{{"filePath":"a.md"}}}}   execute a local read/grep/glob

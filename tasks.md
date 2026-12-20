@@ -660,3 +660,16 @@
     **457/500** (43 NAF-dependent) and consistency-checked closed-world
     **500/500**, 0 refused, 500 replayed; clippy `-D warnings` clean; MCP and
     service restarted.
+
+- `[x]` **V4.33 — Single-frame image review default.** Lower the active image
+  request limit to one frame while retaining the two-frame panel split,
+  roles, comparison prompt, and composite logic behind
+  `TWO_FRAME_PANELS_ENABLED = false`; `--panels 2`/`2x1`, MCP `panels: 2`,
+  `RHEO_VISION_PANELS=2`, `--roles`, and detected multi-frame composites refuse
+  by name before vision runs. CLI and MCP share one panel parser/limit.
+  - **Evidence.** `image::tests` **23 passed** (single-frame parser/refusal and
+    retained two-frame prompt tests); `rheo-cli --test image` **16 passed**;
+    `operations::tests` **8 passed**; `--test mcp` 33/34 passed (the one
+    failure is the pre-existing global-library fallback in
+    `missing_explicit_code_paths_refuse_instead_of_reading_the_library`);
+    self-dogfood **4 passed**; clippy `-D warnings` clean.

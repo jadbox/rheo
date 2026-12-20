@@ -3,6 +3,11 @@
 Status: landed 2026-12-12. MCP tool names renamed 2026-12-14 to `ask`,
 `edit`, `optimize`, `summarize`, and `inspect_media`; older `rheo_*` names
 elsewhere in this record are historical and are accepted for one release.
+**Single-frame default (2026-12-20):** two-frame panel review is retained in
+the code behind `TWO_FRAME_PANELS_ENABLED = false` but disabled; only one frame
+is accepted per request, `--panels 2`/`2x1`, MCP `panels: 2`, `--roles`, and
+two-panel comparisons refuse by name, and a detected composite over one frame
+refuses.
 
 `rheo ask "assess <image.jpg|png>"` (also `inspect`, the source-first
 `ask image.png "assess this"`, and MCP `inspect_media`) runs a local
@@ -64,8 +69,8 @@ the three sections, not repeat the summary. `rheo ask shot.png "Analyze this
 frame for clipping."` and MCP `ask { source: "shot.png", question: "…" }`
 are the same path; `inspect_media { path, question?, panels?, region?, roles?, root }` is the
 shortcut: no question is the canned overall/objects/oddities review, a question
-focuses it, `panels: 2` splits a contact sheet into two columns, `roles` labels
-the two panels left to right, and `region` scopes the focus to one pixel box.
+focuses it, `region` scopes the focus to one pixel box, and two-frame `panels`/
+`roles` are retained but disabled (`panels: 2` refuses by name).
 
 Every box is validated against the frame; impossible coordinates are appended
 as `box check: N of M boxes out of frame`, never trusted. A focused question
@@ -74,26 +79,28 @@ uncertain).
 
 `--panels 2` crops the image into two equal columns with ffmpeg, assesses each
 with a panel-local coordinate instruction, and validates boxes per panel. That
-is the supported experimental form; **one or two frames max per request** —
-`--panels`, MCP `panels`, or `panels` on `ask` with any value above two refuses
-by name instead of silently dropping the argument. A fast luma grid check
-(`composite_grid`, one ffmpeg decode at longest side 512) also refuses a
-tiled contact sheet/composite with more than two frames when no panel argument
-was supplied. The crops are independent: each prompt says the other panel is
-not visible, so a comparison-cued question (`compare`, `comparison`, `versus`,
-`vs`, `differ`, `same`, `match`, `contrast`, `similar`, `both panels`, `which
-panel`, `pairwise`) refuses by name rather than returning two descriptions as a
-verdict. This is a cue list, not a semantic proof; an unlisted comparison
-question still gets two independent descriptions. The model still often emits
-sheet-sized boxes per panel, so the box check stays essential.
+code path is retained but **disabled** while `TWO_FRAME_PANELS_ENABLED = false`;
+one frame is the active limit — `--panels`, MCP `panels`, or `panels` on `ask`
+with any value above one refuses by name instead of silently dropping the
+argument. A fast luma grid check (`composite_grid`, one ffmpeg decode at longest
+side 512) also refuses a tiled contact sheet/composite with more than one
+frame when no panel argument was supplied. When two-frame review is re-enabled,
+the crops remain independent and a comparison-cued question (`compare`,
+`comparison`, `versus`, `vs`, `differ`, `same`, `match`, `contrast`, `similar`,
+`both panels`, `which panel`, `pairwise`) refuses by name rather than returning
+two descriptions as a verdict. This is a cue list, not a semantic proof; an
+unlisted comparison question still gets two independent descriptions. The
+model still often emits sheet-sized boxes per panel, so the box check stays
+essential.
 
 `--region x1,y1,x2,y2` (MCP `region`) states the reviewer's focus box in
 full-image pixels: the model marks a defect outside it as `outside the region`.
 A region with panels is refused, as is a box outside the frame; neither is
 silently clipped. `--roles a,b` (MCP `roles`) gives the two panels their kinds
-left to right, so a photo and a render tile are not read as one kind; the count
-must match the two panels. A 4x2 contact sheet is not a two-panel strip: review
-single frames, because a mixed strip can still conflate the kinds.
+left to right when two-frame review is enabled, so a photo and a render tile
+are not read as one kind; the count must match the two panels. A 4x2 contact
+sheet is not a two-panel strip: review single frames, because a mixed strip can
+still conflate the kinds.
 
 The model is capped at 1024 tokens, `--temp 0.1`, `-ngl 99`, flash attention,
 and a 1024 minimum image-token budget. The server uses one slot and a 32768

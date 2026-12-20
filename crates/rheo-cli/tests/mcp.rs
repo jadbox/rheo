@@ -1829,7 +1829,7 @@ fn rheo_inspect_img_names_the_root_for_a_relative_path() {
             "method":"tools/call",
             "params":{
                 "name":"rheo_inspect_img",
-                "arguments":{"path":"out/nope.png","panels":2}
+                "arguments":{"path":"out/nope.png","panels":1}
             }
         }),
     ] {
@@ -1862,7 +1862,10 @@ fn rheo_inspect_img_accepts_a_question() {
     std::fs::create_dir_all(&dir).expect("dir");
     std::fs::write(
         dir.join("shot.png"),
-        PANELS_PNG,
+        [
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D',
+            b'R', 0, 0, 0, 1, 0, 0, 0, 1,
+        ],
     )
     .expect("image");
     let model = dir.join("model.gguf");
@@ -1902,8 +1905,6 @@ fn rheo_inspect_img_accepts_a_question() {
                 "arguments":{
                     "path":"shot.png",
                     "question":"Check the door for clipping.",
-                    "panels":2,
-                    "roles":["observed","dissolve"],
                     "root":dir.to_string_lossy()
                 }
             }
@@ -1923,19 +1924,16 @@ fn rheo_inspect_img_accepts_a_question() {
         .as_str()
         .unwrap_or_default();
     assert!(text.contains("A test scene with a door."), "{text}");
-    assert!(text.contains("panels: 2 (32x32)"), "{text}");
-    assert!(text.contains("## panel 1/2"), "{text}");
-    assert!(text.contains("## panel 2/2"), "{text}");
+    assert!(!text.contains("panels:"), "{text}");
     let seen = std::fs::read_to_string(&capture).expect("capture");
     assert!(seen.contains("Check the door for clipping."), "{seen}");
-    assert!(seen.contains("This panel's role: dissolve"), "{seen}");
     assert!(seen.contains("OVERALL"), "{seen}");
     assert!(seen.contains("FOCUS CHECK"), "{seen}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn mcp_rejects_more_than_two_composite_frames() {
+fn mcp_refuses_multi_frame_panels_while_disabled() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .env("RHEO_MCP_LOG", "0")
@@ -1953,6 +1951,15 @@ fn mcp_rejects_more_than_two_composite_frames() {
             "method":"tools/call",
             "params":{
                 "name":"inspect_media",
+                "arguments":{"path":"sheet.png","panels":2}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":3,
+            "method":"tools/call",
+            "params":{
+                "name":"inspect_media",
                 "arguments":{"path":"sheet.png","panels":4}
             }
         }),
@@ -1962,17 +1969,23 @@ fn mcp_rejects_more_than_two_composite_frames() {
     drop(stdin);
     let output = child.wait_with_output().expect("rheo-mcp output");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let response: Value = stdout
+    let responses: Vec<Value> = stdout
         .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("json response"))
-        .find(|response: &Value| response["id"] == 2)
-        .expect("response");
-    let message = response["error"]["message"].as_str().unwrap_or_default();
-    assert!(
-        message.contains("one or two frames max per request"),
-        "{response}"
-    );
+        .collect();
+    for id in [2, 3] {
+        let response = responses
+            .iter()
+            .find(|response| response["id"] == id)
+            .expect("response");
+        let message = response["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("accepts one frame per request")
+                && message.contains("two-frame review is disabled"),
+            "{response}"
+        );
+    }
 }
 
 #[test]

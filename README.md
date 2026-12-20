@@ -578,9 +578,10 @@ global inspection slots bound llama.cpp calls across processes. OpenAI
 `image_url`/`input_image` base64 data URLs, `image` source blocks, or
 `file`/`input_file` image parts; the service saves them under `uploads/`,
 inherits them for follow-ups, and routes them to the same advisory two-pass
-review. Remote image URLs are refused rather than fetched. Panel counts above
-two, or a tiled composite over two frames, refuse. This is advisory observation,
-never attested reasoning.
+review. Remote image URLs are refused rather than fetched. One frame per
+request is accepted; two-frame panel review is disabled for now, and a tiled
+composite over one frame refuses. This is advisory observation, never attested
+reasoning.
 
 ## Two hemispheres, one agent
 
@@ -1253,13 +1254,13 @@ anchored to visible cues (palette, lighting, materials, era cues). Two global
 llama.cpp inspection slots bound concurrent CLI/MCP/service calls; a queued
 call waits in FIFO order.
 
-A question with an image is the focus (`assess <path> for clipping`). One or
-two frames max per request: `--panels 2` splits a two-column strip; `--roles
-a,b` labels them; `--region x1,y1,x2,y2` scopes one box. Each crop is assessed
-on its own; a comparison question refuses. Higher panel counts refuse, and a
-fast grid check refuses a tiled composite of more than two frames (MCP `panels`
-above two also refuses instead of silently dropping it). MCP `inspect_media` is
-the shortcut.
+A question with an image is the focus (`assess <path> for clipping`). One frame
+per request is accepted: two-frame panel review (`--panels 2`/`2x1`, `--roles`,
+and comparison prompts) is kept in the code but disabled for now and refuses by
+name. `--panels 1` is the single-frame default; `--region x1,y1,x2,y2` scopes
+one box. Higher panel counts refuse, and a fast grid check refuses a tiled
+composite of multiple frames (MCP `panels` above one also refuses instead of
+silently dropping it). MCP `inspect_media` is the shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
