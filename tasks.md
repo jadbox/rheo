@@ -739,3 +739,24 @@
     self-dogfood **5 passed**, including own whitepaper universal lowering;
     ProofWriter **3 passed**; clippy `-D warnings` clean; FOLIO/ProofWriter
     semantics unchanged.
+
+- `[x]` **V4.38 — Causal active-information cross-projection answer.**
+  Add `CrossLedger::query_claim_distinction_masked` so the same bounded query
+  can run with one connector id masked. Add `rheo_host::cross_answer`:
+  `answer_cross_projection` builds one real `rheo_effect::Envelope` carrying
+  the certified connector, common atoms, typed derivation edges/path, both
+  source spans and source digests, and the certificate digest. The baseline
+  envelope is compared with the masked-counterfactual envelope: changed digest
+  → `causal` receipt naming changed artifacts; unchanged digest → `advisory`
+  receipt with no changed artifacts. `replay_cross_answer` rebuilds the fresh
+  answer, verifies the baseline digest and causal/advisory invariants, and
+  rejects stale source digests or tampered receipts.
+  - **Evidence.** `rheo-host --lib cross_answer` **2 passed** (causal envelope
+    + stale replay rejection; unused connector advisory + refusal replay);
+    `cross_ledger` **6 passed** (masked connector counterfactual); self-dogfood
+    **5 passed** (own `active_rules` causal envelope/receipt, unused connector
+    advisory, stale ledger replay rejection); first-order **37 passed**;
+    ProofWriter **3 passed**; clippy `-D warnings` clean. Verification gates
+    preserved: FOLIO **99/204 correct, 0 wrong definite, 77 uncertain, 28
+    refusals**; ProofWriter dev slice open-world **181/199** (18 NAF-dependent),
+    closed-world **199/199**, 0 refused, 199 replayed.

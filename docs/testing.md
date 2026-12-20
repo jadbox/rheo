@@ -129,7 +129,12 @@ connectors return an `ambiguous_connector` frontier naming the competing
 connectors; and a lawful own mechanism/code pair answers only through the
 shared `cross_order` connector with a replayable certificate carrying the
 connector atoms, typed edges, source spans, and source digests. Certificates
-replay through `query_claim_distinction`/`replay_claim`.
+replay through `query_claim_distinction`/`replay_claim`. The causal
+active-information gate routes the same bounded query through a real
+`rheo_effect::Envelope` carrying the connector, derivation path, and source
+spans/digests; masking the selected connector changes the envelope digest
+(`causal`), masking an unused connector leaves it unchanged (`advisory`), and
+`replay_cross_answer` rejects stale digests or tampered receipts.
 
 ```bash
 cargo test -p rheo-cli --test self_dogfood

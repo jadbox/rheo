@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 pub mod clarify;
 pub mod cmd_help;
 pub mod conversation;
+pub mod cross_answer;
 pub mod doc_outline;
 pub mod docdrift;
 mod documents;

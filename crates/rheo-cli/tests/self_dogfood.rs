@@ -355,6 +355,42 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
     assert_eq!(auto.connector.rule, "cross_order_highest");
     assert!(ledger.replay_claim(&auto));
 
+    let answer = rheo_host::cross_answer::answer_cross_projection(&ledger, "rules", None);
+    assert_eq!(answer.receipt.status, "causal");
+    assert!(answer.receipt.causal);
+    assert_ne!(
+        answer.receipt.baseline_digest,
+        answer.receipt.counterfactual_digest
+    );
+    assert!(
+        answer
+            .receipt
+            .changed_artifacts
+            .iter()
+            .any(|artifact| artifact.starts_with("connector:"))
+    );
+    let rendered = answer.envelope.render();
+    assert!(rendered.contains(&certificate.connector.id), "{rendered}");
+    assert!(rendered.contains("active_rules"), "{rendered}");
+    assert!(rendered.contains("local_frame.rs"), "{rendered}");
+    assert!(rendered.contains("prose_spec_in_cross_order"), "{rendered}");
+    assert!(rendered.contains("code_core_in_cross_order"), "{rendered}");
+    assert!(rheo_host::cross_answer::replay_cross_answer(
+        &ledger, &answer
+    ));
+    let unused =
+        rheo_host::cross_answer::answer_cross_projection(&ledger, "rules", Some("cross_unused"));
+    assert_eq!(unused.receipt.status, "advisory");
+    assert!(!unused.receipt.causal);
+    assert_eq!(
+        unused.receipt.baseline_digest,
+        unused.receipt.counterfactual_digest
+    );
+    assert!(unused.receipt.changed_artifacts.is_empty());
+    assert!(rheo_host::cross_answer::replay_cross_answer(
+        &ledger, &unused
+    ));
+
     let mut ambiguous = ledger.clone();
     ambiguous
         .add_code_core(
@@ -386,6 +422,9 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
         )
         .expect("changed code form");
     assert!(!changed.replay_claim(&certificate));
+    assert!(!rheo_host::cross_answer::replay_cross_answer(
+        &changed, &answer
+    ));
 }
 
 #[test]

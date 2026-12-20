@@ -615,6 +615,17 @@ impl CrossLedger {
         &self,
         distinction: &str,
     ) -> Result<SemanticClaimCertificate, CrossGap> {
+        self.query_claim_distinction_masked(distinction, None)
+    }
+
+    /// Query the same ledger while masking one connector id. The counterfactual
+    /// is used by the answer-envelope receipt: a connector that does not alter
+    /// the envelope digest is advisory, never causal.
+    pub fn query_claim_distinction_masked(
+        &self,
+        distinction: &str,
+        masked_connector: Option<&str>,
+    ) -> Result<SemanticClaimCertificate, CrossGap> {
         let distinction = distinction.to_ascii_lowercase();
         let prose_nodes: Vec<&SemanticClaimNode> = self
             .nodes
@@ -658,6 +669,7 @@ impl CrossLedger {
             Vec::new();
         let mut refusals = Vec::new();
         let mut saw_form_pair = false;
+        let mut masked_skipped = false;
         for prose in &prose_nodes {
             if !self.forms.contains_key(&prose.id) {
                 continue;
@@ -669,10 +681,18 @@ impl CrossLedger {
                 saw_form_pair = true;
                 match self.join_pair(&prose.id, &code.id) {
                     Some(PairJoin::Found(connector)) => {
-                        candidates.push((*prose, *code, connector));
+                        if masked_connector == Some(connector.id.as_str()) {
+                            masked_skipped = true;
+                        } else {
+                            candidates.push((*prose, *code, connector));
+                        }
                     }
                     Some(PairJoin::Frontier(connectors)) => {
                         for connector in connectors {
+                            if masked_connector == Some(connector.id.as_str()) {
+                                masked_skipped = true;
+                                continue;
+                            }
                             candidates.push((*prose, *code, connector));
                         }
                     }
@@ -726,6 +746,19 @@ impl CrossLedger {
             };
             certificate.digest = claim_certificate_digest(&certificate);
             return Ok(certificate);
+        }
+        if masked_skipped && refusals.is_empty() {
+            return Err(gap(
+                CrossGapKind::NoLawfulConnector,
+                None,
+                &distinction,
+                None,
+                Vec::new(),
+                format!(
+                    "no lawful cross-projection connector: connector `{}` is masked in this counterfactual",
+                    masked_connector.unwrap_or_default()
+                ),
+            ));
         }
         if !refusals.is_empty() {
             refusals.sort();
@@ -940,6 +973,41 @@ mod tests {
             )
             .expect("changed code form");
         assert!(!changed.replay_claim(&certificate));
+    }
+
+    #[test]
+    fn masking_a_selected_connector_removes_only_that_counterfactual() {
+        let prose = "returns 1 when x > 10; otherwise 0";
+        let spec = crate::spec::project_prose("doc.md", prose).expect("prose spec");
+        let core = crate::synth_body::body_from_spec(&spec)
+            .expect("body")
+            .lower();
+        let mut ledger = CrossLedger::new();
+        ledger
+            .add_prose_spec("doc.md", "line 1", &source_digest(prose), &spec)
+            .expect("prose form");
+        ledger
+            .add_code_core(
+                "src/lib.rs",
+                "line 1",
+                &source_digest("fn classify() {}"),
+                "classify",
+                "`classify` returns `1` when `x > 10`; otherwise `0`.",
+                &core,
+            )
+            .expect("code form");
+        let certificate = ledger
+            .query_claim_distinction("otherwise")
+            .expect("baseline connector");
+        let masked = ledger
+            .query_claim_distinction_masked("otherwise", Some(&certificate.connector.id))
+            .expect_err("masked connector");
+        assert_eq!(masked.kind, CrossGapKind::NoLawfulConnector);
+        assert!(masked.detail.contains("masked in this counterfactual"));
+        let untouched = ledger
+            .query_claim_distinction_masked("otherwise", Some("cross_unused"))
+            .expect("unrelated mask leaves the connector");
+        assert_eq!(untouched, certificate);
     }
 
     #[test]
