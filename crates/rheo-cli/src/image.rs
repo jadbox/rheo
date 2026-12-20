@@ -69,8 +69,23 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
         .windows(2)
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
-    if vision_references(args, root.as_deref()).len() > 1 {
-        return Err(MULTIPLE_MEDIA_DENIED.to_string());
+    let positionals = positional_args(args);
+    let (leading, leading_question) = leading_vision_paths(&positionals);
+    if leading.len() > 1 {
+        if leading.iter().any(|path| has_video_extension(path)) {
+            return Err("media review accepts one video at a time; pass images as separate paths".to_string());
+        }
+        return run_images(
+            &leading,
+            root.as_deref(),
+            json,
+            timeout,
+            &leading_question,
+            panels,
+            region,
+            &roles,
+        )
+        .map(Some);
     }
     // Verb-first: `assess <path>`, with an optional trailing question.
     for arg in args {
@@ -181,14 +196,24 @@ pub(crate) fn inspect_media_command(args: &[String]) -> Result<ExitCode, String>
         .windows(2)
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
-    if vision_references(args, root.as_deref()).len() > 1 {
-        return Err(MULTIPLE_MEDIA_DENIED.to_string());
+    let positionals = positional_args(args);
+    let (leading, question) = leading_vision_paths(&positionals);
+    if leading.is_empty() {
+        let path =
+            first_positional(args).ok_or_else(|| "inspect_media: `path` is required".to_string())?;
+        let path = unquote_path(path).to_string();
+        return Err(format!(
+            "inspect_media supports .jpg, .jpeg, .png, .mp4, and .webm; `{path}` is not one"
+        ));
     }
-    let path =
-        first_positional(args).ok_or_else(|| "inspect_media: `path` is required".to_string())?;
-    let path = unquote_path(path).to_string();
-    let question = question_from_args(args, &path);
-    if has_video_extension(&path) {
+    if leading.iter().any(|path| has_video_extension(path)) {
+        if leading.len() > 1 {
+            return Err(
+                "media review accepts one video at a time; pass images as separate paths"
+                    .to_string(),
+            );
+        }
+        let path = &leading[0];
         if panels.count() > 1 {
             return Err("`--panels` is for images; a video is sampled frame by frame".to_string());
         }
@@ -197,15 +222,22 @@ pub(crate) fn inspect_media_command(args: &[String]) -> Result<ExitCode, String>
                 "`--roles` is for image panels; a video is sampled frame by frame".to_string(),
             );
         }
-        return run_video(&path, root.as_deref(), json, timeout, &question, region);
+        return run_video(path, root.as_deref(), json, timeout, &question, region);
     }
-    if !has_image_extension(&path) {
-        return Err(format!(
-            "inspect_media supports .jpg, .jpeg, .png, .mp4, and .webm; `{path}` is not one"
-        ));
+    if leading.len() > 1 {
+        return run_images(
+            &leading,
+            root.as_deref(),
+            json,
+            timeout,
+            &question,
+            panels,
+            region,
+            &roles,
+        );
     }
     run(
-        &path,
+        &leading[0],
         root.as_deref(),
         json,
         timeout,
@@ -214,6 +246,46 @@ pub(crate) fn inspect_media_command(args: &[String]) -> Result<ExitCode, String>
         region,
         &roles,
     )
+}
+
+fn positional_args(args: &[String]) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut skip = false;
+    for arg in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        match arg.as_str() {
+            "--root" | "--timeout" | "--panels" | "--region" | "--roles" => {
+                skip = true;
+                continue;
+            }
+            "--json" => continue,
+            _ => {}
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        out.push(arg.as_str());
+    }
+    out
+}
+
+fn leading_vision_paths(positionals: &[&str]) -> (Vec<String>, String) {
+    let mut paths = Vec::new();
+    let mut question = Vec::new();
+    let mut taking_paths = true;
+    for token in positionals {
+        let path = unquote_path(token);
+        if taking_paths && has_vision_extension(path) {
+            paths.push(path.to_string());
+        } else {
+            taking_paths = false;
+            question.push(token.trim().to_string());
+        }
+    }
+    (paths, question.join(" "))
 }
 
 /// A path-like token, not prose: no spaces, and either a slash or an
@@ -321,40 +393,19 @@ fn generic_question(question: &str) -> bool {
     )
 }
 
-/// A single-frame image keeps the one-image-at-a-time comparison refusal;
-/// explicit tile grids are cropped and assessed one panel per vision call,
-/// returning labelled descriptions for the caller to compare as text.
-fn denies_comparison_prompt(question: &str) -> bool {
+/// Whether the reviewer asks for a comparison or side-by-side layout.
+/// Comparison prompts are allowed: each image or panel is assessed alone and
+/// the caller compares the returned descriptions as text.
+fn asks_comparison(question: &str) -> bool {
     let lower = question.to_ascii_lowercase();
     lower.contains("side by side")
         || lower.contains("side-by-side")
         || lower.contains("compare")
 }
 
-const COMPARISON_DENIED: &str =
-    "media comparison prompts are not supported: feed one image or one video at a time; images must be fed individually and agents can compare the description results";
-
-const MULTIPLE_MEDIA_DENIED: &str =
-    "media review accepts one image or one video at a time: images must be fed individually and agents can compare the description results";
-
-/// Distinct vision paths named in the command line or prompt.
-fn vision_references(args: &[String], root: Option<&Path>) -> Vec<String> {
-    let mut out = Vec::new();
-    for arg in args {
-        for token in arg.split_whitespace() {
-            let token = unquote_path(token);
-            if token.is_empty() || token.starts_with('-') || !has_vision_extension(token) {
-                continue;
-            }
-            let exists = Path::new(token).is_file()
-                || root.is_some_and(|root| root.join(token).is_file())
-                || path_like(token);
-            if exists && !out.iter().any(|seen| seen == token) {
-                out.push(token.to_string());
-            }
-        }
-    }
-    out
+#[cfg(test)]
+fn denies_comparison_prompt(question: &str) -> bool {
+    asks_comparison(question)
 }
 
 fn review_glitch_intent(question: &str) -> bool {
@@ -406,10 +457,16 @@ fn asks_source_fidelity(question: &str) -> bool {
     .any(|cue| lower.contains(cue))
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Scope {
+    Panel { index: usize, count: usize },
+    Image { index: usize, count: usize },
+}
+
 fn push_context(
     prompt: &mut String,
     dimensions: Option<(u32, u32)>,
-    panel: Option<(usize, usize)>,
+    scope: Option<Scope>,
     region: Option<Region>,
     role: Option<&str>,
 ) {
@@ -418,29 +475,70 @@ fn push_context(
             "Image size: {width}x{height} (width={width}px, height={height}px). Use these exact pixel limits in every box; never normalize coordinates to 0-1000.\n\n"
         ));
     }
-    if let Some((index, count)) = panel {
-        let side = match (index, count) {
-            (1, 2) => "left",
-            (2, 2) => "right",
-            (1, 4) => "top-left",
-            (2, 4) => "top-right",
-            (3, 4) => "bottom-left",
-            (4, 4) => "bottom-right",
-            _ => "selected",
-        };
-        prompt.push_str(&format!(
-            "This is panel {index} of {count} (the {side} panel); coordinates are relative to this panel. Assess only this crop; the other panel is not visible. If the question asks to compare panels, do not compare: describe this crop only, and write `Unknown: other panel not visible` for any part that needs another panel; the caller compares the returned panel descriptions.\n\n"
-        ));
-        prompt.push_str(
-            "The panels may show different kinds of image; do not assume they match.\n\n",
-        );
+    match scope {
+        Some(Scope::Panel { index, count }) => {
+            let side = match (index, count) {
+                (1, 2) => "left",
+                (2, 2) => "right",
+                (1, 4) => "top-left",
+                (2, 4) => "top-right",
+                (3, 4) => "bottom-left",
+                (4, 4) => "bottom-right",
+                _ => "selected",
+            };
+            prompt.push_str(&format!(
+                "This is panel {index} of {count} (the {side} panel); coordinates are relative to this panel. Assess only this crop; the other panel is not visible. If the question asks to compare panels, do not compare: describe this crop only, and write `Unknown: other panel not visible` for any part that needs another panel; the caller compares the returned panel descriptions.\n\n"
+            ));
+            prompt.push_str(
+                "The panels may show different kinds of image; do not assume they match.\n\n",
+            );
+        }
+        Some(Scope::Image { index, count }) => {
+            if count > 1 {
+                prompt.push_str(&format!(
+                    "This is image {index} of {count}; coordinates are relative to this image. Assess only this image; the other images are not visible. If the question asks to compare, do not compare: describe this image only, and write `Unknown: other image not visible` for any part that needs another image; the caller compares the returned image descriptions.\n\n"
+                ));
+                prompt.push_str(
+                    "The images may show different kinds of image; do not assume they match.\n\n",
+                );
+            } else {
+                prompt.push_str(
+                    "Assess only this image. If the question asks to compare it with another image, do not compare: describe this image only, and write `Unknown: other image not visible` for any part that needs another image; the caller compares the returned descriptions.\n\n",
+                );
+            }
+        }
+        None => {}
     }
-    if let Some(role) = role {
-        prompt.push_str(&format!(
-            "This panel's role: {role}. Treat it as that kind of image; a role of `observed page` or `photo` is not a 3D render. Do not infer another kind.\n\n"
-        ));
-    } else if panel.is_some() {
-        prompt.push_str("No panel role was supplied; infer the kind only from this crop.\n\n");
+    match scope {
+        Some(Scope::Panel { .. }) => {
+            if let Some(role) = role {
+                prompt.push_str(&format!(
+                    "This panel's role: {role}. Treat it as that kind of image; a role of `observed page` or `photo` is not a 3D render. Do not infer another kind.\n\n"
+                ));
+            } else {
+                prompt.push_str(
+                    "No panel role was supplied; infer the kind only from this crop.\n\n",
+                );
+            }
+        }
+        Some(Scope::Image { count, .. }) => {
+            if let Some(role) = role {
+                prompt.push_str(&format!(
+                    "This image's role: {role}. Treat it as that kind of image; a role of `observed page` or `photo` is not a 3D render. Do not infer another kind.\n\n"
+                ));
+            } else if count > 1 {
+                prompt.push_str(
+                    "No image role was supplied; infer the kind only from this image.\n\n",
+                );
+            }
+        }
+        None => {
+            if let Some(role) = role {
+                prompt.push_str(&format!(
+                    "This image's role: {role}. Treat it as that kind of image; a role of `observed page` or `photo` is not a 3D render. Do not infer another kind.\n\n"
+                ));
+            }
+        }
     }
     if let Some(region) = region {
         prompt.push_str(&format!(
@@ -460,6 +558,7 @@ fn push_answer_requirement(prompt: &mut String, question: &str, sections: &str) 
     }
 }
 
+#[cfg(test)]
 fn build_description_prompt(
     question: &str,
     dimensions: Option<(u32, u32)>,
@@ -467,9 +566,25 @@ fn build_description_prompt(
     region: Option<Region>,
     role: Option<&str>,
 ) -> String {
+    build_description_prompt_scoped(
+        question,
+        dimensions,
+        panel.map(|(index, count)| Scope::Panel { index, count }),
+        region,
+        role,
+    )
+}
+
+fn build_description_prompt_scoped(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    scope: Option<Scope>,
+    region: Option<Region>,
+    role: Option<&str>,
+) -> String {
     let mut prompt = String::from(ROLE);
     prompt.push_str("\n\n");
-    push_context(&mut prompt, dimensions, panel, region, role);
+    push_context(&mut prompt, dimensions, scope, region, role);
     let question = question.trim();
     if focused_question(question)
         && !review_glitch_intent(question)
@@ -483,6 +598,7 @@ fn build_description_prompt(
     prompt
 }
 
+#[cfg(test)]
 fn build_review_prompt(
     question: &str,
     dimensions: Option<(u32, u32)>,
@@ -490,9 +606,25 @@ fn build_review_prompt(
     region: Option<Region>,
     role: Option<&str>,
 ) -> String {
+    build_review_prompt_scoped(
+        question,
+        dimensions,
+        panel.map(|(index, count)| Scope::Panel { index, count }),
+        region,
+        role,
+    )
+}
+
+fn build_review_prompt_scoped(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    scope: Option<Scope>,
+    region: Option<Region>,
+    role: Option<&str>,
+) -> String {
     let mut prompt = String::from(REVIEW_ROLE);
     prompt.push_str("\n\n");
-    push_context(&mut prompt, dimensions, panel, region, role);
+    push_context(&mut prompt, dimensions, scope, region, role);
     let question = question.trim();
     push_answer_requirement(&mut prompt, question, "review section");
     prompt.push_str(REVIEW_SECTIONS);
@@ -500,6 +632,7 @@ fn build_review_prompt(
     prompt
 }
 
+#[cfg(test)]
 fn build_combined_prompt(
     question: &str,
     dimensions: Option<(u32, u32)>,
@@ -507,9 +640,25 @@ fn build_combined_prompt(
     region: Option<Region>,
     role: Option<&str>,
 ) -> String {
+    build_combined_prompt_scoped(
+        question,
+        dimensions,
+        panel.map(|(index, count)| Scope::Panel { index, count }),
+        region,
+        role,
+    )
+}
+
+fn build_combined_prompt_scoped(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    scope: Option<Scope>,
+    region: Option<Region>,
+    role: Option<&str>,
+) -> String {
     let mut prompt = String::from(COMBINED_ROLE);
     prompt.push_str("\n\n");
-    push_context(&mut prompt, dimensions, panel, region, role);
+    push_context(&mut prompt, dimensions, scope, region, role);
     let question = question.trim();
     if focused_question(question)
         && !review_glitch_intent(question)
@@ -529,12 +678,12 @@ fn build_combined_prompt(
 }
 
 fn combined_passes_from(value: Option<&str>) -> bool {
-    !matches!(
+    matches!(
         value
             .map(str::trim)
             .map(str::to_ascii_lowercase)
             .as_deref(),
-        Some("0" | "false" | "off" | "no" | "dual" | "two-pass")
+        Some("1" | "true" | "on" | "yes" | "combined" | "single" | "single-pass")
     )
 }
 
@@ -621,6 +770,9 @@ fn build_video_prompt(question: &str, duration: f64, scan: Option<&TemporalScan>
                 "\n\nSource fidelity rule: source fidelity means agreement with a supplied source/reference image. If no source/reference is visible in the supplied clip, write `source fidelity: Unknown (no reference image supplied)`; judge only coherence of what is shown.",
             );
         }
+    }
+    if asks_comparison(question) {
+        prompt.push_str("\n\nComparison rule: if the question asks to compare this clip with another clip or frame, do not compare: describe this clip only, and write `Unknown: other image not visible` for any part that needs another clip; the caller compares the returned descriptions.");
     }
     if review_glitch_intent(question) {
         prompt.push_str("\n\nCritical review rule: act as a skeptical defect reviewer, not a polite describer. Explicitly check across consecutive frames: (1) hard-edged flat-color blocks/bars/patches that pop, reshuffle, flicker, float, or break the surface grid; (2) solid black irregular/rectangular cutouts in a lit scene = holes/missing texture; (3) straight horizontal/vertical cuts, offset or duplicated strips/bands = tearing/seams; (4) clipping or broken geometry. Do not rationalize these as intentional low-poly/UI style. Put the most serious defects under ODDITIES with frame intervals.");
@@ -950,9 +1102,6 @@ fn run(
     region: Option<Region>,
     roles: &[String],
 ) -> Result<ExitCode, String> {
-    if grid.count() <= 1 && denies_comparison_prompt(question) {
-        return Err(COMPARISON_DENIED.to_string());
-    }
     let mut file = PathBuf::from(path);
     if !file.is_file() {
         if file.is_absolute() {
@@ -1033,8 +1182,12 @@ fn run(
     if !roles.is_empty() {
         return Err("`--roles` needs an explicit tile grid (use --panels 2x1, 1x2, or 2x2)".to_string());
     }
+    let scope = asks_comparison(question).then_some(Scope::Image {
+        index: 1,
+        count: 1,
+    });
     let (assessment, boxes) = assess_image(
-        &file, dimensions, question, None, &backend, timeout, region, None,
+        &file, dimensions, question, scope, &backend, timeout, region, None,
     )?;
     if json {
         crate::json_out::print(
@@ -1558,9 +1711,6 @@ fn run_video(
     question: &str,
     region: Option<Region>,
 ) -> Result<ExitCode, String> {
-    if denies_comparison_prompt(question) {
-        return Err(COMPARISON_DENIED.to_string());
-    }
     if !command_exists("ffmpeg") {
         return Err("video assessment needs `ffmpeg` (install ffmpeg)".to_string());
     }
@@ -1905,20 +2055,21 @@ fn assess_image(
     image: &Path,
     dimensions: Option<(u32, u32)>,
     question: &str,
-    panel: Option<(usize, usize)>,
+    scope: Option<Scope>,
     backend: &Backend,
     timeout: u64,
     region: Option<Region>,
     role: Option<&str>,
 ) -> Result<(String, Option<BoxStats>), String> {
     if combined_passes_enabled() {
-        let prompt = build_combined_prompt(question, dimensions, panel, region, role);
+        let prompt = build_combined_prompt_scoped(question, dimensions, scope, region, role);
         let response = run_vision_prompt(image, &prompt, backend, timeout)?;
         let combined = normalize_combined_assessment(&response);
         return Ok(finalize_assessment(combined, dimensions));
     }
-    let description_prompt = build_description_prompt(question, dimensions, panel, region, role);
-    let review_prompt = build_review_prompt(question, dimensions, panel, region, role);
+    let description_prompt =
+        build_description_prompt_scoped(question, dimensions, scope, region, role);
+    let review_prompt = build_review_prompt_scoped(question, dimensions, scope, region, role);
     assess_dual_image(
         image,
         dimensions,
@@ -2168,6 +2319,156 @@ fn boxes_json(boxes: &Option<BoxStats>) -> serde_json::Value {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn run_images(
+    paths: &[String],
+    root: Option<&Path>,
+    json: bool,
+    timeout: u64,
+    question: &str,
+    grid: Grid,
+    region: Option<Region>,
+    roles: &[String],
+) -> Result<ExitCode, String> {
+    if paths.len() > 4 {
+        return Err(
+            "Rheo image review accepts at most 4 images per call; pass 2-4 image paths or use one composite image with `panels`"
+                .to_string(),
+        );
+    }
+    if grid.count() > 1 {
+        return Err(
+            "`--panels` is for one composite image; pass separate images without `--panels`"
+                .to_string(),
+        );
+    }
+    if region.is_some() {
+        return Err("`--region` is one image; pass a single image or drop the region".to_string());
+    }
+    if !roles.is_empty() && roles.len() != paths.len() {
+        return Err(format!(
+            "`--roles` has {} names for {} images",
+            roles.len(),
+            paths.len()
+        ));
+    }
+    let mut lease = None;
+    let backend = if server_enabled() {
+        let (url, guard) = crate::vision_server::lease()?;
+        lease = Some(guard);
+        Backend::Server(url)
+    } else {
+        Backend::Cli(vision()?)
+    };
+    let _lease = lease;
+    let mut results = Vec::new();
+    for (index, path) in paths.iter().enumerate() {
+        let mut file = PathBuf::from(path);
+        if !file.is_file() {
+            if file.is_absolute() {
+                return Err(format!(
+                    "image not found: {path} (absolute path does not exist; check the path or retry once the writer finishes)"
+                ));
+            }
+            let Some(root) = root else {
+                let cwd = std::env::current_dir()
+                    .map(|dir| dir.display().to_string())
+                    .unwrap_or_else(|_| ".".to_string());
+                return Err(format!(
+                    "image not found: {path} (relative to {cwd}; pass root/--root or an absolute path)"
+                ));
+            };
+            let candidate = root.join(path);
+            if !candidate.is_file() {
+                return Err(format!(
+                    "image not found: {path} (not under {})",
+                    root.display()
+                ));
+            }
+            file = candidate;
+        }
+        let shown = file.display().to_string();
+        let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
+        let dimensions = dimensions(&bytes);
+        if let Some((cols, rows)) = composite_grid(&file, dimensions) {
+            return Err(format!(
+                "{shown}: image appears to be a composite of multiple frames ({cols}x{rows} detected); split it into single-frame images or use `panels:\"{cols}x{rows}\"` for that image alone"
+            ));
+        }
+        let role = roles.get(index).map(String::as_str);
+        let (assessment, boxes) = assess_image(
+            &file,
+            dimensions,
+            question,
+            Some(Scope::Image {
+                index: index + 1,
+                count: paths.len(),
+            }),
+            &backend,
+            timeout,
+            None,
+            role,
+        )
+        .map_err(|error| format!("image {}: {error}", index + 1))?;
+        results.push((shown, dimensions, assessment, boxes));
+    }
+    if json {
+        crate::json_out::print(
+            serde_json::json!({
+                "status": "assessed",
+                "mode": "per_image",
+                "count": results.len(),
+                "roles": roles,
+                "model": "Gemma-4-12B",
+                "runtime": "llama.cpp",
+                "advisory": true,
+                "question": question,
+                "images": results.iter().enumerate().map(|(index, (shown, dimensions, assessment, boxes))| {
+                    serde_json::json!({
+                        "image": index + 1,
+                        "path": shown,
+                        "role": roles.get(index),
+                        "width": dimensions.map(|(width, _)| width),
+                        "height": dimensions.map(|(_, height)| height),
+                        "boxes": boxes_json(boxes),
+                        "assessment": assessment,
+                    })
+                }).collect::<Vec<_>>(),
+            }),
+            Path::new(&results[0].0),
+        )
+        .map_err(|error| format!("image: {error}"))?;
+    } else {
+        println!("images: {}", results.len());
+        if !roles.is_empty() {
+            println!("roles: {}", roles.join(", "));
+        }
+        if !question.trim().is_empty() {
+            println!("question: {}", question.trim());
+        }
+        println!(
+            "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
+        );
+        for (index, (shown, dimensions, assessment, _)) in results.iter().enumerate() {
+            println!();
+            let role = roles
+                .get(index)
+                .map(|role| format!(", role: {role}"))
+                .unwrap_or_default();
+            let size = dimensions
+                .map(|(width, height)| format!(", {width}x{height}"))
+                .unwrap_or_default();
+            println!(
+                "## image {}/{}{role} ({shown}{size})",
+                index + 1,
+                results.len()
+            );
+            println!("{assessment}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_panels(
     file: &Path,
     shown: &str,
@@ -2237,7 +2538,7 @@ fn run_panels(
                 &out,
                 Some((panel_w, panel_h)),
                 question,
-                Some((index, count)),
+                Some(Scope::Panel { index, count }),
                 backend,
                 timeout,
                 None,
@@ -3132,8 +3433,9 @@ mod tests {
         let bare = normalize_combined_assessment("A test scene.");
         assert!(bare.contains("DESCRIPTION\nA test scene."), "{bare}");
         assert!(bare.contains("REVIEW"), "{bare}");
-        assert!(combined_passes_from(None));
+        assert!(!combined_passes_from(None));
         assert!(combined_passes_from(Some("1")));
+        assert!(combined_passes_from(Some("combined")));
         assert!(!combined_passes_from(Some("0")));
         assert!(!combined_passes_from(Some("dual")));
     }

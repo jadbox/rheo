@@ -2144,6 +2144,7 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
         .expect("inspect_image");
     assert_eq!(inspect["inputSchema"]["properties"]["panels"]["type"], json!(["string", "integer"]));
     assert_eq!(inspect["inputSchema"]["properties"]["roles"]["type"], "array");
+    assert_eq!(inspect["inputSchema"]["properties"]["paths"]["type"], "array");
     assert!(
         inspect["description"]
             .as_str()
@@ -3518,5 +3519,93 @@ fn change_create_refuses_an_existing_file() {
         "{response}"
     );
     assert_eq!(std::fs::read_to_string(&lib).expect("lib"), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rheo_inspect_image_describes_multiple_paths_independently() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("rheo-mcp-image-paths-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    for name in ["source.png", "render.png"] {
+        std::fs::write(
+            dir.join(name),
+            [
+                0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D',
+                b'R', 0, 0, 0, 1, 0, 0, 0, 1,
+            ],
+        )
+        .expect("image");
+    }
+    let model = dir.join("model.gguf");
+    std::fs::write(&model, b"model").expect("model");
+    let mmproj = dir.join("mmproj.gguf");
+    std::fs::write(&mmproj, b"mmproj").expect("mmproj");
+    let capture = dir.join("args.txt");
+    let script = dir.join("vision.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nif [ -n \"${RHEO_TEST_ARGS:-}\" ]; then printf '%s\\n' \"$@\" >> \"$RHEO_TEST_ARGS\"; fi\necho 'A test scene: a red door and a window.'\n",
+    )
+    .expect("script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", &script)
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"inspect_image",
+                "arguments":{
+                    "paths":["source.png", "render.png"],
+                    "roles":["source", "render"],
+                    "question":"Compare the source and render side by side.",
+                    "root":dir.to_string_lossy()
+                }
+            }
+        })
+    )
+    .expect("write request");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("images: 2"), "{text}");
+    assert!(text.contains("roles: source, render"), "{text}");
+    assert!(text.contains("## image 1/2, role: source"), "{text}");
+    assert!(text.contains("## image 2/2, role: render"), "{text}");
+    let seen = std::fs::read_to_string(&capture).expect("capture");
+    assert_eq!(
+        seen.lines().filter(|line| *line == "--image").count(),
+        4,
+        "two passes per image (two images): {seen}"
+    );
+    assert!(seen.contains("image 1 of 2"), "{seen}");
+    assert!(seen.contains("image 2 of 2"), "{seen}");
+    assert!(seen.contains("do not compare"), "{seen}");
     let _ = std::fs::remove_dir_all(&dir);
 }

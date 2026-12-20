@@ -1521,3 +1521,49 @@ tier, scope, interval, or order level.
   `image` unit tests **26** (prompt contracts/headings/tile grid parsing);
   clippy `-D warnings` clean for `rheo-cli`, `rheo-host`. MCP/service
   restarted after the change; `feedback.md` cleared.
+
+- `[x]` **V11.12 — Composite detector precision.** Dark scenes and symmetric
+  single frames were falsely refused as contact sheets (`demo3d_emitters`
+  3x1, `demo3d_thinwall_leak` 8x8, all three vector Pac-Man captures 2x1).
+  Dark-gutter evidence now requires a real nearby edge; mirror-symmetric
+  2x1/1x2 candidates are treated as single frames; gutter contact sheets
+  still detect. Falsifiers: `image` unit tests **29** (+3: symmetric dark-gap
+  scene, dark scene with a small detail, black-gutter 2x2 sheet);
+  `rheo-cli --test image` **18**; vector capture now assesses normally.
+  Committed `72045bc5`.
+
+- `[x]` **V11.13 — Detailed two-pass default; side-by-side comparison
+  workflow.** A/B on 9 stills (4 clean game-engine captures, 4 injected
+  glitches, 1 vector capture; shared llama.cpp server) showed the combined
+  single call is not detailed enough for game-engine work: 6,106 words vs
+  7,645 dual, `FOCUS CHECK` 6/9 vs 9/9, missed the torn-band defect (dual
+  found all 4 injected defects), and was slower in 8/9 pairs (dual
+  concurrent passes; one vector outlier). Default reverted to the two-pass
+  path; `RHEO_VISION_COMBINE=1` opts into one call. Comparison and
+  side-by-side prompts are now allowed and use the tiles workflow: MCP
+  `inspect_image` accepts `paths` (2-4 images) plus `roles`, CLI
+  `inspect-media` accepts multiple leading image paths; each image gets
+  independent vision assessment(s) and labelled output (`mode: per_image`),
+  never a model cross-image comparison; 5+ images or `panels` mixed with
+  `paths` refuse. Falsifiers: `rheo-cli --test image` **18** (default two
+  passes vs opt-in one, comparison prompt per-image guards, multi-path roles
+  and call count), `mcp` **45** (multi-path call, schema `paths`), operations
+  unit **16** (paths parsing/conflicts); clippy `-D warnings` clean for
+  `rheo-cli`, `rheo-host`, `rheo-py`.
+
+- `[x]` **V11.14 — MCP feedback: camelCase aliases, real diff deltas, Python
+  oracle.** An MCP `change` call failed transiently because the client sent
+  camelCase `oldString` with `new_string`; the trace showed no race, only
+  missing aliases. `operations.rs` accepts `oldString`/`newString`/
+  `filePath`/`replaceAll`/`snapshotFiles`/`redBefore` (including `edits[]`),
+  and `mcp.rs` accepts `expectHashes`. Multi-hunk content/prose/script and
+  heal writes now compute line deltas from before/after text via
+  `write_report::diff_summary_changes` (e.g. `tasks.md` 2-line edit no longer
+  reports whole-file churn). Python scripts with no test file naming the
+  target now default to `python3 -B -m py_compile '<file>'`; the inline
+  unittest harness is used only when relevant tests exist. Falsifiers:
+  `operations` unit **16**, `content_gate` **34** (multi-hunk prose delta,
+  Python unrelated-test source check), `diff_write` **28**, `mcp` **45**
+  (change alias/write tests), `rheo-host --lib write_report` **9**,
+  `rheo-py --lib` **58**; clippy `-D warnings` clean for `rheo-cli`,
+  `rheo-host`, `rheo-py`. `feedback.md` addressed.

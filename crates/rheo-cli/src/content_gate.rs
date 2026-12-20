@@ -754,8 +754,10 @@ fn syntax_only_content(
             "syntax": "ok",
             "red": "none (syntax)",
             "test_source": "none",
-            "diff_summary": rheo_host::write_report::diff_summary(
-                &rheo_host::docdrift::unified_diff(Path::new(file), before, content)
+            "diff_summary": rheo_host::write_report::diff_summary_between(
+                &[file.to_string()],
+                before,
+                content,
             ),
         })),
     )?;
@@ -988,7 +990,11 @@ fn script_content(
             after_source,
         ));
     }
-    let diff_summary = rheo_host::write_report::diff_summary(&diffs);
+    let diff_summary = rheo_host::write_report::diff_summary_between(
+        &[relative.display().to_string()],
+        &before,
+        content,
+    );
     let preview_tree = tree_preview(&root, &effective_snapshot_files, file_exists)?;
     let preview_oracle = oracle_view(
         &test,
@@ -1727,6 +1733,8 @@ fn prose_content(
         .map(crate::edit_gate::GateCheck::to_json)
         .collect();
     let diff = rheo_host::docdrift::unified_diff(Path::new(file), &before, content);
+    let diff_summary =
+        rheo_host::write_report::diff_summary_between(&[file.to_string()], &before, content);
     let mut skipped_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
     for skip in &candidate_doc.skipped {
@@ -1810,7 +1818,7 @@ fn prose_content(
                     "test": suite.command,
                     "test_source": suite.test_source(),
                     "diff": diff,
-                    "diff_summary": rheo_host::write_report::diff_summary(&diff),
+                    "diff_summary": diff_summary,
                 }),
                 Path::new(file),
             )?;
@@ -1841,7 +1849,7 @@ fn prose_content(
                 "test": suite.command,
                 "test_source": suite.test_source(),
                 "diff": diff,
-                "diff_summary": rheo_host::write_report::diff_summary(&diff),
+                "diff_summary": diff_summary,
             }));
         }
         return Ok(ExitCode::SUCCESS);
@@ -1963,7 +1971,7 @@ fn prose_content(
             "library": library_json,
             "test": suite.command,
             "test_source": suite.test_source(),
-            "diff_summary": rheo_host::write_report::diff_summary(&diff),
+            "diff_summary": diff_summary,
             "tree": tree_state.as_ref().map(TreeState::to_json),
             "oracle": suite.command.as_deref().map(|command| json!({"kind": "command", "command": command, "result": if suite_cancelled { "cancelled" } else { "passed" }})),
             "suite_cancelled": suite_cancelled,
@@ -1994,7 +2002,7 @@ fn prose_content(
                 "test": suite.command,
                 "test_source": suite.test_source(),
                 "tree": tree_state.as_ref().map(TreeState::to_json),
-                "diff_summary": rheo_host::write_report::diff_summary(&diff),
+                "diff_summary": diff_summary,
                 "suite_cancelled": suite_cancelled,
                 "warning": suite_warning.as_deref(),
                 "diff": diff,
@@ -3664,7 +3672,6 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(code));
     }
     let patch_text = read_patch(patch_arg)?;
-    let diff_summary = rheo_host::write_report::diff_summary(&patch_text);
     let test_source = suite.test_source();
     let patch = crate::diff::parse(&patch_text)?;
     let files = patch.paths();
@@ -3732,6 +3739,17 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             fs::read_to_string(worktree.dir().join(path)).ok(),
         );
     }
+    let changes: Vec<(String, Option<&str>, Option<&str>)> = files
+        .iter()
+        .map(|path| {
+            (
+                path.clone(),
+                before.get(path).and_then(Option::as_deref),
+                after.get(path).and_then(Option::as_deref),
+            )
+        })
+        .collect();
+    let diff_summary = rheo_host::write_report::diff_summary_changes(&changes);
     for path in &files {
         if is_shell_path(path)
             && let Some(Some(source)) = after.get(path)

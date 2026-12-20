@@ -570,8 +570,8 @@ through LSP before templates or refusal.
 ### Media assessment (advisory)
 
 Images and short videos can be assessed by a local vision model. For a still
-image, one combined vision call returns both `DESCRIPTION` and `REVIEW` passes
-by default (`RHEO_VISION_COMBINE=0` restores the two-pass path). For video and still review, a deterministic temporal scan runs
+image, the default path runs the `DESCRIPTION` and `REVIEW` passes (two calls);
+`RHEO_VISION_COMBINE=1` opts into one combined call. For video and still review, a deterministic temporal scan runs
 before the model: it decodes native frames, scores persistent unstable regions
 and localized transition spikes, and passes the telemetry to the review
 prompt. Description prompts ask for a sketchable scene paragraph plus
@@ -1144,9 +1144,11 @@ comparison; markdown skips the optimize follow-up. A successful write reports
 the actual undo backup directory, `restore: rheo undo --root <root>`, and the
 plan receipt; `optimize` previews/applies a code fold, dead cut, or prose
 condensation (`write`); `generate_code` exposes `document` or `prompt`, `root`,
-and `write` for cited additive codegen; `inspect_image` assesses one image or
-a labelled tile grid (explicit `panels` + optional `roles`, at most 4 panels
-per call; one vision call per panel), `inspect_video` assesses one short clip;
+and `write` for cited additive codegen; `inspect_image` assesses one image,
+2-4 independent `paths`, or a labelled tile grid (explicit `panels` + optional
+`roles`, at most 4 panels per call; each image/panel is assessed independently
+and the caller compares the returned descriptions), `inspect_video` assesses
+one short clip;
 `undo` restores the latest session plan; `gate` witnesses a
 working diff/patch or applied `plan`, and verifies a persisted `receipt` or
 plan (`receipt`). Compatibility tool names still resolve, and `rheo-`/`rheo_`
@@ -1253,12 +1255,12 @@ over the JSONL line.
 
 ### Image and video assessment (advisory)
 
-`rheo ask "assess shot.png"` runs one combined local-vision call per still
-image by default and returns one advisory response with both passes: a
+`rheo ask "assess shot.png"` runs the detailed description and review passes
+per still image by default and returns one advisory response with both: a
 description (vivid 130-190-word sketchable scene paragraph, objects/regions
 with labelled pixel boxes, visual-language/vibe) and a review (direct answer,
-oddities, focus check, and the requested verdict). `RHEO_VISION_COMBINE=0`
-keeps the two-call description/review path for A/B comparison. Boxes are
+oddities, focus check, and the requested verdict). `RHEO_VISION_COMBINE=1`
+opts into one combined call (half the calls, less detail in A/B). Boxes are
 checked against the frame; legacy normalized/y-first boxes are converted to
 labelled pixels before reporting. JPG/JPEG/PNG; a video is `.mp4`/`.webm` up to
 **4 seconds**. The server decodes the clip at **6 fps** with 1024 image tokens
@@ -1282,19 +1284,21 @@ anchored to visible cues (palette, lighting, materials, era cues). Two global
 llama.cpp inspection slots bound concurrent CLI/MCP/service calls; a queued
 call waits in FIFO order.
 
-A question with an image is the focus (`assess <path> for clipping`). One image
-file per request is accepted; an explicit tile grid (`--panels 2`/`2x1`,
-`1x2`, or `2x2`, with optional `--roles` up to four names and MCP `panels`/
-`roles`) may be a contact sheet. **At most 4 panels are accepted per call**;
-5+ refuses. Each tile is cropped and assessed with its own vision call
-(`mode: per_panel`), returning one labelled description per panel; the caller
-compares the descriptions as text, never a model cross-panel verdict.
-Single-frame comparison prompts still refuse. `--panels 1` is the single-frame
-default; `--region x1,y1,x2,y2` scopes one box. A fast grid check auto-detects a
-tiled composite and names the exact `panels:"COLSxROWS"` option instead of
-silently dropping frames. MCP exposes `inspect_image` (stills/tile grids) and
-`inspect_video` (one short clip) separately; `inspect_media` remains a
-compatibility alias.
+A question with an image is the focus (`assess <path> for clipping`). Pass one
+image path, 2-4 independent image paths (`paths` in MCP, optional `roles`), or
+one explicit tile grid (`--panels 2`/`2x1`, `1x2`, or `2x2`, with optional
+`--roles` up to four names and MCP `panels`/`roles`). **At most 4 images/panels
+are accepted per call**; 5+ refuses. Multiple images are each assessed with
+their own call(s) (`mode: per_image`), and tiles are cropped and assessed one
+panel at a time (`mode: per_panel`); each returns a labelled description, and
+the caller compares the descriptions as text, never a model comparison.
+Comparison and "side by side" prompts are allowed and follow the same workflow:
+each image/panel is described independently with no cross-image comparison.
+`--panels 1` is the single-frame default; `--region x1,y1,x2,y2` scopes one
+box. A fast grid check auto-detects a tiled composite and names the exact
+`panels:"COLSxROWS"` option instead of silently dropping frames. MCP exposes
+`inspect_image` (stills, multi-image `paths`, tile grids) and `inspect_video`
+(one short clip) separately; `inspect_media` remains a compatibility alias.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
@@ -1305,13 +1309,13 @@ the draft head, `RHEO_VISION_URL` uses an external server, `RHEO_VISION_PORT`
 sets the shared port (8936), and `RHEO_VISION_SERVER=0` selects the one-shot
 CLI. A missing piece names the override; it never falls back to prose.
 
-Measured: combined single-call still review 9.1 s warm (487x794, shared
-server) vs 9.0 s two-pass on the same image; A/B on two stills matched
-verdicts, focus checks, box counts (10 and 12), and clean/defect judgements,
-and combined output kept both `DESCRIPTION` and `REVIEW` sections. The two-pass
-path remains available with `RHEO_VISION_COMBINE=0`. A 4-panel sheet runs one
-vision call per tile; speculative decoding lifts generation from 62 to 121
-tokens/s. Direct video at
+Measured A/B on 9 stills (4 clean game-engine captures, 4 injected-defect
+variants, 1 vector capture; shared llama.cpp server): default two-pass produced
+7,645 words vs 6,106 combined, found all 4 injected defects (combined missed
+the torn-band defect), returned `FOCUS CHECK` in 9/9 (combined 6/9), and was
+faster in 8/9 pairs (combined is opt-in with `RHEO_VISION_COMBINE=1`).
+A 4-panel sheet runs independent passes per tile; speculative decoding lifts
+generation from 62 to 121 tokens/s. Direct video at
 6 fps/1024 tokens: a 3 s clip 9.8 s, a 4 s clip 13.3 s; a 5 s clip refuses in
 0.05 s. Review evidence: temporal scan caught floor popping/
 reshuffling in a 2.00s clip that the generic prompt called clean; critical

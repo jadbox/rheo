@@ -5,7 +5,7 @@
 //! third law.
 
 use rheo_reason::adapter::{identifier as simple, spell_argmin_key};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Explain the function `name` in `source` (a `.py` file).
 pub mod census;
@@ -4179,12 +4179,10 @@ pub fn py_test_command(start: &str) -> String {
     )
 }
 
-/// Whether the project has any Python test file under `dir`. A script project
-/// with no tests uses a short `py_compile` source check instead of starting
-/// unittest only to hit exit 5 and the bare-function fallback.
-fn has_python_test_files(dir: &Path) -> bool {
+/// Collect Python test files under `dir` that the derived oracle can run.
+fn collect_python_test_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
+        return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -4199,14 +4197,62 @@ fn has_python_test_files(dir: &Path) -> bool {
             ) {
                 continue;
             }
-            if has_python_test_files(&path) {
-                return true;
-            }
+            collect_python_test_files(&path, out);
         } else if name.starts_with("test") && name.ends_with(".py") {
-            return true;
+            out.push(path);
         }
     }
-    false
+}
+
+fn is_python_test_name(name: &str) -> bool {
+    name.starts_with("test") && name.ends_with(".py")
+}
+
+/// Whether `text` mentions `stem` as a Python identifier or path segment.
+fn mentions_stem(text: &str, stem: &str) -> bool {
+    text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+        .any(|token| token == stem)
+}
+
+/// A test file covers the target if its name or source names the module.
+fn test_file_references(test: &Path, target_stem: &str) -> bool {
+    let named = test
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| mentions_stem(name, target_stem));
+    if named {
+        return true;
+    }
+    std::fs::read_to_string(test).is_ok_and(|text| mentions_stem(&text, target_stem))
+}
+
+/// Whether the derived oracle has a test for this file. A project may carry
+/// tests for other scripts; a Python file with no covering test uses the
+/// short `py_compile` source check instead of the long inline test harness.
+fn has_python_tests_for(root: &Path, file: &Path, start: &str) -> bool {
+    let mut tests = Vec::new();
+    collect_python_test_files(&root.join(start), &mut tests);
+    if tests.is_empty() {
+        return false;
+    }
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if is_python_test_name(name) {
+        return true;
+    }
+    let relative = file.strip_prefix(root).unwrap_or(file);
+    let stem = relative
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| !stem.is_empty());
+    let Some(stem) = stem else {
+        return false;
+    };
+    tests
+        .iter()
+        .any(|test| test_file_references(test, stem))
 }
 
 fn py_compile_command(file: &Path) -> String {
@@ -4243,7 +4289,7 @@ impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
         } else {
             "."
         };
-        if !has_python_test_files(&root.join(start)) {
+        if !has_python_tests_for(root, file, start) {
             let relative = file.strip_prefix(root).unwrap_or(file);
             return Some(py_compile_command(relative));
         }
@@ -4364,6 +4410,34 @@ impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_oracle_uses_py_compile_without_a_covering_test() {
+        use rheo_reason::adapter::CodeAdapter;
+        let dir = std::env::temp_dir().join(format!("rheo-py-oracle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tests")).expect("tests dir");
+        std::fs::write(dir.join("script.py"), "VALUE = 1\n").expect("script");
+        std::fs::write(
+            dir.join("tests/test_other.py"),
+            "def test_other():\n    assert True\n",
+        )
+        .expect("other test");
+        let command = ADAPTER
+            .test_command(&dir, &dir.join("script.py"))
+            .expect("command");
+        assert_eq!(command, "python3 -B -m py_compile 'script.py'", "{command}");
+        std::fs::write(
+            dir.join("tests/test_script.py"),
+            "import script\n\ndef test_value():\n    assert script.VALUE == 1\n",
+        )
+        .expect("covering test");
+        let command = ADAPTER
+            .test_command(&dir, &dir.join("script.py"))
+            .expect("command");
+        assert!(command.contains("unittest discover"), "{command}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_async_header_is_read() {

@@ -45,6 +45,27 @@ pub fn diff_summary_between(files: &[String], before: &str, after: &str) -> Valu
     })
 }
 
+/// The real line delta of a multi-file change, computed from each file's
+/// before/after text rather than from a rendered diff. A diff whose hunks are
+/// coalesced across unchanged middle lines overstates the change.
+pub fn diff_summary_changes(changes: &[(String, Option<&str>, Option<&str>)]) -> Value {
+    let mut files = std::collections::BTreeSet::new();
+    let mut added = 0usize;
+    let mut removed = 0usize;
+    for (path, before, after) in changes {
+        files.insert(path.clone());
+        let (file_added, file_removed) =
+            line_change_counts(before.unwrap_or(""), after.unwrap_or(""));
+        added += file_added;
+        removed += file_removed;
+    }
+    json!({
+        "files": files.into_iter().collect::<Vec<_>>(),
+        "added": added,
+        "removed": removed,
+    })
+}
+
 fn line_change_counts(before: &str, after: &str) -> (usize, usize) {
     let old: Vec<&str> = before.lines().collect();
     let new: Vec<&str> = after.lines().collect();
@@ -969,6 +990,22 @@ mod tests {
         assert_eq!(summary["files"], json!(["src/lib.rs"]));
         assert_eq!(summary["added"], 10, "{summary}");
         assert_eq!(summary["removed"], 0, "{summary}");
+    }
+
+    #[test]
+    fn diff_summary_changes_counts_multi_hunk_deltas_from_file_texts() {
+        let before = (1..=40).map(|n| format!("line {n}\n")).collect::<String>();
+        let after = before
+            .replace("line 5\n", "line five\n")
+            .replace("line 35\n", "line thirty-five\n");
+        let summary = diff_summary_changes(&[(
+            "tasks.md".to_string(),
+            Some(before.as_str()),
+            Some(after.as_str()),
+        )]);
+        assert_eq!(summary["files"], json!(["tasks.md"]));
+        assert_eq!(summary["added"], 2, "{summary}");
+        assert_eq!(summary["removed"], 2, "{summary}");
     }
 
     #[test]

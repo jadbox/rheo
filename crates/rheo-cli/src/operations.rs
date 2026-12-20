@@ -129,7 +129,7 @@ pub(crate) struct MoveArgs {
 
 #[derive(Clone, Debug)]
 pub(crate) struct InspectMediaArgs {
-    pub path: String,
+    pub paths: Vec<String>,
     pub question: Option<String>,
     pub panels: Option<String>,
     pub region: Option<String>,
@@ -493,7 +493,8 @@ impl Operation {
             }
             Self::InspectImage(args) | Self::InspectVideo(args) => {
                 let image = matches!(self, Self::InspectImage(_));
-                let mut out = vec!["inspect-media".to_string(), args.path.clone()];
+                let mut out = vec!["inspect-media".to_string()];
+                out.extend(args.paths.iter().cloned());
                 if let Some(question) = &args.question {
                     out.push(question.clone());
                 }
@@ -738,15 +739,46 @@ fn is_image_path(path: &str) -> bool {
     )
 }
 
+fn inspect_argument_paths(arguments: &Value) -> Result<Vec<String>, String> {
+    let mut paths = Vec::new();
+    if let Some(value) = arguments.get("paths").filter(|value| !value.is_null()) {
+        let rows = value
+            .as_array()
+            .ok_or_else(|| "`paths` must be an array of image paths".to_string())?;
+        for row in rows {
+            let path = row
+                .as_str()
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .ok_or_else(|| "`paths` entries must be non-empty strings".to_string())?;
+            paths.push(path.to_string());
+        }
+    }
+    if let Some(path) = optional_text(arguments, "path") {
+        if !paths.is_empty() {
+            return Err("pass either `path` or `paths`, not both".to_string());
+        }
+        paths.push(path);
+    }
+    if paths.is_empty() {
+        return Err("`path` or `paths` is required".to_string());
+    }
+    Ok(paths)
+}
+
 fn parse_inspect(
     arguments: &Value,
     root: Option<String>,
     video: bool,
 ) -> Result<InspectMediaArgs, String> {
-    let path = required_text(arguments, "path")?;
+    let paths = inspect_argument_paths(arguments)?;
     if video {
-        if !is_video_path(&path) {
-            return Err(if is_image_path(&path) {
+        if paths.len() > 1 {
+            return Err("`inspect_video` accepts one video path per call".to_string());
+        }
+        let path = &paths[0];
+        if !is_video_path(path) {
+            return Err(if is_image_path(path) {
                 format!("`inspect_video` accepts .mp4/.webm; use `inspect_image` for `{path}`")
             } else {
                 format!("`inspect_video` supports .mp4 and .webm; `{path}` is not one")
@@ -759,7 +791,7 @@ fn parse_inspect(
             return Err("`roles` belongs to `inspect_image`, not `inspect_video`".to_string());
         }
         return Ok(InspectMediaArgs {
-            path,
+            paths,
             question: optional_text(arguments, "question"),
             panels: None,
             region: optional_text(arguments, "region"),
@@ -767,20 +799,35 @@ fn parse_inspect(
             root,
         });
     }
-    if is_video_path(&path) {
-        return Err(format!(
-            "`inspect_image` accepts .jpg/.jpeg/.png; use `inspect_video` for `{path}`"
-        ));
+    for path in &paths {
+        if is_video_path(path) {
+            return Err(format!(
+                "`inspect_image` accepts .jpg/.jpeg/.png; use `inspect_video` for `{path}`"
+            ));
+        }
+        if !is_image_path(path) {
+            return Err(format!(
+                "`inspect_image` supports .jpg, .jpeg, and .png; `{path}` is not one"
+            ));
+        }
     }
-    if !is_image_path(&path) {
-        return Err(format!(
-            "`inspect_image` supports .jpg, .jpeg, and .png; `{path}` is not one"
-        ));
+    if paths.len() > 4 {
+        return Err(
+            "Rheo image review accepts at most 4 images per call; pass 2-4 image paths or use one composite image with `panels`"
+                .to_string(),
+        );
+    }
+    let panels = optional_panels(arguments)?;
+    if paths.len() > 1 && panels.is_some() {
+        return Err(
+            "`panels` is for one composite image; pass separate images with `paths` without `panels`"
+                .to_string(),
+        );
     }
     Ok(InspectMediaArgs {
-        path,
+        paths,
         question: optional_text(arguments, "question"),
-        panels: optional_panels(arguments)?,
+        panels,
         region: optional_text(arguments, "region"),
         roles: optional_roles(arguments),
         root,
@@ -790,6 +837,7 @@ fn parse_inspect(
 fn parse_snapshot_files(arguments: &Value) -> Vec<String> {
     arguments
         .get("snapshot_files")
+        .or_else(|| arguments.get("snapshotFiles"))
         .and_then(Value::as_array)
         .map(|rows| {
             rows.iter()
@@ -804,6 +852,7 @@ fn parse_snapshot_files(arguments: &Value) -> Vec<String> {
 
 fn parse_red_before(arguments: &Value) -> Result<String, String> {
     let red_before = optional_text(arguments, "red_before")
+        .or_else(|| optional_text(arguments, "redBefore"))
         .unwrap_or_else(|| "optional".to_string())
         .trim()
         .to_ascii_lowercase();
@@ -821,6 +870,7 @@ fn parse_edit_op(value: &Value, index: usize) -> Result<EditOp, String> {
         .as_object()
         .ok_or_else(|| format!("{label} must be an object"))?;
     let path = optional_text(value, "path")
+        .or_else(|| optional_text(value, "filePath"))
         .ok_or_else(|| format!("{label}: `path` is required"))?;
     let content = object
         .get("content")
@@ -828,16 +878,19 @@ fn parse_edit_op(value: &Value, index: usize) -> Result<EditOp, String> {
         .map(str::to_string);
     let old_string = object
         .get("old_string")
+        .or_else(|| object.get("oldString"))
         .or_else(|| object.get("old"))
         .and_then(Value::as_str)
         .map(str::to_string);
     let new_string = object
         .get("new_string")
+        .or_else(|| object.get("newString"))
         .or_else(|| object.get("new"))
         .and_then(Value::as_str)
         .map(str::to_string);
     let create = optional_bool(value, "create");
-    let replace_all = optional_bool(value, "replace_all");
+    let replace_all =
+        optional_bool(value, "replace_all") || optional_bool(value, "replaceAll");
     if content.is_some() && (old_string.is_some() || new_string.is_some()) {
         return Err(format!(
             "{label}: give `content` or `old_string`+`new_string`, not both"
@@ -879,7 +932,15 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
                 return Err("`edits` cannot be empty".to_string());
             }
             for key in [
-                "path", "content", "old_string", "old", "new_string", "new",
+                "path",
+                "filePath",
+                "content",
+                "old_string",
+                "oldString",
+                "old",
+                "new_string",
+                "newString",
+                "new",
             ] {
                 if arguments.get(key).is_some() {
                     return Err(format!("give `edits` or top-level `{key}`, not both"));
@@ -924,15 +985,18 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
     // indentation verbatim: trimming them rewrites the file.
     let content_arg = text(arguments, "content").map(str::to_string);
     let old_string = text(arguments, "old_string")
+        .or_else(|| text(arguments, "oldString"))
         .or_else(|| text(arguments, "old"))
         .map(str::to_string);
     let new_string = text(arguments, "new_string")
+        .or_else(|| text(arguments, "newString"))
         .or_else(|| text(arguments, "new"))
         .map(str::to_string);
-    let replace_all = optional_bool(arguments, "replace_all");
+    let replace_all =
+        optional_bool(arguments, "replace_all") || optional_bool(arguments, "replaceAll");
     let create = optional_bool(arguments, "create");
     let snapshot_files = parse_snapshot_files(arguments);
-    let path = optional_text(arguments, "path");
+    let path = optional_text(arguments, "path").or_else(|| optional_text(arguments, "filePath"));
     let base = optional_text(arguments, "base");
     if content_arg.is_some() && (old_string.is_some() || new_string.is_some()) {
         return Err("give `content` (whole file or patch) or `old_string`+`new_string`, not both".to_string());
@@ -1008,8 +1072,10 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         }
         let inferred = if probe.get("content").is_some()
             || probe.get("old_string").is_some()
+            || probe.get("oldString").is_some()
             || probe.get("old").is_some()
             || probe.get("new_string").is_some()
+            || probe.get("newString").is_some()
             || probe.get("new").is_some()
             || probe.get("edits").is_some()
         {
@@ -1108,8 +1174,8 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             json: true,
         }),
         "inspect_media" => {
-            let path = required_text(arguments, "path")?;
-            if is_video_path(&path) {
+            let paths = inspect_argument_paths(arguments)?;
+            if paths.len() == 1 && is_video_path(&paths[0]) {
                 Operation::InspectVideo(parse_inspect(arguments, root, true)?)
             } else {
                 Operation::InspectImage(parse_inspect(arguments, root, false)?)
@@ -1837,19 +1903,20 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "inspect_image",
-            description: "Assess a local image or labelled tile grid (advisory, not attested). Stills: .jpg/.jpeg/.png. One image file per call; tile grids accept at most 4 panels (`panels`: 2x1, 1x2, or 2x2) with optional `roles`; each panel is assessed separately with its own vision call, and the caller compares returned descriptions. Use `inspect_video` for clips.",
+            description: "Assess local images (advisory, not attested). Stills: .jpg/.jpeg/.png. Pass `path` for one image, or `paths` for 2-4 images (optional `roles` labels); each image is assessed independently and the caller compares returned descriptions, never a model cross-image comparison. For one composite image, `panels` accepts at most 4 panels (`2x1`, `1x2`, or `2x2`) with optional `roles`; each panel is assessed separately. Comparison and side-by-side prompts are allowed and follow the same independent-description workflow. Use `inspect_video` for clips.",
             read_only: true,
             schema: || {
                 (
                     json!({
-                        "path": {"type": "string", "description": "Image path, relative to `root` or the server's working directory."},
-                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review. On a `panels` grid each crop is assessed separately; no cross-panel comparison is made."},
+                        "path": {"type": "string", "description": "One image path, relative to `root` or the server's working directory."},
+                        "paths": {"type": "array", "items": {"type": "string"}, "description": "2-4 image paths for side-by-side comparison requests; each gets its own labelled description and vision call(s), with no cross-image comparison."},
+                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review. Comparison prompts are allowed: each image or panel is assessed independently, with no model comparison across images/panels."},
                         "panels": {"type": ["string", "integer"], "description": "Optional tile grid for one composite image: `2x1`, `1x2`, or `2x2` (integer 2 is 2x1); at most 4 panels per call. Omit for a single frame; an auto-detected contact sheet asks for this option."},
-                        "roles": {"type": "array", "items": {"type": "string"}, "description": "Optional labels for each tile (up to 4), e.g. [\"source\", \"render\"]."},
+                        "roles": {"type": "array", "items": {"type": "string"}, "description": "Optional labels for each tile or image (up to 4), e.g. [\"source\", \"render\"]."},
                         "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
                         "root": root_property()
                     }),
-                    &["path"],
+                    &[],
                 )
             },
         },
@@ -2000,6 +2067,55 @@ mod tests {
         assert_eq!(compat_image.canonical_name(), "inspect_image");
         let compat_video = parse("inspect_media", &json!({"path": "clip.mp4"})).expect("compat video");
         assert_eq!(compat_video.canonical_name(), "inspect_video");
+    }
+
+    #[test]
+    fn inspect_image_accepts_multiple_paths_with_roles_and_refuses_conflicts() {
+        let op = parse(
+            "inspect_image",
+            &json!({
+                "paths": ["source.png", "render.png"],
+                "roles": ["source", "render"],
+                "question": "Compare side by side."
+            }),
+        )
+        .expect("multi image");
+        assert_eq!(op.canonical_name(), "inspect_image");
+        assert_eq!(
+            op.cli_args(),
+            vec![
+                "inspect-media",
+                "source.png",
+                "render.png",
+                "Compare side by side.",
+                "--roles",
+                "source,render"
+            ]
+        );
+        let both = parse(
+            "inspect_image",
+            &json!({"path": "a.png", "paths": ["b.png"]}),
+        )
+        .expect_err("path and paths");
+        assert!(both.contains("either `path` or `paths`"), "{both}");
+        let panels = parse(
+            "inspect_image",
+            &json!({"paths": ["a.png", "b.png"], "panels": "2x1"}),
+        )
+        .expect_err("panels with paths");
+        assert!(panels.contains("without `panels`"), "{panels}");
+        let five = parse(
+            "inspect_image",
+            &json!({"paths": ["a.png", "b.png", "c.png", "d.png", "e.png"]}),
+        )
+        .expect_err("five images");
+        assert!(five.contains("at most 4 images"), "{five}");
+        let videos = parse(
+            "inspect_video",
+            &json!({"paths": ["a.mp4", "b.mp4"]}),
+        )
+        .expect_err("two videos");
+        assert!(videos.contains("one video path"), "{videos}");
     }
 
     #[test]
@@ -2205,6 +2321,64 @@ mod tests {
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn incremental_edit_accepts_camel_case_client_aliases() {
+        let dir = std::env::temp_dir().join(format!("rheo-op-camel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("lib.rs");
+        std::fs::write(&file, "fn a() {}\nfn b() {}\n").expect("write");
+        let path = file.display().to_string();
+        let op = parse(
+            "change",
+            &json!({
+                "path": path,
+                "oldString": "fn b() {}",
+                "new_string": "fn b() { let y = 2; }",
+                "write": true
+            }),
+        )
+        .expect("camel oldString");
+        let Operation::Edit(edit) = &op else {
+            panic!("edit operation");
+        };
+        assert_eq!(edit.old_string.as_deref(), Some("fn b() {}"));
+        assert_eq!(edit.new_string.as_deref(), Some("fn b() { let y = 2; }"));
+        let (cli, cleanup) = op.prepare_cli().expect("old/new cli");
+        let proposed = cli
+            .windows(2)
+            .find_map(|pair| (pair[0] == "--from").then(|| pair[1].clone()))
+            .expect("from temp");
+        assert_eq!(
+            std::fs::read_to_string(&proposed).expect("proposed"),
+            "fn a() {}\nfn b() { let y = 2; }\n"
+        );
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let multi = parse(
+            "change",
+            &json!({
+                "edits": [{
+                    "filePath": path,
+                    "oldString": "fn a() {}",
+                    "newString": "fn a() { let x = 1; }",
+                    "replaceAll": true
+                }]
+            }),
+        )
+        .expect("camel edit item");
+        let Operation::Edit(edit) = &multi else {
+            panic!("edit operation");
+        };
+        assert_eq!(edit.edits.len(), 1);
+        assert_eq!(edit.edits[0].path, path);
+        assert_eq!(edit.edits[0].old_string.as_deref(), Some("fn a() {}"));
+        assert_eq!(edit.edits[0].new_string.as_deref(), Some("fn a() { let x = 1; }"));
+        assert!(edit.edits[0].replace_all);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

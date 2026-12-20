@@ -273,7 +273,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; use shell for builds and tests. `read` gives content + outline/contracts/hashes/next; `grep` groups matches by function/section with insight. Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` applies edits in one call with `write:true` (preview only for risky diffs; tracked clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before:required` to demand a covering red test. `optimize` and `generate_code` are preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles images and labelled tile grids (at most 4 panels per call; each panel gets its own vision call; caller compares descriptions) and `inspect_video` handles one short clip. Write text carries a compact report/tips block; `structuredContent.report` has `oracle`, `impact`, `warnings`, `tips`, `next`; follow `follow_up` `apply` arguments with `expect_hashes` unchanged. Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; use shell for builds and tests. `read` gives content + outline/contracts/hashes/next; `grep` groups matches by function/section with insight. Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` applies edits in one call with `write:true` (preview only for risky diffs; tracked clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before:required` to demand a covering red test. `optimize` and `generate_code` are preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-4 independent `paths`, or labelled tile grids (at most 4 panels per call; each image/panel gets its own assessment; caller compares the returned descriptions; comparison prompts are allowed and never model-compared across images) and `inspect_video` handles one short clip. Write text carries a compact report/tips block; `structuredContent.report` has `oracle`, `impact`, `warnings`, `tips`, `next`; follow `follow_up` `apply` arguments with `expect_hashes` unchanged. Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -1185,7 +1185,10 @@ fn validate_expect_hashes(
     arguments: &Value,
     operation: &crate::operations::Operation,
 ) -> Result<(), String> {
-    let Some(expected) = arguments.get("expect_hashes") else {
+    let Some(expected) = arguments
+        .get("expect_hashes")
+        .or_else(|| arguments.get("expectHashes"))
+    else {
         return Ok(());
     };
     if expected.is_null() {
@@ -1471,16 +1474,17 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     }
     if let crate::operations::Operation::InspectImage(args)
     | crate::operations::Operation::InspectVideo(args) = &operation
-        && Path::new(&args.path).is_relative()
-        && !Path::new(&args.path).is_file()
         && args.root.is_none()
+        && let Some(path) = args
+            .paths
+            .iter()
+            .find(|path| Path::new(path).is_relative() && !Path::new(path).is_file())
     {
         let cwd = std::env::current_dir()
             .map(|dir| dir.display().to_string())
             .unwrap_or_else(|_| ".".to_string());
         return Err(format!(
-            "vision source not found: {} (relative to {cwd}; pass `root` or an absolute path)",
-            args.path
+            "vision source not found: {path} (relative to {cwd}; pass `root` or an absolute path)"
         ));
     }
     if let crate::operations::Operation::GenerateCode(args) = &operation {

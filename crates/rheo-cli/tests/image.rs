@@ -407,15 +407,37 @@ fn a_panel_comparison_returns_per_panel_descriptions() {
     let captured = fs::read_to_string(&capture).expect("capture");
     assert_eq!(
         captured.lines().filter(|line| *line == "--image").count(),
-        2,
-        "one combined vision call per panel (two panels): {captured}"
+        4,
+        "two passes per panel (two panels): {captured}"
     );
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn combined_passes_use_one_call_per_image_and_can_opt_back_into_two() {
+fn still_review_uses_two_passes_by_default_and_combined_is_opt_in() {
     let (dir, image, model, mmproj) = fixture("combine-calls");
+    let default_capture = dir.join("default-args.txt");
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &default_capture)
+        .output()
+        .expect("assess default");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("DESCRIPTION"), "{text}");
+    assert!(text.contains("REVIEW"), "{text}");
+    let captured = fs::read_to_string(&default_capture).expect("default capture");
+    assert_eq!(
+        captured.lines().filter(|line| *line == "--image").count(),
+        2,
+        "default review keeps description and review passes: {captured}"
+    );
+
     let combined_capture = dir.join("combined-args.txt");
     let output = Command::new(binary())
         .args(["ask", &format!("assess {}", image.display())])
@@ -423,49 +445,27 @@ fn combined_passes_use_one_call_per_image_and_can_opt_back_into_two() {
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
         .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_VISION_COMBINE", "1")
         .env("RHEO_TEST_ARGS", &combined_capture)
         .output()
         .expect("assess combined");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
-    assert!(text.contains("DESCRIPTION"), "{text}");
-    assert!(text.contains("REVIEW"), "{text}");
     let captured = fs::read_to_string(&combined_capture).expect("combined capture");
     assert_eq!(
         captured.lines().filter(|line| *line == "--image").count(),
         1,
-        "combined mode must use one vision call: {captured}"
+        "RHEO_VISION_COMBINE=1 uses one combined call: {captured}"
     );
     assert!(captured.contains("Write the first pass under the exact heading `DESCRIPTION`"));
     assert!(captured.contains("Write the second pass under the exact heading `REVIEW`"));
-
-    let dual_capture = dir.join("dual-args.txt");
-    let output = Command::new(binary())
-        .args(["ask", &format!("assess {}", image.display())])
-        .env("RHEO_VISION_SERVER", "0")
-        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
-        .env("RHEO_VISION_MODEL", &model)
-        .env("RHEO_VISION_MMPROJ", &mmproj)
-        .env("RHEO_VISION_COMBINE", "0")
-        .env("RHEO_TEST_ARGS", &dual_capture)
-        .output()
-        .expect("assess dual");
-    let text = String::from_utf8_lossy(&output.stdout).into_owned()
-        + &String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{text}");
-    let captured = fs::read_to_string(&dual_capture).expect("dual capture");
-    assert_eq!(
-        captured.lines().filter(|line| *line == "--image").count(),
-        2,
-        "RHEO_VISION_COMBINE=0 keeps the two-pass path: {captured}"
-    );
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn comparison_prompts_are_denied_before_vision_runs() {
-    let (dir, image, model, mmproj) = fixture("comparison-denied");
+fn comparison_prompts_return_independent_descriptions_without_refusal() {
+    let (dir, image, model, mmproj) = fixture("comparison-allowed");
     for (index, question) in [
         "show these two frames side by side",
         "Compare the source and render.",
@@ -473,13 +473,9 @@ fn comparison_prompts_are_denied_before_vision_runs() {
     .iter()
     .enumerate()
     {
-        let capture = dir.join(format!("denied-{index}-args.txt"));
+        let capture = dir.join(format!("allowed-{index}-args.txt"));
         let output = Command::new(binary())
-            .args([
-                "ask",
-                image.to_str().expect("image"),
-                question,
-            ])
+            .args(["ask", image.to_str().expect("image"), question])
             .env("RHEO_VISION_SERVER", "0")
             .env("RHEO_VISION_BIN", dir.join("vision.sh"))
             .env("RHEO_VISION_MODEL", &model)
@@ -489,10 +485,12 @@ fn comparison_prompts_are_denied_before_vision_runs() {
             .expect("assess");
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(3), "{question}: {text}");
-        assert!(text.contains("fed individually"), "{text}");
-        assert!(text.contains("agents can compare"), "{text}");
-        assert!(!capture.exists(), "vision should not run for {question}");
+        assert!(output.status.success(), "{question}: {text}");
+        assert!(text.contains("A test scene"), "{question}: {text}");
+        let seen = fs::read_to_string(&capture).expect("capture");
+        assert!(seen.contains(question), "{seen}");
+        assert!(seen.contains("do not compare"), "{seen}");
+        assert!(seen.contains("other image not visible"), "{seen}");
     }
     let second = dir.join("second.png");
     fs::write(&second, PNG).expect("second image");
@@ -502,6 +500,9 @@ fn comparison_prompts_are_denied_before_vision_runs() {
             "inspect-media",
             image.to_str().expect("image"),
             second.to_str().expect("second"),
+            "Compare the two images side by side.",
+            "--roles",
+            "source,render",
             "--root",
             dir.to_str().expect("root"),
         ])
@@ -514,9 +515,24 @@ fn comparison_prompts_are_denied_before_vision_runs() {
         .expect("inspect");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("one image or one video at a time"), "{text}");
-    assert!(!capture.exists(), "vision should not run for two images");
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("images: 2"), "{text}");
+    assert!(text.contains("roles: source, render"), "{text}");
+    assert!(text.contains("## image 1/2, role: source"), "{text}");
+    assert!(text.contains("## image 2/2, role: render"), "{text}");
+    assert!(
+        text.contains("question: Compare the two images side by side."),
+        "{text}"
+    );
+    let captured = fs::read_to_string(&capture).expect("capture");
+    assert_eq!(
+        captured.lines().filter(|line| *line == "--image").count(),
+        4,
+        "two passes per image (two images): {captured}"
+    );
+    assert!(captured.contains("image 1 of 2"), "{captured}");
+    assert!(captured.contains("image 2 of 2"), "{captured}");
+    assert!(captured.contains("do not compare"), "{captured}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -778,8 +794,8 @@ fn a_global_queue_runs_two_inspections_and_holds_the_rest() {
     let _ = server.join();
     assert_eq!(
         total.load(Ordering::SeqCst),
-        4,
-        "four commands, each running one combined vision pass"
+        8,
+        "four commands, each running description and review passes"
     );
     assert_eq!(
         max_active.load(Ordering::SeqCst),

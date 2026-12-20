@@ -1173,6 +1173,68 @@ fn a_python_config_list_change_uses_the_short_source_check() {
 }
 
 #[test]
+fn a_python_script_with_only_unrelated_tests_uses_the_short_source_check() {
+    let before = "WORKS = [\"a\"]\n\n\ndef works():\n    return WORKS\n";
+    let after = "WORKS = [\"a\", \"b\"]\n\n\ndef works():\n    return WORKS\n";
+    let other = "def test_other():\n    assert True\n";
+    let dir = python_repo(
+        "python-unrelated",
+        &[("script.py", before), ("tests/test_other.py", other)],
+    );
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("script.py"),
+        after,
+        "update config list",
+        true,
+    );
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
+    assert!(output.contains("test=python3 -B -m py_compile 'script.py'"), "{output}");
+    assert!(!output.contains("importlib.util"), "{output}");
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["diff_summary"]["added"], 1, "{receipt}");
+    assert_eq!(receipt["diff_summary"]["removed"], 1, "{receipt}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_multi_hunk_prose_change_reports_the_real_line_delta() {
+    let before = (1..=40).map(|n| format!("line {n}\n")).collect::<String>();
+    let after = before
+        .replace("line 5\n", "line five\n")
+        .replace("line 35\n", "line thirty-five\n");
+    let dir = doc_repo("prose-multihunk", &before);
+    let doc = dir.join("doc.md");
+    let after_path = dir.join("after.md");
+    fs::write(&after_path, &after).expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            doc.to_str().expect("doc"),
+            "--from",
+            after_path.to_str().expect("after"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    if text.contains("no WordNet found") {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("prose multihunk: {text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["diff_summary"]["added"], 2, "{receipt}");
+    assert_eq!(receipt["diff_summary"]["removed"], 2, "{receipt}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_shell_script_is_syntax_gated() {
     let dir = repo("shell-write", "pub fn f() -> i64 { 1 }\n");
     let target = dir.join("scripts/check.sh");
