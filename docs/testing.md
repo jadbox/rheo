@@ -112,7 +112,10 @@ attested own-prose query refusal is checked, own Rust functions are explained
 deterministically with source spans, and CLI JSON provenance/active-rules/
 missing-links are checked end to end. A constructor-ablation test proves every
 frame constructor is causally active by comparing reading digests with the
-constructor disabled.
+constructor disabled. The cross-projection ledger test feeds own prose reading
+frames and an own-code function explanation into one claim graph, answers a
+single distinction query with a replayable both-projection certificate, and
+names the missing projection for one-sided distinctions.
 
 ```bash
 cargo test -p rheo-cli --test self_dogfood

@@ -85,6 +85,7 @@ pub struct Outcome {
     pub active_rules: Vec<String>,
     pub reading_digest: String,
     pub hypothetical_assumptions: Vec<String>,
+    pub named_terms: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -7005,6 +7006,13 @@ fn evaluate_document_inner(
         active_rules,
     );
     let reading_digest = format!("{:016x}", crate::adapter::fnv_str(&digest_text));
+    let named_terms: Vec<String> = terms
+        .iter()
+        .filter_map(|term| match term {
+            Term::Const(name) => Some(name.clone()),
+            Term::Var(_) => None,
+        })
+        .collect();
     Ok(Outcome {
         truth: first_decision.truth,
         predicates: predicates.len(),
@@ -7021,6 +7029,7 @@ fn evaluate_document_inner(
         active_rules,
         reading_digest,
         hypothetical_assumptions,
+        named_terms,
     })
 }
 

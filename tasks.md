@@ -610,11 +610,18 @@
     `ask` 53, JustLogic **32/32**, clippy `-D warnings` clean; FOLIO validation
     preserved **99/204 correct (48.5%)**, **0 wrong definite `TRUE`/`FALSE`**,
     77 `UNCERTAIN`, 28 refusals. MCP and service restarted.
-- `[ ]` **V4.30 — Cross-projection unified ledger.** Connect prose and code
-  reasoning in one query/ledger instead of parallel self-dogfood checks: start
-  with a bounded single-query slice over Rheo’s own docs + own Rust code, with
-  one shared claim/derivation graph, one provenance certificate, and a named
-  missing-link refusal when either projection lacks support. Falsifiers: a
-  query needing both prose and code facts answers only through the shared
-  graph, replays its certificate, names missing projection/link on refusal,
-  and introduces no manual sync hook or benchmark vocabulary.
+- `[x]` **V4.30 — Cross-projection unified ledger.** Add `cross_ledger` with
+  one `CrossLedger` claim graph over `Prose` (`Outcome.frames`/`named_terms`
+  from attested readings) and `Code` (function symbol + deterministic adapter
+  explanation) projections, source digests, shared distinction edges, typed
+  `CrossGap` missing-projection refusals, and replayable `CrossCertificate`.
+  Own-prose `Provenance is part of the answer.` and own-code
+  `proofwriter::provenance_complete` answer a single `provenance` distinction
+  query; one-sided queries (`answer`, `complete`) name the missing code/prose
+  projection. Falsifiers: certificate replay rejects changed source; no
+  manual sync hook or benchmark vocabulary; CLI/self-dogfood all green.
+  - **Evidence.** `cross_ledger::tests::*` **1 passed**; new self-dogfood test
+    **4 total passed**; first-order **34 passed**; ProofWriter **3 passed**;
+    CLI `ask` 53 passed; FOLIO **99/204 correct**, **0 wrong definite**;
+    ProofWriter dev slice open-world **181/199**, closed-world hypothesis
+    **199/199**; clippy clean; MCP and service restarted.

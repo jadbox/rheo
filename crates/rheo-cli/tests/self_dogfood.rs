@@ -4,6 +4,7 @@
 //! quotes, missing spans, or missing provenance fail.
 
 use rheo_reason::adapter::CodeAdapter;
+use rheo_reason::cross_ledger::{CrossLedger, Projection, source_digest};
 use rheo_reason::first_order::evaluate_document;
 use rheo_reason::propositional::Truth;
 use std::fs;
@@ -186,4 +187,85 @@ fn self_dogfood_cli_json_carries_provenance_and_missing_links() {
             .is_some_and(|rules| !rules.is_empty())
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cross_projection_ledger_connects_own_prose_and_code() {
+    let root = repo_root();
+    let prose_rel = "docs/testing.md";
+    let quote = "Provenance is part of the answer.";
+    let prose_source = fs::read_to_string(root.join(prose_rel)).expect("testing.md");
+    assert!(prose_source.contains(quote));
+    let prose_line = prose_source
+        .lines()
+        .position(|line| line.contains(quote))
+        .map(|index| index + 1)
+        .expect("prose line");
+    let outcome = evaluate_document(quote, quote).expect("own prose reading");
+
+    let code_rel = "crates/rheo-reason/src/proofwriter.rs";
+    let code_source = fs::read_to_string(root.join(code_rel)).expect("proofwriter.rs");
+    let function = "provenance_complete";
+    let (start, _) = rheo_rust::ADAPTER
+        .function_range(&code_source, function)
+        .expect("function range");
+    let code_line = code_source[..start].lines().count() + 1;
+    let explanation = rheo_rust::ADAPTER
+        .explain(&code_source, function)
+        .expect("function explanation");
+
+    let mut ledger = CrossLedger::new();
+    ledger
+        .add_prose_reading(
+            prose_rel,
+            &format!("line {prose_line}"),
+            &source_digest(&prose_source),
+            &outcome,
+        )
+        .expect("prose projection");
+    ledger
+        .add_code_explanation(
+            code_rel,
+            &format!("line {code_line}"),
+            &source_digest(&code_source),
+            function,
+            &explanation,
+        )
+        .expect("code projection");
+
+    let certificate = ledger
+        .query_distinction("provenance")
+        .expect("shared provenance distinction");
+    assert_eq!(certificate.prose.projection, Projection::Prose);
+    assert_eq!(certificate.code.projection, Projection::Code);
+    assert!(certificate.prose.span.contains(&prose_line.to_string()));
+    assert!(certificate.code.span.contains(&code_line.to_string()));
+    assert!(ledger.replay(&certificate));
+    let auto = ledger
+        .query_shared_distinction()
+        .expect("automatic shared distinction");
+    assert!(ledger.replay(&auto));
+
+    let missing_code = ledger
+        .query_distinction("answer")
+        .expect_err("prose-only distinction");
+    assert_eq!(missing_code.missing_projection, Projection::Code);
+    assert!(missing_code.detail.contains("code projection"));
+    let missing_prose = ledger
+        .query_distinction("complete")
+        .expect_err("code-only distinction");
+    assert_eq!(missing_prose.missing_projection, Projection::Prose);
+    assert!(missing_prose.detail.contains("prose projection"));
+
+    let mut changed = ledger.clone();
+    changed
+        .add_code_explanation(
+            code_rel,
+            &format!("line {}", code_line + 1),
+            &source_digest("changed source"),
+            function,
+            "changed provenance explanation",
+        )
+        .expect("changed projection");
+    assert!(!changed.replay(&certificate));
 }
