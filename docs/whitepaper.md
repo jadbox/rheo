@@ -839,6 +839,15 @@ named frontier. An `Unknown` gap becomes a typed `AbductiveProbe`
 `Hypothetical` cells; probes round-trip, refuse retraction/upgrade, surface in
 answer JSON/text, and never enter the proof as asserted facts.
 
+**The surface boundary is tested.** MCP `ask` is enforced read-only: mutating
+build/write/repair/construct/overwrite prompts refuse by name before any CLI
+route runs, and tool annotations report which tools can mutate. The service
+answers attached truth-value queries with the same engine and probes, answers
+attached consistency questions through the reader, keeps attachment names as
+citations, and strips apply suffixes before mechanism parsing; relative
+binary overrides are canonicalized once. Unmodeled trailing mechanism
+modifiers refuse instead of being silently dropped.
+
 **One application plan IR and capability order.** Board, CLI, HTTP, storage,
 and construction backends share `ProgramPlan`/`PlanSurface`, so learned
 templates, laws, and structural forms reach non-game code. Demand is a typed

@@ -3979,6 +3979,37 @@ pub fn update_request(text: &str, source: &str) -> Result<Update, String> {
                 .to_string(),
         );
     }
+    // A reduction phrase with a trailing arithmetic modifier (`sum of values
+    // plus one`) is outside the declared table. Refuse it before parameter
+    // binding can overwrite the collection and silently drop the modifier.
+    let normalized = mechanism.to_ascii_lowercase();
+    let reduction = [
+        "returns the sum of ",
+        "returns the product of ",
+        "returns the largest of ",
+        "returns the smallest of ",
+        "returns the count of ",
+        "returns the number of ",
+    ]
+    .iter()
+    .any(|prefix| normalized.starts_with(prefix));
+    if reduction
+        && [
+            " plus ",
+            " minus ",
+            " times ",
+            " divided ",
+            " multiplied ",
+            " modulo ",
+        ]
+        .iter()
+        .any(|cue| normalized.contains(cue))
+    {
+        return Err(
+            "the reduction has a trailing modifier outside the declared mechanism table; spell the body out with a replace-the-function request"
+                .to_string(),
+        );
+    }
     let mut spec = project_prose("update", &mechanism)?;
     crate::bind_parameter(&mut spec, &param);
     let made = synth_with(&spec, Some(&header))?;
@@ -4530,5 +4561,22 @@ mod quantifier_test {
         assert!(test.contains("assert_eq!(key, value / 10)"), "{test}");
         assert!(test.contains("assert_eq!(seen, expected)"), "{test}");
         assert!(test.contains("group_by_decade(&[]).is_empty()"), "{test}");
+    }
+
+    #[test]
+    fn an_unmodeled_reduction_modifier_is_refused_not_dropped() {
+        let source = "pub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n";
+        let error = update_request(
+            "update function total in src/lib.rs to returns the sum of values plus one",
+            source,
+        )
+        .expect_err("trailing modifier must refuse");
+        assert!(error.contains("trailing modifier"), "{error}");
+        let update = update_request(
+            "update function total in src/lib.rs to returns the sum of values",
+            source,
+        )
+        .expect("plain sum remains declarable");
+        assert!(update.body.contains("sum"), "{}", update.body);
     }
 }

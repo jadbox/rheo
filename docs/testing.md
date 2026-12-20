@@ -1897,3 +1897,10 @@ and `Hypothetical` field-projected abductive probes with CLI JSON/text
 (`rheo-reason --test abduce_unknown`,
 `rheo-cli --test ask truth_query_unknown_gaps_expose_hypothetical_abductive_probes`).
 Measured gates are in `tasks.md` and decision 0235.
+
+V11.3 user-testing fixes add MCP read-only/annotation witnesses
+(`rheo-cli --test mcp read_only_ask_refuses_build_and_publishes_tool_annotations`),
+attached truth/consistency and apply-suffix service tests
+(`rheo-serve --lib`), and the Rust trailing-modifier refusal
+(`rheo-rust --lib spec_rust::quantifier_test::an_unmodeled_reduction_modifier_is_refused_not_dropped`).
+Live experiments live under `tmpagents/usertest-v11-*`.

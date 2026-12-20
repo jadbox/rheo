@@ -1303,3 +1303,28 @@ tier, scope, interval, or order level.
   `v1010_realization` **1/1/2 passed**; clippy `-D warnings` clean for
   `rheo-reason`, `rheo-repair`, `rheo-cli`. Decision:
   `docs/decisions/0235-live-feedback-reading-and-probes.md`.
+
+- `[x]` **V11.3 — User-testing fixes across MCP, service, and codegen.**
+  MCP `ask` now enforces its read-only contract: build/write/repair/construct/
+  overwrite prompts refuse with `reason_code: read_only_tool` before any CLI
+  route runs; tool listings publish truthful `annotations.readOnlyHint`
+  (`change`/`optimize`/`generate_code`/`edit` false; `ask`/`read` true).
+  Service chat answers attached-document truth queries through the same
+  propositional/first-order engine and V11 probes, answers attached
+  consistency questions through the reader, keeps attachment names in
+  consistency/simplify citations, strips `and apply the change` from codegen
+  apply prompts, and canonicalizes relative `RHEO_BIN`/`RHEO_READ_BIN` paths.
+  Rust `update function ... to returns the sum of values plus one` refuses as
+  an unmodeled trailing modifier instead of silently dropping `plus one`.
+  Falsifiers:
+  `rheo-cli --test mcp::read_only_ask_refuses_build_and_publishes_tool_annotations`;
+  `rheo-serve --lib tests::attached_truth_queries_use_the_engine_and_carry_hypothetical_probes`,
+  `tests::write_suffix_strips_the_apply_phrase_without_touching_the_mechanism`;
+  `rheo-rust --lib spec_rust::quantifier_test::an_unmodeled_reduction_modifier_is_refused_not_dropped`;
+  `rheo-cli --test mcp` **35 passed**, `rheo-serve --lib` **57 passed**,
+  `rheo-rust --lib` **161 passed** (1 ignored); clippy `-D warnings` clean for
+  `rheo-cli`, `rheo-serve`, `rheo-rust`. User tests: MCP read/grep/ask/review/
+  change/undo/move/generate_code and service chat/MCP/Rust codegen experiments
+  in `tmpagents/` (word-count CLI, pacman, tic-tac-toe, add-function,
+  modify-function red/green). Decision:
+  `docs/decisions/0236-mcp-service-usertesting.md`.

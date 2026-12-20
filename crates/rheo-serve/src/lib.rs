@@ -474,6 +474,7 @@ fn default_pdf_script() -> PathBuf {
 fn reader_binary() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("RHEO_READ_BIN") {
         let path = PathBuf::from(path);
+        let path = path.canonicalize().unwrap_or(path);
         return path.is_file().then_some(path);
     }
     let exe = std::env::current_exe().ok()?;
@@ -503,6 +504,7 @@ fn reader_binary() -> Option<PathBuf> {
 fn rheo_binary() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("RHEO_BIN") {
         let path = PathBuf::from(path);
+        let path = path.canonicalize().unwrap_or(path);
         return path.is_file().then_some(path);
     }
     let exe = std::env::current_exe().ok()?;
@@ -2090,6 +2092,57 @@ impl Server {
             } else {
                 &[]
             };
+        if let Some(intent) = truth_query_intent(&prompt, documents, json) {
+            return Ok(intent);
+        }
+        // A consistency question over an attached prose document is the
+        // reader's answer even without a configured default reader; the upload
+        // is a real scope, not a resource-only dead end.
+        if !documents.is_empty()
+            && self.reader.is_none()
+            && !is_code_document(&documents[0])
+            && rheo_read::query::is_consistency_question(&prompt)
+        {
+            let question = question_without_document(&prompt, documents);
+            match self.reader_answer(&documents[0].name, &question, documents, None, json, None) {
+                Ok(answer) if json => {
+                    let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
+                    let (text, cites) = reader_envelope_view(&value);
+                    let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
+                        "supported"
+                    } else {
+                        "refused"
+                    };
+                    let cites: Vec<String> = if cites.is_empty() {
+                        vec![documents[0].name.clone()]
+                    } else {
+                        cites
+                            .into_iter()
+                            .map(|cite| {
+                                if cite.contains("/cache/") || cite.contains("\\cache\\") {
+                                    documents[0].name.clone()
+                                } else {
+                                    cite
+                                }
+                            })
+                            .collect()
+                    };
+                    return Ok(Intent::Direct(json!({
+                        "status": status,
+                        "answer": text,
+                        "cites": cites,
+                        "source": {"kind": "explicit", "target": documents[0].name},
+                    })));
+                }
+                Ok(answer) => {
+                    return Ok(Intent::Observed(format!(
+                        "source: {}\n{answer}",
+                        documents[0].name
+                    )));
+                }
+                Err(error) => return Ok(Intent::Refuse(format!("reader: {error}"))),
+            }
+        }
         // A tool result answers the turn that requested it. A newer user
         // message is a new turn, so an old tool result is not its answer.
         let last_tool = messages
@@ -5153,7 +5206,7 @@ impl Server {
                 "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "rheo", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Call rheo-help once for the compact guide. Start with rheo_read and rheo_grep (content/matches plus outline, contracts, hashes and next calls), then rheo_check/rheo_query or tools/delegate for evidence and gated writes (rheo_write previews first).",
+                "instructions": "Call rheo-help once for the compact guide. Start with rheo_read and rheo_grep (content/matches plus outline, contracts, hashes and next calls), then rheo_contract_check/rheo_query/rheo_build; preview writes with rheo_write, rheo_add_function, or rheo_modify_function (apply=true writes through the gate).",
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": self.mcp_tool_definitions()})),
@@ -5625,6 +5678,183 @@ impl Server {
         let n = self.counter.fetch_add(1, Ordering::Relaxed);
         format!("call_{}_{}", now(), n)
     }
+}
+
+/// A bounded truth-value query over an attached prose document, with the same
+/// propositional/first-order split as the CLI and the V11 hypothetical probe
+/// cells carried in JSON.
+fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> Option<Intent> {
+    let statement = rheo_reason::propositional::truth_query(prompt)?;
+    let document = documents.iter().find(|document| !is_code_document(document))?;
+    let text = document.text.as_str();
+    if rheo_reason::first_order::looks_first_order(text, &statement) {
+        return Some(
+            match rheo_reason::first_order::evaluate_document(text, &statement) {
+                Ok(outcome) => {
+                    let label = outcome.truth.label();
+                    let explanation = match outcome.truth {
+                        rheo_reason::propositional::Truth::True => {
+                            "the premises entail the statement"
+                        }
+                        rheo_reason::propositional::Truth::False => {
+                            "the premises entail the negation of the statement"
+                        }
+                        rheo_reason::propositional::Truth::Uncertain => {
+                            "the premises entail neither the statement nor its negation; models exist for both sides"
+                        }
+                    };
+                    let mut lines: Vec<usize> = outcome.premises.clone();
+                    lines.sort_unstable();
+                    lines.dedup();
+                    let spans: Vec<String> =
+                        lines.iter().map(|line| format!("p{line}")).collect();
+                    if json_mode {
+                        let row = json!({
+                            "label": "answer",
+                            "detail": label,
+                            "answer": label,
+                            "basis": "first_order_tableau",
+                            "explanation": explanation,
+                            "proof_kind": outcome.proof_kind,
+                            "predicates": outcome.predicates,
+                            "terms": outcome.terms,
+                            "steps": outcome.steps,
+                            "branches": outcome.branches,
+                            "readings": outcome.readings,
+                            "model_terms": outcome.model_terms,
+                            "spans": spans,
+                            "missing_links": outcome.missing_links.iter().map(|link| json!({
+                                "kind": link.kind.code(),
+                                "detail": link.detail,
+                                "frames": link.frame_keys,
+                            })).collect::<Vec<_>>(),
+                            "abductive_probes": outcome.probes.probes.iter().map(|probe| probe.to_json()).collect::<Vec<_>>(),
+                            "reading_digest": outcome.reading_digest,
+                        });
+                        Intent::Direct(json!({
+                            "status": "ok",
+                            "reason_code": "answered",
+                            "rows": [row],
+                            "source": {"kind": "explicit", "target": document.name},
+                        }))
+                    } else {
+                        let mut text = format!(
+                            "answer: {label}\nbasis: first-order {} over {} predicate(s), {} constant(s); {explanation}",
+                            outcome.proof_kind, outcome.predicates, outcome.terms
+                        );
+                        if outcome.proof_kind == "model-pair" {
+                            text.push_str(&format!(
+                                "\nmodels: both sides satisfiable with {} and {} term(s)",
+                                outcome.model_terms.first().copied().unwrap_or(0),
+                                outcome.model_terms.get(1).copied().unwrap_or(0)
+                            ));
+                        }
+                        if outcome.readings > 1 {
+                            text.push_str(&format!(
+                                "\nreadings: {} agreeing reading(s)",
+                                outcome.readings
+                            ));
+                        }
+                        for link in &outcome.missing_links {
+                            text.push_str(&format!("\nmissing: {}", link.detail));
+                        }
+                        for probe in &outcome.probes.probes {
+                            text.push_str(&format!(
+                                "\nprobe: {} · {} · hypothetical",
+                                probe.kind.label(),
+                                probe.gap
+                            ));
+                        }
+                        if !spans.is_empty() {
+                            text.push_str(&format!("\nspans: {}", spans.join(", ")));
+                        }
+                        Intent::Observed(text)
+                    }
+                }
+                Err(error) => {
+                    if json_mode {
+                        Intent::Direct(json!({
+                            "status": "refused",
+                            "reason_code": error.kind.code(),
+                            "reason": format!("first-order: {error}"),
+                            "next": ["Use explicit quantifiers, simple copular predicates, or list the missing form"],
+                        }))
+                    } else {
+                        Intent::Refuse(format!("first-order: {error}"))
+                    }
+                }
+            },
+        );
+    }
+    Some(match rheo_reason::propositional::evaluate_document(text, &statement) {
+        Ok(outcome) => {
+            let label = outcome.truth.label();
+            let explanation = match outcome.truth {
+                rheo_reason::propositional::Truth::True => "the premises entail the statement",
+                rheo_reason::propositional::Truth::False => {
+                    "the premises entail the negation of the statement"
+                }
+                rheo_reason::propositional::Truth::Uncertain => {
+                    "the premises entail neither the statement nor its negation"
+                }
+            };
+            let mut lines: Vec<usize> = outcome.premises.clone();
+            lines.sort_unstable();
+            lines.dedup();
+            let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
+            let probes: Vec<Value> = outcome
+                .probes
+                .iter()
+                .map(|probe| probe.to_json())
+                .collect();
+            if json_mode {
+                let row = json!({
+                    "label": "answer",
+                    "detail": label,
+                    "answer": label,
+                    "basis": "propositional_entailment",
+                    "explanation": explanation,
+                    "atoms": outcome.atoms,
+                    "spans": spans,
+                    "abductive_probes": probes,
+                });
+                Intent::Direct(json!({
+                    "status": "ok",
+                    "reason_code": "answered",
+                    "rows": [row],
+                    "source": {"kind": "explicit", "target": document.name},
+                }))
+            } else {
+                let mut text = format!(
+                    "answer: {label}\nbasis: propositional entailment over {} atom(s); {explanation}",
+                    outcome.atoms
+                );
+                for probe in &outcome.probes {
+                    text.push_str(&format!(
+                        "\nprobe: {} · {} · hypothetical",
+                        probe.kind.label(),
+                        probe.gap
+                    ));
+                }
+                if !spans.is_empty() {
+                    text.push_str(&format!("\nspans: {}", spans.join(", ")));
+                }
+                Intent::Observed(text)
+            }
+        }
+        Err(error) => {
+            if json_mode {
+                Intent::Direct(json!({
+                    "status": "refused",
+                    "reason_code": "propositional_out_of_fragment",
+                    "reason": format!("propositional fragment: {error}"),
+                    "next": ["Restate each premise without quantifiers or idioms outside propositional frames"],
+                }))
+            } else {
+                Intent::Refuse(format!("propositional fragment: {error}"))
+            }
+        }
+    })
 }
 
 enum Intent {
@@ -7168,15 +7398,29 @@ fn split_help(text: &str) -> (String, String) {
 /// A prompt that explicitly asks for a write (`overwrite`, `--yes`, `save`).
 fn wants_write(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    ["and overwrite", " overwrite", "and save", "--yes"]
-        .iter()
-        .any(|suffix| lower.contains(suffix))
+    [
+        "and overwrite",
+        " overwrite",
+        "and save",
+        "--yes",
+        "apply the change",
+    ]
+    .iter()
+    .any(|suffix| lower.contains(suffix))
 }
 
 /// Remove the write suffix so the mechanism parser sees only the mechanism.
 fn strip_write_suffix(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
-    for suffix in [" and overwrite", " and save", " overwrite", " --yes"] {
+    for suffix in [
+        " and apply the change",
+        " apply the change",
+        " and apply",
+        " and overwrite",
+        " and save",
+        " overwrite",
+        " --yes",
+    ] {
         if lower.ends_with(suffix) {
             return text[..text.len() - suffix.len()].trim_end().to_string();
         }
@@ -7958,8 +8202,12 @@ impl Server {
                 effective_tokens.push("--chapter".to_string());
                 effective_tokens.push(ch);
             }
-            let mut result =
-                self.compact_prose_for_chat(&path, is_workspace_file, &effective_tokens);
+            let mut result = self.compact_prose_for_chat(
+                &path,
+                is_workspace_file,
+                &effective_tokens,
+                display,
+            );
             if let Ok(ref mut outcome) = result
                 && !rheo_simplify::wants_page_numbers(prompt)
             {
@@ -8361,6 +8609,7 @@ impl Server {
         path: &Path,
         is_workspace_file: bool,
         tokens: &[String],
+        display: Option<&str>,
     ) -> Result<SimplifyOutcome, String> {
         let reader = reader_binary().ok_or_else(|| {
             "cannot find `rheo-read`; build the workspace or set RHEO_READ_BIN".to_string()
@@ -8399,7 +8648,11 @@ impl Server {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let text = String::from_utf8_lossy(&text_out.stdout).into_owned();
+        let mut text = String::from_utf8_lossy(&text_out.stdout).into_owned();
+        if let Some(display) = display {
+            let scratch = path.display().to_string();
+            text = text.replace(&scratch, display);
+        }
         Ok(SimplifyOutcome {
             text,
             compacted,
@@ -10623,6 +10876,67 @@ mod tests {
         );
         unsafe { std::env::remove_var("RHEO_LIBRARY_DIR") };
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_suffix_strips_the_apply_phrase_without_touching_the_mechanism() {
+        let prompt = "add a function named doubled(values: &[i64]) -> Vec<i64> that maps each value in values to value * 2 to src/lib.rs and apply the change";
+        assert!(wants_write(prompt));
+        assert_eq!(
+            strip_write_suffix(prompt),
+            "add a function named doubled(values: &[i64]) -> Vec<i64> that maps each value in values to value * 2 to src/lib.rs"
+        );
+        assert_eq!(
+            strip_write_suffix("update function total in src/lib.rs to returns the product of values and overwrite"),
+            "update function total in src/lib.rs to returns the product of values"
+        );
+    }
+
+    #[test]
+    fn attached_truth_queries_use_the_engine_and_carry_hypothetical_probes() {
+        let first_order = Document {
+            uri: "upload://logic.md".to_string(),
+            name: "logic.md".to_string(),
+            text: "All rabbits are cute.\nSome turtles exist.\nRock is still.\n".to_string(),
+            mime: "text/markdown",
+        };
+        let Some(Intent::Direct(value)) = truth_query_intent(
+            "true, false, or uncertain: Rock is a turtle.",
+            std::slice::from_ref(&first_order),
+            true,
+        ) else {
+            panic!("first-order truth query should answer directly");
+        };
+        assert_eq!(value["status"], "ok", "{value}");
+        assert_eq!(value["rows"][0]["answer"], "UNCERTAIN", "{value}");
+        let probes = value["rows"][0]["abductive_probes"]
+            .as_array()
+            .expect("probes");
+        assert!(!probes.is_empty(), "{value}");
+        assert!(
+            probes
+                .iter()
+                .all(|probe| probe["tier"] == "hypothetical"),
+            "{value}"
+        );
+
+        let propositional = Document {
+            uri: "upload://simple.md".to_string(),
+            name: "simple.md".to_string(),
+            text: "It is a fact that the lamp is on.\n".to_string(),
+            mime: "text/markdown",
+        };
+        let Some(Intent::Direct(value)) = truth_query_intent(
+            "true, false, or uncertain: The door is open.",
+            &[propositional],
+            true,
+        ) else {
+            panic!("propositional truth query should answer directly");
+        };
+        assert_eq!(value["rows"][0]["basis"], "propositional_entailment");
+        assert_eq!(value["rows"][0]["answer"], "UNCERTAIN");
+        assert_eq!(value["rows"][0]["abductive_probes"][0]["kind"], "question");
+        assert_eq!(value["rows"][0]["abductive_probes"][0]["tier"], "hypothetical");
     }
 
     #[test]

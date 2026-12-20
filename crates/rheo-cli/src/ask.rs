@@ -1304,6 +1304,47 @@ fn maybe_construct(args: &[String]) -> Result<Option<ExitCode>, String> {
     Ok(Some(ExitCode::from(ask_one(&mut options)?)))
 }
 
+/// The MCP `ask` tool is advertised read-only: it must not reach any CLI route
+/// that writes, executes a construct, repairs, or rewrites a source. Return a
+/// named refusal for those prompts before the shared ask router runs.
+pub(crate) fn read_only_refusal(question: &str) -> Option<&'static str> {
+    let trimmed = question.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("build ") && lower.contains(" into ") {
+        return Some("`build` writes files; use `move` or `generate_code`");
+    }
+    if lower.starts_with("write ")
+        && (trimmed.contains(':')
+            || lower.contains(" to ")
+            || lower.contains(" into ")
+            || lower.contains(" file "))
+    {
+        return Some("`write` mutates files; use `change` or `move`");
+    }
+    if lower.contains(" and overwrite") || lower.contains(" and save") {
+        return Some(
+            "overwrite/save mutates files; use `change` with `write: true` instead of read-only `ask`",
+        );
+    }
+    if let Ok(request) = rheo_code::transform::intent::parse(trimmed)
+        && request.write
+    {
+        return Some("replace-and-overwrite mutates files; use `change` with `write: true`");
+    }
+    match crate::route::classify(trimmed) {
+        crate::route::Request::Question { .. } => None,
+        crate::route::Request::Repair { .. } => {
+            Some("repair mutates files; use the `fix` route through `move`")
+        }
+        crate::route::Request::Construct { .. } | crate::route::Request::Action { .. } => {
+            Some("construction/action requests may mutate or execute; use `move`, `edit`, or `change`")
+        }
+        crate::route::Request::Unsupported { .. } => {
+            Some("code/action requests are outside read-only `ask`; use a write tool")
+        }
+    }
+}
+
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     // A bare document name is resolved under `--root`, the sandbox the user
     // named; the handlers all see the absolute path.

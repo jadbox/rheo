@@ -1229,7 +1229,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         ToolSpec {
             name: "optimize",
             description: "Preview or apply a fold-aware rewrite. A code file/directory/function returns certified, law-witnessed, and peephole rewrites plus duplicate folds; WGSL takes static safe cuts (unreachable helpers, duplicate pure lets); a prose document returns the invariance-witnessed condensation. The preview is the default and never writes. Set `write` for a gated code write; for prose, `lossy` previews the labelled lossy reading and `write` saves it beside the source. Do not use for formatting or general knowledge.",
-            read_only: true,
+            read_only: false,
             schema: || {
                 (
                     json!({
@@ -1260,7 +1260,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         ToolSpec {
             name: "generate_code",
             description: "Preview or apply additive code generated from a feature document or an explicit Feature:/Inputs:/Outputs:/Acceptance: prompt. Returns status, feature review rows, cited Generate rows, oracle and write receipt. Preview is the default and never writes. Set `write` to apply through the ChangeSet gate. Ambiguous input returns a clarify response. It never deletes code, never overwrites an existing file, and never uses a lossy prose summary.",
-            read_only: true,
+            read_only: false,
             schema: || {
                 (
                     json!({
@@ -1308,7 +1308,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         ToolSpec {
             name: "change",
             description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `old_string`+`new_string` (+ `path`) for an exact incremental replacement, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. On a dirty tree, pass `snapshot_files` listing the working files to overlay into the gate worktree; the receipt is labelled non-clean. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; a suite run over 60s is cancelled and the write still lands with a warning. Preview is the default; set `write: true` to apply through the plan transaction. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
-            read_only: true,
+            read_only: false,
             schema: || (
                 json!({
                     "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
@@ -1388,6 +1388,9 @@ pub(crate) fn tool_json(spec: &ToolSpec) -> Value {
     json!({
         "name": spec.name,
         "description": spec.description,
+        "annotations": {
+            "readOnlyHint": spec.read_only
+        },
         "inputSchema": {
             "type": "object",
             "properties": properties,

@@ -1364,6 +1364,21 @@ fn attach_suite_warning(
     (content, structured)
 }
 
+fn read_only_ask_refusal(canonical: &str, reason: &str, root: Option<&str>) -> Value {
+    log_usage(canonical, 0, true, root);
+    json!({
+        "content": [{"type": "text", "text": format!("refused: {reason}")}],
+        "structuredContent": {
+            "status": "refused",
+            "operation": canonical,
+            "reason_code": "read_only_tool",
+            "reason": reason,
+            "is_error": true
+        },
+        "isError": true
+    })
+}
+
 fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let name = params
         .get("name")
@@ -1435,6 +1450,9 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                     "isError": true
                 }));
             }
+        }
+        if let Some(reason) = crate::ask::read_only_refusal(&args.question) {
+            return Ok(read_only_ask_refusal(canonical, reason, args.root.as_deref()));
         }
         let effective_scope = ask_scope(&root_path, args.source.as_deref());
         pending_conversation = Some(PendingConversation {

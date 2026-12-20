@@ -2735,3 +2735,87 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     assert!(change_text.contains("`inspect_media`"), "{change_text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn read_only_ask_refuses_build_and_publishes_tool_annotations() {
+    let root = rheo_host::test_support::temp_crate("rheo-mcp-readonly", &[]);
+    let target = root.join("should-not-exist");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}),
+        json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                "name":"ask",
+                "arguments":{
+                    "question": format!("build a 3x3 tic-tac-toe with X and O and win detection into {}", target.display()),
+                    "root": root.to_string_lossy()
+                }
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+                "name":"ask",
+                "arguments":{"question":"fix the failing request","root": root.to_string_lossy()}
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json"))
+        .collect();
+    let tools = responses
+        .iter()
+        .find(|response| response["id"] == 1)
+        .expect("tools")["result"]["tools"]
+        .as_array()
+        .expect("tools array");
+    for (name, expected) in [
+        ("ask", true),
+        ("read", true),
+        ("change", false),
+        ("optimize", false),
+        ("generate_code", false),
+        ("edit", false),
+    ] {
+        let tool = tools
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("missing tool {name}"));
+        assert_eq!(
+            tool["annotations"]["readOnlyHint"], expected,
+            "readOnlyHint for {name}: {tool}"
+        );
+    }
+    for id in [2, 3] {
+        let result = &responses
+            .iter()
+            .find(|response| response["id"] == id)
+            .unwrap_or_else(|| panic!("missing response {id}"))["result"];
+        assert_eq!(result["isError"], true, "{result}");
+        assert_eq!(result["structuredContent"]["reason_code"], "read_only_tool");
+        assert!(
+            result["content"][0]["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("refused:")),
+            "{result}"
+        );
+    }
+    assert!(
+        !target.exists(),
+        "read-only ask must not create the build target"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
