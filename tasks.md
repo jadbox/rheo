@@ -573,3 +573,23 @@
     clean. FOLIO validation CLI preserved: **99/204 correct (48.5%)**, **0
     wrong definite `TRUE`/`FALSE`**, 77 `UNCERTAIN`, 28 refusals. MCP and
     service restarted.
+
+- `[x]` **V4.28 — Causal active-information ablation and expanded
+  self-dogfood gate.** Add deterministic `Outcome.reading_digest` (derived from
+  truth path, proof/search counts, frames, reading provenance, missing links,
+  and active rules) and a constructor-disable path through
+  `evaluate_document_with_disabled`; prove every `FRAME_CONSTRUCTORS` entry is
+  causally active by comparing enabled and disabled reading digests. Expand
+  self-dogfood to three attested prose cases (`docs/whitepaper.md`,
+  `docs/testing.md`), an attested prose refusal (`whose` relative query),
+  two own Rust functions (`proofwriter::flatten_proof_value`,
+  `local_frame::active_rules`) with span + deterministic explanation replay,
+  and an end-to-end CLI JSON check for answer, frames, reading provenance,
+  empty missing links, active rules, and `reading_digest`.
+  - **Evidence.** `first_order::tests::*` **33 passed** (new causal ablation
+    test); ProofWriter **3 passed**; self-dogfood **3 passed**; CLI `ask` 53
+    passed; JustLogic manual sample **32/32**; clippy `-D warnings` clean;
+    external ProofWriter dev slice preserved **181/199 correct, 18 wrong (all
+    NAF-dependent), 0 refused, 199 replayed**; FOLIO validation CLI preserved
+    **99/204 correct (48.5%)**, **0 wrong definite `TRUE`/`FALSE`**, 77
+    `UNCERTAIN`, 28 refusals. MCP and service restarted.

@@ -83,6 +83,7 @@ pub struct Outcome {
     pub reading_provenance: Vec<ReadingProvenance>,
     pub missing_links: Vec<MissingLink>,
     pub active_rules: Vec<String>,
+    pub reading_digest: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2820,6 +2821,7 @@ struct Parser {
     direction_disjoint: bool,
     decompose: bool,
     sentence_possessive: bool,
+    disabled_constructors: BTreeSet<FrameConstructorKind>,
     current_line: Option<usize>,
     current_span: String,
     sentence_rules: BTreeSet<String>,
@@ -2841,6 +2843,7 @@ impl Parser {
             direction_disjoint: false,
             decompose: true,
             sentence_possessive: false,
+            disabled_constructors: BTreeSet::new(),
             current_line: None,
             current_span: "inline".to_string(),
             sentence_rules: BTreeSet::new(),
@@ -4658,10 +4661,10 @@ impl Parser {
         tokens: &[String],
         subject: Option<&Term>,
     ) -> Result<Option<Vec<Formula>>, String> {
-        for spec in crate::local_frame::FRAME_CONSTRUCTORS
-            .iter()
-            .filter(|spec| spec.stage == stage)
-        {
+        for spec in crate::local_frame::FRAME_CONSTRUCTORS {
+            if spec.stage != stage || self.disabled_constructors.contains(&spec.kind) {
+                continue;
+            }
             if let Some(readings) = self.build_frame_constructor(spec.kind, tokens, subject)? {
                 self.note_rule(spec.rule);
                 return Ok(Some(readings));
@@ -6608,6 +6611,14 @@ fn dedup_formulas(readings: Vec<Formula>) -> Vec<Formula> {
 /// the shared local lexicon is anchored in premise wording; the query reuses
 /// those local distinctions.
 pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderError> {
+    evaluate_document_with_disabled(text, query, &BTreeSet::new())
+}
+
+fn evaluate_document_with_disabled(
+    text: &str,
+    query: &str,
+    disabled: &BTreeSet<FrameConstructorKind>,
+) -> Result<Outcome, FirstOrderError> {
     let premises_sentences = crate::propositional::sentences(text);
     if premises_sentences.is_empty() {
         return Err(FirstOrderError {
@@ -6622,6 +6633,7 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
     // compositional readings are order-independent.
     let mut prepass = Parser::new();
     prepass.decompose = false;
+    prepass.disabled_constructors = disabled.clone();
     for (line, sentence) in &premises_sentences {
         prepass.set_source(Some(*line), format!("p{line}"));
         let _ = prepass.parse_sentence(sentence);
@@ -6631,6 +6643,7 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
     let mut parser = Parser::new();
     parser.lex = prepass.lex;
     parser.frames = prepass.frames;
+    parser.disabled_constructors = disabled.clone();
     let mut premise_readings: Vec<(usize, Vec<Formula>)> = Vec::new();
     let mut reading_provenance: Vec<ReadingProvenance> = Vec::new();
     let mut direction_line = None;
@@ -6813,20 +6826,39 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
             collect_constants(formula, &mut terms);
         }
     }
+    let steps: usize = decisions.iter().map(|d| d.steps).sum();
+    let branches: usize = decisions.iter().map(|d| d.branches).sum();
+    let readings = decisions.len();
+    let digest_text = format!(
+        "{:?}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}",
+        first_decision.truth,
+        first_decision.proof_kind,
+        predicates.len(),
+        terms.len(),
+        steps,
+        branches,
+        readings,
+        frames,
+        reading_provenance,
+        missing_links,
+        active_rules,
+    );
+    let reading_digest = format!("{:016x}", crate::adapter::fnv_str(&digest_text));
     Ok(Outcome {
         truth: first_decision.truth,
         predicates: predicates.len(),
         terms: terms.len(),
         premises: premise_readings.iter().map(|(line, _)| *line).collect(),
         proof_kind: first_decision.proof_kind,
-        steps: decisions.iter().map(|d| d.steps).sum(),
-        branches: decisions.iter().map(|d| d.branches).sum(),
-        readings: decisions.len(),
+        steps,
+        branches,
+        readings,
         model_terms: first_decision.model_terms.clone(),
         frames,
         reading_provenance,
         missing_links,
         active_rules,
+        reading_digest,
     })
 }
 
@@ -7404,6 +7436,47 @@ mod tests {
         assert_eq!(check(text, "The bear chases the cat."), Truth::True);
         let text = "The fox eats the hen.\nThe fox does not eat the duck.\nIf something eats the hen and it does not eat the duck then it needs the farmer.";
         assert_eq!(check(text, "The fox needs the farmer."), Truth::True);
+    }
+
+    #[test]
+    fn frame_constructors_are_causally_active() {
+        let cases = [
+            (
+                FrameConstructorKind::NamedRoleSubject,
+                "Badults is a British Sitcom series, starring members of Pappy's.\nThe Working title \"The Secret Dude Society\" was used for Badults.\nAndrew Collins was the script editor for Badults.",
+                "Andrew Collins was the script editor for a series with the working title \"The Secret Dude Society\".",
+                RuleId::NamedRoleFrame,
+            ),
+            (
+                FrameConstructorKind::SubjectRole,
+                "The winner of the 1992 Classic was Steinhauer.",
+                "Steinhauer was not the winner of the 1992 Classic.",
+                RuleId::RoleFrame,
+            ),
+            (
+                FrameConstructorKind::Containment,
+                "Montana includes the cities of Butte, Helena, and Missoula.",
+                "Montana is home to the city of Missoula.",
+                RuleId::ContainmentFrame,
+            ),
+            (
+                FrameConstructorKind::RolePredicate,
+                "Andrew was the script editor for Badults.",
+                "The script editor for Badults was Andrew.",
+                RuleId::RoleFrame,
+            ),
+        ];
+        for (kind, text, query, rule) in cases {
+            let enabled = evaluate_document(text, query).expect("enabled evaluation");
+            assert!(!enabled.reading_digest.is_empty());
+            assert!(enabled.active_rules.contains(&rule.code().to_string()));
+            let disabled = evaluate_document_with_disabled(text, query, &BTreeSet::from([kind]));
+            let changed = match disabled {
+                Ok(outcome) => outcome.reading_digest != enabled.reading_digest,
+                Err(_) => true,
+            };
+            assert!(changed, "{kind:?} did not change the reading digest");
+        }
     }
 
     #[test]

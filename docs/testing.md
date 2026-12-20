@@ -104,8 +104,12 @@ cargo test -p rheo-reason --lib proofwriter
 ```
 
 The self-dogfood suite runs Rheo over its own docs and Rust source: quotes are
-checked against the live files, evaluated with reading/frame provenance, and an
-own Rust function is explained deterministically with its source span.
+checked against the live files, evaluated with reading/frame provenance, an
+attested own-prose query refusal is checked, own Rust functions are explained
+deterministically with source spans, and CLI JSON provenance/active-rules/
+missing-links are checked end to end. A constructor-ablation test proves every
+frame constructor is causally active by comparing reading digests with the
+constructor disabled.
 
 ```bash
 cargo test -p rheo-cli --test self_dogfood

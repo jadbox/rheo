@@ -2334,6 +2334,10 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                         ),
                     ),
                     (
+                        "reading_digest",
+                        plugin_api::Json::string(outcome.reading_digest.clone()),
+                    ),
+                    (
                         "active_rules",
                         plugin_api::Json::array(
                             outcome
