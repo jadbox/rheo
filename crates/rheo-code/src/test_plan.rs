@@ -5,6 +5,8 @@
 //! module only builds plans, compares observations, and renders the report.
 
 use crate::proposal::Citation;
+use rheo_reason::field::{Cell, Field};
+use rheo_reason::field_views::FieldProjection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -430,6 +432,32 @@ fn citation_json(citation: &Citation) -> Value {
     })
 }
 
+
+impl FieldProjection for TestPlan {
+    fn project_into(&self, field: &mut Field) {
+        field.observe(
+            Cell::new(
+                vec!["test_plan".to_string(), "plan".to_string()],
+                self.to_json().to_string(),
+            )
+            .with_law("test_plan:view")
+            .with_contact(false),
+        );
+    }
+
+    fn from_field(field: &Field) -> Result<Self, String> {
+        let cell = field
+            .cells()
+            .find(|(_, cell)| {
+                cell.path.len() == 2 && cell.path[0] == "test_plan" && cell.path[1] == "plan"
+            })
+            .map(|(_, cell)| cell)
+            .ok_or_else(|| "test plan projection: missing plan cell".to_string())?;
+        let value: Value = serde_json::from_str(&cell.label)
+            .map_err(|error| format!("test plan projection: invalid JSON: {error}"))?;
+        plan_from_json(&value)
+    }
+}
 
 pub fn plan_from_json(value: &Value) -> Result<TestPlan, String> {
     let feature_id = str_field(value, "feature_id")?.to_string();
@@ -1592,5 +1620,46 @@ mod tests {
         assert_eq!(parsed.id(), plan.id());
         assert_eq!(parsed.cases[0].steps[0].action, plan.cases[0].steps[0].action);
         assert_eq!(parsed.cases[0].steps[0].expect, plan.cases[0].steps[0].expect);
+    }
+
+    #[test]
+    fn test_plan_round_trips_through_field_and_refuses_after_retraction() {
+        use rheo_reason::field::Field;
+        use rheo_reason::field_views::FieldProjection;
+        let plan = TestPlan::new(
+            "feature-1",
+            vec![Citation::new("docs/feature.md", 1, "the suite passes")],
+            vec!["process".to_string()],
+            "target/debug/demo",
+            vec![TestCase::new(
+                "case",
+                "runs",
+                0,
+                vec![Step::new(
+                    Action::Process {
+                        argv: vec!["{binary}".into()],
+                        stdin: None,
+                        env: BTreeMap::new(),
+                        cwd: None,
+                        timeout_ms: Some(1000),
+                    },
+                    vec![Assertion::ExitCode(0)],
+                )],
+            )],
+        )
+        .with_form("application");
+        let mut field = Field::new();
+        plan.project_into(&mut field);
+        let replayed = TestPlan::from_field(&Field::replay(field.events()))
+            .expect("test plan replay");
+        assert_eq!(replayed, plan);
+        let key = field
+            .cells()
+            .next()
+            .map(|(key, _)| key.clone())
+            .expect("plan cell");
+        let mut retracted = field;
+        assert!(retracted.retract(&key, "plan retracted"));
+        assert!(TestPlan::from_field(&retracted).is_err());
     }
 }

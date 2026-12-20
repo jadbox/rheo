@@ -1215,3 +1215,40 @@ tier, scope, interval, or order level.
   `rheo-host` **318**, `rheo-code` **148**, `rheo-cli` build/generate/outcome/V9/V10
   green; clippy `-D warnings` clean. Decision:
   `docs/decisions/0233-v10-active-learning-loop.md`.
+
+
+## V10.10 — Field-native realization lattice
+
+- `[x]` **10.10.0 — Realization forms and order selection.** Add
+  `rheo-code::realization`: each backend is a `RealizationSpec` carrying its
+  capability `FormSpec` and a thin unfold adapter; `generator.rs` no longer
+  branches on `match backend`. `select_realization` requires an active form,
+  checks the obligation demand/backend capability join through the shared
+  order law, and uses the preferred backend only when it is admissible.
+  Falsifier:
+  `realization::tests::capability_forms_select_preferred_and_retract_to_an_alternative`;
+  `generator::tests::*` **21 passed**.
+
+- `[x]` **10.10.1 — Plan/test field projection.** `FieldProjection for TestPlan`
+  round-trips the typed test plan through one field cell using the existing
+  canonical JSON/readback format; retracting the plan cell refuses the view.
+  `realization_field` projects every active realization as a main cell with
+  capability cells premised on it. Falsifiers:
+  `test_plan::tests::test_plan_round_trips_through_field_and_refuses_after_retraction`,
+  `realization::tests::exhausted_realizations_refuse_by_name_and_keep_the_projection_consistent`.
+
+- `[x]` **10.10.2 — Retract and rejoin alternatives.** `retract_realization`
+  removes a realization through a field cascade;
+  `generate_feature_with_field(feature, learned, blocked, field)` selects the
+  next admissible capability form, produces a distinct generation, or refuses
+  by name listing every retracted/exhausted realization when none remains.
+  Falsifier:
+  `rheo-cli --test v1010_realization`
+  (`v1010_realization_lattice_selects_retracts_and_rejoins`).
+
+- `[x]` **10.10.3 — User-facing gate and regression evidence.**
+  `v1010_generate_cli_uses_the_realization_lattice_for_a_feature` drives the
+  real `rheo generate` CLI through the lattice; `generate` **9 passed**,
+  `build` **13 passed** (1 ignored), `v10_learning` **1 passed**, `v9_field`
+  **1 passed**; `rheo-code --lib` **151 passed**; clippy `-D warnings` clean.
+  Decision: `docs/decisions/0234-realization-lattice.md`.

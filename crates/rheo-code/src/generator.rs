@@ -7,18 +7,15 @@
 //! `Delete`; every file is a `Generate` with no before image and a suite
 //! oracle. A feature with no backend is a named gap, not a template guess.
 
-use crate::assemble::{GeneratedProgram, assemble};
+use crate::assemble::GeneratedProgram;
 use crate::feature_spec::{FeatureSpec, FeatureStatus};
-use crate::obligations::{Backend, Obligations};
+use crate::obligations::Obligations;
 use crate::proposal::{
     Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
 };
 use crate::test_plan::TestPlan;
 use crate::transform::Refusal;
-use rheo_reason::form_spec::FormCatalog;
 use rheo_reason::learned::LearnedContext;
-use rheo_reason::order_plan::apply_active_order;
-use rheo_reason::program_plan::plan_program_with_learned;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -42,6 +39,8 @@ pub struct Generation {
     /// Causal learned forms/connectors this generation used; a failed outcome
     /// retracts these, never advisory or unrelated active forms.
     pub causal_targets: Vec<String>,
+    /// Selected realization form id (`backend:<name>`), when one was chosen.
+    pub realization: Option<String>,
 }
 
 impl Generation {
@@ -71,6 +70,18 @@ pub fn generate_feature_with_learned(
     feature: &FeatureSpec,
     learned: &LearnedContext,
 ) -> Generation {
+    generate_feature_with_field(feature, learned, &BTreeSet::new(), None)
+}
+
+/// Generate a feature through the active realization lattice. `blocked` and
+/// `field` retract realization forms; the next admissible form is unfolded or
+/// the join refuses by name. No backend branch owns the mechanism choice.
+pub fn generate_feature_with_field(
+    feature: &FeatureSpec,
+    learned: &LearnedContext,
+    blocked: &BTreeSet<String>,
+    field: Option<&rheo_reason::field::Field>,
+) -> Generation {
     if feature.status != FeatureStatus::Defined {
         return gap(feature, format!("feature is {}", feature.status.label()));
     }
@@ -82,119 +93,23 @@ pub fn generate_feature_with_learned(
         return gap(feature, reason);
     }
     let obligations = Obligations::from_feature(feature);
-    let backend = match obligations.select_backend(feature) {
-        Ok(backend) => backend,
+    let selected =
+        match crate::realization::select_realization(&obligations, feature, blocked, field) {
+            Ok(spec) => spec,
+            Err(reason) => return gap(feature, reason),
+        };
+    let (program, plan_name) = match (selected.realize)(feature, learned) {
+        Ok(pair) => pair,
         Err(reason) => return gap(feature, reason),
     };
-    if let Err(reason) = obligations.check_backend(backend) {
-        return gap(feature, reason);
-    }
-    match backend {
-        Backend::SqliteKv => {
-            return match crate::sqlite_kv::generate_and_plan_with_learned(feature, learned) {
-                Ok((program, _plan)) => changes_from_program(feature, &program, "sqlite_kv"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::HttpRoute => {
-            return match crate::assemble::assemble_http_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "http_route"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::MarksTs => {
-            return match crate::assemble::assemble_marks_ts(request) {
-                Ok(program) => changes_from_program(feature, &program, "marks_ts"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::Board => {
-            return match crate::assemble::assemble_board_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "board"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::Counts => {
-            return match crate::assemble::assemble_counts_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "wordcount"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::WordCount => {
-            return match crate::assemble::assemble_word_count_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "wordcount"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::TaskList => {
-            return match crate::assemble::assemble_task_list_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "tasklist"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::Neighbours => {
-            return match crate::assemble::assemble_neighbour_count_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "neighbours"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::Retry => {
-            return match crate::assemble::assemble_retry_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "retry"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::LineCount => {
-            return match crate::assemble::assemble_lines_with_learned(request, learned) {
-                Ok(program) => changes_from_program(feature, &program, "linecount"),
-                Err(reason) => gap(feature, reason),
-            };
-        }
-        Backend::Application => {}
-    }
-    let mut planning_text = request.to_string();
-    for definition in &feature.definitions {
-        planning_text.push('\n');
-        planning_text.push_str(definition);
-    }
-    for rule in &feature.rules {
-        planning_text.push('\n');
-        planning_text.push_str(rule);
-    }
-    if let Some(graphics) = &feature.graphics {
-        planning_text.push_str(&format!(" graphics: {graphics}"));
-    }
-    if let Some(assets) = &feature.assets {
-        planning_text.push_str(&format!(" assets: {assets}"));
-    }
-    if let Some(level) = &feature.level {
-        planning_text.push_str(&format!(" level: {level}"));
-    }
-    let plan = match plan_program_with_learned(&planning_text, learned) {
-        Ok(plan) => plan,
-        Err(reason) => return gap(feature, reason),
-    };
-    let catalog = FormCatalog::from_context(learned);
-    let application = match apply_active_order(&plan, &catalog) {
-        Ok(application) => application,
-        Err(reason) => return gap(feature, reason),
-    };
-    let mut program = match assemble(&application.plan, request) {
-        Ok(program) => program,
-        Err(reason) => return gap(feature, reason),
-    };
-    for applied in &application.applied {
-        program
-            .derived
-            .push(format!("order_contract:{}", applied.connector));
-    }
-    changes_from_program(feature, &program, &plan.name)
+    changes_from_program(feature, &program, &plan_name, Some(selected.id))
 }
 
 fn changes_from_program(
     feature: &FeatureSpec,
     program: &GeneratedProgram,
     plan_name: &str,
+    realization: Option<String>,
 ) -> Generation {
     if program.files.is_empty() {
         return gap(feature, "the assembler returned no files".to_string());
@@ -258,6 +173,7 @@ fn changes_from_program(
             .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
             .collect(),
         causal_targets: program.causal_targets(),
+        realization,
     }
 }
 
@@ -314,6 +230,7 @@ fn gap(feature: &FeatureSpec, reason: impl Into<String>) -> Generation {
         active_forms: Vec::new(),
         connectors: Vec::new(),
         causal_targets: Vec::new(),
+        realization: None,
     }
 }
 
@@ -899,6 +816,7 @@ mod tests {
             active_forms: Vec::new(),
             connectors: Vec::new(),
             causal_targets: Vec::new(),
+            realization: None,
         }
     }
 
@@ -989,6 +907,7 @@ mod tests {
             active_forms: Vec::new(),
             connectors: Vec::new(),
             causal_targets: Vec::new(),
+            realization: None,
         };
         let root =
             std::env::temp_dir().join(format!("rheo-generation-escape-{}", std::process::id()));
@@ -1012,6 +931,7 @@ mod tests {
             active_forms: vec!["game_loop".to_string(), "builtin_unrelated".to_string()],
             connectors: vec!["connector_ab".to_string()],
             causal_targets: vec!["learned_form".to_string()],
+            realization: Some("backend:application".to_string()),
         };
         assert_eq!(
             generation.revision_targets(),

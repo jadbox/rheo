@@ -1880,3 +1880,10 @@ causal forms without touching advisory or unrelated forms; and the bounded
 adaptive re-enfold retry loop with an unchanged-plan refusal. The cross-surface
 fixture is `rheo-cli --test v10_learning`; measured gates are in `tasks.md`
 and decision 0233.
+
+Phase 10.10 adds `rheo-code::realization`: capability forms plus unfold
+adapters selected through the order law, a `realization_field` with cascade
+retraction, alternative rejoin (or named exhaustion refusal), and
+`FieldProjection for TestPlan`. The user-facing fixture is
+`rheo-cli --test v1010_realization`; `rheo generate` and `rheo build` exercise
+the lattice through their CLI suites.

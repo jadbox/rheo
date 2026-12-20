@@ -813,6 +813,18 @@ and test files are unfolds carrying the active-information receipt. A failed
 next projection; generator, assembler, and backend code only unfold the
 selected form.
 
+**10.10 codegen realization lattice.** Each backend is a declared
+`RealizationSpec`: a capability `FormSpec` plus an unfold adapter. The
+generator contains no `match backend`; `select_realization` requires an active
+realization form, checks the obligation demand/backend capability join through
+`order::highest`, and uses the preferred form only when admissible. A
+realization field projects every form as a main cell with capability cells
+premised on it; retracting a failed realization removes it by cascade and the
+next active admissible form supplies the alternative—or the join refuses by
+name with the retracted identities. `TestPlan` round-trips through one field
+projection, so plan/test output and realization choice share the same checked
+movement as learning feedback.
+
 **One application plan IR and capability order.** Board, CLI, HTTP, storage,
 and construction backends share `ProgramPlan`/`PlanSurface`, so learned
 templates, laws, and structural forms reach non-game code. Demand is a typed

@@ -69,6 +69,28 @@ pub enum Backend {
 }
 
 impl Backend {
+    pub fn all() -> [Self; 11] {
+        [
+            Self::SqliteKv,
+            Self::HttpRoute,
+            Self::MarksTs,
+            Self::Board,
+            Self::Counts,
+            Self::WordCount,
+            Self::TaskList,
+            Self::Neighbours,
+            Self::Retry,
+            Self::LineCount,
+            Self::Application,
+        ]
+    }
+
+    /// Stable realization-form id. `Counts` and `WordCount` share the
+    /// `wordcount` binary label but are distinct realization forms.
+    pub fn realization_id(self) -> String {
+        format!("backend:{:?}", self).to_ascii_lowercase()
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::SqliteKv => "sqlite_kv",
@@ -145,7 +167,7 @@ impl Backend {
     /// One backend as a capability form in the shared `FormSpec` IR.
     pub fn capability_form(self) -> FormSpec {
         let mut form = FormSpec::new(
-            format!("backend:{:?}", self).to_ascii_lowercase(),
+            self.realization_id(),
             FormScheme::Operation,
             FormBody::Atom {
                 effect: "codegen".to_string(),
@@ -169,22 +191,7 @@ impl Backend {
     }
 
     pub fn all_capability_forms() -> Vec<FormSpec> {
-        [
-            Self::SqliteKv,
-            Self::HttpRoute,
-            Self::MarksTs,
-            Self::Board,
-            Self::Counts,
-            Self::WordCount,
-            Self::TaskList,
-            Self::Neighbours,
-            Self::Retry,
-            Self::LineCount,
-            Self::Application,
-        ]
-        .into_iter()
-        .map(Self::capability_form)
-        .collect()
+        Self::all().into_iter().map(Self::capability_form).collect()
     }
 
     fn supports_surface(self, surface: &str) -> bool {

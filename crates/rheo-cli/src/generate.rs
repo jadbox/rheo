@@ -1317,6 +1317,7 @@ fn build_attempt(text: &str, source: &str) -> Result<Option<ConstructionAttempt>
         active_forms,
         connectors,
         causal_targets,
+        realization: None,
     };
     let plan_json = json!({
         "kind": "build_request",
@@ -1464,6 +1465,7 @@ fn construction_attempt(
         active_forms,
         connectors,
         causal_targets,
+        realization: None,
     };
     let plan_json = json!({
         "shape_id": plan.shape_id,
