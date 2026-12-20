@@ -38,6 +38,12 @@ vocabulary or gold label enters the parser.
    lowercase text or `, . : ;`, and trailing punctuation/space is stripped
    repeatedly (`cleaned`), keeping `a. cost`, `. ,`, and `. . .` inside one
    sentence.
+7. **Whole-argument glossary.** `evaluate_document` parses each sentence
+   against the other premises and the query (never itself). An ambiguous
+   disjunction picks the unique candidate whose left/right raw clause sides
+   are attested as substrings in that glossary; ties or zero hits fall back to
+   the structural/unique/refusal law. This is the propositional analogue of
+   the first-order local-lexicon prepass.
 
 ## Evidence
 
@@ -45,15 +51,16 @@ vocabulary or gold label enters the parser.
   - `possessive_apostrophe_does_not_hide_conditional_marker`
   - `comma_conditional_prefers_quoted_consequent_over_condition_lists`
   - `correlative_either_matches_outer_or_across_nested_either`
-- Full local JustLogic validation: **1023/1050 correct** (from 866; 944 V7.0,
-  1011 V7.1), **4 wrong definite** (all four gold-`Uncertain` rows repeat the
-  derived conclusion as the question: 138, 1254, 1747, 1326), **15 wrong
-  uncertain**, **8 refused** (from 156 after V6, 21 at V7.1). Remaining
-  refusals: 6 unparsed nested connective, 2 ambiguous disjunction. V7.1/V7.2
-  tests: `nested_quoted_claim_consequent_parses_without_quote_collision`,
+- Full local JustLogic validation: **1037/1050 correct** (from 866; 944 V7.0,
+  1011 V7.1, 1023 V7.2), **4 wrong definite** (all four gold-`Uncertain` rows
+  repeat the derived conclusion as the question: 138, 1254, 1747, 1326), **2
+  wrong uncertain**, **7 refused** (from 156 after V6). Remaining refusals: 6
+  unparsed nested connective, 1 ambiguous disjunction. V7.1–V7.3 tests include
+  `nested_quoted_claim_consequent_parses_without_quote_collision`,
   `content_adverb_then_is_not_a_conditional_leftover`,
-  `sentence_boundaries_keep_internal_periods_before_lowercase_or_punctuation`;
-  propositional **18 passed**.
+  `sentence_boundaries_keep_internal_periods_before_lowercase_or_punctuation`,
+  `whole_argument_glossary_resolves_ambiguous_disjunction`; propositional
+  **19 passed**.
 - FOLIO unchanged: **101/204 correct, 0 wrong definite, 81 uncertain, 22
   refusals**.
 

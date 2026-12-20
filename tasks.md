@@ -992,3 +992,19 @@ tier, scope, interval, or order level.
   remaining refusals: 6 unparsed nested connective, 2 ambiguous disjunction.
   FOLIO unchanged **101/204 correct, 0 wrong definite, 81 uncertain, 22
   refusals**.
+
+- `[x]` **V7.3 — Whole-argument glossary disambiguation.** Parse propositional
+  sentences with one argument-local clause glossary (other premises plus the
+  query, excluding the current sentence). When multiple disjunction boundaries
+  parse, prefer the unique candidate maximizing the number of sides attested
+  as substrings in the glossary; if no candidate is attested or the top is
+  tied, fall back to the existing structural/unique/refusal law. This applies
+  the whole-argument-before-parts principle to the propositional reader and
+  preserves named refusal for unresolved ambiguity. Falsifier:
+  `propositional::tests::whole_argument_glossary_resolves_ambiguous_disjunction`;
+  `propositional` **19 passed**. Full local JustLogic validation
+  **1037/1050 correct** (was 1023), **4 wrong definite** (same four
+  same-proposition artifacts), **2 wrong uncertain** (was 15), **7 refused**
+  (was 8); remaining refusals: 6 unparsed nested connective, 1 ambiguous
+  disjunction. FOLIO unchanged **101/204 correct, 0 wrong definite, 81
+  uncertain, 22 refusals**.

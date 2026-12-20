@@ -200,18 +200,31 @@ fn abbreviation_before(chars: &[char], at: usize) -> bool {
 /// Evaluate a truth-value question against a document's premises. The query is
 /// the statement extracted by [`truth_query`].
 pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, PropositionalError> {
-    let query_formula = parse_formula(query).map_err(|reason| PropositionalError {
-        line: None,
-        sentence: query.to_string(),
-        reason,
-    })?;
+    let glossary = clause_glossary(text, query);
+    let query_key = normalize_context_text(query);
+    let query_context: BTreeSet<String> = glossary
+        .iter()
+        .filter(|entry| **entry != query_key)
+        .cloned()
+        .collect();
+    let query_formula =
+        parse_formula_with_context(query, &query_context).map_err(|reason| PropositionalError {
+            line: None,
+            sentence: query.to_string(),
+            reason,
+        })?;
     let mut premises = Vec::new();
     let mut lines = Vec::new();
     for (line, sentence) in sentences(text) {
-        let formula = parse_formula(&sentence).map_err(|reason| PropositionalError {
-            line: Some(line),
-            sentence: sentence.clone(),
-            reason,
+        let key = normalize_context_text(&sentence);
+        let mut context = glossary.clone();
+        context.remove(&key);
+        let formula = parse_formula_with_context(&sentence, &context).map_err(|reason| {
+            PropositionalError {
+                line: Some(line),
+                sentence: sentence.clone(),
+                reason,
+            }
         })?;
         premises.push(formula);
         lines.push(line);
@@ -854,11 +867,44 @@ fn strip_quoted_claim(text: &str) -> Option<(String, bool)> {
     None
 }
 
-fn parse_formula(input: &str) -> Result<Formula, String> {
-    parse_formula_depth(input, 0)
+fn normalize_context_text(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .trim_matches(['.', ',', ';', ':', ' '])
+        .to_string()
 }
 
-fn parse_formula_depth(input: &str, depth: usize) -> Result<Formula, String> {
+fn clause_glossary(text: &str, query: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (_, sentence) in sentences(text) {
+        let key = normalize_context_text(&sentence);
+        if !key.is_empty() {
+            out.insert(key);
+        }
+    }
+    let key = normalize_context_text(query);
+    if !key.is_empty() {
+        out.insert(key);
+    }
+    out
+}
+
+fn mentioned_in_context(text: &str, context: &BTreeSet<String>) -> bool {
+    let needle = normalize_context_text(text);
+    !needle.is_empty() && context.iter().any(|entry| entry.contains(&needle))
+}
+
+fn parse_formula_with_context(input: &str, context: &BTreeSet<String>) -> Result<Formula, String> {
+    parse_formula_depth(input, 0, context)
+}
+
+fn parse_formula_depth(
+    input: &str,
+    depth: usize,
+    context: &BTreeSet<String>,
+) -> Result<Formula, String> {
     if depth > MAX_FRAME_DEPTH {
         return Err("frame nesting bound exceeded".to_string());
     }
@@ -867,15 +913,15 @@ fn parse_formula_depth(input: &str, depth: usize) -> Result<Formula, String> {
         return Err("empty proposition".to_string());
     }
     if let Some(rest) = strip_prefixes(&text, POSITIVE_PREFIXES) {
-        return parse_formula_depth(rest, depth + 1);
+        return parse_formula_depth(rest, depth + 1, context);
     }
     if let Some(rest) = strip_prefixes(&text, NEGATIVE_PREFIXES) {
-        return Ok(Formula::Not(Box::new(parse_formula_depth(rest, depth + 1)?)));
+        return Ok(Formula::Not(Box::new(parse_formula_depth(rest, depth + 1, context)?)));
     }
     if let Some(rest) = strip_prefix_ci(&text, "those that suggest ") {
         for (suffix, negative) in [(" are right", false), (" are wrong", true)] {
             if let Some(inner) = strip_suffix_ci(rest, suffix) {
-                let inner = parse_formula_depth(inner, depth + 1)?;
+                let inner = parse_formula_depth(inner, depth + 1, context)?;
                 return Ok(if negative {
                     Formula::Not(Box::new(inner))
                 } else {
@@ -887,7 +933,7 @@ fn parse_formula_depth(input: &str, depth: usize) -> Result<Formula, String> {
     if let Some(rest) = strip_prefix_ci(&text, "those who suggest ") {
         for (suffix, negative) in [(" are right", false), (" are wrong", true)] {
             if let Some(inner) = strip_suffix_ci(rest, suffix) {
-                let inner = parse_formula_depth(inner, depth + 1)?;
+                let inner = parse_formula_depth(inner, depth + 1, context)?;
                 return Ok(if negative {
                     Formula::Not(Box::new(inner))
                 } else {
@@ -899,17 +945,17 @@ fn parse_formula_depth(input: &str, depth: usize) -> Result<Formula, String> {
     if let Some((inner, negative)) = strip_claim_frame(&text)
         .or_else(|| strip_quoted_claim(&text))
     {
-        let inner = parse_formula_depth(&inner, depth + 1)?;
+        let inner = parse_formula_depth(&inner, depth + 1, context)?;
         return Ok(if negative {
             Formula::Not(Box::new(inner))
         } else {
             inner
         });
     }
-    if let Some(formula) = parse_conditional(&text, depth)? {
+    if let Some(formula) = parse_conditional(&text, depth, context)? {
         return Ok(formula);
     }
-    if let Some(formula) = parse_disjunction(&text, depth)? {
+    if let Some(formula) = parse_disjunction(&text, depth, context)? {
         return Ok(formula);
     }
     Ok(Formula::Atom(canonical_atom(&text)?))
@@ -929,10 +975,14 @@ fn starts_consequent_frame(text: &str) -> bool {
             .any(|prefix| strip_prefix_ci(text, prefix).is_some())
 }
 
-fn parse_conditional(text: &str, depth: usize) -> Result<Option<Formula>, String> {
+fn parse_conditional(
+    text: &str,
+    depth: usize,
+    context: &BTreeSet<String>,
+) -> Result<Option<Formula>, String> {
     let frame = |condition: &str, consequent: &str| -> Result<Formula, String> {
-        let condition = parse_formula_depth(condition, depth + 1)?;
-        let consequent = parse_formula_depth(consequent, depth + 1)?;
+        let condition = parse_formula_depth(condition, depth + 1, context)?;
+        let consequent = parse_formula_depth(consequent, depth + 1, context)?;
         Ok(Formula::Implies(
             Box::new(condition),
             Box::new(consequent),
@@ -1100,45 +1150,76 @@ fn matching_correlative_or(text: &str) -> Option<usize> {
     None
 }
 
-fn parse_disjunction(text: &str, depth: usize) -> Result<Option<Formula>, String> {
+fn parse_disjunction(
+    text: &str,
+    depth: usize,
+    context: &BTreeSet<String>,
+) -> Result<Option<Formula>, String> {
     let disjoin = |left: &str, right: &str| -> Result<Formula, String> {
         Ok(Formula::Or(vec![
-            parse_formula_depth(left, depth + 1)?,
-            parse_formula_depth(right, depth + 1)?,
+            parse_formula_depth(left, depth + 1, context)?,
+            parse_formula_depth(right, depth + 1, context)?,
         ]))
     };
-    let unique = |mut results: Vec<Formula>| -> Result<Option<Formula>, String> {
-        if results.is_empty() {
+    let collect =
+        |rest: &str, marker: &str| -> Result<(Vec<(Formula, u8)>, Option<String>), String> {
+            let positions = positions_outside_quotes(rest, marker);
+            if positions.is_empty() {
+                return Err(format!("disjunction has no `{marker}` boundary"));
+            }
+            let mut valid = Vec::new();
+            let mut fallback: Option<String> = None;
+            for at in positions {
+                let left = rest[..at].trim();
+                let right = rest[at + marker.len()..].trim();
+                if left.is_empty() || right.is_empty() {
+                    fallback.get_or_insert_with(|| "empty disjunct".to_string());
+                    continue;
+                }
+                match disjoin(left, right) {
+                    Ok(formula) => {
+                        let score = u8::from(mentioned_in_context(left, context))
+                            + u8::from(mentioned_in_context(right, context));
+                        valid.push((formula, score));
+                    }
+                    Err(error) => {
+                        fallback.get_or_insert(error);
+                    }
+                }
+            }
+            Ok((valid, fallback))
+        };
+    let resolve_scored = |valid: &[(Formula, u8)]| -> Option<Formula> {
+        let best_score = valid.iter().map(|(_, score)| *score).max()?;
+        if best_score == 0 {
+            return None;
+        }
+        let best: Vec<&Formula> = valid
+            .iter()
+            .filter(|(_, score)| *score == best_score)
+            .map(|(formula, _)| formula)
+            .collect();
+        let first = *best.first()?;
+        best.iter()
+            .all(|other| *other == first)
+            .then(|| first.clone())
+    };
+    let resolve_unique = |mut valid: Vec<(Formula, u8)>| -> Result<Option<Formula>, String> {
+        if valid.is_empty() {
             return Ok(None);
         }
-        let first = results.remove(0);
-        if results.iter().any(|other| *other != first) {
+        let first = valid.remove(0).0;
+        if valid.iter().any(|(other, _)| *other != first) {
             return Err("ambiguous disjunction boundary".to_string());
         }
         Ok(Some(first))
     };
     let candidate = |rest: &str, marker: &str| -> Result<Option<Formula>, String> {
-        let positions = positions_outside_quotes(rest, marker);
-        if positions.is_empty() {
-            return Err(format!("disjunction has no `{marker}` boundary"));
+        let (valid, fallback) = collect(rest, marker)?;
+        if let Some(formula) = resolve_scored(&valid) {
+            return Ok(Some(formula));
         }
-        let mut valid = Vec::new();
-        let mut fallback: Option<String> = None;
-        for at in positions {
-            let left = rest[..at].trim();
-            let right = rest[at + marker.len()..].trim();
-            if left.is_empty() || right.is_empty() {
-                fallback.get_or_insert_with(|| "empty disjunct".to_string());
-                continue;
-            }
-            match disjoin(left, right) {
-                Ok(formula) => valid.push(formula),
-                Err(error) => {
-                    fallback.get_or_insert(error);
-                }
-            }
-        }
-        if let Some(formula) = unique(valid)? {
+        if let Some(formula) = resolve_unique(valid)? {
             return Ok(Some(formula));
         }
         Err(fallback.unwrap_or_else(|| "no disjunct boundary".to_string()))
@@ -1150,6 +1231,10 @@ fn parse_disjunction(text: &str, depth: usize) -> Result<Option<Formula>, String
         return candidate(rest, ", or ");
     }
     if let Some(rest) = strip_prefix_ci(text, "either ") {
+        let (valid, fallback) = collect(rest, " or ")?;
+        if let Some(formula) = resolve_scored(&valid) {
+            return Ok(Some(formula));
+        }
         if let Some(at) = matching_correlative_or(rest) {
             let left = rest[..at].trim();
             let right = rest[at + " or ".len()..].trim();
@@ -1160,7 +1245,10 @@ fn parse_disjunction(text: &str, depth: usize) -> Result<Option<Formula>, String
                 return Ok(Some(formula));
             }
         }
-        return candidate(rest, " or ");
+        if let Some(formula) = resolve_unique(valid)? {
+            return Ok(Some(formula));
+        }
+        return Err(fallback.unwrap_or_else(|| "no disjunct boundary".to_string()));
     }
     Ok(None)
 }
@@ -1313,6 +1401,17 @@ mod tests {
         assert!(parts[0].1.contains("a. cost"), "{parts:?}");
         let parts = sentences("Provided that the lamp is on. , we know that the door is open.");
         assert_eq!(parts.len(), 1, "{parts:?}");
+    }
+
+    #[test]
+    fn whole_argument_glossary_resolves_ambiguous_disjunction() {
+        let text = "Either either acids corrode metal or oxygen deficiency causes subnormal or ill health or grasshoppers have shells.\nThose that suggest either acids corrode metal or oxygen deficiency causes subnormal or ill health are wrong.";
+        let outcome = evaluate_document(text, "Grasshoppers have shells.").expect("glossary");
+        assert_eq!(outcome.truth, Truth::True);
+        let text = "We know that either money funds invest in short-term IOUs issued by corporations, banks or government agencies or time units can be seconds, weeks, or years.\nProvided that money funds invest in short-term IOUs issued by corporations, banks or government agencies, we know that female polar bears enter dens.\nShould it be the case that time units can be seconds, weeks, or years, it follows that female polar bears enter dens.";
+        let outcome =
+            evaluate_document(text, "Female polar bears enter dens.").expect("glossary list");
+        assert_eq!(outcome.truth, Truth::True);
     }
 
     #[test]
