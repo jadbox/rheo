@@ -1,6 +1,6 @@
 # Tasks — Rheo
 
-> **Fresh list, 2026-12-19.** The previous completed list is archived at
+> **Fresh list, 2026-12-20.** The previous completed list is archived at
 > [`docs/archive/tasks-2026-12-19-v3.md`](./docs/archive/tasks-2026-12-19-v3.md).
 >
 > **V3 summary.** V3 added one order law and active-information receipts
@@ -14,15 +14,26 @@
 > [`docs/decisions/0226-order-of-orders.md`](./docs/decisions/0226-order-of-orders.md)
 > and the design is in [`docs/whitepaper.md`](./docs/whitepaper.md).
 >
-> **Working thesis — the Holomovement of form and domain.** Following Bohm &
-> Hiley, *The Undivided Universe* (§15.3–15.6, §15.11–15.13): the implicate
-> order is the movement in which distinctions are enfolded; the explicate order
-> is any temporary stable projection (prose, code, plan, test, answer). A form
-> is **active information** (§3.2): a small cited organization that directs a
-> larger activity of planning, generation, retrieval and verification. Form
-> knowledge and domain insight must therefore be two projections of one
-> re-enfoldable ledger, not two stores joined by a manual sync hook. Each
-> projection is a limited mirror; the whole remains in the movement that
+> **V4–V8 summary.** V4–V8 landed typed conversational state, cited
+> composition, obligation-driven codegen, witness-gated changes, field-native
+> views and order/active-information projections, the shared
+> `ArgumentLexicon`, learned rewrites across prose and codegen, and
+> cross-surface fixtures (decisions 0226–0231).
+>
+> **V9 vision — One movement, no second stores.** Following Bohm & Hiley,
+> *The Undivided Universe* (§3.2 active information; §15.3–15.13 implicate and
+> explicate order, orders of orders, participation): the implicate movement is
+> prior to every explicate form (prose, code, plan, test, answer). Rheo already
+> has the vocabulary; V9 removes the remaining parallel authorities. One
+> `Field` movement is the sole write authority and every semantic IR is a
+> checked, round-tripping projection. One order of orders joins forms, laws,
+> obligations, strategies, and oracles. Readers propose whole-context
+> candidate cuts resolved by field consistency, not local greedy choice.
+> Active information is the only causal criterion. Every act—answer, review,
+> generate, fix, compact, test—is one
+> observe→enfold→join→unfold→verify→revise movement. Form knowledge and domain
+> insight are projections of that movement, not stores joined by a sync hook.
+> Each projection is a limited mirror; the whole remains in the movement that
 > produces, tests and revises it.
 >
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
@@ -1082,3 +1093,72 @@ tier, scope, interval, or order level.
   (same generator artifacts), 1 wrong uncertain, 5 refused; FOLIO **101/204,
   0 wrong definite, 81 uncertain, 22 refused**. Decision:
   `docs/decisions/0231-propositional-quote-and-glossary.md`.
+
+## V9 — One movement, no second stores
+
+- `[ ]` **V9.0 — Field authority and one movement stream.** Make
+  `rheo_reason::field::Field` the sole write authority for evidence,
+  derivation, query outcomes, interventions, and feedback. Fold
+  `holomovement::MovementField`, host outcome/feedback records, and
+  `LearningLedger` projections into one event movement with cascade retraction
+  through premise/requires edges. Replace one-way digest projections in
+  `field_views`/`field_view` with checked round-trip lenses: `Spec`, `CoreIR`,
+  `Complex`, `ProofGraph`, `Outcome`, `FeatureSpec`, `ProgramPlan`, `TestPlan`,
+  `DiscourseGraph`, and `CrossLedger` rebuild from the field and report
+  key/scope/omissions; delete `refresh_holon_projections`-style manual sync
+  hooks. Falsifiers: a retracted cell changes every dependent projection; a
+  mutated view cannot disagree with replay; no subsystem keeps a private fact
+  or outcome store; answer/codegen/test receipts pin the same movement digest.
+
+- `[ ]` **V9.1 — One prose/code complex and proof law.** Collapse
+  `rheo-read::chain::Closure`, `rheo-read::ops::class_closure`,
+  `rheo-read::field::FieldReport`, and `DiscourseGraph` onto the shared
+  `Complex`/`ProofGraph`/`Field`; move `FeatureSpec`/obligations/acceptance
+  into the same complex. Every solver is a tactic over one field with one
+  support/span/proof/witness/retraction format; no private closure, outcome,
+  or fact store. Falsifier: one document claim and one Rust body share a
+  canonical evidence chain; retracting a premise removes both proofs;
+  JustLogic/FOLIO/ProofWriter keep `0 wrong definite` and replay.
+
+- `[ ]` **V9.2 — Whole-context candidate reading.** Lift `ArgumentLexicon`
+  from argument-scoped disambiguation to whole-complex candidate cuts: each
+  reader emits cuts with spans, guards, polarity, tier, scope, and attestation;
+  resolution uses whole-document and cross-surface context (prose `Spec`, code
+  `CoreIR`, signatures, tests, prior queries), selecting a unique
+  attested/consistent reading or retaining a named frontier/refusal. No local
+  parse commits before context; no vocabulary or gold lookup enters resolution.
+  Falsifiers: premise/order/irrelevant-context permutation invariance; the same
+  ambiguous sentence resolves differently only when attested context differs;
+  unresolved ambiguity still refuses; logic gates preserve `0 wrong definite`.
+
+- `[ ]` **V9.3 — Codegen as one form-order/obligation projection.** Represent
+  feature claims, inputs/outputs, acceptance, capabilities, backend forms,
+  obligations, `TestPlan`, and `ProgramPlan` as field distinctions in one
+  `DistinctionGrid`; `FeatureSpec` is a view, obligations join admissible
+  realization forms, a backend is a capability form (not a `match` arm),
+  `order::highest` selects the realization, and
+  `generator`/`assemble`/`sqlite_kv` only unfold selected form bodies.
+  Generated source/tests carry active-information receipts; a failed
+  `TestReport` emits field feedback that retracts the form/plan and re-enfolds
+  the next projection. Falsifiers: label/template renaming changes provenance
+  only; mutating an obligation refuses by name; a new backend needs form and
+  adapter rows only; a failed oracle retracts the higher plan.
+
+- `[ ]` **V9.4 — Orders of orders, strategy forms, and one answer envelope.**
+  Generalize `HigherForm`/`HigherOrderForm` to strategies, tactics, plugins,
+  repair/test/oracle forms with explicit two-way participation: higher forms
+  constrain lower levels, and verified lower failures retract higher forms;
+  open-ended levels keep `MAX_ORDER_LEVEL`/fuel refusal. Unify reader/outcome
+  and answer envelopes around one checked projection (`status`, support,
+  witness, scope/falsifier, active forms, missing link) so question answering,
+  proof, planning, codegen, repair, and compaction are acts of one movement.
+  Falsifiers: a higher constraint removes a lower candidate; a failed lower
+  witness retracts a higher form; one query/outcome produces one envelope
+  across surfaces.
+
+- `[ ]` **V9.5 — V9 cross-surface gate.** One fixture exercises field
+  authority, whole-context reading, prose↔code shared complex,
+  obligation-driven codegen, active information, failed-test retraction, and
+  restored baseline; measured gates keep `0 wrong definite` and preserve
+  FOLIO/ProofWriter denominators. Falsifier: named fixture, gate report with
+  machine/corpus/percentile, and clippy `-D warnings` clean.

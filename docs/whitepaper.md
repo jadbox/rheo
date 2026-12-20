@@ -141,6 +141,22 @@ engineering constraints.
    that guesses. A missing link is `Unknown`; a malformed one is `Refused`. An
    `Unknown` names the missing witness and, at a conversational boundary, asks
    for the covering document rather than borrowing an unattested answer.
+9. **One authority; views only.** The field movement is the only write
+   authority. Every semantic IR—`Spec`, `CoreIR`, `Complex`, `ProofGraph`,
+   `FeatureSpec`, `ProgramPlan`, `TestPlan`, `Outcome`, `DiscourseGraph`,
+   `FieldReport`, and `CrossLedger`—is a limited projection with a canonical
+   key, scope, omissions, and a round-trip replay. A second mutable store or a
+   manual sync hook is a design defect, not an implementation detail.
+10. **Whole-context reading.** A local boundary is not settled before the
+    whole attested complex has spoken. Readers propose candidate cuts into the
+    field; whole-document, cross-surface, and cross-act context resolves a
+    unique consistent reading, or leaves a named frontier or refusal. Context
+    is a constraint of the field, not a larger local cue table.
+11. **Orders of orders participate two ways.** Higher forms, laws, strategies,
+    tactics, and oracles constrain lower levels; verified lower outcomes
+    retract or revise higher ones through the same movement. The hierarchy is
+    open-ended with an explicit fuel cap and named refusal, never a Cartesian
+    tower of independent mechanisms.
 
 The physics is an inspiration and a discipline, not a claim that the engine is
 a quantum theory. The checkable law is the witness.
@@ -279,6 +295,43 @@ manifests, form admissions). Caches and indexes are disposable projections
 facts are never answer authorities. A cache may be deleted at any time; an
 answer that cited it must rebuild or refuse.
 
+### The V9 integration law — one movement, views only
+
+The V9 target is not another subsystem; it is the removal of the remaining
+parallel authorities. One `Field` movement of `Observe`, `Admit`, `Enfold`,
+and `Retract`—with typed query, intervention, verification, and feedback
+records carried as field cells—is the sole write authority. `Spec`, `CoreIR`,
+`Complex`, `ProofGraph`, `FeatureSpec`, `ProgramPlan`, `TestPlan`, `Outcome`,
+`DiscourseGraph`, `FieldReport`, and `CrossLedger` are checked projections with
+canonical keys, scope/omission metadata, and round-trip replay; caches are
+disposable indexes. Retraction cascades through premise/requires edges in the
+field; a view that disagrees with replay refuses as stale. No subsystem keeps
+a private fact or outcome store or requires a manual sync hook.
+
+1. **One order of orders.** Every semantic carrier lowers to one
+   `DistinctionGrid`: clauses, effects, body nodes, obligations, acceptance,
+   plans, tests, backend capabilities, rules, strategies, and oracles. Adapters
+   own lexing, lowering, and unfolding; mechanism choices are forms joined
+   through `order::highest`. Higher forms constrain lower ones and verified
+   lower failures retract higher ones through the same movement; the level cap
+   refuses by name.
+2. **Whole-context reading.** Every reader proposes candidate cuts into the
+   field with span, polarity, tier, guard, scope, and attestation; resolution is
+   global consistency and order over the whole attested complex (prose, code,
+   tests, prior queries), not a sequential local commit. A unique consistent
+   reading wins; an unresolved frontier or missing link remains a named refusal
+   or `Unknown`.
+3. **Active information is the only causal criterion.** A law, form, connector,
+   backend, or strategy is causal only when its counterfactual changes a real
+   projection digest (answer envelope, proof, plan, code, or test report); no
+   confidence score, coverage count, or keyword priority overrides a
+   contradiction or an advisory form.
+4. **One intervention loop.** Observe → enfold/cut → derive/join → unfold →
+   verify/intervene → record witness/retract/re-enfold is the one movement
+   behind all six acts. `ChangePlan`, `TestReport`, codegen, repair,
+   compaction, and feedback are projections and events of that loop, not
+   separate pipelines.
+
 ## 6. One complex and its engine
 
 ```text
@@ -307,6 +360,14 @@ query and the asserted facts. A contradiction is a fact and its negation on the
 same interval; the two proof DAGs are the certificate. The **discourse circuit**
 is the span-ordered sequence of clauses; the **proof DAG** is its dependency
 closure. They are two readings of one state, not stores to keep in sync.
+
+**Every solver is a tactic over the field.** Datalog closure, e-graph
+equivalence, LGG, abduction, tableau/model-pair, prose chain closure, and code
+contract projection emit the same support, proof step, witness, and retraction
+records. A solver may keep its own search strategy and bounded fragment, but no
+private fact store or private answer ontology. The field records which tactic
+produced a step; a failed or retracted witness cascades through the shared
+complex.
 
 **Four operations on one lattice.**
 
@@ -380,6 +441,13 @@ yields one clause parse per clause: the clause is the comparison and
 certificate span; the sentence is the citation. A comma before `and` is a
 boundary only when both sides carry a verb; a noun that is also a verb is not
 finite without an auxiliary or inflection.
+
+**V9 direction — whole-context reading.** A reader does not commit a local
+boundary before the whole argument is present. Candidate cuts are field
+distinctions carrying their guard, attestation, and scope; the shared
+`ArgumentLexicon` and generic field consistency resolve attested readings
+across a document, codebase, or prose/code pair. Unresolved ambiguity remains a
+frontier or named refusal, never a greedy order-dependent choice.
 
 **Conditions, frames, and voice.** A leading `When/If/While/Unless/... C, S`
 splits the clause into a guard and a matrix claim. Quantifier, modality,
@@ -698,6 +766,17 @@ structural forms are optional overrides: they must prove their plan-fact body
 or be skipped, and an incompatible learned layout leaves the base plan intact
 rather than failing a supported family.
 
+**V9 codegen law — one field projection.** Feature claims, inputs, outputs,
+acceptance rows, obligations, backend capabilities, and test cases lower to
+field distinctions in one `DistinctionGrid`; `FeatureSpec` is a view, not a
+second parser. Obligations join admissible realization forms through the one
+order law; a backend is a form with capability and scope cells, never a
+dispatch branch. `ProgramPlan` and `TestPlan` are derived projections; source
+and test files are unfolds carrying the active-information receipt. A failed
+`TestReport` emits feedback that retracts the form or plan and re-enfolds the
+next projection; generator, assembler, and backend code only unfold the
+selected form.
+
 **One application plan IR and capability order.** Board, CLI, HTTP, storage,
 and construction backends share `ProgramPlan`/`PlanSurface`, so learned
 templates, laws, and structural forms reach non-game code. Demand is a typed
@@ -958,6 +1037,9 @@ frames.
 | **Witnessed change** | Every mutation is a proposal admitted by a fresh oracle, a snapshot, a red-before where required, and a replayable receipt. |
 | **One bounded movement** | A compound sequence runs under one snapshot and outcome chain; any failure restores the exact pre-plan tree, unchanged replay is idempotent, and a changed workspace refuses `stale_plan`. |
 | **One order law** | Form, term, and rule distinctions lower to one grid; highest connector, frontier, or named refusal; body/scope preserved; omitted members named; order level cap refuses by name. |
+| **One field authority** | The field movement is the sole write authority; semantic IRs are round-trip projections; retraction cascades; no parallel store or manual sync hook. |
+| **Whole-context reading** | Readers propose candidate cuts; whole-complex consistency selects a unique attested reading or retains a named frontier or refusal. |
+| **One intervention loop** | Question answering, codegen, repair, compaction, and verification are projections and events of one movement; a verified lower failure retracts higher forms. |
 | **Counterfactual active information** | A connector is causal only when applying it changes emitted plan output, the real answer envelope, or the `TestReport` digest; unchanged is advisory; no consumer is `not_selected`. |
 | **Active learning** | Forms/domains are text-free projections of one ledger; causal premises, latent potentials, mirror omissions, and feedback are recorded. |
 | **Bounded truth fragments** | Propositional frames use SAT; quantified/relational arguments use a bounded first-order fragment with typed local frames (key, words, arity, roles, directions, guards, rules, spans), proof-carrying readings with frame/rule/span provenance, active/passive voice projection, tableau plus finite-model/CNF fallback, spans, and two open models for `Uncertain`; guards are never dropped, alternative readings are not collapsed, and out-of-fragment or bounded searches refuse by name. |
@@ -982,6 +1064,12 @@ frames.
 - an order lattice or derived connector disagrees with the ledger, a
   connector is promoted above `Inferred`, or a join beyond the level cap is
   silently truncated;
+- a semantic view disagrees with field replay, survives retraction, or a
+  manual sync hook joins parallel stores;
+- a reader commits a local reading without whole-context consistency, or a
+  frontier of incomparable readings is forced into one answer;
+- a codegen feature, obligation, backend, test plan, or failed oracle lives
+  outside the field, order, and active-information law;
 - a higher-orders projection disagrees with the snapshot, a derived
   higher-order event is missing or tier-promoted, or a prose `Spec`/code
   `CoreIR` pair is joined without a shared grid contact;
