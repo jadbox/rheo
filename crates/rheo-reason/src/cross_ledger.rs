@@ -358,50 +358,13 @@ impl CrossLedger {
         self.forms.insert(id.to_string(), member);
     }
 
-    pub fn add_prose_reading(
-        &mut self,
-        source: &str,
-        span: &str,
-        source_digest: &str,
-        outcome: &Outcome,
-    ) -> Result<usize, String> {
-        if outcome.reading_provenance.is_empty() {
-            return Err("prose reading has no provenance".to_string());
-        }
-        self.sources
-            .insert(source.to_string(), source_digest.to_string());
-        let specs = outcome.claim_specs(source);
-        let mut added = 0usize;
-        for (claim, spec) in outcome.claims.iter().zip(specs.iter()) {
-            let subject = claim.args.first().map(String::as_str).unwrap_or("");
-            let object = claim.args.get(1).map(String::as_str);
-            let predicate = claim.words.join(" ");
-            let id = self.insert_claim(
-                Projection::Prose,
-                subject,
-                &predicate,
-                object,
-                claim.polarity,
-                source,
-                span,
-                source_digest,
-                "prose:claim",
-            );
-            self.attach_prose_form(&id, spec);
-            added += 1;
-        }
-        Ok(added)
-    }
-
-    /// Add one canonical prose projection from an explicit `Spec`. Outcome
-    /// claims attach the same canonical form automatically in
-    /// `add_prose_reading`.
-    pub fn add_prose_spec(
+    fn insert_prose_form(
         &mut self,
         source: &str,
         span: &str,
         source_digest: &str,
         spec: &Spec,
+        rule: &str,
     ) -> Result<usize, String> {
         if spec.claim.trim().is_empty() && spec.effects.is_empty() {
             return Err("prose spec is empty".to_string());
@@ -424,6 +387,7 @@ impl CrossLedger {
             object.clone().unwrap_or_default()
         )));
         let mut rules = BTreeSet::new();
+        rules.insert(rule.to_string());
         rules.insert("prose:spec".to_string());
         let node = SemanticClaimNode {
             id: id.clone(),
@@ -443,6 +407,63 @@ impl CrossLedger {
         self.nodes.insert(id.clone(), node);
         self.forms.insert(id, member);
         Ok(1)
+    }
+
+    pub fn add_prose_reading(
+        &mut self,
+        source: &str,
+        span: &str,
+        source_digest: &str,
+        outcome: &Outcome,
+    ) -> Result<usize, String> {
+        if outcome.reading_provenance.is_empty() {
+            return Err("prose reading has no provenance".to_string());
+        }
+        self.sources
+            .insert(source.to_string(), source_digest.to_string());
+        let specs = outcome.claim_specs(source);
+        let mut added = 0usize;
+        let mut attached_keys = BTreeSet::new();
+        for (claim, spec) in outcome.claims.iter().zip(specs.iter()) {
+            let subject = claim.args.first().map(String::as_str).unwrap_or("");
+            let object = claim.args.get(1).map(String::as_str);
+            let predicate = claim.words.join(" ");
+            let id = self.insert_claim(
+                Projection::Prose,
+                subject,
+                &predicate,
+                object,
+                claim.polarity,
+                source,
+                span,
+                source_digest,
+                "prose:claim",
+            );
+            self.attach_prose_form(&id, spec);
+            attached_keys.insert(spec.key());
+            added += 1;
+        }
+        for spec in outcome.argument_specs(source) {
+            if attached_keys.contains(&spec.key()) {
+                continue;
+            }
+            added +=
+                self.insert_prose_form(source, span, source_digest, &spec, "prose:argument")?;
+        }
+        Ok(added)
+    }
+
+    /// Add one canonical prose projection from an explicit `Spec`. Outcome
+    /// claims attach the same canonical form automatically in
+    /// `add_prose_reading`.
+    pub fn add_prose_spec(
+        &mut self,
+        source: &str,
+        span: &str,
+        source_digest: &str,
+        spec: &Spec,
+    ) -> Result<usize, String> {
+        self.insert_prose_form(source, span, source_digest, spec, "prose:spec")
     }
 
     pub fn add_code_explanation(
@@ -1023,6 +1044,93 @@ mod tests {
         assert_eq!(gap.order_refusal, None);
         assert!(gap.candidates.len() >= 2, "{gap:?}");
         assert!(gap.detail.contains("frontier"), "{gap:?}");
+    }
+
+    #[test]
+    fn whole_argument_outcome_forms_join_code_contracts() {
+        let prose = "Every cat is an animal.";
+        let outcome = evaluate_document(prose, prose).expect("prose");
+        let argument_specs = outcome.argument_specs("docs/claim.md");
+        let universal = argument_specs
+            .iter()
+            .find(|spec| {
+                spec.effects
+                    .first()
+                    .is_some_and(|effect| effect.kind == "forall")
+            })
+            .expect("forall form");
+        let mut code_spec = universal.clone();
+        for effect in &mut code_spec.effects {
+            effect.span.source = "src/lib.rs".to_string();
+            effect.span.line = 1;
+        }
+        let mut ledger = CrossLedger::new();
+        ledger
+            .add_prose_reading("docs/claim.md", "line 1", &source_digest(prose), &outcome)
+            .expect("prose reading");
+        assert!(ledger.claims().iter().any(|node| {
+            node.projection == Projection::Prose
+                && node
+                    .form_key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("forall"))
+        }));
+        ledger
+            .add_code_spec(
+                "src/lib.rs",
+                "line 1",
+                &source_digest("fn cats_are_animals() -> bool { true }"),
+                "cats_are_animals",
+                "Every cat is an animal.",
+                &code_spec,
+            )
+            .expect("code contract");
+        let certificate = ledger
+            .query_claim_distinction("animal")
+            .expect("universal prose joins code contract");
+        assert_eq!(certificate.prose.projection, Projection::Prose);
+        assert_eq!(certificate.code.projection, Projection::Code);
+        assert!(
+            certificate
+                .connector
+                .common_atoms
+                .iter()
+                .any(|atom| atom.contains("forall"))
+        );
+        assert!(
+            certificate
+                .edges
+                .iter()
+                .any(|edge| edge.rule == "prose_spec_in_cross_order")
+        );
+        assert!(ledger.replay_claim(&certificate));
+
+        let ambiguous_text = "Either the cat is small or the cat is large.\nThe cat is small.";
+        let ambiguous = evaluate_document(ambiguous_text, "The cat is small.").expect("ambiguous");
+        let mut forms = CrossLedger::new();
+        forms
+            .add_prose_reading(
+                "docs/claim.md",
+                "line 1",
+                &source_digest(ambiguous_text),
+                &ambiguous,
+            )
+            .expect("ambiguous reading");
+        let disjunctions: Vec<&SemanticClaimNode> = forms
+            .claims()
+            .into_iter()
+            .filter(|node| {
+                node.projection == Projection::Prose
+                    && node
+                        .form_key
+                        .as_deref()
+                        .is_some_and(|key| key.contains("disjunction"))
+            })
+            .collect();
+        assert!(
+            disjunctions.len() >= 2,
+            "ambiguous readings must remain distinct forms: {disjunctions:?}"
+        );
     }
 
     #[test]

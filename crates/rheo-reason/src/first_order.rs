@@ -78,6 +78,12 @@ pub struct ClaimFact {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutcomeForm {
+    pub line: Option<usize>,
+    pub spec: Spec,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub truth: Truth,
     pub predicates: usize,
@@ -96,6 +102,7 @@ pub struct Outcome {
     pub hypothetical_assumptions: Vec<String>,
     pub named_terms: Vec<String>,
     pub claims: Vec<ClaimFact>,
+    pub argument_forms: Vec<OutcomeForm>,
 }
 
 fn claim_frame_line(frame: Option<&FrameProvenance>) -> usize {
@@ -239,6 +246,276 @@ impl Outcome {
             effects,
         }
     }
+
+    /// Whole-reading canonical `Spec` projections: one per premise/query
+    /// formula reading, preserving quantifiers, connectives, polarity,
+    /// sortal guards, and distinct ambiguous readings. Span sources are
+    /// replaced with `source`; premise lines stay, query readings use line 0.
+    pub fn argument_specs(&self, source: &str) -> Vec<Spec> {
+        self.argument_forms
+            .iter()
+            .map(|form| {
+                let line = form.line.unwrap_or(0);
+                let mut spec = form.spec.clone();
+                for effect in &mut spec.effects {
+                    effect.span = Span {
+                        source: source.to_string(),
+                        line,
+                    };
+                }
+                spec
+            })
+            .collect()
+    }
+}
+
+fn formula_term(term: &Term) -> String {
+    match term {
+        Term::Const(name) | Term::Var(name) => claim_identifier(name),
+    }
+}
+
+fn formula_atom_label(atom: &Atom, frame: Option<&FrameProvenance>) -> String {
+    let words = frame
+        .map(|frame| frame.words.as_slice())
+        .filter(|words| !words.is_empty())
+        .unwrap_or(&[]);
+    if words.is_empty() {
+        atom.predicate
+            .rsplit_once(':')
+            .map(|(_, tail)| tail)
+            .unwrap_or(atom.predicate.as_str())
+            .to_string()
+    } else {
+        crate::spec::ident(&words.join(" "))
+    }
+}
+
+fn structural_effect(
+    kind: &'static str,
+    form: &str,
+    subject: String,
+    relation: &str,
+    object: String,
+    binders: &str,
+    span: &Span,
+) -> Effect {
+    Effect {
+        kind,
+        subject,
+        relation: relation.to_string(),
+        object,
+        declaration: String::new(),
+        form: form.to_string(),
+        binders: binders.to_string(),
+        span: span.clone(),
+    }
+}
+
+fn push_guard_effects(effects: &mut Vec<Effect>, frame: Option<&FrameProvenance>, span: &Span) {
+    let Some(frame) = frame else {
+        return;
+    };
+    for guard in &frame.guards {
+        let guard_label = guard
+            .rsplit_once(':')
+            .map(|(_, tail)| tail)
+            .unwrap_or(guard.as_str());
+        effects.push(structural_effect(
+            "guard",
+            "",
+            claim_identifier(guard_label),
+            "holds",
+            String::new(),
+            "",
+            span,
+        ));
+    }
+}
+
+fn push_atom_effects(
+    atom: &Atom,
+    negated: bool,
+    frames: &[FrameProvenance],
+    span: &Span,
+    effects: &mut Vec<Effect>,
+) -> String {
+    let frame = frames.iter().find(|frame| frame.key == atom.predicate);
+    push_guard_effects(effects, frame, span);
+    let label = formula_atom_label(atom, frame);
+    let subject = atom.args.first().map(formula_term).unwrap_or_default();
+    let arity = atom.args.len().max(frame.map_or(0, |frame| frame.arity));
+    if arity <= 1 {
+        let kind = if negated {
+            "negated_predicate"
+        } else {
+            "predicate"
+        };
+        effects.push(structural_effect(
+            kind,
+            "",
+            subject.clone(),
+            "is",
+            label.clone(),
+            "",
+            span,
+        ));
+        if negated {
+            format!("{subject} is not {label}")
+        } else {
+            format!("{subject} is {label}")
+        }
+    } else {
+        let object = atom.args.get(1).map(formula_term).unwrap_or_default();
+        let extra = atom
+            .args
+            .iter()
+            .skip(2)
+            .map(formula_term)
+            .collect::<Vec<_>>();
+        let object = if extra.is_empty() {
+            object
+        } else {
+            format!("{object},{}", extra.join(","))
+        };
+        let kind = if negated {
+            "negated_relation"
+        } else {
+            "relation"
+        };
+        effects.push(structural_effect(
+            kind,
+            "",
+            subject.clone(),
+            &label,
+            object.clone(),
+            "",
+            span,
+        ));
+        if negated {
+            format!("{subject} not {label} {object}")
+        } else {
+            format!("{subject} {label} {object}")
+        }
+    }
+}
+
+fn push_formula_effects(
+    formula: &Formula,
+    frames: &[FrameProvenance],
+    span: &Span,
+    effects: &mut Vec<Effect>,
+) -> String {
+    match formula {
+        Formula::Atom(atom) => push_atom_effects(atom, false, frames, span, effects),
+        Formula::Not(inner) => {
+            if let Formula::Atom(atom) = inner.as_ref() {
+                push_atom_effects(atom, true, frames, span, effects)
+            } else {
+                effects.push(structural_effect(
+                    "negation",
+                    "",
+                    String::new(),
+                    "",
+                    String::new(),
+                    "",
+                    span,
+                ));
+                let text = push_formula_effects(inner, frames, span, effects);
+                format!("not {text}")
+            }
+        }
+        Formula::And(items) => {
+            effects.push(structural_effect(
+                "conjunction",
+                "n_ary",
+                items.len().to_string(),
+                "",
+                String::new(),
+                "",
+                span,
+            ));
+            let texts: Vec<String> = items
+                .iter()
+                .map(|item| push_formula_effects(item, frames, span, effects))
+                .collect();
+            if texts.is_empty() {
+                "true".to_string()
+            } else {
+                texts.join(" and ")
+            }
+        }
+        Formula::Or(items) => {
+            effects.push(structural_effect(
+                "disjunction",
+                "n_ary",
+                items.len().to_string(),
+                "",
+                String::new(),
+                "",
+                span,
+            ));
+            let texts: Vec<String> = items
+                .iter()
+                .map(|item| push_formula_effects(item, frames, span, effects))
+                .collect();
+            if texts.is_empty() {
+                "false".to_string()
+            } else {
+                texts.join(" or ")
+            }
+        }
+        Formula::Implies(left, right) => {
+            effects.push(structural_effect(
+                "implication",
+                "if_then",
+                String::new(),
+                "then",
+                String::new(),
+                "",
+                span,
+            ));
+            let left_text = push_formula_effects(left, frames, span, effects);
+            let right_text = push_formula_effects(right, frames, span, effects);
+            format!("if {left_text} then {right_text}")
+        }
+        Formula::Forall(binder, body) => {
+            effects.push(structural_effect(
+                "forall",
+                "quantifier",
+                String::new(),
+                "",
+                String::new(),
+                binder,
+                span,
+            ));
+            let body_text = push_formula_effects(body, frames, span, effects);
+            format!("every {binder}: {body_text}")
+        }
+        Formula::Exists(binder, body) => {
+            effects.push(structural_effect(
+                "exists",
+                "quantifier",
+                String::new(),
+                "",
+                String::new(),
+                binder,
+                span,
+            ));
+            let body_text = push_formula_effects(body, frames, span, effects);
+            format!("some {binder}: {body_text}")
+        }
+    }
+}
+
+fn formula_spec(formula: &Formula, frames: &[FrameProvenance], line: usize) -> Spec {
+    let span = Span {
+        source: String::new(),
+        line,
+    };
+    let mut effects = Vec::new();
+    let claim = push_formula_effects(formula, frames, &span, &mut effects);
+    Spec { claim, effects }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -7023,6 +7300,7 @@ fn evaluate_document_inner(
             kind,
         }
     })?;
+    let source_premise_readings = premise_readings.clone();
     if parser.direction_disjoint
         && let Some(axiom) = parser.direction_disjoint_axiom()
     {
@@ -7129,6 +7407,21 @@ fn evaluate_document_inner(
         });
     };
     let frames = parser.frames.frames();
+    let mut argument_forms = Vec::new();
+    for (line, readings) in &source_premise_readings {
+        for formula in readings {
+            argument_forms.push(OutcomeForm {
+                line: Some(*line),
+                spec: formula_spec(formula, &frames, *line),
+            });
+        }
+    }
+    for formula in &query_readings {
+        argument_forms.push(OutcomeForm {
+            line: None,
+            spec: formula_spec(formula, &frames, 0),
+        });
+    }
     let frame_words: BTreeMap<&str, &[String]> = frames
         .iter()
         .map(|frame| (frame.key.as_str(), frame.words.as_slice()))
@@ -7239,6 +7532,7 @@ fn evaluate_document_inner(
         hypothetical_assumptions,
         named_terms,
         claims,
+        argument_forms,
     })
 }
 
@@ -7907,6 +8201,117 @@ mod tests {
             assert_eq!(spec.effects.last().expect("effect").span.source, "doc.md");
             assert!(spec.effects.last().expect("effect").span.line >= 1);
         }
+    }
+
+    #[test]
+    fn outcome_argument_specs_project_whole_formulas() {
+        let universal = evaluate_document("Every cat is an animal.", "Every cat is an animal.")
+            .expect("universal");
+        let specs = universal.argument_specs("doc.md");
+        let form = specs
+            .iter()
+            .find(|spec| {
+                spec.effects
+                    .first()
+                    .is_some_and(|effect| effect.kind == "forall")
+            })
+            .expect("forall form");
+        let kinds: Vec<&str> = form.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(
+            kinds,
+            vec!["forall", "implication", "predicate", "predicate"]
+        );
+        assert_eq!(form.effects[0].binders, "x");
+        assert_eq!(form.effects[0].form, "quantifier");
+        assert_eq!(form.effects[2].subject, "x");
+        assert_eq!(form.effects[2].object, "cat");
+        assert_eq!(form.effects[3].object, "animal");
+        assert!(
+            form.effects
+                .iter()
+                .all(|effect| effect.span.source == "doc.md" && effect.span.line >= 1)
+        );
+
+        let conditional = evaluate_document(
+            "If it rains then the ground is wet.",
+            "If it rains then the ground is wet.",
+        )
+        .expect("conditional");
+        let specs = conditional.argument_specs("doc.md");
+        let form = specs
+            .iter()
+            .find(|spec| {
+                spec.effects
+                    .first()
+                    .is_some_and(|effect| effect.kind == "implication")
+            })
+            .expect("implication form");
+        assert!(form.effects.iter().any(|effect| effect.kind == "predicate"
+            && effect.subject == "it"
+            && effect.object == "rains"));
+        assert!(form.effects.iter().any(|effect| effect.kind == "predicate"
+            && effect.subject == "ground"
+            && effect.object == "wet"));
+
+        let ambiguous = evaluate_document(
+            "Either the cat is small or the cat is large.\nThe cat is small.",
+            "The cat is small.",
+        )
+        .expect("ambiguous argument agrees on the stated premise");
+        let keys: BTreeSet<String> = ambiguous
+            .argument_specs("doc.md")
+            .iter()
+            .map(Spec::key)
+            .collect();
+        assert!(keys.len() >= 2, "readings must stay distinct: {keys:?}");
+        assert!(
+            keys.iter()
+                .any(|key| key.starts_with("disjunction|") || key.contains("disjunction|"))
+        );
+
+        let existential = evaluate_document("There is a cat.", "There is a cat.").expect("exists");
+        let specs = existential.argument_specs("doc.md");
+        let form = specs
+            .iter()
+            .find(|spec| {
+                spec.effects
+                    .first()
+                    .is_some_and(|effect| effect.kind == "exists")
+            })
+            .expect("exists form");
+        assert_eq!(form.effects[0].binders, "x");
+        assert_eq!(form.effects[1].kind, "predicate");
+        assert_eq!(form.effects[1].object, "cat");
+
+        let guarded = evaluate_document(
+            "All students who regularly drink coffee are dependent on caffeine.",
+            "All students who regularly drink coffee are dependent on caffeine.",
+        )
+        .expect("guarded universal");
+        let specs = guarded.argument_specs("doc.md");
+        let form = specs
+            .iter()
+            .find(|spec| {
+                spec.effects
+                    .first()
+                    .is_some_and(|effect| effect.kind == "forall")
+            })
+            .expect("guarded forall");
+        assert!(
+            form.effects
+                .iter()
+                .any(|effect| effect.kind == "conjunction")
+        );
+        assert!(
+            form.effects
+                .iter()
+                .any(|effect| effect.kind == "relation" && effect.relation == "regularly_drink")
+        );
+        assert!(
+            form.effects.iter().any(
+                |effect| effect.kind == "predicate" && effect.object == "dependent_on_caffeine"
+            )
+        );
     }
 
     #[test]

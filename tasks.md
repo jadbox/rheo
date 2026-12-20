@@ -719,3 +719,23 @@
     natural_outcome_claims_attach_canonical_spec_and_join_code_contract` passed;
     `cross_ledger` **4 passed**; self-dogfood **4 passed**; ProofWriter **3
     passed**; clippy `-D warnings` clean; FOLIO/ProofWriter semantics unchanged.
+
+- `[x]` **V4.37 — Whole-argument Outcome → canonical Spec projection.** Add
+  `OutcomeForm`/`Outcome::argument_specs` projecting every premise/query
+  formula reading into canonical `Spec` effects: structural markers for
+  conjunction, disjunction, implication, negation, universal, and existential
+  with `binders`/`form`; atom predicate/relation effects; preserved polarity,
+  guard effects, and spans. Capture source readings before synthetic direction
+  axioms and closed-world assumptions so hypotheticals never become observed
+  argument forms. `add_prose_reading` attaches claim forms and adds distinct
+  whole-argument form nodes while preserving ambiguous readings as separate
+  forms.
+  - **Evidence.** First-order **37 passed**, including
+    `outcome_argument_specs_project_whole_formulas` (universal, conditional,
+    ambiguous disjunction, existential, guarded universal);
+    `cross_ledger` **5 passed**, including
+    `whole_argument_outcome_forms_join_code_contracts` (universal prose form
+    joins a code contract and ambiguous readings remain distinct);
+    self-dogfood **5 passed**, including own whitepaper universal lowering;
+    ProofWriter **3 passed**; clippy `-D warnings` clean; FOLIO/ProofWriter
+    semantics unchanged.

@@ -387,3 +387,53 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
         .expect("changed code form");
     assert!(!changed.replay_claim(&certificate));
 }
+
+#[test]
+fn self_dogfood_own_universal_prose_lowers_to_canonical_spec() {
+    let root = repo_root();
+    let relative = "docs/whitepaper.md";
+    let quote = "Every claim is a clause with a span.";
+    let source = fs::read_to_string(root.join(relative)).expect("whitepaper");
+    assert!(source.contains(quote));
+    let outcome = evaluate_document(quote, "Every claim is a clause.").expect("own universal");
+    let specs = outcome.argument_specs(relative);
+    let universal = specs
+        .iter()
+        .find(|spec| {
+            spec.effects
+                .first()
+                .is_some_and(|effect| effect.kind == "forall")
+        })
+        .expect("own forall form");
+    assert_eq!(universal.effects[0].binders, "x");
+    assert_eq!(universal.effects[0].form, "quantifier");
+    assert!(
+        universal
+            .effects
+            .iter()
+            .any(|effect| effect.kind == "implication")
+    );
+    assert!(
+        universal
+            .effects
+            .iter()
+            .any(|effect| effect.kind == "predicate")
+    );
+    assert!(
+        universal
+            .effects
+            .iter()
+            .all(|effect| effect.span.source == relative && effect.span.line >= 1)
+    );
+    let mut ledger = CrossLedger::new();
+    ledger
+        .add_prose_reading(relative, "line 1", &source_digest(&source), &outcome)
+        .expect("own universal reading");
+    assert!(ledger.claims().iter().any(|node| {
+        node.projection == Projection::Prose
+            && node
+                .form_key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("forall"))
+    }));
+}

@@ -119,12 +119,15 @@ constructor disabled. The cross-projection ledger test feeds own prose readings/
 specs and own code explanations/`CoreIR`/contracts into one graph: natural
 `Outcome` claims lower automatically to canonical `Spec` effects
 (`Outcome::claim_specs`) with frame words, arguments, polarity, guards, and
-spans; lexical-only overlap refuses `no_lawful_connector`; one-sided
-distinctions refuse `missing_prose_support`/`missing_code_support`; incompatible
-canonical forms preserve the named `cross_order` refusal (`order_refused`);
-multiple lawful connectors return an `ambiguous_connector` frontier naming the
-competing connectors; and a lawful own mechanism/code pair answers only through
-the shared `cross_order` connector with a replayable certificate carrying the
+spans; whole premise/query readings lower through `Outcome::argument_specs`
+with quantifier/connective markers, `binders`/`form` fields, guards, and
+separate ambiguous-reading forms (never collapsed); lexical-only overlap
+refuses `no_lawful_connector`; one-sided distinctions refuse
+`missing_prose_support`/`missing_code_support`; incompatible canonical forms
+preserve the named `cross_order` refusal (`order_refused`); multiple lawful
+connectors return an `ambiguous_connector` frontier naming the competing
+connectors; and a lawful own mechanism/code pair answers only through the
+shared `cross_order` connector with a replayable certificate carrying the
 connector atoms, typed edges, source spans, and source digests. Certificates
 replay through `query_claim_distinction`/`replay_claim`.
 
