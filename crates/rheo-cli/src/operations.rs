@@ -8,11 +8,11 @@
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-/// An explicit MCP write suite is cancelled after this default limit (one
-/// minute, enough for a Rust build); the write still lands and the response
-/// carries a stern cancellation warning. `RHEO_MCP_SUITE_TIMEOUT_MS` overrides
-/// the limit for tests or a stricter operator.
-pub(crate) const MCP_SUITE_TIMEOUT_MS: u64 = 60_000;
+/// An explicit MCP write suite is cancelled after this default limit per
+/// witness run (red-before and after, three minutes each, enough for a Rust
+/// compile/test pair); the write still lands and the response carries a stern
+/// cancellation warning. `RHEO_MCP_SUITE_TIMEOUT_MS` overrides the limit.
+pub(crate) const MCP_SUITE_TIMEOUT_MS: u64 = 180_000;
 
 pub(crate) fn mcp_suite_timeout_ms() -> u64 {
     std::env::var("RHEO_MCP_SUITE_TIMEOUT_MS")
@@ -1203,7 +1203,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "edit",
-            description: "One gated mutation that applies immediately. Give `path` + `content` (whole file), `path` + `old_string` + `new_string` (exact incremental replacement; set `replace_all` for every occurrence), or a unified `git diff` patch in `content` for multi-file changes. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). `suite` is an optional test command override; omitted, the covering command is derived from the changed files. A suite run over 60s is cancelled and the write still lands with a warning. Use only for a tracked file in a clean tree when a change needs a test that fails on the reverted production; on a dirty tree pass `snapshot_files` listing the working files to overlay into the gate worktree (labelled non-clean), and for new/untracked scaffolding use native writes and the suite, then commit first. To preview before applying, call `change` with the same arguments and `write: false` (its default): a whole file shows the diff and planned red-before, a patch runs the read-only gate check. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) as structured candidates with ids, diffs, and hash-guarded apply arguments; it never applies them. `expect_hashes` refuses a stale hint before writing. Rheo keeps an undo backup, runs the covering test, reverts the production, and refuses unless the test discriminates the change (red-before); a contradiction or a frozen path also refuses. Returns written or refused with a receipt, actual backup directory, the exact oracle command/cwd/staging, and restore command.",
+            description: "Immediate-apply alias for `change` (always writes; no preview). Prefer `change` so you can preview first with `write:false` and apply with `write:true`; both share this schema and the same gate: a tracked clean tree (or `snapshot_files` on a dirty tree), a covering suite, red-before, contradiction/frozen refusal, undo backup, receipt, and read-only `suggest` follow-up hints. `suite` overrides the derived command; when given, each red-before/after run is cancelled after 180s (`RHEO_MCP_SUITE_TIMEOUT_MS` overrides) and the write still lands with a warning. For new/untracked scaffolding use native writes, then commit first.",
             read_only: false,
             schema: || {
                 (
@@ -1217,7 +1217,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt. Omitted writes record `intent: unset`."},
                         "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
                         "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
-                        "suite": {"type": "string", "description": "Optional verification command override, e.g. `cargo test --features v7`; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. A run over 60s is cancelled and the write still lands with a warning."},
+                        "suite": {"type": "string", "description": "Optional verification command override, e.g. `cargo test --features v7`; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
                         "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
                         "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses the operation as stale_hint before writing."},
                         "root": root_property()
@@ -1307,7 +1307,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "One gated mutation over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `old_string`+`new_string` (+ `path`) for an exact incremental replacement, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. On a dirty tree, pass `snapshot_files` listing the working files to overlay into the gate worktree; the receipt is labelled non-clean. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; a suite run over 60s is cancelled and the write still lands with a warning. Preview is the default; set `write: true` to apply through the plan transaction. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit`, `optimize`, and `generate_code` names remain aliases.",
+            description: "Preferred preview-first gated write tool over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `old_string`+`new_string` (+ `path`) for an exact incremental replacement, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. On a dirty tree, pass `snapshot_files` listing the working files to overlay into the gate worktree; the receipt is labelled non-clean. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; when given, each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped. Preview is the default; set `write: true` to apply through the gate. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit` (immediate-apply alias), `optimize`, and `generate_code` remain compatible.",
             read_only: false,
             schema: || (
                 json!({
@@ -1322,7 +1322,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
                     "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
                     "base": {"type": "string", "description": "Patch base revision."},
-                    "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. A run over 60s is cancelled and the write still lands with a warning."},
+                    "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
                     "target": {"type": "string", "description": "Optimize target: file, directory, or FILE:FN."},
                     "lossy": {"type": "boolean", "description": "Labelled lossy prose summary for optimize.", "default": false},
                     "document": {"type": "string", "description": "Feature document for generate."},

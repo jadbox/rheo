@@ -8,8 +8,10 @@
 //! - `.rs` — the goal/body check, the crate suite, and a **red-before**: the
 //!   test module is kept, the production is reverted, and the suite must fail.
 //!
-//! The write runs in a sibling worktree; the user's tree is copied only after
-//! green and red-before, with a backup and a digest receipt.
+//! The write runs in a detached staging worktree inside the repository's git
+//! directory (or a sibling when a relative path dependency escapes the repo);
+//! the user's tree is copied only after green and red-before, with a backup
+//! and a digest receipt.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -2056,13 +2058,20 @@ fn rust_content(
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let relative = relative_path(&root, file)?;
     let test = suite.command_for(&root, Path::new(file))?;
-    let before_function = rheo_reason::adapter::function_slice(&before, &name).unwrap_or("");
-    let after_function = rheo_reason::adapter::function_slice(content, &name).unwrap_or("");
-    let diff = rheo_host::docdrift::unified_diff(
-        Path::new(&format!("{}:{name}", relative.display())),
-        before_function,
-        after_function,
-    );
+    let mut diff = String::new();
+    for changed_name in &changed {
+        let before_item = rheo_reason::code_source::function_item(&before, changed_name)
+            .or_else(|| rheo_reason::adapter::function_slice(&before, changed_name))
+            .unwrap_or("");
+        let after_item = rheo_reason::code_source::function_item(content, changed_name)
+            .or_else(|| rheo_reason::adapter::function_slice(content, changed_name))
+            .unwrap_or("");
+        diff.push_str(&rheo_host::docdrift::unified_diff(
+            Path::new(&format!("{}:{changed_name}", relative.display())),
+            before_item,
+            after_item,
+        ));
+    }
     let before_tests = test_module(&before);
     let after_tests = test_module(content);
     let test_diff = (before_tests != after_tests).then(|| {
@@ -2072,7 +2081,11 @@ fn rust_content(
             after_tests,
         )
     });
-    let diff_summary = rheo_host::write_report::diff_summary(&diff);
+    let diff_summary = rheo_host::write_report::diff_summary_between(
+        &[relative.display().to_string()],
+        &before,
+        content,
+    );
     let preview_tree = tree_preview(&root, snapshot_files)?;
     let preview_oracle = oracle_view(
         &test,
@@ -3234,7 +3247,7 @@ pub(crate) fn digest(text: &str) -> u64 {
 /// `heal --diff PATCH --goal CLAIM [--write]`: the multi-file write.
 ///
 /// The read-only receipt is the gate. On a clean patch, the write applies it
-/// in a sibling worktree, runs the changed crate's suite, keeps the tests and
+/// in a detached staging worktree, runs the changed crate's suite, keeps the tests and
 /// reverts the production for the red-before, and copies the files back only
 /// on green with a backup and a `diff/v1` receipt.
 pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {

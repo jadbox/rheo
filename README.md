@@ -915,9 +915,10 @@ test results. Python `check`/`explain` include docstring `Raises:` contracts,
 `audit --docstring` keeps contract sections out of prose claims, and
 `review <doc> against <code>` accepts Python declarations. MCP writes accept
 an optional `suite` command override (the derived covering command is used
-when omitted); a suite run over 60s (one minute) is cancelled and the write still lands
-with a stern warning. CLI `heal --test CMD` is the same optional override,
-with `--test-timeout-ms N` for the same cancellation route.
+when omitted); when `suite` is given, each red-before/after run over 180s
+(three minutes) is cancelled and the write still lands with a stern warning
+(`RHEO_MCP_SUITE_TIMEOUT_MS` overrides). CLI `heal --test CMD` is the same
+optional override, with `--test-timeout-ms N` for the same cancellation route.
 
 ```bash
 rheo ask "report ./"                    # guide, operations, duplicates, tests
@@ -1006,7 +1007,7 @@ rheo overview src/lib.rs
   the plan and compares the stable digest. `RHEO_TEST_ITERATIONS` lowers the
   three-pass repair cap. A missing tool refuses before write.
 - **Commit first.** The tree must be clean; `--base REV` writes against an older
-  revision. The apply happens in a sibling worktree; your tree is untouched
+  revision. The apply happens in a detached staging worktree under `.git`; your tree is untouched
   until the copy.
 - **The subject is the changed code.** Every changed function with a `///` doc
   is checked; `--goal` only narrows to the function it names. A goal naming no
@@ -1152,7 +1153,7 @@ first (`write: false` is the default) and apply with `write: true`.
 - **Patch**: pass unified `content` and omit `path` (optional `base`, default
   `HEAD`). One patch may touch multiple files; `snapshot_files` overlays extra
   dirty files that the patch does not touch.
-- **Gate**: Rheo applies in a sibling worktree, runs the changed suite, keeps
+- **Gate**: Rheo applies in a detached worktree (inside `.git` unless an escaping relative path dependency needs a sibling), runs the changed suite, keeps
   tests, reverts production for the red-before, and copies back only on green.
   A weak test, failing suite, doc contradiction, goal contradiction, frozen
   path, or unchecked mixed diff refuses; nothing is written. All whole-file
@@ -1171,20 +1172,21 @@ first (`write: false` is the default) and apply with `write: true`.
   changed; stale hashes refuse before writing.
 - **`suite` override (optional)**: replaces the derived test command for code
   writes and runs as the explicit verification oracle for prose/structured
-  writes. An explicit suite that runs over 60s (one minute) is cancelled
-  (process group killed), the write still lands, and the response carries:
-  `WARNING: suite was cancelled after running for too long (60s timeout); the
-  write was made to the file anyway, without suite verification.` in text and
-  `structuredContent.warnings`. Failures under 60s still refuse normally.
-- **Result**: `structuredContent` reports written/refused, functions or
-  `changed_units`, `checks`, test, red kind, `suite_cancelled`,
-  `warning`/`warnings`, `follow_up`, and backup/restore plus receipt paths.
-  Previews return the same plan shape without writing (`changed_units`,
-  `checks`, planned oracle/red, `diff_summary`, `report`). Writes add a
-  `report` with inline `receipt` summary, `oracle` evidence, structured
-  `warnings`, and `next` actions (`verify`, `undo`, `review`, `suite`).
-  `root` scopes relative paths; calls run in-process and respect the bounded
-  timeout.
+  writes. When given, each red-before/after run over 180s (three minutes) is
+  cancelled (process group killed), the write still lands, and the response
+  carries: `WARNING: suite was cancelled after running for too long (180s
+  timeout); the write was made to the file anyway, without suite verification.`
+  in text and `report.warnings`. `RHEO_MCP_SUITE_TIMEOUT_MS` overrides the
+  limit; the derived suite is uncapped. Failures under the limit still refuse
+  normally.
+- **Result**: `structuredContent` keeps native gate fields (`status`,
+  `changed_units`, `checks`, `follow_up`, `snapshot`, `view`, `intent`) and one
+  canonical `report` with `receipt`, `oracle` evidence, `diff_summary`,
+  `accepted`, `impact`, structured `warnings`, `tips`, and `next` actions
+  (`verify`, `undo`, `review`, `suite`); it does not duplicate the report at
+  top level or copy the text `body`. Previews return the plan shape without
+  writing and report planned oracle/red; writes add the receipt summary and
+  backup/restore paths. `root` scopes relative paths; calls run in-process.
 - **OpenAI service**: chat exposes the same gate through the native
   `rheo_write` tool (`path`+`content` or patch, `write: true` to apply; default
   preview) and `/mcp tools/call`; the result carries the full JSON report.

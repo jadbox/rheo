@@ -287,7 +287,10 @@ fn has_test_attribute(source: &str, at: usize) -> bool {
         return false;
     };
     loop {
-        let start = source[..end].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let start = source[..end]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
         let line = source[start..end].trim();
         if line.starts_with("#[") {
             if line.contains("test") {
@@ -499,9 +502,14 @@ fn item_start(source: &str, at: usize) -> usize {
         let Some(previous) = start.checked_sub(1) else {
             return start;
         };
-        let line_start = source[..previous].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let line_start = source[..previous]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
         let line = source[line_start..previous].trim_start();
-        if line.starts_with("///") || line.starts_with("//!") || line.starts_with("#[") || line.starts_with("#![") {
+        // Inner docs/attributes (`//!`, `#![...]`) belong to the enclosing
+        // module, never to the first item after them.
+        if line.starts_with("///") || line.starts_with("#[") {
             start = line_start;
         } else {
             return start;
@@ -569,7 +577,10 @@ pub fn scalar_writers(source: &str) -> Option<ScalarWriters> {
     Some(ScalarWriters {
         block,
         names: members.iter().map(|(name, _, _, _)| name.clone()).collect(),
-        spans: members.iter().map(|(_, _, start, end)| (*start, *end)).collect(),
+        spans: members
+            .iter()
+            .map(|(_, _, start, end)| (*start, *end))
+            .collect(),
     })
 }
 
@@ -633,10 +644,7 @@ pub fn identical_pairs(source: &str) -> Vec<IdenticalPair> {
         if body.is_empty() {
             continue;
         }
-        if let Some((_, _, kept, _)) = seen
-            .iter()
-            .find(|(h, b, _, _)| *h == header && *b == body)
-        {
+        if let Some((_, _, kept, _)) = seen.iter().find(|(h, b, _, _)| *h == header && *b == body) {
             out.push(IdenticalPair {
                 kept: kept.clone(),
                 copy: printed.clone(),
@@ -2022,7 +2030,17 @@ mod raw_mask_tests {
 
 #[cfg(test)]
 mod slice_tests {
-    use super::{function_slice, library_function_names, without_tests};
+    use super::{function_item, function_slice, library_function_names, without_tests};
+
+    #[test]
+    fn a_function_item_keeps_visibility_doc_and_attrs_but_not_module_docs() {
+        let source = "//! Module docs.\n/// Adds one.\n#[inline]\npub fn add(value: i64) -> i64 {\n    value + 1\n}\n";
+        let item = function_item(source, "add").expect("item");
+        assert!(item.starts_with("/// Adds one."), "{item}");
+        assert!(item.contains("#[inline]"), "{item}");
+        assert!(item.contains("pub fn add"), "{item}");
+        assert!(!item.contains("Module docs"), "{item}");
+    }
 
     #[test]
     fn a_test_statement_does_not_swallow_the_production() {

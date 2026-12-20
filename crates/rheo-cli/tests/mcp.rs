@@ -662,11 +662,13 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
     assert_eq!(structured["report"]["oracle"]["kind"], "prose", "{structured}");
     assert!(structured["report"]["receipt"]["plan_id"].is_string(), "{structured}");
     assert!(
-        structured["next"]
+        structured["report"]["next"]
             .as_array()
             .is_some_and(|rows| rows.iter().any(|row| row["action"] == "verify")),
         "{structured}"
     );
+    assert!(structured.get("body").is_none(), "{structured}");
+    assert!(structured.get("oracle").is_none(), "{structured}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -732,14 +734,97 @@ fn a_mcp_preview_returns_a_structured_plan_without_writing() {
     );
     assert_eq!(structured["report"]["oracle"]["planned"], true, "{structured}");
     assert!(
-        structured["diff_summary"]["added"].as_u64().unwrap_or(0) > 0,
+        structured["report"]["diff_summary"]["added"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0,
         "{structured}"
     );
     assert!(
-        structured["next"]
+        structured["report"]["next"]
             .as_array()
             .is_some_and(|rows| rows.iter().any(|row| row["action"] == "apply")),
         "{structured}"
+    );
+    assert!(structured.get("body").is_none(), "{structured}");
+    assert!(structured.get("accepted").is_none(), "{structured}");
+    assert!(structured.get("next").is_none(), "{structured}");
+    assert_eq!(std::fs::read_to_string(&file).expect("file"), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_mcp_preview_diff_shows_visibility_and_counts_the_whole_file_change() {
+    let dir = git_crate("preview-full-diff");
+    let file = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&file).expect("before");
+    let after = before
+        .replacen(
+            "}\n\n#[cfg(test)]",
+            "}\n\n/// Returns the product of values.\npub fn product(values: &[i64]) -> i64 {\n    values.iter().product()\n}\n\n#[cfg(test)]",
+            1,
+        )
+        .replacen(
+            "    #[test]\n    fn count() {\n        assert_eq!(super::total(&[1, 2]), 2);\n    }\n}",
+            "    #[test]\n    fn count() {\n        assert_eq!(super::total(&[1, 2]), 2);\n    }\n\n    #[test]\n    fn product_multiplies() {\n        assert_eq!(super::product(&[2, 3, 4]), 24);\n    }\n}",
+            1,
+        );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for item in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"change",
+                "arguments":{
+                    "path":"src/lib.rs",
+                    "content": after,
+                    "root": dir.to_string_lossy(),
+                    "write": false
+                }
+            }
+        }),
+    ] {
+        writeln!(stdin, "{item}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str::<Value>(line).expect("json response"))
+        .find(|response| response["id"] == 2)
+        .expect("response");
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let structured = &response["result"]["structuredContent"];
+    let diff = structured["diff"].as_str().expect("diff");
+    assert!(diff.contains("+/// Returns the product of values."), "{diff}");
+    assert!(diff.contains("+pub fn product"), "{diff}");
+    assert_eq!(
+        structured["report"]["diff_summary"]["added"], 10,
+        "{structured}"
+    );
+    assert_eq!(
+        structured["report"]["diff_summary"]["removed"], 0,
+        "{structured}"
+    );
+    let tips = structured["report"]["tips"].as_array().expect("tips");
+    assert!(
+        !tips
+            .iter()
+            .any(|tip| tip["text"].as_str().is_some_and(|text| text.contains("expect_hashes"))),
+        "{tips:?}"
     );
     assert_eq!(std::fs::read_to_string(&file).expect("file"), before);
     let _ = std::fs::remove_dir_all(&dir);
@@ -961,7 +1046,7 @@ fn a_structured_write_reports_path_units_and_guards_path_hashes() {
     assert_eq!(structured["report"]["oracle"]["kind"], "json", "{structured}");
     assert!(structured["report"]["receipt"]["plan_id"].is_string(), "{structured}");
     assert!(
-        structured["next"]
+        structured["report"]["next"]
             .as_array()
             .is_some_and(|rows| !rows.is_empty()),
         "{structured}"
@@ -1353,7 +1438,8 @@ fn rheo_write_cancels_a_suite_over_ten_seconds_and_writes() {
     );
     assert!(text.contains("write was made to the file"), "{text}");
     assert!(text.contains("status: written"), "{text}");
-    let warning = response["result"]["structuredContent"]["warnings"][0]
+    let warning = response["result"]["structuredContent"]["report"]["warnings"][0]
+        ["message"]
         .as_str()
         .unwrap_or_default();
     assert!(
@@ -2715,19 +2801,24 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     assert_eq!(change["isError"], false, "{change}");
     let structured = &change["structuredContent"];
     assert_eq!(structured["status"], "preview", "{structured}");
-    assert_eq!(structured["accepted"]["status"], "preview", "{structured}");
+    assert_eq!(
+        structured["report"]["accepted"]["status"], "preview",
+        "{structured}"
+    );
     assert!(
-        structured["impact"]["summary"]
+        structured["report"]["impact"]["summary"]
             .as_str()
             .is_some_and(|summary| summary.contains("src/lib.rs")),
         "{structured}"
     );
     assert!(
-        structured["tips"]
+        structured["report"]["tips"]
             .as_array()
             .is_some_and(|tips| tips.iter().any(|tip| tip["kind"] == "accepted")),
         "{structured}"
     );
+    assert!(structured.get("body").is_none(), "{structured}");
+    assert!(structured.get("tips").is_none(), "{structured}");
     let change_text = change["content"][0]["text"].as_str().expect("change text");
     assert!(change_text.contains("rheo write tips"), "{change_text}");
     assert!(change_text.contains("tip: keep Rheo MCP in the loop"), "{change_text}");

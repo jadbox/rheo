@@ -1328,3 +1328,34 @@ tier, scope, interval, or order level.
   in `tmpagents/` (word-count CLI, pacman, tic-tac-toe, add-function,
   modify-function red/green). Decision:
   `docs/decisions/0236-mcp-service-usertesting.md`.
+
+- `[x]` **V11.4 — MCP direct-tool friction fixes.** `change` is documented as
+  the one write tool (`edit` is its immediate-apply alias). MCP
+  `structuredContent` carries native gate fields plus one canonical `report`
+  and no duplicated top-level report fields or text `body`; preview tips no
+  longer promise unreturned `expect_hashes`. Rust previews render full
+  function items (visibility, doc, attrs) for every changed function and
+  `diff_summary` counts the real whole-file change including tests. Detached
+  staging worktrees live under `.git/rheo-worktrees` (sibling fallback only
+  when a manifest has an escaping relative path dependency), so the target
+  workspace keeps staging inside it. Explicit `suite` timeout is 180s per
+  red-before/after run (`RHEO_MCP_SUITE_TIMEOUT_MS` overrides; derived suite
+  uncapped), and docs say two witness runs happen. Compile-only red-before
+  chooses the accepted reason first and emits `report.warnings`/`tips` code
+  `red_compile`; self-attested docs emit `self_attested_doc`. Falsifiers:
+  `rheo-cli --test mcp` **36 passed**
+  (`a_mcp_preview_diff_shows_visibility_and_counts_the_whole_file_change`),
+  `content_gate` **26**, `operations` **3**, `structured_write` **7**,
+  `diff_receipt` **7**, `diff_write` **26**, `rheo-serve --lib` **57**,
+  `rheo-host --lib write_report` **7**; clippy `-D warnings` clean for
+  `rheo-reason`, `rheo-host`, `rheo-cli`. OpenCode `rheo` MCP configured
+  `"codemode": false` and restarted; direct-tool subagent retest
+  (`tmpagents/subagent-mcp-direct-test`) saw all tools top-level as `rheo_*`
+  with no `execute`, preview diff showed `+pub fn product` and its doc,
+  `diff_summary` 13/0 matched `git diff --numstat`, no `body`/top-level report
+  duplication, staging cwd under `.git/rheo-worktrees` with no leftover
+  worktree, no `expect_hashes` in preview text/tips, and `red_compile` in
+  `report.warnings`/`tips`; product+test wrote and `cargo test` passed.
+  Residual: OpenCode double-prefixes `rheo-help` as `rheo_rheo-help`; direct
+  rendering shows text only; `Returns the product of values.` vs
+  `values.iter().product()` reports `check_finding`.

@@ -1,10 +1,12 @@
 //! One detached git worktree at a base revision, shared by the diff receipt
-//! and the content gate. The worktree is a **sibling** of the repository, so
-//! a relative path dependency (`../dzog3d`) still resolves; it is removed on
-//! drop, so the user's tree is never the scratch space.
+//! and the content gate. It lives under the repository's own `.git` directory
+//! so staging stays inside the target workspace and leaves no visible tree;
+//! when a manifest has a relative path dependency escaping the repository
+//! (`../dzog3d`), it falls back to a sibling worktree so that dependency still
+//! resolves. It is removed on drop, so the user's tree is never scratch space.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 pub(crate) struct Worktree {
@@ -16,34 +18,57 @@ impl Worktree {
     /// `tag` names the caller (`diff`, `proposal`); `key` makes the path
     /// deterministic for one input.
     pub(crate) fn new(root: &Path, rev: &str, tag: &str, key: &str) -> Result<Self, String> {
-        let parent = root.parent().unwrap_or(Path::new("."));
-        let dir = parent.join(format!(
+        let name = format!(
             "rheo-{tag}-{}-{:016x}",
             std::process::id(),
             rheo_read::index::document_hash(key)
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        let _ = git(root, &["worktree", "prune"]);
-        let output = git(
-            root,
-            &[
-                "worktree",
-                "add",
-                "--detach",
-                dir.to_str().unwrap_or_default(),
-                rev,
-            ],
-        )?;
-        if !output.status.success() {
-            return Err(format!(
-                "worktree add: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
+        );
+        let mut candidates = Vec::new();
+        if !has_external_relative_path_dependency(root) {
+            let git_dir = root.join(".git");
+            if git_dir.is_dir() {
+                candidates.push(git_dir.join("rheo-worktrees").join(&name));
+            }
         }
-        Ok(Self {
-            root: root.to_path_buf(),
-            dir,
-        })
+        candidates.push(root.parent().unwrap_or(Path::new(".")).join(&name));
+        let mut last_error = String::new();
+        for dir in candidates {
+            let _ = fs::remove_dir_all(&dir);
+            let _ = git(root, &["worktree", "prune"]);
+            if let Some(parent) = dir.parent()
+                && let Err(error) = fs::create_dir_all(parent)
+            {
+                last_error = format!("worktree dir: {error}");
+                continue;
+            }
+            match git(
+                root,
+                &[
+                    "worktree",
+                    "add",
+                    "--detach",
+                    dir.to_str().unwrap_or_default(),
+                    rev,
+                ],
+            ) {
+                Ok(output) if output.status.success() => {
+                    return Ok(Self {
+                        root: root.to_path_buf(),
+                        dir,
+                    });
+                }
+                Ok(output) => {
+                    last_error = format!(
+                        "worktree add: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    );
+                }
+                Err(error) => last_error = error,
+            }
+            let _ = fs::remove_dir_all(&dir);
+            let _ = git(root, &["worktree", "prune"]);
+        }
+        Err(last_error)
     }
 
     pub(crate) fn dir(&self) -> &Path {
@@ -60,8 +85,93 @@ impl Drop for Worktree {
             .arg(&self.dir)
             .output();
         let _ = fs::remove_dir_all(&self.dir);
+        if let Some(parent) = self.dir.parent() {
+            let _ = fs::remove_dir(parent);
+        }
         let _ = git(&self.root, &["worktree", "prune"]);
     }
+}
+
+/// Whether any manifest under `root` names a relative path dependency that
+/// climbs above the repository. Such a dependency only resolves when the
+/// worktree keeps the repository's depth (a sibling directory).
+fn has_external_relative_path_dependency(root: &Path) -> bool {
+    fn visit(root: &Path, dir: &Path) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if path.is_dir() {
+                if matches!(
+                    name,
+                    ".git" | ".rheo" | "target" | "node_modules" | "tmpagents" | "tmpagent"
+                ) {
+                    continue;
+                }
+                if visit(root, &path) {
+                    return true;
+                }
+            } else if name == "Cargo.toml" {
+                let depth = path
+                    .strip_prefix(root)
+                    .ok()
+                    .and_then(Path::parent)
+                    .map(|parent| {
+                        parent
+                            .components()
+                            .filter(|component| matches!(component, Component::Normal(_)))
+                            .count()
+                    })
+                    .unwrap_or(0);
+                if manifest_escapes(&path, depth) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    fn manifest_escapes(manifest: &Path, depth: usize) -> bool {
+        let Ok(text) = fs::read_to_string(manifest) else {
+            return false;
+        };
+        for line in text.lines() {
+            let mut rest = line;
+            while let Some(at) = rest.find("path") {
+                let after = &rest[at + 4..];
+                if let Some(eq) = after.find('=') {
+                    let value = after[eq + 1..].trim_start();
+                    if let Some(quoted) = value.strip_prefix('"')
+                        && let Some(end) = quoted.find('"')
+                    {
+                        let dependency = &quoted[..end];
+                        if dependency.starts_with("..") {
+                            let mut level = depth as isize;
+                            for part in dependency.split('/') {
+                                match part {
+                                    "" | "." => {}
+                                    ".." => {
+                                        level -= 1;
+                                        if level < 0 {
+                                            return true;
+                                        }
+                                    }
+                                    _ => level += 1,
+                                }
+                            }
+                        }
+                    }
+                }
+                rest = &rest[at + 4..];
+            }
+        }
+        false
+    }
+    visit(root, root)
 }
 
 pub(crate) fn git(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {

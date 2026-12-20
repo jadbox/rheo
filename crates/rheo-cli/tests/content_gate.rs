@@ -119,6 +119,11 @@ fn a_whole_file_change_is_written_after_green_and_red() {
         receipt["worktree_witness"]["red_compile"], false,
         "{receipt}"
     );
+    let cwd = receipt["oracle"]["cwd"].as_str().expect("oracle cwd");
+    assert!(
+        Path::new(cwd).starts_with(&dir),
+        "staging worktree must stay inside the target workspace: {receipt}"
+    );
     let plan_receipt = receipt["plan_receipt"].as_str().expect("plan receipt");
     let verify = Command::new(binary())
         .args(["receipt", "--verify", plan_receipt])

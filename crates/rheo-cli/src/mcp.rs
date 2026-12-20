@@ -247,7 +247,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow. Start with `read` (content + code outline, function contract/coverage, hashes, next calls) and `grep` (matches grouped by enclosing function/heading with per-file insight and next reads). Use `review` (audit/explain/check/report) or `ask` for contracts, cited evidence, and prose/library questions; `summarize` for a quick digest. Before editing, preview with `change` (write:false); applying with `write:true` requires a tracked clean-tree change with a discriminating test (use native writes for new scaffolding, then commit). Write responses include `oracle`, `impact`, `warnings`, `tips`, `next`, and `follow_up` hints: read the tips, follow `next`/`apply` with `expect_hashes` unchanged; stale hashes refuse. `generate_code` builds Feature-spec apps; `optimize` previews folds/dead cuts; `verify`/`gate`/`undo` check and recover. Call `rheo-help` once for the compact guide (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow. Start with `read` (content + code outline, function contract/coverage, hashes, next calls) and `grep` (matches grouped by enclosing function/heading with per-file insight and next reads). Use `review` (audit/explain/check/report) or `ask` for contracts, cited evidence, and prose/library questions; `summarize` for a quick digest. Before editing, preview with `change` (write:false); applying with `write:true` requires a tracked clean-tree change with a discriminating test (use native writes for new scaffolding, then commit). Write responses include `report` (`oracle`, `impact`, `warnings`, `tips`, `next`) and `follow_up` hints: read the tips, follow `next`/`apply` with `expect_hashes` unchanged; stale hashes refuse. `change` is the one write tool (`edit` is only its immediate-apply alias). `generate_code` builds Feature-spec apps; `optimize` previews folds/dead cuts; `verify`/`gate`/`undo` check and recover. Call `rheo-help` once for the compact guide (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -1187,6 +1187,28 @@ fn attach_edit_intent(mut structured: Value, operation: &crate::operations::Oper
     structured
 }
 
+/// Fields owned by the write report. MCP structuredContent carries them once,
+/// nested under `report`, instead of duplicating the whole summary at top
+/// level or copying the text body into JSON.
+const REPORT_OWNED_FIELDS: [&str; 9] = [
+    "receipt",
+    "receipt_summary",
+    "oracle",
+    "diff_summary",
+    "accepted",
+    "impact",
+    "warnings",
+    "tips",
+    "next",
+];
+
+fn strip_report_duplicates(object: &mut serde_json::Map<String, Value>) {
+    object.remove("body");
+    for key in REPORT_OWNED_FIELDS {
+        object.remove(key);
+    }
+}
+
 fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
     let Some(receipt) = receipt_value(stdout) else {
         return structured;
@@ -1195,6 +1217,7 @@ fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
     let Some(object) = structured.as_object_mut() else {
         return structured;
     };
+    strip_report_duplicates(object);
     for key in ["changed_units", "checks"] {
         if !object.contains_key(key)
             && let Some(value) = receipt.get(key)
@@ -1202,26 +1225,11 @@ fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
             object.insert(key.to_string(), value.clone());
         }
     }
-    for key in [
-        "receipt",
-        "oracle",
-        "diff_summary",
-        "accepted",
-        "impact",
-        "warnings",
-        "tips",
-        "next",
-    ] {
-        if key == "receipt" {
-            if let Some(summary) = report.get("receipt") {
-                object.insert("receipt_summary".to_string(), summary.clone());
-            }
-        } else if let Some(value) = report.get(key) {
-            if key == "warnings" && object.contains_key(key) {
-                continue;
-            }
-            object.insert(key.to_string(), value.clone());
-        }
+    if !matches!(
+        object.get("status").and_then(Value::as_str),
+        Some("written" | "refused")
+    ) {
+        object.insert("status".to_string(), json!("written"));
     }
     object.insert("report".to_string(), report);
     structured
@@ -1241,22 +1249,13 @@ fn attach_preview_fields(mut structured: Value, preview: &Value, root: Option<&s
     };
     if let Some(source) = preview.as_object() {
         for (key, value) in source {
+            if key == "report" {
+                continue;
+            }
             object.insert(key.clone(), value.clone());
         }
     }
-    for key in [
-        "oracle",
-        "diff_summary",
-        "accepted",
-        "impact",
-        "warnings",
-        "tips",
-        "next",
-    ] {
-        if let Some(value) = report.get(key) {
-            object.insert(key.to_string(), value.clone());
-        }
-    }
+    strip_report_duplicates(object);
     object.insert("report".to_string(), report);
     structured
 }
@@ -1660,14 +1659,24 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 .or_insert_with(|| ConversationState::new(&pending.session));
             state.record(&pending.question, observation, pending.scope.clone());
         }
-        let mut structured = serde_json::from_str::<Value>(result.stdout.trim()).unwrap_or_else(|_| {
-            json!({
-                "status": if is_error { "error" } else { "ok" },
-                "operation": canonical,
-                "body": content,
-                "is_error": is_error,
+        let mut structured = preview_json.clone().unwrap_or_else(|| {
+            serde_json::from_str::<Value>(result.stdout.trim()).unwrap_or_else(|_| {
+                json!({
+                    "status": if is_error { "error" } else { "ok" },
+                    "operation": canonical,
+                    "body": content,
+                    "is_error": is_error,
+                })
             })
         });
+        if let Some(object) = structured.as_object_mut() {
+            object
+                .entry("operation".to_string())
+                .or_insert_with(|| json!(canonical));
+            object
+                .entry("is_error".to_string())
+                .or_insert_with(|| json!(is_error));
+        }
         if matches!(canonical, "read" | "grep")
             && let Ok(report) = serde_json::from_str::<Value>(result.stdout.trim())
         {

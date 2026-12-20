@@ -33,6 +33,62 @@ pub fn diff_summary(diff: &str) -> Value {
     })
 }
 
+/// The actual added/removed line counts between two full texts. The scoped
+/// diff rendered to a caller can omit separators or unchanged context; the
+/// summary must not undercount the file change.
+pub fn diff_summary_between(files: &[String], before: &str, after: &str) -> Value {
+    let (added, removed) = line_change_counts(before, after);
+    json!({
+        "files": files,
+        "added": added,
+        "removed": removed,
+    })
+}
+
+fn line_change_counts(before: &str, after: &str) -> (usize, usize) {
+    let old: Vec<&str> = before.lines().collect();
+    let new: Vec<&str> = after.lines().collect();
+    let mut head = 0usize;
+    while head < old.len() && head < new.len() && old[head] == new[head] {
+        head += 1;
+    }
+    let mut tail = 0usize;
+    while tail < old.len() - head
+        && tail < new.len() - head
+        && old[old.len() - 1 - tail] == new[new.len() - 1 - tail]
+    {
+        tail += 1;
+    }
+    let old_mid = &old[head..old.len() - tail];
+    let new_mid = &new[head..new.len() - tail];
+    if old_mid.is_empty() {
+        return (new_mid.len(), 0);
+    }
+    if new_mid.is_empty() {
+        return (0, old_mid.len());
+    }
+    if old_mid.len().saturating_mul(new_mid.len()) > 16_000_000 {
+        // A pathological rewrite is bounded: count every middle line without
+        // allocating a huge DP table.
+        return (new_mid.len(), old_mid.len());
+    }
+    let mut previous = vec![0usize; new_mid.len() + 1];
+    let mut current = vec![0usize; new_mid.len() + 1];
+    for a in old_mid {
+        for (index, b) in new_mid.iter().enumerate() {
+            current[index + 1] = if a == b {
+                previous[index] + 1
+            } else {
+                current[index].max(previous[index + 1])
+            };
+        }
+        std::mem::swap(&mut previous, &mut current);
+        current.fill(0);
+    }
+    let common = previous[new_mid.len()];
+    (new_mid.len() - common, old_mid.len() - common)
+}
+
 fn restore_command(receipt: &Value) -> Option<String> {
     let root = receipt.get("root").and_then(Value::as_str)?;
     let backup = receipt.get("backup").and_then(Value::as_str)?;
@@ -64,7 +120,10 @@ fn oracle_from(receipt: &Value) -> Value {
             "suite_cancelled": receipt.get("suite_cancelled"),
         });
     }
-    if let Some(witness) = receipt.get("worktree_witness").filter(|witness| !witness.is_null()) {
+    if let Some(witness) = receipt
+        .get("worktree_witness")
+        .filter(|witness| !witness.is_null())
+    {
         let red_stderr = receipt
             .get("red_stderr")
             .and_then(Value::as_str)
@@ -138,7 +197,11 @@ fn warning_rows(value: &Value) -> Vec<Value> {
     }
     if let Some(comparison) = value.get("library_comparison")
         && comparison.get("checked").and_then(Value::as_bool) == Some(true)
-        && comparison.get("unknown").and_then(Value::as_u64).unwrap_or(0) > 0
+        && comparison
+            .get("unknown")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0
     {
         rows.push(json!({
             "code": "library_unknown",
@@ -146,11 +209,36 @@ fn warning_rows(value: &Value) -> Vec<Value> {
             "next": "verify unmatched claims manually or add library context",
         }));
     }
+    let red_compile = value.get("red_new_surface").and_then(Value::as_bool) == Some(true)
+        || value
+            .get("worktree_witness")
+            .and_then(|witness| witness.get("red_compile"))
+            .and_then(Value::as_bool)
+            == Some(true);
+    if red_compile {
+        rows.push(json!({
+            "code": "red_compile",
+            "message": "red-before was compile-only on a new surface; the suite proves compilation and current tests, not that a behavioral test would notice a regression",
+            "next": "add a behavioral test that fails without the change",
+        }));
+    }
     if let Some(checks) = value.get("checks").and_then(Value::as_array) {
         for check in checks {
+            let name = check.get("name").and_then(Value::as_str).unwrap_or("check");
+            if check.get("tier").and_then(Value::as_str) == Some("self-attested") {
+                rows.push(json!({
+                    "code": "self_attested_doc",
+                    "check": name,
+                    "message": check
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .unwrap_or("the doc and the body arrived together; the contract is self-attested, not prior attestation"),
+                    "next": "add an independent behavioral test that fails without the change before treating the doc as attested",
+                }));
+                continue;
+            }
             let status = check.get("status").and_then(Value::as_str).unwrap_or("");
             if matches!(status, "unknown" | "finding" | "refused" | "violated") {
-                let name = check.get("name").and_then(Value::as_str).unwrap_or("check");
                 if name == "goal" {
                     continue;
                 }
@@ -261,7 +349,12 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
     let red_compile = witness
         .and_then(|witness| witness.get("red_compile"))
         .and_then(Value::as_bool)
-        .unwrap_or_else(|| value.get("red_compile").and_then(Value::as_bool).unwrap_or(false));
+        .unwrap_or_else(|| {
+            value
+                .get("red_compile")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        });
     let suite_cancelled = value
         .get("suite_cancelled")
         .and_then(Value::as_bool)
@@ -289,17 +382,21 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
         format!(
             "patch accepted: test `{}` outcome {}",
             test.unwrap_or("provided suite"),
-            outcome.unwrap_or(if red == Some("confirmed") { "red-before confirmed" } else { "witness recorded" })
+            outcome.unwrap_or(if red == Some("confirmed") {
+                "red-before confirmed"
+            } else {
+                "witness recorded"
+            })
         )
     } else if let Some(outcome) = outcome {
-        if outcome == "passed" && red_before == Some("confirmed") {
+        if outcome == "passed" && red_compile {
+            "accepted with a compile-only red-before on a new surface; add a behavioral test that fails without the change"
+                .to_string()
+        } else if outcome == "passed" && red_before == Some("confirmed") {
             format!(
                 "accepted: covering test `{}` failed before the change and passed after; red-before confirmed",
                 test.unwrap_or("derived suite")
             )
-        } else if red_compile {
-            "accepted with a compile-only red-before on a new surface; add a behavioral test that fails without the change"
-                .to_string()
         } else {
             format!(
                 "accepted: witness outcome `{outcome}` for `{}` with red-before `{}`",
@@ -310,7 +407,9 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
     } else if let Some(goal) = value.get("goal_check") {
         format!(
             "accepted: content gate passed; goal check `{}`",
-            goal.get("status").and_then(Value::as_str).unwrap_or("checked")
+            goal.get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("checked")
         )
     } else if value.get("shape").is_some() {
         "accepted: structured write re-parsed and the shape check passed".to_string()
@@ -437,29 +536,19 @@ fn tips_from(
             "text": impact.get("summary").and_then(Value::as_str).unwrap_or("change recorded in the receipt"),
         }),
     ];
-    if accepted.get("oracle").and_then(|oracle| oracle.get("red_compile")).and_then(Value::as_bool) == Some(true) {
-        tips.push(json!({
-            "kind": "consideration",
-            "text": "red-before was compile-only on a new surface; the suite proves compilation and current tests, not that a behavioral test would notice a regression",
-        }));
-    }
-    if accepted
-        .get("oracle")
-        .and_then(|oracle| oracle.get("suite_cancelled"))
-        .and_then(Value::as_bool)
-        == Some(true)
-    {
-        tips.push(json!({
-            "kind": "consideration",
-            "text": "the explicit suite timed out and was cancelled; the write landed without suite verification—re-run the suite before relying on it",
-        }));
-    }
     for warning in warnings.iter().take(4) {
-        let code = warning.get("code").and_then(Value::as_str).unwrap_or("warning");
+        let code = warning
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("warning");
         let message = warning.get("message").and_then(Value::as_str).unwrap_or("");
         let next = warning.get("next").and_then(Value::as_str).unwrap_or("");
         tips.push(json!({
-            "kind": if code == "suite_cancelled" { "consideration" } else { "warning" },
+            "kind": if matches!(code, "suite_cancelled" | "red_compile" | "self_attested_doc") {
+                "consideration"
+            } else {
+                "warning"
+            },
             "code": code,
             "text": if next.is_empty() { message.to_string() } else { format!("{message}; {next}") },
         }));
@@ -468,11 +557,14 @@ fn tips_from(
         tips.push(json!({
             "kind": "next",
             "action": "apply",
-            "text": "after reviewing the preview, call change with write:true (same content and expect_hashes) to apply through the gate",
+            "text": "after reviewing the preview, call change with write:true (same content) to apply through the gate",
         }));
     }
     for action in next.iter().take(3) {
-        let action_name = action.get("action").and_then(Value::as_str).unwrap_or("next");
+        let action_name = action
+            .get("action")
+            .and_then(Value::as_str)
+            .unwrap_or("next");
         if action_name == "apply" && preview {
             continue;
         }
@@ -484,7 +576,11 @@ fn tips_from(
         } else if tool.is_empty() {
             action_name.to_string()
         } else {
-            format!("call `{tool}` ({action_name}) {}", serde_json::to_string(action.get("arguments").unwrap_or(&Value::Null)).unwrap_or_default())
+            format!(
+                "call `{tool}` ({action_name}) {}",
+                serde_json::to_string(action.get("arguments").unwrap_or(&Value::Null))
+                    .unwrap_or_default()
+            )
         };
         tips.push(json!({
             "kind": "next",
@@ -579,9 +675,23 @@ pub fn from_preview(preview: &Value) -> Value {
         "shape": preview.get("shape"),
     });
     let diff = preview
-        .get("diff")
-        .and_then(Value::as_str)
-        .map(diff_summary)
+        .get("diff_summary")
+        .filter(|summary| {
+            summary.get("added").and_then(Value::as_u64).is_some()
+                || summary.get("removed").and_then(Value::as_u64).is_some()
+        })
+        .cloned()
+        .or_else(|| {
+            let mut combined = preview
+                .get("diff")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if let Some(test_diff) = preview.get("test_diff").and_then(Value::as_str) {
+                combined.push_str(test_diff);
+            }
+            (!combined.is_empty()).then(|| diff_summary(&combined))
+        })
         .unwrap_or(Value::Null);
     let accepted = accepted_from(preview, true);
     let impact = impact_from(preview, &diff, true);
@@ -597,7 +707,6 @@ pub fn from_preview(preview: &Value) -> Value {
     })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -609,6 +718,17 @@ mod tests {
         assert_eq!(summary["files"], json!(["a.md"]));
         assert_eq!(summary["added"], 2);
         assert_eq!(summary["removed"], 1);
+    }
+
+    #[test]
+    fn diff_summary_between_counts_the_real_file_change() {
+        let before =
+            "fn total() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n";
+        let after = "fn total() -> i64 {\n    1\n}\n\n/// Returns two.\npub fn two() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    fn t() {}\n\n    #[test]\n    fn two_is_two() {\n        assert_eq!(super::two(), 2);\n    }\n}\n";
+        let summary = diff_summary_between(&["src/lib.rs".to_string()], before, after);
+        assert_eq!(summary["files"], json!(["src/lib.rs"]));
+        assert_eq!(summary["added"], 10, "{summary}");
+        assert_eq!(summary["removed"], 0, "{summary}");
     }
 
     #[test]
@@ -654,12 +774,90 @@ mod tests {
         assert!(tips.iter().any(|tip| tip["kind"] == "accepted"), "{tips:?}");
         assert!(tips.iter().any(|tip| tip["kind"] == "warning"), "{tips:?}");
         let warnings = report["warnings"].as_array().expect("warnings");
-        assert!(warnings.iter().any(|row| row["code"] == "suite_cancelled"), "{warnings:?}");
-        assert!(warnings.iter().any(|row| row["code"] == "check_unknown"), "{warnings:?}");
+        assert!(
+            warnings.iter().any(|row| row["code"] == "suite_cancelled"),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings.iter().any(|row| row["code"] == "check_unknown"),
+            "{warnings:?}"
+        );
         let next = report["next"].as_array().expect("next");
         assert!(next.iter().any(|row| row["action"] == "verify"), "{next:?}");
         assert!(next.iter().any(|row| row["action"] == "undo"), "{next:?}");
         assert!(next.iter().any(|row| row["action"] == "review"), "{next:?}");
+    }
+
+    #[test]
+    fn compile_only_and_self_attested_writes_carry_structured_considerations() {
+        let receipt = json!({
+            "semantics": "content/v1",
+            "root": "/tmp/root",
+            "file": "src/lib.rs",
+            "kind": "rust",
+            "test": "cargo test",
+            "test_source": "derived",
+            "red": "compile",
+            "red_new_surface": true,
+            "worktree_witness": {
+                "outcome": "passed",
+                "red_before": "confirmed",
+                "red_compile": true,
+                "after_failures": []
+            },
+            "checks": [
+                {"name": "product", "status": "documented", "tier": "self-attested", "summary": "self-attested: the doc and the body arrived together"}
+            ],
+            "changed_units": [{"kind": "function", "file": "src/lib.rs", "name": "product"}]
+        });
+        let report = from_receipt(&receipt);
+        assert!(
+            report["accepted"]["reason"]
+                .as_str()
+                .is_some_and(|reason| reason.contains("compile-only")),
+            "{report}"
+        );
+        let warnings = report["warnings"].as_array().expect("warnings");
+        assert!(
+            warnings.iter().any(|row| row["code"] == "red_compile"),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|row| row["code"] == "self_attested_doc"),
+            "{warnings:?}"
+        );
+        let tips = report["tips"].as_array().expect("tips");
+        assert!(
+            tips.iter()
+                .any(|tip| tip["code"] == "red_compile" && tip["kind"] == "consideration"),
+            "{tips:?}"
+        );
+        assert!(
+            tips.iter()
+                .any(|tip| tip["code"] == "self_attested_doc" && tip["kind"] == "consideration"),
+            "{tips:?}"
+        );
+    }
+
+    #[test]
+    fn preview_tip_does_not_promise_unreturned_hashes() {
+        let preview = json!({
+            "status": "preview",
+            "file": "src/lib.rs",
+            "test": "cargo test",
+            "diff": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n",
+            "changed_units": []
+        });
+        let report = from_preview(&preview);
+        let tips = report["tips"].as_array().expect("tips");
+        assert!(
+            !tips.iter().any(|tip| tip["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("expect_hashes"))),
+            "{tips:?}"
+        );
     }
 
     #[test]
@@ -718,8 +916,15 @@ mod tests {
             !next.iter().any(|row| row["action"] == "apply"),
             "refused preview must not suggest apply: {next:?}"
         );
-        let reviews: Vec<_> = next.iter().filter(|row| row["action"] == "review").collect();
-        assert_eq!(reviews.len(), 1, "doc review must be deduplicated: {next:?}");
+        let reviews: Vec<_> = next
+            .iter()
+            .filter(|row| row["action"] == "review")
+            .collect();
+        assert_eq!(
+            reviews.len(),
+            1,
+            "doc review must be deduplicated: {next:?}"
+        );
         assert_eq!(reviews[0]["arguments"]["root"], "/tmp/proj");
         assert_eq!(
             report["warnings"][0]["message"], "mismatch on total",
