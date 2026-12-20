@@ -20,16 +20,17 @@ pub(crate) const MAX_FRAMES_PER_REQUEST: usize = 4;
 const IMAGE_MAX_TOKENS: u32 = 2048;
 
 pub(crate) fn panel_limit() -> &'static str {
-    "Rheo image assessment accepts one image or a labelled tile grid up to 2x2 per request"
+    "Rheo image review accepts at most 4 panels per call (one image or a labelled tile grid up to 2x2)"
 }
 
 pub(crate) fn panel_choices() -> &'static str {
-    "1, 2x1, 1x2, or 2x2"
+    "1, 2x1, 1x2, or 2x2 (max 4 panels)"
 }
 
 const ROLE: &str =
     "You are a careful visual scene analyst. Assess this image for a general reader.";
 const REVIEW_ROLE: &str = "You are a skeptical visual defect reviewer. Inspect this image for artifacts and answer the reviewer's question; do not invent details.";
+const COMBINED_ROLE: &str = "You are a careful visual scene analyst and skeptical defect reviewer. Produce one advisory assessment with two labelled passes, `DESCRIPTION` then `REVIEW`; do not invent details.";
 const VIDEO_ROLE: &str =
     "You are a careful video analyst. Assess this short clip for a general reader.";
 const VIDEO_SECTIONS: &str = r#"1. OVERALL (SCENE): Write one compact, sketchable scene paragraph (about 80-140 words) for a reader who cannot see the clip. Identify the kind of clip (screen recording, camera footage, render, animation), the viewer's viewpoint and framing, the focal point, foreground/midground/background layers, left/centre/right anchors, where the light comes from, palette, materials, scale, and anything cropped or off-frame. Anchor every adjective in visible cues; do not invent a story, engine, franchise, or off-frame content. Write so a blind reader could sketch the layout.
@@ -320,10 +321,9 @@ fn generic_question(question: &str) -> bool {
     )
 }
 
-/// A comparison question on an explicit tile grid uses the full sheet once,
-/// so every panel is visible; independent panel assessment keeps crops
-/// separate. A single-frame image keeps the one-image-at-a-time comparison
-/// refusal; agents can compare descriptions across calls.
+/// A single-frame image keeps the one-image-at-a-time comparison refusal;
+/// explicit tile grids are cropped and assessed one panel per vision call,
+/// returning labelled descriptions for the caller to compare as text.
 fn denies_comparison_prompt(question: &str) -> bool {
     let lower = question.to_ascii_lowercase();
     lower.contains("side by side")
@@ -355,26 +355,6 @@ fn vision_references(args: &[String], root: Option<&Path>) -> Vec<String> {
         }
     }
     out
-}
-
-fn asks_for_panel_comparison(question: &str) -> bool {
-    let lower = question.to_lowercase();
-    [
-        "compare",
-        "comparison",
-        "versus",
-        " vs ",
-        "differ",
-        "same",
-        "match",
-        "contrast",
-        "similar",
-        "both panels",
-        "which panel",
-        "pairwise",
-    ]
-    .iter()
-    .any(|cue| lower.contains(cue))
 }
 
 fn review_glitch_intent(question: &str) -> bool {
@@ -449,7 +429,7 @@ fn push_context(
             _ => "selected",
         };
         prompt.push_str(&format!(
-            "This is panel {index} of {count} (the {side} panel); coordinates are relative to this panel. Assess only this crop; the other panel is not visible.\n\n"
+            "This is panel {index} of {count} (the {side} panel); coordinates are relative to this panel. Assess only this crop; the other panel is not visible. If the question asks to compare panels, do not compare: describe this crop only, and write `Unknown: other panel not visible` for any part that needs another panel; the caller compares the returned panel descriptions.\n\n"
         ));
         prompt.push_str(
             "The panels may show different kinds of image; do not assume they match.\n\n",
@@ -520,6 +500,76 @@ fn build_review_prompt(
     prompt
 }
 
+fn build_combined_prompt(
+    question: &str,
+    dimensions: Option<(u32, u32)>,
+    panel: Option<(usize, usize)>,
+    region: Option<Region>,
+    role: Option<&str>,
+) -> String {
+    let mut prompt = String::from(COMBINED_ROLE);
+    prompt.push_str("\n\n");
+    push_context(&mut prompt, dimensions, panel, region, role);
+    let question = question.trim();
+    if focused_question(question)
+        && !review_glitch_intent(question)
+        && !wants_two_way_verdict(question)
+    {
+        prompt.push_str("Focus for the description (do not turn the description into a verdict):\n");
+        prompt.push_str(question);
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str("Write the first pass under the exact heading `DESCRIPTION`.\n\n");
+    prompt.push_str(DESCRIPTION_SECTIONS);
+    prompt.push_str("\n\nWrite the second pass under the exact heading `REVIEW`.\n\n");
+    push_answer_requirement(&mut prompt, question, "review section");
+    prompt.push_str(REVIEW_SECTIONS);
+    push_review_rules(&mut prompt, question);
+    prompt
+}
+
+fn combined_passes_from(value: Option<&str>) -> bool {
+    !matches!(
+        value
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("0" | "false" | "off" | "no" | "dual" | "two-pass")
+    )
+}
+
+fn combined_passes_enabled() -> bool {
+    combined_passes_from(vision_setting("RHEO_VISION_COMBINE").as_deref())
+}
+
+fn normalize_combined_assessment(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.contains("DESCRIPTION") && trimmed.contains("REVIEW") {
+        return trimmed.to_string();
+    }
+    if !trimmed.contains("DESCRIPTION") && !trimmed.contains("REVIEW") {
+        if let Some(at) = trimmed.find("4. ODDITIES") {
+            let (description, review) = trimmed.split_at(at);
+            if !description.trim().is_empty() && !review.trim().is_empty() {
+                return format!(
+                    "DESCRIPTION\n{}\n\nREVIEW\n{}",
+                    description.trim(),
+                    review.trim()
+                );
+            }
+        }
+        return format!(
+            "DESCRIPTION\n{trimmed}\n\nREVIEW\n(combined single pass; review rules were included in the prompt)"
+        );
+    }
+    if trimmed.contains("DESCRIPTION") {
+        return format!(
+            "{trimmed}\n\nREVIEW\n(combined single pass; review rules were included in the prompt)"
+        );
+    }
+    format!("DESCRIPTION\n{trimmed}")
+}
+
 fn push_review_rules(prompt: &mut String, question: &str) {
     if focused_question(question) {
         prompt.push_str(
@@ -545,143 +595,6 @@ fn push_review_rules(prompt: &mut String, question: &str) {
             );
         }
     }
-}
-
-fn grid_labels(grid: Grid) -> Vec<&'static str> {
-    match (grid.cols, grid.rows) {
-        (2, 1) => vec!["LEFT", "RIGHT"],
-        (1, 2) => vec!["TOP", "BOTTOM"],
-        (2, 2) => vec!["TOP-LEFT", "TOP-RIGHT", "BOTTOM-LEFT", "BOTTOM-RIGHT"],
-        _ => vec!["FRAME"],
-    }
-}
-
-fn grid_label_list(grid: Grid) -> String {
-    let labels = grid_labels(grid);
-    if labels.len() == 2 {
-        format!("{} or {}", labels[0], labels[1])
-    } else {
-        labels.join(", ")
-    }
-}
-
-fn push_comparison_context(
-    prompt: &mut String,
-    dimensions: Option<(u32, u32)>,
-    grid: Grid,
-    roles: &[String],
-) {
-    if grid.cols == 2 && grid.rows == 1 {
-        if let Some((width, height)) = dimensions {
-            let cell_width = width / grid.cols.max(1) as u32;
-            let left = roles.first().map(String::as_str).unwrap_or("left panel");
-            let right = roles.get(1).map(String::as_str).unwrap_or("right panel");
-            prompt.push_str(&format!(
-                "Image size: {width}x{height} (width={width}px, height={height}px). This is a two-panel comparison sheet: both panels are visible. LEFT panel (x=0..{cell_width}) role: `{left}`. RIGHT panel (x={cell_width}..{width}) role: `{right}`. Compare the panels directly; name each side as LEFT or RIGHT and cite boxes in full-image pixels. Do not merge both panels into one scene.\n\n"
-            ));
-        } else if !roles.is_empty() {
-            prompt.push_str(&format!(
-                "This is a two-panel comparison sheet: LEFT role `{}`, RIGHT role `{}`. Both panels are visible; compare them directly and name each side.\n\n",
-                roles.first().map(String::as_str).unwrap_or("left panel"),
-                roles.get(1).map(String::as_str).unwrap_or("right panel"),
-            ));
-        }
-        return;
-    }
-    let labels = grid_labels(grid);
-    let names = grid_label_list(grid);
-    if let Some((width, height)) = dimensions {
-        let cell_width = width / grid.cols.max(1) as u32;
-        let cell_height = height / grid.rows.max(1) as u32;
-        let mut parts = Vec::new();
-        for row in 0..grid.rows {
-            for col in 0..grid.cols {
-                let index = row * grid.cols + col;
-                let label = labels.get(index).copied().unwrap_or("TILE");
-                let x1 = col as u32 * cell_width;
-                let x2 = if col + 1 == grid.cols {
-                    width
-                } else {
-                    (col as u32 + 1) * cell_width
-                };
-                let y1 = row as u32 * cell_height;
-                let y2 = if row + 1 == grid.rows {
-                    height
-                } else {
-                    (row as u32 + 1) * cell_height
-                };
-                let role = roles
-                    .get(index)
-                    .map(|role| format!(" role: `{role}`"))
-                    .unwrap_or_default();
-                parts.push(format!(
-                    "{label} (x={x1}..{x2}, y={y1}..{y2}){role}"
-                ));
-            }
-        }
-        prompt.push_str(&format!(
-            "Image size: {width}x{height} (width={width}px, height={height}px). This is a {}x{} labelled comparison sheet: all {} panels are visible. {}. Compare the panels directly; name each panel as {names} and cite boxes in full-image pixels. Do not merge the panels into one scene.\n\n",
-            grid.cols, grid.rows, grid.count(), parts.join("; ")
-        ));
-    } else if !roles.is_empty() {
-        let parts = labels
-            .iter()
-            .enumerate()
-            .map(|(index, label)| {
-                format!(
-                    "{label} role `{}`",
-                    roles.get(index).map(String::as_str).unwrap_or(label)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        prompt.push_str(&format!(
-            "This is a {}x{} labelled comparison sheet: {parts}. All panels are visible; compare them directly and name each panel as {names}.\n\n",
-            grid.cols, grid.rows
-        ));
-    }
-}
-
-fn build_comparison_description_prompt(
-    question: &str,
-    dimensions: Option<(u32, u32)>,
-    grid: Grid,
-    roles: &[String],
-) -> String {
-    let mut prompt = String::from(ROLE);
-    prompt.push_str("\n\n");
-    push_comparison_context(&mut prompt, dimensions, grid, roles);
-    let question = question.trim();
-    if focused_question(question)
-        && !review_glitch_intent(question)
-        && !wants_two_way_verdict(question)
-    {
-        prompt.push_str("The reviewer asks (use this only to focus the description; do not output a verdict or defect review):\n");
-        prompt.push_str(question);
-        prompt.push_str("\n\n");
-    }
-    prompt.push_str(DESCRIPTION_SECTIONS);
-    prompt
-}
-
-fn build_comparison_review_prompt(
-    question: &str,
-    dimensions: Option<(u32, u32)>,
-    grid: Grid,
-    roles: &[String],
-) -> String {
-    let mut prompt = String::from(REVIEW_ROLE);
-    prompt.push_str("\n\n");
-    push_comparison_context(&mut prompt, dimensions, grid, roles);
-    let question = question.trim();
-    let labels = grid_label_list(grid);
-    let requirement = format!(
-        "review section below; compare the panels and name each panel as {labels}"
-    );
-    push_answer_requirement(&mut prompt, question, &requirement);
-    prompt.push_str(REVIEW_SECTIONS);
-    push_review_rules(&mut prompt, question);
-    prompt
 }
 
 fn build_video_prompt(question: &str, duration: f64, scan: Option<&TemporalScan>) -> String {
@@ -1113,11 +1026,6 @@ fn run(
                 "panel mode needs a readable image size; `{shown}` has no PNG/JPEG header"
             ));
         };
-        if asks_for_panel_comparison(question) {
-            return run_panel_comparison(
-                &file, &shown, width, height, grid, question, roles, json, timeout, &backend,
-            );
-        }
         return run_panels(
             &file, &shown, width, height, grid, question, roles, json, timeout, &backend,
         );
@@ -1976,13 +1884,20 @@ fn assess_dual_image(
     let description = description?;
     let review = review?;
     let combined = format!("DESCRIPTION\n{description}\n\nREVIEW\n{review}");
-    Ok(match dimensions {
+    Ok(finalize_assessment(combined, dimensions))
+}
+
+fn finalize_assessment(
+    combined: String,
+    dimensions: Option<(u32, u32)>,
+) -> (String, Option<BoxStats>) {
+    match dimensions {
         Some(dimensions) => {
             let (checked, stats) = box_check(combined.trim(), dimensions);
             (checked, Some(stats))
         }
         None => (combined, None),
-    })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1996,6 +1911,12 @@ fn assess_image(
     region: Option<Region>,
     role: Option<&str>,
 ) -> Result<(String, Option<BoxStats>), String> {
+    if combined_passes_enabled() {
+        let prompt = build_combined_prompt(question, dimensions, panel, region, role);
+        let response = run_vision_prompt(image, &prompt, backend, timeout)?;
+        let combined = normalize_combined_assessment(&response);
+        return Ok(finalize_assessment(combined, dimensions));
+    }
     let description_prompt = build_description_prompt(question, dimensions, panel, region, role);
     let review_prompt = build_review_prompt(question, dimensions, panel, region, role);
     assess_dual_image(
@@ -2247,76 +2168,6 @@ fn boxes_json(boxes: &Option<BoxStats>) -> serde_json::Value {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_panel_comparison(
-    file: &Path,
-    shown: &str,
-    width: u32,
-    height: u32,
-    grid: Grid,
-    question: &str,
-    roles: &[String],
-    json: bool,
-    timeout: u64,
-    backend: &Backend,
-) -> Result<ExitCode, String> {
-    let Grid { cols, rows } = grid;
-    let cell_width = width / cols.max(1) as u32;
-    let cell_height = height / rows.max(1) as u32;
-    let description_prompt =
-        build_comparison_description_prompt(question, Some((width, height)), grid, roles);
-    let review_prompt =
-        build_comparison_review_prompt(question, Some((width, height)), grid, roles);
-    let (assessment, boxes) = assess_dual_image(
-        file,
-        Some((width, height)),
-        &description_prompt,
-        &review_prompt,
-        backend,
-        timeout,
-    )?;
-    if json {
-        crate::json_out::print(
-            serde_json::json!({
-                "status": "assessed",
-                "image": shown,
-                "width": width,
-                "height": height,
-                "cols": cols,
-                "rows": rows,
-                "panel_width": cell_width,
-                "panel_height": cell_height,
-                "mode": "pairwise_comparison",
-                "roles": roles,
-                "model": "Gemma-4-12B",
-                "runtime": "llama.cpp",
-                "advisory": true,
-                "question": question,
-                "boxes": boxes_json(&boxes),
-                "assessment": assessment,
-            }),
-            file,
-        )
-        .map_err(|error| format!("image: {error}"))?;
-    } else {
-        println!("image: {shown} ({width}x{height})");
-        println!("panels: {} ({cell_width}x{cell_height})", grid.count());
-        println!("mode: pairwise comparison (full sheet)");
-        if !roles.is_empty() {
-            println!("roles: {}", roles.join(", "));
-        }
-        if !question.trim().is_empty() {
-            println!("question: {}", question.trim());
-        }
-        println!(
-            "model: Gemma-4-12B via llama.cpp (local; advisory, not attested; boxes are estimates)"
-        );
-        println!();
-        println!("{assessment}");
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-#[allow(clippy::too_many_arguments)]
 fn run_panels(
     file: &Path,
     shown: &str,
@@ -2407,6 +2258,8 @@ fn run_panels(
                 "rows": rows,
                 "panel_width": cell_width,
                 "panel_height": cell_height,
+                "mode": "per_panel",
+                "roles": roles,
                 "model": "Gemma-4-12B",
                 "runtime": "llama.cpp",
                 "advisory": true,
@@ -2414,6 +2267,7 @@ fn run_panels(
                 "panels": results.iter().map(|(index, panel_w, panel_h, assessment, boxes)| {
                     serde_json::json!({
                         "panel": index,
+                        "role": roles.get(index - 1),
                         "width": panel_w,
                         "height": panel_h,
                         "boxes": boxes_json(boxes),
@@ -2433,6 +2287,9 @@ fn run_panels(
                 "panels: {count} ({cols} cols x {rows} rows, {cell_width}x{cell_height} each)"
             );
         }
+        if !roles.is_empty() {
+            println!("roles: {}", roles.join(", "));
+        }
         if !question.trim().is_empty() {
             println!("question: {}", question.trim());
         }
@@ -2441,7 +2298,11 @@ fn run_panels(
         );
         for (index, panel_w, panel_h, assessment, _) in &results {
             println!();
-            println!("## panel {index}/{count} ({panel_w}x{panel_h})");
+            let role = roles
+                .get(index - 1)
+                .map(|role| format!(", role: {role}"))
+                .unwrap_or_default();
+            println!("## panel {index}/{count}{role} ({panel_w}x{panel_h})");
             println!("{assessment}");
         }
     }
@@ -3159,18 +3020,6 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_comparison_is_named() {
-        assert!(asks_for_panel_comparison("compare the two panels"));
-        assert!(asks_for_panel_comparison("Which panel has the seam?"));
-        assert!(asks_for_panel_comparison("Do the two halves differ?"));
-        assert!(asks_for_panel_comparison("Are these the same place?"));
-        assert!(asks_for_panel_comparison("Do the two crops match?"));
-        assert!(asks_for_panel_comparison("How do they contrast?"));
-        assert!(!asks_for_panel_comparison("Check the door for clipping."));
-        assert!(!asks_for_panel_comparison(""));
-    }
-
-    #[test]
     fn explicit_tile_grids_accept_up_to_two_by_two_and_reject_bigger() {
         assert_eq!(parse_panel_grid("1"), Ok(Grid::ONE));
         assert_eq!(parse_panel_grid("1x1"), Ok(Grid::ONE));
@@ -3178,45 +3027,83 @@ mod tests {
         assert_eq!(parse_panel_grid("2x1"), Ok(Grid { cols: 2, rows: 1 }));
         assert_eq!(parse_panel_grid("1x2"), Ok(Grid { cols: 1, rows: 2 }));
         assert_eq!(parse_panel_grid("2x2"), Ok(Grid { cols: 2, rows: 2 }));
-        for value in ["3", "3x1", "4x4"] {
+        for value in ["3", "3x1", "4", "5", "5x1", "3x2", "4x4"] {
             let error = parse_panel_grid(value).expect_err(value);
+            assert!(error.contains("at most 4 panels per call"), "{error}");
             assert!(error.contains("labelled tile grid up to 2x2"), "{error}");
-            assert!(error.contains("2x1, 1x2, or 2x2"), "{error}");
+            assert!(error.contains("max 4 panels"), "{error}");
         }
     }
 
     #[test]
-    fn a_two_by_two_comparison_prompt_names_all_four_panels() {
-        let grid = Grid { cols: 2, rows: 2 };
-        let roles = vec![
-            "source".to_string(),
-            "render".to_string(),
-            "lighting".to_string(),
-            "detail".to_string(),
-        ];
-        let prompt = build_comparison_review_prompt(
-            "Compare the panels for seams.",
-            Some((128, 64)),
-            grid,
-            &roles,
+    fn four_panel_crops_name_their_position_and_never_compare_panels() {
+        for (index, label) in ["top-left", "top-right", "bottom-left", "bottom-right"]
+            .iter()
+            .enumerate()
+        {
+            let prompt = build_review_prompt(
+                "Compare the panels for seams.",
+                Some((64, 32)),
+                Some((index + 1, 4)),
+                None,
+                Some("lighting"),
+            );
+            assert!(prompt.contains(&format!("panel {} of 4", index + 1)), "{prompt}");
+            assert!(prompt.contains(&format!("the {label} panel")), "{prompt}");
+            assert!(prompt.contains("role: lighting"), "{prompt}");
+            assert!(prompt.contains("do not compare"), "{prompt}");
+            assert!(prompt.contains("other panel is not visible"), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn two_panel_crop_names_its_side_and_role() {
+        let prompt = build_review_prompt(
+            "Compare the panels.",
+            Some((64, 32)),
+            Some((1, 2)),
+            None,
+            Some("source"),
         );
-        for label in ["TOP-LEFT", "TOP-RIGHT", "BOTTOM-LEFT", "BOTTOM-RIGHT"] {
-            assert!(prompt.contains(label), "{prompt}");
-        }
-        assert!(prompt.contains("role: `lighting`"), "{prompt}");
-        assert!(prompt.contains("2x2 labelled comparison sheet"), "{prompt}");
+        assert!(prompt.contains("panel 1 of 2"), "{prompt}");
+        assert!(prompt.contains("the left panel"), "{prompt}");
+        assert!(prompt.contains("role: source"), "{prompt}");
+        assert!(prompt.contains("do not compare"), "{prompt}");
     }
 
     #[test]
-    fn two_panel_prompt_names_both_sides_and_roles() {
-        let grid = Grid { cols: 2, rows: 1 };
-        let roles = vec!["source".to_string(), "render".to_string()];
-        let prompt =
-            build_comparison_review_prompt("Compare the panels.", Some((64, 32)), grid, &roles);
-        assert!(prompt.contains("LEFT panel"), "{prompt}");
-        assert!(prompt.contains("RIGHT panel"), "{prompt}");
-        assert!(prompt.contains("role: `source`"), "{prompt}");
-        assert!(prompt.contains("role: `render`"), "{prompt}");
+    fn combined_prompt_keeps_description_and_review_contracts() {
+        let prompt = build_combined_prompt(
+            "Review this frame for glitches.",
+            Some((128, 64)),
+            Some((2, 4)),
+            None,
+            Some("render"),
+        );
+        assert!(prompt.contains("DESCRIPTION"), "{prompt}");
+        assert!(prompt.contains("REVIEW"), "{prompt}");
+        assert!(prompt.contains("sketchable scene paragraph"), "{prompt}");
+        assert!(prompt.contains("Critical review rule"), "{prompt}");
+        assert!(prompt.contains("VERDICT:"), "{prompt}");
+        assert!(prompt.contains("panel 2 of 4"), "{prompt}");
+        assert!(prompt.contains("the top-right panel"), "{prompt}");
+        assert!(prompt.contains("role: render"), "{prompt}");
+    }
+
+    #[test]
+    fn combined_assessment_headings_are_normalized() {
+        let explicit = normalize_combined_assessment("DESCRIPTION\nA door.\n\nREVIEW\nclean");
+        assert_eq!(explicit, "DESCRIPTION\nA door.\n\nREVIEW\nclean");
+        let split = normalize_combined_assessment("1. OVERALL: A door.\n\n4. ODDITIES: clean");
+        assert!(split.starts_with("DESCRIPTION\n"), "{split}");
+        assert!(split.contains("\n\nREVIEW\n4. ODDITIES"), "{split}");
+        let bare = normalize_combined_assessment("A test scene.");
+        assert!(bare.contains("DESCRIPTION\nA test scene."), "{bare}");
+        assert!(bare.contains("REVIEW"), "{bare}");
+        assert!(combined_passes_from(None));
+        assert!(combined_passes_from(Some("1")));
+        assert!(!combined_passes_from(Some("0")));
+        assert!(!combined_passes_from(Some("dual")));
     }
 
     #[test]

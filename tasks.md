@@ -1497,3 +1497,27 @@ tier, scope, interval, or order level.
   `rheo-cli --bin rheo` gc **5**, operations **13**, image **25**; clippy
   `-D warnings` clean for `rheo-cli`, `rheo-host`, `rheo-py`. `feedback.md`
   cleared. MCP/service restarted after the change.
+
+- `[x]` **V11.11 — Per-panel media, separate MCP tools, 4-panel cap, combined
+  vision pass.** `inspect_image` and `inspect_video` are now separate
+  advertised MCP tools (12-tool surface; `inspect_media`/`inspect` remain
+  compatibility aliases). `inspect_image` owns `.jpg/.jpeg/.png` + explicit
+  tile grids (`panels` 2x1/1x2/2x2, `roles` up to 4) and refuses 5+ panels
+  with "at most 4 panels per call"; `inspect_video` owns `.mp4/.webm` and
+  rejects `panels`/`roles` by name. Panel review crops each tile and makes one
+  vision call per panel, returning labelled per-panel descriptions
+  (`mode: per_panel`) with no model cross-panel comparison; comparison
+  questions on an explicit grid keep per-panel `Unknown: other panel not
+  visible` rules instead of a full-sheet pairwise verdict. Still-image review
+  now defaults to one combined `DESCRIPTION`+`REVIEW` call per image;
+  `RHEO_VISION_COMBINE=0` restores the two-call path. A/B on two real stills
+  (708x864 and 487x794, shared llama.cpp server) matched verdicts, focus
+  checks, box counts (10 and 12), and clean/defect judgements; warm timings
+  9.1 s combined vs 9.0 s two-pass on the 487x794 image. Falsifiers:
+  `rheo-cli --test image` **18** (combined call count 1 vs opt-out 2, per-panel
+  2 calls, comparison per-panel output, 5+ panel refusal), `mcp` **44**
+  (12-tool surface, separate schemas, 5-panel refusal, video panels refusal),
+  `operations` **14** (single image/video parse and compatibility aliases),
+  `image` unit tests **26** (prompt contracts/headings/tile grid parsing);
+  clippy `-D warnings` clean for `rheo-cli`, `rheo-host`. MCP/service
+  restarted after the change; `feedback.md` cleared.

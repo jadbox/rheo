@@ -373,7 +373,7 @@ fn single_frame_and_tile_grid_panels_are_accepted() {
 }
 
 #[test]
-fn a_panel_comparison_runs_on_the_full_sheet() {
+fn a_panel_comparison_returns_per_panel_descriptions() {
     let (dir, _image, model, mmproj) = fixture("panel-compare");
     let image = dir.join("sheet.png");
     fs::write(&image, PANELS).expect("image");
@@ -398,8 +398,68 @@ fn a_panel_comparison_runs_on_the_full_sheet() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
-    assert!(text.contains("mode: pairwise comparison (full sheet)"), "{text}");
-    assert!(capture.exists(), "vision should run on the full sheet");
+    assert!(text.contains("panels: 2"), "{text}");
+    assert!(text.contains("roles: source, render"), "{text}");
+    assert!(text.contains("## panel 1/2, role: source"), "{text}");
+    assert!(text.contains("## panel 2/2, role: render"), "{text}");
+    assert!(!text.contains("pairwise comparison"), "{text}");
+    assert!(capture.exists(), "vision should run per panel");
+    let captured = fs::read_to_string(&capture).expect("capture");
+    assert_eq!(
+        captured.lines().filter(|line| *line == "--image").count(),
+        2,
+        "one combined vision call per panel (two panels): {captured}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn combined_passes_use_one_call_per_image_and_can_opt_back_into_two() {
+    let (dir, image, model, mmproj) = fixture("combine-calls");
+    let combined_capture = dir.join("combined-args.txt");
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &combined_capture)
+        .output()
+        .expect("assess combined");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("DESCRIPTION"), "{text}");
+    assert!(text.contains("REVIEW"), "{text}");
+    let captured = fs::read_to_string(&combined_capture).expect("combined capture");
+    assert_eq!(
+        captured.lines().filter(|line| *line == "--image").count(),
+        1,
+        "combined mode must use one vision call: {captured}"
+    );
+    assert!(captured.contains("Write the first pass under the exact heading `DESCRIPTION`"));
+    assert!(captured.contains("Write the second pass under the exact heading `REVIEW`"));
+
+    let dual_capture = dir.join("dual-args.txt");
+    let output = Command::new(binary())
+        .args(["ask", &format!("assess {}", image.display())])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_VISION_COMBINE", "0")
+        .env("RHEO_TEST_ARGS", &dual_capture)
+        .output()
+        .expect("assess dual");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    let captured = fs::read_to_string(&dual_capture).expect("dual capture");
+    assert_eq!(
+        captured.lines().filter(|line| *line == "--image").count(),
+        2,
+        "RHEO_VISION_COMBINE=0 keeps the two-pass path: {captured}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -519,7 +579,7 @@ fn a_text_only_shared_server_is_refused_by_name() {
 #[test]
 fn more_than_four_panels_are_refused() {
     let (dir, image, model, mmproj) = fixture("too-many-panels");
-    for panels in ["3", "4x4"] {
+    for panels in ["3", "4x4", "5", "5x1", "3x2"] {
         let output = Command::new(binary())
             .args([
                 "ask",
@@ -536,11 +596,12 @@ fn more_than_four_panels_are_refused() {
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(3), "{panels}: {text}");
+        assert!(text.contains("at most 4 panels per call"), "{panels}: {text}");
         assert!(
             text.contains("labelled tile grid up to 2x2"),
             "{panels}: {text}"
         );
-        assert!(text.contains("2x1, 1x2, or 2x2"), "{panels}: {text}");
+        assert!(text.contains("max 4 panels"), "{panels}: {text}");
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -717,8 +778,8 @@ fn a_global_queue_runs_two_inspections_and_holds_the_rest() {
     let _ = server.join();
     assert_eq!(
         total.load(Ordering::SeqCst),
-        8,
-        "four commands, each running separate description and review passes"
+        4,
+        "four commands, each running one combined vision pass"
     );
     assert_eq!(
         max_active.load(Ordering::SeqCst),

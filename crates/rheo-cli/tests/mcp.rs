@@ -143,7 +143,8 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
             "generate_code",
             "gate",
             "undo",
-            "inspect_media",
+            "inspect_image",
+            "inspect_video",
         ],
         "{tools:?}"
     );
@@ -183,7 +184,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
     let alias_error = alias["error"]["message"].as_str().unwrap_or_default();
     assert!(
         alias_error.contains("vision source not found"),
-        "read_image did not dispatch to inspect_media: {alias:?}"
+        "read_image did not dispatch to inspect_image: {alias:?}"
     );
     let help = responses
         .iter()
@@ -2098,8 +2099,8 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
             "id":3,
             "method":"tools/call",
             "params":{
-                "name":"inspect_media",
-                "arguments":{"path":"sheet.png","panels":4}
+                "name":"inspect_image",
+                "arguments":{"path":"sheet.png","panels":5}
             }
         }),
         json!({
@@ -2107,8 +2108,17 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
             "id":4,
             "method":"tools/call",
             "params":{
-                "name":"inspect_media",
+                "name":"inspect_image",
                 "arguments":{"path":"sheet.png","panels":"4x4"}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":5,
+            "method":"tools/call",
+            "params":{
+                "name":"inspect_video",
+                "arguments":{"path":"clip.mp4","panels":"2x1"}
             }
         }),
     ] {
@@ -2130,10 +2140,24 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
         .as_array()
         .expect("tools")
         .iter()
-        .find(|tool| tool["name"] == "inspect_media")
-        .expect("inspect_media");
+        .find(|tool| tool["name"] == "inspect_image")
+        .expect("inspect_image");
     assert_eq!(inspect["inputSchema"]["properties"]["panels"]["type"], json!(["string", "integer"]));
     assert_eq!(inspect["inputSchema"]["properties"]["roles"]["type"], "array");
+    assert!(
+        inspect["description"]
+            .as_str()
+            .is_some_and(|text| text.contains("at most 4 panels")),
+        "{inspect}"
+    );
+    let video = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "inspect_video")
+        .expect("inspect_video");
+    assert!(video["inputSchema"]["properties"].get("panels").is_none(), "{video}");
+    assert!(video["inputSchema"]["properties"].get("roles").is_none(), "{video}");
     for id in [3, 4] {
         let response = responses
             .iter()
@@ -2141,11 +2165,23 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
             .expect("response");
         let message = response["error"]["message"].as_str().unwrap_or_default();
         assert!(
-            message.contains("labelled tile grid up to 2x2")
+            message.contains("at most 4 panels per call")
+                && message.contains("labelled tile grid up to 2x2")
                 && message.contains("2x1, 1x2, or 2x2"),
             "{response}"
         );
     }
+    let panel_video = responses
+        .iter()
+        .find(|response| response["id"] == 5)
+        .expect("response");
+    assert!(
+        panel_video["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("belongs to `inspect_image`"),
+        "{panel_video}"
+    );
 }
 
 #[test]

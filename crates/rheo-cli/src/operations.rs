@@ -173,7 +173,8 @@ pub(crate) enum Operation {
     Summarize(SummarizeArgs),
     GenerateCode(GenerateArgs),
     Move(MoveArgs),
-    InspectMedia(InspectMediaArgs),
+    InspectImage(InspectMediaArgs),
+    InspectVideo(InspectMediaArgs),
     Undo(UndoArgs),
     Verify(VerifyArgs),
     Gate(GateArgs),
@@ -193,7 +194,8 @@ impl Operation {
             Self::Summarize(_) => "summarize",
             Self::GenerateCode(_) => "generate_code",
             Self::Move(_) => "move",
-            Self::InspectMedia(_) => "inspect_media",
+            Self::InspectImage(_) => "inspect_image",
+            Self::InspectVideo(_) => "inspect_video",
             Self::Undo(_) => "undo",
             Self::Verify(_) => "verify",
             Self::Gate(_) => "gate",
@@ -213,7 +215,7 @@ impl Operation {
             Self::Summarize(args) => args.root.as_deref(),
             Self::GenerateCode(args) => args.root.as_deref(),
             Self::Move(args) => args.root.as_deref(),
-            Self::InspectMedia(args) => args.root.as_deref(),
+            Self::InspectImage(args) | Self::InspectVideo(args) => args.root.as_deref(),
             Self::Undo(args) => args.root.as_deref(),
             Self::Verify(args) => args.root.as_deref(),
             Self::Gate(args) => args.root.as_deref(),
@@ -489,20 +491,13 @@ impl Operation {
                 }
                 out
             }
-            Self::InspectMedia(args) => {
+            Self::InspectImage(args) | Self::InspectVideo(args) => {
+                let image = matches!(self, Self::InspectImage(_));
                 let mut out = vec!["inspect-media".to_string(), args.path.clone()];
                 if let Some(question) = &args.question {
                     out.push(question.clone());
                 }
-                let video = matches!(
-                    std::path::Path::new(&args.path)
-                        .extension()
-                        .and_then(|extension| extension.to_str())
-                        .map(str::to_ascii_lowercase)
-                        .as_deref(),
-                    Some("mp4" | "webm")
-                );
-                if !video {
+                if image {
                     if let Some(panels) = &args.panels {
                         out.push("--panels".to_string());
                         out.push(panels.clone());
@@ -631,8 +626,10 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
             Some("generate_code")
         }
         "move" | "rheo_move" | "rheo-move" => Some("move"),
-        "inspect_media" | "inspect" | "rheo_inspect_img" | "rheo_inspect_video"
-        | "rheo-inspect-media" | "read_image" | "read_screenshot" => Some("inspect_media"),
+        "inspect_media" | "inspect" | "rheo-inspect-media" => Some("inspect_media"),
+        "inspect_image" | "rheo_inspect_image" | "rheo-inspect-image" | "inspect_img"
+        | "rheo_inspect_img" | "read_image" | "read_screenshot" => Some("inspect_image"),
+        "inspect_video" | "rheo_inspect_video" | "rheo-inspect-video" => Some("inspect_video"),
         "undo" | "rheo_undo" | "rheo-undo" => Some("undo"),
         "change" | "rheo_change" | "rheo-change" => Some("change"),
         "verify" | "rheo_verify" | "rheo-verify" => Some("verify"),
@@ -717,6 +714,77 @@ fn optional_roles(arguments: &Value) -> Option<String> {
         .take(4)
         .collect();
     (!roles.is_empty()).then(|| roles.join(","))
+}
+
+fn is_video_path(path: &str) -> bool {
+    matches!(
+        Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("mp4" | "webm")
+    )
+}
+
+fn is_image_path(path: &str) -> bool {
+    matches!(
+        Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("jpg" | "jpeg" | "png")
+    )
+}
+
+fn parse_inspect(
+    arguments: &Value,
+    root: Option<String>,
+    video: bool,
+) -> Result<InspectMediaArgs, String> {
+    let path = required_text(arguments, "path")?;
+    if video {
+        if !is_video_path(&path) {
+            return Err(if is_image_path(&path) {
+                format!("`inspect_video` accepts .mp4/.webm; use `inspect_image` for `{path}`")
+            } else {
+                format!("`inspect_video` supports .mp4 and .webm; `{path}` is not one")
+            });
+        }
+        if arguments.get("panels").is_some_and(|value| !value.is_null()) {
+            return Err("`panels` belongs to `inspect_image`, not `inspect_video`".to_string());
+        }
+        if arguments.get("roles").is_some_and(|value| !value.is_null()) {
+            return Err("`roles` belongs to `inspect_image`, not `inspect_video`".to_string());
+        }
+        return Ok(InspectMediaArgs {
+            path,
+            question: optional_text(arguments, "question"),
+            panels: None,
+            region: optional_text(arguments, "region"),
+            roles: None,
+            root,
+        });
+    }
+    if is_video_path(&path) {
+        return Err(format!(
+            "`inspect_image` accepts .jpg/.jpeg/.png; use `inspect_video` for `{path}`"
+        ));
+    }
+    if !is_image_path(&path) {
+        return Err(format!(
+            "`inspect_image` supports .jpg, .jpeg, and .png; `{path}` is not one"
+        ));
+    }
+    Ok(InspectMediaArgs {
+        path,
+        question: optional_text(arguments, "question"),
+        panels: optional_panels(arguments)?,
+        region: optional_text(arguments, "region"),
+        roles: optional_roles(arguments),
+        root,
+    })
 }
 
 fn parse_snapshot_files(arguments: &Value) -> Vec<String> {
@@ -1039,14 +1107,16 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             root,
             json: true,
         }),
-        "inspect_media" => Operation::InspectMedia(InspectMediaArgs {
-            path: required_text(arguments, "path")?,
-            question: optional_text(arguments, "question"),
-            panels: optional_panels(arguments)?,
-            region: optional_text(arguments, "region"),
-            roles: optional_roles(arguments),
-            root,
-        }),
+        "inspect_media" => {
+            let path = required_text(arguments, "path")?;
+            if is_video_path(&path) {
+                Operation::InspectVideo(parse_inspect(arguments, root, true)?)
+            } else {
+                Operation::InspectImage(parse_inspect(arguments, root, false)?)
+            }
+        }
+        "inspect_image" => Operation::InspectImage(parse_inspect(arguments, root, false)?),
+        "inspect_video" => Operation::InspectVideo(parse_inspect(arguments, root, true)?),
         "undo" => Operation::Undo(UndoArgs {
             root,
             session: optional_text(arguments, "session"),
@@ -1513,8 +1583,10 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
     }
     let _guard = CurrentDirGuard { original };
     let (cli, cleanup) = operation.prepare_cli()?;
-    if matches!(operation, Operation::InspectMedia(_))
-        || matches!(operation, Operation::Ask(args) if args.source.as_deref().is_some_and(is_vision_source))
+    if matches!(
+        operation,
+        Operation::InspectImage(_) | Operation::InspectVideo(_)
+    ) || matches!(operation, Operation::Ask(args) if args.source.as_deref().is_some_and(is_vision_source))
     {
         // The long-lived MCP owns the vision session lease.
         unsafe {
@@ -1530,7 +1602,7 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         "ask" | "review" => crate::ask::ask_command(&args),
         "read" => crate::insight::read_command(&args),
         "grep" => crate::insight::grep_command(&args),
-        "inspect_media" => crate::image::inspect_media_command(&args),
+        "inspect_image" | "inspect_video" => crate::image::inspect_media_command(&args),
         "edit" => crate::receipt::heal_command(&args),
         "move" => crate::movement::command(&args),
         "optimize" => crate::optimize::optimize_command(&args),
@@ -1764,16 +1836,32 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             },
         },
         ToolSpec {
-            name: "inspect_media",
-            description: "Assess a local image, labelled tile grid, or short video (advisory, not attested). Stills: .jpg/.jpeg/.png; clips: .mp4/.webm up to 4 seconds. One media file per call; for a contact sheet/comparison image pass `panels` (2x1, 1x2, or 2x2) and optional `roles`.",
+            name: "inspect_image",
+            description: "Assess a local image or labelled tile grid (advisory, not attested). Stills: .jpg/.jpeg/.png. One image file per call; tile grids accept at most 4 panels (`panels`: 2x1, 1x2, or 2x2) with optional `roles`; each panel is assessed separately with its own vision call, and the caller compares returned descriptions. Use `inspect_video` for clips.",
             read_only: true,
             schema: || {
                 (
                     json!({
-                        "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
-                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review. Comparison questions work on an explicit `panels` grid."},
-                        "panels": {"type": ["string", "integer"], "description": "Optional tile grid for one composite image: `2x1`, `1x2`, or `2x2` (integer 2 is 2x1). Omit for a single frame; an auto-detected contact sheet asks for this option."},
+                        "path": {"type": "string", "description": "Image path, relative to `root` or the server's working directory."},
+                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review. On a `panels` grid each crop is assessed separately; no cross-panel comparison is made."},
+                        "panels": {"type": ["string", "integer"], "description": "Optional tile grid for one composite image: `2x1`, `1x2`, or `2x2` (integer 2 is 2x1); at most 4 panels per call. Omit for a single frame; an auto-detected contact sheet asks for this option."},
                         "roles": {"type": "array", "items": {"type": "string"}, "description": "Optional labels for each tile (up to 4), e.g. [\"source\", \"render\"]."},
+                        "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
+                        "root": root_property()
+                    }),
+                    &["path"],
+                )
+            },
+        },
+        ToolSpec {
+            name: "inspect_video",
+            description: "Assess a short local video clip (advisory, not attested). Clips: .mp4/.webm up to 4 seconds; sampled frame review. One video file per call; use `inspect_image` for stills and tile grids.",
+            read_only: true,
+            schema: || {
+                (
+                    json!({
+                        "path": {"type": "string", "description": "Video path, relative to `root` or the server's working directory."},
+                        "question": {"type": "string", "description": "Optional focus question; omit for the default scene/motion/oddities review."},
                         "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
                         "root": root_property()
                     }),
@@ -1831,7 +1919,7 @@ mod tests {
     fn explicit_tile_grids_are_accepted_up_to_two_by_two_other_sizes_refuse() {
         for panels in [json!(1), json!("1x1"), json!(2), json!("2x1"), json!("1x2"), json!("2x2")] {
             assert!(
-                parse("inspect_media", &json!({"path": "sheet.png", "panels": panels})).is_ok(),
+                parse("inspect_image", &json!({"path": "sheet.png", "panels": panels})).is_ok(),
                 "{panels}"
             );
             assert!(
@@ -1843,20 +1931,24 @@ mod tests {
                 "{panels}"
             );
         }
-        for panels in [json!(3), json!(4), json!("3x1"), json!("4x4")] {
+        for panels in [json!(3), json!(4), json!(5), json!("3x1"), json!("5x1"), json!("4x4")] {
             let error = parse(
-                "inspect_media",
+                "inspect_image",
                 &json!({"path": "sheet.png", "panels": panels}),
             )
             .expect_err("too many panels");
             assert!(
+                error.contains("at most 4 panels per call"),
+                "{panels}: {error}"
+            );
+            assert!(
                 error.contains("labelled tile grid up to 2x2"),
                 "{panels}: {error}"
             );
-            assert!(error.contains("2x1, 1x2, or 2x2"), "{panels}: {error}");
+            assert!(error.contains("max 4 panels"), "{panels}: {error}");
         }
         let roles = parse(
-            "inspect_media",
+            "inspect_image",
             &json!({
                 "path": "sheet.png",
                 "panels": "2x2",
@@ -1864,10 +1956,50 @@ mod tests {
             }),
         )
         .expect("four roles");
-        let Operation::InspectMedia(args) = roles else {
-            panic!("inspect media");
+        let Operation::InspectImage(args) = roles else {
+            panic!("inspect image");
         };
         assert_eq!(args.roles.as_deref(), Some("tl,tr,bl,br"));
+    }
+
+    #[test]
+    fn image_and_video_tools_are_separate() {
+        let image = parse(
+            "inspect_image",
+            &json!({"path": "shot.png", "panels": "2x1", "roles": ["a", "b"]}),
+        )
+        .expect("image");
+        assert_eq!(image.canonical_name(), "inspect_image");
+        assert_eq!(
+            image.cli_args(),
+            vec![
+                "inspect-media",
+                "shot.png",
+                "--panels",
+                "2x1",
+                "--roles",
+                "a,b"
+            ]
+        );
+        let video = parse("inspect_video", &json!({"path": "clip.mp4"})).expect("video");
+        assert_eq!(video.canonical_name(), "inspect_video");
+        assert_eq!(video.cli_args(), vec!["inspect-media", "clip.mp4"]);
+        let wrong_image = parse("inspect_image", &json!({"path": "clip.mp4"}))
+            .expect_err("video path on image tool");
+        assert!(wrong_image.contains("use `inspect_video`"), "{wrong_image}");
+        let wrong_video = parse("inspect_video", &json!({"path": "shot.png"}))
+            .expect_err("image path on video tool");
+        assert!(wrong_video.contains("use `inspect_image`"), "{wrong_video}");
+        let panels = parse(
+            "inspect_video",
+            &json!({"path": "clip.webm", "panels": "2x1"}),
+        )
+        .expect_err("panels on video");
+        assert!(panels.contains("belongs to `inspect_image`"), "{panels}");
+        let compat_image = parse("inspect_media", &json!({"path": "shot.png"})).expect("compat image");
+        assert_eq!(compat_image.canonical_name(), "inspect_image");
+        let compat_video = parse("inspect_media", &json!({"path": "clip.mp4"})).expect("compat video");
+        assert_eq!(compat_video.canonical_name(), "inspect_video");
     }
 
     #[test]
@@ -1882,6 +2014,9 @@ mod tests {
             ("rheo-summarize", "summarize"),
             ("rheo-generate-code", "generate_code"),
             ("rheo-inspect-media", "inspect_media"),
+            ("rheo-inspect-image", "inspect_image"),
+            ("rheo-inspect-video", "inspect_video"),
+            ("inspect_img", "inspect_image"),
             ("rheo-change", "change"),
             ("rheo-undo", "undo"),
             ("rheo-verify", "verify"),
@@ -2106,11 +2241,24 @@ mod tests {
     }
 
     #[test]
-    fn media_aliases_resolve_to_inspect_media() {
-        for name in ["inspect_media", "read_image", "read_screenshot"] {
-            assert_eq!(canonical_name(name), Some("inspect_media"), "{name}");
+    fn media_aliases_resolve_to_separate_image_and_video_operations() {
+        assert_eq!(canonical_name("inspect_media"), Some("inspect_media"));
+        for name in [
+            "inspect_image",
+            "rheo_inspect_image",
+            "rheo-inspect-image",
+            "rheo_inspect_img",
+            "read_image",
+            "read_screenshot",
+        ] {
+            assert_eq!(canonical_name(name), Some("inspect_image"), "{name}");
             let operation = parse(name, &json!({"path": "image.png"})).unwrap();
-            assert_eq!(operation.canonical_name(), "inspect_media", "{name}");
+            assert_eq!(operation.canonical_name(), "inspect_image", "{name}");
+        }
+        for name in ["inspect_video", "rheo_inspect_video", "rheo-inspect-video"] {
+            assert_eq!(canonical_name(name), Some("inspect_video"), "{name}");
+            let operation = parse(name, &json!({"path": "clip.mp4"})).unwrap();
+            assert_eq!(operation.canonical_name(), "inspect_video", "{name}");
         }
     }
 
@@ -2137,7 +2285,8 @@ mod tests {
                 "generate_code",
                 "gate",
                 "undo",
-                "inspect_media",
+                "inspect_image",
+                "inspect_video",
             ]
         );
         let change = tools()

@@ -2,7 +2,8 @@
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. It
 //! advertises one compact surface: `help`, `read`, `grep`, `ask`, `review`,
-//! `change`, `optimize`, `generate_code`, `gate`, `undo`, and `inspect_media`.
+//! `change`, `optimize`, `generate_code`, `gate`, `undo`, `inspect_image`,
+//! and `inspect_video`.
 //! The names are prefix-neutral because MCP clients already prefix them with
 //! the server name. Compatibility names (`edit`, `summarize`, `move`, `verify`,
 //! and `rheo-help`) remain callable but are not listed.
@@ -175,7 +176,8 @@ fn operation_mutates(operation: &crate::operations::Operation) -> bool {
         | crate::operations::Operation::Grep(_)
         | crate::operations::Operation::Review(_)
         | crate::operations::Operation::Summarize(_)
-        | crate::operations::Operation::InspectMedia(_)
+        | crate::operations::Operation::InspectImage(_)
+        | crate::operations::Operation::InspectVideo(_)
         | crate::operations::Operation::Verify(_)
         | crate::operations::Operation::Gate(_)
         | crate::operations::Operation::Help { .. }
@@ -197,7 +199,8 @@ fn operation_attaches_snapshot(operation: &crate::operations::Operation) -> bool
         | crate::operations::Operation::Grep(_)
         | crate::operations::Operation::Ask(_)
         | crate::operations::Operation::Review(_)
-        | crate::operations::Operation::InspectMedia(_)
+        | crate::operations::Operation::InspectImage(_)
+        | crate::operations::Operation::InspectVideo(_)
         | crate::operations::Operation::Help { .. }
         | crate::operations::Operation::Demo { .. } => false,
         crate::operations::Operation::Edit(args) => args.write,
@@ -270,7 +273,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; use shell for builds and tests. `read` gives content + outline/contracts/hashes/next; `grep` groups matches by function/section with insight. Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` applies edits in one call with `write:true` (preview only for risky diffs; tracked clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before:required` to demand a covering red test. `optimize` and `generate_code` are preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_media` handles images/clips. Write text carries a compact report/tips block; `structuredContent.report` has `oracle`, `impact`, `warnings`, `tips`, `next`; follow `follow_up` `apply` arguments with `expect_hashes` unchanged. Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; use shell for builds and tests. `read` gives content + outline/contracts/hashes/next; `grep` groups matches by function/section with insight. Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` applies edits in one call with `write:true` (preview only for risky diffs; tracked clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before:required` to demand a covering red test. `optimize` and `generate_code` are preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles images and labelled tile grids (at most 4 panels per call; each panel gets its own vision call; caller compares descriptions) and `inspect_video` handles one short clip. Write text carries a compact report/tips block; `structuredContent.report` has `oracle`, `impact`, `warnings`, `tips`, `next`; follow `follow_up` `apply` arguments with `expect_hashes` unchanged. Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -1466,7 +1469,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             "isError": false
         }));
     }
-    if let crate::operations::Operation::InspectMedia(args) = &operation
+    if let crate::operations::Operation::InspectImage(args)
+    | crate::operations::Operation::InspectVideo(args) = &operation
         && Path::new(&args.path).is_relative()
         && !Path::new(&args.path).is_file()
         && args.root.is_none()
@@ -1733,8 +1737,11 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     if let Some(root) = root {
         command.current_dir(root);
     }
-    let vision = matches!(operation, crate::operations::Operation::InspectMedia(_))
-        || matches!(
+    let vision = matches!(
+        operation,
+        crate::operations::Operation::InspectImage(_)
+            | crate::operations::Operation::InspectVideo(_)
+    ) || matches!(
             &operation,
             crate::operations::Operation::Ask(args)
                 if args
