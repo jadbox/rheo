@@ -381,3 +381,26 @@
     (**0 wrong definite `TRUE`/`FALSE`**), 30 named refusals. Correct count is
     flat vs V4.15; two previously silent uncertainty mismatches (rows 66 and
     186) now surface as named ambiguity refusals instead of collapsing.
+
+- `[x]` **V4.17 — Relational objects, named lists, titled appositives, and
+  directional disjointness.** Parse relative clauses inside object class
+  phrases (`a stable that includes Ivy Nile`), light-verb relational nouns
+  with `with` (`has a feud with X`), coordinated object lists (`includes A,
+  and B`), prepositional relations (`plays for X`, `loaned out to Y`, `flies
+  to Z`), passive participles under `be` auxiliaries, and `along with`
+  predicate sharing; detach selected-into membership (`selected into X` ->
+  `in X`); parse titled appositives (`the film the Blue Horizon`) as the
+  ground name with class guard; parse `A list of <class>: <names>` as class
+  membership; derive local `from`/`to` mutual exclusion from explicitly
+  stated departure/arrival non-sameness; raise the bounded tableau term cap
+  from 16 to 32 for long ground lists.
+  - **Evidence.** `first_order::tests::*` **28 passed** (new relational/
+    prepositional/list/titled-relation test); propositional 12; CLI tests 53;
+    JustLogic manual validation sample **32/32**; clippy clean. FOLIO
+    validation CLI: **93/204 correct (45.6%)**, 81 `UNCERTAIN` mismatches
+    (**0 wrong definite `TRUE`/`FALSE`**), 30 named refusals; up from V4.16's
+    86/204 (+7: rows 12, 14, 35, 68, 180, 181, 201). MCP and service
+    restarted. Remaining mismatches are dominated by unguarded sortal
+    readings, existential-import choices for bare plurals, and external
+    lexical/world facts; remaining refusals by ambiguity-disagreement policy
+    and unsupported nested coordination/relative fragments.

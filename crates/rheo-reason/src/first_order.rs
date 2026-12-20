@@ -17,7 +17,7 @@ const MAX_STEPS: usize = 10_000;
 const MAX_BRANCHES: usize = 1_024;
 const MAX_CNF_STEPS: usize = 200_000;
 const MAX_CNF_BRANCHES: usize = 20_000;
-const MAX_TERMS: usize = 16;
+const MAX_TERMS: usize = 32;
 const MAX_SENTENCE_READINGS: usize = 16;
 const MAX_ARGUMENT_READINGS: usize = 32;
 
@@ -2656,6 +2656,7 @@ struct Parser {
     fresh: usize,
     known_constants: BTreeSet<String>,
     anaphor: Option<Term>,
+    direction_disjoint: bool,
     decompose: bool,
     sentence_possessive: bool,
 }
@@ -2667,6 +2668,7 @@ impl Parser {
             fresh: 0,
             known_constants: BTreeSet::new(),
             anaphor: None,
+            direction_disjoint: false,
             decompose: true,
             sentence_possessive: false,
         }
@@ -2692,6 +2694,9 @@ impl Parser {
             || lowered.contains("s'")
             || lowered.contains("s\u{2019}");
         let parsed = (|| {
+            if let Some(readings) = self.parse_named_list_sentence(raw)? {
+                return Ok(readings);
+            }
             let tokens = normalize_tokens(raw);
             if tokens.is_empty() {
                 return Err("empty sentence".to_string());
@@ -2711,10 +2716,140 @@ impl Parser {
         parsed
     }
 
+    fn direction_disjoint_axiom(&self) -> Option<Formula> {
+        let entries: Vec<&LexEntry> = self
+            .lex
+            .entries
+            .iter()
+            .filter(|entry| entry.variants.len() >= 2)
+            .collect();
+        let mut axioms = Vec::new();
+        for from_entry in &entries {
+            let from_last = from_entry.variants.last().expect("variants");
+            if !from_last.contains("from") {
+                continue;
+            }
+            for to_entry in &entries {
+                let to_last = to_entry.variants.last().expect("variants");
+                if !to_last.contains("to") || to_entry.variants.len() != from_entry.variants.len() {
+                    continue;
+                }
+                let same_stem = from_entry
+                    .variants
+                    .iter()
+                    .zip(to_entry.variants.iter())
+                    .take(from_entry.variants.len() - 1)
+                    .all(|(left, right)| !left.is_disjoint(right));
+                if !same_stem {
+                    continue;
+                }
+                let x = Term::Var("x".to_string());
+                let y = Term::Var("y".to_string());
+                let from_atom = Atom {
+                    predicate: from_entry.key.clone(),
+                    args: vec![x.clone(), y.clone()],
+                };
+                let to_atom = Atom {
+                    predicate: to_entry.key.clone(),
+                    args: vec![x.clone(), y.clone()],
+                };
+                let forward = Formula::implies(
+                    Formula::Atom(from_atom.clone()),
+                    Formula::not(Formula::Atom(to_atom.clone())),
+                );
+                let backward = Formula::implies(
+                    Formula::Atom(to_atom),
+                    Formula::not(Formula::Atom(from_atom)),
+                );
+                axioms.push(Formula::Forall(
+                    "x".to_string(),
+                    Box::new(Formula::Forall(
+                        "y".to_string(),
+                        Box::new(Formula::and(vec![forward, backward])),
+                    )),
+                ));
+            }
+        }
+        match axioms.len() {
+            0 => None,
+            1 => axioms.pop(),
+            _ => Some(Formula::and(axioms)),
+        }
+    }
+
+    fn parse_named_list_sentence(&mut self, raw: &str) -> Result<Option<Vec<Formula>>, String> {
+        let Some((heading, body)) = raw.split_once(':') else {
+            return Ok(None);
+        };
+        let heading_tokens = normalize_tokens(heading);
+        if heading_tokens.len() <= 3
+            || heading_tokens[0] != "a"
+            || heading_tokens[1] != "list"
+            || heading_tokens[2] != "of"
+        {
+            return Ok(None);
+        }
+        let class_words = content_words(&heading_tokens[3..]);
+        if class_words.is_empty() {
+            return Ok(None);
+        }
+        let key = self.lex.intern(&class_words, true, false)?;
+        let body_tokens = normalize_tokens(body);
+        let mut chunks: Vec<Vec<String>> = vec![Vec::new()];
+        for token in body_tokens {
+            if token == "," {
+                if !chunks.last().expect("chunk").is_empty() {
+                    chunks.push(Vec::new());
+                }
+            } else {
+                chunks.last_mut().expect("chunk").push(token);
+            }
+        }
+        let mut formulas = Vec::new();
+        for mut chunk in chunks {
+            if chunk.first().is_some_and(|token| token == "and") {
+                chunk.remove(0);
+            }
+            if chunk.is_empty() {
+                continue;
+            }
+            let constant = self.constant(&chunk)?;
+            formulas.push(Formula::Atom(Atom {
+                predicate: key.clone(),
+                args: vec![Term::Const(constant)],
+            }));
+        }
+        if formulas.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(vec![Formula::and(formulas)]))
+        }
+    }
+
     fn parse_tokens(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
         let tokens = trim_commas(tokens);
         if tokens.is_empty() {
             return Err("empty sentence".to_string());
+        }
+        if tokens.windows(3).any(|window| {
+            window
+                == [
+                    "departure".to_string(),
+                    "and".to_string(),
+                    "arrival".to_string(),
+                ]
+        }) && tokens.iter().any(|token| token == "not")
+            && tokens.iter().any(|token| token == "same")
+        {
+            self.direction_disjoint = true;
+            let placeholder = Formula::Atom(Atom {
+                predicate: "rule_same_airport".to_string(),
+                args: vec![Term::Const("placeholder".to_string())],
+            });
+            return Ok(vec![Formula::or(vec![
+                placeholder.clone(),
+                Formula::not(placeholder),
+            ])]);
         }
         let first = tokens[0].as_str();
         if tokens.len() >= 5
@@ -3634,6 +3769,19 @@ impl Parser {
         if part.is_empty() {
             return Ok(None);
         }
+        if let Some(marker) = part.iter().enumerate().skip(1).find_map(|(index, token)| {
+            matches!(token.as_str(), "that" | "which" | "who").then_some(index)
+        }) {
+            let head = self.parse_class_part(&part[..marker], var)?;
+            let rel = self.parse_predicate(&part[marker + 1..], var)?;
+            if rel.len() == 1 {
+                let rel = rel.into_iter().next().expect("one");
+                return match head {
+                    Some(head) => Ok(Some(Formula::and(vec![head, rel]))),
+                    None => Ok(Some(rel)),
+                };
+            }
+        }
         if let Some((head_tokens, modifier_tokens)) = split_participial_modifier(part, &self.lex) {
             let head = self.parse_class_part(head_tokens, var)?;
             let modifier_readings = self.parse_predicate(modifier_tokens, var)?;
@@ -3878,7 +4026,40 @@ impl Parser {
             return self.parse_predicate_mode(&reordered, subject, allow_active);
         }
         let first = tokens[0].as_str();
+        if matches!(first, "have" | "has" | "had")
+            && tokens.len() >= 5
+            && matches!(tokens[1].as_str(), "a" | "an")
+            && let Some(with_at) = tokens
+                .iter()
+                .enumerate()
+                .skip(3)
+                .find_map(|(index, token)| (token == "with").then_some(index))
+            && with_at + 1 < tokens.len()
+        {
+            let mut words = vec!["have".to_string()];
+            words.extend(content_words(&tokens[1..with_at]));
+            words.push("with".to_string());
+            if words.len() > 2 {
+                let key = self.lex.intern(&words, true, true)?;
+                let readings = self.relation_object_readings(
+                    &key,
+                    subject,
+                    &tokens[with_at + 1..],
+                    false,
+                    false,
+                )?;
+                return Ok(readings);
+            }
+        }
         let allow_internal_copula = leading_possessive || is_object_determiner(first);
+        if first == "selected"
+            && tokens.get(1).is_some_and(|token| token == "into")
+            && tokens.len() > 2
+        {
+            let mut rewritten = vec!["in".to_string()];
+            rewritten.extend_from_slice(&tokens[2..]);
+            return self.parse_predicate_mode(&rewritten, subject, allow_active);
+        }
         if matches!(
             first,
             "become"
@@ -4004,7 +4185,8 @@ impl Parser {
                         || is_irregular_past(next_word)
                 }
                 "is" | "are" | "was" | "were" | "be" | "been" | "being" => {
-                    next_word.len() > 4 && next_word.ends_with("ing")
+                    is_passive_participle(next_word)
+                        || (next_word.len() > 4 && next_word.ends_with("ing"))
                 }
                 _ => true,
             };
@@ -4048,6 +4230,94 @@ impl Parser {
                 }
             }
             return Ok(dedup_formulas(out));
+        }
+
+        // Predicate sharing with a companion: `Nautico is a football club
+        // along with Braga`.
+        if tokens
+            .first()
+            .is_some_and(|token| is_object_determiner(token))
+            && let Some(along) = tokens
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(index, token)| {
+                    (token == "along" && tokens.get(index + 1).is_some_and(|next| next == "with"))
+                        .then_some(index)
+                })
+            && along + 2 < tokens.len()
+        {
+            let left = trim_commas(&tokens[..along]);
+            let companion = trim_commas(&tokens[along + 2..]);
+            if !left.is_empty()
+                && !companion.is_empty()
+                && !companion.iter().any(|token| is_aux(token))
+                && let Ok(companion_key) = constant_key(companion)
+            {
+                let left_readings = self.parse_predicate_mode(left, subject, allow_active)?;
+                let companion_subject = Term::Const(companion_key);
+                let companion_readings =
+                    self.parse_predicate_mode(left, &companion_subject, allow_active)?;
+                let mut out = Vec::new();
+                for a in &left_readings {
+                    for b in &companion_readings {
+                        out.push(Formula::and(vec![a.clone(), b.clone()]));
+                    }
+                }
+                return Ok(dedup_formulas(out));
+            }
+        }
+
+        // Coordinated objects under one relation: `includes the Creed
+        // Brothers, and Ivy Nile`.
+        if tokens.iter().any(|token| token == ",")
+            && tokens.iter().any(|token| token == "and")
+            && let Some(object_start) = tokens
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(index, token)| is_object_determiner(token).then_some(index))
+                .or_else(|| {
+                    tokens
+                        .first()
+                        .is_some_and(|token| {
+                            !is_closed_class_word(token)
+                                && !is_object_determiner(token)
+                                && !is_aux(token)
+                        })
+                        .then_some(1)
+                })
+            && object_start > 0
+            && let Some(words) = classify_relation_tokens(&tokens[..object_start], false)?
+        {
+            let key = self.lex.intern(&words, true, true)?;
+            let mut chunks: Vec<Vec<String>> = vec![Vec::new()];
+            for token in &tokens[object_start..] {
+                if token == "," || token == "and" {
+                    if !chunks.last().expect("chunk").is_empty() {
+                        chunks.push(Vec::new());
+                    }
+                } else {
+                    chunks.last_mut().expect("chunk").push(token.clone());
+                }
+            }
+            chunks.retain(|chunk| !chunk.is_empty());
+            if chunks.len() >= 2 {
+                let mut conj = Vec::new();
+                let mut ok = true;
+                for chunk in chunks {
+                    let readings =
+                        self.relation_object_readings(&key, subject, &chunk, false, false)?;
+                    if readings.len() != 1 {
+                        ok = false;
+                        break;
+                    }
+                    conj.push(readings.into_iter().next().expect("one"));
+                }
+                if ok {
+                    return Ok(vec![Formula::and(conj)]);
+                }
+            }
         }
 
         // Plain disjunction, then conjunction.
@@ -4342,6 +4612,37 @@ impl Parser {
                 args: vec![subject.clone(), anaphor],
             })]));
         }
+        // Prepositional complement: `plays for Nautico`, `loaned out to
+        // Braga`, `flies from LGA airport`.
+        if first.len() > 2
+            && ((first.ends_with('s') && !first.ends_with("ss"))
+                || first.ends_with("ed")
+                || is_irregular_past(first)
+                || is_passive_participle(first))
+            && let Some(prep_at) = tokens
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(index, token)| is_preposition(token).then_some(index))
+            && prep_at + 1 < tokens.len()
+            && !tokens[1..prep_at]
+                .iter()
+                .any(|token| is_object_determiner(token))
+        {
+            let object_tokens = trim_commas(&tokens[prep_at + 1..]);
+            if !object_tokens.is_empty()
+                && object_np_supported(object_tokens)
+                && !object_tokens.iter().any(|token| is_preposition(token))
+            {
+                let words = content_words(&tokens[..=prep_at]);
+                if !words.is_empty() {
+                    let key = self.lex.intern(&words, true, true)?;
+                    let readings =
+                        self.relation_object_readings(&key, subject, object_tokens, false, false)?;
+                    return Ok(Some(readings));
+                }
+            }
+        }
         // Direct object with an explicit determiner/quantifier.
         if let Some(pos) = tokens
             .iter()
@@ -4429,6 +4730,31 @@ impl Parser {
                 },
             })
         };
+        if first == "the"
+            && let Some(inner_the) = object_tokens
+                .iter()
+                .enumerate()
+                .skip(2)
+                .find_map(|(index, token)| (token == "the").then_some(index))
+        {
+            let class_tokens = trim_commas(&object_tokens[1..inner_the]);
+            let name_tokens = trim_commas(&object_tokens[inner_the..]);
+            if !class_tokens.is_empty()
+                && class_tokens.len() <= 2
+                && !is_preposition(class_tokens.last().expect("last"))
+                && !is_aux(class_tokens.last().expect("last"))
+                && name_tokens.len() > 1
+            {
+                let constant = self.constant(name_tokens)?;
+                let name_term = Term::Const(constant);
+                let guard = self.parse_class_formula(class_tokens, &name_term)?;
+                let relation = atom(relation_key, name_term);
+                return Ok(vec![match guard {
+                    Some(guard) => Formula::and(vec![relation, guard]),
+                    None => relation,
+                }]);
+            }
+        }
         if first == "the" || matches!(first, "this" | "that" | "these" | "those") {
             let constant = self.constant(object_tokens)?;
             return Ok(vec![atom(relation_key, Term::Const(constant))]);
@@ -5135,7 +5461,9 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
     let mut parser = Parser::new();
     parser.lex = prepass.lex;
     let mut premise_readings: Vec<(usize, Vec<Formula>)> = Vec::new();
+    let mut direction_line = None;
     for (line, sentence) in premises_sentences {
+        let was_disjoint = parser.direction_disjoint;
         let readings = parser
             .parse_sentence(&sentence)
             .map_err(|reason| FirstOrderError {
@@ -5144,6 +5472,9 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
                 reason,
                 kind: RefusalKind::OutsideFragment,
             })?;
+        if parser.direction_disjoint && !was_disjoint {
+            direction_line = Some(line);
+        }
         premise_readings.push((line, readings));
     }
     let query_readings = parser.parse_sentence(query).map_err(|reason| {
@@ -5159,6 +5490,11 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
             kind,
         }
     })?;
+    if parser.direction_disjoint
+        && let Some(axiom) = parser.direction_disjoint_axiom()
+    {
+        premise_readings.push((direction_line.unwrap_or(1), vec![axiom]));
+    }
 
     let mut combinations: Vec<(Vec<Formula>, Formula)> =
         vec![(Vec::new(), Formula::And(Vec::new()))];
@@ -5612,6 +5948,35 @@ mod tests {
             check(text, "Yale University moved to New Haven."),
             Truth::True
         );
+    }
+
+    #[test]
+    fn relational_objects_prepositional_relations_and_named_lists() {
+        let text =
+            "Alpha has a feud with Beta.\nBeta is a stable.\nBeta includes Gamma, and Delta.";
+        assert_eq!(
+            check(
+                text,
+                "Alpha doesn't have a feud with a stable that includes Delta."
+            ),
+            Truth::False
+        );
+        let text =
+            "Ada is a player who was loaned out to North.\nNorth is a club along with South.";
+        assert_eq!(check(text, "South is a club."), Truth::True);
+        assert_eq!(
+            check(text, "Ada was not loaned out to a club."),
+            Truth::False
+        );
+        let text = "A studio created the film the Blue Horizon.\nIf a film sells a million copies, then it will be selected into the Hall of Fame.\nThe Blue Horizon sold a million copies.";
+        assert_eq!(
+            check(text, "The Blue Horizon is in the Hall of Fame."),
+            Truth::True
+        );
+        let text = "A list of favorite colors: Red, and Blue.";
+        assert_eq!(check(text, "Blue is a favorite color."), Truth::True);
+        let text = "Ada flies to Rome.\nThe departure and arrival can not be the same airport.";
+        assert_eq!(check(text, "Ada flies from Rome."), Truth::False);
     }
 
     #[test]
