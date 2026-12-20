@@ -11,6 +11,7 @@
 //! carry typed frame, rule, and span provenance from the whole-argument
 //! prepass through each parse.
 
+use crate::argument::ArgumentLexicon;
 use crate::field::{
     Cell, CellSpan, CounterfactualReceipt, Field, Polarity, Support, Witness, WitnessStep,
 };
@@ -3691,6 +3692,7 @@ impl ReadingAlgebra {
 #[derive(Clone, Debug)]
 struct Parser {
     lex: Lexicon,
+    argument: ArgumentLexicon,
     frames: LocalFrameLedger,
     fresh: usize,
     known_constants: BTreeSet<String>,
@@ -3714,6 +3716,7 @@ impl Parser {
     fn new() -> Self {
         Self {
             lex: Lexicon::default(),
+            argument: ArgumentLexicon::new(),
             frames: LocalFrameLedger::default(),
             fresh: 0,
             known_constants: BTreeSet::new(),
@@ -4297,9 +4300,15 @@ impl Parser {
 
     fn parse_top_either(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
         let rest = trim_commas(&tokens[1..]);
-        let Some(pos) = rest.iter().position(|token| token == "or") else {
+        let or_positions: Vec<usize> = rest
+            .iter()
+            .enumerate()
+            .filter_map(|(index, token)| (token == "or").then_some(index))
+            .collect();
+        if or_positions.is_empty() {
             return Err("top-level `either` is missing `or`".to_string());
-        };
+        }
+        let pos = self.select_either_boundary(rest, &or_positions);
         let left_tokens = trim_commas(&rest[..pos]);
         let right_tokens = trim_commas(&rest[pos + 1..]);
         if left_tokens.is_empty() || right_tokens.is_empty() {
@@ -4353,6 +4362,42 @@ impl Parser {
                 Box::new(Formula::or(vec![left, right])),
             )]),
             _ => Err("top-level `either` has an unsupported branch".to_string()),
+        }
+    }
+
+    fn select_either_boundary(&self, rest: &[String], positions: &[usize]) -> usize {
+        let Some(first) = positions.first().copied() else {
+            return 0;
+        };
+        if positions.len() <= 1 {
+            return first;
+        }
+        let scored: Vec<(usize, u8)> = positions
+            .iter()
+            .filter_map(|&candidate| {
+                let left = trim_commas(&rest[..candidate]);
+                let right = trim_commas(&rest[candidate + 1..]);
+                if left.is_empty() || right.is_empty() {
+                    return None;
+                }
+                let score = u8::from(self.argument.contains_clause(&left.join(" ")))
+                    + u8::from(self.argument.contains_clause(&right.join(" ")));
+                Some((candidate, score))
+            })
+            .collect();
+        let best = scored.iter().map(|(_, score)| *score).max().unwrap_or(0);
+        if best == 0 {
+            return first;
+        }
+        let winners: Vec<usize> = scored
+            .iter()
+            .filter(|(_, score)| *score == best)
+            .map(|(candidate, _)| *candidate)
+            .collect();
+        if winners.len() == 1 {
+            winners[0]
+        } else {
+            first
         }
     }
 
@@ -7704,6 +7749,7 @@ fn evaluate_document_inner(
     learned_rewrites: &[LearnedRewrite],
 ) -> Result<Outcome, FirstOrderError> {
     let premises_sentences = crate::propositional::sentences(text);
+    let argument_lexicon = ArgumentLexicon::from_document(text, query);
     if premises_sentences.is_empty() {
         return Err(FirstOrderError {
             line: None,
@@ -7716,6 +7762,7 @@ fn evaluate_document_inner(
     // distinctions across every sentence without narrowing them, so later
     // compositional readings are order-independent.
     let mut prepass = Parser::new();
+    prepass.argument = argument_lexicon.clone();
     prepass.decompose = false;
     prepass.disabled_constructors = disabled.clone();
     prepass.learned_rewrites = learned_rewrites.to_vec();
@@ -7727,6 +7774,7 @@ fn evaluate_document_inner(
     let _ = prepass.parse_sentence(query);
     let mut parser = Parser::new();
     parser.lex = prepass.lex;
+    parser.argument = argument_lexicon;
     parser.frames = prepass.frames;
     parser.disabled_constructors = disabled.clone();
     parser.learned_rewrites = learned_rewrites.to_vec();
@@ -9100,6 +9148,31 @@ mod tests {
         )
         .expect("premise parses");
         assert_eq!(parsed.truth, Truth::Uncertain);
+    }
+
+    #[test]
+    fn argument_lexicon_selects_attested_top_level_either_boundary() {
+        let mut parser = Parser::new();
+        let text = "Either either acids corrode metal or oxygen deficiency causes subnormal or ill health or grasshoppers have shells.\nThose that suggest either acids corrode metal or oxygen deficiency causes subnormal or ill health are wrong.";
+        parser.argument = ArgumentLexicon::from_document(text, "Grasshoppers have shells.")
+            .without("Either either acids corrode metal or oxygen deficiency causes subnormal or ill health or grasshoppers have shells.");
+        let rest: Vec<String> =
+            "either acids corrode metal or oxygen deficiency causes subnormal or ill health or grasshoppers have shells"
+                .split_whitespace()
+                .map(str::to_string)
+                .collect();
+        let positions: Vec<usize> = rest
+            .iter()
+            .enumerate()
+            .filter_map(|(index, token)| (token == "or").then_some(index))
+            .collect();
+        assert_eq!(positions.len(), 3);
+        assert_eq!(
+            parser.select_either_boundary(&rest, &positions),
+            positions[2]
+        );
+        let bare = Parser::new();
+        assert_eq!(bare.select_either_boundary(&rest, &positions), positions[0]);
     }
 
     #[test]

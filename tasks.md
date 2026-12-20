@@ -1008,3 +1008,44 @@ tier, scope, interval, or order level.
   (was 8); remaining refusals: 6 unparsed nested connective, 1 ambiguous
   disjunction. FOLIO unchanged **101/204 correct, 0 wrong definite, 81
   uncertain, 22 refusals**.
+
+## V8 — Shared argument context and learned laws across surfaces
+
+- `[x]` **V8.0 — Shared `ArgumentLexicon` across logic readers.** Add
+  `rheo-reason::argument::ArgumentLexicon` with normalized clause containment,
+  argument-scoped exclusion (`without`), field-projection digest, and
+  `from_document`. Route the propositional reader through it (preserving V7.3
+  whole-argument glossary disambiguation) and give the first-order reader the
+  same argument lexicon for top-level `either ... or` boundary selection
+  (`Parser::select_either_boundary`), with fallback to the first `or` when no
+  boundary is uniquely attested. Falsifiers:
+  `argument::tests::argument_lexicon_normalizes_contains_excludes_and_projects_to_field`,
+  `propositional` tests (19 passed), and
+  `first_order::tests::argument_lexicon_selects_attested_top_level_either_boundary`
+  (attested boundary beats first; empty lexicon keeps first).
+
+- `[x]` **V8.1 — Learned enfoldments across prose and codegen specs.** Add
+  `LearnedRewrite::apply_to_text` and `apply_learned_rewrites` (whole-phrase,
+  word-boundary replacement from admitted field laws),
+  `field_views::project_prose_with_learned`, and
+  `rheo-code::feature_spec::{parse_document_with_learned, parse_prompt_with_learned}`.
+  A proposal is admitted only when the real `Spec` or `FeatureSpec` projection
+  changes; unused rules are advisory; `retract_law` restores the base refusal
+  or missing status. Falsifiers:
+  `field_views::tests::learned_rewrite_projects_unparsed_prose_to_spec_and_retracts`
+  and
+  `feature_spec::tests::learned_label_rewrite_changes_feature_spec_and_generation_retracts`
+  (learned label yields a `Defined` feature whose `generate_feature` is ready;
+  unused label advisory; retraction restores `Missing`).
+
+- `[x]` **V8.2 — Cross-surface north-star fixture.** Add
+  `rheo-cli --test field_laws` exercising one shared lexicon/law field across:
+  document-question glossary disjunction (`propositional::evaluate_document`),
+  prose mechanism → `Spec` (`project_prose_with_learned`), and feature document
+  → `FeatureSpec` → `generate_feature` ready program, then retracting both laws
+  restores the prose refusal and missing feature. Falsifier:
+  `cargo test -p rheo-cli --test field_laws`. Gates preserved: JustLogic
+  **1037/1050 correct, 4 wrong definite (same generator artifacts), 2 wrong
+  uncertain, 7 refused**; FOLIO **101/204 correct, 0 wrong definite, 81
+  uncertain, 22 refusals**; ProofWriter dev **181/199** open, **199/199**
+  closed, 199 replayed; `rheo-reason`, `rheo-code`, `rheo-cli` clippy clean.

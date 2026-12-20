@@ -10,6 +10,7 @@
 //! This is a reasoning law, not a benchmark adapter: no entity names or
 //! domain words are special.
 
+use crate::argument::ArgumentLexicon;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -202,13 +203,8 @@ fn abbreviation_before(chars: &[char], at: usize) -> bool {
 /// Evaluate a truth-value question against a document's premises. The query is
 /// the statement extracted by [`truth_query`].
 pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, PropositionalError> {
-    let glossary = clause_glossary(text, query);
-    let query_key = normalize_context_text(query);
-    let query_context: BTreeSet<String> = glossary
-        .iter()
-        .filter(|entry| **entry != query_key)
-        .cloned()
-        .collect();
+    let glossary = ArgumentLexicon::from_document(text, query);
+    let query_context = glossary.without(query);
     let query_formula =
         parse_formula_with_context(query, &query_context).map_err(|reason| PropositionalError {
             line: None,
@@ -218,9 +214,7 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, Proposition
     let mut premises = Vec::new();
     let mut lines = Vec::new();
     for (line, sentence) in sentences(text) {
-        let key = normalize_context_text(&sentence);
-        let mut context = glossary.clone();
-        context.remove(&key);
+        let context = glossary.without(&sentence);
         let formula = parse_formula_with_context(&sentence, &context).map_err(|reason| {
             PropositionalError {
                 line: Some(line),
@@ -869,43 +863,14 @@ fn strip_quoted_claim(text: &str) -> Option<(String, bool)> {
     None
 }
 
-fn normalize_context_text(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase()
-        .trim_matches(['.', ',', ';', ':', ' '])
-        .to_string()
-}
-
-fn clause_glossary(text: &str, query: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for (_, sentence) in sentences(text) {
-        let key = normalize_context_text(&sentence);
-        if !key.is_empty() {
-            out.insert(key);
-        }
-    }
-    let key = normalize_context_text(query);
-    if !key.is_empty() {
-        out.insert(key);
-    }
-    out
-}
-
-fn mentioned_in_context(text: &str, context: &BTreeSet<String>) -> bool {
-    let needle = normalize_context_text(text);
-    !needle.is_empty() && context.iter().any(|entry| entry.contains(&needle))
-}
-
-fn parse_formula_with_context(input: &str, context: &BTreeSet<String>) -> Result<Formula, String> {
+fn parse_formula_with_context(input: &str, context: &ArgumentLexicon) -> Result<Formula, String> {
     parse_formula_depth(input, 0, context)
 }
 
 fn parse_formula_depth(
     input: &str,
     depth: usize,
-    context: &BTreeSet<String>,
+    context: &ArgumentLexicon,
 ) -> Result<Formula, String> {
     if depth > MAX_FRAME_DEPTH {
         return Err("frame nesting bound exceeded".to_string());
@@ -980,7 +945,7 @@ fn starts_consequent_frame(text: &str) -> bool {
 fn parse_conditional(
     text: &str,
     depth: usize,
-    context: &BTreeSet<String>,
+    context: &ArgumentLexicon,
 ) -> Result<Option<Formula>, String> {
     let frame = |condition: &str, consequent: &str| -> Result<Formula, String> {
         let condition = parse_formula_depth(condition, depth + 1, context)?;
@@ -1155,7 +1120,7 @@ fn matching_correlative_or(text: &str) -> Option<usize> {
 fn parse_disjunction(
     text: &str,
     depth: usize,
-    context: &BTreeSet<String>,
+    context: &ArgumentLexicon,
 ) -> Result<Option<Formula>, String> {
     let disjoin = |left: &str, right: &str| -> Result<Formula, String> {
         Ok(Formula::Or(vec![
@@ -1179,8 +1144,8 @@ fn parse_disjunction(
             }
             match disjoin(left, right) {
                 Ok(formula) => {
-                    let score = u8::from(mentioned_in_context(left, context))
-                        + u8::from(mentioned_in_context(right, context));
+                    let score = u8::from(context.contains_clause(left))
+                        + u8::from(context.contains_clause(right));
                     valid.push((formula, score));
                 }
                 Err(error) => {

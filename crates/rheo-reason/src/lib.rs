@@ -17,6 +17,7 @@ pub mod adapter;
 pub mod algebra;
 pub mod aliases;
 pub mod anti_unify;
+pub mod argument;
 pub mod arm_table;
 pub mod behavior;
 pub mod block;

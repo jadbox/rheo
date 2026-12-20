@@ -117,6 +117,12 @@ cells and project `Spec` from them; `field::tests::*` and
 `first_order::tests::formula_readings_are_field_cells_projected_to_specs`
 cover the carrier and projection.
 
+V8 adds the shared `ArgumentLexicon` (`rheo-reason::argument`) used by the
+propositional and first-order readers, plus learned-rewrite surfaces for prose
+`Spec` projection and codegen feature specs. The cross-surface fixture
+`rheo-cli --test field_laws` checks question answering, prose-to-Spec, and
+feature-to-`GeneratedProgram` through one law field and retraction.
+
 V6 adds explicit field projections for `Spec`/`CoreIR`/`Complex`/`ProofGraph`/
 `Outcome` (`rheo-reason::field_views`) and host `OutcomeRecord`/`LearningLedger`
 (`rheo-host::field_view`), replayable bounded tableau trace steps in the same

@@ -538,6 +538,40 @@ impl LearnedRewrite {
             .with_support(support)
     }
 
+    /// Replace the first whole-phrase occurrence of the trigger in prose.
+    pub fn apply_to_text(&self, text: &str) -> Option<String> {
+        let needle = self.trigger.join(" ");
+        if needle.trim().is_empty() {
+            return None;
+        }
+        let lower = text.to_ascii_lowercase();
+        let needle_lower = needle.to_ascii_lowercase();
+        let mut search_from = 0usize;
+        while let Some(relative) = lower[search_from..].find(&needle_lower) {
+            let at = search_from + relative;
+            let end = at + needle.len();
+            let before_ok = at == 0
+                || !text[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| ch.is_alphanumeric());
+            let after_ok = end == text.len()
+                || !text[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_alphanumeric());
+            if before_ok && after_ok {
+                let mut out = String::new();
+                out.push_str(&text[..at]);
+                out.push_str(&self.replacement);
+                out.push_str(&text[end..]);
+                return Some(out);
+            }
+            search_from = at + needle_lower.len().max(1);
+        }
+        None
+    }
+
     pub fn from_cell(cell: &Cell) -> Option<Self> {
         let path = &cell.path;
         if path.len() < 3 || path[0] != "rewrite" || cell.label.trim().is_empty() {
@@ -571,6 +605,20 @@ impl LearnedRewrite {
         });
         rewrites
     }
+}
+
+/// Apply all admitted rewrite laws from a field in deterministic order. A rule
+/// whose phrase is absent is skipped; the caller observes whether text changed.
+pub fn apply_learned_rewrites(text: &str, field: &Field) -> Option<String> {
+    let mut out = text.to_string();
+    let mut changed = false;
+    for rule in LearnedRewrite::from_field(field) {
+        if let Some(next) = rule.apply_to_text(&out) {
+            out = next;
+            changed = true;
+        }
+    }
+    changed.then_some(out)
 }
 
 pub const RELATIVE_MARKERS: &[&str] = &["who", "which", "that", "whose", "whom"];

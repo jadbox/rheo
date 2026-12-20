@@ -86,6 +86,18 @@ pub fn spec_field(spec: &Spec) -> Field {
     field
 }
 
+/// Project prose to a `Spec` after applying admitted learned rewrite laws from
+/// `law_field`. No law is applied unless its cell is in the field.
+pub fn project_prose_with_learned(
+    label: &str,
+    text: &str,
+    law_field: &Field,
+) -> Result<Spec, String> {
+    let rewritten = crate::local_frame::apply_learned_rewrites(text, law_field)
+        .unwrap_or_else(|| text.to_string());
+    crate::spec::project_prose(label, &rewritten)
+}
+
 fn core_span(core: &CoreIR) -> Option<CellSpan> {
     core.span
         .as_ref()
@@ -298,6 +310,35 @@ mod tests {
     use crate::complex::Tier;
     use crate::field::Witness;
     use crate::syntax::{Interval, Span};
+
+    #[test]
+    fn learned_rewrite_projects_unparsed_prose_to_spec_and_retracts() {
+        let text = "gives back `10` when `n == 1`; otherwise `0`.";
+        let expected =
+            crate::spec::project_prose("doc.md", "returns `10` when `n == 1`; otherwise `0`.")
+                .expect("base returns prose");
+        assert!(crate::spec::project_prose("doc.md", text).is_err());
+        let rule = crate::local_frame::LearnedRewrite::new(
+            "learned:rewrite:gives_back",
+            &["gives", "back"],
+            "returns",
+            "gives back -> returns",
+            CellSpan::new("doc.md", 1),
+            "falsified if gives back is not returns",
+        );
+        let mut laws = Field::new();
+        let admission = laws.propose_law(rule.cell(), |field| {
+            match project_prose_with_learned("doc.md", text, field) {
+                Ok(spec) => format!("ok:{}", spec.key()),
+                Err(error) => format!("err:{error}"),
+            }
+        });
+        assert!(admission.admitted && admission.receipt.causal);
+        let spec = project_prose_with_learned("doc.md", text, &laws).expect("learned spec");
+        assert_eq!(spec.key(), expected.key());
+        assert!(laws.retract_law("learned:rewrite:gives_back", "falsified") >= 1);
+        assert!(project_prose_with_learned("doc.md", text, &laws).is_err());
+    }
 
     #[test]
     fn aggregate_field_covers_spec_core_complex_proof_and_outcome() {

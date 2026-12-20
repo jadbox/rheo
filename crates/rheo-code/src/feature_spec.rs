@@ -7,6 +7,8 @@
 //! field with a guess.
 
 use crate::proposal::Citation;
+use rheo_reason::field::Field;
+use rheo_reason::local_frame::apply_learned_rewrites;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,6 +271,24 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
     rows
 }
 
+/// Parse feature blocks after applying admitted learned rewrite laws from
+/// `law_field`. Unmatched rules leave the source unchanged; the caller owns the
+/// counterfactual admission check.
+pub fn parse_document_with_learned(
+    source: &str,
+    text: &str,
+    law_field: &Field,
+) -> Vec<FeatureSpec> {
+    let rewritten = apply_learned_rewrites(text, law_field).unwrap_or_else(|| text.to_string());
+    parse_document(source, &rewritten)
+}
+
+/// Parse a prompt after applying admitted learned rewrite laws.
+pub fn parse_prompt_with_learned(prompt: &str, law_field: &Field) -> FeatureSpec {
+    let rewritten = apply_learned_rewrites(prompt, law_field).unwrap_or_else(|| prompt.to_string());
+    parse_prompt(&rewritten)
+}
+
 /// Parse a prompt. A prompt without an explicit block is a claimed feature
 /// with missing fields: it is `Ambiguous`, never silently defined.
 pub fn parse_prompt(prompt: &str) -> FeatureSpec {
@@ -277,18 +297,10 @@ pub fn parse_prompt(prompt: &str) -> FeatureSpec {
         return FeatureSpec::missing("<prompt>", 1, "empty feature prompt");
     }
     let rows = parse_document("<prompt>", prompt);
-    if rows
-        .iter()
-        .any(|row| row.status != FeatureStatus::Missing)
-    {
+    if rows.iter().any(|row| row.status != FeatureStatus::Missing) {
         return rows.into_iter().next().expect("non-empty");
     }
-    let claim = prompt
-        .lines()
-        .next()
-        .unwrap_or(prompt)
-        .trim()
-        .to_string();
+    let claim = prompt.lines().next().unwrap_or(prompt).trim().to_string();
     FeatureSpec::ambiguous(
         "<prompt>",
         1,
@@ -389,10 +401,20 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 
 fn field_count(line: &str) -> usize {
     let lower = line.to_ascii_lowercase();
-    ["feature:", "inputs:", "outputs:", "acceptance:", "storage:", "commands:", "surface:", "graphics:", "level:"]
-        .iter()
-        .filter(|key| lower.contains(*key))
-        .count()
+    [
+        "feature:",
+        "inputs:",
+        "outputs:",
+        "acceptance:",
+        "storage:",
+        "commands:",
+        "surface:",
+        "graphics:",
+        "level:",
+    ]
+    .iter()
+    .filter(|key| lower.contains(*key))
+    .count()
 }
 
 fn split_items(value: &str) -> Vec<String> {
@@ -434,7 +456,10 @@ mod tests {
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, FeatureStatus::Defined);
-        assert_eq!(rows[0].graphics.as_deref(), Some("vector-svg; adversary=ghost"));
+        assert_eq!(
+            rows[0].graphics.as_deref(),
+            Some("vector-svg; adversary=ghost")
+        );
     }
 
     #[test]
@@ -445,7 +470,10 @@ mod tests {
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, FeatureStatus::Defined);
-        assert_eq!(rows[0].level.as_deref(), Some("######|#@...#|#.#.E#|######"));
+        assert_eq!(
+            rows[0].level.as_deref(),
+            Some("######|#@...#|#.#.E#|######")
+        );
     }
 
     #[test]
@@ -486,7 +514,11 @@ Acceptance: eating a pellet changes the score
         let row = &parse_document("doc.md", "# A game\nIt has a score.\n")[0];
         assert_eq!(row.status, FeatureStatus::Missing);
         assert_eq!(row.claim, "");
-        assert!(row.reason.as_deref().is_some_and(|reason| reason.contains("Feature:")));
+        assert!(
+            row.reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("Feature:"))
+        );
     }
 
     #[test]
@@ -517,7 +549,59 @@ Acceptance: eating a pellet changes the score
         let row = parse_prompt("add a score counter");
         assert_eq!(row.status, FeatureStatus::Ambiguous);
         assert_eq!(row.claim, "add a score counter");
-        assert!(row.reason.as_deref().is_some_and(|reason| reason.contains("does not state")));
+        assert!(
+            row.reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("does not state"))
+        );
+    }
+
+    #[test]
+    fn learned_label_rewrite_changes_feature_spec_and_generation_retracts() {
+        use rheo_reason::field::Field;
+        use rheo_reason::local_frame::LearnedRewrite;
+        let source = "docs/feature.md";
+        let text = "Requirement: a 20x20 maze with ghosts, pellets, score, and arrows\nInputs: a grid\nOutputs: a game\nAcceptance: the suite passes\n";
+        let base = parse_document_with_learned(source, text, &Field::new());
+        assert_eq!(base[0].status, FeatureStatus::Missing);
+        let rule = LearnedRewrite::new(
+            "learned:rewrite:requirement_label",
+            &["requirement:"],
+            "feature:",
+            "requirement: -> feature:",
+            rheo_reason::field::CellSpan::new(source, 1),
+            "falsified if requirement is not a feature block",
+        );
+        let mut laws = Field::new();
+        let projection = |field: &Field| {
+            parse_document_with_learned(source, text, field)
+                .iter()
+                .map(|row| format!("{}:{}:{}", row.status.label(), row.claim, row.id))
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        let admission = laws.propose_law(rule.cell(), projection);
+        assert!(admission.admitted && admission.receipt.causal);
+        let rows = parse_document_with_learned(source, text, &laws);
+        assert_eq!(rows[0].status, FeatureStatus::Defined);
+        let generation = crate::generator::generate_feature(&rows[0]);
+        assert!(generation.ready(), "{generation:?}");
+        assert!(!generation.changes.is_empty());
+        let unused = LearnedRewrite::new(
+            "learned:rewrite:result_label",
+            &["result:"],
+            "outputs:",
+            "result: -> outputs:",
+            rheo_reason::field::CellSpan::new(source, 1),
+            "unused label",
+        );
+        let before = laws.digest();
+        let advisory = laws.propose_law(unused.cell(), projection);
+        assert!(!advisory.admitted && !advisory.receipt.causal);
+        assert_eq!(laws.digest(), before);
+        assert!(laws.retract_law("learned:rewrite:requirement_label", "falsified") >= 1);
+        let after = parse_document_with_learned(source, text, &laws);
+        assert_eq!(after[0].status, FeatureStatus::Missing);
     }
 
     #[test]
