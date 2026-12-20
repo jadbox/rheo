@@ -234,6 +234,28 @@ pub struct FrameProvenance {
     pub spans: BTreeSet<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MissingLinkKind {
+    QueryOnlyFrame,
+    ModelDifference,
+}
+
+impl MissingLinkKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::QueryOnlyFrame => "query_only_frame",
+            Self::ModelDifference => "model_difference",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MissingLink {
+    pub kind: MissingLinkKind,
+    pub detail: String,
+    pub frame_keys: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadingProvenance {
     pub line: Option<usize>,

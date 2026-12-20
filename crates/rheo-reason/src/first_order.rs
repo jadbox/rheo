@@ -12,8 +12,8 @@
 //! prepass through each parse.
 
 use crate::local_frame::{
-    AmbiguityKind, FrameProvenance, LocalFrameLedger, RawFrameKind, RawFrameRule,
-    ReadingProvenance, RelationDirection, RuleId, SemanticRole,
+    AmbiguityKind, FrameProvenance, LocalFrameLedger, MissingLink, MissingLinkKind, RawFrameKind,
+    RawFrameRule, ReadingProvenance, RelationDirection, RuleId, SemanticRole,
 };
 use crate::propositional::Truth;
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,6 +80,7 @@ pub struct Outcome {
     pub model_terms: Vec<usize>,
     pub frames: Vec<FrameProvenance>,
     pub reading_provenance: Vec<ReadingProvenance>,
+    pub missing_links: Vec<MissingLink>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1193,6 +1194,7 @@ struct Decision {
     steps: usize,
     branches: usize,
     model_terms: Vec<usize>,
+    model_gaps: Vec<(String, Vec<String>)>,
 }
 
 fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKind, String)> {
@@ -1215,17 +1217,26 @@ fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKin
     }
     let with_not = satisfiable(premises, Some((query, false)), &mut budget);
     let with_yes = satisfiable(premises, Some((query, true)), &mut budget);
-    let (truth, proof_kind, model_terms) = match (&with_not, &with_yes) {
-        (Sat::Unsat, _) => (Truth::True, "tableau", Vec::new()),
-        (_, Sat::Unsat) => (Truth::False, "tableau", Vec::new()),
+    let (truth, proof_kind, model_terms, model_gaps) = match (&with_not, &with_yes) {
+        (Sat::Unsat, _) => (Truth::True, "tableau", Vec::new(), Vec::new()),
+        (_, Sat::Unsat) => (Truth::False, "tableau", Vec::new(), Vec::new()),
         (
             Sat::Model {
-                terms: not_terms, ..
+                terms: not_terms,
+                literals: not_literals,
+                ..
             },
             Sat::Model {
-                terms: yes_terms, ..
+                terms: yes_terms,
+                literals: yes_literals,
+                ..
             },
-        ) => (Truth::Uncertain, "model-pair", vec![*not_terms, *yes_terms]),
+        ) => (
+            Truth::Uncertain,
+            "model-pair",
+            vec![*not_terms, *yes_terms],
+            model_differences(not_literals, yes_literals),
+        ),
         _ => {
             return Err((
                 RefusalKind::TableauBound,
@@ -1239,7 +1250,45 @@ fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKin
         steps: budget.steps,
         branches: budget.branches,
         model_terms,
+        model_gaps,
     })
+}
+
+fn literal_label(literal: &Literal) -> String {
+    let (atom, negated) = match literal {
+        Literal::Pos(atom) => (atom, false),
+        Literal::Neg(atom) => (atom, true),
+    };
+    let args: Vec<String> = atom
+        .args
+        .iter()
+        .map(|arg| match arg {
+            Term::Const(name) | Term::Var(name) => name.clone(),
+        })
+        .collect();
+    let atom = if args.is_empty() {
+        atom.predicate.clone()
+    } else {
+        format!("{}({})", atom.predicate, args.join(", "))
+    };
+    if negated { format!("not {atom}") } else { atom }
+}
+
+fn model_differences(
+    left: &BTreeSet<Literal>,
+    right: &BTreeSet<Literal>,
+) -> Vec<(String, Vec<String>)> {
+    let mut gaps = Vec::new();
+    for literal in left.symmetric_difference(right).take(8) {
+        let key = match literal {
+            Literal::Pos(atom) | Literal::Neg(atom) => atom.predicate.clone(),
+        };
+        gaps.push((
+            format!("models differ on {}", literal_label(literal)),
+            vec![key],
+        ));
+    }
+    gaps
 }
 
 // ---------------------------------------------------------------- lexicon
@@ -6348,6 +6397,47 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
             kind: RefusalKind::OutsideFragment,
         });
     };
+    let frames = parser.frames.frames();
+    let mut missing_links = Vec::new();
+    if first_decision.truth == Truth::Uncertain {
+        let query_atoms: BTreeSet<String> = reading_provenance
+            .iter()
+            .filter(|trace| trace.span == "query")
+            .flat_map(|trace| trace.atoms.iter().cloned())
+            .collect();
+        for frame in &frames {
+            if query_atoms.contains(&frame.key)
+                && !frame
+                    .spans
+                    .iter()
+                    .any(|span| span != "query" && span.starts_with('p'))
+            {
+                missing_links.push(MissingLink {
+                    kind: MissingLinkKind::QueryOnlyFrame,
+                    detail: format!(
+                        "frame `{}` appears only in the query; no premise attests it",
+                        frame.words.join(" ")
+                    ),
+                    frame_keys: vec![frame.key.clone()],
+                });
+            }
+        }
+        let mut model_gaps: Vec<(String, Vec<String>)> = decisions
+            .iter()
+            .flat_map(|decision| decision.model_gaps.iter().cloned())
+            .collect();
+        model_gaps.sort();
+        model_gaps.dedup();
+        for (detail, frame_keys) in model_gaps {
+            missing_links.push(MissingLink {
+                kind: MissingLinkKind::ModelDifference,
+                detail,
+                frame_keys,
+            });
+        }
+        missing_links.sort();
+        missing_links.dedup();
+    }
     let mut predicates = BTreeSet::new();
     let mut terms = BTreeSet::new();
     for (premises, query_formula) in &full {
@@ -6366,8 +6456,9 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
         branches: decisions.iter().map(|d| d.branches).sum(),
         readings: decisions.len(),
         model_terms: first_decision.model_terms.clone(),
-        frames: parser.frames.frames(),
+        frames,
         reading_provenance,
+        missing_links,
     })
 }
 
@@ -6867,6 +6958,32 @@ mod tests {
         assert!(!crate::local_frame::PHRASE_REWRITES.is_empty());
         assert!(!crate::local_frame::COMPANION_RULES.is_empty());
         assert!(!crate::local_frame::DISJOINTNESS_RULES.is_empty());
+    }
+
+    #[test]
+    fn uncertain_readings_name_missing_links() {
+        let outcome = evaluate_document("Alice is happy.", "Bob is kind.").expect("open query");
+        assert_eq!(outcome.truth, Truth::Uncertain);
+        assert!(!outcome.missing_links.is_empty(), "{outcome:?}");
+        assert!(outcome.missing_links.iter().any(|link| {
+            link.kind == MissingLinkKind::QueryOnlyFrame && link.detail.contains("kind")
+        }));
+        let outcome = evaluate_document(
+            "All rabbits are cute.\nSome turtles exist.\nRock is still.",
+            "Rock is a turtle.",
+        )
+        .expect("open query");
+        assert_eq!(outcome.truth, Truth::Uncertain);
+        assert!(
+            outcome
+                .missing_links
+                .iter()
+                .any(|link| link.kind == MissingLinkKind::ModelDifference),
+            "{outcome:?}"
+        );
+        let outcome = evaluate_document("Alice is happy.", "Alice is happy.").expect("entailed");
+        assert_eq!(outcome.truth, Truth::True);
+        assert!(outcome.missing_links.is_empty());
     }
 
     #[test]

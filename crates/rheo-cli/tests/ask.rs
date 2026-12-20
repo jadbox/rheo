@@ -1535,6 +1535,7 @@ fn truth_query_first_order_entails_models_and_refuses_with_spans() {
         "{stdout}"
     );
     assert!(stdout.contains("spans: p1, p2, p3"), "{stdout}");
+    assert!(stdout.contains("missing:"), "{stdout}");
 
     let outside = dir.join("outside.md");
     fs::write(

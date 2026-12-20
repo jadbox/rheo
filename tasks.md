@@ -472,3 +472,18 @@
     `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**), 28 named
     refusals; up from V4.20's 96/204 (+2: rows 194–195). MCP and service
     restarted.
+
+- `[x]` **V4.22 — Missing-link diagnostics for `Uncertain`.** Add typed
+  `MissingLink` (`QueryOnlyFrame`, `ModelDifference`) to `Outcome`. From the
+  V4.19 reading provenance, name query frames whose spans never include a
+  premise (`frame ... appears only in the query`); from the two open models,
+  name the literals on which they differ (`models differ on ...`) with their
+  frame keys. Missing links are sorted/deduplicated, emitted in CLI JSON and
+  text (`missing: ...`), and remain empty for definite `TRUE`/`FALSE`.
+  - **Evidence.** `first_order::tests::*` **31 passed** (new missing-link test:
+    query-only frame, model difference, empty on entailment); propositional
+    12; CLI `ask` 53 passed (JSON/text provenance and missing assertions);
+    JustLogic manual validation sample **32/32**; clippy `-D warnings` clean.
+    FOLIO validation CLI preserved: **98/204 correct (47.5%)**, 78
+    `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**), 28 refusals.
+    MCP and service restarted.

@@ -2333,6 +2333,32 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                                 .collect(),
                         ),
                     ),
+                    (
+                        "missing_links",
+                        plugin_api::Json::array(
+                            outcome
+                                .missing_links
+                                .iter()
+                                .map(|link| {
+                                    plugin_api::Json::object(vec![
+                                        ("kind", plugin_api::Json::string(link.kind.code())),
+                                        ("detail", plugin_api::Json::string(link.detail.clone())),
+                                        (
+                                            "frames",
+                                            plugin_api::Json::array(
+                                                link.frame_keys
+                                                    .iter()
+                                                    .map(|key| {
+                                                        plugin_api::Json::string(key.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                    ])
+                                })
+                                .collect(),
+                        ),
+                    ),
                 ]);
                 let envelope = rheo_effect::Envelope::rows(
                     Some(options.document.clone()),
@@ -2357,6 +2383,9 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                 }
                 if outcome.readings > 1 {
                     println!("readings: {} agreeing reading(s)", outcome.readings);
+                }
+                for link in &outcome.missing_links {
+                    println!("missing: {}", link.detail);
                 }
                 if !spans.is_empty() {
                     println!("spans: {}", spans.join(", "));
