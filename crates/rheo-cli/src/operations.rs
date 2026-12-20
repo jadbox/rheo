@@ -714,7 +714,7 @@ fn optional_roles(arguments: &Value) -> Option<String> {
         .filter_map(Value::as_str)
         .map(str::trim)
         .filter(|role| !role.is_empty())
-        .take(2)
+        .take(4)
         .collect();
     (!roles.is_empty()).then(|| roles.join(","))
 }
@@ -1216,7 +1216,7 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
             relative,
             existed.then(|| old.map(String::as_str).unwrap_or("")),
             new,
-        ));
+        )?);
         changed.push(relative.clone());
     }
     if changed.is_empty() {
@@ -1330,63 +1330,76 @@ fn relative_edit_path(root: &Path, absolute: &Path) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-fn file_patch(relative: &str, before: Option<&str>, after: &str) -> String {
-    let mut out = format!("diff --git a/{relative} b/{relative}\n");
-    match before {
-        Some(_) => out.push_str(&format!("--- a/{relative}\n+++ b/{relative}\n")),
-        None => out.push_str(&format!(
-            "new file mode 100644\n--- /dev/null\n+++ b/{relative}\n"
-        )),
+fn file_patch(relative: &str, before: Option<&str>, after: &str) -> Result<String, String> {
+    use std::process::Command;
+    let before_path = match before {
+        Some(text) => Some(content_file(text)?),
+        None => None,
+    };
+    let after_path = content_file(after)?;
+    let before_arg = before_path
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "/dev/null".to_string());
+    let output = Command::new("git")
+        .args([
+            "diff",
+            "--no-index",
+            "--no-color",
+            "--unified=3",
+            "--",
+            &before_arg,
+            &after_path.display().to_string(),
+        ])
+        .output()
+        .map_err(|error| format!("diff: git: {error}"));
+    if let Some(path) = &before_path {
+        let _ = std::fs::remove_file(path);
     }
-    if before.is_none() && after.is_empty() {
-        return out;
+    let _ = std::fs::remove_file(&after_path);
+    let output = output?;
+    let code = output.status.code();
+    if !output.status.success() && code != Some(1) {
+        return Err(format!(
+            "diff: git diff failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
-    let old = before.unwrap_or("");
-    let old_count = text_line_count(old);
-    let new_count = text_line_count(after);
-    let old_start = usize::from(old_count > 0);
-    let new_start = usize::from(new_count > 0);
-    out.push_str(&format!(
-        "@@ -{old_start},{old_count} +{new_start},{new_count} @@\n"
-    ));
-    push_patch_lines(&mut out, '-', old);
-    push_patch_lines(&mut out, '+', after);
-    out
-}
-
-fn text_line_count(text: &str) -> usize {
-    if text.is_empty() {
-        0
-    } else {
-        text.split_inclusive('\n').count()
-    }
-}
-
-fn push_patch_lines(out: &mut String, prefix: char, text: &str) {
-    if text.is_empty() {
-        return;
-    }
-    for chunk in text.split_inclusive('\n') {
-        if let Some(line) = chunk.strip_suffix('\n') {
-            out.push(prefix);
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut out = String::new();
+    let mut has_headers = false;
+    for line in text.lines() {
+        if line.starts_with("diff --git ") {
+            out.push_str(&format!("diff --git a/{relative} b/{relative}\n"));
+        } else if line.starts_with("--- ") && line != "--- /dev/null" {
+            out.push_str(&format!("--- a/{relative}\n"));
+            has_headers = true;
+        } else if line.starts_with("+++ ") {
+            out.push_str(&format!("+++ b/{relative}\n"));
+            has_headers = true;
+        } else {
             out.push_str(line);
             out.push('\n');
-        } else {
-            out.push(prefix);
-            out.push_str(chunk);
-            out.push('\n');
-            out.push_str("\\ No newline at end of file\n");
         }
     }
+    if !has_headers && before.is_none() {
+        out.push_str(&format!("--- /dev/null\n+++ b/{relative}\n"));
+    }
+    Ok(out)
 }
 
 fn content_file(content: &str) -> Result<PathBuf, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let path =
-        std::env::temp_dir().join(format!("rheo-content-{}-{stamp}.tmp", std::process::id()));
+    let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "rheo-content-{}-{stamp}-{sequence}.tmp",
+        std::process::id()
+    ));
     std::fs::write(&path, content)
         .map_err(|error| format!("content: {}: {error}", path.display()))?;
     Ok(path)
@@ -1752,13 +1765,15 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "inspect_media",
-            description: "Assess a local image or short video (advisory, not attested). Stills: .jpg/.jpeg/.png; clips: .mp4/.webm up to 4 seconds.",
+            description: "Assess a local image, labelled tile grid, or short video (advisory, not attested). Stills: .jpg/.jpeg/.png; clips: .mp4/.webm up to 4 seconds. One media file per call; for a contact sheet/comparison image pass `panels` (2x1, 1x2, or 2x2) and optional `roles`.",
             read_only: true,
             schema: || {
                 (
                     json!({
                         "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
-                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
+                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review. Comparison questions work on an explicit `panels` grid."},
+                        "panels": {"type": ["string", "integer"], "description": "Optional tile grid for one composite image: `2x1`, `1x2`, or `2x2` (integer 2 is 2x1). Omit for a single frame; an auto-detected contact sheet asks for this option."},
+                        "roles": {"type": "array", "items": {"type": "string"}, "description": "Optional labels for each tile (up to 4), e.g. [\"source\", \"render\"]."},
                         "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
                         "root": root_property()
                     }),
@@ -1813,40 +1828,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn single_frame_panels_are_accepted_and_two_frames_are_refused_by_name() {
-        assert!(parse("inspect_media", &json!({"path": "shot.png", "panels": 1})).is_ok());
-        assert!(parse("inspect_media", &json!({"path": "shot.png", "panels": "1x1"})).is_ok());
-        for panels in [
-            json!(2),
-            json!(3),
-            json!(4),
-            json!("2x1"),
-            json!("2x2"),
-            json!("4x4"),
-        ] {
+    fn explicit_tile_grids_are_accepted_up_to_two_by_two_other_sizes_refuse() {
+        for panels in [json!(1), json!("1x1"), json!(2), json!("2x1"), json!("1x2"), json!("2x2")] {
+            assert!(
+                parse("inspect_media", &json!({"path": "sheet.png", "panels": panels})).is_ok(),
+                "{panels}"
+            );
+            assert!(
+                parse(
+                    "ask",
+                    &json!({"question": "compare", "source": "sheet.png", "panels": panels})
+                )
+                .is_ok(),
+                "{panels}"
+            );
+        }
+        for panels in [json!(3), json!(4), json!("3x1"), json!("4x4")] {
             let error = parse(
                 "inspect_media",
                 &json!({"path": "sheet.png", "panels": panels}),
             )
-            .expect_err("multi-frame panels");
+            .expect_err("too many panels");
             assert!(
-                error.contains("accepts one frame per request"),
+                error.contains("labelled tile grid up to 2x2"),
                 "{panels}: {error}"
             );
-            assert!(
-                error.contains("two-frame review is disabled"),
-                "{panels}: {error}"
-            );
-            let ask = parse(
-                "ask",
-                &json!({"question": "assess", "source": "sheet.png", "panels": panels}),
-            )
-            .expect_err("ask panels");
-            assert!(
-                ask.contains("accepts one frame per request"),
-                "{panels}: {ask}"
-            );
+            assert!(error.contains("2x1, 1x2, or 2x2"), "{panels}: {error}");
         }
+        let roles = parse(
+            "inspect_media",
+            &json!({
+                "path": "sheet.png",
+                "panels": "2x2",
+                "roles": ["tl", "tr", "bl", "br"]
+            }),
+        )
+        .expect("four roles");
+        let Operation::InspectMedia(args) = roles else {
+            panic!("inspect media");
+        };
+        assert_eq!(args.roles.as_deref(), Some("tl,tr,bl,br"));
     }
 
     #[test]
@@ -2204,19 +2225,24 @@ mod tests {
     }
 
     #[test]
-    fn multi_edit_patch_handles_creation_and_missing_final_newline() {
-        let new_file = file_patch("scripts/new.sh", None, "echo ok");
+    fn multi_edit_patch_is_minimal_for_small_edits_and_creates_files() {
+        let new_file = file_patch("scripts/new.sh", None, "echo ok").expect("new patch");
         assert!(new_file.contains("--- /dev/null\n+++ b/scripts/new.sh\n"), "{new_file}");
-        assert!(new_file.contains("@@ -0,0 +1,1 @@\n+echo ok\n\\ No newline at end of file\n"), "{new_file}");
-        let changed = file_patch("src/lib.rs", Some("a\nb"), "a\nc");
+        assert!(new_file.contains("+echo ok\n"), "{new_file}");
+        assert!(new_file.contains("\\ No newline at end of file\n"), "{new_file}");
+        let before = (1..=50).map(|n| format!("line {n}\n")).collect::<String>();
+        let after = before
+            .replace("line 25\n", "line twenty-five\n")
+            .replace("line 40\n", "line forty\n");
+        let changed = file_patch("src/lib.rs", Some(&before), &after).expect("changed patch");
         assert!(changed.contains("--- a/src/lib.rs\n+++ b/src/lib.rs\n"), "{changed}");
-        assert!(
-            changed.contains(
-                "@@ -1,2 +1,2 @@\n-a\n-b\n\\ No newline at end of file\n+a\n+c\n\\ No newline at end of file\n"
-            ),
-            "{changed}"
-        );
-        let empty = file_patch("empty.md", None, "");
+        assert!(changed.contains("-line 25\n+line twenty-five\n"), "{changed}");
+        assert!(changed.contains("-line 40\n+line forty\n"), "{changed}");
+        let summary = rheo_host::write_report::diff_summary(&changed);
+        assert_eq!(summary["added"], 2, "{changed}");
+        assert_eq!(summary["removed"], 2, "{changed}");
+        assert!(!changed.contains("-line 1\n"), "minimal diff must keep unchanged context: {changed}");
+        let empty = file_patch("empty.md", None, "").expect("empty patch");
         assert!(empty.contains("--- /dev/null\n+++ b/empty.md\n"), "{empty}");
         assert!(!empty.contains("@@"), "{empty}");
     }

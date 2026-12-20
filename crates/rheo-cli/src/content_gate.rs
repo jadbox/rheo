@@ -846,7 +846,7 @@ fn script_content(
     }
     let changed = rheo_code::code_reader::changed_functions(language, &before, content);
     if changed.is_empty() {
-        return refused(file, goal, "no function or test changed", as_json);
+        return content_witness_content(file, content, &before, options);
     }
     let named = goal.and_then(|goal| choose_function(&changed, Some(goal)));
     if goal.is_some() && named.is_none() {
@@ -2065,12 +2065,7 @@ fn rust_content(
         let production_changed = rheo_reason::adapter::without_tests(&before)
             != rheo_reason::adapter::without_tests(content);
         if production_changed {
-            return refused(
-                file,
-                goal,
-                "the production change is not inside a function; the suite is green but the change is not witnessed",
-                as_json,
-            );
+            return content_witness_content(file, content, &before, options);
         }
         if !tests_changed {
             return refused(file, goal, "no function or test changed", as_json);
@@ -2543,11 +2538,97 @@ fn rust_content(
 /// A test-only edit is a **coverage** addition, not a production repair: the
 /// suite must be green, but there is no production change to revert, so the
 /// receipt says `coverage` and does not claim a red-before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SuiteOnlyKind {
+    TestCoverage,
+    ContentWitness,
+}
+
+impl SuiteOnlyKind {
+    fn coverage(self) -> bool {
+        matches!(self, Self::TestCoverage)
+    }
+
+    fn red(self) -> &'static str {
+        if self.coverage() {
+            "not applicable (test-only)"
+        } else {
+            "none (content witness)"
+        }
+    }
+
+    fn label(self) -> &'static str {
+        if self.coverage() {
+            "test-only coverage"
+        } else {
+            "content witness"
+        }
+    }
+
+    fn failure(self) -> &'static str {
+        if self.coverage() {
+            "the suite failed on the test-only content"
+        } else {
+            "the suite failed on the content"
+        }
+    }
+
+    fn plan_note(self) -> &'static str {
+        if self.coverage() {
+            "coverage content heal"
+        } else {
+            "content witness heal"
+        }
+    }
+
+    fn staging(self) -> &'static str {
+        if self.coverage() {
+            "detached git worktree at HEAD; the test-only content is staged there and copied back only after green"
+        } else {
+            "detached git worktree at HEAD; the content is staged there and copied back only after green"
+        }
+    }
+}
+
 fn coverage_content(
     file: &str,
     content: &str,
     before: &str,
     options: GateOptions<'_>,
+) -> Result<ExitCode, String> {
+    suite_only_content(
+        file,
+        content,
+        before,
+        options,
+        SuiteOnlyKind::TestCoverage,
+    )
+}
+
+fn content_witness_content(
+    file: &str,
+    content: &str,
+    before: &str,
+    options: GateOptions<'_>,
+) -> Result<ExitCode, String> {
+    suite_only_content(
+        file,
+        content,
+        before,
+        options,
+        SuiteOnlyKind::ContentWitness,
+    )
+}
+
+/// Shared suite-only gate: test-only coverage (no red-before exists) and
+/// top-level/doc content witnesses (syntax/checks + green suite; behavior has
+/// no function to revert). Both record the red label honestly.
+fn suite_only_content(
+    file: &str,
+    content: &str,
+    before: &str,
+    options: GateOptions<'_>,
+    suite_kind: SuiteOnlyKind,
 ) -> Result<ExitCode, String> {
     let GateOptions {
         goal,
@@ -2569,6 +2650,7 @@ fn coverage_content(
         .and_then(|adapter| adapter.language)
         .map(|language| language.name().to_ascii_lowercase())
         .unwrap_or_else(|| "code".to_string());
+    let coverage = suite_kind.coverage();
     let preview_tree = tree_preview(&root, &effective_snapshot_files, file_exists)?;
     let preview_oracle = oracle_view(
         &test,
@@ -2589,8 +2671,9 @@ fn coverage_content(
                     "test_source": suite.test_source(),
                     "oracle": preview_oracle,
                     "tree": preview_tree,
-                    "coverage": true,
-                    "red": "not applicable (test-only)",
+                    "coverage": coverage,
+                    "content_witness": !coverage,
+                    "red": suite_kind.red(),
                 }),
                 Path::new(file),
             )?;
@@ -2599,7 +2682,7 @@ fn coverage_content(
             println!("goal: {}", goal.unwrap_or("none"));
             println!("intent: {}", intent_label(intent));
             println!("test: {test}");
-            println!("red-before: not applicable (test-only coverage)");
+            println!("red-before: {}", suite_kind.red());
             println!("status: preview (not applied)");
             print_uniform_report(&json!({
                 "status": "preview",
@@ -2610,8 +2693,9 @@ fn coverage_content(
                 "test_source": suite.test_source(),
                 "oracle": preview_oracle,
                 "tree": preview_tree,
-                "coverage": true,
-                "red": "not applicable (test-only)",
+                "coverage": coverage,
+                "content_witness": !coverage,
+                "red": suite_kind.red(),
             }));
         }
         return Ok(ExitCode::SUCCESS);
@@ -2629,7 +2713,7 @@ fn coverage_content(
         suite.test_source(),
         &root,
         Some(worktree.dir()),
-        "detached git worktree at HEAD; the test-only content is staged there and copied back only after green",
+        suite_kind.staging(),
     );
     let spec = suite.apply_timeout(worktree_spec(
         "coverage-content",
@@ -2647,13 +2731,14 @@ fn coverage_content(
     )?;
     let suite_cancelled = verdict.cancelled();
     if let OracleVerdict::Failed { witness } = &verdict {
+        let reason = suite_kind.failure();
         if as_json {
             crate::json_out::print(
                 json!({
                     "status": "refused",
                     "file": file,
                     "goal": goal,
-                    "reason": "the suite failed on the test-only content",
+                    "reason": reason,
                     "test": test,
                     "test_source": suite.test_source(),
                     "oracle": oracle,
@@ -2664,7 +2749,7 @@ fn coverage_content(
             )?;
         } else {
             println!("content: {file}");
-            println!("status: refused (the suite failed on the test-only content)");
+            println!("status: refused ({reason})");
             println!("{}", witness_output(witness));
         }
         return Ok(ExitCode::from(1));
@@ -2672,33 +2757,37 @@ fn coverage_content(
     let worktree_witness = verdict.into_witness();
     let suite_warning = suite.warning(suite_cancelled);
     let existed_file = Path::new(file).exists();
-    let diff_summary = rheo_host::write_report::diff_summary(
-        &rheo_host::docdrift::unified_diff(Path::new(file), before, content),
+    let diff_summary = rheo_host::write_report::diff_summary_between(
+        &[file.to_string()],
+        before,
+        content,
     );
+    let red = if suite_cancelled {
+        "none (suite cancelled)"
+    } else {
+        suite_kind.red()
+    };
     let write = crate::edit_gate::commit_file(
         &root,
         &relative,
         file,
         existed_file.then_some(before),
         content,
-        "coverage content heal",
+        suite_kind.plan_note(),
         crate::edit_gate::object(json!({
             "semantics": "content/v1",
             "file": file,
             "goal": goal,
             "intent": intent_label(intent),
             "kind": kind,
-            "coverage": true,
+            "coverage": coverage,
+            "content_witness": !coverage,
             "test": test,
             "test_source": suite.test_source(),
             "oracle": oracle,
             "tree": tree.to_json(),
             "diff_summary": diff_summary,
-            "red": if suite_cancelled {
-                "none (suite cancelled)"
-            } else {
-                "not applicable (test-only)"
-            },
+            "red": red,
             "suite_cancelled": suite_cancelled,
             "warning": suite_warning.as_deref(),
             "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
@@ -2720,8 +2809,9 @@ fn coverage_content(
                 "oracle": oracle,
                 "tree": tree.to_json(),
                 "diff_summary": diff_summary,
-                "coverage": true,
-                "red": if suite_cancelled { "none (suite cancelled)" } else { "not applicable (test-only)" },
+                "coverage": coverage,
+                "content_witness": !coverage,
+                "red": red,
                 "suite_cancelled": suite_cancelled,
                 "warning": suite_warning.as_deref(),
                 "backup": backup.display().to_string(),
@@ -2739,7 +2829,7 @@ fn coverage_content(
             println!("{warning}");
             println!("status: written (suite cancelled; write was made to file)");
         } else {
-            println!("status: written (test-only coverage; suite green)");
+            println!("status: written ({}; suite green)", suite_kind.label());
         }
         println!("backup: {}", backup.display());
         println!("restore: {restore}");
@@ -3676,9 +3766,47 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             }
         }
     }
+    // A production change outside every recognized function (const, pub use,
+    // script config list, doc comment) is a plain content witness: syntax +
+    // gate checks + a green suite, never a fake red. Test-only/prose changes
+    // stay coverage.
+    let mut production_changed = false;
+    let production_unchanged = files.iter().all(|path| {
+        if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
+            return true;
+        }
+        if unchecked_path(path) {
+            return true;
+        }
+        let Some(language) = rheo_code::code_reader::adapter_for(Path::new(path))
+            .and_then(|adapter| adapter.language)
+        else {
+            return true;
+        };
+        match (
+            before.get(path).and_then(|value| value.as_ref()),
+            after.get(path).and_then(|value| value.as_ref()),
+        ) {
+            (Some(b), Some(a)) => {
+                let unchanged = rheo_code::code_reader::production_source(language, b)
+                    == rheo_code::code_reader::production_source(language, a);
+                if !unchanged {
+                    production_changed = true;
+                }
+                unchanged
+            }
+            (None, None) => true,
+            _ => {
+                production_changed = true;
+                false
+            }
+        }
+    });
+    let content_only = changed.is_empty() && production_changed;
     // The subject is every changed function's own doc; `--goal` narrows to the
-    // one it names. A doc that arrives with the body is self-attested.
-    if changed.is_empty() && goal.is_some() {
+    // one it names. A doc that arrives with the body is self-attested. A
+    // test-only/prose diff keeps the old "no production function" refusal.
+    if changed.is_empty() && goal.is_some() && !content_only {
         return diff_refused(
             patch_arg,
             "the diff changes no production function; omit --goal for a coverage write",
@@ -3725,7 +3853,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         .collect();
     let names: Vec<String> = changed.iter().map(|(_, name)| name.clone()).collect();
     let named = goal.and_then(|goal| choose_function(&names, Some(goal)));
-    if goal.is_some() && named.is_none() {
+    if !changed.is_empty() && goal.is_some() && named.is_none() {
         let detail = format!(
             "the goal names no changed function ({}); name it in the goal, or omit --goal to check each function's doc",
             names.join(", ")
@@ -3846,38 +3974,12 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         }
     };
     let test = tests.first().cloned();
-    // Coverage means *test-only*. A production change outside the recognized
-    // functions (a derive, a trait impl) is not coverage; it must refuse,
-    // never write without a red.
-    let production_unchanged = files.iter().all(|path| {
-        // A test file and a prose file are not production text.
-        if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
-            return true;
-        }
-        if unchecked_path(path) {
-            return true;
-        }
-        let Some(language) = rheo_code::code_reader::adapter_for(Path::new(path))
-            .and_then(|adapter| adapter.language)
-        else {
-            return true;
-        };
-        match (
-            before.get(path).and_then(|value| value.as_ref()),
-            after.get(path).and_then(|value| value.as_ref()),
-        ) {
-            (Some(b), Some(a)) => {
-                rheo_code::code_reader::production_source(language, b)
-                    == rheo_code::code_reader::production_source(language, a)
-            }
-            (None, None) => true,
-            _ => false,
-        }
-    });
     let coverage = production_unchanged && changed.is_empty() && goal.is_none();
     let shell_only = files.iter().all(|path| is_shell_path(path));
     let mut red_kind = if tests.is_empty() && !unchecked.is_empty() {
         "none (no suite; unchecked only)"
+    } else if content_only {
+        "none (content witness)"
     } else if tests.is_empty() && shell_only {
         "none (syntax)"
     } else if tests.is_empty() {
@@ -3893,9 +3995,9 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     if !tests.is_empty() {
         let command = combined_command(&tests);
         let paths: Vec<String> = files.clone();
-        if coverage {
+        if coverage || content_only {
             let spec = suite.apply_timeout(worktree_spec(
-                "diff-coverage",
+                if content_only { "diff-content" } else { "diff-coverage" },
                 worktree.dir(),
                 &root,
                 &command,
@@ -4032,6 +4134,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             "cancelled"
         } else if !unchecked.is_empty() {
             "partial"
+        } else if content_only {
+            "content"
         } else if red_kind == "assert" || red_kind == "compile" {
             "witnessed"
         } else {
@@ -4057,6 +4161,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                     "unchecked": unchecked_json,
                     "suite_cancelled": suite_cancelled,
                     "warning": suite_warning.as_deref(),
+                    "content_witness": content_only,
                     "worktree_witness": worktree_witness.as_ref().map(Witness::to_json),
                 }),
                 &root,
@@ -4116,6 +4221,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             "tests": tests,
             "red": red_kind,
             "coverage": coverage,
+            "content_witness": content_only,
             "partial": !unchecked.is_empty(),
             "unchecked": unchecked_json,
             "production_unchanged": production_unchanged,
@@ -4144,6 +4250,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 "tests": tests,
                 "red": red_kind,
                 "coverage": coverage,
+                "content_witness": content_only,
                 "partial": !unchecked.is_empty(),
                 "unchecked": unchecked_json,
                 "production_unchanged": production_unchanged,

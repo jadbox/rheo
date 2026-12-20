@@ -1455,3 +1455,45 @@ tier, scope, interval, or order level.
   `image` **17**, `surface_parity` **1**, `rheo-cli --bin rheo` operations and
   content_gate unit tests; clippy `-D warnings` clean for `rheo-cli`,
   `rheo-host`, and `rheo-serve`. MCP/service restarted.
+
+- `[x]` **V11.9 — Bounded local state: worktree and `.rheo` GC.** `rheo gc
+  [--root DIR] [--keep N] [--max-age-days N] [--dry-run] [--json]` removes
+  stale staging worktrees whose PID is dead or older than 24h, dead-owner temp
+  files under `/tmp` (`rheo-content-*`, `rheo-mcp-*`, `rheo-gate-*`,
+  `rheo-serve-write-*`), and old `.rheo` state: undo backups keep the latest
+  `keep` (default 5) per session, proposal/heal files keep the latest `keep`,
+  and plan receipts keep the latest `keep` plus the parent-plan hash closure
+  so `receipt --verify` keeps working. `Worktree::new` sweeps stale worktrees
+  opportunistically, MCP startup runs full GC, and writes auto-prune
+  undo/proposal/heal backups through `write_heal_receipt`/plan apply. Falsifiers:
+  `gc::tests` **5** (undo retention/freed bytes, parent-chain closure with
+  orphan prune, live vs dead worktrees, dry-run no-delete, live vs dead temp
+  owners); `content_gate` **30**, `mcp` **43**, `operations` **3**,
+  `diff_write` **26** re-run; clippy `-D warnings` clean for `rheo-cli`.
+  Measured on this repo: `.rheo` 2.8 GB / 54,218 files before GC; after `rheo
+  gc` 1.9 MB / 42 files (2 stale sibling worktrees removed).
+
+- `[x]` **V11.10 — Feedback: content witnesses, minimal diffs, tile grids,
+  Python source check.** Addressed `feedback.md`:
+  - Top-level/doc edits (`const`, `pub use`, script `WORKS`/`EXAMPLES`, doc
+    comments) are now plain **content witnesses** in whole-file and diff gates:
+    syntax/checks + green suite, `red: none (content witness)`,
+    `content_witness: true`, no fake red-before; goal is allowed. Test-only
+    diffs stay coverage and still refuse a goal.
+  - Multi-edit `edits` patches use `git diff --no-index --unified=3` line diffs
+    (rewritten headers), so receipt `diff_summary` matches real changed lines;
+    a 3-line top-level const addition reported `+3/-0`, not whole-file counts.
+  - `inspect_media` accepts explicit tile grids `2x1`, `1x2`, `2x2` (integer 2
+    = 2x1) with optional `roles` up to 4; comparison prompts work on an explicit
+    grid and 2x2 prompt labels are TOP-LEFT/TOP-RIGHT/BOTTOM-LEFT/BOTTOM-RIGHT.
+    Single-frame comparison still refuses, one media file per call remains, and
+    auto-detected composites name the exact `panels:"COLSxROWS"` option.
+  - Python with no test files derives the short `python3 -B -m py_compile
+    '<file>'` source check instead of the long inline unittest/pytest harness;
+    the harness remains only when test files exist. `rheo-py` helper added.
+  Falsifiers: `mcp` **44**, `content_gate` **32**, `diff_write` **28**, `image`
+  **17**, `operations` **3**, `ask` **54**, `check_named` **6**,
+  `surface_parity` **1**; `rheo-host --lib write_report` **8**;
+  `rheo-cli --bin rheo` gc **5**, operations **13**, image **25**; clippy
+  `-D warnings` clean for `rheo-cli`, `rheo-host`, `rheo-py`. `feedback.md`
+  cleared. MCP/service restarted after the change.

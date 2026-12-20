@@ -1124,6 +1124,55 @@ fn a_python_syntax_error_is_refused() {
 }
 
 #[test]
+fn top_level_const_and_doc_edits_are_content_witnesses() {
+    let before = "/// Returns 1.\n/// Old note.\npub const LIMIT: i64 = 1;\n\npub fn limit() -> i64 {\n    LIMIT\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::limit(), 1);\n    }\n}\n";
+    let after = "/// Returns 1.\n/// New note.\npub const LIMIT: i64 = 1;\n\npub fn limit() -> i64 {\n    LIMIT\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one() {\n        assert_eq!(super::limit(), 1);\n    }\n}\n";
+    let dir = repo("top-level-doc", before);
+    let (code, output) = heal(&dir, after, "doc note", true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
+    assert!(output.contains("accepted: content witness"), "{output}");
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["red"], "none (content witness)", "{receipt}");
+    assert_eq!(receipt["content_witness"], true, "{receipt}");
+    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+
+    let after_const = after
+        .replace("pub const LIMIT: i64 = 1;", "pub const LIMIT: i64 = 2;")
+        .replace("assert_eq!(super::limit(), 1);", "assert_eq!(super::limit(), 2);");
+    let (code, output) = heal(&dir, &after_const, "updates the limit", true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after_const
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_config_list_change_uses_the_short_source_check() {
+    let before = "WORKS = [\"a\"]\n\n\ndef works():\n    return WORKS\n";
+    let after = "WORKS = [\"a\", \"b\"]\n\n\ndef works():\n    return WORKS\n";
+    let dir = python_repo("python-config", &[("script.py", before)]);
+    let (code, output) = heal_file(
+        &dir,
+        &dir.join("script.py"),
+        after,
+        "update config list",
+        true,
+    );
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
+    assert!(output.contains("test=python3 -B -m py_compile 'script.py'"), "{output}");
+    assert!(!output.contains("importlib.util"), "{output}");
+    let receipt = newest_receipt(&dir);
+    assert_eq!(receipt["content_witness"], true, "{receipt}");
+    assert_eq!(fs::read_to_string(dir.join("script.py")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_shell_script_is_syntax_gated() {
     let dir = repo("shell-write", "pub fn f() -> i64 { 1 }\n");
     let target = dir.join("scripts/check.sh");

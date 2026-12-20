@@ -5,6 +5,7 @@
 //! third law.
 
 use rheo_reason::adapter::{identifier as simple, spell_argmin_key};
+use std::path::Path;
 
 /// Explain the function `name` in `source` (a `.py` file).
 pub mod census;
@@ -4178,6 +4179,42 @@ pub fn py_test_command(start: &str) -> String {
     )
 }
 
+/// Whether the project has any Python test file under `dir`. A script project
+/// with no tests uses a short `py_compile` source check instead of starting
+/// unittest only to hit exit 5 and the bare-function fallback.
+fn has_python_test_files(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            if matches!(
+                name.as_str(),
+                ".git" | ".venv" | "__pycache__" | "node_modules" | "target"
+            ) {
+                continue;
+            }
+            if has_python_test_files(&path) {
+                return true;
+            }
+        } else if name.starts_with("test") && name.ends_with(".py") {
+            return true;
+        }
+    }
+    false
+}
+
+fn py_compile_command(file: &Path) -> String {
+    let display = file.to_string_lossy();
+    let quoted = format!("'{}'", display.replace('\'', "'\\''"));
+    format!("python3 -B -m py_compile {quoted}")
+}
+
 impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
     fn name(&self) -> &'static str {
         "Python"
@@ -4206,6 +4243,10 @@ impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
         } else {
             "."
         };
+        if !has_python_test_files(&root.join(start)) {
+            let relative = file.strip_prefix(root).unwrap_or(file);
+            return Some(py_compile_command(relative));
+        }
         Some(py_test_command(start))
     }
 

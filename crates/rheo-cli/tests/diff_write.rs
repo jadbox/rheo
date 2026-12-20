@@ -701,9 +701,7 @@ fn a_check_refuses_a_weak_patch() {
 }
 
 #[test]
-fn a_derive_change_with_a_test_refuses_as_structural() {
-    // A production change outside a function (a derive) with a test is not a
-    // coverage write; it must refuse, never write without a red.
+fn a_derive_change_with_a_test_is_a_content_witness() {
     let before = "use std::fmt;\n\n#[derive(Debug)]\npub struct S;\n\nimpl fmt::Display for S {\n    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {\n        write!(f, \"s\")\n    }\n}\n";
     let after = before.replace("#[derive(Debug)]", "#[derive(Debug, Clone)]");
     let test = "use diff_write_fixture::S;\n\n#[test]\nfn clones() {\n    let _ = S.clone();\n}\n";
@@ -714,16 +712,46 @@ fn a_derive_change_with_a_test_refuses_as_structural() {
         fs::write(dir.join("tests/check.rs"), test).expect("test");
     });
     let (code, output) = heal(&dir, &patch, None, true);
-    assert_eq!(code, Some(1), "{output}");
-    assert!(
-        output.contains("the production change is not inside a function"),
-        "{output}"
-    );
-    assert!(!output.contains("written"), "{output}");
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("red: none (content witness)"), "{output}");
+    assert!(output.contains("written: 2 files"), "{output}");
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
-        before
+        after
     );
+    assert!(dir.join("tests/check.rs").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_top_level_list_change_is_a_content_witness_without_an_inline_shim() {
+    let before = "WORKS = [\"a\"]\n\n\ndef run():\n    return WORKS\n";
+    let after = "WORKS = [\"a\", \"b\"]\n\n\ndef run():\n    return WORKS\n";
+    let dir = py_repo("python-top-level", &[("script.py", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("script.py"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, None, true);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("red: none (content witness)"), "{output}");
+    assert!(output.contains("test: python3 -B -m py_compile 'script.py'"), "{output}");
+    assert!(!output.contains("PY_FUNCTION_HARNESS"), "{output}");
+    assert!(!output.contains("importlib.util"), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("script.py")).expect("read"), after);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_python_top_level_change_with_goal_still_uses_the_content_witness() {
+    let before = "EXAMPLES = [\"a\"]\n";
+    let after = "EXAMPLES = [\"a\", \"b\"]\n";
+    let dir = py_repo("python-top-level-goal", &[("script.py", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("script.py"), after).expect("after");
+    });
+    let (code, output) = heal(&dir, &patch, Some("update examples"), true);
+    assert_eq!(code, Some(0), "{output}");
+    assert_eq!(fs::read_to_string(dir.join("script.py")).expect("read"), after);
     let _ = fs::remove_dir_all(&dir);
 }
 

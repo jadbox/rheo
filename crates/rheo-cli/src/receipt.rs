@@ -1432,6 +1432,7 @@ pub(crate) fn write_heal_receipt(root: &Path, record: serde_json::Value) -> Resu
         serde_json::to_string_pretty(&record).map_err(|error| format!("heal receipt: {error}"))?,
     )
     .map_err(|error| format!("heal receipt write: {error}"))?;
+    crate::gc::auto_prune(root);
     Ok(path.display().to_string())
 }
 

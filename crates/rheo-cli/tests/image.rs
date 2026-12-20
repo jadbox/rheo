@@ -124,7 +124,7 @@ fn assess_reads_an_image_with_the_local_tool() {
 }
 
 #[test]
-fn two_panel_roles_are_refused_while_disabled() {
+fn two_panel_roles_run_on_an_explicit_tile_grid() {
     let (dir, _image, model, mmproj) = fixture("roles");
     let image = dir.join("sheet.png");
     fs::write(&image, PANELS).expect("image");
@@ -147,10 +147,9 @@ fn two_panel_roles_are_refused_while_disabled() {
         .expect("assess");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("accepts one frame per request"), "{text}");
-    assert!(text.contains("two-frame review is disabled"), "{text}");
-    assert!(!capture.exists(), "vision should not run");
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("panels: 2"), "{text}");
+    assert!(capture.exists(), "vision should run on the explicit grid");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -310,7 +309,7 @@ fn an_existing_non_image_is_refused_by_name() {
 }
 
 #[test]
-fn single_frame_panels_are_accepted_and_two_frame_panels_are_refused() {
+fn single_frame_and_tile_grid_panels_are_accepted() {
     let (dir, image, model, mmproj) = fixture("panels");
     let capture = dir.join("panel-args.txt");
     let single = Command::new(binary())
@@ -331,12 +330,14 @@ fn single_frame_panels_are_accepted_and_two_frame_panels_are_refused() {
         + &String::from_utf8_lossy(&single.stderr);
     assert!(single.status.success(), "{text}");
     assert!(!text.contains("panels:"), "{text}");
+    let sheet = dir.join("sheet.png");
+    fs::write(&sheet, PANELS).expect("sheet");
     for panels in ["2", "2x1"] {
         let capture = dir.join(format!("panel-{panels}-args.txt"));
         let output = Command::new(binary())
             .args([
                 "ask",
-                &format!("assess {}", image.display()),
+                &format!("assess {}", sheet.display()),
                 "--panels",
                 panels,
             ])
@@ -349,14 +350,13 @@ fn single_frame_panels_are_accepted_and_two_frame_panels_are_refused() {
             .expect("assess");
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(3), "{panels}: {text}");
-        assert!(text.contains("accepts one frame per request"), "{text}");
-        assert!(text.contains("two-frame review is disabled"), "{text}");
-        assert!(!capture.exists(), "vision should not run for {panels}");
+        assert!(output.status.success(), "{panels}: {text}");
+        assert!(text.contains("panels: 2"), "{panels}: {text}");
+        assert!(capture.exists(), "vision should run for {panels}");
     }
     let env_capture = dir.join("panel-env-args.txt");
     let env_output = Command::new(binary())
-        .args(["ask", &format!("assess {}", image.display())])
+        .args(["ask", &format!("assess {}", sheet.display())])
         .env("RHEO_VISION_SERVER", "0")
         .env("RHEO_VISION_BIN", dir.join("vision.sh"))
         .env("RHEO_VISION_MODEL", &model)
@@ -367,14 +367,13 @@ fn single_frame_panels_are_accepted_and_two_frame_panels_are_refused() {
         .expect("assess");
     let text = String::from_utf8_lossy(&env_output.stdout).into_owned()
         + &String::from_utf8_lossy(&env_output.stderr);
-    assert_eq!(env_output.status.code(), Some(3), "{text}");
-    assert!(text.contains("accepts one frame per request"), "{text}");
-    assert!(!env_capture.exists(), "vision should not run");
+    assert!(env_output.status.success(), "{text}");
+    assert!(env_capture.exists(), "vision should run from RHEO_VISION_PANELS");
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn a_panel_comparison_is_refused_while_two_frames_are_disabled() {
+fn a_panel_comparison_runs_on_the_full_sheet() {
     let (dir, _image, model, mmproj) = fixture("panel-compare");
     let image = dir.join("sheet.png");
     fs::write(&image, PANELS).expect("image");
@@ -398,9 +397,9 @@ fn a_panel_comparison_is_refused_while_two_frames_are_disabled() {
         .expect("assess");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("accepts one frame per request"), "{text}");
-    assert!(!capture.exists(), "vision should not run");
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("mode: pairwise comparison (full sheet)"), "{text}");
+    assert!(capture.exists(), "vision should run on the full sheet");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -518,9 +517,9 @@ fn a_text_only_shared_server_is_refused_by_name() {
 }
 
 #[test]
-fn more_panels_are_refused() {
+fn more_than_four_panels_are_refused() {
     let (dir, image, model, mmproj) = fixture("too-many-panels");
-    for panels in ["2x2", "3", "4x4"] {
+    for panels in ["3", "4x4"] {
         let output = Command::new(binary())
             .args([
                 "ask",
@@ -538,15 +537,16 @@ fn more_panels_are_refused() {
             + &String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(3), "{panels}: {text}");
         assert!(
-            text.contains("accepts one frame per request"),
+            text.contains("labelled tile grid up to 2x2"),
             "{panels}: {text}"
         );
+        assert!(text.contains("2x1, 1x2, or 2x2"), "{panels}: {text}");
     }
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn a_composite_of_multiple_frames_is_refused() {
+fn a_composite_sheet_asks_for_an_explicit_tile_grid_and_then_runs() {
     let (dir, _image, model, mmproj) = fixture("composite");
     let panels = dir.join("panels.png");
     fs::write(&panels, PANELS).expect("panels");
@@ -576,8 +576,30 @@ fn a_composite_of_multiple_frames_is_refused() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
-    assert!(text.contains("accepts one frame per request"), "{text}");
     assert!(text.contains("composite"), "{text}");
+    assert!(text.contains("panels:\"2x2\""), "{text}");
+    let capture = dir.join("tiled-args.txt");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            &format!("assess {}", grid.display()),
+            "--panels",
+            "2x2",
+            "--roles",
+            "tl,tr,bl,br",
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("assess tiled");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("panels: 4"), "{text}");
+    assert!(capture.exists(), "vision should run on the labelled grid");
     let _ = fs::remove_dir_all(&dir);
 }
 

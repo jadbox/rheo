@@ -114,6 +114,7 @@ fn oracle_from(receipt: &Value) -> Value {
             "red_before": receipt.get("worktree_witness").and_then(|w| w.get("red_before")),
             "red_compile": receipt.get("worktree_witness").and_then(|w| w.get("red_compile")),
             "coverage": receipt.get("coverage"),
+            "content_witness": receipt.get("content_witness"),
             "partial": receipt.get("partial"),
             "unchecked": receipt.get("unchecked"),
             "production_unchanged": receipt.get("production_unchanged"),
@@ -144,6 +145,7 @@ fn oracle_from(receipt: &Value) -> Value {
             "suite_cancelled": receipt.get("suite_cancelled"),
             "red_stderr": red_stderr,
             "coverage": receipt.get("coverage"),
+            "content_witness": receipt.get("content_witness"),
             "new_surface": receipt.get("red_new_surface"),
         });
     }
@@ -363,6 +365,10 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
     let test = value.get("test").and_then(Value::as_str);
     let test_source = value.get("test_source").and_then(Value::as_str);
     let red = value.get("red").and_then(Value::as_str);
+    let content_witness = value
+        .get("content_witness")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let witness = value
         .get("worktree_witness")
         .filter(|witness| !witness.is_null())
@@ -407,17 +413,29 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
     } else if refused {
         "not applied: the write was refused; see warnings and next".to_string()
     } else if semantics == Some("diff/v1") {
-        format!(
-            "patch accepted: test `{}` outcome {}",
-            test.unwrap_or("provided suite"),
-            outcome.unwrap_or(if red == Some("confirmed") {
-                "red-before confirmed"
-            } else {
-                "witness recorded"
-            })
-        )
+        if content_witness || red == Some("none (content witness)") {
+            format!(
+                "patch accepted: content witness; suite `{}` passed (top-level/doc change; no red-before required)",
+                test.unwrap_or("provided suite")
+            )
+        } else {
+            format!(
+                "patch accepted: test `{}` outcome {}",
+                test.unwrap_or("provided suite"),
+                outcome.unwrap_or(if red == Some("confirmed") {
+                    "red-before confirmed"
+                } else {
+                    "witness recorded"
+                })
+            )
+        }
     } else if let Some(outcome) = outcome {
-        if outcome == "passed" && red_compile {
+        if outcome == "passed" && (content_witness || red == Some("none (content witness)")) {
+            format!(
+                "accepted: content witness; suite `{}` passed (top-level/doc change; no red-before required)",
+                test.unwrap_or("derived suite")
+            )
+        } else if outcome == "passed" && red_compile {
             "accepted with a compile-only red-before on a new symbol; the suite proves compilation and current tests, but the test could not run against the reverted production"
                 .to_string()
         } else if outcome == "passed" && red_before == Some("confirmed") {
@@ -708,6 +726,7 @@ pub fn from_preview(preview: &Value) -> Value {
         "resolution": preview.get("oracle"),
         "tree": preview.get("tree"),
         "red": preview.get("red"),
+        "content_witness": preview.get("content_witness"),
         "goal_check": preview.get("goal_check"),
         "checks": preview.get("checks"),
         "shape": preview.get("shape"),

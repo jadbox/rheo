@@ -14,27 +14,17 @@ const DEFAULT_TIMEOUT: u64 = 180;
 /// one-second frames. A longer clip refuses; trim it first.
 const MAX_VIDEO_SECONDS: f64 = 4.0;
 const MAX_VIDEO_FRAMES: usize = 4;
-/// Two-frame panel review is implemented below but disabled for now. Flip this
-/// switch to re-enable two-frame strips, roles, and comparison prompts; the
-/// active request limit follows it.
-const TWO_FRAME_PANELS_ENABLED: bool = false;
-pub(crate) const MAX_FRAMES_PER_REQUEST: usize = if TWO_FRAME_PANELS_ENABLED { 2 } else { 1 };
+/// One image or one explicit labelled tile grid up to 2x2; multiple media
+/// files are still refused. Auto-detected contact sheets must name `panels`.
+pub(crate) const MAX_FRAMES_PER_REQUEST: usize = 4;
 const IMAGE_MAX_TOKENS: u32 = 2048;
 
 pub(crate) fn panel_limit() -> &'static str {
-    if TWO_FRAME_PANELS_ENABLED {
-        "Rheo image assessment accepts one or two frames max per request"
-    } else {
-        "Rheo image assessment accepts one frame per request (two-frame review is disabled)"
-    }
+    "Rheo image assessment accepts one image or a labelled tile grid up to 2x2 per request"
 }
 
 pub(crate) fn panel_choices() -> &'static str {
-    if TWO_FRAME_PANELS_ENABLED {
-        "1, 2, or 2x1"
-    } else {
-        "1"
-    }
+    "1, 2x1, 1x2, or 2x2"
 }
 
 const ROLE: &str =
@@ -330,11 +320,10 @@ fn generic_question(question: &str) -> bool {
     )
 }
 
-/// A comparison question across a two-panel sheet uses the full sheet once, so
-/// both panels are visible; independent panel assessment keeps crops separate.
-/// A comparison prompt asks the model to judge multiple frames in one call.
-/// Images are reviewed individually; the calling agents compare the returned
-/// descriptions instead.
+/// A comparison question on an explicit tile grid uses the full sheet once,
+/// so every panel is visible; independent panel assessment keeps crops
+/// separate. A single-frame image keeps the one-image-at-a-time comparison
+/// refusal; agents can compare descriptions across calls.
 fn denies_comparison_prompt(question: &str) -> bool {
     let lower = question.to_ascii_lowercase();
     lower.contains("side by side")
@@ -453,6 +442,10 @@ fn push_context(
         let side = match (index, count) {
             (1, 2) => "left",
             (2, 2) => "right",
+            (1, 4) => "top-left",
+            (2, 4) => "top-right",
+            (3, 4) => "bottom-left",
+            (4, 4) => "bottom-right",
             _ => "selected",
         };
         prompt.push_str(&format!(
@@ -554,24 +547,97 @@ fn push_review_rules(prompt: &mut String, question: &str) {
     }
 }
 
+fn grid_labels(grid: Grid) -> Vec<&'static str> {
+    match (grid.cols, grid.rows) {
+        (2, 1) => vec!["LEFT", "RIGHT"],
+        (1, 2) => vec!["TOP", "BOTTOM"],
+        (2, 2) => vec!["TOP-LEFT", "TOP-RIGHT", "BOTTOM-LEFT", "BOTTOM-RIGHT"],
+        _ => vec!["FRAME"],
+    }
+}
+
+fn grid_label_list(grid: Grid) -> String {
+    let labels = grid_labels(grid);
+    if labels.len() == 2 {
+        format!("{} or {}", labels[0], labels[1])
+    } else {
+        labels.join(", ")
+    }
+}
+
 fn push_comparison_context(
     prompt: &mut String,
     dimensions: Option<(u32, u32)>,
     grid: Grid,
     roles: &[String],
 ) {
+    if grid.cols == 2 && grid.rows == 1 {
+        if let Some((width, height)) = dimensions {
+            let cell_width = width / grid.cols.max(1) as u32;
+            let left = roles.first().map(String::as_str).unwrap_or("left panel");
+            let right = roles.get(1).map(String::as_str).unwrap_or("right panel");
+            prompt.push_str(&format!(
+                "Image size: {width}x{height} (width={width}px, height={height}px). This is a two-panel comparison sheet: both panels are visible. LEFT panel (x=0..{cell_width}) role: `{left}`. RIGHT panel (x={cell_width}..{width}) role: `{right}`. Compare the panels directly; name each side as LEFT or RIGHT and cite boxes in full-image pixels. Do not merge both panels into one scene.\n\n"
+            ));
+        } else if !roles.is_empty() {
+            prompt.push_str(&format!(
+                "This is a two-panel comparison sheet: LEFT role `{}`, RIGHT role `{}`. Both panels are visible; compare them directly and name each side.\n\n",
+                roles.first().map(String::as_str).unwrap_or("left panel"),
+                roles.get(1).map(String::as_str).unwrap_or("right panel"),
+            ));
+        }
+        return;
+    }
+    let labels = grid_labels(grid);
+    let names = grid_label_list(grid);
     if let Some((width, height)) = dimensions {
         let cell_width = width / grid.cols.max(1) as u32;
-        let left = roles.first().map(String::as_str).unwrap_or("left panel");
-        let right = roles.get(1).map(String::as_str).unwrap_or("right panel");
+        let cell_height = height / grid.rows.max(1) as u32;
+        let mut parts = Vec::new();
+        for row in 0..grid.rows {
+            for col in 0..grid.cols {
+                let index = row * grid.cols + col;
+                let label = labels.get(index).copied().unwrap_or("TILE");
+                let x1 = col as u32 * cell_width;
+                let x2 = if col + 1 == grid.cols {
+                    width
+                } else {
+                    (col as u32 + 1) * cell_width
+                };
+                let y1 = row as u32 * cell_height;
+                let y2 = if row + 1 == grid.rows {
+                    height
+                } else {
+                    (row as u32 + 1) * cell_height
+                };
+                let role = roles
+                    .get(index)
+                    .map(|role| format!(" role: `{role}`"))
+                    .unwrap_or_default();
+                parts.push(format!(
+                    "{label} (x={x1}..{x2}, y={y1}..{y2}){role}"
+                ));
+            }
+        }
         prompt.push_str(&format!(
-            "Image size: {width}x{height} (width={width}px, height={height}px). This is a two-panel comparison sheet: both panels are visible. LEFT panel (x=0..{cell_width}) role: `{left}`. RIGHT panel (x={cell_width}..{width}) role: `{right}`. Compare the panels directly; name each side as LEFT or RIGHT and cite boxes in full-image pixels. Do not merge both panels into one scene.\n\n"
+            "Image size: {width}x{height} (width={width}px, height={height}px). This is a {}x{} labelled comparison sheet: all {} panels are visible. {}. Compare the panels directly; name each panel as {names} and cite boxes in full-image pixels. Do not merge the panels into one scene.\n\n",
+            grid.cols, grid.rows, grid.count(), parts.join("; ")
         ));
     } else if !roles.is_empty() {
+        let parts = labels
+            .iter()
+            .enumerate()
+            .map(|(index, label)| {
+                format!(
+                    "{label} role `{}`",
+                    roles.get(index).map(String::as_str).unwrap_or(label)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         prompt.push_str(&format!(
-            "This is a two-panel comparison sheet: LEFT role `{}`, RIGHT role `{}`. Both panels are visible; compare them directly and name each side.\n\n",
-            roles.first().map(String::as_str).unwrap_or("left panel"),
-            roles.get(1).map(String::as_str).unwrap_or("right panel"),
+            "This is a {}x{} labelled comparison sheet: {parts}. All panels are visible; compare them directly and name each panel as {names}.\n\n",
+            grid.cols, grid.rows
         ));
     }
 }
@@ -608,11 +674,11 @@ fn build_comparison_review_prompt(
     prompt.push_str("\n\n");
     push_comparison_context(&mut prompt, dimensions, grid, roles);
     let question = question.trim();
-    push_answer_requirement(
-        &mut prompt,
-        question,
-        "review section below; compare the panels side by side and name each side as LEFT or RIGHT",
+    let labels = grid_label_list(grid);
+    let requirement = format!(
+        "review section below; compare the panels and name each panel as {labels}"
     );
+    push_answer_requirement(&mut prompt, question, &requirement);
     prompt.push_str(REVIEW_SECTIONS);
     push_review_rules(&mut prompt, question);
     prompt
@@ -763,9 +829,8 @@ impl Grid {
     }
 }
 
-/// Parse a panel grid string. The two-frame shape (2 or 2x1) stays parsed so
-/// it can be re-enabled with `TWO_FRAME_PANELS_ENABLED`; while the switch is
-/// off the active frame limit rejects it by name.
+/// Parse an explicit tile grid: 1, 2/2x1, 1x2, or 2x2. An explicit grid is
+/// the caller's tile option for a contact sheet/comparison image.
 pub(crate) fn parse_panel_grid(value: &str) -> Result<Grid, String> {
     let value = value.trim();
     let (cols, rows) = match value.split_once('x').or_else(|| value.split_once('X')) {
@@ -783,16 +848,7 @@ pub(crate) fn parse_panel_grid(value: &str) -> Result<Grid, String> {
     };
     let cols = parse(cols)?;
     let rows = parse(rows)?;
-    // Panel review is implemented up to a two-frame strip, left to right; the
-    // active frame limit below disables two frames when the switch is off.
-    if cols < 1 || rows < 1 || cols > 2 || rows > 1 {
-        return Err(format!(
-            "{}: `panels` got `{value}` (use {})",
-            panel_limit(),
-            panel_choices()
-        ));
-    }
-    if cols * rows > MAX_FRAMES_PER_REQUEST {
+    if cols < 1 || rows < 1 || cols > 2 || rows > 2 || cols * rows > MAX_FRAMES_PER_REQUEST {
         return Err(format!(
             "{}: `panels` got `{value}` (use {})",
             panel_limit(),
@@ -981,7 +1037,7 @@ fn run(
     region: Option<Region>,
     roles: &[String],
 ) -> Result<ExitCode, String> {
-    if denies_comparison_prompt(question) {
+    if grid.count() <= 1 && denies_comparison_prompt(question) {
         return Err(COMPARISON_DENIED.to_string());
     }
     let mut file = PathBuf::from(path);
@@ -1020,14 +1076,13 @@ fn run(
     let _lease = lease;
     let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
     let dimensions = dimensions(&bytes);
-    if let Some((cols, rows)) = composite_grid(&file, dimensions) {
-        let frames = cols * rows;
-        if frames > MAX_FRAMES_PER_REQUEST {
-            return Err(format!(
-                "image appears to be a composite of multiple frames (at least {frames} detected: {cols}x{rows}); {} — split it into single-frame images first",
-                panel_limit()
-            ));
-        }
+    if let Some((cols, rows)) = composite_grid(&file, dimensions)
+        && grid.count() <= 1
+        && cols * rows > 1
+    {
+        return Err(format!(
+            "image appears to be a composite of multiple frames ({cols}x{rows} detected); pass `panels:\"{cols}x{rows}\"` (and optional `roles`) to assess the labelled grid as one image, or split it into single-frame images"
+        ));
     }
     if let Some(region) = region {
         if grid.count() > 1 {
@@ -1068,11 +1123,7 @@ fn run(
         );
     }
     if !roles.is_empty() {
-        return Err(if TWO_FRAME_PANELS_ENABLED {
-            "`--roles` needs panels (use --panels N or COLSxROWS)".to_string()
-        } else {
-            "`--roles` is for two-frame panels, which are disabled; only one frame is accepted per request".to_string()
-        });
+        return Err("`--roles` needs an explicit tile grid (use --panels 2x1, 1x2, or 2x2)".to_string());
     }
     let (assessment, boxes) = assess_image(
         &file, dimensions, question, None, &backend, timeout, region, None,
@@ -2827,7 +2878,7 @@ fn detect_composite_grid(width: usize, height: usize, rgb: &[u8]) -> Option<(usi
                 continue;
             }
             let frames = cols * rows;
-            if frames <= MAX_FRAMES_PER_REQUEST || frames > 64 {
+            if frames <= 1 || frames > 64 {
                 continue;
             }
             if let Some((bc, br)) = best
@@ -3120,18 +3171,44 @@ mod tests {
     }
 
     #[test]
-    fn single_frame_panels_are_accepted_and_two_frame_panels_stay_disabled() {
+    fn explicit_tile_grids_accept_up_to_two_by_two_and_reject_bigger() {
         assert_eq!(parse_panel_grid("1"), Ok(Grid::ONE));
         assert_eq!(parse_panel_grid("1x1"), Ok(Grid::ONE));
-        for value in ["2", "2x1", "2X1", "3", "2x2"] {
+        assert_eq!(parse_panel_grid("2"), Ok(Grid { cols: 2, rows: 1 }));
+        assert_eq!(parse_panel_grid("2x1"), Ok(Grid { cols: 2, rows: 1 }));
+        assert_eq!(parse_panel_grid("1x2"), Ok(Grid { cols: 1, rows: 2 }));
+        assert_eq!(parse_panel_grid("2x2"), Ok(Grid { cols: 2, rows: 2 }));
+        for value in ["3", "3x1", "4x4"] {
             let error = parse_panel_grid(value).expect_err(value);
-            assert!(error.contains("accepts one frame per request"), "{error}");
-            assert!(error.contains("two-frame review is disabled"), "{error}");
+            assert!(error.contains("labelled tile grid up to 2x2"), "{error}");
+            assert!(error.contains("2x1, 1x2, or 2x2"), "{error}");
         }
     }
 
     #[test]
-    fn two_frame_prompt_logic_is_retained_behind_the_disabled_switch() {
+    fn a_two_by_two_comparison_prompt_names_all_four_panels() {
+        let grid = Grid { cols: 2, rows: 2 };
+        let roles = vec![
+            "source".to_string(),
+            "render".to_string(),
+            "lighting".to_string(),
+            "detail".to_string(),
+        ];
+        let prompt = build_comparison_review_prompt(
+            "Compare the panels for seams.",
+            Some((128, 64)),
+            grid,
+            &roles,
+        );
+        for label in ["TOP-LEFT", "TOP-RIGHT", "BOTTOM-LEFT", "BOTTOM-RIGHT"] {
+            assert!(prompt.contains(label), "{prompt}");
+        }
+        assert!(prompt.contains("role: `lighting`"), "{prompt}");
+        assert!(prompt.contains("2x2 labelled comparison sheet"), "{prompt}");
+    }
+
+    #[test]
+    fn two_panel_prompt_names_both_sides_and_roles() {
         let grid = Grid { cols: 2, rows: 1 };
         let roles = vec!["source".to_string(), "render".to_string()];
         let prompt =

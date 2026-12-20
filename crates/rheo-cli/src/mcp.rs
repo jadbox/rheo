@@ -316,6 +316,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
 
 fn serve_stdio() -> Result<ExitCode, String> {
     install_stdio_shutdown();
+    crate::gc::gc_startup(Path::new("."));
     let mut stdout = io::stdout();
     let mut sessions = SessionCache::default();
     let mut buffer: Vec<u8> = Vec::new();

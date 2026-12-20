@@ -849,6 +849,7 @@ fn apply_inner(
         recorded_witness.as_ref(),
     )?;
     record_plan_outcome(plan, spec_id.as_deref(), "verified", Some(&receipt));
+    crate::gc::auto_prune(&root);
     Ok(PlanApplied {
         plan_id: plan.plan_id.clone(),
         plan_hash: plan.plan_hash.clone(),

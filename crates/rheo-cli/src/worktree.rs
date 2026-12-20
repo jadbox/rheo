@@ -18,6 +18,7 @@ impl Worktree {
     /// `tag` names the caller (`diff`, `proposal`); `key` makes the path
     /// deterministic for one input.
     pub(crate) fn new(root: &Path, rev: &str, tag: &str, key: &str) -> Result<Self, String> {
+        let _ = crate::gc::gc_stale_worktrees(root);
         let name = format!(
             "rheo-{tag}-{}-{:016x}",
             std::process::id(),

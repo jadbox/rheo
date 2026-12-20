@@ -307,7 +307,13 @@ never silently green.
 - **Workspace state:** `.rheo/plans/` receipts, `.rheo/undo/` session backups,
   `.rheo/reports/` test reports, `.rheo/heal/` receipts; all local and safe to
   inspect before deleting. `rheo undo --root DIR` restores the latest session
-  plan only when post-plan hashes still match.
+  plan only when post-plan hashes still match. `rheo gc [--root DIR] [--keep N]
+  [--max-age-days N] [--dry-run] [--json]` removes stale staging worktrees,
+  dead temp files, and old undo/proposal/heal/plan state while keeping the
+  latest `keep` backups per session and the parent-plan chain retained plan
+  receipts reference. MCP startup runs a full GC and each write auto-prunes
+  undo/proposal/heal backups; plan receipts stay small and are pruned at
+  startup/manual GC.
 - **Service state/cache:** `$XDG_STATE_HOME/rheo` or `~/.local/state/rheo`;
   `rheo serve clear` resets documents/reader cache as named.
 - **Trace logs:** `~/.cache/rheo/trace/` (one JSONL event per request plus raw
@@ -579,9 +585,9 @@ global inspection slots bound llama.cpp calls across processes. OpenAI
 `file`/`input_file` image parts; the service saves them under `uploads/`,
 inherits them for follow-ups, and routes them to the same advisory two-pass
 review. Remote image URLs are refused rather than fetched. One frame per
-request is accepted; two-frame panel review is disabled for now, and a tiled
-composite over one frame refuses. This is advisory observation, never attested
-reasoning.
+request is accepted by the chat attachment path; a tiled composite refuses
+unless an explicit panel grid is selected through CLI/MCP. This is advisory
+observation, never attested reasoning.
 
 ## Two hemispheres, one agent
 
@@ -904,6 +910,7 @@ nothing is written without `--write` (CLI) or `change` with `write:true` (MCP).
 | Compound answer/edit/fix/generate/verify | `rheo move --root DIR "<steps>"` | 0/1/3 |
 | Learn or inspect models | `rheo train library`; `rheo model verify\|movement\|unfold` | 0/1/3 |
 | What is in this image or clip? | `rheo ask "assess shot.png"` / `"assess clip.mp4"` | 0/3 |
+| Prune stale worktrees and old `.rheo` backups | `rheo gc [--dry-run]` | 0/3 |
 
 `ask` routes read prompts: `report`, `explain`, `check`, `audit`, `simplify`,
 `compact`, image, and prose. `@path` names a document target:
@@ -1026,10 +1033,15 @@ rheo overview src/lib.rs
   `finding` = a two-citation mismatch; `unread` = the suite is the only witness.
 - **Scope.** An integration file runs `--test stem`; a `src` file runs
   `--lib`/`--bins`, narrowed to changed `#[test]` functions when there are
-  any. A test-only diff is `coverage`, not a repair. An existing `.py` write
+  any. A test-only diff is `coverage`, not a repair. Top-level/doc edits
+  (`const`, `pub use`, script config lists, comments/docstrings) are a plain
+  **content witness**: syntax/gate checks plus a green suite, receipt
+  `red: none (content witness)`, no fake red-before. An existing `.py` write
   runs the changed functions' `Raises:` contract, checks an explicit goal
   against the body/docstring, runs `unittest` (with a bare pytest-style
-  fallback), and requires red-before; a new `.py` file is syntax-gated.
+  fallback) when test files exist, and requires red-before; a project with no
+  Python test files uses the short `python3 -B -m py_compile <file>` source
+  check instead of the inline test shim. A new `.py` file is syntax-gated.
   TypeScript existing whole-file and diff writes run the same red-before gate
   with `node --test`; Python also supports `rebuild`. `.sh`/`.bash` writes use
   a syntax-only `bash -n` gate (receipt `red: none (syntax)`). The diff write
@@ -1037,8 +1049,10 @@ rheo overview src/lib.rs
   A new file needs no working-tree snapshot; when the edited file itself is
   dirty, the gate auto-snapshots that target (`dirty-snapshot`) while refusing
   to pull unrelated dirty files in silently; pass `snapshot_files` to overlay
-  those explicitly. MCP follow-up hints are bounded to changed functions and
-  skip oversized scans.
+  those explicitly. Multi-edit patches use git's minimal line diff for the
+  receipt `diff_summary` (a two-line edit reports `+2/-2`, not whole-file
+  counts). MCP follow-up hints are bounded to changed functions and skip
+  oversized scans.
 - **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
   scope); `2` is a contradiction. Each names a next step; JSON carries `next`.
 
@@ -1130,8 +1144,9 @@ comparison; markdown skips the optimize follow-up. A successful write reports
 the actual undo backup directory, `restore: rheo undo --root <root>`, and the
 plan receipt; `optimize` previews/applies a code fold, dead cut, or prose
 condensation (`write`); `generate_code` exposes `document` or `prompt`, `root`,
-and `write` for cited additive codegen; `inspect_media` assesses an image or
-short video; `undo` restores the latest session plan; `gate` witnesses a
+and `write` for cited additive codegen; `inspect_media` assesses one image,
+labelled tile grid (explicit `panels` + optional `roles`), or short video;
+`undo` restores the latest session plan; `gate` witnesses a
 working diff/patch or applied `plan`, and verifies a persisted `receipt` or
 plan (`receipt`). Compatibility tool names still resolve, and `rheo-`/`rheo_`
 aliases resolve to the same operations; `RHEO_BIN` remains the explicit
@@ -1267,13 +1282,16 @@ anchored to visible cues (palette, lighting, materials, era cues). Two global
 llama.cpp inspection slots bound concurrent CLI/MCP/service calls; a queued
 call waits in FIFO order.
 
-A question with an image is the focus (`assess <path> for clipping`). One frame
-per request is accepted: two-frame panel review (`--panels 2`/`2x1`, `--roles`,
-and comparison prompts) is kept in the code but disabled for now and refuses by
-name. `--panels 1` is the single-frame default; `--region x1,y1,x2,y2` scopes
-one box. Higher panel counts refuse, and a fast grid check refuses a tiled
-composite of multiple frames (MCP `panels` above one also refuses instead of
-silently dropping it). MCP `inspect_media` is the shortcut.
+A question with an image is the focus (`assess <path> for clipping`). One image
+file per request is accepted; an explicit tile grid (`--panels 2`/`2x1`,
+`1x2`, or `2x2`, with optional `--roles` up to four names and MCP `panels`/
+`roles`) may be a contact sheet or comparison image. On an explicit grid, the
+full sheet is assessed once for comparison questions (`mode: pairwise
+comparison`) or each crop is assessed separately; single-frame comparison
+prompts still refuse. `--panels 1` is the single-frame default; `--region
+x1,y1,x2,y2` scopes one box. Higher panel counts refuse, and a fast grid check
+auto-detects a tiled composite and names the exact `panels:"COLSxROWS"` option
+instead of silently dropping frames. MCP `inspect_media` is the shortcut.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
 optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.

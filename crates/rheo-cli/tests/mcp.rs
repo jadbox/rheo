@@ -2080,7 +2080,7 @@ fn rheo_inspect_img_accepts_a_question() {
 }
 
 #[test]
-fn mcp_refuses_multi_frame_panels_while_disabled() {
+fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .env("RHEO_MCP_LOG", "0")
@@ -2092,15 +2092,7 @@ fn mcp_refuses_multi_frame_panels_while_disabled() {
     let mut stdin = child.stdin.take().expect("stdin");
     for request in [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
-        json!({
-            "jsonrpc":"2.0",
-            "id":2,
-            "method":"tools/call",
-            "params":{
-                "name":"inspect_media",
-                "arguments":{"path":"sheet.png","panels":2}
-            }
-        }),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
         json!({
             "jsonrpc":"2.0",
             "id":3,
@@ -2108,6 +2100,15 @@ fn mcp_refuses_multi_frame_panels_while_disabled() {
             "params":{
                 "name":"inspect_media",
                 "arguments":{"path":"sheet.png","panels":4}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":4,
+            "method":"tools/call",
+            "params":{
+                "name":"inspect_media",
+                "arguments":{"path":"sheet.png","panels":"4x4"}
             }
         }),
     ] {
@@ -2121,15 +2122,27 @@ fn mcp_refuses_multi_frame_panels_while_disabled() {
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("json response"))
         .collect();
-    for id in [2, 3] {
+    let tools = responses
+        .iter()
+        .find(|response| response["id"] == 2)
+        .expect("tools");
+    let inspect = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "inspect_media")
+        .expect("inspect_media");
+    assert_eq!(inspect["inputSchema"]["properties"]["panels"]["type"], json!(["string", "integer"]));
+    assert_eq!(inspect["inputSchema"]["properties"]["roles"]["type"], "array");
+    for id in [3, 4] {
         let response = responses
             .iter()
             .find(|response| response["id"] == id)
             .expect("response");
         let message = response["error"]["message"].as_str().unwrap_or_default();
         assert!(
-            message.contains("accepts one frame per request")
-                && message.contains("two-frame review is disabled"),
+            message.contains("labelled tile grid up to 2x2")
+                && message.contains("2x1, 1x2, or 2x2"),
             "{response}"
         );
     }
@@ -3359,6 +3372,66 @@ fn change_edits_refuses_bad_shell_syntax_without_partial_writes() {
     assert!(text.contains("bash syntax"), "{text}");
     assert_eq!(std::fs::read_to_string(&lib).expect("lib"), before);
     assert!(!dir.join("scripts/bad.sh").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn change_edits_top_level_const_is_a_content_witness_with_minimal_stats() {
+    let dir = git_crate("multi-top-level");
+    let lib = dir.join("src/lib.rs");
+    let response = {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .env("RHEO_MCP_LOG", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"change","arguments":{
+                    "root": dir.to_string_lossy(),
+                    "write": true,
+                    "edits": [{
+                        "path": "src/lib.rs",
+                        "old_string": "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {",
+                        "new_string": "/// Adds a bonus constant.\npub const BONUS: i64 = 0;\n\n/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {"
+                    }]
+                }}
+            })
+        )
+        .expect("request");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+            .find(|response| response["id"] == 1)
+            .expect("response")
+    };
+    let result = &response["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    let structured = &result["structuredContent"];
+    assert_eq!(structured["status"], "written", "{structured}");
+    assert_eq!(
+        structured["report"]["accepted"]["status"], "accepted",
+        "{structured}"
+    );
+    assert_eq!(
+        structured["report"]["oracle"]["content_witness"], true,
+        "{structured}"
+    );
+    let diff = &structured["report"]["diff_summary"];
+    assert_eq!(diff["added"], 3, "{structured}");
+    assert_eq!(diff["removed"], 0, "{structured}");
+    let written = std::fs::read_to_string(&lib).expect("lib");
+    assert!(written.contains("pub const BONUS: i64 = 0;"), "{written}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

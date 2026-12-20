@@ -32,6 +32,7 @@ mod domain_answer;
 mod feature_review;
 mod fix;
 mod gate;
+mod gc;
 mod generate;
 mod image;
 mod insight;
@@ -325,6 +326,7 @@ fn run() -> Result<ExitCode, String> {
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
         Some("gate") => return gate::gate_command(&raw[1..]),
+        Some("gc") => return gc::gc_command(&raw[1..]),
         Some("optimize") => return optimize::optimize_command(&raw[1..]),
         Some("generate") => return generate::command(&raw[1..]),
         Some("summarize") => return summary::summary_command(&raw[1..]),
@@ -1221,6 +1223,7 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         "ledger" => library::ledger_command(&help),
         "serve" => rheo_serve::cli_command(&help),
         "undo" => undo::undo_command(&help),
+        "gc" => gc::gc_command(&help),
         "receipt" => receipt::receipt_command(&help),
         "heal" => receipt::heal_command(&help),
         "demo" => demo::demo_command(&help),
@@ -1279,6 +1282,7 @@ Library:
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]
   rheo undo [--root DIR] [--session ID] [--json]
+  rheo gc [--root DIR] [--keep N] [--max-age-days N] [--dry-run] [--json]
 
 Other:
   rheo doctor [--fix]                  check tools and lexicons; --fix fetches them
