@@ -1590,3 +1590,33 @@ tier, scope, interval, or order level.
   `compaction_prompts` condense test, `operations` unit **16**; clippy
   `-D warnings` clean for `rheo-cli`, `rheo-host`, `rheo-py`,
   `rheo-simplify`.
+
+- `[x]` **V11.16 — Symbol+hash edits, change-impact panel, ranked hints +
+  symbol-targeted oracle.** First three code-editing bets (no LSP refactor
+  verbs):
+  - `change` accepts `symbol` (with `path`, or `path::name`) plus `content`
+    to replace the symbol declaration/body slice (leading doc comments and
+    attributes included), or symbol-scoped `old_string`+`new_string`; works
+    top-level and in `edits[]`. `expect_hashes` guards `path:function`
+    bodies; ambiguous symbols list qualified candidates with line ranges and
+    hashes, missing symbols list available/closest names. `old_string` misses
+    now include nearest-line snippets (including whitespace-only matches) and
+    duplicate matches list their line numbers.
+  - Focused `read` (`function`) returns an `impact` panel (source
+    references, test mentions, doc mentions with locations and counts,
+    labelled `identifier-scan`) plus rendered insights and a next read for the
+    first test mention; `grep` attaches compact `impacts` for up to three
+    matched symbols; `change` previews add `report.change_impact` and render
+    `change impact:` lines.
+  - `follow_up.hints` carry `rank`/`priority`/`why`, are sorted high→low,
+    cover cross-file impact and generalize coverage to supported code
+    languages, and expose executable `apply` tool calls for rewrites,
+    findings, coverage, and impact hints. Derived Rust suites narrow to
+    covering test functions (inline and `tests/` integration) in content and
+    diff gates instead of running the whole crate.
+  Falsifiers: `rheo-host --lib insight` **6**, `write_report` **12**,
+  `rheo-cli --bin rheo operations` **17** (symbol, ambiguity, near-match),
+  `mcp` **46** (symbol+hash preview/write, impact panel, ranked hints, oracle
+  filter), `content_gate` **35** (targeted covering test), `diff_write` **28**,
+  `structured_write` **8**, `preview` **11**; clippy `-D warnings` clean for
+  `rheo-cli`, `rheo-host`, `rheo-code`.

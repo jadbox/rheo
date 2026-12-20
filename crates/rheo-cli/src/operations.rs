@@ -67,6 +67,7 @@ pub(crate) struct ReviewArgs {
 #[derive(Clone, Debug)]
 pub(crate) struct EditArgs {
     pub path: Option<String>,
+    pub symbol: Option<String>,
     pub content: String,
     pub old_string: Option<String>,
     pub new_string: Option<String>,
@@ -90,6 +91,7 @@ pub(crate) struct EditArgs {
 #[derive(Clone, Debug)]
 pub(crate) struct EditOp {
     pub path: String,
+    pub symbol: Option<String>,
     pub content: Option<String>,
     pub old_string: Option<String>,
     pub new_string: Option<String>,
@@ -235,32 +237,35 @@ impl Operation {
                     "create refused: {path} already exists; omit create or edit it"
                 ));
             }
-            let content = match (&args.old_string, &args.new_string) {
-                (Some(old), Some(new)) => {
-                    let path = args
-                        .path
-                        .as_deref()
-                        .ok_or_else(|| "`path` is required for an old/new replacement".to_string())?;
-                    let source = std::fs::read_to_string(path)
-                        .map_err(|error| format!("edit: {path}: {error}"))?;
-                    let matches = source.matches(old).count();
-                    if matches == 0 {
-                        return Err(format!(
-                            "old_string was not found in {path}; read the file and retry with the exact current text"
-                        ));
+            let content = if let Some(symbol) = &args.symbol {
+                let path = args
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| "`path` is required for a symbol edit".to_string())?;
+                let source = std::fs::read_to_string(path)
+                    .map_err(|error| format!("edit: {path}: {error}"))?;
+                let whole = (args.old_string.is_none()).then_some(args.content.as_str());
+                apply_symbol_edit(
+                    &source,
+                    Path::new(path),
+                    symbol,
+                    whole,
+                    args.old_string.as_deref(),
+                    args.new_string.as_deref(),
+                    args.replace_all,
+                )?
+            } else {
+                match (&args.old_string, &args.new_string) {
+                    (Some(old), Some(new)) => {
+                        let path = args.path.as_deref().ok_or_else(|| {
+                            "`path` is required for an old/new replacement".to_string()
+                        })?;
+                        let source = std::fs::read_to_string(path)
+                            .map_err(|error| format!("edit: {path}: {error}"))?;
+                        replace_with_diagnostics(&source, path, old, new, args.replace_all)?
                     }
-                    if matches > 1 && !args.replace_all {
-                        return Err(format!(
-                            "old_string matches {matches} times in {path}; include more context or set replace_all:true"
-                        ));
-                    }
-                    if args.replace_all {
-                        source.replace(old, new)
-                    } else {
-                        source.replacen(old, new, 1)
-                    }
+                    _ => args.content.clone(),
                 }
-                _ => args.content.clone(),
             };
             let proposed = content_file(&content)?;
             let mut cli = if args.is_patch {
@@ -872,6 +877,9 @@ fn parse_edit_op(value: &Value, index: usize) -> Result<EditOp, String> {
     let path = optional_text(value, "path")
         .or_else(|| optional_text(value, "filePath"))
         .ok_or_else(|| format!("{label}: `path` is required"))?;
+    let symbol = optional_text(value, "symbol")
+        .map(|symbol| symbol.trim().to_string())
+        .filter(|symbol| !symbol.is_empty());
     let content = object
         .get("content")
         .and_then(Value::as_str)
@@ -898,7 +906,12 @@ fn parse_edit_op(value: &Value, index: usize) -> Result<EditOp, String> {
     }
     if old_string.is_some() != new_string.is_some() {
         return Err(format!(
-            "{label}: `old_string` and `new_string` must be given together"
+            "{label}: `old_string` and `new_string` must be given together{}",
+            if symbol.is_some() {
+                " (or give `content` with `symbol` to replace the whole symbol)"
+            } else {
+                ""
+            }
         ));
     }
     if old_string.as_deref() == Some("") {
@@ -909,13 +922,14 @@ fn parse_edit_op(value: &Value, index: usize) -> Result<EditOp, String> {
             "{label}: `content` is required, or give `old_string` and `new_string`"
         ));
     }
-    if create && old_string.is_some() {
+    if create && (old_string.is_some() || symbol.is_some()) {
         return Err(format!(
             "{label}: `create` applies to a whole-file `content` edit"
         ));
     }
     Ok(EditOp {
         path,
+        symbol,
         content,
         old_string,
         new_string,
@@ -959,6 +973,7 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
     if !edits.is_empty() {
         return Ok(EditArgs {
             path: None,
+            symbol: None,
             content: String::new(),
             old_string: None,
             new_string: None,
@@ -996,13 +1011,47 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         optional_bool(arguments, "replace_all") || optional_bool(arguments, "replaceAll");
     let create = optional_bool(arguments, "create");
     let snapshot_files = parse_snapshot_files(arguments);
-    let path = optional_text(arguments, "path").or_else(|| optional_text(arguments, "filePath"));
     let base = optional_text(arguments, "base");
+    let raw_symbol = optional_text(arguments, "symbol")
+        .map(|symbol| symbol.trim().to_string())
+        .filter(|symbol| !symbol.is_empty());
+    let mut path = optional_text(arguments, "path").or_else(|| optional_text(arguments, "filePath"));
+    let symbol = match raw_symbol {
+        Some(raw) => {
+            if let Some((file, name)) = raw
+                .split_once("::")
+                .filter(|(file, name)| !file.is_empty() && !name.is_empty() && (file.contains('/') || file.contains('.')))
+            {
+                if let Some(given) = &path
+                    && given != file
+                {
+                    return Err(format!(
+                        "`path` `{given}` and `symbol` path `{file}` disagree; pass one path"
+                    ));
+                }
+                path.get_or_insert_with(|| file.to_string());
+                Some(name.to_string())
+            } else {
+                Some(raw)
+            }
+        }
+        None => None,
+    };
+    if symbol.is_some() && path.is_none() {
+        return Err("`symbol` needs `path`, or use `path::symbol`".to_string());
+    }
     if content_arg.is_some() && (old_string.is_some() || new_string.is_some()) {
-        return Err("give `content` (whole file or patch) or `old_string`+`new_string`, not both".to_string());
+        return Err("give `content` (whole file, patch, or symbol replacement) or `old_string`+`new_string`, not both".to_string());
     }
     if old_string.is_some() != new_string.is_some() {
-        return Err("`old_string` and `new_string` must be given together".to_string());
+        return Err(format!(
+            "`old_string` and `new_string` must be given together{}",
+            if symbol.is_some() {
+                " (or give `content` with `symbol` to replace the whole symbol)"
+            } else {
+                ""
+            }
+        ));
     }
     if old_string.as_deref() == Some("") {
         return Err("`old_string` cannot be empty".to_string());
@@ -1010,15 +1059,16 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
     if old_string.is_none() && new_string.is_none() && content_arg.is_none() {
         return Err("`content` is required, or give `old_string` and `new_string` with `path`, or give `edits`".to_string());
     }
-    if create && old_string.is_some() {
-        return Err("`create` applies to a whole-file write; omit old_string/new_string".to_string());
+    if create && (old_string.is_some() || symbol.is_some()) {
+        return Err("`create` applies to a whole-file write; omit old_string/new_string/symbol".to_string());
     }
-    if (old_string.is_some() || new_string.is_some()) && base.is_some() {
-        return Err("`base` applies to a patch; omit it for an old/new replacement".to_string());
+    if (old_string.is_some() || new_string.is_some() || symbol.is_some()) && base.is_some() {
+        return Err("`base` applies to a patch; omit it for an old/new or symbol replacement".to_string());
     }
     let red_before = parse_red_before(arguments)?;
     let content = content_arg.unwrap_or_default();
-    let is_patch = old_string.is_none()
+    let is_patch = symbol.is_none()
+        && old_string.is_none()
         && (content.trim_start().starts_with("diff --git ")
             || content
                 .lines()
@@ -1039,6 +1089,7 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
     }
     Ok(EditArgs {
         path,
+        symbol,
         content,
         old_string,
         new_string,
@@ -1077,6 +1128,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             || probe.get("new_string").is_some()
             || probe.get("newString").is_some()
             || probe.get("new").is_some()
+            || probe.get("symbol").is_some()
             || probe.get("edits").is_some()
         {
             "edit"
@@ -1086,7 +1138,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             "optimize"
         } else {
             return Err(
-                "`change` needs `content` (whole file or patch), `old_string`+`new_string`, or `edits`; use `optimize` or `generate_code` for their writes"
+                "`change` needs `content` (whole file, patch, or symbol replacement), `symbol`, `old_string`+`new_string`, or `edits`; use `optimize` or `generate_code` for their writes"
                     .to_string(),
             );
         };
@@ -1251,6 +1303,320 @@ fn review_question(args: &ReviewArgs) -> String {
     format!("{} {target}", args.mode)
 }
 
+struct SymbolSlice {
+    name: String,
+    start: usize,
+    end: usize,
+    line_start: usize,
+    line_end: usize,
+    text: String,
+}
+
+fn line_number_at(source: &str, offset: usize) -> usize {
+    source.as_bytes()[..offset.min(source.len())]
+        .iter()
+        .filter(|byte| **byte == b'\n')
+        .count()
+        + 1
+}
+
+fn token_set(text: &str) -> std::collections::BTreeSet<String> {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn line_similarity(left: &str, right: &str) -> f32 {
+    let left = token_set(left);
+    let right = token_set(right);
+    if left.is_empty() || right.is_empty() {
+        return f32::from(left == right);
+    }
+    let common = left.intersection(&right).count() as f32;
+    let union = left.union(&right).count() as f32;
+    common / union
+}
+
+fn numbered_lines(lines: &[&str], start: usize, end: usize) -> String {
+    lines
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .map(|(index, line)| format!("{:>4}: {line}", index + 1))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn nearest_match_detail(source: &str, old: &str) -> Option<String> {
+    let old_trimmed = old.trim();
+    if old_trimmed.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = source.lines().collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let old_lines: Vec<&str> = old_trimmed.lines().map(str::trim).collect();
+    if !old_lines.is_empty() {
+        for start in 0..lines.len() {
+            if start + old_lines.len() > lines.len() {
+                break;
+            }
+            if lines[start..start + old_lines.len()]
+                .iter()
+                .map(|line| line.trim())
+                .eq(old_lines.iter().copied())
+            {
+                let end = start + old_lines.len();
+                return Some(format!(
+                    "nearest match is line(s) {}-{} (differs only in whitespace/indentation):\n{}",
+                    start + 1,
+                    end,
+                    numbered_lines(&lines, start.saturating_sub(1), (end + 1).min(lines.len()))
+                ));
+            }
+        }
+    }
+    let first = old_lines.first().copied().unwrap_or(old_trimmed);
+    let mut best: Option<(f32, usize)> = None;
+    for (index, line) in lines.iter().enumerate() {
+        let score = line_similarity(line.trim(), first);
+        if score > best.map(|(score, _)| score).unwrap_or(0.0) {
+            best = Some((score, index));
+        }
+    }
+    if let Some((score, index)) = best
+        && score >= 0.5
+    {
+        let start = index.saturating_sub(1);
+        let end = (index + old_lines.len().max(1) + 1).min(lines.len());
+        return Some(format!(
+            "nearest match is around line {} (similarity {:.0}%):\n{}",
+            index + 1,
+            score * 100.0,
+            numbered_lines(&lines, start, end)
+        ));
+    }
+    None
+}
+
+fn match_lines(source: &str, old: &str) -> String {
+    let mut lines = Vec::new();
+    let mut from = 0usize;
+    while let Some(offset) = source[from..].find(old) {
+        let at = from + offset;
+        lines.push(line_number_at(source, at).to_string());
+        from = at + old.len().max(1);
+        if lines.len() >= 6 {
+            break;
+        }
+    }
+    lines.join(", ")
+}
+
+fn replace_with_diagnostics(
+    container: &str,
+    label: &str,
+    old: &str,
+    new: &str,
+    replace_all: bool,
+) -> Result<String, String> {
+    let matches = container.matches(old).count();
+    if matches == 0 {
+        let detail = nearest_match_detail(container, old)
+            .map(|detail| format!("\n{detail}"))
+            .unwrap_or_default();
+        return Err(format!(
+            "old_string was not found in {label}{detail}\nread the file and retry with the exact current text"
+        ));
+    }
+    if matches > 1 && !replace_all {
+        let lines = match_lines(container, old);
+        return Err(format!(
+            "old_string matches {matches} times in {label} at line(s) {lines}; include more context, target a `symbol`, or set replace_all:true"
+        ));
+    }
+    if replace_all {
+        Ok(container.replace(old, new))
+    } else {
+        Ok(container.replacen(old, new, 1))
+    }
+}
+
+fn symbol_start_line(source: &str, start: usize) -> usize {
+    let mut range_start = source[..start.min(source.len())]
+        .rfind('\n')
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    loop {
+        if range_start == 0 {
+            break;
+        }
+        let previous_end = range_start - 1;
+        let previous_start = source[..previous_end]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let line = source[previous_start..previous_end].trim_start();
+        let leading_comment = line.starts_with("///")
+            || line.starts_with("#[")
+            || line.starts_with('@')
+            || line.starts_with("/**")
+            || line.starts_with('*')
+            || line.starts_with("*/");
+        if leading_comment {
+            range_start = previous_start;
+        } else {
+            break;
+        }
+    }
+    range_start
+}
+
+fn resolve_symbol_slice(source: &str, file: &Path, requested: &str) -> Result<SymbolSlice, String> {
+    let requested = requested.trim();
+    if requested.is_empty() {
+        return Err("`symbol` cannot be empty".to_string());
+    }
+    let adapter = rheo_code::code_reader::adapter_for(file).ok_or_else(|| {
+        format!(
+            "`symbol` edit needs a code file; `{}` has no code adapter",
+            file.display()
+        )
+    })?;
+    let language = adapter.language.ok_or_else(|| {
+        format!(
+            "`symbol` edit needs a code reader; `{}` is {}",
+            file.display(),
+            adapter.name
+        )
+    })?;
+    let slices = rheo_code::code_reader::function_slices(language, source);
+    let exact: Vec<_> = slices
+        .iter()
+        .filter(|(name, _, _)| name == requested)
+        .collect();
+    let matched: Vec<_> = if exact.is_empty() {
+        let bare = requested.rsplit(['.', ':']).next().unwrap_or(requested);
+        let dot = format!(".{bare}");
+        let colon = format!("::{bare}");
+        slices
+            .iter()
+            .filter(|(name, _, _)| {
+                name == bare || name.ends_with(&dot) || name.ends_with(&colon)
+            })
+            .collect()
+    } else {
+        exact
+    };
+    if matched.is_empty() {
+        let available: Vec<String> = slices
+            .iter()
+            .take(12)
+            .map(|(name, _, _)| name.clone())
+            .collect();
+        let lower = requested.to_lowercase();
+        let close: Vec<String> = slices
+            .iter()
+            .map(|(name, _, _)| name.clone())
+            .filter(|name| {
+                let name_lower = name.to_lowercase();
+                name_lower.contains(&lower) || lower.contains(&name_lower)
+            })
+            .take(6)
+            .collect();
+        let hint = if close.is_empty() {
+            format!("available functions: {}", available.join(", "))
+        } else {
+            format!("closest names: {}", close.join(", "))
+        };
+        return Err(format!(
+            "`symbol` `{requested}` was not found in {} ({hint}); use `read` to list function names",
+            file.display()
+        ));
+    }
+    if matched.len() > 1 {
+        let list = matched
+            .iter()
+            .map(|(name, start, end)| {
+                let line_start = line_number_at(source, *start);
+                let line_end = line_number_at(source, end.saturating_sub(1).max(*start));
+                let hash =
+                    rheo_host::session::content_digest(&source.as_bytes()[*start..*end]);
+                format!("{name} (lines {line_start}-{line_end}, hash {hash})")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "`symbol` `{requested}` matches {} functions in {}: {list}; pass the qualified name",
+            matched.len(),
+            file.display()
+        ));
+    }
+    let (name, raw_start, end) = matched[0];
+    let (raw_start, end) = (*raw_start, *end);
+    let start = symbol_start_line(source, raw_start);
+    let text = source
+        .get(start..end)
+        .ok_or_else(|| format!("symbol `{name}` has an invalid range"))?
+        .to_string();
+    let line_start = line_number_at(source, start);
+    let line_end = line_number_at(source, end.saturating_sub(1).max(start));
+    Ok(SymbolSlice {
+        name: name.clone(),
+        start,
+        end,
+        line_start,
+        line_end,
+        text,
+    })
+}
+
+fn apply_symbol_edit(
+    source: &str,
+    file: &Path,
+    symbol: &str,
+    content: Option<&str>,
+    old_string: Option<&str>,
+    new_string: Option<&str>,
+    replace_all: bool,
+) -> Result<String, String> {
+    let target = resolve_symbol_slice(source, file, symbol)?;
+    let mut replacement = if let Some(content) = content {
+        if content.trim().is_empty() {
+            return Err(format!(
+                "`content` cannot be empty for symbol `{}`; give a replacement declaration or use `old_string`+`new_string` inside it",
+                target.name
+            ));
+        }
+        content.to_string()
+    } else if let (Some(old), Some(new)) = (old_string, new_string) {
+        let label = format!(
+            "symbol `{}` ({}:{}-{})",
+            target.name,
+            file.display(),
+            target.line_start,
+            target.line_end
+        );
+        replace_with_diagnostics(&target.text, &label, old, new, replace_all)?
+    } else {
+        return Err(format!(
+            "with `symbol`, give `content` to replace the whole symbol or `old_string`+`new_string` scoped inside `{}`",
+            target.name
+        ));
+    };
+    if source[target.end..].starts_with('\n') && replacement.ends_with('\n') {
+        replacement.pop();
+    }
+    let mut updated = String::with_capacity(source.len() - target.text.len() + replacement.len());
+    updated.push_str(&source[..target.start]);
+    updated.push_str(&replacement);
+    updated.push_str(&source[target.end..]);
+    Ok(updated)
+}
+
 /// `change edits:[...]`: materialize one multi-file patch from the current
 /// working files and route it through the same `heal --diff` gate, backup, and
 /// receipt as a hand-written patch.
@@ -1302,38 +1668,42 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
             ));
         }
         let source = current.get(&relative).cloned().flatten();
-        let next = match (&edit.old_string, &edit.new_string) {
-            (Some(old), Some(new)) => {
-                let Some(source) = source else {
-                    return Err(format!(
-                        "{label}: `old_string` was not found in {}: the file does not exist; use `content` to create it",
-                        edit.path
-                    ));
-                };
-                let matches = source.matches(old).count();
-                if matches == 0 {
-                    return Err(format!(
-                        "{label}: old_string was not found in {}; read the file and retry with the exact current text",
-                        edit.path
-                    ));
+        let next = if let Some(symbol) = &edit.symbol {
+            let Some(source) = source else {
+                return Err(format!(
+                    "{label}: symbol `{symbol}` needs an existing file; {} does not exist",
+                    edit.path
+                ));
+            };
+            let whole = (edit.old_string.is_none()).then_some(edit.content.as_deref()).flatten();
+            apply_symbol_edit(
+                &source,
+                &absolute,
+                symbol,
+                whole,
+                edit.old_string.as_deref(),
+                edit.new_string.as_deref(),
+                edit.replace_all,
+            )
+            .map_err(|reason| format!("{label}: {reason}"))?
+        } else {
+            match (&edit.old_string, &edit.new_string) {
+                (Some(old), Some(new)) => {
+                    let Some(source) = source else {
+                        return Err(format!(
+                            "{label}: `old_string` was not found in {}: the file does not exist; use `content` to create it",
+                            edit.path
+                        ));
+                    };
+                    replace_with_diagnostics(&source, &edit.path, old, new, edit.replace_all)
+                        .map_err(|reason| format!("{label}: {reason}"))?
                 }
-                if matches > 1 && !edit.replace_all {
-                    return Err(format!(
-                        "{label}: old_string matches {matches} times in {}; include more context or set replace_all:true",
-                        edit.path
-                    ));
-                }
-                if edit.replace_all {
-                    source.replace(old, new)
-                } else {
-                    source.replacen(old, new, 1)
-                }
+                _ => edit.content.clone().ok_or_else(|| {
+                    format!(
+                        "{label}: `content` is required, or give `old_string` and `new_string`"
+                    )
+                })?,
             }
-            _ => edit.content.clone().ok_or_else(|| {
-                format!(
-                    "{label}: `content` is required, or give `old_string` and `new_string`"
-                )
-            })?,
         };
         current.insert(relative, Some(next));
     }
@@ -1724,7 +2094,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "read",
-            description: "Read a file or directory: content plus code outline/contracts/hashes or document headings, and concrete next calls. Prefer over shell cat/head/sed; supports a line range or a function name.",
+            description: "Read a file or directory: content plus code outline/contracts/hashes or document headings, concrete next calls, and (for a focused `function` read) a cross-file change-impact panel with source references, test mentions, and doc mentions. Prefer over shell cat/head/sed; supports a line range or a function name.",
             read_only: true,
             schema: || {
                 (
@@ -1741,7 +2111,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "grep",
-            description: "Search file contents with matches grouped by enclosing function or section plus insight. Prefer over shell grep/rg; fixed-string by default; set `regex` or `ignore_case`.",
+            description: "Search file contents with matches grouped by enclosing function or section plus insight and compact cross-file impact for up to three matched symbols. Prefer over shell grep/rg; fixed-string by default; set `regex` or `ignore_case`.",
             read_only: true,
             schema: || {
                 (
@@ -1796,24 +2166,26 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "Use this tool for all project-file edits: whole-file replacement/creation (`content`, `create`), focused `old_string`/`new_string`, multi-file `edits:[...]` transactions, and unified patches. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`. A dirty tree auto-snapshots the edited file itself; pass `snapshot_files` to overlay other dirty files (a new file needs no snapshot). `.sh`/`.bash` files are syntax-gated with `bash -n`; `.rs`/`.py`/`.ts`/`.md`/`.json` commands use their own gates. Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production. `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds hints; `expect_hashes` refuses stale hints.",
+            description: "Use this tool for all project-file edits: symbol+hash addressed edits (`symbol` + `content` replaces one function declaration/body, or `symbol` + `old_string`+`new_string` scopes a replacement inside it; guard with `expect_hashes: {\"path:function\": hash}` from `read` function_hashes), whole-file replacement/creation (`content`, `create`), focused `old_string`/`new_string`, multi-file `edits:[...]` transactions, and unified patches. Prefer `symbol` when editing a function so moved/duplicate text is unambiguous; `old_string` misses report the nearest line and whitespace-only matches. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`. A dirty tree auto-snapshots the edited file itself; pass `snapshot_files` to overlay other dirty files (a new file needs no snapshot). `.sh`/`.bash` files are syntax-gated with `bash -n`; `.rs`/`.py`/`.ts`/`.md`/`.json` commands use their own gates. Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production. `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds ranked follow-up hints; `expect_hashes` refuses stale hints.",
             read_only: false,
             schema: || (
                 json!({
-                    "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch or `edits`."},
-                    "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
-                    "old_string": {"type": "string", "description": "Preferred for small edits: exact existing text to replace; requires `path` and `new_string`. Must be unique unless `replace_all` is true."},
+                    "path": {"type": "string", "description": "File to write for a whole-file or symbol edit; omit for a patch or `edits`."},
+                    "symbol": {"type": "string", "description": "Function/symbol name (e.g. `total` or `A.get`; `src/lib.rs::total` also sets path). With `content`, replaces the function declaration/body slice; with `old_string`+`new_string`, scopes the replacement inside that symbol. Pair with `expect_hashes: {\"path:function\": hash}` from `read`."},
+                    "content": {"type": "string", "description": "Whole file, unified patch, or (with `symbol`) the replacement function declaration/body."},
+                    "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`, or with `symbol` is scoped to that symbol. Must be unique unless `replace_all` is true. Misses report nearest lines."},
                     "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
                     "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
                     "create": {"type": "boolean", "description": "Whole-file create guard: refuse if the file already exists. An absent path with `content` creates automatically. Default false.", "default": false},
                     "edits": {
                         "type": "array",
-                        "description": "One atomic multi-file transaction: each item is `{path, old_string, new_string, replace_all}` or `{path, content, create}`. One preview, diff, gate, and receipt across files; cannot combine with top-level path/content/old_string/new_string or base.",
+                        "description": "One atomic multi-file transaction: each item is `{path, symbol, content}` / `{path, symbol, old_string, new_string, replace_all}` or `{path, old_string, new_string, replace_all}` or `{path, content, create}`. One preview, diff, gate, and receipt across files; cannot combine with top-level path/content/old_string/new_string/symbol or base.",
                         "items": {
                             "type": "object",
                             "properties": {
                                 "path": {"type": "string", "description": "File path relative to `root`."},
-                                "content": {"type": "string", "description": "Whole replacement file, or content for a new file."},
+                                "symbol": {"type": "string", "description": "Optional function/symbol target for this item (with `content` replaces the symbol; with `old_string`+`new_string` scopes inside it)."},
+                                "content": {"type": "string", "description": "Whole replacement file, new-file content, or (with `symbol`) the replacement function declaration/body."},
                                 "old_string": {"type": "string", "description": "Exact existing text to replace."},
                                 "new_string": {"type": "string", "description": "Replacement text."},
                                 "replace_all": {"type": "boolean", "description": "Replace every occurrence. Default false.", "default": false},
@@ -2568,5 +2940,119 @@ mod tests {
         let empty = file_patch("empty.md", None, "").expect("empty patch");
         assert!(empty.contains("--- /dev/null\n+++ b/empty.md\n"), "{empty}");
         assert!(!empty.contains("@@"), "{empty}");
+    }
+
+    #[test]
+    fn symbol_edits_are_scoped_and_near_matches_are_explained() {
+        let dir = std::env::temp_dir().join(format!("rheo-symbol-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("lib.rs");
+        let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += *value;\n    }\n    sum\n}\n\npub struct A;\nimpl A {\n    pub fn get(&self) -> i64 { 1 }\n}\n\npub struct B;\nimpl B {\n    pub fn get(&self) -> i64 { 2 }\n}\n";
+        std::fs::write(&file, source).expect("write");
+        let path = file.to_string_lossy().to_string();
+        let proposed_from = |op: crate::operations::Operation| -> (String, Option<PathBuf>) {
+            let (cli, cleanup) = op.prepare_cli().expect("prepare symbol edit");
+            let from = cli
+                .windows(2)
+                .find_map(|pair| (pair[0] == "--from").then(|| pair[1].clone()))
+                .expect("--from");
+            let text = std::fs::read_to_string(&from).expect("proposed");
+            (text, cleanup)
+        };
+
+        let op = parse(
+            "change",
+            &json!({
+                "path": path,
+                "symbol": "total",
+                "content": "pub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}"
+            }),
+        )
+        .expect("symbol replacement");
+        let (proposed, cleanup) = proposed_from(op);
+        assert!(proposed.contains("values.iter().sum()"), "{proposed}");
+        assert!(proposed.contains("pub fn get(&self) -> i64 { 1 }"), "{proposed}");
+        if let Some(cleanup) = cleanup {
+            let _ = std::fs::remove_file(cleanup);
+        }
+
+        let op = parse(
+            "change",
+            &json!({
+                "path": path,
+                "symbol": "total",
+                "old_string": "sum += *value;",
+                "new_string": "sum += *value * 2;"
+            }),
+        )
+        .expect("scoped replacement");
+        let (proposed, cleanup) = proposed_from(op);
+        assert!(proposed.contains("sum += *value * 2;"), "{proposed}");
+        assert!(proposed.contains("pub fn get(&self) -> i64 { 2 }"), "{proposed}");
+        if let Some(cleanup) = cleanup {
+            let _ = std::fs::remove_file(cleanup);
+        }
+
+        let op = parse(
+            "change",
+            &json!({
+                "symbol": format!("{path}::total"),
+                "old_string": "sum += *value;",
+                "new_string": "sum += *value * 3;"
+            }),
+        )
+        .expect("path::symbol");
+        let (proposed, cleanup) = proposed_from(op);
+        assert!(proposed.contains("sum += *value * 3;"), "{proposed}");
+        if let Some(cleanup) = cleanup {
+            let _ = std::fs::remove_file(cleanup);
+        }
+
+        let ambiguous = parse(
+            "change",
+            &json!({"path": path, "symbol": "get", "content": "pub fn get() {}"}),
+        )
+        .expect("parse ambiguous symbol");
+        let error = ambiguous.prepare_cli().expect_err("ambiguous symbol");
+        assert!(error.contains("matches 2 functions"), "{error}");
+        assert!(error.contains("A.get") && error.contains("B.get"), "{error}");
+        assert!(error.contains("hash "), "{error}");
+
+        let wrong = parse(
+            "change",
+            &json!({
+                "path": path,
+                "old_string": "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += *value;\n    }\n    sum + 1\n}",
+                "new_string": "changed"
+            }),
+        )
+        .expect("parse near miss");
+        let error = wrong.prepare_cli().expect_err("near miss");
+        assert!(error.contains("old_string was not found"), "{error}");
+        assert!(error.contains("nearest match"), "{error}");
+        assert!(error.contains("  1: pub fn total"), "{error}");
+
+        let whitespace = parse(
+            "change",
+            &json!({
+                "path": path,
+                "old_string": "let mut sum = 0;\nfor value in values {\n    sum += *value;\n}",
+                "new_string": "values.iter().sum()"
+            }),
+        )
+        .expect("parse whitespace miss");
+        let error = whitespace.prepare_cli().expect_err("whitespace mismatch");
+        assert!(error.contains("differs only in whitespace/indentation"), "{error}");
+
+        let duplicate = parse(
+            "change",
+            &json!({"path": path, "old_string": "pub fn get(&self) -> i64", "new_string": "pub fn put(&self) -> i64"})
+        )
+        .expect("parse duplicate old");
+        let error = duplicate.prepare_cli().expect_err("duplicate old");
+        assert!(error.contains("matches 2 times"), "{error}");
+        assert!(error.contains("line(s) 11, 16"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

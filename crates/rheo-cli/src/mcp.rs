@@ -273,7 +273,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; use shell for builds and tests. `read` gives content + outline/contracts/hashes/next; `grep` groups matches by function/section with insight. Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` applies edits in one call with `write:true` (preview only for risky diffs; tracked clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before:required` to demand a covering red test. `optimize` and `generate_code` are preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-4 independent `paths`, or labelled tile grids (at most 4 panels per call; each image/panel gets its own assessment; caller compares the returned descriptions; comparison prompts are allowed and never model-compared across images) and `inspect_video` handles one short clip. Write text carries a compact report/tips block; `structuredContent.report` has `oracle`, `impact`, `warnings`, `tips`, `next`; follow `follow_up` `apply` arguments with `expect_hashes` unchanged. Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; reserve shell for builds and tests. `read` gives content + outline/contracts/hashes/next and a cross-file impact panel on focused `function` reads; `grep` groups matches by function/section with insight and compact impacts. Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:function\": hash}`; it also accepts whole-file/patch/`edits:[...]`, previews by default, and applies with `write:true` (clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a weak-oracle warning; set `red_before:required` for a covering red test. `optimize`/`generate_code` are preview-first; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-4 `paths`, or labelled tile grids (max 4 panels; independent assessments; comparison prompts allowed, caller compares); `inspect_video` handles one short clip. Writes carry a compact report + ranked `follow_up.hints` (`rank`/`priority`, executable `apply`; keep `expect_hashes` unchanged). Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -512,16 +512,6 @@ fn hint_id(parts: &[&str]) -> String {
     )
 }
 
-fn crate_root_for(file: &Path) -> Option<PathBuf> {
-    let mut dir = file.parent()?;
-    loop {
-        if dir.join("Cargo.toml").is_file() {
-            return Some(dir.to_path_buf());
-        }
-        dir = dir.parent()?;
-    }
-}
-
 fn split_member(member: &str) -> (String, String) {
     match member.rsplit_once(':') {
         Some((file, name)) if !file.is_empty() && !name.is_empty() => {
@@ -642,7 +632,44 @@ fn hint_text(
                     text.push_str(&format!("    next: {next}\n"));
                 }
             }
+            "impact" => {
+                let counts = &hint["counts"];
+                text.push_str(&format!(
+                    "  hint {id} [impact] {file}:{function} — {} source ref(s), {} test mention(s), {} doc mention(s) (identifier scan)\n",
+                    counts["references"].as_u64().unwrap_or(0),
+                    counts["tests"].as_u64().unwrap_or(0),
+                    counts["docs"].as_u64().unwrap_or(0),
+                ));
+                for (label, key) in [("tests", "tests"), ("docs", "docs")] {
+                    let shown = hint[key]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .take(2)
+                        .filter_map(|row| {
+                            Some(format!(
+                                "{}:{}",
+                                row["file"].as_str()?,
+                                row["line"].as_u64()?
+                            ))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !shown.is_empty() {
+                        text.push_str(&format!("    {label}: {shown}\n"));
+                    }
+                }
+            }
             _ => {}
+        }
+        if kind != "rewrite" && !hint["apply"].is_null() {
+            text.push_str(&format!(
+                "    apply: {}\n",
+                serde_json::to_string(&hint["apply"]).unwrap_or_default()
+            ));
+        }
+        if let Some(why) = hint["why"].as_str() {
+            text.push_str(&format!("    why: {why}\n"));
         }
     }
     if unparsed_total > unparsed_shown {
@@ -899,7 +926,17 @@ fn follow_up_for_edit(
                                 "file": file,
                                 "function": name,
                                 "detail": detail,
+                                "why": "the documented contract and the body disagree",
                                 "next": "align the documented contract and the body; run change after review",
+                                "apply": {
+                                    "tool": "review",
+                                    "arguments": {
+                                        "path": file,
+                                        "mode": "check",
+                                        "function": name,
+                                        "root": root,
+                                    },
+                                },
                             }));
                         }
                     }
@@ -909,11 +946,21 @@ fn follow_up_for_edit(
                 skipped += 1;
                 continue;
             }
-            if Path::new(&file).extension().is_some_and(|ext| ext == "rs")
-                && let Some(crate_dir) = crate_root_for(&abs)
+            if within_source_budget
+                && hints.len() < MAX_HINTS
+                && start.elapsed() <= HINT_BUDGET
+                && rheo_code::code_reader::adapter_for(Path::new(&file))
+                    .and_then(|adapter| adapter.language)
+                    .is_some()
             {
                 let bare = name.rsplit('.').next().unwrap_or(name);
-                if !rheo_host::update::covering_test(&crate_dir, bare) {
+                let impact =
+                    rheo_host::insight::impact_for_symbol(&root_path, &file, name, None);
+                let counts = &impact["counts"];
+                let test_mentions = counts["tests"].as_u64().unwrap_or(0);
+                let reference_mentions = counts["references"].as_u64().unwrap_or(0);
+                let doc_mentions = counts["docs"].as_u64().unwrap_or(0);
+                if test_mentions == 0 {
                     let id = hint_id(&["coverage", &file, bare]);
                     if seen_ids.insert(id.clone()) {
                         hints.push(json!({
@@ -922,7 +969,51 @@ fn follow_up_for_edit(
                             "source": "test-census",
                             "file": file,
                             "function": bare,
+                            "why": "no test in the workspace mentions this function (identifier scan)",
                             "next": format!("add or strengthen a test that calls `{bare}`"),
+                            "apply": {
+                                "tool": "read",
+                                "arguments": {
+                                    "path": file,
+                                    "function": name,
+                                    "root": root,
+                                },
+                            },
+                        }));
+                    }
+                }
+                if reference_mentions + test_mentions + doc_mentions > 0
+                    && hints.len() < MAX_HINTS
+                {
+                    let id = hint_id(&[
+                        "impact",
+                        &file,
+                        name,
+                        &format!("{reference_mentions}:{test_mentions}:{doc_mentions}"),
+                    ]);
+                    if seen_ids.insert(id.clone()) {
+                        hints.push(json!({
+                            "id": id,
+                            "kind": "impact",
+                            "source": "insight",
+                            "file": file,
+                            "function": name,
+                            "counts": counts,
+                            "tests": impact["tests"],
+                            "docs": impact["docs"],
+                            "references": impact["references"],
+                            "why": format!(
+                                "{reference_mentions} source reference(s), {test_mentions} test mention(s), {doc_mentions} doc mention(s) across the workspace (identifier scan)"
+                            ),
+                            "next": "inspect change-impact locations before editing dependent code",
+                            "apply": {
+                                "tool": "read",
+                                "arguments": {
+                                    "path": file,
+                                    "function": name,
+                                    "root": root,
+                                },
+                            },
                         }));
                     }
                 }
@@ -1144,19 +1235,46 @@ fn follow_up_for_edit(
         }
     }
 
-    hints.sort_by_key(|hint| {
-        let rank = match hint.get("kind").and_then(Value::as_str).unwrap_or("") {
-            "rewrite" => 0,
-            "duplicate" => 1,
-            "finding" => 2,
-            "coverage" => 3,
-            "broken_link" => 4,
-            "stale_anchor" => 5,
-            "duplicate_heading" => 6,
-            "unparsed_claim" => 9,
-            _ => 7,
+    for hint in &mut hints {
+        let kind = hint.get("kind").and_then(Value::as_str).unwrap_or("");
+        let covering = hint
+            .get("covering_test")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let rank = match kind {
+            "finding" => 95,
+            "rewrite" if covering => 90,
+            "rewrite" => 80,
+            "coverage" => 70,
+            "impact" => 55,
+            "duplicate" => 45,
+            "broken_link" => 40,
+            "stale_anchor" => 35,
+            "duplicate_heading" => 30,
+            "unparsed_claim" => 10,
+            _ => 20,
         };
-        (rank, hint.get("id").and_then(Value::as_str).unwrap_or("").to_string())
+        let priority = if rank >= 80 {
+            "high"
+        } else if rank >= 50 {
+            "medium"
+        } else {
+            "low"
+        };
+        if let Some(object) = hint.as_object_mut() {
+            object.insert("rank".to_string(), json!(rank));
+            object.insert("priority".to_string(), json!(priority));
+        }
+    }
+    hints.sort_by(|left, right| {
+        let left_rank = left.get("rank").and_then(Value::as_i64).unwrap_or(0);
+        let right_rank = right.get("rank").and_then(Value::as_i64).unwrap_or(0);
+        right_rank.cmp(&left_rank).then_with(|| {
+            left.get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .cmp(right.get("id").and_then(Value::as_str).unwrap_or(""))
+        })
     });
     let status = if !hints.is_empty() {
         "suggestions"
@@ -1230,13 +1348,14 @@ fn attach_edit_intent(mut structured: Value, operation: &crate::operations::Oper
 /// Fields owned by the write report. MCP structuredContent carries them once,
 /// nested under `report`, instead of duplicating the whole summary at top
 /// level or copying the text body into JSON.
-const REPORT_OWNED_FIELDS: [&str; 9] = [
+const REPORT_OWNED_FIELDS: [&str; 10] = [
     "receipt",
     "receipt_summary",
     "oracle",
     "diff_summary",
     "accepted",
     "impact",
+    "change_impact",
     "warnings",
     "tips",
     "next",

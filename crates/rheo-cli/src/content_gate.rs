@@ -2248,7 +2248,13 @@ fn rust_content(
     let file_exists = Path::new(file).exists();
     let effective_snapshot_files =
         effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
-    let test = suite.command_for(&root, Path::new(file))?;
+    let base_test = suite.command_for(&root, Path::new(file))?;
+    let test = if suite.test_source() == "derived" && !changed.is_empty() {
+        let commands = rust_targeted_test_commands(&root, file, content, &changed, &base_test);
+        combined_command(&commands)
+    } else {
+        base_test
+    };
     let mut diff = String::new();
     for changed_name in &changed {
         let before_item = rheo_reason::code_source::function_item(&before, changed_name)
@@ -3213,6 +3219,102 @@ fn oracle_cancelled_warning(timeout_ms: Option<u64>) -> String {
     )
 }
 
+fn mentions_identifier(text: &str, name: &str) -> bool {
+    let bare = name.rsplit('.').next().unwrap_or(name);
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(|token| token == bare)
+}
+
+fn rust_test_functions(text: &str) -> Vec<(String, String)> {
+    rheo_reason::code_source::test_function_slices(text)
+        .into_iter()
+        .filter_map(|(name, start, end)| {
+            text.get(start..end)
+                .map(|slice| (name, slice.to_string()))
+        })
+        .collect()
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with('.') || name == "target")
+            {
+                continue;
+            }
+            collect_rs_files(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// Narrow a Rust suite to test functions that name one of the changed
+/// functions: inline tests in the changed file and integration tests under
+/// `tests/`. Falls back to the base command when no covering test is found.
+fn rust_targeted_test_commands(
+    root: &Path,
+    file: &str,
+    source: &str,
+    names: &[String],
+    base: &str,
+) -> Vec<String> {
+    if names.is_empty() {
+        return vec![base.to_string()];
+    }
+    let mut commands: Vec<String> = Vec::new();
+    let mut push = |command: String| {
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
+    };
+    let inline = rust_test_functions(source);
+    for (test_name, body) in &inline {
+        if names.iter().any(|name| mentions_identifier(body, name)) {
+            push(format!("{base} {test_name}"));
+        }
+    }
+    let resolved_file = if Path::new(file).is_absolute() || Path::new(file).is_file() {
+        PathBuf::from(file)
+    } else {
+        root.join(file)
+    };
+    if let Ok(crate_dir) = nearest_manifest(&resolved_file) {
+        let mut test_files = Vec::new();
+        collect_rs_files(&crate_dir.join("tests"), &mut test_files);
+        test_files.sort();
+        for test_file in test_files {
+            let Ok(text) = fs::read_to_string(&test_file) else {
+                continue;
+            };
+            let tests = rust_test_functions(&text);
+            for (test_name, body) in &tests {
+                if !names.iter().any(|name| mentions_identifier(body, name)) {
+                    continue;
+                }
+                if let Ok(command) = test_command_for(root, &test_file) {
+                    push(format!("{command} {test_name}"));
+                }
+            }
+        }
+    }
+    if commands.is_empty() {
+        vec![base.to_string()]
+    } else {
+        commands
+    }
+}
+
 fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
     if let Some(command) = rheo_code::code_reader::adapter_for(file)
         .and_then(|adapter| adapter.reader())
@@ -3995,13 +4097,28 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                         )
                     })
                     .unwrap_or_default();
-                let narrowed: Vec<String> = if tests.is_empty() {
-                    vec![command]
-                } else {
+                let changed_names: Vec<String> = changed
+                    .iter()
+                    .filter(|(changed_file, _)| changed_file == path)
+                    .map(|(_, name)| name.clone())
+                    .collect();
+                let narrowed: Vec<String> = if !tests.is_empty() {
                     tests
                         .iter()
                         .map(|name| format!("{command} {name}"))
                         .collect()
+                } else if language == Some(rheo_code::code_reader::Language::Rust)
+                    && !changed_names.is_empty()
+                {
+                    rust_targeted_test_commands(
+                        &root,
+                        path,
+                        after_source,
+                        &changed_names,
+                        &command,
+                    )
+                } else {
+                    vec![command]
                 };
                 for narrowed_command in narrowed {
                     if !commands.contains(&narrowed_command) {

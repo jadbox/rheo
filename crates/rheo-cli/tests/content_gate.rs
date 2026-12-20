@@ -860,6 +860,18 @@ fn python_repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 #[test]
+fn a_rust_change_targets_the_covering_test_function() {
+    let before = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64\n}\n\npub fn other() -> i64 {\n    7\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_counts() {\n        assert_eq!(super::total(&[1, 2]), 2);\n    }\n\n    #[test]\n    fn other_stays() {\n        assert_eq!(super::other(), 7);\n    }\n}\n";
+    let after = "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\npub fn other() -> i64 {\n    7\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_counts() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n\n    #[test]\n    fn other_stays() {\n        assert_eq!(super::other(), 7);\n    }\n}\n";
+    let dir = repo("targeted-oracle", before);
+    let (code, output) = heal(&dir, after, "returns the sum of values", false);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("total_counts"), "{output}");
+    assert!(!output.contains("other_stays"), "{output}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_python_function_change_is_written_after_green_and_red() {
     let before = "def total(values):\n    return len(values)\n";
     let after = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";

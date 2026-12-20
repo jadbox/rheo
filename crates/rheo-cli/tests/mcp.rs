@@ -3523,6 +3523,192 @@ fn change_create_refuses_an_existing_file() {
 }
 
 #[test]
+fn symbol_change_uses_hash_guard_impact_panel_and_ranked_hints() {
+    let dir = git_crate("symbol-impact");
+    let lib = dir.join("src/lib.rs");
+    let before = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64\n}\n\npub fn twice(values: &[i64]) -> i64 {\n    total(values) * 2\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn total_counts() {\n        assert_eq!(total(&[1, 2]), 2);\n    }\n    #[test]\n    fn twice_works() {\n        assert_eq!(twice(&[1, 2]), 4);\n    }\n}\n";
+    std::fs::write(&lib, before).expect("lib");
+    std::fs::write(dir.join("README.md"), "`total` counts values.\n").expect("readme");
+    assert!(
+        Command::new("git")
+            .args(["-C", dir.to_str().expect("dir"), "add", "."])
+            .status()
+            .expect("add")
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .args([
+                "-C",
+                dir.to_str().expect("dir"),
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "symbol fixture",
+            ])
+            .status()
+            .expect("commit")
+            .success()
+    );
+    let read = rheo_host::insight::read_report(
+        &dir,
+        "src/lib.rs",
+        &rheo_host::insight::ReadOptions {
+            function: Some("total".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("read");
+    let hash = read["function_hashes"]["total"]
+        .as_str()
+        .expect("function hash")
+        .to_string();
+    let root = dir.to_string_lossy().to_string();
+    let after = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    let count = values.len();\n    count as i64\n}";
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{"name":"read","arguments":{
+                "path":"src/lib.rs","function":"total","root":root
+            }}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":3,
+            "method":"tools/call",
+            "params":{"name":"change","arguments":{
+                "path":"src/lib.rs",
+                "symbol":"total",
+                "content":after,
+                "write":false,
+                "root":root,
+                "expect_hashes":{"src/lib.rs:total":hash}
+            }}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":4,
+            "method":"tools/call",
+            "params":{"name":"change","arguments":{
+                "path":"src/lib.rs",
+                "symbol":"total",
+                "content":after,
+                "write":true,
+                "root":root,
+                "expect_hashes":{"src/lib.rs:total":hash}
+            }}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: std::collections::BTreeMap<u64, Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+        .filter_map(|response| response["id"].as_u64().map(|id| (id, response)))
+        .collect();
+    let read_response = &responses[&2];
+    let read_structured = &read_response["result"]["structuredContent"];
+    assert!(
+        read_structured["impact"]["counts"]["references"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{read_structured}"
+    );
+    assert!(
+        read_structured["impact"]["counts"]["tests"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{read_structured}"
+    );
+    assert!(
+        read_structured["impact"]["counts"]["docs"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{read_structured}"
+    );
+    let read_text = read_response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(read_text.contains("change impact: total"), "{read_text}");
+
+    let preview = &responses[&3];
+    assert_eq!(preview["result"]["isError"], false, "{preview}");
+    let preview_text = preview["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(preview_text.contains("change impact: total"), "{preview_text}");
+    let change_impact = &preview["result"]["structuredContent"]["report"]["change_impact"];
+    assert_eq!(change_impact[0]["symbol"], "total", "{change_impact}");
+    assert!(
+        change_impact[0]["counts"]["tests"].as_u64().unwrap_or(0) >= 1,
+        "{change_impact}"
+    );
+
+    let write = &responses[&4];
+    assert_eq!(write["result"]["isError"], false, "{write}");
+    let write_text = write["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(write_text.contains("status: written"), "{write_text}");
+    let hints = write["result"]["structuredContent"]["follow_up"]["hints"]
+        .as_array()
+        .expect("follow-up hints");
+    assert!(!hints.is_empty(), "{hints:?}");
+    let ranks: Vec<i64> = hints
+        .iter()
+        .map(|hint| hint["rank"].as_i64().expect("rank"))
+        .collect();
+    assert!(
+        ranks.windows(2).all(|pair| pair[0] >= pair[1]),
+        "hints must be ranked: {hints:?}"
+    );
+    assert!(
+        hints.iter().any(|hint| hint["kind"] == "impact"
+            && !hint["apply"].is_null()
+            && hint["priority"].is_string()),
+        "{hints:?}"
+    );
+    let test = write["result"]["structuredContent"]["report"]["oracle"]["test"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(test.contains("total_counts"), "{test}");
+    assert!(!test.contains("twice_works"), "{test}");
+    let after_file = std::fs::read_to_string(&lib).expect("written lib");
+    assert!(after_file.contains("let count = values.len();"), "{after_file}");
+    assert!(after_file.contains("pub fn twice"), "{after_file}");
+    assert!(!after_file.contains("pub pub"), "{after_file}");
+    assert_eq!(
+        after_file.matches("Returns the number of values.").count(),
+        1,
+        "symbol replacement must include the leading doc comment once: {after_file}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn rheo_inspect_image_describes_multiple_paths_independently() {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("rheo-mcp-image-paths-{}", std::process::id()));

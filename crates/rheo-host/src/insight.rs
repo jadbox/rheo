@@ -95,6 +95,211 @@ fn line_count(source: &str) -> usize {
     source.split_inclusive('\n').count()
 }
 
+fn impact_path_is_test(path: &Path) -> bool {
+    if code_reader::is_test_path(path) {
+        return true;
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if name.starts_with("test")
+        || name.contains("_test.")
+        || name.contains(".test.")
+        || name.contains(".spec.")
+    {
+        return true;
+    }
+    path.components().any(|part| {
+        matches!(
+            part.as_os_str().to_str(),
+            Some("tests" | "__tests__" | "test")
+        )
+    })
+}
+
+fn impact_path_is_doc(path: &Path) -> bool {
+    code_reader::is_prose_path(path)
+        || matches!(
+            path.extension()
+                .and_then(|extension| extension.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("md" | "txt" | "json" | "yaml" | "yml" | "toml" | "rhl")
+        )
+}
+
+fn line_has_identifier(line: &str, token: &str) -> bool {
+    line.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(|word| word == token)
+}
+
+fn push_impact_location(
+    list: &mut Vec<Value>,
+    total: &mut usize,
+    path: &str,
+    line: usize,
+    excerpt: &str,
+) {
+    *total += 1;
+    if list.len() < 8 {
+        list.push(json!({
+            "file": path,
+            "line": line,
+            "excerpt": excerpt,
+        }));
+    }
+}
+
+/// Cross-file change impact for one symbol, from a bounded identifier scan.
+/// This is deliberately labelled `identifier-scan`, not semantic LSP
+/// references: it finds source callers, covering-test mentions, and docs.
+pub fn impact_for_symbol(
+    root: &Path,
+    file: &str,
+    symbol: &str,
+    definition: Option<(usize, usize)>,
+) -> Value {
+    let root_path = canonical_root(root).unwrap_or_else(|_| root.to_path_buf());
+    let target_abs = if Path::new(file).is_absolute() {
+        PathBuf::from(file)
+    } else {
+        root_path.join(file)
+    };
+    let target_abs = target_abs.canonicalize().unwrap_or(target_abs);
+    let target_rel = relative(&root_path, &target_abs);
+    let bare = symbol.rsplit(['.', ':']).next().unwrap_or(symbol);
+    let definition = definition.or_else(|| {
+        let source = std::fs::read_to_string(&target_abs).ok()?;
+        let adapter = code_reader::adapter_for(&target_abs)?;
+        let language = adapter.language?;
+        code_reader::function_line_range(language, &source, symbol)
+    });
+    let (def_start, def_end) = definition.unwrap_or((0, 0));
+    let candidates = candidate_files(
+        &root_path,
+        &root_path,
+        bare,
+        &GrepOptions {
+            path: None,
+            regex: false,
+            ignore_case: false,
+            limit: 200,
+            context_lines: 0,
+        },
+    )
+    .map(|(files, _)| files)
+    .unwrap_or_default();
+    let mut references = Vec::new();
+    let mut tests = Vec::new();
+    let mut docs = Vec::new();
+    let (mut reference_count, mut test_count, mut doc_count) = (0usize, 0usize, 0usize);
+    let mut files_scanned = 0usize;
+    let mut truncated = candidates.len() > 300;
+    for path in candidates.into_iter().take(300) {
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(metadata) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if metadata.len() > MAX_GREP_FILE_BYTES {
+            truncated = true;
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        files_scanned += 1;
+        let path_rel = relative(&root_path, &path);
+        let is_target = path_rel == target_rel;
+        let is_test_file = impact_path_is_test(&path);
+        let is_doc_file = impact_path_is_doc(&path);
+        let inline_test_line = if !is_test_file && !is_doc_file && path_rel == target_rel {
+            text.find("#[cfg(test)]")
+                .map(|at| text[..at].bytes().filter(|byte| *byte == b'\n').count() + 1)
+        } else {
+            None
+        };
+        for (index, line) in text.lines().enumerate() {
+            if !line_has_identifier(line, bare) {
+                continue;
+            }
+            let line_number = index + 1;
+            if is_target && def_start > 0 && line_number >= def_start && line_number <= def_end {
+                continue;
+            }
+            let role = if is_doc_file {
+                "doc"
+            } else if is_test_file || inline_test_line.is_some_and(|start| line_number >= start) {
+                "test"
+            } else {
+                "source"
+            };
+            let excerpt = truncate(line.trim(), 160);
+            match role {
+                "test" => push_impact_location(
+                    &mut tests,
+                    &mut test_count,
+                    &path_rel,
+                    line_number,
+                    &excerpt,
+                ),
+                "doc" => push_impact_location(
+                    &mut docs,
+                    &mut doc_count,
+                    &path_rel,
+                    line_number,
+                    &excerpt,
+                ),
+                _ => push_impact_location(
+                    &mut references,
+                    &mut reference_count,
+                    &path_rel,
+                    line_number,
+                    &excerpt,
+                ),
+            }
+        }
+    }
+    json!({
+        "symbol": symbol,
+        "bare": bare,
+        "file": target_rel,
+        "definition": {"start_line": def_start, "end_line": def_end},
+        "method": "identifier-scan",
+        "note": "text identifier hits, not LSP-resolved references",
+        "counts": {
+            "references": reference_count,
+            "tests": test_count,
+            "docs": doc_count,
+            "files": files_scanned,
+        },
+        "references": references,
+        "tests": tests,
+        "docs": docs,
+        "truncated": truncated,
+    })
+}
+
+pub fn impact_summary(impact: &Value) -> String {
+    let counts = &impact["counts"];
+    format!(
+        "{} source reference(s), {} test mention(s), {} doc mention(s) across {} file(s) (identifier scan)",
+        counts["references"].as_u64().unwrap_or(0),
+        counts["tests"].as_u64().unwrap_or(0),
+        counts["docs"].as_u64().unwrap_or(0),
+        counts["files"].as_u64().unwrap_or(0),
+    )
+}
+
 fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, String), String> {
     let lines: Vec<&str> = source.split_inclusive('\n').collect();
     let total = lines.len();
@@ -220,6 +425,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
     let mut insights = Vec::new();
     let mut next = Vec::new();
     let mut function_hashes = serde_json::Map::new();
+    let mut impact = Value::Null;
     if let Some(adapter) = adapter {
         let language = adapter.language;
         if let Some(language) = language {
@@ -537,6 +743,64 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                         }
                     }
                 }
+                let impact_value =
+                    impact_for_symbol(&root, &relative_path, name, Some((start, end)));
+                insights.push(json!({
+                    "kind": "impact",
+                    "line": line,
+                    "text": format!("change impact: {} — {}", name, impact_summary(&impact_value)),
+                }));
+                for (label, key) in [
+                    ("tests", "tests"),
+                    ("docs", "docs"),
+                    ("references", "references"),
+                ] {
+                    let locations = impact_value[key]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    let shown = locations
+                        .iter()
+                        .take(3)
+                        .filter_map(|location| {
+                            Some(format!(
+                                "{}:{}",
+                                location["file"].as_str()?,
+                                location["line"].as_u64()?
+                            ))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !shown.is_empty() {
+                        insights.push(json!({
+                            "kind": "impact",
+                            "line": line,
+                            "text": format!("{label}: {shown}"),
+                        }));
+                    }
+                }
+                if let Some((test_file, test_line)) = impact_value["tests"]
+                    .as_array()
+                    .and_then(|rows| rows.first())
+                    .and_then(|row| {
+                        Some((
+                            row["file"].as_str()?.to_string(),
+                            row["line"].as_u64()? as usize,
+                        ))
+                    })
+                {
+                    next.push(json!({
+                        "tool": "read",
+                        "arguments": {
+                            "path": test_file,
+                            "start_line": test_line.saturating_sub(2).max(1),
+                            "end_line": test_line + 2,
+                            "root": root.display().to_string(),
+                        },
+                        "why": "read the covering test mention before editing",
+                    }));
+                }
+                impact = impact_value;
                 next.push(json!({
                     "tool": "review",
                     "arguments": {"path": relative_path, "mode": "check", "function": name, "root": root.display().to_string()},
@@ -651,6 +915,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
         "hash": content_digest(source.as_bytes()),
         "function_hashes": function_hashes,
         "outline": outline,
+        "impact": impact,
         "insights": insights,
         "next": next,
     }))
@@ -993,6 +1258,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
     let mut total = 0usize;
     let mut truncated = candidates.len() >= MAX_GREP_FILES;
     let mut files = Vec::new();
+    let mut impacts = Vec::new();
     for path in candidates {
         let Ok(metadata) = std::fs::metadata(&path) else {
             continue;
@@ -1146,6 +1412,32 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                 ),
             }));
         }
+        let impact_start = impacts.len();
+        for symbol in &mut symbols {
+            if impacts.len() >= 3 {
+                break;
+            }
+            let Some(name) = symbol["name"].as_str().map(str::to_string) else {
+                continue;
+            };
+            let start = symbol["start_line"].as_u64().unwrap_or(0) as usize;
+            let end = symbol["end_line"].as_u64().unwrap_or(0) as usize;
+            let impact = impact_for_symbol(&root, &relative_path, &name, Some((start, end)));
+            if let Some(object) = symbol.as_object_mut() {
+                object.insert("impact".to_string(), impact.clone());
+            }
+            impacts.push(impact);
+        }
+        for impact in &impacts[impact_start..] {
+            insights.push(json!({
+                "kind": "impact",
+                "text": format!(
+                    "change impact: {} — {}",
+                    impact["symbol"].as_str().unwrap_or("?"),
+                    impact_summary(impact)
+                ),
+            }));
+        }
         files.push(json!({
             "path": relative_path,
             "kind": classify_kind(&path, adapter),
@@ -1232,6 +1524,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
         "total_matches": total,
         "truncated": truncated,
         "files": files,
+        "impacts": impacts,
         "insights": top_insights,
         "next": next,
     }))
@@ -1416,6 +1709,18 @@ pub fn render_grep(report: &Value) -> String {
     }
     let pattern = report.get("pattern").and_then(Value::as_str).unwrap_or("");
     out.push_str(&format!("\n--- rheo grep insight: `{pattern}` ---\n"));
+    for impact in report
+        .get("impacts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        out.push_str(&format!(
+            "impact {}: {}\n",
+            impact["symbol"].as_str().unwrap_or("?"),
+            impact_summary(impact)
+        ));
+    }
     for insight in report
         .get("insights")
         .and_then(Value::as_array)
@@ -1622,6 +1927,59 @@ mod tests {
 
         let missing = grep_report(&dir, "absent", &GrepOptions::default()).expect("empty");
         assert_eq!(missing["status"], "empty");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_and_grep_report_cross_file_change_impact() {
+        let dir = scratch("impact");
+        std::fs::write(
+            dir.join("lib.rs"),
+            "pub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n\npub fn twice(values: &[i64]) -> i64 {\n    total(values) * 2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_adds() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n",
+        )
+        .expect("write");
+        std::fs::write(dir.join("README.md"), "Call `total` for the sum.\n").expect("write");
+        let report = read_report(
+            &dir,
+            "lib.rs",
+            &ReadOptions {
+                function: Some("total".to_string()),
+                ..ReadOptions::default()
+            },
+        )
+        .expect("read");
+        assert_eq!(report["impact"]["symbol"], "total", "{report}");
+        assert_eq!(report["impact"]["method"], "identifier-scan", "{report}");
+        assert!(
+            report["impact"]["counts"]["references"].as_u64().unwrap_or(0) >= 1,
+            "{report}"
+        );
+        assert!(
+            report["impact"]["counts"]["tests"].as_u64().unwrap_or(0) >= 1,
+            "{report}"
+        );
+        assert!(
+            report["impact"]["counts"]["docs"].as_u64().unwrap_or(0) >= 1,
+            "{report}"
+        );
+        let text = render_read(&report);
+        assert!(text.contains("change impact: total"), "{text}");
+        assert!(
+            report["next"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["tool"] == "read")),
+            "{report}"
+        );
+
+        let report = grep_report(&dir, "total", &GrepOptions::default()).expect("grep");
+        assert!(
+            report["impacts"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty()),
+            "{report}"
+        );
+        let text = render_grep(&report);
+        assert!(text.contains("impact total:"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1091,9 +1091,12 @@ this README); call it once to discover the read/grep-first workflow.
 Compatibility names **`edit`**, **`summarize`**, **`move`**, **`verify`**, and
 **`rheo-help`** remain callable by old clients but are not advertised.
 `read` returns the requested content plus outline/contract/coverage insights,
-hashes, and next calls; `grep` uses ripgrep candidate-file discovery when
-available (bounded walker fallback), then groups matches by function or heading
-with next reads.
+hashes, next calls, and (for a focused `function` read) a cross-file `impact`
+panel with source references, test mentions, and doc mentions; `grep` uses
+ripgrep candidate-file discovery when available (bounded walker fallback), then
+groups matches by function or heading with next reads and compact `impacts`
+for up to three matched symbols. Impact locations are labelled
+`identifier-scan` (text identifier hits, not LSP-resolved references).
 
 ```json
 {"name":"grep","arguments":{"pattern":"accepted_from","path":"crates/rheo-host","limit":20}}
@@ -1170,9 +1173,19 @@ immediately; they are not advertised.
 - **Whole file**: pass `path` and `content` (the complete new file). Omit
   `base`. Use for tracked, clean files with a discriminating test; new or
   untracked scaffolding belongs in native writes before committing.
+- **Symbol+hash addressed**: pass `path` and `symbol` (or `symbol:
+  "path::name"`). With `content`, the symbol's declaration/body slice is
+  replaced (leading doc comments/attributes are included); with `old_string`
+  and `new_string`, the replacement is scoped inside that symbol. Guard with
+  `expect_hashes: {"path:function": hash}` from `read` `function_hashes`.
+  Ambiguous symbol names refuse with qualified candidates, line ranges, and
+  hashes; missing symbols list available/closest names. `symbol` also works
+  in `edits[]` items.
 - **Incremental**: pass `path`, `old_string`, and `new_string` (or aliases
   `old`/`new`); `replace_all: true` replaces every occurrence, otherwise an
-  ambiguous match refuses. The resulting file byte-exact content goes through
+  ambiguous match refuses with the matching line numbers. Misses report the
+  nearest line/snippet (including whitespace-only near matches) before the
+  exact-current-text hint. The resulting file byte-exact content goes through
   the same gate.
 - **Dirty tree snapshot**: on a dirty tree pass `snapshot_files` (paths
   relative to root) to overlay those working files into the detached gate
@@ -1193,12 +1206,16 @@ immediately; they are not advertised.
   `UnknownWeakOracle` refusal reports that resolution before the next step.
 - **Metadata**: `goal` is the checked claim; `intent` is echoed and stored in
   the receipt (omitted = `unset`); `suggest` defaults to `true` and appends
-  read-only, change-anchored hints (code rewrites, duplicates, contract
-  findings, coverage; doc broken links and unparsed claims) with hash-guarded
-  `apply` arguments. `changed_units` and `checks` are returned in the receipt
-  and `structuredContent`; pass `expect_hashes` from a hint or receipt to
-  refuse if the file, `path:function`, `path#section`, or `path:claim@line`
-  changed; stale hashes refuse before writing.
+  read-only, change-anchored, ranked hints (code rewrites, duplicates,
+  contract findings, coverage, cross-file impact; doc broken links and
+  unparsed claims) with `rank`/`priority`, stable ids, diffs where applicable,
+  and executable `apply` tool arguments (hash-guarded for rewrites).
+  `changed_units` and `checks` are returned in the receipt and
+  `structuredContent`; previews include a `change_impact` panel; pass
+  `expect_hashes` from a hint or receipt to refuse if the file,
+  `path:function`, `path#section`, or `path:claim@line` changed; stale hashes
+  refuse before writing. Derived Rust suites narrow to covering test filters
+  when workspace tests name the changed function.
 - **`suite` override (optional)**: replaces the derived test command for code
   writes and runs as the explicit verification oracle for prose/structured
   writes. When given, each red-before/after run over 180s (three minutes) is

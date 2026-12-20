@@ -5,6 +5,7 @@
 //! structured warnings, and hash-guarded next actions.
 
 use serde_json::{Value, json};
+use std::path::Path;
 
 /// A compact summary of a unified diff: touched files, added/removed lines.
 pub fn diff_summary(diff: &str) -> Value {
@@ -818,6 +819,47 @@ pub fn from_receipt(receipt: &Value) -> Value {
     })
 }
 
+fn preview_change_impact(preview: &Value) -> Vec<Value> {
+    let Some(root) = preview.get("root").and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    let root = Path::new(root);
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    if let Some(units) = preview.get("changed_units").and_then(Value::as_array) {
+        for unit in units {
+            if out.len() >= 4 {
+                break;
+            }
+            if unit.get("kind").and_then(Value::as_str) != Some("function") {
+                continue;
+            }
+            let Some(file) = unit.get("file").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(name) = unit.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            if !seen.insert((file.to_string(), name.to_string())) {
+                continue;
+            }
+            let start = unit.get("line_start").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let end = unit.get("line_end").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let definition = (start > 0 && end >= start).then_some((start, end));
+            out.push(crate::insight::impact_for_symbol(root, file, name, definition));
+        }
+    } else if let (Some(file), Some(function)) = (
+        preview.get("file").and_then(Value::as_str),
+        preview.get("function").and_then(Value::as_str),
+    ) && seen.insert((file.to_string(), function.to_string()))
+    {
+        out.push(crate::insight::impact_for_symbol(
+            root, file, function, None,
+        ));
+    }
+    out
+}
+
 /// Full report for a preview envelope (no receipt yet).
 pub fn from_preview(preview: &Value) -> Value {
     let root = preview.get("root").and_then(Value::as_str);
@@ -857,12 +899,14 @@ pub fn from_preview(preview: &Value) -> Value {
         .unwrap_or(Value::Null);
     let accepted = accepted_from(preview, true);
     let impact = impact_from(preview, &diff, true);
+    let change_impact = preview_change_impact(preview);
     let tips = tips_from(&accepted, &impact, &warnings, &next, true);
     json!({
         "oracle": oracle,
         "diff_summary": diff,
         "accepted": accepted,
         "impact": impact,
+        "change_impact": change_impact,
         "warnings": warnings,
         "tips": tips,
         "next": next,
@@ -996,6 +1040,15 @@ fn append_report_text(content: String, report: &Value) -> String {
             if let Some(staging) = resolution.get("staging").and_then(Value::as_str) {
                 lines.push(format!("staging: {staging}"));
             }
+        }
+    }
+    if let Some(rows) = report.get("change_impact").and_then(Value::as_array) {
+        for row in rows.iter().take(3) {
+            lines.push(format!(
+                "change impact: {} — {}",
+                row.get("symbol").and_then(Value::as_str).unwrap_or("?"),
+                crate::insight::impact_summary(row)
+            ));
         }
     }
     if let Some(diff) = report.get("diff_summary")

@@ -250,7 +250,9 @@ pub fn path_like_token(text: &str) -> Option<String> {
     for raw in text.split_whitespace() {
         let token = raw
             .trim_start_matches(['"', '\'', '`', '(', '[', '{', '<', '@'])
-            .trim_end_matches(['"', '\'', '`', ')', ']', '}', '>', ',', ';', ':', '?', '!', '.']);
+            .trim_end_matches([
+                '"', '\'', '`', ')', ']', '}', '>', ',', ';', ':', '?', '!', '.',
+            ]);
         if token.is_empty() {
             continue;
         }
@@ -377,9 +379,9 @@ pub fn wgsl_review(source: &str) -> String {
     );
     if !review.unused.is_empty() {
         out.push_str(&format!(
-        "  unused (unreachable from an entry point): {}\n",
-        review.unused.join(", ")
-    ));
+            "  unused (unreachable from an entry point): {}\n",
+            review.unused.join(", ")
+        ));
     }
     if !review.largest.is_empty() {
         out.push_str(&format!("  largest: {}\n", top(&review.largest)));
@@ -830,12 +832,13 @@ pub fn function_line(language: Language, source: &str, name: &str) -> Option<usi
 }
 
 /// The 1-based inclusive line span of `name`'s body slice.
-pub fn function_line_range(
-    language: Language,
-    source: &str,
-    name: &str,
-) -> Option<(usize, usize)> {
+pub fn function_line_range(language: Language, source: &str, name: &str) -> Option<(usize, usize)> {
     reader(language).function_line_range(source, name)
+}
+
+/// Every named function's byte range in one adapter pass.
+pub fn function_slices(language: Language, source: &str) -> Vec<(String, usize, usize)> {
+    reader(language).function_slices(source)
 }
 
 /// The documented contract text, when the adapter has a doc reader.
@@ -1104,7 +1107,9 @@ fn short(text: &str, width: usize) -> String {
     if text.chars().count() > width {
         format!(
             "{}…",
-            text.chars().take(width.saturating_sub(1)).collect::<String>()
+            text.chars()
+                .take(width.saturating_sub(1))
+                .collect::<String>()
         )
     } else {
         text
@@ -1857,23 +1862,41 @@ mod value_chain_tests {
     #[test]
     fn every_registered_adapter_answers_the_same_syntax_surface() {
         let fixtures = [
-            (Language::Rust, "a.rs", "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n"),
+            (
+                Language::Rust,
+                "a.rs",
+                "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n",
+            ),
             (
                 Language::TypeScript,
                 "a.ts",
                 "export function f(): number {\n  return 1;\n}\n",
             ),
             (Language::Python, "a.py", "def f():\n    return 1\n"),
-            (Language::Wgsl, "a.wgsl", "fn f() -> i32 {\n    return 1;\n}\n"),
+            (
+                Language::Wgsl,
+                "a.wgsl",
+                "fn f() -> i32 {\n    return 1;\n}\n",
+            ),
         ];
         for (language, path, source) in fixtures {
             let reader = reader(language);
-            assert_eq!(reader.function_names(source), function_names(language, source));
-            assert!(function_names(language, source).iter().any(|name| name == "f"));
+            assert_eq!(
+                reader.function_names(source),
+                function_names(language, source)
+            );
+            assert!(
+                function_names(language, source)
+                    .iter()
+                    .any(|name| name == "f")
+            );
             let range = reader
                 .function_range(source, "f")
                 .unwrap_or_else(|| panic!("{} range", path));
-            assert_eq!(function_source(language, source, "f"), source.get(range.0..range.1));
+            assert_eq!(
+                function_source(language, source, "f"),
+                source.get(range.0..range.1)
+            );
             let slices = reader.function_slices(source);
             assert_eq!(
                 slices.len(),

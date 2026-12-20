@@ -72,6 +72,7 @@ fn attach_write_report(value: &mut Value) {
         "diff_summary",
         "accepted",
         "impact",
+        "change_impact",
         "warnings",
         "tips",
         "next",
