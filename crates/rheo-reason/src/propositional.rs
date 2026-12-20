@@ -772,21 +772,22 @@ fn strip_claim_frame(text: &str) -> Option<(String, bool)> {
 }
 
 fn strip_quoted_claim(text: &str) -> Option<(String, bool)> {
-    if !(text.starts_with('\'') || text.starts_with('"')) {
+    let text = text.trim();
+    let quote = text.chars().next()?;
+    if !matches!(quote, '\'' | '"') {
         return None;
     }
-    let quote = text.chars().next()?;
-    let close = text[quote.len_utf8()..].find(quote)? + quote.len_utf8();
-    let inner = &text[quote.len_utf8()..close];
-    let rest = &text[close + quote.len_utf8()..];
     for (suffixes, negative) in [(POSITIVE_SUFFIXES, false), (NEGATIVE_SUFFIXES, true)] {
         for suffix in suffixes {
-            if rest
-                .to_ascii_lowercase()
-                .starts_with(&suffix.to_ascii_lowercase())
-                && rest[suffix.len()..].trim().is_empty()
-            {
-                return Some((inner.to_string(), negative));
+            let Some(before_suffix) = strip_suffix_ci(text, suffix) else {
+                continue;
+            };
+            let quoted = before_suffix.trim_end();
+            if quoted.len() >= 2 && quoted.starts_with(quote) && quoted.ends_with(quote) {
+                let inner = &quoted[quote.len_utf8()..quoted.len() - quote.len_utf8()];
+                if !inner.trim().is_empty() {
+                    return Some((inner.to_string(), negative));
+                }
             }
         }
     }
@@ -1218,6 +1219,13 @@ mod tests {
         let text = "It is a fact that either either the lamp is on or the door is open or the window is open.\nThe claim that either the lamp is on or the door is open has no merit.";
         let outcome = evaluate_document(text, "The window is open.").expect("nested either");
         assert_eq!(outcome.truth, Truth::True);
+    }
+
+    #[test]
+    fn nested_quoted_claim_consequent_parses_without_quote_collision() {
+        let text = "Whenever it is true that it rains, 'if the ground is wet, then the statement 'the door is open' can be considered false' is true.\nIt rains.\nThe ground is wet.";
+        let outcome = evaluate_document(text, "The door is open.").expect("nested quoted claim");
+        assert_eq!(outcome.truth, Truth::False);
     }
 
     #[test]

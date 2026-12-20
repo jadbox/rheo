@@ -128,8 +128,10 @@ The adapter measures after the answer and never embeds a corpus or vocabulary.
 Propositional boundary laws (apostrophe/quote handling, quoted consequent in
 comma conditionals, and correlative `either ... or` matching across nested
 `either`) are covered by `propositional` tests; the full JustLogic validation
-currently measures **944/1050 correct, 4 wrong definite (all same-proposition
-generator artifacts), 42 wrong uncertain, 60 refused**.
+currently measures **1011/1050 correct, 4 wrong definite (all same-proposition
+generator artifacts), 14 wrong uncertain, 21 refused**; nested same-quote claim
+boundaries are covered by
+`propositional::tests::nested_quoted_claim_consequent_parses_without_quote_collision`.
 
 V5 adds the field witness/law counterfactual path: `field::tests::*` cover
 support merging, append-only replay, qualifier-sensitive grids, law masking as

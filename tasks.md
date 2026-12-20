@@ -964,3 +964,16 @@ tier, scope, interval, or order level.
     FOLIO unchanged **101/204 correct, 0 wrong definite, 81 uncertain, 22
     refusals**. Decision:
     `docs/decisions/0229-propositional-boundary-grammar.md`.
+
+- `[x]` **V7.1 — Nested quoted claim boundary.** Fix `strip_quoted_claim` to
+  strip the matching positive/negative suffix first and then take the content
+  between the outer quote pair, so nested same-quote claims (`'if ..., then the
+  statement '...' can be considered false' is true`) no longer collide with an
+  inner quote. Falsifier:
+  `propositional::tests::nested_quoted_claim_consequent_parses_without_quote_collision`;
+  `propositional` **16 passed**. Full local JustLogic validation
+  **1011/1050 correct** (was 944), **4 wrong definite** (same four
+  same-proposition generator artifacts), **14 wrong uncertain** (was 42), **21
+  refused** (was 60); remaining refusals: 17 unparsed nested connective, 2
+  ambiguous disjunction, 1 empty proposition, 1 missing `or` boundary. FOLIO
+  unchanged **101/204 correct, 0 wrong definite, 81 uncertain, 22 refusals**.
