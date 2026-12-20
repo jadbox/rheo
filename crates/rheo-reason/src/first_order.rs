@@ -1275,6 +1275,27 @@ impl Lexicon {
         None
     }
 
+    fn find_prepositional_property(&self, prep: &str, words: &[String]) -> Option<String> {
+        if words.is_empty() {
+            return None;
+        }
+        let prep_variants = token_variants(prep);
+        let word_variants: Vec<BTreeSet<String>> =
+            words.iter().map(|word| token_variants(word)).collect();
+        self.entries.iter().find_map(|entry| {
+            if entry.variants.len() != word_variants.len() + 1
+                || entry.variants[0].is_disjoint(&prep_variants)
+            {
+                return None;
+            }
+            let rest_matches = entry.variants[1..]
+                .iter()
+                .zip(word_variants.iter())
+                .all(|(left, right)| !left.is_disjoint(right));
+            rest_matches.then(|| entry.key.clone())
+        })
+    }
+
     fn has_head(&self, words: &[String]) -> bool {
         if words.is_empty() {
             return false;
@@ -2072,6 +2093,7 @@ fn is_object_determiner(token: &str) -> bool {
             | "these"
             | "those"
             | "some"
+            | "certain"
             | "all"
             | "every"
             | "each"
@@ -2697,6 +2719,9 @@ impl Parser {
             if let Some(readings) = self.parse_named_list_sentence(raw)? {
                 return Ok(readings);
             }
+            if let Some(readings) = self.parse_possessive_partitive_sentence(raw)? {
+                return Ok(readings);
+            }
             let tokens = normalize_tokens(raw);
             if tokens.is_empty() {
                 return Err("empty sentence".to_string());
@@ -2775,6 +2800,59 @@ impl Parser {
             1 => axioms.pop(),
             _ => Some(Formula::and(axioms)),
         }
+    }
+
+    fn parse_possessive_partitive_sentence(
+        &mut self,
+        raw: &str,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        let lower = raw.trim().to_ascii_lowercase();
+        if !lower.starts_with("all of ") {
+            return Ok(None);
+        }
+        let Some(apostrophe) = lower.find("'s ") else {
+            return Ok(None);
+        };
+        let owner_tokens = normalize_tokens(&raw[7..apostrophe]);
+        let after_tokens = normalize_tokens(&raw[apostrophe + 3..]);
+        if owner_tokens.is_empty()
+            || after_tokens.len() < 2
+            || !is_passive_participle(&after_tokens[0])
+        {
+            return Ok(None);
+        }
+        let Ok(split) = self.find_clause_split(&after_tokens, false, false) else {
+            return Ok(None);
+        };
+        if split.subject.len() < 2 || split.subject[0] != after_tokens[0] {
+            return Ok(None);
+        }
+        let owner_key = self.constant(&owner_tokens)?;
+        let head_tokens = &split.subject[1..];
+        let Some(head_key) = self.intern_class_phrase(head_tokens)? else {
+            return Ok(None);
+        };
+        let relation_key = self.lex.intern(&[after_tokens[0].clone()], true, true)?;
+        let var = Term::Var("x".to_string());
+        let guard = Formula::and(vec![
+            Formula::Atom(Atom {
+                predicate: head_key,
+                args: vec![var.clone()],
+            }),
+            Formula::Atom(Atom {
+                predicate: relation_key,
+                args: vec![Term::Const(owner_key), var.clone()],
+            }),
+        ]);
+        let body = self.parse_predicate(&split.main, &var)?;
+        let mut out = Vec::new();
+        for item in body {
+            out.push(Formula::Forall(
+                "x".to_string(),
+                Box::new(Formula::implies(guard.clone(), item)),
+            ));
+        }
+        Ok(Some(dedup_formulas(out)))
     }
 
     fn parse_named_list_sentence(&mut self, raw: &str) -> Result<Option<Vec<Formula>>, String> {
@@ -4461,11 +4539,19 @@ impl Parser {
                     (1..=words.len() - 2).collect()
                 };
                 for split_at in splits {
-                    if words.len() == 2 && self.lex.find_any(&words[..split_at]).is_none() {
+                    let prefix_key = self.lex.find_any(&words[..split_at]).or_else(|| {
+                        self.lex
+                            .find_prepositional_property("in", &words[..split_at])
+                    });
+                    if words.len() == 2 && prefix_key.is_none() {
                         continue;
                     }
                     if let Some(suffix_key) = self.lex.find_any(&words[split_at..]) {
-                        let head_key = self.lex.intern(&words[..split_at], true, false)?;
+                        let head_key = prefix_key.unwrap_or(self.lex.intern(
+                            &words[..split_at],
+                            true,
+                            false,
+                        )?);
                         let head = Formula::Atom(Atom {
                             predicate: head_key,
                             args: vec![subject.clone()],
@@ -4614,11 +4700,12 @@ impl Parser {
         }
         // Prepositional complement: `plays for Nautico`, `loaned out to
         // Braga`, `flies from LGA airport`.
-        if first.len() > 2
-            && ((first.ends_with('s') && !first.ends_with("ss"))
-                || first.ends_with("ed")
-                || is_irregular_past(first)
-                || is_passive_participle(first))
+        if (is_modal(first)
+            || first.len() > 2
+                && ((first.ends_with('s') && !first.ends_with("ss"))
+                    || first.ends_with("ed")
+                    || is_irregular_past(first)
+                    || is_passive_participle(first)))
             && let Some(prep_at) = tokens
                 .iter()
                 .enumerate()
@@ -4719,6 +4806,15 @@ impl Parser {
         if object_tokens.is_empty() {
             return Err("relation object is empty".to_string());
         }
+        let object_tokens = if let Some(comma) = object_tokens.iter().position(|token| token == ",")
+            && object_tokens
+                .get(comma + 1)
+                .is_some_and(|token| matches!(token.as_str(), "including" | "such"))
+        {
+            trim_commas(&object_tokens[..comma])
+        } else {
+            object_tokens
+        };
         let first = object_tokens[0].as_str();
         let atom = |this_key: &str, object: Term| {
             Formula::Atom(Atom {
@@ -4759,7 +4855,7 @@ impl Parser {
             let constant = self.constant(object_tokens)?;
             return Ok(vec![atom(relation_key, Term::Const(constant))]);
         }
-        let (kind, class_tokens) = if matches!(first, "a" | "an" | "some") {
+        let (kind, class_tokens) = if matches!(first, "a" | "an" | "some" | "certain") {
             (ObjectQuantifier::Exists, &object_tokens[1..])
         } else if matches!(first, "all" | "every" | "each" | "any") {
             (ObjectQuantifier::Forall, &object_tokens[1..])
@@ -4984,7 +5080,7 @@ fn classify_quantifier(tokens: &[String]) -> Option<(QuantifierKind, QuantifierH
             QuantifierHead::Special,
             &tokens[1..],
         )),
-        "some" => Some((
+        "some" | "certain" => Some((
             QuantifierKind::Exists,
             QuantifierHead::Ordinary,
             &tokens[1..],
@@ -5977,6 +6073,10 @@ mod tests {
         assert_eq!(check(text, "Blue is a favorite color."), Truth::True);
         let text = "Ada flies to Rome.\nThe departure and arrival can not be the same airport.";
         assert_eq!(check(text, "Ada flies from Rome."), Truth::False);
+        let text = "The parasite can occur in certain animals, including birds.";
+        assert_eq!(check(text, "There is an animal."), Truth::True);
+        let text = "All of Press House's published books are in English.\nNeapolitan is a book published by Press House.";
+        assert_eq!(check(text, "Neapolitan is an English book."), Truth::True);
     }
 
     #[test]

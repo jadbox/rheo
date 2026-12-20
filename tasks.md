@@ -404,3 +404,19 @@
     readings, existential-import choices for bare plurals, and external
     lexical/world facts; remaining refusals by ambiguity-disagreement policy
     and unsupported nested coordination/relative fragments.
+
+- `[x]` **V4.18 — Certain quantifiers, including-appositives, and possessive
+  partitives.** Treat `certain` as an existential determiner; allow modal
+  prefixes in prepositional relations (`can occur in certain animals`); trim
+  `, including ...` appositive tails on relation objects; parse `All of
+  <Owner>'s <participle> <head-noun>` as a relational guard over the head
+  noun plus the owner relation; allow an attributive language/property prefix
+  when the argument attests the corresponding `in <prefix>` predicate
+  (`English book` with `in English`).
+  - **Evidence.** `first_order::tests::*` **28 passed** (expanded relational
+    test with `certain`, `including`, and possessive partitive/attributive
+    composition); propositional 12; CLI tests 53; JustLogic manual validation
+    sample **32/32**; clippy clean. FOLIO validation CLI: **95/204 correct
+    (46.6%)**, 79 `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**),
+    30 named refusals; up from V4.17's 93/204 (+2: rows 6 and 150). MCP and
+    service restarted.
