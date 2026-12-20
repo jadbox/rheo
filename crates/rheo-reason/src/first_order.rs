@@ -3308,6 +3308,9 @@ impl Parser {
         {
             return self.parse_there(&tokens[2..]);
         }
+        if let Some(readings) = self.try_named_role_subject_frame(tokens)? {
+            return Ok(readings);
+        }
         if let Some(readings) = self.try_subject_role_frame(tokens)? {
             return Ok(readings);
         }
@@ -4476,6 +4479,134 @@ impl Parser {
         Ok(None)
     }
 
+    fn parse_named_role_object_phrase(
+        &mut self,
+        object_tokens: &[String],
+    ) -> Result<Option<(Formula, String, Term)>, String> {
+        let object_tokens = trim_commas(object_tokens);
+        if object_tokens.len() < 7
+            || !matches!(object_tokens.first().map(String::as_str), Some("a" | "an"))
+        {
+            return Ok(None);
+        }
+        let cue = crate::local_frame::NAMED_ROLE_ATTRIBUTE;
+        let Some(with_at) = object_tokens
+            .iter()
+            .enumerate()
+            .skip(2)
+            .find_map(|(index, token)| (token == cue).then_some(index))
+        else {
+            return Ok(None);
+        };
+        let class_tokens = trim_commas(&object_tokens[1..with_at]);
+        let after = &object_tokens[with_at + 1..];
+        if class_tokens.is_empty()
+            || after.first().is_none_or(|token| token != "the")
+            || after.len() < 4
+        {
+            return Ok(None);
+        }
+        let Some(inner_the) = after
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, token)| (token == "the").then_some(index))
+        else {
+            return Ok(None);
+        };
+        let role_words = content_words(&after[1..inner_the]);
+        let name_tokens = trim_commas(&after[inner_the..]);
+        if role_words.is_empty() || name_tokens.len() < 2 {
+            return Ok(None);
+        }
+        let var_name = self.fresh_var("y");
+        let var = Term::Var(var_name.clone());
+        let class_guard = self.parse_class_formula(class_tokens, &var)?;
+        let name_key = self.constant(name_tokens)?;
+        let relation_key = self.intern_frame(
+            &role_words,
+            true,
+            true,
+            2,
+            &[SemanticRole::Theme, SemanticRole::Subject],
+            RelationDirection::Active,
+            None,
+            RuleId::NamedRoleFrame,
+        )?;
+        let relation = Formula::Atom(Atom {
+            predicate: relation_key,
+            args: vec![Term::Const(name_key), var.clone()],
+        });
+        let guard = match class_guard {
+            Some(class) => Formula::and(vec![class, relation]),
+            None => relation,
+        };
+        self.note_rule(RuleId::NamedRoleFrame);
+        Ok(Some((guard, var_name, var)))
+    }
+
+    fn try_named_role_subject_frame(
+        &mut self,
+        tokens: &[String],
+    ) -> Result<Option<Vec<Formula>>, String> {
+        if tokens.first().is_none_or(|token| token != "the") || tokens.len() < 6 {
+            return Ok(None);
+        }
+        for copula in 2..tokens.len() {
+            if !matches!(
+                tokens[copula].as_str(),
+                "is" | "was" | "are" | "were" | "be" | "been"
+            ) {
+                continue;
+            }
+            let left = trim_commas(&tokens[..copula]);
+            let right = trim_commas(&tokens[copula + 1..]);
+            let Some(cue) = crate::local_frame::NAMED_ROLE_LINKS.iter().find(|cue| {
+                right.len() > cue.len()
+                    && right
+                        .iter()
+                        .zip(cue.iter())
+                        .all(|(left, right)| left == right)
+            }) else {
+                continue;
+            };
+            let object_tokens = trim_commas(&right[cue.len()..]);
+            if object_tokens.is_empty() || object_tokens.iter().any(|token| is_aux(token)) {
+                continue;
+            }
+            let Some(inner_the) = left
+                .iter()
+                .enumerate()
+                .skip(2)
+                .find_map(|(index, token)| (token == "the").then_some(index))
+            else {
+                continue;
+            };
+            let role_words = content_words(&left[1..inner_the]);
+            let name_tokens = trim_commas(&left[inner_the..]);
+            if role_words.is_empty() || name_tokens.len() < 2 {
+                continue;
+            }
+            let name_key = self.constant(name_tokens)?;
+            let object_key = self.constant(object_tokens)?;
+            let key = self.intern_frame(
+                &role_words,
+                true,
+                true,
+                2,
+                &[SemanticRole::Theme, SemanticRole::Subject],
+                RelationDirection::Active,
+                None,
+                RuleId::NamedRoleFrame,
+            )?;
+            return Ok(Some(vec![Formula::Atom(Atom {
+                predicate: key,
+                args: vec![Term::Const(name_key), Term::Const(object_key)],
+            })]));
+        }
+        Ok(None)
+    }
+
     fn try_role_predicate_frame(
         &mut self,
         tokens: &[String],
@@ -4506,7 +4637,11 @@ impl Parser {
             }
             let mut key_words = role_words;
             key_words.push(rule.preposition.to_string());
-            let object_key = self.constant(object_tokens)?;
+            let named_object = self.parse_named_role_object_phrase(object_tokens)?;
+            let object_term = match &named_object {
+                Some((_, _, var)) => var.clone(),
+                None => Term::Const(self.constant(object_tokens)?),
+            };
             let key = self.intern_frame(
                 &key_words,
                 true,
@@ -4520,15 +4655,22 @@ impl Parser {
             let atom = if rule.subject_first {
                 Atom {
                     predicate: key,
-                    args: vec![subject.clone(), Term::Const(object_key)],
+                    args: vec![subject.clone(), object_term],
                 }
             } else {
                 Atom {
                     predicate: key,
-                    args: vec![Term::Const(object_key), subject.clone()],
+                    args: vec![object_term, subject.clone()],
                 }
             };
-            return Ok(Some(vec![Formula::Atom(atom)]));
+            let formula = match named_object {
+                Some((guard, var_name, _)) => Formula::Exists(
+                    var_name,
+                    Box::new(Formula::and(vec![guard, Formula::Atom(atom)])),
+                ),
+                None => Formula::Atom(atom),
+            };
+            return Ok(Some(vec![formula]));
         }
         Ok(None)
     }
@@ -5089,7 +5231,40 @@ impl Parser {
             && comma + 1 < tokens.len()
             && is_postmodifier_start(&tokens[comma + 1])
         {
-            let left = self.parse_predicate_mode(&tokens[..comma], subject, allow_active)?;
+            let left_tokens = &tokens[..comma];
+            let left_words = content_words(left_tokens);
+            let left = if left_words.len() >= 3
+                && let Some(suffix_key) = self
+                    .lex
+                    .has_head(&left_words[left_words.len() - 1..])
+                    .then(|| {
+                        self.lex
+                            .find_any(&left_words[left_words.len() - 1..])
+                            .expect("known head key")
+                    }) {
+                let prefix_key = self.intern_frame(
+                    &left_words[..left_words.len() - 1],
+                    true,
+                    false,
+                    1,
+                    &[SemanticRole::Property],
+                    RelationDirection::Property,
+                    None,
+                    RuleId::AttestedNominalPrefix,
+                )?;
+                vec![Formula::and(vec![
+                    Formula::Atom(Atom {
+                        predicate: prefix_key,
+                        args: vec![subject.clone()],
+                    }),
+                    Formula::Atom(Atom {
+                        predicate: suffix_key,
+                        args: vec![subject.clone()],
+                    }),
+                ])]
+            } else {
+                self.parse_predicate_mode(left_tokens, subject, allow_active)?
+            };
             let right = self.parse_predicate_mode(&tokens[comma + 1..], subject, true)?;
             let mut out = Vec::new();
             for l in &left {
@@ -6874,6 +7049,16 @@ mod tests {
         }));
         let text = "There was one tie on the board and one person was from Belgium.";
         assert_eq!(check(text, "There is one tie on the board."), Truth::True);
+        let text = "Badults is a British Sitcom series, starring members of Pappy's.\nThe Working title \"The Secret Dude Society\" was used for Badults.\nAndrew Collins was the script editor for Badults.";
+        let conclusion = "Andrew Collins was the script editor for a series with the working title \"The Secret Dude Society\".";
+        assert_eq!(check(text, conclusion), Truth::True);
+        let outcome = evaluate_document(text, conclusion).expect("named role provenance");
+        assert!(
+            outcome
+                .frames
+                .iter()
+                .any(|frame| frame.rules.contains(RuleId::NamedRoleFrame.code()))
+        );
     }
 
     #[test]

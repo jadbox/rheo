@@ -516,3 +516,18 @@
   - **Evidence.** `cargo test -p rheo-cli --test self_dogfood` **2 passed**;
     missing files, missing quotes, or missing spans fail by assertion; clippy
     clean; MCP and service restarted.
+
+- `[x]` **V4.25 — Named role/title frames.** Parse `The <role> <Title> was
+  used for <Object>` and the object phrase `a <class> with the <role>
+  <Title>` into the same named-role binary frame, introducing an existentially
+  bound class instance guarded by the role relation (`working_title(title,
+  series)`). Also decompose a comma-appositive article phrase into a prefix
+  property plus an attested suffix head (`a British Sitcom series` -> British
+  Sitcom ∧ Series), keeping the class head available for role queries.
+  - **Evidence.** `first_order::tests::*` **31 passed** (role/containment test
+    now covers working-title role composition and `NamedRoleFrame` provenance);
+    propositional 12; CLI `ask` 53 passed; JustLogic manual validation sample
+    **32/32**; clippy `-D warnings` clean. FOLIO validation CLI: **99/204
+    correct (48.5%)**, 77 `UNCERTAIN` mismatches (**0 wrong definite
+    `TRUE`/`FALSE`**), 28 named refusals; up from V4.24's 98/204 (+1: row 69).
+    MCP and service restarted.

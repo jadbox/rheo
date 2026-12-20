@@ -63,6 +63,7 @@ pub enum RuleId {
     PredicatePhrase,
     AttestedNominalPrefix,
     RoleFrame,
+    NamedRoleFrame,
     ContainmentFrame,
     ActiveRelation,
     PassiveRelation,
@@ -111,6 +112,7 @@ impl RuleId {
             Self::PredicatePhrase => "frame:predicate_phrase",
             Self::AttestedNominalPrefix => "frame:attested_nominal_prefix",
             Self::RoleFrame => "frame:role_frame",
+            Self::NamedRoleFrame => "frame:named_role_frame",
             Self::ContainmentFrame => "frame:containment_frame",
             Self::ActiveRelation => "frame:active_relation",
             Self::PassiveRelation => "frame:passive_relation",
@@ -159,6 +161,7 @@ impl RuleId {
             Self::PredicatePhrase => "local unary predicate or property",
             Self::AttestedNominalPrefix => "decomposition using a local attested head",
             Self::RoleFrame => "copular role noun projected to a binary relation",
+            Self::NamedRoleFrame => "named role/title linked to an object by used-for or with-the",
             Self::ContainmentFrame => "local inclusion/home-to frame projected to city-in relation",
             Self::ActiveRelation => "active binary relation projection",
             Self::PassiveRelation => "passive binary relation projection",
@@ -511,5 +514,8 @@ pub const CONTAINMENT_RULES: &[ContainmentRule] = &[
         description: "X is a city in Y",
     },
 ];
+
+pub const NAMED_ROLE_LINKS: &[&[&str]] = &[&["used", "for"]];
+pub const NAMED_ROLE_ATTRIBUTE: &str = "with";
 
 pub const ATTRIBUTIVE_IN_PREPOSITION: &str = "in";
