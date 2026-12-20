@@ -788,6 +788,23 @@ pub(crate) fn run_generate(
                     continue;
                 }
             }
+            if row.status == ReviewStatus::Ambiguous
+                && let Some(reason) = &row.reason
+            {
+                plans.push(FeaturePlan {
+                    ready: false,
+                    gap: Some(reason.clone()),
+                    derived: Vec::new(),
+                    templated: Vec::new(),
+                    library_checked: false,
+                    library: Vec::new(),
+                    reused_apis: Vec::new(),
+                    imports_added: Vec::new(),
+                    custom_lines: 0,
+                    custom_lines_saved: 0,
+                });
+                continue;
+            }
             let generation =
                 generate_feature_with_learned(&row.feature, &crate::library::learned_context());
             if !generation.ready() {

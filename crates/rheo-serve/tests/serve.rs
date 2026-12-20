@@ -3083,17 +3083,9 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
         "write":false
     }));
     let preview_text = chat_text(&preview);
-    let preview_value: Value = serde_json::from_str(preview_text)
-        .unwrap_or_else(|error| panic!("{error}: {preview_text}"));
-    assert_eq!(preview_value["status"], "preview", "{preview_value}");
-    assert_eq!(
-        preview_value["changed_units"][0]["kind"], "path",
-        "{preview_value}"
-    );
-    assert_eq!(
-        preview_value["report"]["oracle"]["planned"], true,
-        "{preview_value}"
-    );
+    assert!(preview_text.contains("status: preview"), "{preview_text}");
+    assert!(preview_text.contains("--- rheo report ---"), "{preview_text}");
+    assert!(preview_text.contains("--- rheo write tips ---"), "{preview_text}");
     assert_eq!(fs::read_to_string(&file).expect("file"), "{\"a\":1}\n");
 
     let applied = call(json!({
@@ -3103,19 +3095,9 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
         "intent":"add b"
     }));
     let applied_text = chat_text(&applied);
-    let applied_value: Value = serde_json::from_str(applied_text)
-        .unwrap_or_else(|error| panic!("{error}: {applied_text}"));
-    assert_eq!(applied_value["status"], "written", "{applied_value}");
-    assert!(
-        applied_value["report"]["receipt"]["plan_id"].is_string(),
-        "{applied_value}"
-    );
-    assert!(
-        applied_value["report"]["next"]
-            .as_array()
-            .is_some_and(|rows| rows.iter().any(|row| row["action"] == "verify")),
-        "{applied_value}"
-    );
+    assert!(applied_text.contains("status: written"), "{applied_text}");
+    assert!(applied_text.contains("--- rheo report ---"), "{applied_text}");
+    assert!(applied_text.contains("--- rheo write tips ---"), "{applied_text}");
     assert_eq!(
         fs::read_to_string(&file).expect("file"),
         "{\"a\":1,\"b\":2}"
@@ -3143,7 +3125,10 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
     let mcp_text = mcp["result"]["content"][0]["text"]
         .as_str()
         .expect("mcp text");
-    let mcp_value: Value = serde_json::from_str(mcp_text).expect("mcp report json");
+    assert!(mcp_text.contains("status: written"), "{mcp_text}");
+    assert!(mcp_text.contains("--- rheo report ---"), "{mcp_text}");
+    assert!(mcp_text.contains("--- rheo write tips ---"), "{mcp_text}");
+    let mcp_value = &mcp["result"]["structuredContent"];
     assert_eq!(mcp_value["status"], "written", "{mcp_value}");
     assert!(
         mcp_value["report"]["receipt"]["plan_id"].is_string(),

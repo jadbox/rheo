@@ -1381,3 +1381,26 @@ tier, scope, interval, or order level.
   `operations::tests` **10**, `mcp::tests` **1**; clippy `-D warnings` clean
   for `rheo-cli`, `rheo-host`, `rheo-rust`; MCP/service restarted with the
   new surface.
+
+
+- `[x]` **V11.6 — Insight/tip uniformity and signal polish.** Shared
+  `write_report::append_uniform_report`/`render_value_text` now drives the
+  `--- rheo report ---` and `--- rheo write tips ---` blocks in MCP text, CLI
+  human write output, OpenAI chat text, and the service `/mcp` write result.
+  Generic MCP footer tips are removed; `next` uses advertised `gate` receipts,
+  skips `review` for proved bodies, drops redundant suite actions, and rewrite
+  follow-up hints apply through `optimize` with an advertised
+  `expect_hashes` guard. Loop-sum/product docs prove via
+  `loop_reduction_shape`; oracle verdict order names proposed-content failures
+  before weak-oracle; new-symbol compile-red wording is accurate;
+  `generate_code` text is the readable report and skips generation when a
+  feature row already has a concrete reason; unknown `ask` no longer leaks the
+  discovery stderr note. `read` text carries a usable `expect_hashes` map,
+  surfaces broken Markdown links, drops hidden `summarize`, and fixes
+  body-count grammar; `grep` classifies definition/test/reference/doc, shows
+  contract summaries, and caps next reads at three. Optimize/check/gate/undo
+  text is tool-native, and `check` refused contracts print doc/body detail
+  plus a next step. Falsifiers: `rheo-reason --lib`
+  `a_loop_reduction_doc_proves_the_accumulating_loop`, `rheo-host --lib`
+  insight tests, `rheo-cli --test mcp/operations/content_gate/optimize/check_named/change_plan/gate/surface_parity`,
+  `rheo-serve --lib` 57 and native write test; clippy `-D warnings` clean for `rheo-cli`, `rheo-host`, `rheo-rust`, `rheo-reason`, `rheo-serve`. MCP/service restarted after each of the five slices.

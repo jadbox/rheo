@@ -255,7 +255,7 @@ pub(crate) fn undo_command(args: &[String]) -> Result<ExitCode, String> {
     let session = session_id(session.as_deref());
     let dir = root.join(".rheo/undo").join(&session);
     let Some(plan) = latest(&dir)? else {
-        return Err(format!("no plan to undo in session `{session}`"));
+        return Err(format!("no plan to undo in session `{session}`; run a gated write first, or use git for older changes"));
     };
     let manifest_path = plan.join("manifest.json");
     let manifest = fs::read_to_string(&manifest_path)
@@ -321,6 +321,17 @@ pub(crate) fn undo_command(args: &[String]) -> Result<ExitCode, String> {
             parsed.plan_id,
             session
         );
+        if !parsed.files.is_empty() {
+            println!(
+                "files: {}",
+                parsed
+                    .files
+                    .iter()
+                    .map(|file| file.path.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         if parsed.mode == "tree" {
             println!("note: shell steps restored from the tree snapshot");
         }

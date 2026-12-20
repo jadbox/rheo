@@ -891,7 +891,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         "undo" => Operation::Undo(UndoArgs {
             root,
             session: optional_text(arguments, "session"),
-            json: true,
+            json: optional_bool(arguments, "json"),
         }),
         "verify" => Operation::Verify(VerifyArgs {
             path: required_text(arguments, "path")?,
@@ -1243,6 +1243,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "path": {"type": "string", "description": "Alias for `target`."},
                         "write": {"type": "boolean", "description": "Apply the gated rewrite, or save a prose condensation copy. Default false.", "default": false},
                         "lossy": {"type": "boolean", "description": "For prose, save a labelled lossy summary beside the source instead of overwriting; never sound. Default false.", "default": false},
+                        "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional stale-hint guard; a changed hash refuses before writing."},
                         "root": root_property()
                     }),
                     &["target"],

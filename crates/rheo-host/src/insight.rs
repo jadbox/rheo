@@ -224,17 +224,16 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
         let language = adapter.language;
         if let Some(language) = language {
             let line_index = line_starts(&source);
-            let slice_ranges: std::collections::BTreeMap<String, (usize, usize)> = if adapter
-                .has(Verb::Read)
-            {
-                code_reader::reader(language)
-                    .function_slices(&source)
-                    .into_iter()
-                    .map(|(name, start, end)| (name, (start, end)))
-                    .collect()
-            } else {
-                std::collections::BTreeMap::new()
-            };
+            let slice_ranges: std::collections::BTreeMap<String, (usize, usize)> =
+                if adapter.has(Verb::Read) {
+                    code_reader::reader(language)
+                        .function_slices(&source)
+                        .into_iter()
+                        .map(|(name, start, end)| (name, (start, end)))
+                        .collect()
+                } else {
+                    std::collections::BTreeMap::new()
+                };
             let audit = if adapter.has(Verb::Read) {
                 if let Some(function) = &options.function {
                     let sentence = code_reader::explain(language, &source, function);
@@ -260,9 +259,9 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                         }
                         let sentence = code_reader::explain(language, &source, &name);
                         let outcome = match &sentence {
-                            Ok(text) => Ok(code_reader::contract_line(
-                                language, &source, &name, text,
-                            )),
+                            Ok(text) => {
+                                Ok(code_reader::contract_line(language, &source, &name, text))
+                            }
                             Err(reason) => Err(reason.clone()),
                         };
                         selected.push(code_reader::FunctionAudit {
@@ -306,14 +305,14 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     audit
                         .iter()
                         .find(|function| {
-                            slice_ranges.get(&function.name).is_some_and(|(at, end_at)| {
-                                let first = line_at(&line_index, *at);
-                                let last = line_at(
-                                    &line_index,
-                                    end_at.saturating_sub(1).max(*at),
-                                );
-                                first <= end && last >= start
-                            })
+                            slice_ranges
+                                .get(&function.name)
+                                .is_some_and(|(at, end_at)| {
+                                    let first = line_at(&line_index, *at);
+                                    let last =
+                                        line_at(&line_index, end_at.saturating_sub(1).max(*at));
+                                    first <= end && last >= start
+                                })
                         })
                         .map(|function| function.name.as_str())
                 } else {
@@ -329,7 +328,9 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                             line_at(&line_index, end_at.saturating_sub(1).max(*at)),
                         )
                     })
-                    .or_else(|| code_reader::function_line_range(language, &source, &function.name));
+                    .or_else(|| {
+                        code_reader::function_line_range(language, &source, &function.name)
+                    });
                 if index < MAX_OUTLINE {
                     let summary = match &function.outcome {
                         Ok(line) => truncate(line, 180),
@@ -347,9 +348,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 let slice = slice_ranges
                     .get(&function.name)
                     .and_then(|(at, end_at)| source.get(*at..*end_at))
-                    .or_else(|| {
-                        code_reader::function_source(language, &source, &function.name)
-                    });
+                    .or_else(|| code_reader::function_source(language, &source, &function.name));
                 if let Some(slice) = slice {
                     function_hashes.insert(
                         function.name.clone(),
@@ -378,7 +377,10 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     }));
                 } else {
                     let range = scoped.then_some([(start, end)]);
-                    match crate::update::check_file_lines(&target, range.as_ref().map(|slice| slice.as_slice())) {
+                    match crate::update::check_file_lines(
+                        &target,
+                        range.as_ref().map(|slice| slice.as_slice()),
+                    ) {
                         Ok(report) => {
                             if !report.not_exact.is_empty() {
                                 insights.push(json!({
@@ -399,13 +401,13 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                                     .collect();
                                 insights.push(json!({
                                     "kind": "consideration",
-                                    "text": format!("check refused {} bod(ies): {}", report.refused.len(), reasons.join("; "))
+                                    "text": format!("check refused {}: {}", body_count(report.refused.len()), reasons.join("; "))
                                 }));
                             }
                             if !report.unread.is_empty() {
                                 insights.push(json!({
                                     "kind": "consideration",
-                                    "text": format!("check found {} unread bod(ies): {}", report.unread.len(), report.unread.iter().take(4).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", "))
+                                    "text": format!("check found {} unread: {}", body_count(report.unread.len()), report.unread.iter().take(4).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", "))
                                 }));
                             }
                             for note in report.notes.iter().take(6) {
@@ -421,12 +423,12 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                             {
                                 insights.push(json!({
                                     "kind": "check",
-                                    "text": format!("check: {} bod(ies) round-trip exact", report.exact.len())
+                                    "text": format!("check: {} round-trip exact", body_count(report.exact.len()))
                                 }));
                             } else if !report.reviewed.is_empty() {
                                 insights.push(json!({
                                     "kind": "check",
-                                    "text": format!("check: {} bod(ies) reviewed (static)", report.reviewed.len())
+                                    "text": format!("check: {} reviewed (static)", body_count(report.reviewed.len()))
                                 }));
                             }
                         }
@@ -603,15 +605,17 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 "text": format!("range sits in section `{}` (lines {}-{})", section.title, section.line, section_end)
             }));
         }
-        next.push(json!({
-            "tool": "summarize",
-            "arguments": {"path": relative_path, "root": root.display().to_string()},
-            "why": "quick labelled digest of the document"
-        }));
+        for (line, target) in broken_markdown_links(&target, &source) {
+            insights.push(json!({
+                "kind": "finding",
+                "line": line,
+                "text": format!("broken link target `{target}`"),
+            }));
+        }
         next.push(json!({
             "tool": "review",
             "arguments": {"path": relative_path, "mode": "report", "root": root.display().to_string()},
-            "why": "project/document report with links and contract checks"
+            "why": "document report with links and contract checks"
         }));
     } else {
         let mut summary = format!("text/data file: {total} line(s)");
@@ -650,6 +654,43 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
         "insights": insights,
         "next": next,
     }))
+}
+
+fn body_count(count: usize) -> String {
+    if count == 1 {
+        "1 body".to_string()
+    } else {
+        format!("{count} bodies")
+    }
+}
+
+fn broken_markdown_links(target: &Path, source: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    if target.extension().and_then(|ext| ext.to_str()) != Some("md") {
+        return out;
+    }
+    let parent = target.parent().unwrap_or(Path::new("."));
+    for (index, line) in source.lines().enumerate() {
+        let mut rest = line;
+        while let Some(marker) = rest.find("](") {
+            let after = &rest[marker + 2..];
+            let Some(end) = after.find(')') else {
+                break;
+            };
+            let raw = after[..end].split_whitespace().next().unwrap_or("");
+            let link = raw.split('#').next().unwrap_or("");
+            if !link.is_empty()
+                && !link.starts_with("http://")
+                && !link.starts_with("https://")
+                && !link.starts_with("mailto:")
+                && !parent.join(link).exists()
+            {
+                out.push((index + 1, link.to_string()));
+            }
+            rest = &after[end + 1..];
+        }
+    }
+    out
 }
 
 fn classify_kind(path: &Path, adapter: Option<code_reader::Adapter>) -> &'static str {
@@ -987,6 +1028,8 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
         };
         let mut matches = Vec::new();
         let mut symbols = Vec::new();
+        let mut symbol_details: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
         for index in matched_indices {
             let line_number = index + 1;
             total += 1;
@@ -1000,18 +1043,46 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                 .filter(|(_, start, end, _)| *start <= line_number && *end >= line_number)
                 .max_by_key(|(_, start, _, _)| *start)
             {
+                let role = if *start == line_number {
+                    "definition"
+                } else if *start > 1
+                    && lines[start.saturating_sub(3)..*start]
+                        .iter()
+                        .any(|line| line.contains("#[test]"))
+                {
+                    "test"
+                } else {
+                    "reference"
+                };
+                let detail = symbol_details
+                    .entry(name.clone())
+                    .or_insert_with(|| {
+                        language
+                            .and_then(|language| {
+                                let sentence = code_reader::explain(language, &text, name).ok()?;
+                                Some(code_reader::contract_line(
+                                    language, &text, name, &sentence,
+                                ))
+                            })
+                            .unwrap_or_else(|| summary.clone())
+                    })
+                    .clone();
+                let detail = truncate(&detail, 220);
+                entry["role"] = json!(role);
                 entry["symbol"] = json!({
                     "name": name,
                     "start_line": start,
                     "end_line": end,
-                    "summary": summary,
+                    "summary": detail,
+                    "role": role,
                 });
                 if !symbols.iter().any(|symbol: &Value| symbol["name"] == *name) {
                     symbols.push(json!({
                         "name": name,
                         "start_line": start,
                         "end_line": end,
-                        "summary": summary,
+                        "summary": detail,
+                        "role": role,
                     }));
                 }
             } else if let Some(heading) = headings
@@ -1024,12 +1095,15 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                     .find(|next| next.line > heading.line)
                     .map(|next| next.line.saturating_sub(1))
                     .unwrap_or(lines.len());
+                entry["role"] = json!("doc");
                 entry["section"] = json!({
                     "title": heading.title,
                     "level": heading.level,
                     "start_line": heading.line,
                     "end_line": end,
                 });
+            } else {
+                entry["role"] = json!("reference");
             }
             if options.context_lines > 0 {
                 let context: Vec<Value> = (0..lines.len())
@@ -1091,7 +1165,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                 symbol["start_line"].as_u64().unwrap_or(0),
                 symbol["end_line"].as_u64().unwrap_or(0),
             );
-            if next.len() >= 6 || !seen_ranges.insert(key.clone()) {
+            if next.len() >= 3 || !seen_ranges.insert(key.clone()) {
                 continue;
             }
             next.push(json!({
@@ -1103,13 +1177,14 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                     "root": root.display().to_string(),
                 },
                 "why": format!(
-                    "read `{}` with contract and coverage insight",
-                    symbol["name"].as_str().unwrap_or("symbol")
+                    "read `{}` ({}) with contract and coverage insight",
+                    symbol["name"].as_str().unwrap_or("symbol"),
+                    symbol["role"].as_str().unwrap_or("symbol")
                 ),
             }));
         }
         for entry in file["matches"].as_array().into_iter().flatten() {
-            if next.len() >= 6 {
+            if next.len() >= 3 {
                 break;
             }
             if let Some(section) = entry.get("section") {
@@ -1220,6 +1295,17 @@ pub fn render_read(report: &Value) -> String {
     ));
     if let Some(hash) = report.get("hash").and_then(Value::as_str) {
         out.push_str(&format!("hash: {hash}\n"));
+        let mut map = serde_json::Map::new();
+        map.insert(path.to_string(), json!(hash));
+        if let Some(hashes) = report.get("function_hashes").and_then(Value::as_object) {
+            for (name, digest) in hashes {
+                map.insert(format!("{path}:{name}"), digest.clone());
+            }
+        }
+        out.push_str(&format!(
+            "expect_hashes: {}\n",
+            serde_json::to_string(&Value::Object(map)).unwrap_or_default()
+        ));
     }
     if let Some(outline) = report.get("outline").and_then(Value::as_array)
         && !outline.is_empty()
@@ -1299,8 +1385,14 @@ pub fn render_grep(report: &Value) -> String {
             let text = entry.get("text").and_then(Value::as_str).unwrap_or("");
             out.push_str(&format!("{path}:{line}: {text}\n"));
             if let Some(symbol) = entry.get("symbol") {
+                let role = symbol
+                    .get("role")
+                    .or_else(|| entry.get("role"))
+                    .and_then(Value::as_str)
+                    .map(|role| format!(" [{role}]"))
+                    .unwrap_or_default();
                 out.push_str(&format!(
-                    "  in {} (lines {}-{}) — {}\n",
+                    "  in {}{role} (lines {}-{}) — {}\n",
                     symbol.get("name").and_then(Value::as_str).unwrap_or("?"),
                     symbol
                         .get("start_line")
@@ -1415,6 +1507,11 @@ mod tests {
         let text = render_read(&report);
         assert!(text.contains("rheo insight: lib.rs"), "{text}");
         assert!(text.contains("pub fn total"), "{text}");
+        let digest = report["function_hashes"]["total"].as_str().expect("hash");
+        assert!(
+            text.contains(&format!("\"lib.rs:total\":\"{digest}\"")),
+            "{text}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1423,7 +1520,7 @@ mod tests {
         let dir = scratch("read-prose");
         std::fs::write(
             dir.join("doc.md"),
-            "# Guide\n\nIntro paragraph.\n\n## Install\n\nRun the installer.\n",
+            "# Guide\n\nIntro paragraph.\n\n## Install\n\nRun the installer.\n\nSee [missing](missing.md).\n",
         )
         .expect("write");
         let report = read_report(
@@ -1447,6 +1544,13 @@ mod tests {
             insights.iter().any(|row| row["text"]
                 .as_str()
                 .is_some_and(|text| text.contains("section `Install`"))),
+            "{insights:?}"
+        );
+        assert!(
+            insights.iter().any(|row| row["kind"] == "finding"
+                && row["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("missing.md"))),
             "{insights:?}"
         );
         std::fs::write(dir.join("config.json"), "{\"alpha\": 1, \"beta\": 2}\n").expect("write");
@@ -1503,9 +1607,18 @@ mod tests {
                 .is_some_and(|rows| rows.iter().any(|row| row["tool"] == "read")),
             "{report}"
         );
+        assert_eq!(source["matches"][0]["role"], "definition", "{source}");
+        assert!(
+            source["matches"][0]["symbol"]["summary"]
+                .as_str()
+                .is_some_and(|summary| summary.contains("takes 1 argument")),
+            "{source}"
+        );
         let text = render_grep(&report);
         assert!(text.contains("lib.rs:1:"), "{text}");
+        assert!(text.contains("[definition]"), "{text}");
         assert!(text.contains("rheo grep insight"), "{text}");
+        assert!(!text.contains("summarize"), "{text}");
 
         let missing = grep_report(&dir, "absent", &GrepOptions::default()).expect("empty");
         assert_eq!(missing["status"], "empty");

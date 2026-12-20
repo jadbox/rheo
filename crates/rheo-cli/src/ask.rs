@@ -4626,7 +4626,6 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
         if let Some(code) = answer_conjoined(&mut *options)? {
             return Ok(code);
         }
-        eprintln!("no profile matched; using discovery");
         return ask_discover(&discovery_args(options));
     };
     let entities = load_entities(&profile.entities)?;

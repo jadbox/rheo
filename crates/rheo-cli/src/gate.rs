@@ -172,6 +172,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
             )?;
         } else {
             println!("gate: no changes");
+            println!("next: pass `diff` for a patch, or `plan`/`receipt` to check a saved change");
         }
         return Ok(ExitCode::SUCCESS);
     }

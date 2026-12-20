@@ -2247,7 +2247,7 @@ impl Server {
                 return match self.write_tool(&arguments) {
                     Ok(value) if json => Ok(Intent::Direct(value)),
                     Ok(value) => Ok(Intent::Observed(
-                        serde_json::to_string_pretty(&value).unwrap_or_default(),
+                        rheo_host::write_report::render_value_text(&value),
                     )),
                     Err((_, reason)) => Ok(Intent::Refuse(reason)),
                 };
@@ -5630,6 +5630,11 @@ impl Server {
             _ => return Err((-32602, format!("tool_undeclared: `{name}` is not declared"))),
         };
         match result {
+            Ok(value) if tool_base(name) == TOOL_WRITE => Ok(json!({
+                "content": [{"type":"text","text": rheo_host::write_report::render_value_text(&value)}],
+                "structuredContent": value,
+                "isError": false,
+            })),
             Ok(value) => Ok(json!({
                 "content": [{"type":"text","text": serde_json::to_string(&value).unwrap_or_default()}],
                 "isError": false,

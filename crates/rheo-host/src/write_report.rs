@@ -218,8 +218,8 @@ fn warning_rows(value: &Value) -> Vec<Value> {
     if red_compile {
         rows.push(json!({
             "code": "red_compile",
-            "message": "red-before was compile-only on a new surface; the suite proves compilation and current tests, not that a behavioral test would notice a regression",
-            "next": "add a behavioral test that fails without the change",
+            "message": "red-before was compile-only on a new symbol; the suite proves compilation and current tests, but the test could not run against the reverted production",
+            "next": "verify the test asserts the new symbol's behavior (an assert-red cannot run before the symbol exists)",
         }));
     }
     if let Some(checks) = value.get("checks").and_then(Value::as_array) {
@@ -262,6 +262,19 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
     let mut actions = Vec::new();
     let mut reviewed = 0usize;
     let mut seen_review = std::collections::BTreeSet::new();
+    let proved: std::collections::BTreeSet<&str> = value
+        .get("checks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|check| {
+            matches!(
+                check.get("status").and_then(Value::as_str),
+                Some("proved" | "documented")
+            )
+        })
+        .filter_map(|check| check.get("name").and_then(Value::as_str))
+        .collect();
     if let Some(units) = value.get("changed_units").and_then(Value::as_array) {
         for unit in units {
             if reviewed >= 3 {
@@ -274,6 +287,9 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
                 continue;
             }
             if kind == "function" && !name.is_empty() {
+                if proved.contains(name) {
+                    continue;
+                }
                 let key = format!("fn:{file}:{name}");
                 if !seen_review.insert(key) {
                     continue;
@@ -301,8 +317,8 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
     if let Some(plan) = value.get("plan_receipt").and_then(Value::as_str) {
         actions.push(json!({
             "action": "verify",
-            "tool": "verify",
-            "arguments": {"path": plan, "root": root},
+            "tool": "gate",
+            "arguments": {"receipt": plan, "root": root},
         }));
     }
     if let Some(root) = root
@@ -319,11 +335,6 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
         actions.push(json!({
             "action": "apply",
             "note": "re-run the same change with write: true after reviewing the preview",
-        }));
-    } else if !preview && let Some(test) = value.get("test").and_then(Value::as_str) {
-        actions.push(json!({
-            "action": "suite",
-            "command": test,
         }));
     }
     actions
@@ -390,7 +401,7 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
         )
     } else if let Some(outcome) = outcome {
         if outcome == "passed" && red_compile {
-            "accepted with a compile-only red-before on a new surface; add a behavioral test that fails without the change"
+            "accepted with a compile-only red-before on a new symbol; the suite proves compilation and current tests, but the test could not run against the reverted production"
                 .to_string()
         } else if outcome == "passed" && red_before == Some("confirmed") {
             format!(
@@ -707,6 +718,160 @@ pub fn from_preview(preview: &Value) -> Value {
     })
 }
 
+/// Append the compact canonical report block and actionable tips to human
+/// text. Shared by MCP text, CLI human output, and the OpenAI service.
+pub fn append_uniform_report(content: String, report: &Value) -> String {
+    let content = append_report_text(content, report);
+    append_write_tips(content, report)
+}
+
+/// Resolve the canonical report from a JSON tool/CLI value: an embedded
+/// `report`, a receipt path, or a preview envelope.
+pub fn report_from_value(value: &Value) -> Value {
+    if let Some(report) = value.get("report").filter(|report| report.is_object()) {
+        return report.clone();
+    }
+    if let Some(path) = value.get("receipt").and_then(Value::as_str)
+        && let Ok(text) = std::fs::read_to_string(path)
+        && let Ok(receipt) = serde_json::from_str::<Value>(&text)
+    {
+        return from_receipt(&receipt);
+    }
+    from_preview(value)
+}
+
+/// Append the uniform report/tips blocks for a JSON value.
+pub fn append_uniform_value_report(content: String, value: &Value) -> String {
+    let report = report_from_value(value);
+    append_uniform_report(content, &report)
+}
+
+/// A human header plus the uniform report/tips blocks for a write JSON value.
+pub fn render_value_text(value: &Value) -> String {
+    let mut header = String::new();
+    if let Some(status) = value.get("status").and_then(Value::as_str) {
+        header.push_str(&format!("status: {status}\n"));
+    }
+    if let Some(file) = value.get("file").and_then(Value::as_str) {
+        header.push_str(&format!("file: {file}\n"));
+    }
+    if let Some(intent) = value.get("intent").and_then(Value::as_str) {
+        header.push_str(&format!("intent: {intent}\n"));
+    }
+    let text = append_uniform_value_report(header, value);
+    text.trim_end().to_string()
+}
+
+fn append_write_tips(content: String, report: &Value) -> String {
+    let Some(tips) = report.get("tips").and_then(Value::as_array) else {
+        return content;
+    };
+    if tips.is_empty() {
+        return content;
+    }
+    let mut out = content;
+    if !out.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str("\n--- rheo write tips ---\n");
+    for tip in tips {
+        let kind = tip.get("kind").and_then(Value::as_str).unwrap_or("tip");
+        let text = tip.get("text").and_then(Value::as_str).unwrap_or("");
+        out.push_str(&format!("- [{kind}] {text}\n"));
+    }
+    out
+}
+
+fn append_report_text(content: String, report: &Value) -> String {
+    let mut lines = Vec::new();
+    if let Some(oracle) = report.get("oracle") {
+        let kind = oracle.get("kind").and_then(Value::as_str).unwrap_or("oracle");
+        let mut parts = vec![format!("kind={kind}")];
+        if oracle.get("planned").and_then(Value::as_bool) == Some(true) {
+            parts.push("planned=true".to_string());
+        } else {
+            for key in ["outcome", "red_before"] {
+                if let Some(value) = oracle.get(key).and_then(Value::as_str) {
+                    parts.push(format!("{key}={value}"));
+                }
+            }
+            if oracle.get("red_compile").and_then(Value::as_bool) == Some(true) {
+                parts.push("red_compile=true".to_string());
+            }
+            if oracle.get("suite_cancelled").and_then(Value::as_bool) == Some(true) {
+                parts.push("suite_cancelled=true".to_string());
+            }
+        }
+        if let Some(test) = oracle.get("test").and_then(Value::as_str) {
+            parts.push(format!("test={test}"));
+        }
+        lines.push(format!("oracle: {}", parts.join(" ")));
+        if let Some(resolution) = oracle.get("resolution") {
+            if let Some(command) = resolution.get("command").and_then(Value::as_str) {
+                lines.push(format!("command: {command}"));
+            }
+            if let Some(cwd) = resolution.get("cwd").and_then(Value::as_str) {
+                lines.push(format!("cwd: {cwd}"));
+            }
+            if let Some(staging) = resolution.get("staging").and_then(Value::as_str) {
+                lines.push(format!("staging: {staging}"));
+            }
+        }
+    }
+    if let Some(diff) = report.get("diff_summary")
+        && let Some(added) = diff.get("added").and_then(Value::as_u64)
+    {
+        let removed = diff.get("removed").and_then(Value::as_u64).unwrap_or(0);
+        let files = diff
+            .get("files")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let suffix = if files.is_empty() {
+            String::new()
+        } else {
+            format!(" ({files})")
+        };
+        lines.push(format!("diff: +{added}/-{removed}{suffix}"));
+    }
+    if let Some(warnings) = report.get("warnings").and_then(Value::as_array)
+        && !warnings.is_empty()
+    {
+        let codes: Vec<&str> = warnings
+            .iter()
+            .filter_map(|row| row.get("code").and_then(Value::as_str))
+            .collect();
+        lines.push(format!("warnings: {}", codes.join(", ")));
+    }
+    if let Some(next) = report.get("next").and_then(Value::as_array) {
+        let actions: Vec<&str> = next
+            .iter()
+            .filter_map(|row| row.get("action").and_then(Value::as_str))
+            .collect();
+        if !actions.is_empty() {
+            lines.push(format!("next: {}", actions.join(", ")));
+        }
+    }
+    if lines.is_empty() {
+        return content;
+    }
+    let mut out = content;
+    if !out.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str("\n--- rheo report ---\n");
+    for line in lines {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -783,7 +948,12 @@ mod tests {
             "{warnings:?}"
         );
         let next = report["next"].as_array().expect("next");
-        assert!(next.iter().any(|row| row["action"] == "verify"), "{next:?}");
+        let verify = next
+            .iter()
+            .find(|row| row["action"] == "verify")
+            .unwrap_or_else(|| panic!("missing verify action: {next:?}"));
+        assert_eq!(verify["tool"], "gate", "{verify}");
+        assert!(verify["arguments"].get("receipt").is_some(), "{verify}");
         assert!(next.iter().any(|row| row["action"] == "undo"), "{next:?}");
         assert!(next.iter().any(|row| row["action"] == "review"), "{next:?}");
     }

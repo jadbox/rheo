@@ -97,6 +97,8 @@ fn a_whole_file_change_is_written_after_green_and_red() {
     let (code, output) = heal(&dir, SUM, "returns the sum of values", true);
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("status: written"), "{output}");
+    assert!(output.contains("--- rheo report ---"), "{output}");
+    assert!(output.contains("--- rheo write tips ---"), "{output}");
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         SUM
@@ -149,6 +151,8 @@ fn a_preview_does_not_write() {
     let (code, output) = heal(&dir, SUM, "returns the sum of values", false);
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("status: preview"), "{output}");
+    assert!(output.contains("--- rheo report ---"), "{output}");
+    assert!(output.contains("--- rheo write tips ---"), "{output}");
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         COUNT

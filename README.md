@@ -1085,12 +1085,12 @@ per-file matches, symbols or headings, insights, and `next` reads.
 Write responses include one canonical `report` (`receipt` for writes,
 `oracle`, `diff_summary`, `accepted`, `impact`, structured `warnings`, `tips`,
 `next`) plus `follow_up` hints. Because direct clients often render only the
-text part, MCP text carries a compact `--- rheo report ---` block (oracle
-command/cwd/staging, diff, warnings, next) and the write tips inline; the
-duplicated top-level report fields and text `body` are omitted from
-`structuredContent`. Core MCP tool text ends with one contextual footer tip
-naming the next missing surface; `help` omits it because it is already the
-guide. `ask` is read-only: while coding use the typed `review` tool (`path`,
+text part, MCP text, CLI human output, and OpenAI service text all carry the
+same compact `--- rheo report ---` block (oracle command/cwd/staging, diff,
+warnings, next) and `--- rheo write tips ---` inline; JSON modes keep the
+`report` object, and duplicated top-level report fields and text `body` are
+omitted from MCP `structuredContent`. Generic footer tips are removed. `ask`
+is read-only: while coding use the typed `review` tool (`path`,
 `mode: audit|explain|check|report`, optional `function` for `explain`/`check`)
 or `ask` with `audit <path>`, `explain <path>[:<fn>]`, `check <path>[:<fn>]`,
 and `report <dir>`; it also answers report/audit/explain/check/simplify

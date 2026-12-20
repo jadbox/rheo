@@ -30,6 +30,13 @@ fn intent_label(intent: Option<&str>) -> &str {
     intent.unwrap_or("unset")
 }
 
+fn print_uniform_report(value: &serde_json::Value) {
+    let text = rheo_host::write_report::append_uniform_value_report(String::new(), value);
+    if !text.trim().is_empty() {
+        print!("{text}");
+    }
+}
+
 /// One oracle policy for a write: an optional explicit verification command
 /// and an optional timeout. A timeout applies only to an explicit override;
 /// when it fires, the write still lands with a cancellation warning.
@@ -180,6 +187,11 @@ fn run_oracle_verdict(
         return Ok(OracleVerdict::Cancelled {
             witness: Some(witness),
         });
+    }
+    let after_failed = !witness.after_failures.is_empty()
+        || witness.exit_code.is_some_and(|code| code != 0);
+    if after_failed {
+        return Ok(OracleVerdict::Failed { witness });
     }
     if spec.red == RedRequirement::MustFail && witness.red_before == RedBefore::NotFailed {
         return Ok(OracleVerdict::WeakOracle { witness });
@@ -682,6 +694,7 @@ fn syntax_only_content(
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
+        print_uniform_report(&json!({"receipt": receipt}));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -928,6 +941,23 @@ fn script_content(
             );
             print!("{diffs}");
             println!("status: preview (not applied)");
+            print_uniform_report(&json!({
+                "status": "preview",
+                "file": file,
+                "goal": goal,
+                "intent": intent_label(intent),
+                "kind": kind,
+                "changed_units": changed_units_json,
+                "checks": checks_json,
+                "goal_check": goal_check.as_ref().map(|(_, check)| check.to_json()),
+                "test": test,
+                "test_source": suite.test_source(),
+                "oracle": preview_oracle,
+                "tree": preview_tree,
+                "diff": diffs,
+                "diff_summary": diff_summary,
+                "red": true,
+            }));
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -982,7 +1012,7 @@ fn script_content(
                         "status": "refused",
                         "file": file,
                         "goal": goal,
-                        "reason": "the suite failed on the content",
+                        "reason": "the suite failed on the proposed content",
                         "test": test,
                         "test_source": suite.test_source(),
                         "oracle": oracle,
@@ -1086,6 +1116,7 @@ fn script_content(
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
+        print_uniform_report(&json!({"receipt": receipt}));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -1684,6 +1715,23 @@ fn prose_content(
             }
             print_diff();
             println!("status: preview");
+            print_uniform_report(&json!({
+                "status": "preview",
+                "file": file,
+                "goal": goal,
+                "intent": intent_label(intent),
+                "claims": claims_json,
+                "library_checked": library_checked,
+                "library_comparison": comparison.summary_json(),
+                "library": library_json,
+                "checks": gate_checks_json,
+                "goal_check": goal_check.as_ref().map(|check| check.to_json()),
+                "changed_units": changed_units_json,
+                "test": suite.command,
+                "test_source": suite.test_source(),
+                "diff": diff,
+                "diff_summary": rheo_host::write_report::diff_summary(&diff),
+            }));
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -1862,6 +1910,7 @@ fn prose_content(
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
+        print_uniform_report(&json!({"receipt": receipt}));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -2155,6 +2204,26 @@ fn rust_content(
                 print!("{tests}");
             }
             println!("status: preview (not applied)");
+            print_uniform_report(&json!({
+                "status": "preview",
+                "file": file,
+                "function": name,
+                "goal": goal,
+                "intent": intent_label(intent),
+                "goal_status": goal_status,
+                "goal_check": named_check.map(|(_, check, _)| check.to_json()),
+                "checks": checks_json,
+                "functions": ledger_json(&name),
+                "changed_units": changed_units_json,
+                "test": test,
+                "test_source": suite.test_source(),
+                "oracle": preview_oracle,
+                "tree": preview_tree,
+                "red": red_content(&before, content).is_some(),
+                "diff": diff,
+                "diff_summary": diff_summary,
+                "test_diff": test_diff,
+            }));
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -2223,7 +2292,7 @@ fn rust_content(
                         "file": file,
                         "function": name,
                         "goal": goal,
-                        "reason": "the suite failed on the content",
+                        "reason": "the suite failed on the proposed content",
                         "test": test,
                         "test_source": suite.test_source(),
                         "oracle": oracle,
@@ -2341,6 +2410,7 @@ fn rust_content(
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
+        print_uniform_report(&json!({"receipt": receipt}));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -2401,6 +2471,18 @@ fn coverage_content(
             println!("test: {test}");
             println!("red-before: not applicable (test-only coverage)");
             println!("status: preview (not applied)");
+            print_uniform_report(&json!({
+                "status": "preview",
+                "file": file,
+                "goal": goal,
+                "intent": intent_label(intent),
+                "test": test,
+                "test_source": suite.test_source(),
+                "oracle": preview_oracle,
+                "tree": preview_tree,
+                "coverage": true,
+                "red": "not applicable (test-only)",
+            }));
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -2528,6 +2610,7 @@ fn coverage_content(
         println!("restore: {restore}");
         println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
+        print_uniform_report(&json!({"receipt": receipt}));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -2560,7 +2643,7 @@ fn test_module(source: &str) -> &str {
 fn next_step(reason: &str) -> Option<&'static str> {
     if reason.contains("UnknownWeakOracle") {
         Some(
-            "add or strengthen a test that fails against the old production; a test-only change is a coverage write and needs no --goal",
+            "add or strengthen a test that fails against the old production; a test-only change is a coverage write and needs no goal",
         )
     } else if reason.contains("the production change is not inside a function") {
         Some(
@@ -2573,9 +2656,9 @@ fn next_step(reason: &str) -> Option<&'static str> {
     } else if reason.contains("regressed") {
         Some("remove the introduced contradiction, or restore the prior text")
     } else if reason.contains("no production function") {
-        Some("omit `--goal` for a test-only/doc-only patch; the suite is the coverage gate")
+        Some("omit `goal` for a test-only/doc-only patch; the suite is the coverage gate")
     } else if reason.contains("goal names no changed function") {
-        Some("name one of the changed functions in the goal, or omit `--goal` for a coverage write")
+        Some("name one of the changed functions in the goal, or omit `goal` for a coverage write")
     } else if reason.contains("no function or test changed") {
         Some("change a production function or a test; a doc-only edit has no witness")
     } else if reason.contains("did not compile against the reverted production") {
@@ -3917,6 +4000,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         );
         println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");
+        print_uniform_report(&json!({"receipt": receipt}));
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -20,8 +20,8 @@
 //!
 
 use crate::block::collapse_whitespace;
-use std::collections::{BTreeMap, BTreeSet};
 use crate::block::is_ident_byte;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Contract {
@@ -428,7 +428,8 @@ fn threshold(text: &str) -> Option<(String, String, String)> {
                         // relation is the same with the subject first. A
                         // refactor that swaps the operands must not lose the
                         // contract.
-                        let (lhs, op, value) = match (canonical_number(rhs), canonical_number(lhs)) {
+                        let (lhs, op, value) = match (canonical_number(rhs), canonical_number(lhs))
+                        {
                             (Some(value), _) => (lhs, op, value),
                             (None, Some(value)) => (rhs, flip_operator(op), value.to_string()),
                             _ => continue,
@@ -706,11 +707,7 @@ fn matches_set_body(body: &str, receiver: &str) -> Option<Vec<String>> {
     alts.push(list[start..].trim().to_string());
     let mut paths = Vec::new();
     for alt in alts {
-        if alt.is_empty()
-            || alt.contains(" if ")
-            || alt.starts_with('_')
-            || alt.contains("..=")
-        {
+        if alt.is_empty() || alt.contains(" if ") || alt.starts_with('_') || alt.contains("..=") {
             return None;
         }
         let path: String = alt
@@ -912,13 +909,75 @@ fn value_mechanism_doc(rest: &str, source: &str, name: &str) -> bool {
     let Some((mechanism, map, collection)) = value_phrase_shape(rest) else {
         return false;
     };
-    let Some((body_text, _)) = body_return_predicate(source, name) else {
+    let Some(body_text) = function_body_text(source, name) else {
         return false;
     };
-    let Some((body_mechanism, body_map, body_collection)) = value_chain_shape(&body_text) else {
+    let shape = body_return_predicate(source, name)
+        .and_then(|(tail, _)| value_chain_shape(&tail))
+        .or_else(|| loop_reduction_shape(&body_text));
+    let Some((body_mechanism, body_map, body_collection)) = shape else {
         return false;
     };
     mechanism == body_mechanism && map == body_map && collection == body_collection
+}
+
+fn function_body_text(source: &str, name: &str) -> Option<String> {
+    let at = definition_offset(source, name)?;
+    let open = at + source[at..].find('{')?;
+    let close = matching_brace_ignoring_comments(source, open)?;
+    Some(source[open + 1..close].to_string())
+}
+
+/// One accumulating loop over a collection:
+/// `let mut acc = 0; for x in values { acc += *x; } acc` is the sum of
+/// `values` (and identity 1 with `*=` is the product). The tail must be the
+/// accumulator and the update must be the identity arithmetic on the binder.
+fn loop_reduction_shape(body: &str) -> Option<(String, Option<String>, String)> {
+    let compact = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let rest = compact.strip_prefix("let mut ")?;
+    let (acc, rest) = rest.split_once('=')?;
+    let acc = acc.trim();
+    let (identity, rest) = rest.split_once(';')?;
+    let identity = identity.trim();
+    let rest = rest.trim();
+    let rest = rest.strip_prefix("for ")?;
+    let (header, rest) = rest.split_once('{')?;
+    let (pattern, collection) = header.split_once(" in ")?;
+    let (loop_body, tail) = rest.split_once('}')?;
+    let tail = tail.trim().trim_end_matches(';').trim();
+    let tail = tail.strip_prefix("return ").unwrap_or(tail).trim();
+    if tail != acc {
+        return None;
+    }
+    let update = loop_body.trim().trim_end_matches(';').trim();
+    let pattern = pattern.trim().trim_start_matches('&').trim();
+    if pattern.is_empty() || !pattern.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+        return None;
+    }
+    let (operator, expression) = if let Some(expr) = update.strip_prefix(&format!("{acc} +=")) {
+        ("sum", expr.trim())
+    } else {
+        let expr = update.strip_prefix(&format!("{acc} *="))?;
+        ("product", expr.trim())
+    };
+    let expression = expression.trim().trim_start_matches('*').trim();
+    if expression != pattern {
+        return None;
+    }
+    let mechanism = match (operator, identity) {
+        ("sum", "0") => "sum".to_string(),
+        ("product", "1") => "product".to_string(),
+        _ => return None,
+    };
+    let collection = collection.trim().strip_suffix(".iter()").unwrap_or(collection.trim());
+    if collection.is_empty()
+        || !collection
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+    {
+        return None;
+    }
+    Some((mechanism, None, collection.to_string()))
 }
 
 /// The value sentence the body states, proved before it is returned. A body
@@ -1326,9 +1385,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         let mut saw_some = false;
         for (index, line) in lines[.._tail_at].iter().enumerate() {
             let trimmed = line.trim();
-            if trimmed == "return None;"
-                || (result && trimmed.starts_with("return Err("))
-            {
+            if trimmed == "return None;" || (result && trimmed.starts_with("return Err(")) {
                 saw_none = true;
             }
             if trimmed.starts_with("let ")
@@ -1353,7 +1410,10 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             if trimmed.contains("Some(") || (result && trimmed.contains("Ok(")) {
                 saw_some = true;
             }
-            if let Some(cond) = trimmed.strip_suffix('{').and_then(|head| head.strip_prefix("if ")) {
+            if let Some(cond) = trimmed
+                .strip_suffix('{')
+                .and_then(|head| head.strip_prefix("if "))
+            {
                 guards.push(cond.trim().to_string());
             }
             if trimmed.starts_with("let Some(")
@@ -1371,11 +1431,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
         let pre_loop = &lines[..loop_at.unwrap_or(_tail_at)];
         let guards_pre_loop: Vec<String> = guards
             .iter()
-            .filter(|guard| {
-                pre_loop
-                    .iter()
-                    .any(|line| line.contains(guard.as_str()))
-            })
+            .filter(|guard| pre_loop.iter().any(|line| line.contains(guard.as_str())))
             .cloned()
             .collect();
         // The tail itself may be the `Some(...)`: a single-guard body
@@ -1415,17 +1471,22 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             .unwrap_or(tail_trim)
             .trim_end_matches(';')
             .trim();
-        if matches!(tail_value, "true" | "false")
-            && source[at..open].contains("-> bool")
-        {
+        if matches!(tail_value, "true" | "false") && source[at..open].contains("-> bool") {
             let opposite = format!(
                 "return {};",
-                if tail_value == "true" { "false" } else { "true" }
+                if tail_value == "true" {
+                    "false"
+                } else {
+                    "true"
+                }
             );
             let mut guards: Vec<String> = Vec::new();
             for line in &lines[.._tail_at] {
                 let trimmed = line.trim();
-                if let Some(cond) = trimmed.strip_suffix('{').and_then(|head| head.strip_prefix("if ")) {
+                if let Some(cond) = trimmed
+                    .strip_suffix('{')
+                    .and_then(|head| head.strip_prefix("if "))
+                {
                     guards.push(cond.trim().to_string());
                 }
                 if trimmed.starts_with("let Some(")
@@ -1445,8 +1506,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
                 .take(loop_at.unwrap_or(_tail_at))
                 .any(|line| line.trim() == opposite);
             if saw_opposite && !guards.is_empty() {
-                let mut parts: Vec<String> =
-                    guards.iter().map(|g| format!("!({g})")).collect();
+                let mut parts: Vec<String> = guards.iter().map(|g| format!("!({g})")).collect();
                 if tail_value == "false" {
                     parts.push("false".to_string());
                 }
@@ -1479,9 +1539,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
             || trimmed.starts_with("&&")
             || trimmed.starts_with("||");
         depth = (depth + bracket_depth(line)).max(0);
-        if continues
-            && let Some(last) = joined.last_mut()
-        {
+        if continues && let Some(last) = joined.last_mut() {
             let last: &mut String = last;
             if !last.ends_with(' ') && !trimmed.starts_with('.') {
                 last.push(' ');
@@ -1616,9 +1674,7 @@ fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
                     if ch.is_ascii_alphanumeric() || ch == '_' {
                         current.push(ch);
                     } else {
-                        if let Some((_, rhs)) =
-                            bindings.iter().find(|(name, _)| name == &current)
-                        {
+                        if let Some((_, rhs)) = bindings.iter().find(|(name, _)| name == &current) {
                             substituted.push_str(rhs);
                         } else {
                             substituted.push_str(&current);
@@ -1851,18 +1907,16 @@ pub fn doc_condition_facts(text: &str) -> ConditionFacts {
     let symbolic_compare: Option<(&'static str, String)> = if word_compare.is_some() {
         None
     } else {
-        ["<=", ">=", "==", "!=", "<", ">"]
-            .iter()
-            .find_map(|op| {
-                lower.split_once(op).map(|(_, rest)| {
-                    let bound = rest
-                        .split_whitespace()
-                        .next()
-                        .map(bound_segment)
-                        .unwrap_or_default();
-                    (*op, bound)
-                })
+        ["<=", ">=", "==", "!=", "<", ">"].iter().find_map(|op| {
+            lower.split_once(op).map(|(_, rest)| {
+                let bound = rest
+                    .split_whitespace()
+                    .next()
+                    .map(bound_segment)
+                    .unwrap_or_default();
+                (*op, bound)
             })
+        })
     };
     let compare = word_compare.or(symbolic_compare);
     // Polarity-aware presence: "not empty" is presence, plain "empty" is
@@ -1972,7 +2026,9 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
                 .trim()
                 .trim_matches('"');
             let member = match member.rfind("normalize(") {
-                Some(at) => member[at + "normalize(".len()..].trim_end_matches(')').trim(),
+                Some(at) => member[at + "normalize(".len()..]
+                    .trim_end_matches(')')
+                    .trim(),
                 None => member,
             };
             (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
@@ -2036,7 +2092,9 @@ pub fn body_condition_facts(expr: &str) -> ConditionFacts {
                     .trim_start_matches(|ch: char| {
                         ch.is_whitespace() || ch == '&' || ch == '\'' || ch == '"'
                     })
-                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == ':'))
+                    .split(|ch: char| {
+                        !(ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == ':')
+                    })
                     .next()
                     .map(bound_segment)
                     .unwrap_or_default();
@@ -2114,8 +2172,7 @@ fn doc_memberships_of(text: &str) -> Vec<(String, String)> {
                 .trim_start_matches("the ")
                 .trim()
                 .trim_matches('"');
-            (!set.is_empty() && !member.is_empty())
-                .then(|| (set.to_string(), member.to_string()))
+            (!set.is_empty() && !member.is_empty()).then(|| (set.to_string(), member.to_string()))
         })
         .collect()
 }
@@ -2138,9 +2195,8 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
     // doc with two presence atoms (`adapter is present and its language is
     // present`) makes the single fact ambiguous: mutating the first to
     // "absent" still proved, so the pair refuses instead.
-    let body_presence = |text: &str| {
-        text.matches(".is_some()").count() + text.matches(".is_none()").count()
-    };
+    let body_presence =
+        |text: &str| text.matches(".is_some()").count() + text.matches(".is_none()").count();
     if presence_phrases(doc_text) > 1 || body_presence(body_text) > 1 {
         return false;
     }
@@ -2202,13 +2258,10 @@ pub fn condition_agrees(doc: &str, body: &str) -> bool {
                 && (!doc.methods.is_empty() || doc.presence.is_some())
         }
         (None, None) => {
-            !doc.methods.is_empty()
-                || doc.quantifier != Quantifier::Plain
-                || doc.presence.is_some()
+            !doc.methods.is_empty() || doc.quantifier != Quantifier::Plain || doc.presence.is_some()
         }
     }
 }
-
 
 /// One spelling for a set-membership atom: `SET.contains(&x)`,
 /// `SET.contains(x)`, and "`SET` contains the x" all become
@@ -2274,7 +2327,8 @@ pub fn compare_predicates(
         return PredicateComparison::Differ(diff);
     }
     let structured = |pred: &Pred| !matches!(pred, Pred::Leaf(_));
-    if structured(&doc) && structured(&body)
+    if structured(&doc)
+        && structured(&body)
         && let Some(diff) = predicate_difference(&doc, &body)
     {
         return PredicateComparison::Differ(diff);
@@ -2324,9 +2378,10 @@ pub fn compare_predicates(
             .filter(|word| word.len() >= 3)
             .collect();
         let subject_consistent = dq.subject == bq.subject
-            || dq.subject.split_whitespace().all(|word| {
-                body_words.contains(&word.to_ascii_lowercase())
-            })
+            || dq
+                .subject
+                .split_whitespace()
+                .all(|word| body_words.contains(&word.to_ascii_lowercase()))
             || dq.subject.replace('.', " ") == bq.subject.replace('.', " ");
         let shared_word = dq
             .object
@@ -2344,9 +2399,7 @@ pub fn compare_predicates(
             .any(|word| word.eq_ignore_ascii_case("and"));
         let object_is_adjective = object_is_property_list;
         let object_consistent = !dq.relation.is_empty()
-            || (bq.relation == "present"
-                && dq.subject == bq.subject
-                && !object_is_adjective)
+            || (bq.relation == "present" && dq.subject == bq.subject && !object_is_adjective)
             || dq
                 .object
                 .split_whitespace()
@@ -2497,11 +2550,15 @@ fn cue_list_shape(body: &str) -> Option<(String, String, &'static str)> {
             if arg != binder {
                 return None;
             }
-            return Some((list.trim().to_string(), recv.trim().to_string(), match method {
-                "contains" => "contains",
-                "starts_with" => "starts with",
-                _ => "ends with",
-            }));
+            return Some((
+                list.trim().to_string(),
+                recv.trim().to_string(),
+                match method {
+                    "contains" => "contains",
+                    "starts_with" => "starts with",
+                    _ => "ends with",
+                },
+            ));
         }
     }
     None
@@ -3065,8 +3122,7 @@ fn mixed_atom_disjunction_doc(rest: &str, body: &str) -> bool {
         .iter()
         .zip(alternatives.iter())
         .all(|(disjunct, alternative)| {
-            presence_call_doc(alternative, disjunct)
-                || option_method_doc(alternative, disjunct)
+            presence_call_doc(alternative, disjunct) || option_method_doc(alternative, disjunct)
         })
 }
 
@@ -3434,9 +3490,12 @@ fn mixed_literal_doc(clause: &str, conjunct: &str, source: &str, name: &str) -> 
     if spans.len() != shapes.len() * 2 {
         return false;
     }
-    shapes.iter().enumerate().all(|(index, (recv, _, literal))| {
-        recv_matches(&spans[index * 2], recv) && plain(&spans[index * 2 + 1]) == plain(literal)
-    })
+    shapes
+        .iter()
+        .enumerate()
+        .all(|(index, (recv, _, literal))| {
+            recv_matches(&spans[index * 2], recv) && plain(&spans[index * 2 + 1]) == plain(literal)
+        })
 }
 
 /// Flatten nested conjunctions: `(A && (B || C)) && D` reads as the three
@@ -3556,11 +3615,14 @@ fn or_conjunction_doc(rest: &str, body: &str, source: &str, name: &str) -> bool 
     if segments.len() != alternatives.len() {
         return false;
     }
-    alternatives.iter().zip(segments.iter()).all(|(alt, segment)| {
-        let conjuncts = flatten_conjuncts(split_conjuncts(alt));
-        let clauses: Vec<&str> = segment.split(';').collect();
-        clauses_match_conjuncts(&clauses, &conjuncts, source, name)
-    })
+    alternatives
+        .iter()
+        .zip(segments.iter())
+        .all(|(alt, segment)| {
+            let conjuncts = flatten_conjuncts(split_conjuncts(alt));
+            let clauses: Vec<&str> = segment.split(';').collect();
+            clauses_match_conjuncts(&clauses, &conjuncts, source, name)
+        })
 }
 
 /// The declared return type of `name`, whitespace-collapsed, or `()` when the
@@ -3678,9 +3740,7 @@ fn worded_threshold_agrees(doc: &str, body: &str) -> bool {
         let Some((lhs, body_op, body_value)) = threshold(&candidate) else {
             return false;
         };
-        stated.contains(&collapse_whitespace(&lhs))
-            && doc_op == body_op
-            && doc_value == body_value
+        stated.contains(&collapse_whitespace(&lhs)) && doc_op == body_op && doc_value == body_value
     })
 }
 
@@ -3695,10 +3755,7 @@ fn split_boolean(text: &str) -> Vec<String> {
         match bytes[at] {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth -= 1,
-            b'&' | b'|'
-                if depth == 0
-                    && bytes.get(at + 1) == Some(&bytes[at]) =>
-            {
+            b'&' | b'|' if depth == 0 && bytes.get(at + 1) == Some(&bytes[at]) => {
                 out.push(text[start..at].to_string());
                 at += 2;
                 start = at;
@@ -3736,7 +3793,8 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
     if let Some((rest, _)) = return_cue_rest(doc) {
         // `fenced_spans` drops the bare literals, so read the first token.
         let first = rest.trim_start().to_lowercase();
-        if first.starts_with("`none`") || first.starts_with("none") || first.starts_with("`absent`") {
+        if first.starts_with("`none`") || first.starts_with("none") || first.starts_with("`absent`")
+        {
             return None;
         }
         // The alternative is `or None otherwise`; `and None otherwise` is a
@@ -3811,8 +3869,7 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
             if let Some((rest, _)) = return_cue_rest(doc)
                 && let Some((body_text, _)) = body_return_predicate(source, name)
             {
-                if condition_agrees(&rest, &body_text)
-                    || worded_threshold_agrees(&rest, &body_text)
+                if condition_agrees(&rest, &body_text) || worded_threshold_agrees(&rest, &body_text)
                 {
                     return Some(Verdict::Satisfied);
                 }
@@ -4630,7 +4687,9 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<LocalKind>> 
     while index + 3 < bytes.len() {
         if bytes[index..].starts_with(b"let")
             && (index == 0 || !is_ident_byte(bytes[index - 1]))
-            && bytes.get(index + 3).is_some_and(|byte| !is_ident_byte(*byte))
+            && bytes
+                .get(index + 3)
+                .is_some_and(|byte| !is_ident_byte(*byte))
         {
             let mut cursor = index + 3;
             while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
@@ -5530,7 +5589,11 @@ fn select_doc(doc: &str) -> Option<SelectDoc> {
         if bytes[at] == b'`' {
             match sentence[at + 1..].find('`') {
                 Some(end) => {
-                    spans.push((at, at + 1 + end + 1, sentence[at + 1..at + 1 + end].to_string()));
+                    spans.push((
+                        at,
+                        at + 1 + end + 1,
+                        sentence[at + 1..at + 1 + end].to_string(),
+                    ));
                     at = at + 1 + end + 1;
                 }
                 None => break,
@@ -5581,7 +5644,10 @@ fn select_value(token: &str) -> String {
         "ZERO" => "0.0".to_string(),
         "ONE" => "1.0".to_string(),
         "NEG_ONE" => "-1.0".to_string(),
-        _ => match token.strip_prefix("splat(").and_then(|rest| rest.strip_suffix(')')) {
+        _ => match token
+            .strip_prefix("splat(")
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
             Some(inner) => inner.trim().to_string(),
             None => token.to_string(),
         },
@@ -5619,7 +5685,10 @@ fn select_condition(token: &str) -> Option<String> {
             }
         }
     }
-    if ["<=", ">=", "==", "!=", "<", ">"].iter().any(|op| token.contains(op)) {
+    if ["<=", ">=", "==", "!=", "<", ">"]
+        .iter()
+        .any(|op| token.contains(op))
+    {
         return Some(token.split_whitespace().collect::<Vec<_>>().join(" "));
     }
     None
@@ -5801,7 +5870,8 @@ fn delegated_flag_return(doc: &str, source: &str, name: &str) -> Option<Verdict>
     }
     // The tail may sit inside an `unsafe { ... }` block (SSE2/NEON callees):
     // block closers after the tuple do not change the returned value.
-    let tail = callee_body.trim_end_matches(|ch: char| ch.is_whitespace() || ch == ';' || ch == '}');
+    let tail =
+        callee_body.trim_end_matches(|ch: char| ch.is_whitespace() || ch == ';' || ch == '}');
     if !tail.ends_with(&format!("({computed}, true)")) {
         return None;
     }
@@ -5828,10 +5898,7 @@ pub fn derived_contract(source: &str, name: &str) -> Option<DerivedContract> {
 
 /// Why a body's contract was not derived: the denominator for widening this
 /// law. `ok` carries the contract; every other cause is a named refusal.
-pub fn derived_contract_cause(
-    source: &str,
-    name: &str,
-) -> Result<DerivedContract, &'static str> {
+pub fn derived_contract_cause(source: &str, name: &str) -> Result<DerivedContract, &'static str> {
     let Some(at) = definition_offset(source, name) else {
         return Err("not_found");
     };
@@ -5923,7 +5990,6 @@ pub fn derived_contract_cause(
     Err("no_readable_guard")
 }
 
-
 /// The offset of the **last** definition of `name` in `source`. The name must
 /// end there (`fn at_least_five(`), so a longer name that starts with it
 /// (`fn at_least_five_is_tested`) is a different function — a prefix is not
@@ -5993,7 +6059,10 @@ fn atom_words(atom: &str) -> Option<String> {
     let atom = atom.trim();
     // A negation is either `!(expr)` or a prefix `!expr` (the body's own
     // spelling: `!tail.is_empty()`).
-    let (negated, core) = match atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')')) {
+    let (negated, core) = match atom
+        .strip_prefix("!(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
         Some(core) => (true, core.trim()),
         None => match atom.strip_prefix('!') {
             Some(core) => (true, core.trim()),
@@ -6186,7 +6255,11 @@ fn atom_canonical(text: &str) -> Option<String> {
     // "every element of `X` is found"
     if let Some(rest) = core.strip_prefix("every element of `") {
         let (receiver, after) = rest.split_once('`')?;
-        let field = after.trim().strip_prefix("is ")?.trim().trim_end_matches('.');
+        let field = after
+            .trim()
+            .strip_prefix("is ")?
+            .trim()
+            .trim_end_matches('.');
         if receiver.trim().is_empty()
             || field.is_empty()
             || !field
@@ -6246,7 +6319,10 @@ fn atom_canonical(text: &str) -> Option<String> {
         }
     }
     // `X is present in MAP` is the map-presence atom `MAP.get(X).is_some()`.
-    for (phrase, method) in [(" is present in ", "is_some()"), (" is absent in ", "is_none()")] {
+    for (phrase, method) in [
+        (" is present in ", "is_some()"),
+        (" is absent in ", "is_none()"),
+    ] {
         if let Some((receiver, map)) = core.split_once(phrase) {
             let receiver = receiver.trim().trim_matches('`').trim();
             let map = map.trim().trim_matches('`').trim().trim_end_matches('.');
@@ -6287,22 +6363,23 @@ fn atom_canonical(text: &str) -> Option<String> {
     }
     // `MAP maps KEY to VAL` is the map-get equality atom.
     if let Some((receiver, rest)) = core.split_once(" maps ")
-        && let Some((key, val)) = rest.split_once(" to ") {
-            let receiver = receiver.trim().trim_matches('`').trim();
-            let key = key.trim().trim_matches('`').trim();
-            let val = val.trim().trim_matches('`').trim().trim_end_matches('.');
-            let simple = |text: &str| {
-                !text.is_empty()
-                    && text
-                        .chars()
-                        .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
-            };
-            if simple(receiver) && simple(key) && simple(val) {
-                let atom = format!("{receiver}.get({key}) == {val}");
-                return Some(if negated { format!("!({atom})") } else { atom });
-            }
-            return None;
+        && let Some((key, val)) = rest.split_once(" to ")
+    {
+        let receiver = receiver.trim().trim_matches('`').trim();
+        let key = key.trim().trim_matches('`').trim();
+        let val = val.trim().trim_matches('`').trim().trim_end_matches('.');
+        let simple = |text: &str| {
+            !text.is_empty()
+                && text
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+        };
+        if simple(receiver) && simple(key) && simple(val) {
+            let atom = format!("{receiver}.get({key}) == {val}");
+            return Some(if negated { format!("!({atom})") } else { atom });
         }
+        return None;
+    }
     // `<lhs> is <op-words> <bound>`
     let words: Vec<&str> = core.split_whitespace().collect();
     if words.len() >= 5 {
@@ -6316,17 +6393,15 @@ fn atom_canonical(text: &str) -> Option<String> {
             "is not equal to" => "!=",
             _ => return None,
         };
-        let bound = words[words.len() - 1].trim_matches('`').trim_end_matches('.');
+        let bound = words[words.len() - 1]
+            .trim_matches('`')
+            .trim_end_matches('.');
         // A bound is a number, a plain (possibly dotted) identifier, or a
         // call-shaped operand (`self.group.get(right)`).
         let bound_ok = bound.chars().any(|ch| ch.is_ascii_digit())
             || (!bound.is_empty()
                 && bound.chars().all(|ch| {
-                    ch.is_alphanumeric()
-                        || ch == '_'
-                        || ch == '.'
-                        || ch == '('
-                        || ch == ')'
+                    ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == '(' || ch == ')'
                 }));
         if !bound_ok {
             return None;
@@ -6535,9 +6610,7 @@ fn range_prefix_shape(atom: &str) -> Option<(String, String, String)> {
     let call = call.trim();
     let src_end = rest.find("[start..].starts_with(")?;
     let src = rest[..src_end].trim();
-    if call.is_empty()
-        || src.is_empty()
-        || !src.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+    if call.is_empty() || src.is_empty() || !src.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
     {
         return None;
     }
@@ -6595,8 +6668,15 @@ fn split_all_shape(atom: &str) -> Option<(String, char, String)> {
     }
     // The separator is one character literal or a one-character string.
     let sep = sep_text.trim();
-    let sep = sep.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\''));
-    let sep = sep.or_else(|| sep_text.trim().strip_prefix('"').and_then(|r| r.strip_suffix('"')));
+    let sep = sep
+        .strip_prefix('\'')
+        .and_then(|rest| rest.strip_suffix('\''));
+    let sep = sep.or_else(|| {
+        sep_text
+            .trim()
+            .strip_prefix('"')
+            .and_then(|r| r.strip_suffix('"'))
+    });
     let sep = sep?;
     let mut chars = sep.chars();
     let first = chars.next()?;
@@ -6665,7 +6745,9 @@ fn normalize_atom(atom: &str) -> String {
         return equality;
     }
     // `!(a == b)` and `a != b` are one atom.
-    if let Some(inner) = atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')'))
+    if let Some(inner) = atom
+        .strip_prefix("!(")
+        .and_then(|rest| rest.strip_suffix(')'))
         && !inner.contains("&&")
         && !inner.contains("||")
     {
@@ -6676,7 +6758,10 @@ fn normalize_atom(atom: &str) -> String {
             return format!("{} == {}", left.trim(), right.trim());
         }
     }
-    if let Some(inner) = atom.strip_prefix("!(").and_then(|rest| rest.strip_suffix(')')) {
+    if let Some(inner) = atom
+        .strip_prefix("!(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
         if let Some(receiver) = inner.trim().strip_suffix(".is_none()") {
             return format!("{}.is_some()", receiver.trim());
         }
@@ -6753,8 +6838,7 @@ fn conjunction_atoms(rest: &str, condition: &str) -> Option<(Vec<String>, Vec<St
                 }
             } else if ch == '"' {
                 in_string = true;
-            } else if clause[at..].starts_with(" or ")
-                && !clause[..at].trim_end().ends_with("than")
+            } else if clause[at..].starts_with(" or ") && !clause[..at].trim_end().ends_with("than")
             {
                 // `than or equal` is the comparison phrase, not a disjunction.
                 return true;
@@ -6829,9 +6913,7 @@ fn conjunctive_polarity_difference(rest: &str, condition: &str) -> Option<String
         return None;
     }
     doc_left.iter().find_map(|left| {
-        let right = body_left
-            .iter()
-            .find(|right| negation_pair(left, right))?;
+        let right = body_left.iter().find(|right| negation_pair(left, right))?;
         Some(format!("the doc says `{left}`, the body says `{right}`"))
     })
 }
@@ -6994,10 +7076,7 @@ fn bound_value_proof(
             continue;
         };
         let after = &lower[at + format!("returns the {prose}").len()..];
-        let tail = after
-            .split(['.', ';', '\n'])
-            .next()
-            .unwrap_or("");
+        let tail = after.split(['.', ';', '\n']).next().unwrap_or("");
         if !tail.trim().is_empty() {
             continue;
         }
@@ -7066,7 +7145,10 @@ fn bound_membership_proof(
     if !doc_words.iter().any(|word| word.starts_with("return")) {
         return false;
     }
-    if !doc_words.iter().any(|word| word.eq_ignore_ascii_case(member)) {
+    if !doc_words
+        .iter()
+        .any(|word| word.eq_ignore_ascii_case(member))
+    {
         return false;
     }
     let doc_phrase = doc_words.join(" ");
@@ -7102,7 +7184,11 @@ fn bound_disjunction_proof(
         .trim();
     if member.is_empty()
         || memberships.iter().any(|(_, other)| {
-            other.trim_start_matches('&').trim_start_matches("mut ").trim() != member
+            other
+                .trim_start_matches('&')
+                .trim_start_matches("mut ")
+                .trim()
+                != member
         })
     {
         return false;
@@ -7118,7 +7204,10 @@ fn bound_disjunction_proof(
     if !doc_words.iter().any(|word| word.starts_with("return")) {
         return false;
     }
-    if !doc_words.iter().any(|word| word.eq_ignore_ascii_case(member)) {
+    if !doc_words
+        .iter()
+        .any(|word| word.eq_ignore_ascii_case(member))
+    {
         return false;
     }
     let doc_phrase = doc_words.join(" ");
@@ -7135,15 +7224,8 @@ fn bound_disjunction_proof(
 /// The memberships a disjunctive body admits: each `||` disjunct is either
 /// a direct membership or one call to a predicate whose body is (possibly
 /// itself a disjunction of) memberships over the same member.
-fn body_disjunct_memberships(
-    source: &str,
-    body_text: &str,
-) -> Option<Vec<(String, String)>> {
-    fn resolve(
-        source: &str,
-        part: &str,
-        depth: usize,
-    ) -> Option<Vec<(String, String)>> {
+fn body_disjunct_memberships(source: &str, body_text: &str) -> Option<Vec<(String, String)>> {
+    fn resolve(source: &str, part: &str, depth: usize) -> Option<Vec<(String, String)>> {
         let part = part.trim();
         if let Some(membership) = body_condition_facts(part).membership {
             return Some(vec![membership]);
@@ -8131,7 +8213,10 @@ mod tests {
         let source = "static PRONOUNS: &[&str] = &[\"he\", \"she\"];\npub fn mentions_pronoun(token: &str) -> bool {\n    PRONOUNS.contains(&token)\n}\n";
         let doc = "Returns `true` when `PRONOUNS` contains the token.";
         assert!(
-            matches!(super::check(doc, source, "mentions_pronoun", "t"), super::Verdict::Satisfied),
+            matches!(
+                super::check(doc, source, "mentions_pronoun", "t"),
+                super::Verdict::Satisfied
+            ),
             "{:?}",
             super::check(doc, source, "mentions_pronoun", "t")
         );
@@ -8179,7 +8264,13 @@ mod tests {
         // Wrong member: the doc talks about a different parameter.
         let wrong_member = "Returns `true` when the word is a pronoun.";
         assert!(matches!(
-            super::check_in_file_with_pack(wrong_member, source, "mentions_pronoun", "t", Some(&pack)),
+            super::check_in_file_with_pack(
+                wrong_member,
+                source,
+                "mentions_pronoun",
+                "t",
+                Some(&pack)
+            ),
             super::Verdict::Refused(_)
         ));
         // Wrong symbol: the pack binds the prose term elsewhere.
@@ -8210,7 +8301,10 @@ mod tests {
         let source = "pub fn is_scan_clause(text: &str) -> bool {\n    text.contains(\" and returns the index of the last \")\n}\n";
         let doc = "Returns `true` when `text` contains \" and returns the index of the last \".";
         assert!(
-            matches!(super::check_in_file_with_pack(doc, source, "is_scan_clause", "t", None), super::Verdict::Satisfied),
+            matches!(
+                super::check_in_file_with_pack(doc, source, "is_scan_clause", "t", None),
+                super::Verdict::Satisfied
+            ),
             "{:?}",
             super::check_in_file_with_pack(doc, source, "is_scan_clause", "t", None)
         );
@@ -8357,7 +8451,8 @@ mod tests {
     /// clause shapes the doc path strips. The end-to-end test above passes
     /// through a second path, so it cannot see a broken `when` strip.
     #[test]
-    fn presence_cue_reads_a_present_when_clause() {        assert_eq!(super::presence_cue(" when is present."), Some(true));
+    fn presence_cue_reads_a_present_when_clause() {
+        assert_eq!(super::presence_cue(" when is present."), Some(true));
         assert_eq!(super::presence_cue(" when is absent."), Some(false));
         assert_eq!(super::presence_cue(" is present."), Some(true));
         assert_eq!(super::presence_cue(" is missing."), Some(false));
@@ -8374,13 +8469,21 @@ mod tests {
             "Returns `true` when `n` is more than 2.",
         ] {
             assert!(
-                matches!(super::check(doc, source, "above", "t"), super::Verdict::Satisfied),
+                matches!(
+                    super::check(doc, source, "above", "t"),
+                    super::Verdict::Satisfied
+                ),
                 "{doc}"
             );
         }
         let source = "pub fn at_least(n: i64) -> bool {\n    n >= 2\n}\n";
         assert!(matches!(
-            super::check("Returns `true` when `n` is at least 2.", source, "at_least", "t"),
+            super::check(
+                "Returns `true` when `n` is at least 2.",
+                source,
+                "at_least",
+                "t"
+            ),
             super::Verdict::Satisfied
         ));
     }
@@ -8390,14 +8493,16 @@ mod tests {
     /// and `Self::PURE` names the doc's `pure`. A reversed bound refuses.
     #[test]
     fn worded_comparisons_with_dotted_and_pathed_bounds_prove() {
-        let source = "pub fn saves(&self) -> bool {\n    self.optimized_checks < self.original_checks\n}\n";
+        let source =
+            "pub fn saves(&self) -> bool {\n    self.optimized_checks < self.original_checks\n}\n";
         let doc = "Returns `true` when `self.optimized_checks` is less than self.original_checks.";
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "saves", "t", None),
             super::Verdict::Satisfied
         ));
         assert!(!super::is_echo(doc, source, "saves"));
-        let reversed = "Returns `true` when `self.optimized_checks` is less than self.optimized_checks.";
+        let reversed =
+            "Returns `true` when `self.optimized_checks` is less than self.optimized_checks.";
         assert!(!matches!(
             super::check_in_file_with_pack(reversed, source, "saves", "t", None),
             super::Verdict::Satisfied
@@ -8447,10 +8552,13 @@ mod tests {
         let contract = derived_contract(source, "ready").expect("a contract");
         let sentence = derived_sentence(&contract);
         assert!(!is_echo(&sentence, source, "ready"), "{sentence}");
-        assert!(matches!(
-            check_in_file(&sentence, source, "ready", "src.rs:1"),
-            Verdict::Satisfied
-        ), "{sentence}");
+        assert!(
+            matches!(
+                check_in_file(&sentence, source, "ready", "src.rs:1"),
+                Verdict::Satisfied
+            ),
+            "{sentence}"
+        );
         // One atom changed is a different contract: refused, not proved.
         let changed = sentence.replace("is not empty", "is empty");
         assert!(
@@ -8494,18 +8602,21 @@ mod tests {
     #[test]
     fn an_option_membership_doc_proves_only_with_its_set_and_call() {
         let source = "pub fn functional_subject(subject: &str, functional: &BTreeSet<String>) -> bool {\n    relation_noun(subject).is_some_and(|noun| functional.contains(noun))\n}\n";
-        let doc = "Returns `true` when `functional` contains the value of `relation_noun(subject)`.";
+        let doc =
+            "Returns `true` when `functional` contains the value of `relation_noun(subject)`.";
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "functional_subject", "t", None),
             super::Verdict::Satisfied
         ));
         assert!(!super::is_echo(doc, source, "functional_subject"));
-        let wrong_set = "Returns `true` when `other` contains the value of `relation_noun(subject)`.";
+        let wrong_set =
+            "Returns `true` when `other` contains the value of `relation_noun(subject)`.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_set, source, "functional_subject", "t", None),
             super::Verdict::Satisfied
         ));
-        let wrong_call = "Returns `true` when `functional` contains the value of `other_noun(subject)`.";
+        let wrong_call =
+            "Returns `true` when `functional` contains the value of `other_noun(subject)`.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_call, source, "functional_subject", "t", None),
             super::Verdict::Satisfied
@@ -8629,7 +8740,13 @@ mod tests {
         ));
         let wrong_arg = "Returns `true` when `question.to_uppercase()` contains any cue from `[\"differential\"]`.";
         assert!(!matches!(
-            super::check_in_file_with_pack(wrong_arg, source, "is_profile_match_question", "t", None),
+            super::check_in_file_with_pack(
+                wrong_arg,
+                source,
+                "is_profile_match_question",
+                "t",
+                None
+            ),
             super::Verdict::Satisfied
         ));
     }
@@ -8671,13 +8788,15 @@ mod tests {
     #[test]
     fn an_is_some_and_field_doc_proves_presence_and_equality() {
         let source = "pub fn is_code_path(path: &Path) -> bool {\n    adapter_for(path).is_some_and(|adapter| adapter.language.is_some())\n}\n";
-        let doc = "Returns `true` when `adapter_for(path)` is present and its `language` is present.";
+        let doc =
+            "Returns `true` when `adapter_for(path)` is present and its `language` is present.";
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_code_path", "t", None),
             super::Verdict::Satisfied
         ));
         assert!(!super::is_echo(doc, source, "is_code_path"));
-        let wrong_field = "Returns `true` when `adapter_for(path)` is present and its `dialect` is present.";
+        let wrong_field =
+            "Returns `true` when `adapter_for(path)` is present and its `dialect` is present.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_field, source, "is_code_path", "t", None),
             super::Verdict::Satisfied
@@ -8720,7 +8839,8 @@ mod tests {
     /// the method half alone, or the comparison half alone, refuses.
     #[test]
     fn a_disjunction_body_requires_every_disjunct_stated() {
-        let source = "pub fn is_word_char(ch: char) -> bool {\n    ch.is_alphanumeric() || ch == '_'\n}\n";
+        let source =
+            "pub fn is_word_char(ch: char) -> bool {\n    ch.is_alphanumeric() || ch == '_'\n}\n";
         let full = "Returns `true` when `ch.is_alphanumeric()` or ch is equal to _.";
         assert!(matches!(
             super::check_in_file_with_pack(full, source, "is_word_char", "t", None),
@@ -8745,7 +8865,10 @@ mod tests {
     #[test]
     fn a_membership_disjunction_requires_every_disjunct_stated() {
         let body = "A.contains(&x) || B.contains(&x)";
-        assert!(super::condition_agrees("`A` contains `x` or `B` contains `x`", body));
+        assert!(super::condition_agrees(
+            "`A` contains `x` or `B` contains `x`",
+            body
+        ));
         assert!(!super::condition_agrees("`A` contains `x`", body));
         assert!(!super::condition_agrees("`B` contains `x`", body));
         let source = "pub fn either(x: &str) -> bool {\n    A.contains(&x) || B.contains(&x)\n}\n";
@@ -8768,7 +8891,8 @@ mod tests {
             super::Verdict::Satisfied
         ));
         assert!(!super::is_echo(doc, source, "is_counting"));
-        let partial = "Returns `true` when `request.to_lowercase()` contains `\"word\"` or `\"token\"`.";
+        let partial =
+            "Returns `true` when `request.to_lowercase()` contains `\"word\"` or `\"token\"`.";
         assert!(!matches!(
             super::check_in_file_with_pack(partial, source, "is_counting", "t", None),
             super::Verdict::Satisfied
@@ -8784,7 +8908,9 @@ mod tests {
     fn a_let_expanded_conjunction_with_cue_and_single_contains() {
         let source = "pub fn is_word_count(request: &str) -> bool {\n    let lower = request\n        .to_lowercase()\n        .replace(\"command line\", \"cli\")\n        .replace(\"command-line\", \"cli\");\n    let unit = lower.contains(\"word\") || lower.contains(\"token\");\n    let counting = lower.contains(\"count\");\n    let stream = [\"file\", \"stdin\"].iter().any(|cue| lower.contains(cue));\n    unit && counting && stream\n}\n";
         let chain = "request.to_lowercase().replace(\"command line\", \"cli\").replace(\"command-line\", \"cli\")";
-        let doc = format!("Returns `true` when `{chain}` contains `\"word\"` or `\"token\"`; `{chain}` contains `\"count\"`; `{chain}` contains any cue from `[\"file\", \"stdin\"]`.");
+        let doc = format!(
+            "Returns `true` when `{chain}` contains `\"word\"` or `\"token\"`; `{chain}` contains `\"count\"`; `{chain}` contains any cue from `[\"file\", \"stdin\"]`."
+        );
         assert!(matches!(
             super::check_in_file_with_pack(&doc, source, "is_word_count", "t", None),
             super::Verdict::Satisfied
@@ -8809,7 +8935,9 @@ mod tests {
         // A bare call conjunct proves by name (`holds`).
         let source = "pub fn is_marks_ts(request: &str) -> bool {\n    let lower = request.to_lowercase();\n    is_marks(request) && (lower.contains(\"typescript\") || lower.ends_with(\" ts\"))\n}\n";
         let doc = "Returns `true` when `is_marks(request)` holds; `request.to_lowercase()` contains `\"typescript\"` or ends with `\" ts\"`.";
-        let bt = super::body_return_predicate(source, "is_marks_ts").unwrap().0;
+        let bt = super::body_return_predicate(source, "is_marks_ts")
+            .unwrap()
+            .0;
         let _rest = super::return_cue_rest(doc).unwrap().0;
         let _expanded = super::expand_simple_lets(source, "is_marks_ts", &bt);
         assert!(matches!(
@@ -8893,7 +9021,9 @@ mod tests {
     fn a_mixed_atom_disjunction_proves_each_alternative() {
         let source = "pub fn is_materialized(&self) -> bool {\n    self.materialized.get().is_some()\n        || self.shared.get().is_some_and(|overlay| overlay.is_ok())\n}\n";
         let doc = "Returns `true` when `self.materialized.get()` is present or the value of `self.shared.get()` is ok.";
-        let _bt = super::body_return_predicate(source, "is_materialized").unwrap().0;
+        let _bt = super::body_return_predicate(source, "is_materialized")
+            .unwrap()
+            .0;
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_materialized", "t", None),
             super::Verdict::Satisfied
@@ -8977,8 +9107,10 @@ mod tests {
     /// regex-automata's `is_start`).
     #[test]
     fn a_partial_prose_doc_is_refused_not_a_guard_finding() {
-        let source = "pub fn is_start(&self, _haystack: &[u8], at: usize) -> bool {\n    at == 0\n}\n";
-        let doc = "Returns true when [`Look::Start`] is satisfied `at` the given position in `haystack`.";
+        let source =
+            "pub fn is_start(&self, _haystack: &[u8], at: usize) -> bool {\n    at == 0\n}\n";
+        let doc =
+            "Returns true when [`Look::Start`] is satisfied `at` the given position in `haystack`.";
         let verdict = super::check_in_file_with_pack(doc, source, "is_start", "t", None);
         assert!(matches!(verdict, super::Verdict::Refused(_)), "{verdict:?}");
     }
@@ -8987,8 +9119,7 @@ mod tests {
     /// function with a boolean sentence must not be a return-type finding.
     #[test]
     fn a_multiline_where_does_not_make_a_bool_return_a_finding() {
-        let source =
-            "pub fn ok(x: i32) -> bool\nwhere i32: Copy {\n    x > 0\n}\n";
+        let source = "pub fn ok(x: i32) -> bool\nwhere i32: Copy {\n    x > 0\n}\n";
         let doc = "Returns `true` when `x > 0`.";
         assert!(!matches!(
             super::check_in_file_with_pack(doc, source, "ok", "t", None),
@@ -9015,7 +9146,8 @@ mod tests {
             ),
             super::Verdict::Satisfied
         ));
-        let vec_src = "pub fn collect(xs: &[u8]) -> Vec<u8> {\n    let mut out = Vec::new();\n    out\n}\n";
+        let vec_src =
+            "pub fn collect(xs: &[u8]) -> Vec<u8> {\n    let mut out = Vec::new();\n    out\n}\n";
         match super::check_in_file_with_pack(
             "Returns `true` when `Vec::new()`.",
             vec_src,
@@ -9023,7 +9155,9 @@ mod tests {
             "t",
             None,
         ) {
-            super::Verdict::Violated { law, source_span, .. } => {
+            super::Verdict::Violated {
+                law, source_span, ..
+            } => {
                 assert_eq!(law, "return-type");
                 assert!(source_span.contains("Vec<u8>"), "{source_span}");
             }
@@ -9042,11 +9176,15 @@ mod tests {
         ));
         // A boolean cue *inside* a fenced span is a mention of the sentence
         // (an example), not the function's claim.
-        let quoted_doc = "The inferred sentence is `Returns true when <body>.` \u{2014} a Hypothesis.";
+        let quoted_doc =
+            "The inferred sentence is `Returns true when <body>.` \u{2014} a Hypothesis.";
         let quoted_fn = "pub fn candidates() -> Vec<String> {\n    Vec::new()\n}\n";
         assert!(!matches!(
             super::check_in_file_with_pack(quoted_doc, quoted_fn, "candidates", "t", None),
-            super::Verdict::Violated { law: "return-type", .. }
+            super::Verdict::Violated {
+                law: "return-type",
+                ..
+            }
         ));
         // A `Result<bool, E>` carries a boolean in its Ok value; the sentence
         // is a legitimate doc, not a return-type finding.
@@ -9090,7 +9228,8 @@ mod tests {
             super::derived_value_sentence(sum, "total").as_deref(),
             Some("Returns the sum of `self.faces`.")
         );
-        let field = "pub fn cents(&self) -> i64 {\n    self.rows.iter().map(|r| r.cents).sum()\n}\n";
+        let field =
+            "pub fn cents(&self) -> i64 {\n    self.rows.iter().map(|r| r.cents).sum()\n}\n";
         assert_eq!(
             super::derived_value_sentence(field, "cents").as_deref(),
             Some("Returns the sum of the cents of `self.rows`.")
@@ -9101,7 +9240,11 @@ mod tests {
         assert_eq!(super::derived_value_sentence(tuple, "f"), None);
         let call = "pub fn f(&self) -> usize {\n    tokenizer.tokenize(&self.text).len()\n}\n";
         assert_eq!(super::derived_value_sentence(call, "f"), None);
-        assert!(!super::is_echo("Returns the count of `self.facts`.", len, "len"));
+        assert!(!super::is_echo(
+            "Returns the count of `self.facts`.",
+            len,
+            "len"
+        ));
     }
 
     /// A local class binding: `is_determiner` over `DETERMINERS` proves "the
@@ -9110,7 +9253,8 @@ mod tests {
     /// `y -> ies` plural.
     #[test]
     fn a_local_class_binding_proves_and_a_mismatch_refuses() {
-        let source = "pub fn is_determiner(token: &str) -> bool {\n    DETERMINERS.contains(&token)\n}\n";
+        let source =
+            "pub fn is_determiner(token: &str) -> bool {\n    DETERMINERS.contains(&token)\n}\n";
         let doc = "Returns `true` when the token is a determiner.";
         assert!(super::has_judgeable_doc_in(doc, source, "is_determiner"));
         assert!(matches!(
@@ -9118,7 +9262,8 @@ mod tests {
             super::Verdict::Satisfied
         ));
         assert!(!super::is_echo(doc, source, "is_determiner"));
-        let auxiliary = "pub fn is_auxiliary(token: &str) -> bool {\n    AUXILIARIES.contains(&token)\n}\n";
+        let auxiliary =
+            "pub fn is_auxiliary(token: &str) -> bool {\n    AUXILIARIES.contains(&token)\n}\n";
         assert!(matches!(
             super::check_in_file_with_pack(
                 "Returns `true` when the token is an auxiliary.",
@@ -9130,7 +9275,11 @@ mod tests {
             super::Verdict::Satisfied
         ));
         for (wrong_doc, wrong_src, name) in [
-            ("Returns `true` when the token is a pronoun.", source, "is_determiner"),
+            (
+                "Returns `true` when the token is a pronoun.",
+                source,
+                "is_determiner",
+            ),
             (
                 doc,
                 "pub fn is_determiner(token: &str) -> bool {\n    STOPWORDS.contains(&token)\n}\n",
@@ -9160,10 +9309,7 @@ mod tests {
         ));
         assert!(!super::is_echo(doc, source, "rows"));
         for (wrong_doc, wrong_src) in [
-            (
-                "Returns the sum of the rows of `self.operations`.",
-                source,
-            ),
+            ("Returns the sum of the rows of `self.operations`.", source),
             (
                 "Returns the sum of the attestations of `self.items`.",
                 source,
@@ -9222,7 +9368,8 @@ mod tests {
     /// a wrong collection, a missing map, or a cube body refuses.
     #[test]
     fn a_sum_of_squares_composes_the_map_and_the_reduce() {
-        let source = "pub fn norm_sq(values: &[i64]) -> i64 {\n    values.iter().map(|v| v * v).sum()\n}\n";
+        let source =
+            "pub fn norm_sq(values: &[i64]) -> i64 {\n    values.iter().map(|v| v * v).sum()\n}\n";
         let doc = "Returns the sum of the squares of `values`.";
         assert!(super::has_value_return_cue(doc));
         assert!(matches!(
@@ -9261,9 +9408,7 @@ mod tests {
         ));
         assert!(!super::is_echo(doc, source, "total"));
         assert!(
-            !super::has_value_return_cue(
-                "A filter: `keeps the xs and\nreturns the sum of them`."
-            ),
+            !super::has_value_return_cue("A filter: `keeps the xs and\nreturns the sum of them`."),
             "a lowercase example line is not the function's contract"
         );
         for wrong in [
@@ -9280,6 +9425,31 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    #[test]
+    fn a_loop_reduction_doc_proves_the_accumulating_loop() {
+        let sum = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += *value;\n    }\n    sum\n}\n";
+        let doc = "Returns the sum of values.";
+        assert!(matches!(
+            super::check_in_file_with_pack(doc, sum, "total", "t", None),
+            super::Verdict::Satisfied
+        ));
+        assert!(!matches!(
+            super::check_in_file_with_pack("Returns the sum of `items`.", sum, "total", "t", None),
+            super::Verdict::Satisfied
+        ));
+        let product = "pub fn product(values: &[i64]) -> i64 {\n    let mut result = 1;\n    for value in values {\n        result *= *value;\n    }\n    result\n}\n";
+        assert!(matches!(
+            super::check_in_file_with_pack(
+                "Returns the product of values.",
+                product,
+                "product",
+                "t",
+                None
+            ),
+            super::Verdict::Satisfied
+        ));
     }
 
     /// A variant-set membership: `X.iter().any(|b| matches!(b, P | Q))`
@@ -9415,9 +9585,9 @@ mod tests {
     /// digest, field, or argument refuses; the words round-trip both ways.
     #[test]
     fn a_digest_identity_is_the_hash_of_its_body() {
-        let source = "pub fn check(&self) -> bool {\n    self.hash == fnv1a64(self.body.as_bytes())\n}\n";
-        let doc =
-            "Returns `true` when `self.hash` is the FNV-1a hash of `self.body.as_bytes()`.";
+        let source =
+            "pub fn check(&self) -> bool {\n    self.hash == fnv1a64(self.body.as_bytes())\n}\n";
+        let doc = "Returns `true` when `self.hash` is the FNV-1a hash of `self.body.as_bytes()`.";
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "check", "t", None),
             super::Verdict::Satisfied
@@ -9425,14 +9595,10 @@ mod tests {
         assert!(!super::is_echo(doc, source, "check"));
         assert_eq!(
             super::atom_words("self.hash == fnv1a64(self.body.as_bytes())"),
-            Some(
-                "`self.hash` is the FNV-1a hash of `self.body.as_bytes()`".to_string()
-            )
+            Some("`self.hash` is the FNV-1a hash of `self.body.as_bytes()`".to_string())
         );
         assert_eq!(
-            super::atom_canonical(
-                "`self.hash` is the FNV-1a hash of `self.body.as_bytes()`"
-            ),
+            super::atom_canonical("`self.hash` is the FNV-1a hash of `self.body.as_bytes()`"),
             Some("self.hash == fnv1a64(self.body.as_bytes())".to_string())
         );
         for wrong in [
@@ -9457,23 +9623,20 @@ mod tests {
     #[test]
     fn a_last_segment_starts_with_its_prefix() {
         let source = "pub fn entry_point(_source: &str, name: &str) -> bool {\n    name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")\n}\n";
-        let doc = "Returns `true` when the last dot-separated segment of `name` starts with `test_`.";
+        let doc =
+            "Returns `true` when the last dot-separated segment of `name` starts with `test_`.";
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "entry_point", "t", None),
             super::Verdict::Satisfied
         ));
         assert!(!super::is_echo(doc, source, "entry_point"));
         assert_eq!(
-            super::atom_words(
-                "name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")"
-            ),
+            super::atom_words("name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")"),
             Some("the last dot-separated segment of `name` starts with `test_`".to_string())
         );
         assert_eq!(
             super::atom_canonical("the last dot-separated segment of `name` starts with `test_`"),
-            Some(
-                "name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")".to_string()
-            )
+            Some("name.rsplit('.').next().unwrap_or(name).starts_with(\"test_\")".to_string())
         );
         let wrong_sep =
             "Returns `true` when the last slash-separated segment of `name` starts with `test_`.";
@@ -9526,8 +9689,13 @@ mod tests {
     fn an_all_over_a_split_proves_every_part() {
         let source = "pub fn is_binder_pattern(text: &str) -> bool {\n    !text.is_empty()\n        && text.split(',').all(|part| plain_ident(part.trim()))\n}\n";
         let doc = "Returns `true` when `text` is not empty; every comma-separated part of `text` is a plain ident.";
-        let _bt = super::body_return_predicate(source, "is_binder_pattern").unwrap().0;
-        eprintln!("ATOM2 {:?}", super::atom_canonical("every comma-separated part of `text` is a plain ident"));
+        let _bt = super::body_return_predicate(source, "is_binder_pattern")
+            .unwrap()
+            .0;
+        eprintln!(
+            "ATOM2 {:?}",
+            super::atom_canonical("every comma-separated part of `text` is a plain ident")
+        );
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "is_binder_pattern", "t", None),
             super::Verdict::Satisfied
@@ -9583,7 +9751,8 @@ mod tests {
 
     #[test]
     fn an_is_ok_doc_proves_against_the_is_ok_body() {
-        let source = "pub fn install(kind: OracleKind) -> bool {\n    slot(kind).set(oracle).is_ok()\n}\n";
+        let source =
+            "pub fn install(kind: OracleKind) -> bool {\n    slot(kind).set(oracle).is_ok()\n}\n";
         let doc = "Returns `true` when `slot(kind).set(oracle)` is ok.";
         assert!(matches!(
             super::check_in_file_with_pack(doc, source, "install", "t", None),
@@ -9650,8 +9819,7 @@ mod tests {
         let source = "pub fn tail_of(p: &str) -> Option<String> {\n    let rest = p.strip_prefix(\"a\")?;\n    if p.is_empty() {\n        return None;\n    }\n    Some(rest.to_string())\n}\n";
         let (predicate, _) = super::returned_predicate(source, "tail_of").expect("a predicate");
         assert_eq!(
-            predicate,
-            "p.strip_prefix(\"a\").is_some() && !(p.is_empty())",
+            predicate, "p.strip_prefix(\"a\").is_some() && !(p.is_empty())",
             "{predicate}"
         );
         let doc = "Returns the value when `p.strip_prefix(\"a\")` is present; `p` is not empty. Otherwise `None`.";
@@ -9694,12 +9862,14 @@ mod tests {
             super::Verdict::Satisfied
         ));
         assert!(!super::is_echo(doc, source, "is_declared"));
-        let wrong_field = "Returns `true` when `OBLIGATIONS` contains an entry whose title is `name`.";
+        let wrong_field =
+            "Returns `true` when `OBLIGATIONS` contains an entry whose title is `name`.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_field, source, "is_declared", "t", None),
             super::Verdict::Satisfied
         ));
-        let wrong_arg = "Returns `true` when `OBLIGATIONS` contains an entry whose name is `other`.";
+        let wrong_arg =
+            "Returns `true` when `OBLIGATIONS` contains an entry whose name is `other`.";
         assert!(!matches!(
             super::check_in_file_with_pack(wrong_arg, source, "is_declared", "t", None),
             super::Verdict::Satisfied
@@ -9710,7 +9880,10 @@ mod tests {
     fn an_echoed_condition_is_not_a_judgment_and_a_worded_one_is() {
         let source = "pub fn looks_like(lower: &str) -> bool {\n    count_numbers(lower) >= 2\n}\n";
         let echoed = "Returns `true` when `count_numbers(lower) >= 2`.";
-        assert!(is_echo(echoed, source, "looks_like"), "same text is an echo");
+        assert!(
+            is_echo(echoed, source, "looks_like"),
+            "same text is an echo"
+        );
         let worded = derived_sentence(&derived_contract(source, "looks_like").unwrap());
         assert!(worded.contains("greater than or equal to"), "{worded}");
         assert!(!is_echo(&worded, source, "looks_like"), "{worded}");
@@ -9733,20 +9906,16 @@ mod tests {
         );
         // CHECKED=false: the guard compiles away, so the flag proves nothing.
         let unchecked = source.replace("::<true>", "::<false>");
-        assert!(
-            !matches!(
-                check_in_file(doc, &unchecked, "try_inverse", "src.rs:1"),
-                Verdict::Satisfied
-            )
-        );
+        assert!(!matches!(
+            check_in_file(doc, &unchecked, "try_inverse", "src.rs:1"),
+            Verdict::Satisfied
+        ));
         // No is_finite guard: the flag's meaning is unstated.
         let unguarded = source.replace("if !m.is_finite() { return (Self::ZERO, false); }", "");
-        assert!(
-            !matches!(
-                check_in_file(doc, &unguarded, "try_inverse", "src.rs:1"),
-                Verdict::Satisfied
-            )
-        );
+        assert!(!matches!(
+            check_in_file(doc, &unguarded, "try_inverse", "src.rs:1"),
+            Verdict::Satisfied
+        ));
         assert!(has_delegated_flag_return(doc));
     }
 
@@ -9832,9 +10001,12 @@ mod tests {
     #[test]
     fn a_local_class_with_a_different_set_is_a_finding() {
         let doc = "Returns `true` when the token is a determiner.";
-        let body = "pub fn is_determiner(token: &str) -> bool {\n    INTERROGATIVES.contains(&token)\n}\n";
+        let body =
+            "pub fn is_determiner(token: &str) -> bool {\n    INTERROGATIVES.contains(&token)\n}\n";
         match check_in_file(doc, body, "is_determiner", "src.rs:1") {
-            Verdict::Violated { law, source_span, .. } => {
+            Verdict::Violated {
+                law, source_span, ..
+            } => {
                 assert_eq!(law, "local-class");
                 assert!(source_span.contains("`determiners`"), "{source_span}");
                 assert!(source_span.contains("INTERROGATIVES"), "{source_span}");
@@ -9842,7 +10014,8 @@ mod tests {
             other => panic!("expected a finding, got {other:?}"),
         }
         // The matching set still proves.
-        let good = "pub fn is_determiner(token: &str) -> bool {\n    DETERMINERS.contains(&token)\n}\n";
+        let good =
+            "pub fn is_determiner(token: &str) -> bool {\n    DETERMINERS.contains(&token)\n}\n";
         assert!(matches!(
             check_in_file(doc, good, "is_determiner", "src.rs:1"),
             Verdict::Satisfied
@@ -9878,24 +10051,20 @@ mod tests {
         );
         // Swapped arms are a different law: no satisfaction, no finding.
         let swapped = "pub fn step(self, rhs: Self) -> Self {\n    Self::select(rhs.cmplt(self), Self::ONE, Self::ZERO)\n}\n";
-        assert!(
-            !matches!(
-                check_in_file(doc, swapped, "step", "src.rs:1"),
-                Verdict::Satisfied
-            )
-        );
+        assert!(!matches!(
+            check_in_file(doc, swapped, "step", "src.rs:1"),
+            Verdict::Satisfied
+        ));
         // A flipped comparison is a different condition.
         let flipped = "pub fn step(self, rhs: Self) -> Self {\n    Self::select(rhs.cmpgt(self), Self::ZERO, Self::ONE)\n}\n";
-        assert!(
-            !matches!(
-                check_in_file(doc, flipped, "step", "src.rs:1"),
-                Verdict::Satisfied
-            )
-        );
+        assert!(!matches!(
+            check_in_file(doc, flipped, "step", "src.rs:1"),
+            Verdict::Satisfied
+        ));
         assert!(has_select_return(doc));
-        assert!(
-            !has_select_return("Returns the normalized value, or None if the input is zero.")
-        );
+        assert!(!has_select_return(
+            "Returns the normalized value, or None if the input is zero."
+        ));
     }
 
     #[test]
@@ -9906,7 +10075,11 @@ mod tests {
         assert!(pred.contains("!(cache.is_none())"), "{pred}");
         // A loop before any guard keeps its loop semantics: no read.
         let looping = "pub fn scan(xs: &[i32]) -> bool {\n    for x in xs {\n        if *x < 0 {\n            return false;\n        }\n    }\n    true\n}\n";
-        assert!(returned_predicate(looping, "scan").map(|(p, _)| p).is_none_or(|p| !p.contains("return false")));
+        assert!(
+            returned_predicate(looping, "scan")
+                .map(|(p, _)| p)
+                .is_none_or(|p| !p.contains("return false"))
+        );
     }
 
     #[test]
@@ -10000,7 +10173,8 @@ mod tests {
         // A pure accessor is not a callee that may panic: a false `# Panics`
         // on `at == haystack.len()` is a finding, not a refusal.
         let pure_doc = "# Panics\n\nPanics if `at > haystack.len()`.";
-        let pure = "pub fn is_end(haystack: &[u8], at: usize) -> bool {\n    at == haystack.len()\n}\n";
+        let pure =
+            "pub fn is_end(haystack: &[u8], at: usize) -> bool {\n    at == haystack.len()\n}\n";
         assert!(matches!(
             check(pure_doc, pure, "is_end", "doc:1"),
             Verdict::Violated { law: "panics", .. }
@@ -10611,12 +10785,9 @@ mod guard_tests {
         assert!(!has_judgeable_return_predicate(
             "Returns true when the complex changed."
         ));
-        assert!(!has_judgeable_return_predicate(
-            "Returns the changed flag."
-        ));
+        assert!(!has_judgeable_return_predicate("Returns the changed flag."));
     }
 }
-
 
 #[cfg(test)]
 mod condition_organ_tests {

@@ -129,16 +129,17 @@ fn cli_and_mcp_generate_preview_share_the_plan_hash_and_structured_content() {
         .find(|response| response["id"] == 2)
         .expect("call");
     assert_eq!(call["result"]["isError"], false, "{call:?}");
-    let text_value: Value = serde_json::from_str(
-        call["result"]["content"][0]["text"]
-            .as_str()
-            .expect("text json"),
-    )
-    .expect("generated json");
+    let text_value = &call["result"]["structuredContent"];
     assert_eq!(text_value["status"], "preview", "{text_value}");
     assert_eq!(
         text_value["plan_hash"], cli_value["plan_hash"],
         "CLI and MCP previews must share one plan hash"
+    );
+    assert!(
+        call["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("status: preview")),
+        "{call:?}"
     );
     assert_eq!(
         call["result"]["structuredContent"]["status"], "preview",
@@ -252,7 +253,7 @@ fn write_follow_up_is_change_anchored_and_apply_hashes_refuse_stale_hints() {
         "untouched function leaked into rewrite hints: {hints:?}"
     );
     assert_eq!(
-        rewrite["apply"]["tool"], "change",
+        rewrite["apply"]["tool"], "optimize",
         "rewrite hint must be applyable: {rewrite}"
     );
     let apply_args = rewrite["apply"]["arguments"].clone();

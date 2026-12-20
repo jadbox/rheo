@@ -484,6 +484,9 @@ fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contr
     // `exact` alone was read as "the doc holds". A finding is the headline.
     if let Some(contract) = contract {
         println!("  contract: {contract}");
+        if contract.starts_with("refused") {
+            println!("  next: align the doc comment with the body (or fix the body), then re-run check");
+        }
     }
     if !report.exact.is_empty() {
         println!("{label}: exact");
@@ -1513,7 +1516,7 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: 
         for fold in &report.folds {
             println!("  fold: {fold}");
         }
-        println!("  apply: --write applies folds behind the suite");
+        println!("  apply: call optimize with write:true (CLI: --write) — applies folds behind the suite");
     } else {
         let tier = |name: &str| -> usize { optimize_tier(report, name) };
         // A recorded loser is not re-proposed. The pack keys by the body
@@ -1558,7 +1561,7 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: 
             } else if edit.applies {
                 ""
             } else {
-                " (no covering test: `and overwrite` would skip it)"
+                " (no covering test; write:true would skip coverage)"
             };
             println!("  {}{note}", edit.name);
             let start = source
@@ -1575,19 +1578,24 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: 
         println!("  certificate: {certificate}");
     }
     if !report.edits.is_empty() {
-        let copy = rheo_simplify::save::condensed_output_path(file);
-        println!("  save:  `and save` writes {}", copy.display());
+        if rheo_code::code_reader::is_prose_path(file) {
+            let copy = rheo_simplify::save::condensed_output_path(file);
+            println!(
+                "  save copy: call optimize with lossy:true, write:true (CLI: `and save`) — saves {}",
+                copy.display()
+            );
+        }
         if file
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("wgsl"))
         {
             println!(
-                "  apply: `and overwrite`, `--write`, or `--yes` writes in place (static proof + backup)"
+                "  apply: call optimize with write:true (CLI: `and overwrite` or --write) — writes in place (static proof + backup)"
             );
         } else {
             println!(
-                "  apply: `and overwrite`, `--write`, or `--yes` writes in place (backup + covering tests)"
+                "  apply: call optimize with write:true (CLI: `and overwrite` or --write) — writes in place (backup + covering tests)"
             );
         }
     }
@@ -2442,7 +2450,20 @@ fn contract_line(
             "`{law}` at {source_span} (doc {doc_span})"
         ))),
         Verdict::Refused(reason) if reason.starts_with("no ") => None,
-        Verdict::Refused(reason) => Some(ContractLine::Refused(reason)),
+        Verdict::Refused(reason) => {
+            let mut detail = reason;
+            if detail.contains("value sentence") {
+                let doc = rheo_code::code_reader::reader(language)
+                    .doc_claim(source, name)
+                    .map(|(doc, _)| doc);
+                if let Ok(body) = rheo_code::code_reader::explain(language, source, name)
+                    && let Some(doc) = doc
+                {
+                    detail.push_str(&format!("; doc `{}`; body `{}`", doc.trim(), body));
+                }
+            }
+            Some(ContractLine::Refused(detail))
+        }
     }
 }
 

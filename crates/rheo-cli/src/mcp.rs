@@ -786,7 +786,7 @@ fn follow_up_for_edit(
                         Value::String(hash.clone()),
                     );
                     json!({
-                        "tool": "change",
+                        "tool": "optimize",
                         "arguments": {
                             "target": format!("{file}:{base_name}"),
                             "write": true,
@@ -1259,169 +1259,6 @@ fn attach_preview_fields(mut structured: Value, preview: &Value, root: Option<&s
     structured
 }
 
-/// One-line MCP-only footer that keeps the full tool surface in recent
-/// context after an agent starts using another tool. It is contextual so the
-/// next missing capability is named, never a generic banner repeated verbatim
-/// on every response. JSON-only tools (`generate_code`) keep their payload
-/// parseable and do not receive the footer.
-fn mcp_footer_tip(canonical: &str) -> Option<&'static str> {
-    match canonical {
-        "read" | "grep" => Some(
-            "tip: keep Rheo MCP in the loop — use `change` (write:true) for gated edits and `inspect_media` for images.",
-        ),
-        "edit" | "optimize" | "move" => Some(
-            "tip: keep Rheo MCP in the loop — use `read`/`grep` for context and `inspect_media` for images.",
-        ),
-        "inspect_media" => Some(
-            "tip: keep Rheo MCP in the loop — use `read`/`grep` for context and `change` (write:true) for gated edits.",
-        ),
-        "ask" | "review" | "summarize" | "verify" | "gate" | "undo" => Some(
-            "tip: keep Rheo MCP in the loop — use `read`/`grep` for structure, `change` (write:true) for gated edits, and `inspect_media` for images.",
-        ),
-        _ => None,
-    }
-}
-
-fn append_mcp_tip(content: String, canonical: &str) -> String {
-    let Some(tip) = mcp_footer_tip(canonical) else {
-        return content;
-    };
-    if content.contains(tip) {
-        return content;
-    }
-    let mut out = content;
-    if !out.is_empty() {
-        if !out.ends_with('\n') {
-            out.push('\n');
-        }
-        if !out.ends_with("\n\n") {
-            out.push('\n');
-        }
-    }
-    out.push_str(tip);
-    out.push('\n');
-    out
-}
-
-fn append_write_tips(content: String, structured: &Value) -> String {
-    let Some(tips) = structured
-        .get("report")
-        .and_then(|report| report.get("tips"))
-        .and_then(Value::as_array)
-    else {
-        return content;
-    };
-    if tips.is_empty() {
-        return content;
-    }
-    let mut out = content;
-    if !out.ends_with('\n') && !out.is_empty() {
-        out.push('\n');
-    }
-    out.push_str("\n--- rheo write tips ---\n");
-    for tip in tips {
-        let kind = tip.get("kind").and_then(Value::as_str).unwrap_or("tip");
-        let text = tip.get("text").and_then(Value::as_str).unwrap_or("");
-        out.push_str(&format!("- [{kind}] {text}\n"));
-    }
-    out
-}
-
-/// Direct MCP clients often render only `content[0].text` and hide
-/// `structuredContent`. Carry the canonical report essentials in text too.
-fn append_report_text(content: String, structured: &Value) -> String {
-    let Some(report) = structured.get("report") else {
-        return content;
-    };
-    let mut lines = Vec::new();
-    if let Some(oracle) = report.get("oracle") {
-        let kind = oracle.get("kind").and_then(Value::as_str).unwrap_or("oracle");
-        let mut parts = vec![format!("kind={kind}")];
-        if oracle.get("planned").and_then(Value::as_bool) == Some(true) {
-            parts.push("planned=true".to_string());
-        } else {
-            for key in ["outcome", "red_before"] {
-                if let Some(value) = oracle.get(key).and_then(Value::as_str) {
-                    parts.push(format!("{key}={value}"));
-                }
-            }
-            if oracle.get("red_compile").and_then(Value::as_bool) == Some(true) {
-                parts.push("red_compile=true".to_string());
-            }
-            if oracle.get("suite_cancelled").and_then(Value::as_bool) == Some(true) {
-                parts.push("suite_cancelled=true".to_string());
-            }
-        }
-        if let Some(test) = oracle.get("test").and_then(Value::as_str) {
-            parts.push(format!("test={test}"));
-        }
-        lines.push(format!("oracle: {}", parts.join(" ")));
-        if let Some(resolution) = oracle.get("resolution") {
-            if let Some(command) = resolution.get("command").and_then(Value::as_str) {
-                lines.push(format!("command: {command}"));
-            }
-            if let Some(cwd) = resolution.get("cwd").and_then(Value::as_str) {
-                lines.push(format!("cwd: {cwd}"));
-            }
-            if let Some(staging) = resolution.get("staging").and_then(Value::as_str) {
-                lines.push(format!("staging: {staging}"));
-            }
-        }
-    }
-    if let Some(diff) = report.get("diff_summary")
-        && let Some(added) = diff.get("added").and_then(Value::as_u64)
-    {
-        let removed = diff.get("removed").and_then(Value::as_u64).unwrap_or(0);
-        let files = diff
-            .get("files")
-            .and_then(Value::as_array)
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
-            .unwrap_or_default();
-        let suffix = if files.is_empty() {
-            String::new()
-        } else {
-            format!(" ({files})")
-        };
-        lines.push(format!("diff: +{added}/-{removed}{suffix}"));
-    }
-    if let Some(warnings) = report.get("warnings").and_then(Value::as_array)
-        && !warnings.is_empty()
-    {
-        let codes: Vec<&str> = warnings
-            .iter()
-            .filter_map(|row| row.get("code").and_then(Value::as_str))
-            .collect();
-        lines.push(format!("warnings: {}", codes.join(", ")));
-    }
-    if let Some(next) = report.get("next").and_then(Value::as_array) {
-        let actions: Vec<&str> = next
-            .iter()
-            .filter_map(|row| row.get("action").and_then(Value::as_str))
-            .collect();
-        if !actions.is_empty() {
-            lines.push(format!("next: {}", actions.join(", ")));
-        }
-    }
-    if lines.is_empty() {
-        return content;
-    }
-    let mut out = content;
-    if !out.ends_with('\n') && !out.is_empty() {
-        out.push('\n');
-    }
-    out.push_str("\n--- rheo report ---\n");
-    for line in lines {
-        out.push_str(&line);
-        out.push('\n');
-    }
-    out
-}
-
 fn attach_suite_warning(
     content: String,
     mut structured: Value,
@@ -1624,8 +1461,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         ) {
             Ok(report) => {
                 let data = report.to_json();
-                let text =
-                    serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
+                let text = report.render_text();
                 let is_error = !report.ok();
                 let snapshot = if args.write {
                     sessions.refresh(&root_path).ok()
@@ -1800,9 +1636,10 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         };
         let stats = sessions.stats(&root_path);
         let structured = attach_view(attach_snapshot(structured, snapshot), stats);
-        let content = append_report_text(content, &structured);
-        let content = append_write_tips(content, &structured);
-        let content = append_mcp_tip(content, canonical);
+        let content = structured
+            .get("report")
+            .map(|report| rheo_host::write_report::append_uniform_report(content.clone(), report))
+            .unwrap_or(content);
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
         return Ok(json!({
             "content": [{"type": "text", "text": content}],
@@ -1911,9 +1748,10 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let structured = attach_edit_intent(structured, &operation);
     let structured = attach_receipt_fields(structured, &stdout_text);
     let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
-    let content = append_report_text(content, &structured);
-    let content = append_write_tips(content, &structured);
-    let content = append_mcp_tip(content, canonical);
+    let content = structured
+        .get("report")
+        .map(|report| rheo_host::write_report::append_uniform_report(content.clone(), report))
+        .unwrap_or(content);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],
@@ -2053,45 +1891,4 @@ fn live_exe(exe: PathBuf) -> PathBuf {
         }
     }
     exe
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn core_mcp_commands_append_one_contextual_tip() {
-        for canonical in [
-            "read",
-            "grep",
-            "edit",
-            "optimize",
-            "move",
-            "inspect_media",
-            "ask",
-            "review",
-            "summarize",
-            "verify",
-            "gate",
-            "undo",
-        ] {
-            let text = append_mcp_tip("out".to_string(), canonical);
-            assert!(text.contains("tip: keep Rheo MCP in the loop"), "{canonical}: {text}");
-            assert_eq!(text.matches("tip: keep Rheo MCP in the loop").count(), 1);
-            assert_eq!(append_mcp_tip(text.clone(), canonical), text, "{canonical}");
-        }
-        assert_eq!(
-            append_mcp_tip("out".to_string(), "help"),
-            "out",
-            "help is already the guide and must not repeat a tip"
-        );
-        assert_eq!(
-            append_mcp_tip("{}".to_string(), "generate_code"),
-            "{}",
-            "JSON-only output must remain parseable"
-        );
-        assert!(mcp_footer_tip("read").unwrap().contains("change"));
-        assert!(mcp_footer_tip("edit").unwrap().contains("read"));
-        assert!(mcp_footer_tip("inspect_media").unwrap().contains("grep"));
-    }
 }
