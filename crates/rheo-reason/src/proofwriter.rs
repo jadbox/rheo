@@ -7,7 +7,7 @@
 //! and emits a deterministic certificate whose replay re-evaluates the
 //! example and checks every atom/guard frame/span path.
 
-use crate::first_order::{Outcome, evaluate_document};
+use crate::first_order::{Outcome, evaluate_closed_world_hypothesis, evaluate_document};
 use crate::local_frame::{FrameProvenance, MissingLink, ReadingProvenance};
 use crate::propositional::Truth;
 use serde_json::Value;
@@ -330,11 +330,13 @@ pub struct ProofCertificate {
     pub frames: Vec<FrameProvenance>,
     pub reading_provenance: Vec<ReadingProvenance>,
     pub missing_links: Vec<MissingLink>,
+    pub hypothetical_assumptions: Vec<String>,
+    pub closed_world: bool,
     pub official_proof: Vec<String>,
 }
 
 impl ProofCertificate {
-    fn from_outcome(example: &ProofWriterExample, outcome: &Outcome) -> Self {
+    fn from_outcome(example: &ProofWriterExample, outcome: &Outcome, closed_world: bool) -> Self {
         let mut spans = outcome.premises.clone();
         spans.sort_unstable();
         spans.dedup();
@@ -349,6 +351,8 @@ impl ProofCertificate {
             frames: outcome.frames.clone(),
             reading_provenance: outcome.reading_provenance.clone(),
             missing_links: outcome.missing_links.clone(),
+            hypothetical_assumptions: outcome.hypothetical_assumptions.clone(),
+            closed_world,
             official_proof: example.official_proof.clone(),
         }
     }
@@ -379,10 +383,15 @@ impl ProofCertificate {
         if !self.provenance_complete() {
             return false;
         }
-        let Ok(outcome) = evaluate_document(&example.theory_text(), &example.question) else {
+        let outcome = if self.closed_world {
+            evaluate_closed_world_hypothesis(&example.theory_text(), &example.question)
+        } else {
+            evaluate_document(&example.theory_text(), &example.question)
+        };
+        let Ok(outcome) = outcome else {
             return false;
         };
-        self == &Self::from_outcome(example, &outcome)
+        self == &Self::from_outcome(example, &outcome, self.closed_world)
     }
 }
 
@@ -416,11 +425,24 @@ pub struct Evaluation {
 }
 
 pub fn evaluate_example(example: &ProofWriterExample) -> Evaluation {
+    evaluate_example_with_mode(example, false)
+}
+
+pub fn evaluate_example_closed_world_hypothesis(example: &ProofWriterExample) -> Evaluation {
+    evaluate_example_with_mode(example, true)
+}
+
+fn evaluate_example_with_mode(example: &ProofWriterExample, closed_world: bool) -> Evaluation {
     let naf_dependent = example.proof_uses_naf();
-    match evaluate_document(&example.theory_text(), &example.question) {
+    let outcome = if closed_world {
+        evaluate_closed_world_hypothesis(&example.theory_text(), &example.question)
+    } else {
+        evaluate_document(&example.theory_text(), &example.question)
+    };
+    match outcome {
         Ok(outcome) => {
             let predicted = GoldAnswer::from_truth(outcome.truth);
-            let certificate = ProofCertificate::from_outcome(example, &outcome);
+            let certificate = ProofCertificate::from_outcome(example, &outcome, closed_world);
             let replayed = certificate.replay(example);
             let status = if predicted == example.answer {
                 EvalStatus::Correct
@@ -511,6 +533,42 @@ pub fn evaluate_jsonl_file(path: impl AsRef<std::path::Path>) -> Result<AdapterR
     evaluate_jsonl(&text)
 }
 
+pub fn evaluate_jsonl_closed_world_hypothesis(jsonl: &str) -> Result<AdapterReport, String> {
+    let examples = parse_jsonl(jsonl)?;
+    let evaluations: Vec<Evaluation> = examples
+        .iter()
+        .map(evaluate_example_closed_world_hypothesis)
+        .collect();
+    let mut report = AdapterReport {
+        total: evaluations.len(),
+        evaluations,
+        ..AdapterReport::default()
+    };
+    for evaluation in &report.evaluations {
+        match evaluation.status {
+            EvalStatus::Correct => report.correct += 1,
+            EvalStatus::Wrong => report.wrong += 1,
+            EvalStatus::Refused => report.refused += 1,
+        }
+        if evaluation.replayed {
+            report.replayed += 1;
+        }
+        if evaluation.status == EvalStatus::Wrong && evaluation.naf_dependent {
+            report.naf_disagreements += 1;
+        }
+    }
+    Ok(report)
+}
+
+pub fn evaluate_jsonl_file_closed_world_hypothesis(
+    path: impl AsRef<std::path::Path>,
+) -> Result<AdapterReport, String> {
+    let path = path.as_ref();
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| format!("read {}: {error}", path.display()))?;
+    evaluate_jsonl_closed_world_hypothesis(&text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,15 +637,23 @@ mod tests {
         assert_eq!(wrong.status, EvalStatus::Wrong);
         assert_eq!(wrong.predicted, Some(GoldAnswer::True));
 
-        let naf = evaluate_example(
-            &parse_jsonl(
-                r#"{"id":"pw-naf","theory":"The cat is furry. If someone is furry and not round then they are red.","question":"The cat is red.","answer":"True","proof":"naf1"}"#,
-            )
-            .expect("parse")[0],
-        );
+        let naf_example = parse_jsonl(
+            r#"{"id":"pw-naf","theory":"The cat is furry. If someone is furry and not round then they are red.","question":"The cat is red.","answer":"True","proof":"naf1"}"#,
+        )
+        .expect("parse")[0].clone();
+        let naf = evaluate_example(&naf_example);
         assert_eq!(naf.status, EvalStatus::Wrong);
         assert!(naf.naf_dependent);
         assert_eq!(naf.predicted, Some(GoldAnswer::Unknown));
+
+        let hypothetical = evaluate_example_closed_world_hypothesis(&naf_example);
+        assert_eq!(hypothetical.status, EvalStatus::Correct, "{hypothetical:?}");
+        assert_eq!(hypothetical.predicted, Some(GoldAnswer::True));
+        assert!(hypothetical.replayed);
+        let certificate = hypothetical.certificate.expect("certificate");
+        assert!(certificate.closed_world);
+        assert!(!certificate.hypothetical_assumptions.is_empty());
+        assert!(certificate.replay(&naf_example));
     }
 
     #[test]

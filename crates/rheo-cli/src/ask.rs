@@ -2334,6 +2334,16 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                         ),
                     ),
                     (
+                        "hypothetical_assumptions",
+                        plugin_api::Json::array(
+                            outcome
+                                .hypothetical_assumptions
+                                .iter()
+                                .map(|assumption| plugin_api::Json::string(assumption.clone()))
+                                .collect(),
+                        ),
+                    ),
+                    (
                         "reading_digest",
                         plugin_api::Json::string(outcome.reading_digest.clone()),
                     ),

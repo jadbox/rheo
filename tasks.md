@@ -593,3 +593,28 @@
     NAF-dependent), 0 refused, 199 replayed**; FOLIO validation CLI preserved
     **99/204 correct (48.5%)**, **0 wrong definite `TRUE`/`FALSE`**, 77
     `UNCERTAIN`, 28 refusals. MCP and service restarted.
+
+- `[x]` **V4.29 — Explicit closed-world hypothesis projection.** Add
+  `evaluate_closed_world_hypothesis` (never the default answer path) that
+  instantiates negative rule-condition templates over argument constants,
+  assumes their negations only when not entailed by the open-world premises,
+  and labels every assumption in `Outcome.hypothetical_assumptions`. Add
+  `ProofWriterExample` closed-world evaluation/replay (`--closed-world`), with
+  certificates recording `closed_world` and assumptions, and prefer irregular
+  finite-past verbs over ambiguous `-s` nouns in no-aux clause splits /
+  preserved verbless `either` class partitions.
+  - **Evidence.** First-order **34 passed**; ProofWriter **3 passed**; external
+    ProofWriter dev slice: open-world **181/199 correct, 18 wrong (all
+    NAF-dependent), 0 refused, 199 replayed**; explicit closed-world
+    hypothesis: **199/199 correct, 0 wrong, 0 refused, 199 replayed**. CLI
+    `ask` 53, JustLogic **32/32**, clippy `-D warnings` clean; FOLIO validation
+    preserved **99/204 correct (48.5%)**, **0 wrong definite `TRUE`/`FALSE`**,
+    77 `UNCERTAIN`, 28 refusals. MCP and service restarted.
+- `[ ]` **V4.30 — Cross-projection unified ledger.** Connect prose and code
+  reasoning in one query/ledger instead of parallel self-dogfood checks: start
+  with a bounded single-query slice over Rheo’s own docs + own Rust code, with
+  one shared claim/derivation graph, one provenance certificate, and a named
+  missing-link refusal when either projection lacks support. Falsifiers: a
+  query needing both prose and code facts answers only through the shared
+  graph, replays its certificate, names missing projection/link on refusal,
+  and introduces no manual sync hook or benchmark vocabulary.

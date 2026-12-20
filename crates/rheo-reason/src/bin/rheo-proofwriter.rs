@@ -3,11 +3,19 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let Some(path) = std::env::args().nth(1) else {
-        eprintln!("usage: rheo-proofwriter <proofwriter.jsonl>");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() || args.len() > 2 {
+        eprintln!("usage: rheo-proofwriter [--closed-world] <proofwriter.jsonl>");
         return ExitCode::from(2);
+    }
+    let closed_world = args.first().is_some_and(|arg| arg == "--closed-world");
+    let path = if closed_world { &args[1] } else { &args[0] };
+    let report = if closed_world {
+        rheo_reason::proofwriter::evaluate_jsonl_file_closed_world_hypothesis(path)
+    } else {
+        rheo_reason::proofwriter::evaluate_jsonl_file(path)
     };
-    match rheo_reason::proofwriter::evaluate_jsonl_file(&path) {
+    match report {
         Ok(report) => {
             println!("{}", report.summary());
             for evaluation in &report.evaluations {

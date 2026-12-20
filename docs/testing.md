@@ -96,10 +96,13 @@ frames, reading provenance, missing links, and the official proof text.
 Certificate replay re-evaluates the example and checks every atom/guard
 frame/span path. Negation-as-failure gold proofs (where a `naf` step assumes an
 unproved negative fact) are classified separately; Rheo keeps its open-world
-semantics and does not adopt closed-world negation.
+semantics by default. `--closed-world` evaluates under an explicit, labelled
+hypothetical completion of unproved negative rule conditions (never promoted
+to an observed fact); certificates replay the hypothetical assumptions.
 
 ```bash
 cargo run -p rheo-reason --bin rheo-proofwriter -- /path/to/proofwriter.jsonl
+cargo run -p rheo-reason --bin rheo-proofwriter -- --closed-world /path/to/proofwriter.jsonl
 cargo test -p rheo-reason --lib proofwriter
 ```
 

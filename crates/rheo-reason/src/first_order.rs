@@ -84,6 +84,7 @@ pub struct Outcome {
     pub missing_links: Vec<MissingLink>,
     pub active_rules: Vec<String>,
     pub reading_digest: String,
+    pub hypothetical_assumptions: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1257,11 +1258,7 @@ fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKin
     })
 }
 
-fn literal_label(literal: &Literal) -> String {
-    let (atom, negated) = match literal {
-        Literal::Pos(atom) => (atom, false),
-        Literal::Neg(atom) => (atom, true),
-    };
+fn atom_label(atom: &Atom) -> String {
     let args: Vec<String> = atom
         .args
         .iter()
@@ -1269,12 +1266,128 @@ fn literal_label(literal: &Literal) -> String {
             Term::Const(name) | Term::Var(name) => name.clone(),
         })
         .collect();
-    let atom = if args.is_empty() {
+    if args.is_empty() {
         atom.predicate.clone()
     } else {
         format!("{}({})", atom.predicate, args.join(", "))
-    };
-    if negated { format!("not {atom}") } else { atom }
+    }
+}
+
+fn literal_label(literal: &Literal) -> String {
+    match literal {
+        Literal::Pos(atom) => atom_label(atom),
+        Literal::Neg(atom) => format!("not {}", atom_label(atom)),
+    }
+}
+
+fn collect_negative_templates(formula: &Formula, out: &mut BTreeSet<Atom>) {
+    match formula {
+        Formula::Atom(_) => {}
+        Formula::Not(inner) => match inner.as_ref() {
+            Formula::Atom(atom) => {
+                out.insert(atom.clone());
+            }
+            other => collect_negative_templates(other, out),
+        },
+        Formula::And(items) | Formula::Or(items) => {
+            for item in items {
+                collect_negative_templates(item, out);
+            }
+        }
+        Formula::Implies(left, right) => {
+            collect_negative_templates(left, out);
+            collect_negative_templates(right, out);
+        }
+        Formula::Forall(_, body) | Formula::Exists(_, body) => {
+            collect_negative_templates(body, out);
+        }
+    }
+}
+
+fn collect_vars(atom: &Atom, out: &mut Vec<String>) {
+    for arg in &atom.args {
+        if let Term::Var(name) = arg
+            && !out.contains(name)
+        {
+            out.push(name.clone());
+        }
+    }
+}
+
+fn instantiate_negative_templates(
+    premise_readings: &[(usize, Vec<Formula>)],
+    query_readings: &[Formula],
+) -> Vec<(String, Formula)> {
+    let base: Vec<Formula> = premise_readings
+        .iter()
+        .filter_map(|(_, readings)| readings.first().cloned())
+        .collect();
+    let mut constants = BTreeSet::new();
+    for formula in base.iter().chain(query_readings.iter()) {
+        collect_constants(formula, &mut constants);
+    }
+    let constants: Vec<String> = constants
+        .into_iter()
+        .filter_map(|term| match term {
+            Term::Const(name) => Some(name),
+            Term::Var(_) => None,
+        })
+        .collect();
+    if constants.is_empty() {
+        return Vec::new();
+    }
+    let mut templates = BTreeSet::new();
+    for (_, readings) in premise_readings {
+        for formula in readings {
+            collect_negative_templates(formula, &mut templates);
+        }
+    }
+    let mut candidates = BTreeSet::new();
+    for template in templates {
+        let mut vars = Vec::new();
+        collect_vars(&template, &mut vars);
+        match vars.len() {
+            0 => {
+                candidates.insert(template);
+            }
+            1 => {
+                for constant in &constants {
+                    candidates.insert(substitute_atom(
+                        &template,
+                        &vars[0],
+                        &Term::Const(constant.clone()),
+                    ));
+                }
+            }
+            2 if constants.len() <= 8 => {
+                for first in &constants {
+                    for second in &constants {
+                        let mut atom =
+                            substitute_atom(&template, &vars[0], &Term::Const(first.clone()));
+                        atom = substitute_atom(&atom, &vars[1], &Term::Const(second.clone()));
+                        candidates.insert(atom);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut assumptions = Vec::new();
+    for atom in candidates {
+        let atom_formula = Formula::Atom(atom.clone());
+        let mut budget = Budget::default();
+        let entailed = matches!(
+            satisfiable(&base, Some((&atom_formula, false)), &mut budget),
+            Sat::Unsat
+        );
+        if !entailed {
+            assumptions.push((
+                format!("not {}", atom_label(&atom)),
+                Formula::not(atom_formula),
+            ));
+        }
+    }
+    assumptions
 }
 
 fn model_differences(
@@ -3453,6 +3566,24 @@ impl Parser {
         let right_tokens = trim_commas(&rest[pos + 1..]);
         if left_tokens.is_empty() || right_tokens.is_empty() {
             return Err("top-level `either` has an empty branch".to_string());
+        }
+        let verbless = |tokens: &[String]| {
+            !tokens
+                .iter()
+                .any(|token| is_aux(token) || matches!(token.as_str(), "not" | "never"))
+        };
+        if verbless(left_tokens) && verbless(right_tokens) {
+            let var = Term::Var("x".to_string());
+            if let (Ok(Some(left)), Ok(Some(right))) = (
+                self.parse_class_formula(left_tokens, &var),
+                self.parse_class_formula(right_tokens, &var),
+            ) {
+                self.note_rule(RuleId::ClassPhrase);
+                return Ok(vec![ReadingAlgebra::forall(
+                    "x",
+                    ReadingAlgebra::or(left, right),
+                )]);
+            }
         }
         let mut trial = self.clone();
         if let (Ok(left), Ok(right)) = (
@@ -6518,15 +6649,15 @@ fn classify_starter(first: &str) -> Option<(u8, VerbForm, bool)> {
         return Some((1, VerbForm::Neutral, false));
     }
     if first.len() > 2 && first.ends_with('s') && !first.ends_with("ss") {
-        return Some((1, VerbForm::Singular, false));
+        return Some((2, VerbForm::Singular, false));
     }
     if first.len() > 3 && (first.ends_with("ed") || first.ends_with("ing")) {
-        return Some((1, VerbForm::Neutral, false));
+        return Some((2, VerbForm::Neutral, false));
     }
     if first.len() > 2 && first.ends_with("ly") {
-        return Some((1, VerbForm::Neutral, false));
+        return Some((2, VerbForm::Neutral, false));
     }
-    Some((1, VerbForm::Plural, false))
+    Some((2, VerbForm::Plural, false))
 }
 
 fn agree(number: SubjectNumber, form: VerbForm) -> Option<SubjectNumber> {
@@ -6611,13 +6742,30 @@ fn dedup_formulas(readings: Vec<Formula>) -> Vec<Formula> {
 /// the shared local lexicon is anchored in premise wording; the query reuses
 /// those local distinctions.
 pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderError> {
-    evaluate_document_with_disabled(text, query, &BTreeSet::new())
+    evaluate_document_inner(text, query, &BTreeSet::new(), false)
 }
 
+pub fn evaluate_closed_world_hypothesis(
+    text: &str,
+    query: &str,
+) -> Result<Outcome, FirstOrderError> {
+    evaluate_document_inner(text, query, &BTreeSet::new(), true)
+}
+
+#[cfg(test)]
 fn evaluate_document_with_disabled(
     text: &str,
     query: &str,
     disabled: &BTreeSet<FrameConstructorKind>,
+) -> Result<Outcome, FirstOrderError> {
+    evaluate_document_inner(text, query, disabled, false)
+}
+
+fn evaluate_document_inner(
+    text: &str,
+    query: &str,
+    disabled: &BTreeSet<FrameConstructorKind>,
+    closed_world: bool,
 ) -> Result<Outcome, FirstOrderError> {
     let premises_sentences = crate::propositional::sentences(text);
     if premises_sentences.is_empty() {
@@ -6687,6 +6835,19 @@ fn evaluate_document_with_disabled(
     }
     if let Some(trace) = parser.last_reading() {
         reading_provenance.push(trace);
+    }
+    let mut hypothetical_assumptions = Vec::new();
+    if closed_world {
+        let assumptions = instantiate_negative_templates(&premise_readings, &query_readings);
+        if !assumptions.is_empty() {
+            let line = premise_readings.last().map(|(line, _)| *line).unwrap_or(1);
+            hypothetical_assumptions = assumptions.iter().map(|(label, _)| label.clone()).collect();
+            let formulas: Vec<Formula> = assumptions
+                .into_iter()
+                .map(|(_, formula)| formula)
+                .collect();
+            premise_readings.push((line, vec![ReadingAlgebra::and_all(formulas)]));
+        }
     }
 
     let mut combinations: Vec<(Vec<Formula>, Formula)> =
@@ -6859,6 +7020,7 @@ fn evaluate_document_with_disabled(
         missing_links,
         active_rules,
         reading_digest,
+        hypothetical_assumptions,
     })
 }
 
@@ -7477,6 +7639,25 @@ mod tests {
             };
             assert!(changed, "{kind:?} did not change the reading digest");
         }
+    }
+
+    #[test]
+    fn closed_world_hypothesis_is_explicit_and_labelled() {
+        let text = "The cat is furry.\nIf someone is furry and not round then they are red.";
+        let open = evaluate_document(text, "The cat is red.").expect("open world");
+        assert_eq!(open.truth, Truth::Uncertain);
+        assert!(open.hypothetical_assumptions.is_empty());
+        let hypothetical =
+            evaluate_closed_world_hypothesis(text, "The cat is red.").expect("hypothetical");
+        assert_eq!(hypothetical.truth, Truth::True);
+        assert!(!hypothetical.hypothetical_assumptions.is_empty());
+        assert!(
+            hypothetical
+                .hypothetical_assumptions
+                .iter()
+                .any(|assumption| assumption.contains("round(cat)"))
+        );
+        assert_ne!(open.reading_digest, hypothetical.reading_digest);
     }
 
     #[test]
