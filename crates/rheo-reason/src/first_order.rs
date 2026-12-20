@@ -2592,6 +2592,7 @@ struct Parser {
     lex: Lexicon,
     fresh: usize,
     known_constants: BTreeSet<String>,
+    anaphor: Option<Term>,
     decompose: bool,
     sentence_possessive: bool,
 }
@@ -2602,6 +2603,7 @@ impl Parser {
             lex: Lexicon::default(),
             fresh: 0,
             known_constants: BTreeSet::new(),
+            anaphor: None,
             decompose: true,
             sentence_possessive: false,
         }
@@ -2900,14 +2902,24 @@ impl Parser {
         if antecedent.is_empty() || consequent.is_empty() {
             return Err("conditional has an empty clause".to_string());
         }
+        if let Some(readings) =
+            self.try_donkey_conditional(&antecedent, &consequent, biconditional)?
+        {
+            return Ok(readings);
+        }
 
         let generic = self.is_generic_antecedent(&antecedent)?;
         if generic {
             if biconditional {
                 return Err("generic biconditional is outside the fragment".to_string());
             }
+            let antecedent_subject = self
+                .find_clause_split(&antecedent, false, false)
+                .ok()
+                .map(|split| content_words(&split.subject));
             let antecedent_readings = self.parse_generic_antecedent(&antecedent)?;
-            let consequent_readings = self.parse_generic_consequent(&consequent)?;
+            let consequent_readings =
+                self.parse_generic_consequent(&consequent, antecedent_subject.as_deref())?;
             let var = "x".to_string();
             let mut out = Vec::new();
             for (guard, body) in &antecedent_readings {
@@ -3089,6 +3101,116 @@ impl Parser {
         Ok(dedup_formulas(out))
     }
 
+    fn try_donkey_conditional(
+        &mut self,
+        antecedent: &[String],
+        consequent: &[String],
+        biconditional: bool,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        let Ok(split) = self.find_clause_split(antecedent, false, false) else {
+            return Ok(None);
+        };
+        let Some(det_at) = split
+            .main
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, token)| {
+                matches!(token.as_str(), "a" | "an" | "some").then_some(index)
+            })
+        else {
+            return Ok(None);
+        };
+        let verb_tokens = trim_commas(&split.main[..det_at]);
+        if verb_tokens.is_empty()
+            || verb_tokens.last().is_some_and(|token| {
+                matches!(
+                    token.as_str(),
+                    "is" | "are" | "was" | "were" | "be" | "been"
+                )
+            })
+        {
+            return Ok(None);
+        }
+        let object_tokens = trim_commas(&split.main[det_at + 1..]);
+        if object_tokens.is_empty() {
+            return Ok(None);
+        }
+        let c_tokens = trim_commas(consequent);
+        if !c_tokens
+            .iter()
+            .skip(1)
+            .any(|token| is_object_pronoun(token))
+        {
+            return Ok(None);
+        }
+        let shape = validate_subject(&split.subject, false, &self.lex)?;
+        if shape.rel.is_some() {
+            return Ok(None);
+        }
+        let subject_key = self.constant(&shape.head)?;
+        let subject = Term::Const(subject_key);
+        let var = Term::Var("x".to_string());
+        let Some(class) = self.parse_class_formula(object_tokens, &var)? else {
+            return Ok(None);
+        };
+        let Some(relation) = self.relation_atom_to_term(verb_tokens, &subject, var.clone())? else {
+            return Ok(None);
+        };
+        let body = Formula::and(vec![class, relation]);
+        let consequent_readings = self.parse_donkey_consequent(consequent, &subject, &var)?;
+        let mut out = Vec::new();
+        for cons in consequent_readings {
+            let formula = if biconditional {
+                Formula::and(vec![
+                    Formula::implies(body.clone(), cons.clone()),
+                    Formula::implies(cons, body.clone()),
+                ])
+            } else {
+                Formula::implies(body.clone(), cons)
+            };
+            out.push(Formula::Forall("x".to_string(), Box::new(formula)));
+        }
+        Ok(Some(dedup_formulas(out)))
+    }
+
+    fn parse_donkey_consequent(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+        object: &Term,
+    ) -> Result<Vec<Formula>, String> {
+        let tokens = trim_commas(tokens);
+        let tokens = if tokens
+            .first()
+            .is_some_and(|token| matches!(token.as_str(), "he" | "she" | "they" | "we"))
+        {
+            trim_commas(&tokens[1..])
+        } else {
+            tokens
+        };
+        let previous = self.anaphor.replace(object.clone());
+        let result = self.parse_predicate(tokens, subject);
+        self.anaphor = previous;
+        result
+    }
+
+    fn relation_atom_to_term(
+        &mut self,
+        relation_tokens: &[String],
+        subject: &Term,
+        object: Term,
+    ) -> Result<Option<Formula>, String> {
+        let Some(words) = classify_relation_tokens(relation_tokens, false)? else {
+            return Ok(None);
+        };
+        let key = self.lex.intern(&words, true, true)?;
+        Ok(Some(Formula::Atom(Atom {
+            predicate: key,
+            args: vec![subject.clone(), object],
+        })))
+    }
+
     fn is_generic_antecedent(&mut self, tokens: &[String]) -> Result<bool, String> {
         if classify_quantifier(tokens).is_some() {
             return Ok(true);
@@ -3140,7 +3262,23 @@ impl Parser {
         Ok(out)
     }
 
-    fn parse_generic_consequent(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+    fn parse_generic_consequent(
+        &mut self,
+        tokens: &[String],
+        antecedent_subject: Option<&[String]>,
+    ) -> Result<Vec<Formula>, String> {
+        let var = Term::Var("x".to_string());
+        let previous = self.anaphor.replace(var);
+        let result = self.parse_generic_consequent_inner(tokens, antecedent_subject);
+        self.anaphor = previous;
+        result
+    }
+
+    fn parse_generic_consequent_inner(
+        &mut self,
+        tokens: &[String],
+        antecedent_subject: Option<&[String]>,
+    ) -> Result<Vec<Formula>, String> {
         let tokens = trim_commas(tokens);
         let var = Term::Var("x".to_string());
         let stripped_anaphor = tokens.len() > 2
@@ -3154,6 +3292,13 @@ impl Parser {
         };
         if stripped_anaphor {
             return self.parse_predicate(tokens, &var);
+        }
+        if let Some(expected) = antecedent_subject
+            && let Ok(split) = self.find_clause_split(tokens, false, false)
+            && !split.subject.first().is_some_and(|token| is_pronoun(token))
+            && content_words(&split.subject) == expected
+        {
+            return self.parse_predicate(&split.main, &var);
         }
         let first = tokens.first().map(String::as_str).unwrap_or("");
         if matches!(
@@ -4062,6 +4207,50 @@ impl Parser {
         let first = tokens[0].as_str();
         if is_object_determiner(first) {
             return Ok(None);
+        }
+        // Dative relation: `<verb> <theme> to <recipient>` with a ground
+        // recipient and either a bound pronoun theme or a known ground name.
+        if let Some(to_at) = tokens.iter().position(|token| token == "to")
+            && to_at >= 2
+            && to_at + 1 < tokens.len()
+        {
+            let verb_tokens = trim_commas(&tokens[..1]);
+            let theme_tokens = trim_commas(&tokens[1..to_at]);
+            let recipient_tokens = trim_commas(&tokens[to_at + 1..]);
+            let theme = if theme_tokens.len() == 1 && is_object_pronoun(theme_tokens[0].as_str()) {
+                self.anaphor.clone()
+            } else {
+                constant_key(theme_tokens)
+                    .ok()
+                    .filter(|key| self.known_constants.contains(key))
+                    .map(Term::Const)
+            };
+            if let Some(theme) = theme
+                && let Some(words) = classify_relation_tokens(verb_tokens, false)?
+            {
+                let mut key_words = words;
+                key_words.push("to".to_string());
+                key_words.extend(content_words(recipient_tokens));
+                if key_words.len() > 1 {
+                    let key = self.lex.intern(&key_words, true, true)?;
+                    return Ok(Some(vec![Formula::Atom(Atom {
+                        predicate: key,
+                        args: vec![subject.clone(), theme],
+                    })]));
+                }
+            }
+        }
+        // Bound object pronoun: `binge-watch it`.
+        if tokens.len() >= 2
+            && tokens.last().is_some_and(|token| is_object_pronoun(token))
+            && let Some(anaphor) = self.anaphor.clone()
+            && let Some(words) = classify_relation_tokens(&tokens[..tokens.len() - 1], false)?
+        {
+            let key = self.lex.intern(&words, true, true)?;
+            return Ok(Some(vec![Formula::Atom(Atom {
+                predicate: key,
+                args: vec![subject.clone(), anaphor],
+            })]));
         }
         // Direct object with an explicit determiner/quantifier.
         if let Some(pos) = tokens
@@ -5295,6 +5484,23 @@ mod tests {
             ),
             Truth::True
         );
+    }
+
+    #[test]
+    fn donkey_pronouns_dative_relations_and_repeated_subjects() {
+        let text = "If a science film is popular, Ada will watch it.\n\"Solaris\" is a popular science film.";
+        assert_eq!(check(text, "Ada watches \"Solaris\"."), Truth::True);
+        let text = "If and only if Ada watches a film, she reviews it.\n\"Solaris\" is a film.\nAda watches \"Solaris\".\nAda does not review \"Stalker\".\n\"Stalker\" is a film.";
+        assert_eq!(check(text, "Ada reviews \"Solaris\"."), Truth::True);
+        assert_eq!(check(text, "Ada watches \"Stalker\"."), Truth::False);
+        let text = "If a science film is popular, Ada will share it to Bob.\n\"Solaris\" is a popular science film.";
+        assert_eq!(
+            check(text, "Ada will share \"Solaris\" to Bob."),
+            Truth::True
+        );
+        let text =
+            "If a cat is happy, then the cat is gentle.\nMittens is a cat.\nMittens is happy.";
+        assert_eq!(check(text, "Mittens is gentle."), Truth::True);
     }
 
     #[test]

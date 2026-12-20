@@ -350,3 +350,19 @@
     (**0 wrong definite `TRUE`/`FALSE`**), 28 named refusals; up from V4.13's
     83/204 (+1: row 39). JustLogic frame routing unchanged (32/32 verified). MCP
     and service restarted.
+
+- `[x]` **V4.15 — Donkey anaphora, bound object pronouns, and dative
+  relations.** Recognize conditional antecedents with an indefinite object and
+  a bound object pronoun in the consequent (`If Ada watches a film, she
+  reviews it`) as a universal over the object; support biconditional donkey
+  readings; bind `it` in generic consequents to the antecedent variable;
+  encode `<verb> <theme> to <recipient>` as a binary relation with recipient
+  fixed in the relation key (distinct recipients stay distinct); strip a
+  repeated consequent subject (`the cat`, bare plural NP) so it shares the
+  antecedent variable instead of nesting a second quantifier.
+  - **Evidence.** `first_order::tests::*` **27 passed** (new donkey/dative/
+    repeated-subject test); propositional 12; CLI tests 53; JustLogic manual
+    validation sample **32/32**; clippy clean. FOLIO validation CLI:
+    **86/204 correct (42.2%)**, 90 `UNCERTAIN` mismatches (**0 wrong definite
+    `TRUE`/`FALSE`**), 28 named refusals; up from V4.14's 84/204 (+2: rows
+    21–22). MCP and service restarted.
