@@ -1987,6 +1987,7 @@ fn irregular_lemma(word: &str) -> Option<&'static str> {
         ("bite", &["bit", "bitten"]),
         ("blow", &["blew", "blown"]),
         ("break", &["broke", "broken"]),
+        ("breed", &["bred"]),
         ("bring", &["brought"]),
         ("build", &["built"]),
         ("buy", &["bought"]),
@@ -2079,7 +2080,11 @@ fn irregular_lemma(word: &str) -> Option<&'static str> {
 }
 
 fn is_passive_participle(word: &str) -> bool {
-    word.len() > 3 && word.ends_with("ed") || irregular_lemma(word).is_some()
+    word.len() > 3 && word.ends_with("ed")
+        || irregular_lemma(word).is_some()
+        || word
+            .split('-')
+            .any(|part| part.len() > 3 && part.ends_with("ed") || irregular_lemma(part).is_some())
 }
 
 fn is_irregular_plural(word: &str) -> bool {
@@ -2825,6 +2830,67 @@ fn is_object_pronoun(token: &str) -> bool {
             | "herself"
             | "itself"
     )
+}
+
+fn relative_has_explicit_subject(tokens: &[String]) -> bool {
+    let Some(first) = tokens.first() else {
+        return false;
+    };
+    if is_aux(first) || is_linking_verb(first) || is_leading_adverb(first) {
+        return false;
+    }
+    if is_object_determiner(first) || is_pronoun(first) {
+        return true;
+    }
+    tokens.iter().enumerate().skip(1).any(|(index, token)| {
+        let finite = is_aux(token)
+            || is_irregular_past(token)
+            || index == 1 && token.len() > 3 && token.ends_with("ed");
+        finite
+            && !{
+                let previous = &tokens[index - 1];
+                is_leading_adverb(previous)
+                    || is_aux(previous)
+                    || is_conjunction(previous)
+                    || is_preposition(previous)
+                    || matches!(previous.as_str(), "," | "not" | "never" | "to")
+            }
+    })
+}
+
+fn object_relative_split(tokens: &[String]) -> Option<(&[String], &[String])> {
+    let tokens = trim_commas(tokens);
+    if tokens.len() < 3 {
+        return None;
+    }
+    let marker = tokens
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find_map(|(index, token)| {
+            matches!(token.as_str(), "who" | "which" | "that").then_some(index)
+        })?;
+    let head = trim_commas(&tokens[..marker]);
+    let rel = trim_commas(&tokens[marker + 1..]);
+    if head.is_empty() || rel.is_empty() {
+        return None;
+    }
+    if head
+        .last()
+        .is_some_and(|token| is_aux(token) || is_preposition(token))
+    {
+        return None;
+    }
+    if content_words(head).is_empty() || content_words(rel).is_empty() {
+        return None;
+    }
+    if rel.last().is_some_and(|token| is_bad_subject_end(token)) {
+        return None;
+    }
+    if relative_has_explicit_subject(rel) {
+        return None;
+    }
+    Some((head, rel))
 }
 
 fn object_np_supported(tokens: &[String]) -> bool {
@@ -5774,6 +5840,9 @@ impl Parser {
                     (matches!(token.as_str(), "who" | "which" | "that")).then_some(index)
                 })
             {
+                if relative_has_explicit_subject(&tokens[marker + 1..]) {
+                    return Err("object relative clause is outside the fragment".to_string());
+                }
                 let head = self.parse_predicate_mode(&tokens[..marker], subject, allow_active)?;
                 let rel = self.parse_predicate_mode(&tokens[marker + 1..], subject, true)?;
                 let mut out = Vec::new();
@@ -5788,6 +5857,9 @@ impl Parser {
             .iter()
             .position(|token| matches!(token.as_str(), "who" | "which"))
         {
+            if relative_has_explicit_subject(&tokens[marker + 1..]) {
+                return Err("object relative clause is outside the fragment".to_string());
+            }
             let head = self.parse_predicate_mode(&tokens[..marker], subject, allow_active)?;
             let rel = self.parse_predicate_mode(&tokens[marker + 1..], subject, true)?;
             let mut out = Vec::new();
@@ -6311,9 +6383,11 @@ impl Parser {
                 .any(|token| is_object_determiner(token))
         {
             let object_tokens = trim_commas(&tokens[prep_at + 1..]);
+            let relative = object_relative_split(object_tokens);
+            let check_tokens = relative.map(|(head, _)| head).unwrap_or(object_tokens);
             if !object_tokens.is_empty()
-                && object_np_supported(object_tokens)
-                && !object_tokens.iter().any(|token| is_preposition(token))
+                && (object_np_supported(object_tokens) || relative.is_some())
+                && !check_tokens.iter().any(|token| is_preposition(token))
             {
                 let words = content_words(&tokens[..=prep_at]);
                 if !words.is_empty() {
@@ -6343,12 +6417,20 @@ impl Parser {
                     && tokens
                         .get(index + 1)
                         .is_some_and(|next| next.chars().all(|ch| ch.is_ascii_digit()));
-                (is_object_determiner(token) && !number_label).then_some(index)
+                let relative_that = token == "that"
+                    && index > 1
+                    && !is_preposition(&tokens[index - 1])
+                    && !is_aux(&tokens[index - 1])
+                    && !is_leading_adverb(&tokens[index - 1]);
+                (is_object_determiner(token) && !number_label && !relative_that).then_some(index)
             })
         {
             let relation_tokens = trim_commas(&tokens[..pos]);
             let object_tokens = trim_commas(&tokens[pos..]);
-            if !object_np_supported(object_tokens) || temporal_quantifier_object(object_tokens) {
+            if (!object_np_supported(object_tokens)
+                && object_relative_split(object_tokens).is_none())
+                || temporal_quantifier_object(object_tokens)
+            {
                 return Ok(None);
             }
             let Some(words) = classify_relation_tokens(relation_tokens, false)? else {
@@ -6389,10 +6471,12 @@ impl Parser {
         }
         let relation_tokens = trim_commas(&tokens[..=lead]);
         let object_tokens = trim_commas(&tokens[lead + 1..]);
-        if object_tokens.is_empty() || !object_np_supported(object_tokens) {
+        let relative = object_relative_split(object_tokens);
+        if object_tokens.is_empty() || (!object_np_supported(object_tokens) && relative.is_none()) {
             return Ok(None);
         }
-        if object_tokens.iter().any(|token| {
+        let check_tokens = relative.map(|(head, _)| head).unwrap_or(object_tokens);
+        if check_tokens.iter().any(|token| {
             is_preposition(token)
                 || is_comparative_marker(token)
                 || is_closed_class_word(token) && !matches!(token.as_str(), "no" | "mine")
@@ -6439,6 +6523,8 @@ impl Parser {
             object_tokens
         };
         let first = object_tokens[0].as_str();
+        let relative = object_relative_split(object_tokens);
+        let base_tokens = relative.map(|(head, _)| head).unwrap_or(object_tokens);
         let atom = |this_key: &str, object: Term| {
             Formula::Atom(Atom {
                 predicate: this_key.to_string(),
@@ -6483,23 +6569,23 @@ impl Parser {
             self.note_rule(RuleId::CertainQuantifier);
         }
         let (kind, class_tokens) = if matches!(first, "a" | "an" | "some" | "certain") {
-            (ObjectQuantifier::Exists, &object_tokens[1..])
+            (ObjectQuantifier::Exists, &base_tokens[1..])
         } else if matches!(first, "all" | "every" | "each" | "any") {
-            (ObjectQuantifier::Forall, &object_tokens[1..])
+            (ObjectQuantifier::Forall, &base_tokens[1..])
         } else if first == "no" {
-            (ObjectQuantifier::NegForall, &object_tokens[1..])
+            (ObjectQuantifier::NegForall, &base_tokens[1..])
         } else if matches!(
             first,
             "my" | "your" | "his" | "her" | "its" | "our" | "their"
         ) {
-            (ObjectQuantifier::Exists, &object_tokens[1..])
-        } else if object_plural(object_tokens) {
-            (ObjectQuantifier::Exists, object_tokens)
-        } else if allow_bare_ambiguity && looks_like_titled_name(object_tokens) {
-            let constant = self.constant(object_tokens)?;
+            (ObjectQuantifier::Exists, &base_tokens[1..])
+        } else if object_plural(base_tokens) {
+            (ObjectQuantifier::Exists, base_tokens)
+        } else if allow_bare_ambiguity && looks_like_titled_name(base_tokens) {
+            let constant = self.constant(base_tokens)?;
             return Ok(vec![atom(relation_key, Term::Const(constant))]);
         } else if allow_bare_ambiguity {
-            let key = constant_key(object_tokens)?;
+            let key = constant_key(base_tokens)?;
             let known = self.known_constants.contains(&key);
             self.known_constants.insert(key.clone());
             let mut out = vec![atom(relation_key, Term::Const(key))];
@@ -6524,36 +6610,55 @@ impl Parser {
         };
         let var_name = self.fresh_var("y");
         let var = Term::Var(var_name.clone());
-        let guard = self.parse_class_formula(class_tokens, &var)?;
-        if let Some(guard_formula) = &guard {
+        let base_guard = self.parse_class_formula(class_tokens, &var)?;
+        let mut guards: Vec<Option<Formula>> = vec![base_guard];
+        if let Some((_, rel_tokens)) = relative {
+            let rel_formulas = self.parse_predicate(rel_tokens, &var)?;
+            let mut next = Vec::new();
+            for guard in &guards {
+                for rel in &rel_formulas {
+                    let combined = match guard {
+                        Some(existing) => Formula::and(vec![existing.clone(), rel.clone()]),
+                        None => rel.clone(),
+                    };
+                    next.push(Some(combined));
+                }
+            }
+            guards = next;
+        }
+        for guard_formula in guards.iter().flatten() {
             self.note_guard_formula(guard_formula);
             self.note_rule(RuleId::ObjectGuard);
         }
         let relation = atom(relation_key, var);
-        let quantified = match kind {
-            ObjectQuantifier::Exists => Formula::Exists(
-                var_name,
-                Box::new(match guard {
-                    Some(guard) => Formula::and(vec![guard, relation]),
-                    None => relation,
-                }),
-            ),
-            ObjectQuantifier::Forall => Formula::Forall(
-                var_name,
-                Box::new(match guard {
-                    Some(guard) => Formula::implies(guard, relation),
-                    None => relation,
-                }),
-            ),
-            ObjectQuantifier::NegForall => Formula::Forall(
-                var_name,
-                Box::new(match guard {
-                    Some(guard) => Formula::implies(guard, Formula::not(relation)),
-                    None => Formula::not(relation),
-                }),
-            ),
-        };
-        Ok(vec![quantified])
+        let mut out = Vec::new();
+        for guard in guards {
+            let quantified = match kind {
+                ObjectQuantifier::Exists => Formula::Exists(
+                    var_name.clone(),
+                    Box::new(match guard {
+                        Some(guard) => Formula::and(vec![guard, relation.clone()]),
+                        None => relation.clone(),
+                    }),
+                ),
+                ObjectQuantifier::Forall => Formula::Forall(
+                    var_name.clone(),
+                    Box::new(match guard {
+                        Some(guard) => Formula::implies(guard, relation.clone()),
+                        None => relation.clone(),
+                    }),
+                ),
+                ObjectQuantifier::NegForall => Formula::Forall(
+                    var_name.clone(),
+                    Box::new(match guard {
+                        Some(guard) => Formula::implies(guard, Formula::not(relation.clone())),
+                        None => Formula::not(relation.clone()),
+                    }),
+                ),
+            };
+            out.push(quantified);
+        }
+        Ok(dedup_formulas(out))
     }
 
     fn parse_negated_mode(
@@ -6810,6 +6915,9 @@ fn validate_subject(
         if rel.last().is_some_and(|token| is_bad_subject_end(token)) {
             return Err("relative clause ends in a function word".to_string());
         }
+        if relative_has_explicit_subject(&rel) {
+            return Err("object relative clause is outside the fragment".to_string());
+        }
         if rel
             .iter()
             .any(|token| matches!(token.as_str(), "whose" | "whom"))
@@ -6830,6 +6938,42 @@ fn validate_subject(
             special,
             head: if special { Vec::new() } else { head },
             rel: Some(rel),
+            modifier,
+            number,
+        });
+    }
+    if tokens.len() >= 4
+        && let Some(to_at) = tokens.windows(3).position(|window| {
+            window[0] == "to" && window[1] == "be" && is_passive_participle(&window[2])
+        })
+        && to_at >= 1
+        && to_at + 2 == tokens.len() - 1
+    {
+        let head = trim_commas(&tokens[..to_at]).to_vec();
+        let reduced = tokens[to_at..].to_vec();
+        if content_words(&head).is_empty() {
+            return Err("reduced relative has no head noun".to_string());
+        }
+        if head
+            .iter()
+            .any(|token| is_aux(token) || matches!(token.as_str(), "not" | "never"))
+        {
+            return Err("subject head contains a verb".to_string());
+        }
+        let number = if special && head.is_empty() {
+            SubjectNumber::Singular
+        } else {
+            subject_number(&head)?
+        };
+        let modifier = if special && !head.is_empty() {
+            Some(head.clone())
+        } else {
+            None
+        };
+        return Ok(SubjectShape {
+            special,
+            head: if special { Vec::new() } else { head },
+            rel: Some(reduced),
             modifier,
             number,
         });
@@ -7618,9 +7762,59 @@ mod tests {
     }
 
     #[test]
+    fn reduced_and_object_relative_clauses_compose() {
+        let text =
+            "Some animals to be bred-back resemble animals that are extinct.\nAurochs are extinct.";
+        let outcome =
+            evaluate_document(text, "Aurochs are extinct.").expect("relative forms parse");
+        assert_eq!(outcome.truth, Truth::True);
+        let specs = outcome.argument_specs("doc.md");
+        let relative = specs
+            .iter()
+            .find(|spec| spec.key().contains("resemble"))
+            .expect("object relative relation");
+        let key = relative.key();
+        assert!(key.contains("exists"), "{key}");
+        assert!(key.contains("predicate|x|is|to_bred_back"), "{key}");
+        assert!(key.contains("predicate|x|is|animals"), "{key}");
+        assert!(key.contains("predicate|y0|is|extinct"), "{key}");
+        assert!(key.contains("relation|x|resemble|y0"), "{key}");
+    }
+
+    #[test]
+    fn object_relative_guard_requires_subject_relative_predicate() {
+        let tokens = |text: &str| {
+            text.split_whitespace()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert!(object_relative_split(&tokens("animals that are extinct")).is_some());
+        assert!(object_relative_split(&tokens("animals that eat meat")).is_some());
+        assert!(object_relative_split(&tokens("a book that John wrote")).is_none());
+        assert!(object_relative_split(&tokens("a book that the teacher wrote")).is_none());
+    }
+
+    #[test]
     fn relative_clause_with_guard_is_applied() {
         let text = "All students who regularly drink coffee are dependent on caffeine.\nRina is a student.\nRina regularly drinks coffee.";
         assert_eq!(check(text, "Rina is dependent on caffeine."), Truth::True);
+    }
+
+    #[test]
+    fn object_gap_relative_clause_refuses_by_name() {
+        let subject: Vec<String> = "books that John wrote"
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        let error = validate_subject(&subject, false, &Lexicon::default())
+            .expect_err("object-gap subject relative");
+        assert!(error.contains("object relative clause"), "{error}");
+        let error = evaluate_document("John is a book that Mary wrote.", "John is a book.")
+            .expect_err("object-gap predicate relative");
+        assert!(
+            error.to_string().contains("object relative clause"),
+            "{error}"
+        );
     }
 
     #[test]

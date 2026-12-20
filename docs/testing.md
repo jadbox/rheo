@@ -109,6 +109,14 @@ cargo run -p rheo-reason --bin rheo-proofwriter -- --closed-world /path/to/proof
 cargo test -p rheo-reason --lib proofwriter
 ```
 
+First-order relative clauses use one guard law: a relative predicate is
+admitted only when it is subject-relative (`animals that are extinct`) and its
+guard composes with the object's class guard; explicit-subject/object-gap
+relatives (`books that John wrote`) refuse with `object relative clause is
+outside the fragment`. Reduced `to be <participle>` relatives keep `to` in the
+predicate key so they do not collapse into the plain participle. First-order
+tests cover guard composition and the named refusal.
+
 The self-dogfood suite runs Rheo over its own docs and Rust source: quotes are
 checked against the live files, evaluated with reading/frame provenance, an
 attested own-prose query refusal is checked, own Rust functions are explained

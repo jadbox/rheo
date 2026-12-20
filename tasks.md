@@ -760,3 +760,20 @@
     preserved: FOLIO **99/204 correct, 0 wrong definite, 77 uncertain, 28
     refusals**; ProofWriter dev slice open-world **181/199** (18 NAF-dependent),
     closed-world **199/199**, 0 refused, 199 replayed.
+
+- `[x]` **V4.39 — Sound relative-clause guards.** Admit object-relative
+  predicates only when they are subject-relative (`animals that are extinct`)
+  and refuse explicit-subject/object-gap relatives (`books that John wrote`) by
+  name; compose the relative clause with the object's class guard for
+  existential, universal, and negative objects. Parse reduced `to be
+  <participle>` relatives while keeping `to` in the predicate key so the
+  infinitive form does not collapse into the plain participle; handle
+  hyphenated participles and the irregular `breed`/`bred` pair.
+  - **Evidence.** First-order **40 passed** (reduced and object-relative guard
+    composition, explicit-subject refusal helper, document refusal test);
+    `proofwriter` **3**, `cross_ledger` **6**, `rheo-host cross_answer` **2**,
+    `self_dogfood` **5**, clippy `-D warnings` clean. FOLIO validation
+    **100/204 correct, 0 wrong definite, 78 uncertain, 26 refusals** (row 144
+    refused → uncertain, row 143 refused → uncertain but gold true); ProofWriter
+    dev slice open-world **181/199** (18 NAF-dependent), closed-world
+    **199/199**, 0 refused, 199 replayed — unchanged.
