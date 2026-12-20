@@ -5,6 +5,7 @@
 
 use rheo_reason::adapter::CodeAdapter;
 use rheo_reason::cross_ledger::{CrossGapKind, CrossLedger, Projection, source_digest};
+use rheo_reason::field::Field;
 use rheo_reason::first_order::evaluate_document;
 use rheo_reason::propositional::Truth;
 use std::fs;
@@ -475,4 +476,39 @@ fn self_dogfood_own_universal_prose_lowers_to_canonical_spec() {
                 .as_deref()
                 .is_some_and(|key| key.starts_with("forall"))
     }));
+}
+
+#[test]
+fn self_dogfood_field_core_covers_own_prose_spec_and_cross_projection() {
+    let root = repo_root();
+    let relative = "docs/whitepaper.md";
+    let quote = "Every claim is a clause with a span.";
+    let source = fs::read_to_string(root.join(relative)).expect("whitepaper");
+    assert!(source.contains(quote));
+    let outcome = evaluate_document(quote, "Every claim is a clause.").expect("own universal");
+    assert!(outcome.replay_witness());
+    let specs = outcome.argument_specs(relative);
+    let field =
+        rheo_reason::field_views::aggregate(specs.first(), None, None, None, Some(&outcome));
+    assert!(!field.is_empty());
+    assert_eq!(Field::replay(field.events()), field);
+    let law = outcome
+        .active_rules
+        .first()
+        .expect("own reading has an active law");
+    assert!(field.law_receipt(law).causal);
+    let mut ledger = CrossLedger::new();
+    ledger
+        .add_prose_reading(relative, "line 1", &source_digest(&source), &outcome)
+        .expect("own universal reading");
+    assert!(!ledger.field().is_empty());
+    assert_eq!(
+        Field::replay(ledger.field().events()),
+        ledger.field().clone()
+    );
+    let certificate = ledger
+        .query_shared_distinction()
+        .err()
+        .unwrap_or_else(|| panic!("own prose-only ledger must refuse without code"));
+    assert_eq!(certificate.kind, CrossGapKind::MissingCodeSupport);
 }

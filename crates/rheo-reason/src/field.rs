@@ -261,6 +261,15 @@ impl Cell {
     }
 }
 
+/// Receipt for a proposed field law (learned rewrite/frame). A law is admitted
+/// only when the counterfactual projection digest changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LawAdmission {
+    pub law: String,
+    pub admitted: bool,
+    pub receipt: CounterfactualReceipt,
+}
+
 /// One active-information comparison: only a changed projection digest is
 /// causal; changed artifacts are cleared when the digest is unchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -381,7 +390,9 @@ impl Witness {
                         }
                     }
                 }
-                FieldEvent::Retract { .. } => {}
+                FieldEvent::Retract { cell, .. } => {
+                    steps.retain(|step| step.conclusion != *cell);
+                }
             }
         }
         Self::seal(kind.into(), conclusion.into(), steps)
@@ -532,6 +543,24 @@ impl Field {
         true
     }
 
+    /// Absorb another movement into this field, preserving events, support,
+    /// and laws. Replaying the result reconstructs the same cells.
+    pub fn absorb(&mut self, other: &Field) {
+        for event in other.events() {
+            match event {
+                FieldEvent::Observe { cell }
+                | FieldEvent::Admit { cell, .. }
+                | FieldEvent::Enfold { cell, .. } => {
+                    Self::insert(&mut self.cells, cell);
+                }
+                FieldEvent::Retract { cell, .. } => {
+                    self.cells.remove(cell);
+                }
+            }
+            self.events.push(event.clone());
+        }
+    }
+
     /// Rebuild the materialized cells from the movement.
     pub fn replay(events: &[FieldEvent]) -> Self {
         let mut cells = BTreeMap::new();
@@ -551,6 +580,73 @@ impl Field {
             cells,
             events: events.to_vec(),
         }
+    }
+
+    /// Propose one law cell. The projection callback observes a real consumer
+    /// of the field; only a changed digest admits the law. An unchanged
+    /// proposal is advisory and leaves the movement untouched.
+    pub fn propose_law<F>(&mut self, proposal: Cell, project: F) -> LawAdmission
+    where
+        F: Fn(&Field) -> String,
+    {
+        let law = proposal
+            .support
+            .laws
+            .iter()
+            .next()
+            .cloned()
+            .unwrap_or_else(|| proposal.label.clone());
+        let baseline = project(self);
+        let mut candidate = self.clone();
+        candidate.observe(proposal.clone());
+        let counterfactual = project(&candidate);
+        let admitted = baseline != counterfactual;
+        let changed = if admitted {
+            vec![format!("law:{law}")]
+        } else {
+            Vec::new()
+        };
+        let receipt = CounterfactualReceipt::measure(
+            format!("law:{law}"),
+            baseline,
+            counterfactual,
+            changed,
+            |causal, baseline, counterfactual| {
+                if causal {
+                    format!(
+                        "proposed law `{law}` changed the projection ({baseline} -> {counterfactual})"
+                    )
+                } else {
+                    format!("proposed law `{law}` left the projection unchanged ({baseline})")
+                }
+            },
+        );
+        if admitted {
+            self.admit(proposal, law.clone());
+        }
+        LawAdmission {
+            law,
+            admitted,
+            receipt,
+        }
+    }
+
+    /// Retract a law and every cell supported by it (named falsification).
+    pub fn retract_law(&mut self, law: &str, reason: impl Into<String>) -> usize {
+        let keys: Vec<String> = self
+            .cells
+            .iter()
+            .filter(|(_, cell)| cell.support.laws.contains(law))
+            .map(|(key, _)| key.clone())
+            .collect();
+        let reason = reason.into();
+        let mut removed = 0usize;
+        for key in keys {
+            if self.retract(&key, reason.clone()) {
+                removed += 1;
+            }
+        }
+        removed
     }
 
     /// Counterfactual projection with one law masked. Any cell supported by
@@ -700,6 +796,38 @@ mod tests {
         let unused = field.law_receipt("rule:donkey_conditional");
         assert!(!unused.causal && unused.is_valid());
         assert_eq!(field.masked_by_law("rule:donkey_conditional"), field);
+    }
+
+    #[test]
+    fn proposal_is_admitted_only_when_a_real_projection_changes_and_retracts() {
+        let mut field = Field::new();
+        field.observe(Cell::new(vec!["consumer".to_string()], "answer").with_law("base"));
+        let cell = Cell::new(vec!["probe".to_string(), "law".to_string()], "value")
+            .with_law("learned:probe");
+        let consumer_projection = |field: &Field| {
+            field
+                .cells()
+                .filter(|(_, cell)| cell.path.first().map(String::as_str) == Some("consumer"))
+                .map(|(_, cell)| cell.label.clone())
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        let unused = field.propose_law(cell.clone(), consumer_projection);
+        assert!(!unused.admitted && !unused.receipt.causal);
+        assert!(field.get(&cell.key()).is_none());
+        let probe_projection = |field: &Field| {
+            field
+                .cells()
+                .filter(|(_, cell)| cell.path.first().map(String::as_str) == Some("probe"))
+                .map(|(_, cell)| cell.label.clone())
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        let admitted = field.propose_law(cell.clone(), probe_projection);
+        assert!(admitted.admitted && admitted.receipt.causal);
+        assert!(field.get(&cell.key()).is_some());
+        assert!(field.retract_law("learned:probe", "falsified") >= 1);
+        assert!(field.get(&cell.key()).is_none());
     }
 
     #[test]

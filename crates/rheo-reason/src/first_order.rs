@@ -11,11 +11,13 @@
 //! carry typed frame, rule, and span provenance from the whole-argument
 //! prepass through each parse.
 
-use crate::field::{Cell, CellSpan, CounterfactualReceipt, Field, Polarity, Support, Witness};
+use crate::field::{
+    Cell, CellSpan, CounterfactualReceipt, Field, Polarity, Support, Witness, WitnessStep,
+};
 use crate::local_frame::{
-    AmbiguityKind, ConstructorStage, FrameConstructorKind, FrameProvenance, LocalFrameLedger,
-    MissingLink, MissingLinkKind, RawFrameKind, RawFrameRule, ReadingProvenance, RelationDirection,
-    RuleId, SemanticRole,
+    AmbiguityKind, ConstructorStage, FrameConstructorKind, FrameProvenance, LearnedRewrite,
+    LocalFrameLedger, MissingLink, MissingLinkKind, RawFrameKind, RawFrameRule, ReadingProvenance,
+    RelationDirection, RuleId, SemanticRole,
 };
 use crate::propositional::Truth;
 use crate::spec::{Effect, Span, Spec};
@@ -910,10 +912,38 @@ fn collect_predicates(formula: &Formula, out: &mut BTreeSet<String>) {
     }
 }
 
+const MAX_TRACE_STEPS: usize = 512;
+
 #[derive(Default)]
 struct Budget {
     steps: usize,
     branches: usize,
+    trace: Vec<WitnessStep>,
+}
+
+fn record_trace(
+    budget: &mut Budget,
+    rule: &str,
+    premises: Vec<String>,
+    conclusion: impl Into<String>,
+) {
+    if budget.trace.len() < MAX_TRACE_STEPS {
+        budget.trace.push(WitnessStep {
+            rule: rule.to_string(),
+            premises,
+            conclusion: conclusion.into(),
+        });
+    } else if budget
+        .trace
+        .last()
+        .is_none_or(|step| step.rule != "tableau:truncated")
+    {
+        budget.trace.push(WitnessStep {
+            rule: "tableau:truncated".to_string(),
+            premises: vec![MAX_TRACE_STEPS.to_string()],
+            conclusion: "trace-limit".to_string(),
+        });
+    }
 }
 
 #[derive(Clone)]
@@ -966,8 +996,20 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                     Literal::Neg(atom) => Literal::Pos(atom.clone()),
                 };
                 if branch.literals.contains(&opposite) {
+                    record_trace(
+                        budget,
+                        "tableau:conflict",
+                        vec![literal_label(&literal), literal_label(&opposite)],
+                        "bottom",
+                    );
                     return Sat::Unsat;
                 }
+                record_trace(
+                    budget,
+                    "tableau:literal",
+                    Vec::new(),
+                    literal_label(&literal),
+                );
                 branch.literals.insert(literal);
             }
             Nnf::And(items) => {
@@ -976,7 +1018,15 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                 }
             }
             Nnf::Or(items) => {
+                let clause_label = format!("{:?}", items);
+                record_trace(budget, "tableau:clause", Vec::new(), clause_label.clone());
                 if items.is_empty() {
+                    record_trace(
+                        budget,
+                        "tableau:conflict",
+                        vec![clause_label.clone()],
+                        "bottom",
+                    );
                     return Sat::Unsat;
                 }
                 let mut candidates = Vec::new();
@@ -1005,6 +1055,7 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                     continue;
                 }
                 if candidates.is_empty() {
+                    record_trace(budget, "tableau:conflict", vec![clause_label], "bottom");
                     return Sat::Unsat;
                 }
                 candidates.sort_by_key(|item| match item {
@@ -1021,11 +1072,17 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                     continue;
                 }
                 let mut unknown = false;
-                for item in candidates {
+                for (branch_index, item) in candidates.into_iter().enumerate() {
                     budget.branches += 1;
                     if budget.branches >= MAX_BRANCHES {
                         return Sat::Unknown;
                     }
+                    record_trace(
+                        budget,
+                        "tableau:branch",
+                        vec![clause_label.clone(), format!("branch:{branch_index}")],
+                        format!("{:?}", item),
+                    );
                     let mut next = branch.clone();
                     next.pending.push(item);
                     match solve(next, budget) {
@@ -1062,6 +1119,12 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                     }
                     let key = (var.clone(), (*body).clone(), term.clone());
                     if branch.instantiated.insert(key) {
+                        record_trace(
+                            budget,
+                            "tableau:instance",
+                            vec![format!("forall:{var}")],
+                            format!("{var}:={term}"),
+                        );
                         branch
                             .pending
                             .push(substitute_nnf(&body, &var, &Term::Const(term)));
@@ -1079,6 +1142,12 @@ fn solve(mut branch: Branch, budget: &mut Budget) -> Sat {
                         break name;
                     }
                 };
+                record_trace(
+                    budget,
+                    "tableau:witness",
+                    vec![format!("exists:{var}")],
+                    fresh.clone(),
+                );
                 branch.terms.insert(fresh.clone());
                 branch.skolem_terms.insert(fresh.clone());
                 // Queue the witness body before universal instances so its
@@ -1791,11 +1860,26 @@ struct Decision {
     branches: usize,
     model_terms: Vec<usize>,
     model_gaps: Vec<(String, Vec<String>)>,
+    trace: Vec<WitnessStep>,
+}
+
+fn sat_label(sat: &Sat) -> String {
+    match sat {
+        Sat::Model { terms, .. } => format!("model:{terms}"),
+        Sat::Unsat => "unsat".to_string(),
+        Sat::Unknown => "unknown".to_string(),
+    }
 }
 
 fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKind, String)> {
     let mut budget = Budget::default();
     let base = satisfiable(premises, None, &mut budget);
+    record_trace(
+        &mut budget,
+        "tableau:premises",
+        Vec::new(),
+        sat_label(&base),
+    );
     match base {
         Sat::Unsat => {
             return Err((
@@ -1812,7 +1896,19 @@ fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKin
         Sat::Model { .. } => {}
     }
     let with_not = satisfiable(premises, Some((query, false)), &mut budget);
+    record_trace(
+        &mut budget,
+        "tableau:query-negated",
+        vec!["query:negated".to_string()],
+        sat_label(&with_not),
+    );
     let with_yes = satisfiable(premises, Some((query, true)), &mut budget);
+    record_trace(
+        &mut budget,
+        "tableau:query-affirmed",
+        vec!["query:affirmed".to_string()],
+        sat_label(&with_yes),
+    );
     let (truth, proof_kind, model_terms, model_gaps) = match (&with_not, &with_yes) {
         (Sat::Unsat, _) => (Truth::True, "tableau", Vec::new(), Vec::new()),
         (_, Sat::Unsat) => (Truth::False, "tableau", Vec::new(), Vec::new()),
@@ -1840,6 +1936,12 @@ fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKin
             ));
         }
     };
+    record_trace(
+        &mut budget,
+        "tableau:decision",
+        Vec::new(),
+        format!("{}:{}", truth.label(), proof_kind),
+    );
     Ok(Decision {
         truth,
         proof_kind,
@@ -1847,6 +1949,7 @@ fn decide(premises: &[Formula], query: &Formula) -> Result<Decision, (RefusalKin
         branches: budget.branches,
         model_terms,
         model_gaps,
+        trace: budget.trace,
     })
 }
 
@@ -3596,6 +3699,7 @@ struct Parser {
     decompose: bool,
     sentence_possessive: bool,
     disabled_constructors: BTreeSet<FrameConstructorKind>,
+    learned_rewrites: Vec<LearnedRewrite>,
     current_line: Option<usize>,
     current_span: String,
     sentence_rules: BTreeSet<String>,
@@ -3618,6 +3722,7 @@ impl Parser {
             decompose: true,
             sentence_possessive: false,
             disabled_constructors: BTreeSet::new(),
+            learned_rewrites: Vec::new(),
             current_line: None,
             current_span: "inline".to_string(),
             sentence_rules: BTreeSet::new(),
@@ -4093,6 +4198,9 @@ impl Parser {
                 ImplicationMode::If,
             );
         }
+        if let Some(readings) = self.parse_conditional_disjunction(tokens)? {
+            return Ok(readings);
+        }
         if let Some(if_at) = tokens
             .iter()
             .enumerate()
@@ -4246,6 +4354,44 @@ impl Parser {
             )]),
             _ => Err("top-level `either` has an unsupported branch".to_string()),
         }
+    }
+
+    /// `A or, if not, then B` is a conditional disjunction: either A holds, or
+    /// the conditional on its negation holds. Preserve both the left reading
+    /// and the nested implication so later reasoning sees the form.
+    fn parse_conditional_disjunction(
+        &mut self,
+        tokens: &[String],
+    ) -> Result<Option<Vec<Formula>>, String> {
+        let Some(or_at) = tokens.iter().position(|token| token == "or") else {
+            return Ok(None);
+        };
+        let left = trim_commas(&tokens[..or_at]);
+        let right = trim_commas(&tokens[or_at + 1..]);
+        if left.is_empty() || right.len() < 2 || right[0] != "if" || right[1] != "not" {
+            return Ok(None);
+        }
+        let rest = trim_commas(&right[2..]);
+        if rest.first().map(String::as_str) != Some("then") {
+            return Ok(None);
+        }
+        let consequent = trim_commas(&rest[1..]);
+        if consequent.is_empty() {
+            return Ok(None);
+        }
+        self.note_rule(RuleId::ConditionalDisjunction);
+        let left_formulas = self.parse_tokens(left)?;
+        let right_formulas = self.parse_tokens(consequent)?;
+        let mut out = Vec::new();
+        for left in &left_formulas {
+            for right in &right_formulas {
+                out.push(Formula::or(vec![
+                    left.clone(),
+                    Formula::implies(Formula::not(left.clone()), right.clone()),
+                ]));
+            }
+        }
+        Ok(Some(dedup_formulas(out)))
     }
 
     fn parse_conditional(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
@@ -5807,16 +5953,44 @@ impl Parser {
             }
         }
         let allow_internal_copula = leading_possessive || is_object_determiner(first);
-        if let Some(rewrite) = crate::local_frame::PHRASE_REWRITES.iter().find(|rule| {
-            tokens.len() > rule.trigger.len()
-                && tokens
+        let rewrite = crate::local_frame::PHRASE_REWRITES
+            .iter()
+            .find(|rule| {
+                tokens.len() > rule.trigger.len()
+                    && tokens
+                        .iter()
+                        .zip(rule.trigger.iter())
+                        .all(|(left, right)| left == right)
+            })
+            .map(|rule| {
+                (
+                    rule.rule.code().to_string(),
+                    rule.replacement.to_string(),
+                    rule.trigger.len(),
+                )
+            })
+            .or_else(|| {
+                self.learned_rewrites
                     .iter()
-                    .zip(rule.trigger.iter())
-                    .all(|(left, right)| left == right)
-        }) {
-            self.note_rule(rewrite.rule);
-            let mut rewritten = vec![rewrite.replacement.to_string()];
-            rewritten.extend_from_slice(&tokens[rewrite.trigger.len()..]);
+                    .find(|rule| {
+                        tokens.len() > rule.trigger.len()
+                            && tokens
+                                .iter()
+                                .zip(rule.trigger.iter())
+                                .all(|(left, right)| left == right)
+                    })
+                    .map(|rule| {
+                        (
+                            rule.law.clone(),
+                            rule.replacement.clone(),
+                            rule.trigger.len(),
+                        )
+                    })
+            });
+        if let Some((law, replacement, trigger_len)) = rewrite {
+            self.sentence_rules.insert(law);
+            let mut rewritten = vec![replacement];
+            rewritten.extend_from_slice(&tokens[trigger_len..]);
             return self.parse_predicate_mode(&rewritten, subject, allow_active);
         }
         if let Some(readings) =
@@ -7492,14 +7666,25 @@ fn collect_ground_claims(
 /// the shared local lexicon is anchored in premise wording; the query reuses
 /// those local distinctions.
 pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderError> {
-    evaluate_document_inner(text, query, &BTreeSet::new(), false)
+    evaluate_document_inner(text, query, &BTreeSet::new(), false, &[])
 }
 
 pub fn evaluate_closed_world_hypothesis(
     text: &str,
     query: &str,
 ) -> Result<Outcome, FirstOrderError> {
-    evaluate_document_inner(text, query, &BTreeSet::new(), true)
+    evaluate_document_inner(text, query, &BTreeSet::new(), true, &[])
+}
+
+/// Evaluate using learned rewrite laws admitted in `law_field` (cells under
+/// `rewrite/...`). Proposals are data, never built-in benchmark vocabulary.
+pub fn evaluate_document_with_field(
+    text: &str,
+    query: &str,
+    law_field: &Field,
+) -> Result<Outcome, FirstOrderError> {
+    let learned = LearnedRewrite::from_field(law_field);
+    evaluate_document_inner(text, query, &BTreeSet::new(), false, &learned)
 }
 
 #[cfg(test)]
@@ -7508,7 +7693,7 @@ fn evaluate_document_with_disabled(
     query: &str,
     disabled: &BTreeSet<FrameConstructorKind>,
 ) -> Result<Outcome, FirstOrderError> {
-    evaluate_document_inner(text, query, disabled, false)
+    evaluate_document_inner(text, query, disabled, false, &[])
 }
 
 fn evaluate_document_inner(
@@ -7516,6 +7701,7 @@ fn evaluate_document_inner(
     query: &str,
     disabled: &BTreeSet<FrameConstructorKind>,
     closed_world: bool,
+    learned_rewrites: &[LearnedRewrite],
 ) -> Result<Outcome, FirstOrderError> {
     let premises_sentences = crate::propositional::sentences(text);
     if premises_sentences.is_empty() {
@@ -7532,6 +7718,7 @@ fn evaluate_document_inner(
     let mut prepass = Parser::new();
     prepass.decompose = false;
     prepass.disabled_constructors = disabled.clone();
+    prepass.learned_rewrites = learned_rewrites.to_vec();
     for (line, sentence) in &premises_sentences {
         prepass.set_source(Some(*line), format!("p{line}"));
         let _ = prepass.parse_sentence(sentence);
@@ -7542,6 +7729,7 @@ fn evaluate_document_inner(
     parser.lex = prepass.lex;
     parser.frames = prepass.frames;
     parser.disabled_constructors = disabled.clone();
+    parser.learned_rewrites = learned_rewrites.to_vec();
     let mut premise_readings: Vec<(usize, Vec<Formula>)> = Vec::new();
     let mut reading_provenance: Vec<ReadingProvenance> = Vec::new();
     let mut direction_line = None;
@@ -7741,6 +7929,24 @@ fn evaluate_document_inner(
         .with_law(first_decision.proof_kind),
         first_decision.proof_kind,
     );
+    for (index, step) in first_decision.trace.iter().enumerate() {
+        let support = Support {
+            spans: Vec::new(),
+            premises: step.premises.clone(),
+            laws: BTreeSet::from([step.rule.clone()]),
+        };
+        let cell = Cell::new(
+            vec![
+                "proof".to_string(),
+                "tableau".to_string(),
+                index.to_string(),
+            ],
+            format!("{}:{}", step.rule, step.conclusion),
+        )
+        .with_contact(false)
+        .with_support(support);
+        field.enfold(step.rule.clone(), step.premises.clone(), cell);
+    }
     let proof_witness = Witness::from_field(&field, "first_order", conclusion);
     let frame_words: BTreeMap<&str, &[String]> = frames
         .iter()
@@ -8757,6 +8963,143 @@ mod tests {
         assert!(receipt.causal && receipt.is_valid(), "{receipt:?}");
         let unused = outcome.law_receipt(RuleId::NamedListAssertion.code());
         assert!(!unused.causal && unused.is_valid(), "{unused:?}");
+    }
+
+    #[test]
+    fn tableau_decisions_emit_replayable_literal_branch_and_conflict_steps() {
+        let outcome = evaluate_document(
+            "All cats are animals.\nMittens is a cat.",
+            "Mittens is an animal.",
+        )
+        .expect("universal");
+        assert_eq!(outcome.truth, Truth::True);
+        assert!(outcome.replay_witness());
+        let rules: BTreeSet<String> = outcome
+            .proof_witness
+            .steps
+            .iter()
+            .map(|step| step.rule.clone())
+            .collect();
+        for expected in [
+            "tableau:literal",
+            "tableau:conflict",
+            "tableau:clause",
+            "tableau:premises",
+            "tableau:query-negated",
+            "tableau:decision",
+        ] {
+            assert!(rules.contains(expected), "missing {expected} in {rules:?}");
+        }
+        let branch =
+            evaluate_document("It rains.", "If it rains then it rains.").expect("tautology");
+        assert_eq!(branch.truth, Truth::True);
+        assert!(
+            branch
+                .proof_witness
+                .steps
+                .iter()
+                .any(|step| step.rule == "tableau:branch"),
+            "missing branch step"
+        );
+        assert!(branch.replay_witness());
+        let mut tampered = outcome.clone();
+        let key = tampered
+            .field
+            .cells()
+            .find(|(_, cell)| cell.path.get(1).map(String::as_str) == Some("tableau"))
+            .map(|(key, _)| key.clone())
+            .expect("tableau trace cell");
+        assert!(tampered.field.retract(&key, "tampered trace"));
+        assert!(!tampered.replay_witness());
+    }
+
+    #[test]
+    fn learned_rewrite_is_admitted_only_when_causal_and_retracts_on_falsification() {
+        let text = "Bob is fond of Alice.";
+        let query = "Bob likes Alice.";
+        let base =
+            evaluate_document_with_field(text, query, &Field::new()).expect("base evaluation");
+        assert_eq!(base.truth, Truth::Uncertain);
+        let rule = LearnedRewrite::new(
+            "learned:rewrite:fond_of",
+            &["is", "fond", "of"],
+            "likes",
+            "is fond of -> likes",
+            CellSpan::new("p1", 1),
+            "falsified when fond means affectionate rather than liking",
+        );
+        let mut laws = Field::new();
+        let admission = laws.propose_law(rule.cell(), |field| {
+            match evaluate_document_with_field(text, query, field) {
+                Ok(outcome) => format!(
+                    "{}:{}:{}",
+                    outcome.truth.label(),
+                    outcome.reading_digest,
+                    outcome.field_digest()
+                ),
+                Err(error) => format!("err:{}:{}", error.kind.code(), error.reason),
+            }
+        });
+        assert!(
+            admission.admitted && admission.receipt.causal,
+            "{admission:?}"
+        );
+        let learned = evaluate_document_with_field(text, query, &laws).expect("learned");
+        assert_eq!(learned.truth, Truth::True);
+        assert!(
+            learned
+                .active_rules
+                .contains(&"learned:rewrite:fond_of".to_string())
+        );
+        assert!(learned.law_receipt("learned:rewrite:fond_of").causal);
+        assert!(learned.replay_witness());
+        let unused = LearnedRewrite::new(
+            "learned:rewrite:made_of",
+            &["is", "made", "of"],
+            "likes",
+            "is made of -> likes",
+            CellSpan::new("p1", 1),
+            "unused proposal",
+        );
+        let before = laws.digest();
+        let advisory =
+            laws.propose_law(unused.cell(), |field| {
+                match evaluate_document_with_field(text, query, field) {
+                    Ok(outcome) => format!("{}:{}", outcome.truth.label(), outcome.reading_digest),
+                    Err(error) => format!("err:{}:{}", error.kind.code(), error.reason),
+                }
+            });
+        assert!(
+            !advisory.admitted && !advisory.receipt.causal,
+            "{advisory:?}"
+        );
+        assert_eq!(laws.digest(), before);
+        assert!(laws.retract_law("learned:rewrite:fond_of", "held-out falsification") >= 1);
+        let after = evaluate_document_with_field(text, query, &laws).expect("after retract");
+        assert_eq!(after.truth, Truth::Uncertain);
+    }
+
+    #[test]
+    fn conditional_disjunction_or_if_not_then_composes() {
+        let text =
+            "John has a ticket or, if not, then John pays a fee.\nJohn does not have a ticket.";
+        let outcome = evaluate_document(text, "John pays a fee.").expect("conditional disjunction");
+        assert_eq!(outcome.truth, Truth::True);
+        assert!(
+            outcome
+                .active_rules
+                .contains(&RuleId::ConditionalDisjunction.code().to_string()),
+            "{:?}",
+            outcome.active_rules
+        );
+        assert!(outcome.replay_witness());
+        let premise = "If John has a wedding that is well-attended, then John has a wedding in July or, if not, then John travels to Paris for their honeymoon.";
+        let parsed = evaluate_document(
+            premise,
+            "John has a wedding in July or John travels to Paris for their honeymoon.",
+        )
+        .expect("premise parses");
+        assert_eq!(parsed.truth, Truth::Uncertain);
     }
 
     #[test]

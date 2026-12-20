@@ -871,3 +871,69 @@ tier, scope, interval, or order level.
   FOLIO validation unchanged at **100/204 correct, 0 wrong definite, 78
   uncertain, 26 refusals**; ProofWriter dev slice open **181/199** (18
   NAF-dependent), closed **199/199**, 0 refused, 199 replayed.
+
+## V6 — Field-native core and learned laws
+
+- `[x]` **V6.0 — Finish field-native views.** Add `rheo-reason::field_views`:
+  `Spec`/`Effect` cells share the formula effect layout, `CoreIR` lowers
+  recursively, `Complex` facts carry tier/spans/intervals, `ProofGraph` lowers
+  facts/rules to cells and enfoldments, and `Outcome` absorbs its field into
+  one aggregate movement (`Field::absorb`). Add
+  `rheo-host::field_view` projecting `OutcomeRecord` and the append-only
+  `LearningLedger` (events, payloads, outcomes) into the same cell carrier.
+  Falsifiers:
+  `field_views::tests::aggregate_field_covers_spec_core_complex_proof_and_outcome`
+  (one field contains spec/core/complex/proof/enfoldment cells, witness
+  verifies, replay equals field, retraction changes digest and replays);
+  `field_view::tests::outcome_and_learning_ledger_project_into_one_replayable_field`;
+  `rheo-reason --lib` **963**, `rheo-host --lib` **317** (14 ignored).
+
+- `[x]` **V6.1 — Real proof traces.** Extend `Budget` with a bounded tableau
+  trace (512 steps + `tableau:truncated` marker): literal admissions,
+  clause/disjunction branches, universal instances, existential witnesses,
+  conflicts, premise/query satisfiability summaries, and the final decision.
+  Each trace step is admitted as a field enfoldment cell and sealed into
+  `Outcome::proof_witness`; `Witness::from_field` now honors retractions.
+  The tableau stays a search strategy over the same field witness, not a
+  second proof store. Falsifier:
+  `first_order::tests::tableau_decisions_emit_replayable_literal_branch_and_conflict_steps`
+  (literal/conflict/clause/premises/decision and branch steps observed;
+  retracting a trace cell invalidates `replay_witness`); ProofWriter dev
+  **181/199** open, **199/199** closed, 199 replayed; FOLIO `0 wrong definite`.
+
+- `[x]` **V6.2 — Learned enfoldments.** Add `LearnedRewrite` data cells in
+  `local_frame`, `Field::propose_law` (a proposal is admitted only when a real
+  parser/outcome projection digest changes; unchanged is advisory and does not
+  mutate the field), `Field::retract_law` (named falsification), and
+  `LearnedRewrite::from_field`/`evaluate_document_with_field` so rewrites are
+  proposed data, not core vocabulary. Falsifier:
+  `first_order::tests::learned_rewrite_is_admitted_only_when_causal_and_retracts_on_falsification`
+  (unmatched base uncertain -> admitted rewrite yields TRUE -> unused proposal
+  advisory/unchanged -> retraction restores uncertain; no benchmark token in
+  core); `field::tests::proposal_is_admitted_only_when_a_real_projection_changes_and_retracts`.
+
+- `[x]` **V6.3 — Refusal-partition-driven reasoning law.** Current FOLIO
+  refusal partition before change: empty predicate 6, alternative readings 8,
+  embedded clause 5, no subject/verb 4, tableau bound 2, object relative 1.
+  Implement one general law: `A or, if not, then B` parses as
+  `A ∨ (¬A → B)` (`RuleId::ConditionalDisjunction`), preserving both readings
+  and admitting the law as a field enfoldment. Falsifier:
+  `first_order::tests::conditional_disjunction_or_if_not_then_composes`;
+  measured FOLIO **101/204 correct, 0 wrong definite, 81 uncertain, 22
+  refusals** (refusals 26 -> 22; row 130 refused -> uncertain gold correct;
+  rows 128/129/131 refused -> uncertain, no wrong definite; no other row
+  changed); ProofWriter unchanged.
+
+- `[x]` **V6.4 — Full corpus gates.** Add `rheo-reason::justlogic` CSV adapter
+  and `rheo-justlogic` binary (RFC4180 quotes, JSON/Python premise lists,
+  measurement-only gold labels, per-depth counts, named refusals). Full local
+  JustLogic validation measured: **866/1050 correct, 3 wrong definite, 25 wrong
+  uncertain, 156 refused** (all refusals named by row/depth/reason). Keep
+  ProofWriter dev **181/199** open (18 NAF), **199/199** closed, random500
+  **457/500** open (43 NAF), **500/500** closed, 0 refused/500 replayed; FOLIO
+  full validation **101/204 correct, 0 wrong definite**; self-dogfood **6**
+  including own prose field core. Falsifiers:
+  `justlogic::tests::parses_quoted_csv_and_measurement_only_uses_gold_after_answer`;
+  `self_dogfood_field_core_covers_own_prose_spec_and_cross_projection`;
+  `cargo clippy -p rheo-reason -p rheo-host -p rheo-cli --all-targets -- -D warnings`
+  clean. Plan decision: `docs/decisions/0228-field-views-and-learned-laws.md`.

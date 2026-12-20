@@ -117,6 +117,15 @@ cells and project `Spec` from them; `field::tests::*` and
 `first_order::tests::formula_readings_are_field_cells_projected_to_specs`
 cover the carrier and projection.
 
+V6 adds explicit field projections for `Spec`/`CoreIR`/`Complex`/`ProofGraph`/
+`Outcome` (`rheo-reason::field_views`) and host `OutcomeRecord`/`LearningLedger`
+(`rheo-host::field_view`), replayable bounded tableau trace steps in the same
+`Witness`, learned rewrite proposals gated by `Field::propose_law` (advisory
+when unused, `retract_law` on falsification), the general `A or, if not, then B`
+conditional-disjunction law, and a full local JustLogic runner:
+`cargo run -p rheo-reason --bin rheo-justlogic -- benchmarks/justlogic/dataset/validate_dataset.csv`.
+The adapter measures after the answer and never embeds a corpus or vocabulary.
+
 V5 adds the field witness/law counterfactual path: `field::tests::*` cover
 support merging, append-only replay, qualifier-sensitive grids, law masking as
 one `CounterfactualReceipt`, and sealed `Witness` replay;

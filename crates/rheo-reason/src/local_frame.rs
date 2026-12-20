@@ -6,6 +6,7 @@
 //! words are never supplied from a fixed ontology; only the construction
 //! grammar below is built in.
 
+use crate::field::{Cell, CellSpan, Field, Scope, Support};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -88,6 +89,7 @@ pub enum RuleId {
     SubjectGuard,
     ObjectGuard,
     Conditional,
+    ConditionalDisjunction,
     DonkeyConditional,
     Quantification,
     ExistentialGenericReading,
@@ -138,6 +140,7 @@ impl RuleId {
             Self::SubjectGuard => "guard:subject_sortal",
             Self::ObjectGuard => "guard:object_sortal",
             Self::Conditional => "rule:conditional",
+            Self::ConditionalDisjunction => "rule:conditional_disjunction",
             Self::DonkeyConditional => "rule:donkey_conditional",
             Self::Quantification => "rule:quantification",
             Self::ExistentialGenericReading => "reading:generic_vs_existential",
@@ -188,6 +191,7 @@ impl RuleId {
             Self::SubjectGuard => "sortal guard on subject",
             Self::ObjectGuard => "sortal guard on object",
             Self::Conditional => "conditional reading",
+            Self::ConditionalDisjunction => "A or, if not, then B conditional-disjunction reading",
             Self::DonkeyConditional => "donkey anaphora conditional reading",
             Self::Quantification => "quantified reading",
             Self::ExistentialGenericReading => "generic and existential alternatives",
@@ -482,6 +486,92 @@ pub const SENTENCE_WRAPPERS: &[SentenceWrapperRule] = &[
         description: "it is false that <clause>",
     },
 ];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearnedRewrite {
+    pub law: String,
+    pub trigger: Vec<String>,
+    pub replacement: String,
+    pub description: String,
+    pub source: CellSpan,
+    pub falsifier: String,
+}
+
+impl LearnedRewrite {
+    pub fn new(
+        law: impl Into<String>,
+        trigger: &[&str],
+        replacement: impl Into<String>,
+        description: impl Into<String>,
+        source: CellSpan,
+        falsifier: impl Into<String>,
+    ) -> Self {
+        Self {
+            law: law.into(),
+            trigger: trigger.iter().map(|token| (*token).to_string()).collect(),
+            replacement: replacement.into(),
+            description: description.into(),
+            source,
+            falsifier: falsifier.into(),
+        }
+    }
+
+    /// The proposal cell admitted by the field gate. Path carries law and
+    /// trigger; label is the replacement; scope/support carry provenance and
+    /// falsifier.
+    pub fn cell(&self) -> Cell {
+        let mut path = vec!["rewrite".to_string(), self.law.clone()];
+        path.extend(self.trigger.iter().cloned());
+        let mut support = Support {
+            spans: vec![self.source.clone()],
+            ..Support::default()
+        };
+        support.laws.insert(self.law.clone());
+        let scope = Scope {
+            context: vec![self.description.clone()],
+            falsifier: (!self.falsifier.trim().is_empty()).then(|| self.falsifier.clone()),
+            ..Scope::default()
+        };
+        Cell::new(path, self.replacement.clone())
+            .with_contact(false)
+            .with_scope(scope)
+            .with_support(support)
+    }
+
+    pub fn from_cell(cell: &Cell) -> Option<Self> {
+        let path = &cell.path;
+        if path.len() < 3 || path[0] != "rewrite" || cell.label.trim().is_empty() {
+            return None;
+        }
+        Some(Self {
+            law: path[1].clone(),
+            trigger: path[2..].to_vec(),
+            replacement: cell.label.clone(),
+            description: cell.scope.context.first().cloned().unwrap_or_default(),
+            source: cell
+                .support
+                .spans
+                .first()
+                .cloned()
+                .unwrap_or_else(|| CellSpan::new("unknown", 0)),
+            falsifier: cell.scope.falsifier.clone().unwrap_or_default(),
+        })
+    }
+
+    pub fn from_field(field: &Field) -> Vec<Self> {
+        let mut rewrites: Vec<Self> = field
+            .cells()
+            .filter_map(|(_, cell)| Self::from_cell(cell))
+            .collect();
+        rewrites.sort_by(|left, right| {
+            left.law
+                .cmp(&right.law)
+                .then_with(|| left.trigger.cmp(&right.trigger))
+                .then_with(|| left.replacement.cmp(&right.replacement))
+        });
+        rewrites
+    }
+}
 
 pub const RELATIVE_MARKERS: &[&str] = &["who", "which", "that", "whose", "whom"];
 pub const OBJECT_RELATIVE_MARKERS: &[&str] = &["who", "which", "that"];
