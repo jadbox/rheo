@@ -1059,3 +1059,12 @@ tier, scope, interval, or order level.
   `missing_explicit_code_paths_refuse_instead_of_reading_the_library`.
   Falsifier: `cargo test -p rheo-cli --test mcp` **34 passed**; clippy
   `-D warnings` clean.
+
+- `[x]` **V8.4 — Quality polish: generated Pac-Man fixture assertion.** Update
+  the stale test count in
+  `generate_write_applies_through_the_gate_and_then_reports_no_changes` from
+  11 to the current 7 tests and assert the generated `mod contract` and
+  `mod learned_law_replay` modules, matching the generator's current template
+  and oracle. Resolves the last known red CLI test.
+  Falsifier: `cargo test -p rheo-cli --test generate` **9 passed**; clippy
+  `-D warnings` clean.

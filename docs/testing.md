@@ -117,9 +117,13 @@ cells and project `Spec` from them; `field::tests::*` and
 `first_order::tests::formula_readings_are_field_cells_projected_to_specs`
 cover the carrier and projection.
 
-MCP `ask`/`review` missing explicit paths now refuse by name before any implicit library lookup (no stderr `library:` side effect); `rheo-cli --test mcp` is **34/34**. V8 adds the shared `ArgumentLexicon` (`rheo-reason::argument`) used by the
-propositional and first-order readers, plus learned-rewrite surfaces for prose
-`Spec` projection and codegen feature specs. The cross-surface fixture
+MCP `ask`/`review` missing explicit paths now refuse by name before any implicit
+library lookup (no stderr `library:` side effect); `rheo-cli --test mcp` is
+**34/34**. The generated Pac-Man fixture now asserts its current contract and
+learned-replay test modules (`rheo-cli --test generate` **9/9**). V8 adds the
+shared `ArgumentLexicon` (`rheo-reason::argument`) used by the propositional
+and first-order readers, plus learned-rewrite surfaces for prose `Spec`
+projection and codegen feature specs. The cross-surface fixture
 `rheo-cli --test field_laws` checks question answering, prose-to-Spec, and
 feature-to-`GeneratedProgram` through one law field and retraction.
 
