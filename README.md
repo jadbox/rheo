@@ -203,7 +203,7 @@ never silently green.
 | Review or change code | `rheo ask "audit/explain/check ..."`, `rheo heal`, `rheo gate`, `rheo optimize` | Preview by default; `--write` runs the witness; clean git tree for code writes |
 | Turn a feature spec into an app | `rheo generate ...` | Feature document or explicit `Feature:` fields; bounded backends; acceptance TestPlan/Report |
 | Run several acts atomically | `rheo move --root DIR "<steps>"` | `answer/write/generate/fix/verify`; rollback restores the exact pre-plan tree |
-| Let an agent call Rheo tools | `rheo mcp serve` (stdio) or `/mcp` on the service | Call `rheo-help` first; `ask` is read-only, `change` previews by default |
+| Let an agent call Rheo tools | `rheo mcp serve` (stdio) or `/mcp` on the service | Call `help` first; `ask` is read-only, `change` previews by default |
 | Chat from an OpenAI client | `rheo serve start ...` | `/v1/chat/completions` (JSON or SSE); loopback-only, not authentication |
 | Teach/retrain symbolic models | `rheo train ...`, `rheo model ...` | Text-free projections of one learning ledger; `model verify` checks consistency |
 | Inspect an image or short clip | `rheo ask "assess ..."` | Advisory local VLM; temporal scan + review; never `Observed` |
@@ -886,7 +886,7 @@ The full ledger is `tasks.md`; the settled choices are `docs/decisions/`.
 
 Rheo is read-mostly with **one mutation**. The loop is read → plan → write →
 verify; every answer carries spans, every refusal names a next command, and
-nothing is written without `--write` (CLI) or `edit` (MCP).
+nothing is written without `--write` (CLI) or `change` with `write:true` (MCP).
 
 ### The CLI, by task
 
@@ -1059,14 +1059,15 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-The registry advertises **`rheo-help`** first, then **`read`**, **`grep`**,
-**`ask`**, **`review`**, **`edit`**, **`optimize`**, **`summarize`**,
-**`generate_code`**, **`move`**, **`inspect_media`**, plus the canonical
-**`change`** (edit/optimize/generate over one `ChangePlan`), **`undo`**,
-**`verify`**, and read-only **`gate`** tools. The server is named `rheo`, so
-agents see `rheo.ask` — no double prefix. `rheo-help` takes no arguments and
-returns the build git hash and a compact operating guide (pass `full: true`
-for this README); call it once to discover the read/grep-first workflow.
+The registry advertises a compact 11-tool surface, ordered **`help`**,
+**`read`**, **`grep`**, **`ask`**, **`review`**, **`change`**, **`optimize`**,
+**`generate_code`**, **`gate`**, **`undo`**, **`inspect_media`**. Tool names
+are prefix-neutral: raw MCP lists `read`/`change`, and OpenCode's direct tool
+exposure prefixes them once as `rheo_read`/`rheo_change` (no `rheo_rheo-*`). `help` takes no arguments and
+returns the build git hash plus a compact operating guide (`full: true` for
+this README); call it once to discover the read/grep-first workflow.
+Compatibility names **`edit`**, **`summarize`**, **`move`**, **`verify`**, and
+**`rheo-help`** remain callable by old clients but are not advertised.
 `read` returns the requested content plus outline/contract/coverage insights,
 hashes, and next calls; `grep` uses ripgrep candidate-file discovery when
 available (bounded walker fallback), then groups matches by function or heading
@@ -1081,62 +1082,56 @@ service `/mcp` the same tool is `rheo_grep`. `grep` accepts `path`, `regex`,
 `ignore_case`, `limit` (1–200), `context_lines` (0–3), and `root`; it returns
 per-file matches, symbols or headings, insights, and `next` reads.
 
-Write responses include `accepted`, `impact`, `tips`, `next`, and
-`follow_up` hints. Core MCP tool text ends with one contextual footer tip
-naming the next missing surface (for example `change` and `inspect_media`
-after `read`/`grep`); `rheo-help` omits it because it is already the guide. `ask` is read-only: while coding use the typed `review`
-tool (`path`, `mode: audit|explain|check|report`, optional `function` for
-`explain`/`check`) or `ask` with `audit <path>`, `explain <path>[:<fn>]`,
-`check <path>[:<fn>]`, and `report <dir>`; it also answers
-report/audit/explain/check/simplify library and prose questions. `check` is
-round-trip and documented-contract only and never runs tests (WGSL `check` is
-its static review with the scope named, not a write round-trip);
-`edit`/`change` take a whole file, an exact `old_string`/`new_string`
-replacement (`replace_all` optional), or a unified patch. They refuse without a
-discriminating test, a tracked file with a clean before-image, and a clean tree —
-pass `snapshot_files` to overlay an explicit working file set on a dirty tree
-(receipt labelled `dirty-snapshot`), and use native writes for new/untracked
-scaffolding before committing. `change` with `write: false` previews by default:
-a whole file shows the diff and planned red-before; a patch runs the read-only
-gate check; `write: true` applies through the plan; `edit` is the immediate
-write alias.` Writes accept optional `intent` metadata (echoed in output and
-stored in the receipt; omitted writes record `intent: unset`) and `suggest`
-(default true) to append change-anchored read-only hints after a successful
-code write (rewrites, duplicate groups, contract findings, coverage) with
-stable ids, diffs, and hash-guarded `expect_hashes` apply arguments;
-`goal` remains the checked claim. Markdown preview/write shows the unified
-diff, parsed/skipped claim counts, internal contradictions, advisory library
-citations, and a bounded library comparison (exact normalized claims with a
-token-level negation fallback for simple subject/predicate conflicts; conflicts
-cite candidate and library spans, unknown is reported); markdown skips the
-optimize follow-up. A successful write reports the actual undo backup
-directory, `restore: rheo undo --root <root>`, and the plan receipt;
-`optimize` previews a code fold, dead cut, or prose condensation, with
-`write` for the gated write; `summarize` gives a quick read-only
-contract/mechanism digest for code or a labelled lossy condensation for prose;
-`generate_code` exposes `document` or `prompt`, `root`, and `write` for cited
-additive codegen; `move` runs one bounded compound transaction (`plan`, `root`);
-`inspect_media` assesses an image or short video; `undo`
-restores the latest session plan; `verify` verifies a receipt/plan hash and
-after-images; `gate --plan` accepts a verified applied plan as the read-only
-witness. Hyphenated aliases (`rheo-ask`, `rheo-review`, `rheo-edit`,
-`rheo-optimize`, `rheo-summarize`, `rheo-generate-code`, `rheo-move`,
-`rheo-inspect-media`, `rheo-change`, `rheo-undo`, `rheo-verify`, `rheo-gate`,
-`rheo-help`) resolve to the same operations; the pre-rename names (`rheo_ask`,
-`rheo_write`, `rheo_inspect_img`, `rheo_inspect_video`) remain aliases,
-`read_image` and `read_screenshot` alias `inspect_media`, and `RHEO_BIN` is the
-explicit diagnostic override. The service `/mcp` endpoint also exposes
-`rheo-help`, `rheo_read`/`rheo_grep` (the same structural insight views),
-and the order-connector tool `rheo_connect` (`forms`, optional `plan` request,
-`consumer` = `plan`/`answer`/`test`, and `model_dir`). Calls
+Write responses include one canonical `report` (`receipt` for writes,
+`oracle`, `diff_summary`, `accepted`, `impact`, structured `warnings`, `tips`,
+`next`) plus `follow_up` hints. Because direct clients often render only the
+text part, MCP text carries a compact `--- rheo report ---` block (oracle
+command/cwd/staging, diff, warnings, next) and the write tips inline; the
+duplicated top-level report fields and text `body` are omitted from
+`structuredContent`. Core MCP tool text ends with one contextual footer tip
+naming the next missing surface; `help` omits it because it is already the
+guide. `ask` is read-only: while coding use the typed `review` tool (`path`,
+`mode: audit|explain|check|report`, optional `function` for `explain`/`check`)
+or `ask` with `audit <path>`, `explain <path>[:<fn>]`, `check <path>[:<fn>]`,
+and `report <dir>`; it also answers report/audit/explain/check/simplify
+library and prose questions. `check` is round-trip and documented-contract only
+and never runs tests (WGSL `check` is its static review with the scope named,
+not a write round-trip); `change` takes a whole file, an exact
+`old_string`/`new_string` replacement (`replace_all` optional), or a unified
+patch. It refuses without a discriminating test, a tracked file with a clean
+before-image, and a clean tree — pass `snapshot_files` to overlay an explicit
+working file set on a dirty tree (receipt labelled `dirty-snapshot`), and use
+native writes for new/untracked scaffolding before committing. `change` with
+`write: false` previews by default: a whole file shows full-function diffs
+(visibility, docs, attributes, and tests) and planned red-before; a patch runs
+the read-only gate check; `write: true` applies through the plan. Writes accept
+optional `intent` metadata (echoed in output and stored in the receipt; omitted
+writes record `intent: unset`) and `suggest` (default true) to append
+change-anchored read-only hints after a successful code write (rewrites,
+duplicate groups, contract findings, coverage) with stable ids, diffs, and
+hash-guarded `expect_hashes` apply arguments; `goal` remains the checked claim.
+Markdown preview/write shows the unified diff, parsed/skipped claim counts,
+internal contradictions, advisory library citations, and a bounded library
+comparison; markdown skips the optimize follow-up. A successful write reports
+the actual undo backup directory, `restore: rheo undo --root <root>`, and the
+plan receipt; `optimize` previews/applies a code fold, dead cut, or prose
+condensation (`write`); `generate_code` exposes `document` or `prompt`, `root`,
+and `write` for cited additive codegen; `inspect_media` assesses an image or
+short video; `undo` restores the latest session plan; `gate` witnesses a
+working diff/patch or applied `plan`, and verifies a persisted `receipt` or
+plan (`receipt`). Compatibility tool names still resolve, and `rheo-`/`rheo_`
+aliases resolve to the same operations; `RHEO_BIN` remains the explicit
+diagnostic override. The service `/mcp` endpoint exposes its own native
+`rheo-help`, `rheo_read`/`rheo_grep`, and `rheo_connect` surface. Calls
 execute in-process through one typed dispatcher and return
 `structuredContent` beside text. A refusal returns `isError: true` and the
 named reason.
 
-#### MCP write operation (`edit`, `rheo_write`, `change`)
+#### MCP write operation (`change`)
 
-Use `edit` (alias `rheo_write`) for one gated mutation; use `change` to preview
-first (`write: false` is the default) and apply with `write: true`.
+Use `change`: preview first (`write: false` is the default) and apply with
+`write: true`. `edit`/`rheo_write` remain compatibility aliases that apply
+immediately; they are not advertised.
 
 - **Whole file**: pass `path` and `content` (the complete new file). Omit
   `base`. Use for tracked, clean files with a discriminating test; new or
@@ -1195,7 +1190,7 @@ first (`write: false` is the default) and apply with `write: true`.
 
 ```json
 {
-  "name": "edit",
+  "name": "change",
   "arguments": {
     "path": "src/lib.rs",
     "content": "...",

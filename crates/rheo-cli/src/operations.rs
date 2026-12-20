@@ -140,6 +140,7 @@ pub(crate) struct VerifyArgs {
 pub(crate) struct GateArgs {
     pub root: Option<String>,
     pub plan: Option<String>,
+    pub receipt: Option<String>,
     pub diff: Option<String>,
     pub base: Option<String>,
     pub test: Option<String>,
@@ -181,7 +182,7 @@ impl Operation {
             Self::Undo(_) => "undo",
             Self::Verify(_) => "verify",
             Self::Gate(_) => "gate",
-            Self::Help { .. } => "rheo-help",
+            Self::Help { .. } => "help",
             Self::Demo { .. } => "demo",
         }
     }
@@ -519,6 +520,10 @@ impl Operation {
                     out.push("--plan".to_string());
                     out.push(plan.clone());
                 }
+                if let Some(receipt) = &args.receipt {
+                    out.push("--receipt".to_string());
+                    out.push(receipt.clone());
+                }
                 if let Some(diff) = &args.diff {
                     out.push("--diff".to_string());
                     out.push(diff.clone());
@@ -606,7 +611,7 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         "change" | "rheo_change" | "rheo-change" => Some("change"),
         "verify" | "rheo_verify" | "rheo-verify" => Some("verify"),
         "gate" | "rheo_gate" | "rheo-gate" => Some("gate"),
-        "rheo-help" | "rheo_help" | "help" => Some("rheo-help"),
+        "help" | "rheo-help" | "rheo_help" => Some("help"),
         "rheo_demo" => Some("demo"),
         _ => None,
     }
@@ -788,7 +793,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             "optimize"
         } else {
             return Err(
-                "`change` needs `content` (edit), `target` (optimize), or `document`/`prompt` (generate)"
+                "`change` needs `content` (whole file or patch) or `old_string`+`new_string`; use `optimize` or `generate_code` for their writes"
                     .to_string(),
             );
         };
@@ -898,13 +903,15 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         }),
         "gate" => Operation::Gate(GateArgs {
             root,
-            plan: optional_text(arguments, "plan").or_else(|| optional_text(arguments, "receipt")),
+            plan: optional_text(arguments, "plan"),
+            receipt: optional_text(arguments, "receipt")
+                .or_else(|| optional_text(arguments, "path")),
             diff: optional_text(arguments, "diff"),
             base: optional_text(arguments, "base"),
             test: optional_text(arguments, "test"),
             json: optional_bool(arguments, "json"),
         }),
-        "rheo-help" => Operation::Help {
+        "help" => Operation::Help {
             full: optional_bool(arguments, "full"),
         },
         "demo" => Operation::Demo {
@@ -1117,8 +1124,8 @@ pub(crate) struct ToolSpec {
 pub(crate) fn tools() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
-            name: "rheo-help",
-            description: "Return the build git hash and a compact MCP operating guide: start with read/grep, use review/ask for contracts and citations, preview with change before write:true. Call once when entering a project. Pass `full:true` for the complete README.",
+            name: "help",
+            description: "Return the build hash and compact operating guide; pass `full:true` for the README. Call once when entering a project.",
             read_only: true,
             schema: || {
                 (
@@ -1131,7 +1138,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "read",
-            description: "Read a file or directory and return the requested content plus structural insight: code language/outline and function contract, coverage and duplicate findings; document headings and section span; content hashes for `expect_hashes`; and concrete `next` calls. Use this instead of a plain file read when working in Rheo: one call returns the bytes and the context needed to edit safely. Supports a line range or a function name.",
+            description: "Read a file or directory: content plus code outline/contracts/hashes or document headings, and concrete next calls. Supports a line range or a function name.",
             read_only: true,
             schema: || {
                 (
@@ -1148,7 +1155,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "grep",
-            description: "Search file contents under `root` or a path. Returns matches grouped by file, with enclosing function (range + contract/mechanism) or Markdown section for each match, per-file insight, and concrete `next` read/review calls. Default is fixed-string; set `regex` for regular expressions or `ignore_case` for case folding. Prefer this over a plain grep in Rheo sessions.",
+            description: "Search file contents with matches grouped by enclosing function or section plus insight. Fixed-string by default; set `regex` or `ignore_case`.",
             read_only: true,
             schema: || {
                 (
@@ -1167,7 +1174,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "ask",
-            description: "Read-only code and prose checks with citations. While coding, use the typed `review` tool (`path`, `mode`, optional `function`) or `ask` with `audit <path>`, `explain <path>[:<fn>]`, `check <path>[:<fn>]`, and `report <dir>`; `check` is round-trip and documented-contract only and never runs tests (use `gate` or the shell suite for tests). It also answers cited document/library questions (report, audit, explain, check, simplify). It never changes the tree. Do not use for arithmetic, general knowledge, or edits; use native tools for edits.",
+            description: "Read-only cited answers over prose, documents, library, or code. Use `review` for typed code review; never writes.",
             read_only: true,
             schema: || {
                 (
@@ -1183,7 +1190,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "review",
-            description: "Typed read-only code review over the same `ask` prompt surface. `mode` selects `audit` (function inventory), `explain` (one body's contract/mechanism or a file summary), `check` (round-trip fidelity plus documented contract; never runs tests), or `report` (project inventory). `function` narrows `explain` or `check` to one printed body name. Never writes.",
+            description: "Typed read-only code review: `audit`, `explain`, `check` (round-trip and documented contract; no tests), or `report`.",
             read_only: true,
             schema: || {
                 (
@@ -1202,41 +1209,40 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             },
         },
         ToolSpec {
-            name: "edit",
-            description: "Immediate-apply alias for `change` (always writes; no preview). Prefer `change` so you can preview first with `write:false` and apply with `write:true`; both share this schema and the same gate: a tracked clean tree (or `snapshot_files` on a dirty tree), a covering suite, red-before, contradiction/frozen refusal, undo backup, receipt, and read-only `suggest` follow-up hints. `suite` overrides the derived command; when given, each red-before/after run is cancelled after 180s (`RHEO_MCP_SUITE_TIMEOUT_MS` overrides) and the write still lands with a warning. For new/untracked scaffolding use native writes, then commit first.",
+            name: "change",
+            description: "Preview or apply a gated file edit or unified patch. Omit `write` to preview; set `write:true` to apply through the tracked clean-tree gate (dirty trees need `snapshot_files`; new scaffolding uses native writes, then commit). `suite` overrides the derived covering test; each red-before/after run has a 180s cap (`RHEO_MCP_SUITE_TIMEOUT_MS` overrides) and still lands with a warning. `suggest` adds read-only follow-up hints; `expect_hashes` refuses stale hints before writing.",
             read_only: false,
-            schema: || {
-                (
-                    json!({
-                        "path": {"type": "string", "description": "The file to write; omit for a patch."},
-                        "content": {"type": "string", "description": "The whole file, or a unified patch. Use `old_string`/`new_string` instead for an incremental single-file edit."},
-                        "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`. Must be unique unless `replace_all` is true."},
-                        "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
-                        "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string` instead of requiring one. Default false.", "default": false},
-                        "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Explicit working-tree file paths (relative to root) to overlay from a dirty tree into the detached gate worktree. Required to apply on a dirty tree; the receipt is labelled non-clean."},
-                        "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt. Omitted writes record `intent: unset`."},
-                        "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
-                        "base": {"type": "string", "description": "For a patch, the clean git revision to apply against (default HEAD)."},
-                        "suite": {"type": "string", "description": "Optional verification command override, e.g. `cargo test --features v7`; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
-                        "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
-                        "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses the operation as stale_hint before writing."},
-                        "root": root_property()
-                    }),
-                    &[],
-                )
-            },
+            schema: || (
+                json!({
+                    "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
+                    "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
+                    "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`. Must be unique unless `replace_all` is true."},
+                    "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
+                    "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
+                    "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Explicit working-tree files to overlay from a dirty tree into the gate worktree; required to apply on a dirty tree."},
+                    "intent": {"type": "string", "description": "Short summary of what and why; recorded in output/receipt."},
+                    "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
+                    "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
+                    "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
+                    "base": {"type": "string", "description": "Patch base revision."},
+                    "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
+                    "write": {"type": "boolean", "description": "Apply the change; preview is the default.", "default": false},
+                    "root": root_property()
+                }),
+                &[],
+            ),
         },
         ToolSpec {
             name: "optimize",
-            description: "Preview or apply a fold-aware rewrite. A code file/directory/function returns certified, law-witnessed, and peephole rewrites plus duplicate folds; WGSL takes static safe cuts (unreachable helpers, duplicate pure lets); a prose document returns the invariance-witnessed condensation. The preview is the default and never writes. Set `write` for a gated code write; for prose, `lossy` previews the labelled lossy reading and `write` saves it beside the source. Do not use for formatting or general knowledge.",
+            description: "Preview or apply fold-aware rewrites and dead cuts for code, or invariance-witnessed condensation for prose. Set `write:true` to apply through the gate.",
             read_only: false,
             schema: || {
                 (
                     json!({
                         "target": {"type": "string", "description": "A file, directory, `FILE:FN`, or `fn NAME in FILE` (`path` is accepted as an alias)."},
                         "path": {"type": "string", "description": "Alias for `target`."},
-                        "write": {"type": "boolean", "description": "Apply the gated code rewrite, or save the prose copy. Default false.", "default": false},
-                        "lossy": {"type": "boolean", "description": "For a prose document, return a shortened reading summary. It drops detail, is never sound, and with `write` is saved beside the source, never over it. Default false.", "default": false},
+                        "write": {"type": "boolean", "description": "Apply the gated rewrite, or save a prose condensation copy. Default false.", "default": false},
+                        "lossy": {"type": "boolean", "description": "For prose, save a labelled lossy summary beside the source instead of overwriting; never sound. Default false.", "default": false},
                         "root": root_property()
                     }),
                     &["target"],
@@ -1244,28 +1250,14 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             },
         },
         ToolSpec {
-            name: "summarize",
-            description: "Read-only quick digest: for a code file, one line per function (arguments, return, mechanism); for a document, the labelled lossy condensation with reduction. Never writes and never calls a lossy read sound. Use `ask` when the answer needs cited evidence or contract checks.",
-            read_only: true,
-            schema: || {
-                (
-                    json!({
-                        "path": {"type": "string", "description": "One document or code file, relative to `root` or the server's working directory."},
-                        "root": root_property()
-                    }),
-                    &["path"],
-                )
-            },
-        },
-        ToolSpec {
             name: "generate_code",
-            description: "Preview or apply additive code generated from a feature document or an explicit Feature:/Inputs:/Outputs:/Acceptance: prompt. Returns status, feature review rows, cited Generate rows, oracle and write receipt. Preview is the default and never writes. Set `write` to apply through the ChangeSet gate. Ambiguous input returns a clarify response. It never deletes code, never overwrites an existing file, and never uses a lossy prose summary.",
+            description: "Preview or apply additive code from a feature `document` or explicit `prompt` (Feature/Inputs/Outputs/Acceptance). Set `write:true` to apply through the gate; never deletes or overwrites.",
             read_only: false,
             schema: || {
                 (
                     json!({
                         "document": {"type": "string", "description": "Path to a feature document, relative to `root` or absolute."},
-                        "prompt": {"type": "string", "description": "An explicit feature prompt with Feature:, Inputs:, Outputs:, and Acceptance: fields."},
+                        "prompt": {"type": "string", "description": "Explicit Feature:/Inputs:/Outputs:/Acceptance: prompt."},
                         "write": {"type": "boolean", "description": "Apply the cited Generate rows through the gate. Default false.", "default": false},
                         "root": root_property()
                     }),
@@ -1274,85 +1266,13 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             },
         },
         ToolSpec {
-            name: "move",
-            description: "One bounded compound movement transaction: parse typed steps separated by `;` or newline (max 8): `answer <question>`, `write <path> [goal \"...\"] with \"<content>\"`, `generate <feature|document> into <dir>`, `fix <reproduction>`, `verify <command>`. Per-step gates run under one exact workspace snapshot; any failure restores every earlier mutation byte-for-byte. Emits one linked receipt/outcome chain and replays an unchanged applied movement idempotently, refusing a stale workspace.",
-            read_only: false,
-            schema: || {
-                (
-                    json!({
-                        "plan": {"type": "string", "description": "Typed steps separated by `;` or newline (max 8)."},
-                        "root": root_property()
-                    }),
-                    &["plan"],
-                )
-            },
-        },
-        ToolSpec {
-            name: "inspect_media",
-            description: "Assess a local image or a short video (advisory, not attested). Images: .jpg/.jpeg/.png; one frame per request — two-frame panel review (`panels` 2, `roles`, comparisons) is disabled for now and refuses, and composite images with multiple frames refuse. Video: .mp4/.webm up to 4 seconds. Boxes are estimates. Use for screenshots, renders, and frames; use `ask` for source code or docs.",
-            read_only: true,
-            schema: || {
-                (
-                    json!({
-                        "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
-                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
-                        "panels": {"type": "integer", "minimum": 1, "maximum": crate::image::MAX_FRAMES_PER_REQUEST, "description": "For an image, only one frame is accepted while two-frame panel review is disabled; values above one refuse."},
-                        "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
-                        "roles": {"type": "array", "items": {"type": "string"}, "maxItems": 2, "description": "Retained for the disabled two-frame split; one role per panel left to right."},
-                        "root": root_property()
-                    }),
-                    &["path"],
-                )
-            },
-        },
-        ToolSpec {
-            name: "change",
-            description: "Preferred preview-first gated write tool over the shared ChangePlan writer. Give `content` (+ `path`) for a whole-file or patch edit, `old_string`+`new_string` (+ `path`) for an exact incremental replacement, `target` for an optimize rewrite/dead cut, or `document`/`prompt` for generate code. On a dirty tree, pass `snapshot_files` listing the working files to overlay into the gate worktree; the receipt is labelled non-clean. Include a short `intent` on writes (free-text metadata; omitted writes record `intent: unset`; `goal` remains the checked claim). For edits, `suite` is an optional test command override; when given, each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped. Preview is the default; set `write: true` to apply through the gate. After a successful code write `suggest` (default true) appends change-anchored read-only hints (rewrite, duplicate group, contract finding, coverage) with hash-guarded apply arguments. `expect_hashes` refuses stale hints before writing. Existing `edit` (immediate-apply alias), `optimize`, and `generate_code` remain compatible.",
-            read_only: false,
-            schema: || (
-                json!({
-                    "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
-                    "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
-                    "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`."},
-                    "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
-                    "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
-                    "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Explicit working-tree files to overlay from a dirty tree into the gate worktree; required to apply on a dirty tree."},
-                    "intent": {"type": "string", "description": "Short summary of what and why; recommended metadata recorded in output/receipt."},
-                    "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
-                    "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
-                    "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
-                    "base": {"type": "string", "description": "Patch base revision."},
-                    "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
-                    "target": {"type": "string", "description": "Optimize target: file, directory, or FILE:FN."},
-                    "lossy": {"type": "boolean", "description": "Labelled lossy prose summary for optimize.", "default": false},
-                    "document": {"type": "string", "description": "Feature document for generate."},
-                    "prompt": {"type": "string", "description": "Explicit Feature: prompt for generate."},
-                    "write": {"type": "boolean", "description": "Apply the plan; preview is the default.", "default": false},
-                    "root": root_property()
-                }),
-                &[],
-            ),
-        },
-        ToolSpec {
-            name: "verify",
-            description: "Verify a persisted receipt or `change-plan/v1` plan: recompute the plan hash, check current file after-images, and report verified or the named mismatch. Read-only.",
-            read_only: true,
-            schema: || (
-                json!({
-                    "path": {"type": "string", "description": "Receipt file path."},
-                    "json": {"type": "boolean", "description": "Return JSON. Default true.", "default": true},
-                    "root": root_property()
-                }),
-                &["path"],
-            ),
-        },
-        ToolSpec {
             name: "gate",
-            description: "Read-only witnessed-change gate over a working diff or a verified applied `change-plan/v1` receipt (`plan`). Reports witnessed/weak/compile or the named refusal.",
+            description: "Read-only check: witness a working diff/patch or applied `plan`, or verify a persisted `receipt`. Reports witnessed/verified/clean or the named refusal.",
             read_only: true,
             schema: || (
                 json!({
-                    "plan": {"type": "string", "description": "An applied change-plan/v1 receipt path."},
+                    "plan": {"type": "string", "description": "An applied change-plan/v1 receipt path to witness."},
+                    "receipt": {"type": "string", "description": "A persisted receipt or change-plan path to verify against current files."},
                     "diff": {"type": "string", "description": "Patch file path or `-` for stdin."},
                     "base": {"type": "string", "description": "Base revision for a working diff."},
                     "test": {"type": "string", "description": "Optional suite command."},
@@ -1364,7 +1284,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "undo",
-            description: "Restore the latest session-local plan when its post-plan hashes still match. Version control remains durable recovery; undo is the last-plan safety net.",
+            description: "Restore the latest session-local plan when its post-plan hashes still match. Version control remains durable recovery.",
             read_only: false,
             schema: || {
                 (
@@ -1373,6 +1293,22 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "root": root_property()
                     }),
                     &[],
+                )
+            },
+        },
+        ToolSpec {
+            name: "inspect_media",
+            description: "Assess a local image or short video (advisory, not attested). Stills: .jpg/.jpeg/.png; clips: .mp4/.webm up to 4 seconds.",
+            read_only: true,
+            schema: || {
+                (
+                    json!({
+                        "path": {"type": "string", "description": "Media path, relative to `root` or the server's working directory."},
+                        "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review."},
+                        "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
+                        "root": root_property()
+                    }),
+                    &["path"],
                 )
             },
         },
@@ -1475,13 +1411,14 @@ mod tests {
             ("rheo-undo", "undo"),
             ("rheo-verify", "verify"),
             ("rheo-gate", "gate"),
-            ("rheo-help", "rheo-help"),
-            ("rheo_help", "rheo-help"),
+            ("help", "help"),
+            ("rheo-help", "help"),
+            ("rheo_help", "help"),
         ] {
             assert_eq!(canonical_name(alias), Some(canonical), "{alias}");
         }
-        let help = parse("rheo-help", &json!({})).expect("help");
-        assert_eq!(help.canonical_name(), "rheo-help");
+        let help = parse("help", &json!({})).expect("help");
+        assert_eq!(help.canonical_name(), "help");
         assert_eq!(
             parse("rheo-ask", &json!({"question": "audit src/lib.rs"}))
                 .expect("ask alias")
@@ -1707,5 +1644,58 @@ mod tests {
         let operation = parse("optimize", &json!({"path": "src/lib.rs"})).expect("optimize");
         assert_eq!(operation.canonical_name(), "optimize");
         assert_eq!(operation.cli_args(), vec!["optimize", "src/lib.rs"]);
+    }
+
+    #[test]
+    fn advertised_tools_are_the_compact_prefix_neutral_surface() {
+        let names: Vec<&str> = tools().iter().map(|tool| tool.name).collect();
+        assert_eq!(
+            names,
+            vec![
+                "help",
+                "read",
+                "grep",
+                "ask",
+                "review",
+                "change",
+                "optimize",
+                "generate_code",
+                "gate",
+                "undo",
+                "inspect_media",
+            ]
+        );
+        let change = tools()
+            .into_iter()
+            .find(|tool| tool.name == "change")
+            .expect("change");
+        let (properties, _) = (change.schema)();
+        for hidden in ["target", "lossy", "document", "prompt"] {
+            assert!(properties.get(hidden).is_none(), "{hidden} leaked");
+        }
+        for alias in ["edit", "summarize", "move", "verify", "rheo-help"] {
+            assert!(canonical_name(alias).is_some(), "hidden alias {alias}");
+        }
+        assert_eq!(canonical_name("help"), Some("help"));
+        assert_eq!(canonical_name("rheo-help"), Some("help"));
+    }
+
+    #[test]
+    fn gate_routes_receipt_verification_separately_from_plan_witness() {
+        let gate = parse("gate", &json!({"receipt": "r.heal.json", "json": true})).expect("gate");
+        assert_eq!(
+            gate.cli_args(),
+            vec![
+                "gate".to_string(),
+                "--receipt".to_string(),
+                "r.heal.json".to_string(),
+                "--json".to_string(),
+            ]
+        );
+        let plan = parse("gate", &json!({"plan": "p.json"})).expect("plan");
+        assert_eq!(
+            plan.cli_args(),
+            vec!["gate".to_string(), "--plan".to_string(), "p.json".to_string()]
+        );
     }
 }

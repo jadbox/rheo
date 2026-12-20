@@ -1,12 +1,11 @@
 //! `rheo mcp serve` — Rheo as a local MCP server.
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. It
-//! advertises `rheo-help` first, then the unprefixed tools `ask`, `review`,
-//! `edit`, `optimize`, `summarize`, `generate_code`, `inspect_media`, plus
-//! `change`, `undo`, `verify`, and `gate` — the server is already named
-//! `rheo`. `edit` is the one raw-file mutation; `optimize --write` is the
-//! gated fold write; `generate_code --write` is the gated additive codegen
-//! write. The pre-rename names are accepted for one release, not listed.
+//! advertises one compact surface: `help`, `read`, `grep`, `ask`, `review`,
+//! `change`, `optimize`, `generate_code`, `gate`, `undo`, and `inspect_media`.
+//! The names are prefix-neutral because MCP clients already prefix them with
+//! the server name. Compatibility names (`edit`, `summarize`, `move`, `verify`,
+//! and `rheo-help`) remain callable but are not listed.
 
 use rheo_host::conversation::{
     ConversationState, FollowupResolution, TurnObservation, TurnScope,
@@ -247,7 +246,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow. Start with `read` (content + code outline, function contract/coverage, hashes, next calls) and `grep` (matches grouped by enclosing function/heading with per-file insight and next reads). Use `review` (audit/explain/check/report) or `ask` for contracts, cited evidence, and prose/library questions; `summarize` for a quick digest. Before editing, preview with `change` (write:false); applying with `write:true` requires a tracked clean-tree change with a discriminating test (use native writes for new scaffolding, then commit). Write responses include `report` (`oracle`, `impact`, `warnings`, `tips`, `next`) and `follow_up` hints: read the tips, follow `next`/`apply` with `expect_hashes` unchanged; stale hashes refuse. `change` is the one write tool (`edit` is only its immediate-apply alias). `generate_code` builds Feature-spec apps; `optimize` previews folds/dead cuts; `verify`/`gate`/`undo` check and recover. Call `rheo-help` once for the compact guide (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow. Start with `read` (content + outline, contracts, hashes, next calls) and `grep` (grouped matches with insight). Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` is the preview-first gated file-edit tool (`write:true` applies; tracked clean tree or `snapshot_files`; native writes for new scaffolding, then commit). `optimize` and `generate_code` are the other preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_media` handles images/clips. Write responses include a compact report block in text and `report` (`oracle`, `impact`, `warnings`, `tips`, `next`) plus `follow_up` hints: follow `next`/`apply` with `expect_hashes` unchanged; stale hashes refuse. Call `help` once for the compact guide (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -1328,6 +1327,101 @@ fn append_write_tips(content: String, structured: &Value) -> String {
     out
 }
 
+/// Direct MCP clients often render only `content[0].text` and hide
+/// `structuredContent`. Carry the canonical report essentials in text too.
+fn append_report_text(content: String, structured: &Value) -> String {
+    let Some(report) = structured.get("report") else {
+        return content;
+    };
+    let mut lines = Vec::new();
+    if let Some(oracle) = report.get("oracle") {
+        let kind = oracle.get("kind").and_then(Value::as_str).unwrap_or("oracle");
+        let mut parts = vec![format!("kind={kind}")];
+        if oracle.get("planned").and_then(Value::as_bool) == Some(true) {
+            parts.push("planned=true".to_string());
+        } else {
+            for key in ["outcome", "red_before"] {
+                if let Some(value) = oracle.get(key).and_then(Value::as_str) {
+                    parts.push(format!("{key}={value}"));
+                }
+            }
+            if oracle.get("red_compile").and_then(Value::as_bool) == Some(true) {
+                parts.push("red_compile=true".to_string());
+            }
+            if oracle.get("suite_cancelled").and_then(Value::as_bool) == Some(true) {
+                parts.push("suite_cancelled=true".to_string());
+            }
+        }
+        if let Some(test) = oracle.get("test").and_then(Value::as_str) {
+            parts.push(format!("test={test}"));
+        }
+        lines.push(format!("oracle: {}", parts.join(" ")));
+        if let Some(resolution) = oracle.get("resolution") {
+            if let Some(command) = resolution.get("command").and_then(Value::as_str) {
+                lines.push(format!("command: {command}"));
+            }
+            if let Some(cwd) = resolution.get("cwd").and_then(Value::as_str) {
+                lines.push(format!("cwd: {cwd}"));
+            }
+            if let Some(staging) = resolution.get("staging").and_then(Value::as_str) {
+                lines.push(format!("staging: {staging}"));
+            }
+        }
+    }
+    if let Some(diff) = report.get("diff_summary")
+        && let Some(added) = diff.get("added").and_then(Value::as_u64)
+    {
+        let removed = diff.get("removed").and_then(Value::as_u64).unwrap_or(0);
+        let files = diff
+            .get("files")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let suffix = if files.is_empty() {
+            String::new()
+        } else {
+            format!(" ({files})")
+        };
+        lines.push(format!("diff: +{added}/-{removed}{suffix}"));
+    }
+    if let Some(warnings) = report.get("warnings").and_then(Value::as_array)
+        && !warnings.is_empty()
+    {
+        let codes: Vec<&str> = warnings
+            .iter()
+            .filter_map(|row| row.get("code").and_then(Value::as_str))
+            .collect();
+        lines.push(format!("warnings: {}", codes.join(", ")));
+    }
+    if let Some(next) = report.get("next").and_then(Value::as_array) {
+        let actions: Vec<&str> = next
+            .iter()
+            .filter_map(|row| row.get("action").and_then(Value::as_str))
+            .collect();
+        if !actions.is_empty() {
+            lines.push(format!("next: {}", actions.join(", ")));
+        }
+    }
+    if lines.is_empty() {
+        return content;
+    }
+    let mut out = content;
+    if !out.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str("\n--- rheo report ---\n");
+    for line in lines {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
 fn attach_suite_warning(
     content: String,
     mut structured: Value,
@@ -1706,6 +1800,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         };
         let stats = sessions.stats(&root_path);
         let structured = attach_view(attach_snapshot(structured, snapshot), stats);
+        let content = append_report_text(content, &structured);
         let content = append_write_tips(content, &structured);
         let content = append_mcp_tip(content, canonical);
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
@@ -1816,6 +1911,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let structured = attach_edit_intent(structured, &operation);
     let structured = attach_receipt_fields(structured, &stdout_text);
     let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
+    let content = append_report_text(content, &structured);
     let content = append_write_tips(content, &structured);
     let content = append_mcp_tip(content, canonical);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
@@ -1985,7 +2081,7 @@ mod tests {
             assert_eq!(append_mcp_tip(text.clone(), canonical), text, "{canonical}");
         }
         assert_eq!(
-            append_mcp_tip("out".to_string(), "rheo-help"),
+            append_mcp_tip("out".to_string(), "help"),
             "out",
             "help is already the guide and must not repeat a tip"
         );

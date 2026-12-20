@@ -15,6 +15,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
     let mut suite: Option<String> = None;
     let mut diff: Option<String> = None;
     let mut plan: Option<String> = None;
+    let mut receipt: Option<String> = None;
     let mut json = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -50,7 +51,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
                         .clone(),
                 );
             }
-            "--plan" | "--receipt" => {
+            "--plan" => {
                 index += 1;
                 plan = Some(
                     args.get(index)
@@ -58,18 +59,34 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
                         .clone(),
                 );
             }
+            "--receipt" => {
+                index += 1;
+                receipt = Some(
+                    args.get(index)
+                        .ok_or("gate: `--receipt` needs a receipt path")?
+                        .clone(),
+                );
+            }
             "--json" => json = true,
             "--help" | "-h" => {
                 println!(
-                    "usage: rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--plan RECEIPT] [--json]"
+                    "usage: rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--plan RECEIPT] [--receipt RECEIPT] [--json]"
                 );
                 println!("  read-only: run the suite, revert the production, report witnessed/weak/compile");
                 println!("  --plan accepts a verified applied change-plan/v1 receipt as the witness");
+                println!("  --receipt verifies a persisted receipt or plan against current files");
                 return Ok(ExitCode::SUCCESS);
             }
             other => return Err(format!("gate: unexpected `{other}`")),
         }
         index += 1;
+    }
+    if let Some(receipt_path) = receipt {
+        let mut args = vec!["--verify".to_string(), receipt_path];
+        if json {
+            args.push("--json".to_string());
+        }
+        return crate::receipt::receipt_command(&args);
     }
     if let Some(plan_path) = plan {
         let value = crate::plan::verify_receipt_path(std::path::Path::new(&plan_path), false)?;

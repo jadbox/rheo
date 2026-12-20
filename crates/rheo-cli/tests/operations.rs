@@ -377,6 +377,9 @@ fn change_previews_an_edit_and_writes_with_an_actual_undo_backup() {
         "{preview_text}"
     );
     assert!(preview_text.contains("--- a/src/lib.rs:total"), "{preview_text}");
+    assert!(preview_text.contains("--- rheo report ---"), "{preview_text}");
+    assert!(preview_text.contains("oracle: kind="), "{preview_text}");
+    assert!(preview_text.contains("diff: +"), "{preview_text}");
     assert_eq!(fs::read_to_string(&file).expect("before"), BEFORE);
 
     let write = call(
@@ -405,6 +408,10 @@ fn change_previews_an_edit_and_writes_with_an_actual_undo_backup() {
         write_text.contains("follow-up (read-only, not applied):"),
         "{write_text}"
     );
+    assert!(write_text.contains("--- rheo report ---"), "{write_text}");
+    assert!(write_text.contains("oracle: kind=code outcome=passed"), "{write_text}");
+    assert!(write_text.contains("cwd:"), "{write_text}");
+    assert!(write_text.contains("diff: +"), "{write_text}");
     assert_eq!(
         write["result"]["structuredContent"]["follow_up"]["applied"], false,
         "{write:?}"

@@ -618,7 +618,7 @@ fn syntax_only_content(
             println!("intent: {}", intent_label(intent));
             println!("syntax: ok");
             println!("red: none (syntax-only; no suite)");
-            println!("status: preview (run with --write to execute the syntax gate)");
+            println!("status: preview (not applied)");
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -927,7 +927,7 @@ fn script_content(
                 "red-before: planned (assert required: the test is kept, the production is reverted)"
             );
             print!("{diffs}");
-            println!("status: preview (run with --write to execute the oracle)");
+            println!("status: preview (not applied)");
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -2154,7 +2154,7 @@ fn rust_content(
             if let Some(tests) = &test_diff {
                 print!("{tests}");
             }
-            println!("status: preview (run with --write to execute the oracle)");
+            println!("status: preview (not applied)");
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -2400,7 +2400,7 @@ fn coverage_content(
             println!("intent: {}", intent_label(intent));
             println!("test: {test}");
             println!("red-before: not applicable (test-only coverage)");
-            println!("status: preview (run with --write to execute the suite)");
+            println!("status: preview (not applied)");
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -3288,7 +3288,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         )?;
         if !as_json {
             println!("intent: {}", intent_label(intent));
-            println!("heal: preview (pass --write to apply the patch)");
+            println!("heal: preview (not applied)");
         }
         return Ok(ExitCode::from(code));
     }

@@ -2435,6 +2435,8 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     // `xs.iter().copied().max().unwrap_or(0)` is the largest of `xs`, not a
     // call to `unwrap_or`.
     for (suffix, op) in [
+        (".iter().sum()", "sum"),
+        (".iter().product()", "product"),
         (".iter().copied().sum()", "sum"),
         (".iter().copied().product()", "product"),
         (".iter().count()", "count"),
@@ -4725,5 +4727,24 @@ mod dedup_tests {
             sentence,
             "`dedup` keeps the first occurrence of each x in `xs`."
         );
+    }
+}
+
+#[cfg(test)]
+mod reduction_tests {
+    use super::explain_function;
+
+    #[test]
+    fn direct_iterator_sum_and_product_are_named_reductions() {
+        let sum = explain_function(
+            "pub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n",
+        )
+        .expect("sum");
+        assert_eq!(sum, "`total` returns the sum of `values`.");
+        let product = explain_function(
+            "pub fn product(values: &[i64]) -> i64 {\n    values.iter().product()\n}\n",
+        )
+        .expect("product");
+        assert_eq!(product, "`product` returns the product of `values`.");
     }
 }

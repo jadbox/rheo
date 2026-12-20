@@ -72,7 +72,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
             "id":7,
             "method":"tools/call",
             "params":{
-                "name":"rheo-help",
+                "name":"help",
                 "arguments":{}
             }
         }),
@@ -126,19 +126,31 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
         .as_array()
         .expect("tools array")
         .clone();
-    for name in [
-        "rheo-help",
-        "ask",
-        "review",
-        "edit",
-        "optimize",
-        "summarize",
-        "generate_code",
-        "inspect_media",
-    ] {
+    let advertised: Vec<&str> = tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(
+        advertised,
+        vec![
+            "help",
+            "read",
+            "grep",
+            "ask",
+            "review",
+            "change",
+            "optimize",
+            "generate_code",
+            "gate",
+            "undo",
+            "inspect_media",
+        ],
+        "{tools:?}"
+    );
+    for hidden in ["edit", "summarize", "move", "verify", "rheo-help"] {
         assert!(
-            tools.iter().any(|tool| tool["name"] == name),
-            "missing {name}: {tools:?}"
+            !advertised.contains(&hidden),
+            "hidden alias `{hidden}` must not be advertised: {advertised:?}"
         );
     }
     let call = responses
@@ -176,7 +188,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
     let help = responses
         .iter()
         .find(|response| response["id"] == 7)
-        .expect("rheo-help");
+        .expect("help");
     assert_eq!(help["result"]["isError"], false, "{help:?}");
     let help_text = help["result"]["content"][0]["text"]
         .as_str()
@@ -192,7 +204,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
     let second = lines.next().expect("version line");
     assert!(second.starts_with("rheo "), "{second}");
     assert!(help_text.contains("# Rheo — the Language Derivation Engine (LDE)"));
-    assert!(help_text.contains("rheo-help"));
+    assert!(help_text.contains("`help`"));
     let review = responses
         .iter()
         .find(|response| response["id"] == 8)
@@ -819,6 +831,25 @@ fn a_mcp_preview_diff_shows_visibility_and_counts_the_whole_file_change() {
         structured["report"]["diff_summary"]["removed"], 0,
         "{structured}"
     );
+    assert!(
+        structured["checks"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| {
+                row["name"] == "product" && row["status"] == "proved"
+            })),
+        "product doc should prove `values.iter().product()`: {structured}"
+    );
+    assert!(
+        structured["report"]["warnings"]
+            .as_array()
+            .is_some_and(|rows| rows.is_empty()),
+        "{structured}"
+    );
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .expect("preview text");
+    assert!(text.contains("--- rheo report ---"), "{text}");
+    assert!(text.contains("diff: +10/-0"), "{text}");
     let tips = structured["report"]["tips"].as_array().expect("tips");
     assert!(
         !tips
@@ -1160,8 +1191,8 @@ fn rheo_write_advertises_the_patch_shape() {
         .as_array()
         .expect("tools")
         .iter()
-        .find(|tool| tool["name"] == "edit")
-        .expect("rheo_write");
+        .find(|tool| tool["name"] == "change")
+        .expect("change");
     for property in [
         "content",
         "path",
@@ -1185,6 +1216,12 @@ fn rheo_write_advertises_the_patch_shape() {
         "array",
         "{write}"
     );
+    for absent in ["target", "lossy", "document", "prompt"] {
+        assert!(
+            write["inputSchema"]["properties"].get(absent).is_none(),
+            "change must stay file-edit only; found `{absent}`: {write}"
+        );
+    }
     assert!(
         !write["inputSchema"]["required"]
             .as_array()
@@ -2683,11 +2720,11 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
         json!({
             "jsonrpc":"2.0","id":3,"method":"tools/call",
-            "params":{"name":"rheo-help","arguments":{}}
+            "params":{"name":"help","arguments":{}}
         }),
         json!({
             "jsonrpc":"2.0","id":4,"method":"tools/call",
-            "params":{"name":"rheo-help","arguments":{"full":true}}
+            "params":{"name":"help","arguments":{"full":true}}
         }),
         json!({
             "jsonrpc":"2.0","id":5,"method":"tools/call",
@@ -2879,7 +2916,6 @@ fn read_only_ask_refuses_build_and_publishes_tool_annotations() {
         ("change", false),
         ("optimize", false),
         ("generate_code", false),
-        ("edit", false),
     ] {
         let tool = tools
             .iter()

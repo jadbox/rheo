@@ -55,6 +55,12 @@ impl Scratch {
         for entry in fs::read_dir(&authored_models).expect("authored models") {
             let entry = entry.expect("model entry");
             let name = entry.file_name();
+            // The learning ledger is local append-only state whose holon
+            // projections may predate the current source catalog; parity
+            // fixtures need the authored layers, not a stale local history.
+            if name == "learning-ledger.rheom" {
+                continue;
+            }
             fs::copy(entry.path(), dir.join("models").join(name)).expect("copy model");
         }
         Self { dir }
@@ -338,10 +344,14 @@ fn mcp_response(responses: &[Value], id: u64) -> &Value {
 }
 
 fn mcp_text(response: &Value) -> String {
-    response["result"]["content"][0]["text"]
+    let text = response["result"]["content"][0]["text"]
         .as_str()
-        .expect("MCP text content")
-        .to_string()
+        .expect("MCP text content");
+    // The MCP server appends one contextual footer tip after the answer; the
+    // parity comparison is over the answer (and structuredContent.body).
+    text.split_once("\ntip: keep Rheo MCP in the loop")
+        .map(|(answer, _)| answer.to_string())
+        .unwrap_or_else(|| text.to_string())
 }
 
 fn collapse(text: &str) -> String {

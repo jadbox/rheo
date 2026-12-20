@@ -1359,3 +1359,25 @@ tier, scope, interval, or order level.
   Residual: OpenCode double-prefixes `rheo-help` as `rheo_rheo-help`; direct
   rendering shows text only; `Returns the product of values.` vs
   `values.iter().product()` reports `check_finding`.
+
+- `[x]` **V11.5 — Compact direct-tool MCP surface and residual polish.**
+  Advertised MCP tools are now 11 prefix-neutral names: `help`, `read`,
+  `grep`, `ask`, `review`, `change`, `optimize`, `generate_code`, `gate`,
+  `undo`, `inspect_media`. `change` schema is file edits/patches only;
+  `edit`, `summarize`, `move`, `verify`, and raw `rheo-help` stay callable
+  compatibility aliases but are unlisted. `gate` verifies a persisted receipt
+  via `receipt` while `plan` keeps the applied-plan witness check. Tool
+  descriptions are short, preview text says `not applied`, and MCP text now
+  carries a compact `--- rheo report ---` block (`oracle` command/cwd/staging,
+  `diff`, `warnings`, `next`) because direct clients may render text only.
+  `code_prose` reads direct `.iter().sum()`/`.iter().product()` chains, so
+  `/// Returns the product of values.` proves against
+  `values.iter().product()`. `surface_parity` ignores local stale
+  `learning-ledger.rheom` when building its fixture and strips the contextual
+  MCP footer when comparing answer text, making the parity gate green.
+  Falsifiers: `rheo-cli --test mcp` **36**, `operations` **3**,
+  `content_gate` **26**, `change_plan` **2**, `gate` **3**,
+  `surface_parity` **1**, `rheo-rust --lib` **162 passed** (1 ignored),
+  `operations::tests` **10**, `mcp::tests` **1**; clippy `-D warnings` clean
+  for `rheo-cli`, `rheo-host`, `rheo-rust`; MCP/service restarted with the
+  new surface.

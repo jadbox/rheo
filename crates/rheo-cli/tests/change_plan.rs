@@ -155,6 +155,13 @@ fn generate_preview_hash_receipt_verify_and_gate_witness() {
     assert!(gate.status.success(), "{witnessed}");
     assert_eq!(witnessed["status"], "witnessed", "{witnessed}");
     assert_eq!(witnessed["source"], "plan", "{witnessed}");
+    let verified_gate = Command::new(binary())
+        .args(["gate", "--receipt", receipt, "--json"])
+        .output()
+        .expect("gate receipt");
+    let verified_value = json(&verified_gate);
+    assert!(verified_gate.status.success(), "{verified_value}");
+    assert_eq!(verified_value["status"], "verified", "{verified_value}");
 
     let generated = root.join("src/main.rs");
     let original = fs::read_to_string(&generated).expect("main");
