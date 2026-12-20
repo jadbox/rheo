@@ -283,6 +283,17 @@ fn warning_rows(value: &Value) -> Vec<Value> {
             "next": "verify the test asserts the new symbol's behavior (an assert-red cannot run before the symbol exists)",
         }));
     }
+    let library_unknown_emitted = value
+        .get("library_comparison")
+        .and_then(|comparison| comparison.get("checked"))
+        .and_then(Value::as_bool)
+        == Some(true)
+        && value
+            .get("library_comparison")
+            .and_then(|comparison| comparison.get("unknown"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0;
     if let Some(checks) = value.get("checks").and_then(Value::as_array) {
         for check in checks {
             let name = check.get("name").and_then(Value::as_str).unwrap_or("check");
@@ -309,7 +320,8 @@ fn warning_rows(value: &Value) -> Vec<Value> {
                     .and_then(Value::as_str)
                     .unwrap_or("");
                 if name == "library_comparison"
-                    && (detail.starts_with("0 candidate claims")
+                    && (library_unknown_emitted
+                        || detail.starts_with("0 candidate claims")
                         || detail.contains("not checked (no library books)"))
                 {
                     continue;
@@ -681,7 +693,14 @@ fn tips_from(
         let message = warning.get("message").and_then(Value::as_str).unwrap_or("");
         let next = warning.get("next").and_then(Value::as_str).unwrap_or("");
         tips.push(json!({
-            "kind": if matches!(code, "suite_cancelled" | "red_compile" | "self_attested_doc") {
+            "kind": if matches!(
+                code,
+                "suite_cancelled"
+                    | "red_compile"
+                    | "self_attested_doc"
+                    | "claims_unparsed"
+                    | "library_unknown"
+            ) {
                 "consideration"
             } else {
                 "warning"
