@@ -1094,7 +1094,9 @@ Compatibility names **`edit`**, **`summarize`**, **`move`**, **`verify`**, and
 **`rheo-help`** remain callable by old clients but are not advertised.
 `read` returns the requested content plus outline/contract/coverage insights,
 hashes, next calls, and (for a focused `function` read) a cross-file `impact`
-panel with source references, test mentions, and doc mentions; `grep` uses
+panel with source references, test mentions, and doc mentions; Rust inline
+tests and nested module functions are named by module path (`tests::name`,
+`mod::name`) in the outline, `function_hashes`, and `grep`; `grep` uses
 ripgrep candidate-file discovery when available (bounded walker fallback), then
 groups matches by function or heading with next reads and compact `impacts`
 for up to three matched symbols. Impact locations are labelled
@@ -1178,11 +1180,13 @@ immediately; they are not advertised.
 - **Symbol+hash addressed**: pass `path` and `symbol` (or `symbol:
   "path::name"`). With `content`, the symbol's declaration/body slice is
   replaced (leading doc comments/attributes are included); with `old_string`
-  and `new_string`, the replacement is scoped inside that symbol. Guard with
-  `expect_hashes: {"path:function": hash}` from `read` `function_hashes`.
-  Ambiguous symbol names refuse with qualified candidates, line ranges, and
-  hashes; missing symbols list available/closest names. `symbol` also works
-  in `edits[]` items.
+  and `new_string`, the replacement is scoped inside that symbol. Module
+  functions use their path (`tests::total_adds`, `mod::helper`); a unique bare
+  name still resolves, while an ambiguous bare name lists the qualified
+  candidates. Guard with `expect_hashes: {"path:function": hash}` (for
+  example `{"src/lib.rs:tests::total_adds": hash}`) from `read`
+  `function_hashes`. Missing symbols list available/closest names. `symbol`
+  also works in `edits[]` items.
 - **Incremental**: pass `path`, `old_string`, and `new_string` (or aliases
   `old`/`new`); `replace_all: true` replaces every occurrence, otherwise an
   ambiguous match refuses with the matching line numbers. Misses report the

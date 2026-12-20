@@ -273,7 +273,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; reserve shell for builds and tests. `read` gives content + outline/contracts/hashes/next and a cross-file impact panel on focused `function` reads; `grep` groups matches by function/section with insight and compact impacts. Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:function\": hash}`; it also accepts whole-file/patch/`edits:[...]`, previews by default, and applies with `write:true` (clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a weak-oracle warning; set `red_before:required` for a covering red test. `optimize`/`generate_code` are preview-first; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-4 `paths`, or labelled tile grids (max 4 panels; independent assessments; comparison prompts allowed, caller compares); `inspect_video` handles one short clip. Writes carry a compact report + ranked `follow_up.hints` (`rank`/`priority`, executable `apply`; keep `expect_hashes` unchanged). Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; reserve shell for builds and tests. `read` gives content + outline/contracts/hashes/next and a cross-file impact panel on focused `function` reads; `grep` groups matches by function/section with insight and compact impacts. Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:function\": hash}` (module/test symbols are qualified, e.g. `tests::name`); it also accepts whole-file/patch/`edits:[...]`, previews by default, and applies with `write:true` (clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a weak-oracle warning; set `red_before:required` for a covering red test. `optimize`/`generate_code` are preview-first; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-4 `paths`, or labelled tile grids (max 4 panels; independent assessments; comparison prompts allowed, caller compares); `inspect_video` handles one short clip. Writes carry a compact report + ranked `follow_up.hints` (`rank`/`priority`, executable `apply`; keep `expect_hashes` unchanged). Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -470,7 +470,7 @@ fn receipt_functions(value: &Value) -> Vec<ChangedFunction> {
                 }
             } else if let Some(text) = item.as_str() {
                 let head = text.rsplit_once(" (").map(|(head, _)| head).unwrap_or(text);
-                if let Some((file, name)) = head.rsplit_once(':') {
+                if let Some((file, name)) = head.split_once(':') {
                     out.push(ChangedFunction {
                         file: file.to_string(),
                         name: name.to_string(),
@@ -513,7 +513,7 @@ fn hint_id(parts: &[&str]) -> String {
 }
 
 fn split_member(member: &str) -> (String, String) {
-    match member.rsplit_once(':') {
+    match member.split_once(':') {
         Some((file, name)) if !file.is_empty() && !name.is_empty() => {
             (file.to_string(), name.to_string())
         }

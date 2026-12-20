@@ -177,9 +177,43 @@ fn restore_command(receipt: &Value) -> Option<String> {
     }
 }
 
+fn witness_elapsed_ms(value: &Value) -> Option<u64> {
+    ["worktree_witness", "witness"]
+        .iter()
+        .filter_map(|key| value.get(*key))
+        .filter(|witness| !witness.is_null())
+        .find_map(|witness| witness.get("elapsed_ms").and_then(Value::as_u64))
+}
+
+fn format_elapsed(ms: u64) -> String {
+    if ms >= 60_000 {
+        return format!("{}s", ms / 1000);
+    }
+    let seconds = ms as f64 / 1000.0;
+    if seconds >= 1.0 && (seconds * 10.0).round() % 10.0 == 0.0 {
+        format!("{}s", seconds.round() as u64)
+    } else {
+        format!("{seconds:.1}s")
+    }
+}
+
+fn attach_suite_time(mut oracle: Value, value: &Value) -> Value {
+    let Some(ms) = witness_elapsed_ms(value) else {
+        return oracle;
+    };
+    if let Some(object) = oracle.as_object_mut() {
+        object.insert("time_ms".to_string(), json!(ms));
+        object.insert("time".to_string(), json!(format_elapsed(ms)));
+        if ms > 60_000 {
+            object.insert("slow_suite".to_string(), json!(true));
+        }
+    }
+    oracle
+}
+
 fn oracle_from(receipt: &Value) -> Value {
     if receipt.get("semantics").and_then(Value::as_str) == Some("diff/v1") {
-        return json!({
+        return attach_suite_time(json!({
             "kind": "diff",
             "test": receipt.get("test"),
             "tests": receipt.get("tests"),
@@ -194,7 +228,7 @@ fn oracle_from(receipt: &Value) -> Value {
             "unchecked": receipt.get("unchecked"),
             "production_unchanged": receipt.get("production_unchanged"),
             "suite_cancelled": receipt.get("suite_cancelled"),
-        });
+        }), receipt);
     }
     if let Some(witness) = receipt
         .get("worktree_witness")
@@ -206,7 +240,7 @@ fn oracle_from(receipt: &Value) -> Value {
             .unwrap_or("")
             .trim()
             .to_string();
-        return json!({
+        return attach_suite_time(json!({
             "kind": "code",
             "test": receipt.get("test"),
             "test_source": receipt.get("test_source"),
@@ -222,9 +256,9 @@ fn oracle_from(receipt: &Value) -> Value {
             "coverage": receipt.get("coverage"),
             "content_witness": receipt.get("content_witness"),
             "new_surface": receipt.get("red_new_surface"),
-        });
+        }), receipt);
     }
-    json!({
+    attach_suite_time(json!({
         "kind": receipt.get("kind").and_then(Value::as_str).unwrap_or("content"),
         "test": receipt.get("test"),
         "test_source": receipt.get("test_source"),
@@ -235,11 +269,22 @@ fn oracle_from(receipt: &Value) -> Value {
         "shape": receipt.get("shape"),
         "suite_cancelled": receipt.get("suite_cancelled"),
         "witness": receipt.get("witness"),
-    })
+    }), receipt)
 }
 
 fn warning_rows(value: &Value) -> Vec<Value> {
     let mut rows = Vec::new();
+    if let Some(ms) = witness_elapsed_ms(value)
+        && ms > 60_000
+    {
+        rows.push(json!({
+            "code": "slow_suite",
+            "time_ms": ms,
+            "time": format_elapsed(ms),
+            "message": format!("the suite took {} (warning slow)", format_elapsed(ms)),
+            "next": "narrow the suite or test scope if the full run is not needed",
+        }));
+    }
     if let Some(warning) = value.get("warning").and_then(Value::as_str)
         && !warning.is_empty()
     {
@@ -1094,6 +1139,14 @@ fn append_report_text(content: String, report: &Value) -> String {
                 lines.push(format!("staging: {staging}"));
             }
         }
+        if let Some(time) = oracle.get("time").and_then(Value::as_str) {
+            let suffix = if oracle.get("slow_suite").and_then(Value::as_bool) == Some(true) {
+                " (warning slow)"
+            } else {
+                ""
+            };
+            lines.push(format!("time: {time}{suffix}"));
+        }
     }
     if let Some(rows) = report.get("change_impact").and_then(Value::as_array) {
         for row in rows.iter().take(3) {
@@ -1529,5 +1582,58 @@ mod tests {
         assert!(accepted.contains("(with fallback)"), "{accepted}");
         assert!(!accepted.contains("long fallback"), "{accepted}");
         assert!(accepted.len() < 260, "{accepted}");
+    }
+
+    #[test]
+    fn suite_time_is_reported_and_slow_runs_warn() {
+        let slow = json!({
+            "semantics": "content/v1",
+            "root": "/tmp/root",
+            "file": "src/lib.rs",
+            "kind": "rust",
+            "test": "cargo test",
+            "test_source": "derived",
+            "red": "assert",
+            "worktree_witness": {
+                "outcome": "passed",
+                "red_before": "confirmed",
+                "red_compile": false,
+                "after_failures": [],
+                "elapsed_ms": 62_000
+            }
+        });
+        let report = from_receipt(&slow);
+        assert_eq!(report["oracle"]["time_ms"], 62_000, "{report}");
+        assert_eq!(report["oracle"]["time"], "62s", "{report}");
+        assert_eq!(report["oracle"]["slow_suite"], true, "{report}");
+        let text = append_report_text(String::new(), &report);
+        assert!(text.contains("time: 62s (warning slow)"), "{text}");
+        let warnings = report["warnings"].as_array().expect("warnings");
+        assert!(
+            warnings.iter().any(|row| row["code"] == "slow_suite"),
+            "{warnings:?}"
+        );
+        let fast = json!({
+            "semantics": "content/v1",
+            "root": "/tmp/root",
+            "file": "src/lib.rs",
+            "kind": "rust",
+            "test": "cargo test",
+            "test_source": "derived",
+            "red": "assert",
+            "worktree_witness": {
+                "outcome": "passed",
+                "red_before": "confirmed",
+                "red_compile": false,
+                "after_failures": [],
+                "elapsed_ms": 1_500
+            }
+        });
+        let report = from_receipt(&fast);
+        assert_eq!(report["oracle"]["time"], "1.5s", "{report}");
+        assert!(report["oracle"].get("slow_suite").is_none(), "{report}");
+        let text = append_report_text(String::new(), &report);
+        assert!(text.contains("time: 1.5s"), "{text}");
+        assert!(!text.contains("warning slow"), "{text}");
     }
 }

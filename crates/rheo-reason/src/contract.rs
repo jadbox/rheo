@@ -188,8 +188,7 @@ pub fn body_of(source: &str, at: usize) -> Option<&str> {
 
 pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
     let masked = mask_noncode(source);
-    let needle = format!("fn {name}");
-    let at = masked.find(&needle)?;
+    let (at, _) = crate::code_source::function_range(source, name)?;
     let line = masked[..at].matches('\n').count() + 1;
     let open = masked[at..].find('{')? + at;
     let line_start = masked[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
@@ -6041,6 +6040,9 @@ pub fn derived_contract_cause(source: &str, name: &str) -> Result<DerivedContrac
 /// (`fn at_least_five_is_tested`) is a different function — a prefix is not
 /// the name.
 fn definition_offset(source: &str, name: &str) -> Option<usize> {
+    if name.contains("::") || name.contains('.') {
+        return crate::code_source::function_range(source, name).map(|(start, _)| start);
+    }
     let needle = format!("fn {name}");
     let mut found = None;
     for (at, _) in source.match_indices(&needle) {

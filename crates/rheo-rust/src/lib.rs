@@ -49,6 +49,10 @@ impl rheo_reason::adapter::CodeAdapter for RustAdapter {
         rheo_reason::adapter::library_function_slices(source)
     }
 
+    fn symbol_slices(&self, source: &str) -> Vec<(String, usize, usize)> {
+        rheo_reason::code_source::function_slices(source)
+    }
+
     fn failure_call(&self, block: &str) -> Option<String> {
         if let Some(at) = block.find("try!(") {
             let start = at + "try!(".len();
@@ -119,12 +123,11 @@ impl rheo_reason::adapter::CodeAdapter for RustAdapter {
         name: &str,
         path: &std::path::Path,
     ) -> Option<rheo_reason::adapter::ContractVerdict> {
-        let bare = name.rsplit('.').next().unwrap_or(name);
-        let doc = rheo_reason::adapter::documented_contract(source, bare)?;
+        let doc = rheo_reason::adapter::documented_contract(source, name)?;
         Some(rheo_reason::adapter::rust_contract_check(
             &doc,
             source,
-            bare,
+            name,
             &path.display().to_string(),
         ))
     }
@@ -148,7 +151,7 @@ impl rheo_reason::adapter::CodeAdapter for RustAdapter {
                 .find(|(known, _, _)| known == &name)
                 .map(|(_, before_start, before_end)| &before[*before_start..*before_end]);
             if Some(after_slice) != before_slice {
-                let bare = name.rsplit('.').next().unwrap_or(&name).to_string();
+                let bare = name.rsplit(['.', ':']).next().unwrap_or(&name).to_string();
                 if !changed.contains(&bare) {
                     changed.push(bare);
                 }

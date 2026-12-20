@@ -1638,3 +1638,27 @@ tier, scope, interval, or order level.
   Falsifiers: `operations` unit **17** (base + edits forwarding without
   snapshots), `rheo-host --lib diff_summary` **4** (large two-hunk delta,
   restore command); MCP dogfooded write for all three files.
+
+- `[x]` **V11.18 — Module-qualified and inline-test symbols.** First-class
+  symbols for nested modules and Rust tests (no LSP refactor verbs):
+  - `code_source::function_entries` qualifies functions inside inline modules
+    with their module path (`tests::checks`, `inner::deep::leaf`) while
+    preserving existing top-level and owner-qualified method names;
+    `function_slice`/`function_range`/`documented_contract` resolve exact
+    qualified names and a unique bare suffix, refusing duplicate bare names.
+  - `CodeAdapter::symbol_slices` adds all callable symbols including inline
+    tests for Rust while library gates keep production-only slices;
+    `read` outline/`function_hashes` and `grep` symbol grouping use the
+    symbol surface; `change` symbol lookup uses it; tests and nested module
+    functions work with symbol-scoped edits and `expect_hashes`
+    (`src/lib.rs:tests::total_counts`); key parsing now splits `path:name` on
+    the first colon so `::` names round-trip.
+  - Contract lookup (`documented_contract`, `body_facts`, contract verdict),
+    `entry_point`/`cfg_gated`, and test-change detection follow qualified
+    names; `rheo-host` read audits symbol slices in one pass.
+  Falsifiers: `rheo-reason --lib` **990** (module qualification, qualified
+  hash); `rheo-rust --lib` **162**; `rheo-code --lib` **153**; `rheo-host
+  --lib` **343** (qualified read/grep symbols); `operations` **17** (test and
+  module symbol edits + bare ambiguity); `mcp` **46** (tests::total_counts
+  preview/write with hash guard); clippy `-D warnings` clean for
+  `rheo-reason`, `rheo-rust`, `rheo-code`, `rheo-host`, `rheo-cli`.

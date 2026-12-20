@@ -335,34 +335,34 @@ thread_local! {
 /// A function annotated as a test (including inside `mod tests`) is called by
 /// the test harness, not production code.
 fn is_test_function(source: &str, name: &str) -> bool {
-    let needle = format!("fn {name}(");
-    source.match_indices(&needle).any(|(at, _)| {
-        let mut found = false;
-        for line in source[..at].lines().rev() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with("///") || line.starts_with("//!") {
-                continue;
-            }
-            if line.starts_with("#[") {
-                found |= line.contains("test");
-            } else {
-                break;
-            }
+    let Some((at, _)) = rheo_reason::adapter::rust_function_range(source, name) else {
+        return false;
+    };
+    let mut found = false;
+    for line in source[..at].lines().rev() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("///") || line.starts_with("//!") {
+            continue;
         }
-        found
-    })
+        if line.starts_with("#[") {
+            found |= line.contains("test");
+        } else {
+            break;
+        }
+    }
+    found
 }
 
 pub fn entry_point(source: &str, name: &str) -> bool {
     if is_test_function(source, name) {
         return true;
     }
-    let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
+    let Some((at, end)) = rheo_reason::adapter::rust_function_range(source, name) else {
         return false;
     };
     // A slice may carry its own attribute block, and a caller may see it
     // starting at `fn`: collect both.
-    let at = source.find(slice).unwrap_or(0);
+    let slice = &source[at..end];
     let above: String = source[..at]
         .lines()
         .rev()
@@ -410,10 +410,10 @@ pub fn entry_point(source: &str, name: &str) -> bool {
 /// target-specific, so the current target's deadness is unknown, never dead.
 /// `#[cfg(test)]` is the test boundary (`entry_point`), not a platform gate.
 pub fn cfg_gated(source: &str, name: &str) -> bool {
-    let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
+    let Some((at, end)) = rheo_reason::adapter::rust_function_range(source, name) else {
         return false;
     };
-    let at = source.find(slice).unwrap_or(0);
+    let slice = &source[at..end];
     let above: String = source[..at]
         .lines()
         .rev()

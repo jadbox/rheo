@@ -503,6 +503,8 @@ pub struct Witness {
     pub red_stderr_tail: String,
     pub before_timed_out: bool,
     pub after_timed_out: bool,
+    /// Total wall time of the executed oracle command(s), in milliseconds.
+    pub elapsed_ms: u64,
     pub outcome: WitnessOutcome,
     pub exit_code: Option<i32>,
     pub stdout_digest: String,
@@ -541,6 +543,7 @@ impl Witness {
             "red_stderr_tail": self.red_stderr_tail,
             "before_timed_out": self.before_timed_out,
             "after_timed_out": self.after_timed_out,
+            "elapsed_ms": self.elapsed_ms,
             "outcome": self.outcome.label(),
             "exit_code": self.exit_code,
             "stdout_digest": self.stdout_digest,
@@ -650,6 +653,10 @@ impl Witness {
                 .get("after_timed_out")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            elapsed_ms: value
+                .get("elapsed_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
             outcome: WitnessOutcome::from_label(
                 value
                     .get("outcome")
@@ -950,8 +957,8 @@ fn command_failed(
                 .filter(|name| !baseline_failures.contains(name))
                 .cloned()
                 .collect();
-            let failed = !new_failures.is_empty()
-                || (executed.exit_code != Some(0) && failures.is_empty());
+            let failed =
+                !new_failures.is_empty() || (executed.exit_code != Some(0) && failures.is_empty());
             (failed, new_failures)
         }
     }
@@ -998,6 +1005,7 @@ pub struct BeforeProbe {
     pub red_compile: bool,
     pub red_stderr_tail: String,
     pub red_timed_out: bool,
+    pub elapsed_ms: u64,
 }
 
 /// Capture baseline/red-before facts before a mutation is written.
@@ -1016,8 +1024,11 @@ pub fn probe_before(
     let mut red_compile = false;
     let mut red_stderr_tail = String::new();
     let mut red_timed_out = false;
+    let mut elapsed_ms = 0u64;
     if needs_before {
+        let started = Instant::now();
         let before_run = execute(before, spec)?;
+        elapsed_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
         let failures = failing_names(&before_run.stdout, &before_run.stderr);
         if baseline_failures.is_none() {
             baseline_vec = failures.clone();
@@ -1050,6 +1061,7 @@ pub fn probe_before(
         red_compile,
         red_stderr_tail,
         red_timed_out,
+        elapsed_ms,
     })
 }
 
@@ -1061,7 +1073,10 @@ pub fn finish_witness(
     probe: BeforeProbe,
 ) -> Result<Witness, String> {
     let after_digests = digest_map(after, &spec.paths)?;
+    let started = Instant::now();
     let executed = execute(after, spec)?;
+    let after_elapsed_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+    let elapsed_ms = probe.elapsed_ms.saturating_add(after_elapsed_ms);
     let observed_failures = failing_names(&executed.stdout, &executed.stderr);
     let (failed, failures) = command_failed(&executed, spec.baseline, &probe.baseline_failures);
     let mut outcome = if failed {
@@ -1111,6 +1126,7 @@ pub fn finish_witness(
         red_stderr_tail: probe.red_stderr_tail,
         before_timed_out: probe.red_timed_out,
         after_timed_out: executed.timed_out,
+        elapsed_ms,
         outcome,
         exit_code: executed.exit_code,
         stdout_digest: content_digest(executed.stdout.as_bytes()),
@@ -1161,6 +1177,7 @@ pub fn replay_witness(session: &ProjectSession, witness: &Witness) -> Result<Wit
         red_compile: witness.red_compile,
         red_stderr_tail: witness.red_stderr_tail.clone(),
         red_timed_out: witness.before_timed_out,
+        elapsed_ms: 0,
     };
     let replayed = finish_witness(session, session, &witness.spec, probe)?;
     if replayed.outcome != witness.outcome {

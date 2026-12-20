@@ -3567,6 +3567,26 @@ fn symbol_change_uses_hash_guard_impact_panel_and_ranked_hints() {
         .as_str()
         .expect("function hash")
         .to_string();
+    let outline_read = rheo_host::insight::read_report(
+        &dir,
+        "src/lib.rs",
+        &rheo_host::insight::ReadOptions::default(),
+    )
+    .expect("outline read");
+    let outline_names: Vec<&str> = outline_read["outline"]
+        .as_array()
+        .expect("outline")
+        .iter()
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    assert!(
+        outline_names.contains(&"tests::total_counts"),
+        "{outline_read}"
+    );
+    let test_hash = outline_read["function_hashes"]["tests::total_counts"]
+        .as_str()
+        .expect("test symbol hash")
+        .to_string();
     let root = dir.to_string_lossy().to_string();
     let after = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    let count = values.len();\n    count as i64\n}";
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -3612,6 +3632,34 @@ fn symbol_change_uses_hash_guard_impact_panel_and_ranked_hints() {
                 "write":true,
                 "root":root,
                 "expect_hashes":{"src/lib.rs:total":hash}
+            }}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":5,
+            "method":"tools/call",
+            "params":{"name":"change","arguments":{
+                "path":"src/lib.rs",
+                "symbol":"tests::total_counts",
+                "old_string":"assert_eq!(total(&[1, 2]), 2);",
+                "new_string":"let values = [1, 2];\n        assert_eq!(total(&values), 2);",
+                "write":false,
+                "root":root,
+                "expect_hashes":{"src/lib.rs:tests::total_counts":test_hash}
+            }}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":6,
+            "method":"tools/call",
+            "params":{"name":"change","arguments":{
+                "path":"src/lib.rs",
+                "symbol":"tests::total_counts",
+                "old_string":"assert_eq!(total(&[1, 2]), 2);",
+                "new_string":"let values = [1, 2];\n        assert_eq!(total(&values), 2);",
+                "write":true,
+                "root":root,
+                "expect_hashes":{"src/lib.rs:tests::total_counts":test_hash}
             }}
         }),
     ] {
@@ -3705,6 +3753,20 @@ fn symbol_change_uses_hash_guard_impact_panel_and_ranked_hints() {
         1,
         "symbol replacement must include the leading doc comment once: {after_file}"
     );
+    let test_preview = &responses[&5];
+    assert_eq!(test_preview["result"]["isError"], false, "{test_preview}");
+    let test_preview_text = test_preview["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        test_preview_text.contains("status: preview"),
+        "{test_preview_text}"
+    );
+    let test_write = &responses[&6];
+    assert_eq!(test_write["result"]["isError"], false, "{test_write}");
+    let final_file = std::fs::read_to_string(&lib).expect("written test lib");
+    assert!(final_file.contains("let values = [1, 2];"), "{final_file}");
+    assert!(final_file.contains("fn total_counts()"), "{final_file}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

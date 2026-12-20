@@ -16,17 +16,13 @@ pub use crate::code_source::{
     closes_char, code_mask, code_mask_without_templates, declares_unit, documented_contract,
     enclosing_owner_and_trait_at, enclosing_owner_at, function_range as rust_function_range,
     function_slice, has_block_brace, is_expression, library_function_names,
-    library_function_slices, matching_brace,
-    normalize_code, opens_regex, skip_regex, strip_block_comments, test_function_slices,
-    tests_source, without_tests,
+    library_function_slices, matching_brace, normalize_code, opens_regex, skip_regex,
+    strip_block_comments, test_function_slices, tests_source, without_tests,
 };
 pub use crate::contract::Verdict as ContractVerdict;
 pub use crate::contract::check_in_file as rust_contract_check;
 pub use crate::contract_py as py_contract;
 pub use crate::contract_ts as ts_contract;
-pub use crate::signature::{
-    Declared, Signature, SignatureRefusal, declared, from_declared, from_header, from_source,
-};
 pub use crate::optimize::Lexicon;
 pub use crate::prose::{
     Loop, arithmetic_sentence, arithmetic_sentence_right, clause_lead, composition_sentence,
@@ -40,16 +36,19 @@ pub use crate::prose::{
     split_statements, state_clause, threshold_sentence, utf8_slice_sentence, with_binders,
 };
 pub use crate::sequence::compound_place_clause;
+pub use crate::signature::{
+    Declared, Signature, SignatureRefusal, declared, from_declared, from_header, from_source,
+};
 pub use crate::spec::{
-    ComposedSpec, ConditionQuad, Effect, ExtractedGuard, Generated, Span, Spec, bridge_relation,
-    certify_body, certify_mechanism, condition_quad, extract_guard_sentence,
-    declared_signature, has_place_element, ident, is_binder_pattern, is_construction,
-    is_name_product, is_target_pattern, is_value_product, literal_kind, normalize_mechanism,
-    DeviceBody, DevicePlan, PlanLit, clause_subject, device_clause_plan, guard_clause_name,
-    guard_operator, pascal_case, plain_ident, project_composed, project_composed_with_verbs,
-    project_prose, project_request, project_request_with_signature,
-    render_prose, request_clause, request_clause_declared, request_spec, slot_name,
-    spec_sentences, state_guard, state_name, type_kind, unfence_code,
+    ComposedSpec, ConditionQuad, DeviceBody, DevicePlan, Effect, ExtractedGuard, Generated,
+    PlanLit, Span, Spec, bridge_relation, certify_body, certify_mechanism, clause_subject,
+    condition_quad, declared_signature, device_clause_plan, extract_guard_sentence,
+    guard_clause_name, guard_operator, has_place_element, ident, is_binder_pattern,
+    is_construction, is_name_product, is_target_pattern, is_value_product, literal_kind,
+    normalize_mechanism, pascal_case, plain_ident, project_composed, project_composed_with_verbs,
+    project_prose, project_request, project_request_with_signature, render_prose, request_clause,
+    request_clause_declared, request_spec, slot_name, spec_sentences, state_guard, state_name,
+    type_kind, unfence_code,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +128,12 @@ pub trait CodeAdapter: Sync {
             })
             .collect()
     }
+    /// Every callable symbol the read/edit surface may name, including inline
+    /// tests and nested modules where the language has them. Defaults to the
+    /// library function slices for adapters with no separate test scope.
+    fn symbol_slices(&self, source: &str) -> Vec<(String, usize, usize)> {
+        self.function_slices(source)
+    }
     /// The first fallible call in a loop block. Rust overrides this with
     /// propagation (`?` / `try!`); other adapters scan calls.
     fn failure_call(&self, block: &str) -> Option<String> {
@@ -161,7 +166,13 @@ pub trait CodeAdapter: Sync {
 
     fn function_line(&self, source: &str, name: &str) -> Option<usize> {
         let (start, _) = self.function_range(source, name)?;
-        Some(source[..start].bytes().filter(|byte| *byte == b'\n').count() + 1)
+        Some(
+            source[..start]
+                .bytes()
+                .filter(|byte| *byte == b'\n')
+                .count()
+                + 1,
+        )
     }
 
     fn function_line_range(&self, source: &str, name: &str) -> Option<(usize, usize)> {
@@ -234,7 +245,8 @@ pub use crate::arm_table::{ArmRow, ArmTable, enfold as enfold_arms};
 pub use crate::cegis::{
     Certificate as CegisCertificate, CostDelta, Guard, GuardJoin, GuardOp, JoinBody, JoinGuards,
     JoinShape, MathShape, Obligation, Shape, Synthesis, Theory, apply_synthesis, egraph_site,
-    join_site, math_site, guard_implies, satisfies as guard_satisfied, synthesize, table as synthesize_table,
+    guard_implies, join_site, math_site, satisfies as guard_satisfied, synthesize,
+    table as synthesize_table,
 };
 pub use crate::core_ir::{Atom, CoreIR, Loop as CoreLoop, Node as CoreNode};
 pub use crate::egraph::{EGraph, FusionGuards, Guards};
@@ -425,10 +437,7 @@ mod tests {
                 "expected refusal for {expression}"
             );
         }
-        assert_eq!(
-            spell_argmin_key("(x).abs()", "Rust").unwrap(),
-            "(x).abs()"
-        );
+        assert_eq!(spell_argmin_key("(x).abs()", "Rust").unwrap(), "(x).abs()");
     }
 
     #[test]

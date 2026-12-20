@@ -337,7 +337,7 @@ pub(crate) fn structured_units(
 pub(crate) fn key_hash(root: &Path, key: &str) -> Result<String, String> {
     let (path_text, unit) = if let Some((file, anchor)) = key.rsplit_once('#') {
         (file, Some((UnitKind::Section, anchor.to_string())))
-    } else if let Some((file, name)) = key.rsplit_once(':') {
+    } else if let Some((file, name)) = key.split_once(':') {
         let is_structured = matches!(
             Path::new(file).extension().and_then(|ext| ext.to_str()),
             Some("json" | "yaml" | "yml")
@@ -534,6 +534,14 @@ mod tests {
             }),
             "{units:?}"
         );
+        let code_file = dir.join("lib.rs");
+        fs::write(
+            &code_file,
+            "pub fn top() {}\n\nmod tests {\n    #[test]\n    fn checks() {}\n}\n",
+        )
+        .unwrap();
+        let qualified = key_hash(&dir, "lib.rs:tests::checks").expect("qualified function hash");
+        assert_eq!(qualified, hash_text("fn checks() {}"));
         let json_file = dir.join("config.json");
         fs::write(&json_file, "{\"stream\":{\"toroidal_period_m\":48}}\n").unwrap();
         let path_hash = key_hash(&dir, "config.json:$.stream.toroidal_period_m")

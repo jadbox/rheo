@@ -433,7 +433,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
             let slice_ranges: std::collections::BTreeMap<String, (usize, usize)> =
                 if adapter.has(Verb::Read) {
                     code_reader::reader(language)
-                        .function_slices(&source)
+                        .symbol_slices(&source)
                         .into_iter()
                         .map(|(name, start, end)| (name, (start, end)))
                         .collect()
@@ -480,7 +480,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     selected.sort_by_key(|function| function.line);
                     selected
                 } else {
-                    code_reader::audit(language, &source)
+                    symbol_audit(language, &source, &slice_ranges)
                 }
             } else {
                 Vec::new()
@@ -698,7 +698,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 if language == Language::Rust
                     && let Some(crate_dir) = cargo_root(&target)
                 {
-                    let bare = name.rsplit('.').next().unwrap_or(name);
+                    let bare = name.rsplit(['.', ':']).next().unwrap_or(name);
                     let covered = crate::update::covering_test(&crate_dir, bare);
                     insights.push(json!({
                         "kind": "coverage",
@@ -710,7 +710,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                         }
                     }));
                 }
-                let bare = name.rsplit('.').next().unwrap_or(name);
+                let bare = name.rsplit(['.', ':']).next().unwrap_or(name);
                 let refs: Vec<usize> = source
                     .lines()
                     .enumerate()
@@ -1212,16 +1212,44 @@ fn line_at(starts: &[usize], offset: usize) -> usize {
     }
 }
 
+/// Audit every symbol in `slice_ranges`. Rust explains each slice locally so
+/// qualified modules and tests keep the one-pass cost; other readers share
+/// their existing audit.
+fn symbol_audit(
+    language: Language,
+    source: &str,
+    slice_ranges: &std::collections::BTreeMap<String, (usize, usize)>,
+) -> Vec<code_reader::FunctionAudit> {
+    if language != Language::Rust {
+        return code_reader::audit(language, source);
+    }
+    let starts = line_starts(source);
+    slice_ranges
+        .iter()
+        .map(|(name, (start, end))| {
+            let slice = source.get(*start..*end).unwrap_or("");
+            let local = name.rsplit(['.', ':']).next().unwrap_or(name);
+            let sentence = code_reader::explain(language, slice, local);
+            let outcome = match &sentence {
+                Ok(text) => Ok(code_reader::contract_line(language, slice, local, text)),
+                Err(reason) => Err(reason.clone()),
+            };
+            code_reader::FunctionAudit {
+                name: name.clone(),
+                line: line_at(&starts, *start),
+                sentence,
+                outcome,
+            }
+        })
+        .collect()
+}
+
 /// One-pass function byte ranges for grep. This deliberately avoids the full
 /// explainer/check pass: a grep only needs the enclosing name, span, and a
 /// cheap first-line summary, not a semantic contract for every function in
 /// every matching file.
 fn function_ranges(language: Language, text: &str) -> Vec<(String, usize, usize, String)> {
-    let slices = if language == Language::Rust {
-        rheo_reason::code_source::function_slices(text)
-    } else {
-        code_reader::reader(language).function_slices(text)
-    };
+    let slices = code_reader::reader(language).symbol_slices(text);
     let starts = line_starts(text);
     slices
         .into_iter()
@@ -2033,6 +2061,60 @@ mod tests {
             if rg_available { "ripgrep" } else { "walk" },
             "{report}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_and_grep_include_qualified_test_and_module_symbols() {
+        let dir = scratch("qualified-symbols");
+        let source = "pub fn total() -> i64 { 1 }\n\nmod helper {\n    pub fn twice() -> i64 { 2 }\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_adds() {\n        assert_eq!(super::total(), 1);\n    }\n}\n";
+        std::fs::write(dir.join("lib.rs"), source).expect("write");
+        let report = read_report(&dir, "lib.rs", &ReadOptions::default()).expect("read");
+        let outline = report["outline"].as_array().expect("outline");
+        let names: Vec<&str> = outline
+            .iter()
+            .filter_map(|row| row["name"].as_str())
+            .collect();
+        assert!(names.contains(&"tests::total_adds"), "{outline:?}");
+        assert!(names.contains(&"helper::twice"), "{outline:?}");
+        assert!(
+            report["function_hashes"]["tests::total_adds"]
+                .as_str()
+                .is_some(),
+            "{report}"
+        );
+        assert!(
+            report["function_hashes"]["helper::twice"]
+                .as_str()
+                .is_some(),
+            "{report}"
+        );
+        let focused = read_report(
+            &dir,
+            "lib.rs",
+            &ReadOptions {
+                function: Some("tests::total_adds".to_string()),
+                ..ReadOptions::default()
+            },
+        )
+        .expect("focused read");
+        assert!(
+            focused["content"]
+                .as_str()
+                .unwrap_or("")
+                .contains("assert_eq!(super::total(), 1)"),
+            "{focused}"
+        );
+        assert!(
+            focused["function_hashes"]["tests::total_adds"]
+                .as_str()
+                .is_some(),
+            "{focused}"
+        );
+        let grep = grep_report(&dir, "total_adds", &GrepOptions::default()).expect("grep");
+        let file = &grep["files"][0];
+        assert_eq!(file["symbols"][0]["name"], "tests::total_adds", "{grep}");
+        assert_eq!(file["matches"][0]["role"], "test", "{grep}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

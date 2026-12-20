@@ -1490,7 +1490,7 @@ fn resolve_symbol_slice(source: &str, file: &Path, requested: &str) -> Result<Sy
             adapter.name
         )
     })?;
-    let slices = rheo_code::code_reader::function_slices(language, source);
+    let slices = rheo_code::code_reader::reader(language).symbol_slices(source);
     let exact: Vec<_> = slices
         .iter()
         .filter(|(name, _, _)| name == requested)
@@ -2172,7 +2172,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             schema: || (
                 json!({
                     "path": {"type": "string", "description": "File to write for a whole-file or symbol edit; omit for a patch or `edits`."},
-                    "symbol": {"type": "string", "description": "Function/symbol name (e.g. `total` or `A.get`; `src/lib.rs::total` also sets path). With `content`, replaces the function declaration/body slice; with `old_string`+`new_string`, scopes the replacement inside that symbol. Pair with `expect_hashes: {\"path:function\": hash}` from `read`."},
+                    "symbol": {"type": "string", "description": "Function/symbol name (e.g. `total`, `A.get`, `tests::name`, `mod::name`; `src/lib.rs::total` also sets path). With `content`, replaces the function declaration/body slice; with `old_string`+`new_string`, scopes the replacement inside that symbol. Pair with `expect_hashes: {\"path:function\": hash}` from `read`."},
                     "content": {"type": "string", "description": "Whole file, unified patch, or (with `symbol`) the replacement function declaration/body."},
                     "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`, or with `symbol` is scoped to that symbol. Must be unique unless `replace_all` is true. Misses report nearest lines."},
                     "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
@@ -3006,7 +3006,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
         let file = dir.join("lib.rs");
-        let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += *value;\n    }\n    sum\n}\n\npub struct A;\nimpl A {\n    pub fn get(&self) -> i64 { 1 }\n}\n\npub struct B;\nimpl B {\n    pub fn get(&self) -> i64 { 2 }\n}\n";
+        let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += *value;\n    }\n    sum\n}\n\npub struct A;\nimpl A {\n    pub fn get(&self) -> i64 { 1 }\n}\n\npub struct B;\nimpl B {\n    pub fn get(&self) -> i64 { 2 }\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_adds() {\n        assert_eq!(super::total(&[1, 2]), 3);\n    }\n}\n\nmod alpha {\n    pub fn shared() -> i64 { 1 }\n}\n\nmod beta {\n    pub fn shared() -> i64 { 2 }\n}\n";
         std::fs::write(&file, source).expect("write");
         let path = file.to_string_lossy().to_string();
         let proposed_from = |op: crate::operations::Operation| -> (String, Option<PathBuf>) {
@@ -3111,6 +3111,57 @@ mod tests {
         let error = duplicate.prepare_cli().expect_err("duplicate old");
         assert!(error.contains("matches 2 times"), "{error}");
         assert!(error.contains("line(s) 11, 16"), "{error}");
+
+        let op = parse(
+            "change",
+            &json!({
+                "path": path,
+                "symbol": "tests::total_adds",
+                "old_string": "3",
+                "new_string": "4"
+            }),
+        )
+        .expect("test symbol");
+        let (proposed, cleanup) = proposed_from(op);
+        assert!(
+            proposed.contains("assert_eq!(super::total(&[1, 2]), 4)"),
+            "{proposed}"
+        );
+        if let Some(cleanup) = cleanup {
+            let _ = std::fs::remove_file(cleanup);
+        }
+
+        let op = parse(
+            "change",
+            &json!({
+                "path": path,
+                "symbol": "alpha::shared",
+                "content": "pub fn shared() -> i64 { 9 }"
+            }),
+        )
+        .expect("module symbol");
+        let (proposed, cleanup) = proposed_from(op);
+        assert!(
+            proposed.contains("pub fn shared() -> i64 { 9 }"),
+            "{proposed}"
+        );
+        if let Some(cleanup) = cleanup {
+            let _ = std::fs::remove_file(cleanup);
+        }
+
+        let ambiguous_shared = parse(
+            "change",
+            &json!({"path": path, "symbol": "shared", "content": "pub fn shared() {}"}),
+        )
+        .expect("parse ambiguous module symbol");
+        let error = ambiguous_shared
+            .prepare_cli()
+            .expect_err("ambiguous module symbol");
+        assert!(error.contains("matches 2 functions"), "{error}");
+        assert!(
+            error.contains("alpha::shared") && error.contains("beta::shared"),
+            "{error}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

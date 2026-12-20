@@ -19,10 +19,12 @@ pub fn function_names(source: &str) -> Vec<String> {
 /// The name is the audit's name, so the tool cannot print a name it cannot
 /// then resolve: a name that occurs more than once is qualified by its owner
 /// (`Item.label`), because a bare duplicate silently drops a body. A name
-/// that occurs once stays bare (`get`), not `Store.get`.
+/// that occurs once stays bare (`get`), not `Store.get`. Functions inside
+/// inline modules always carry their module path (`tests::checks`).
 pub fn function_entries(source: &str) -> Vec<(String, usize)> {
     let code = crate::test_contract::code_only(source);
     let owners = owner_blocks(source);
+    let modules = module_blocks(source);
     let mut found: Vec<(String, usize)> = Vec::new();
     let mut from = 0usize;
     while let Some(at) = code[from..].find("fn ") {
@@ -54,7 +56,7 @@ pub fn function_entries(source: &str) -> Vec<(String, usize)> {
     }
     let mut out: Vec<(String, usize)> = Vec::new();
     for (name, at) in found {
-        let printed = if counts.get(&name).copied().unwrap_or(0) > 1 {
+        let mut printed = if counts.get(&name).copied().unwrap_or(0) > 1 {
             match enclosing_owner(&owners, at) {
                 Some(owner) => format!("{owner}.{name}"),
                 None => name,
@@ -62,6 +64,10 @@ pub fn function_entries(source: &str) -> Vec<(String, usize)> {
         } else {
             name
         };
+        let module = enclosing_module(&modules, at);
+        if !module.is_empty() {
+            printed = format!("{module}::{printed}");
+        }
         if !out.iter().any(|(known, _)| known == &printed) {
             out.push((printed, at));
         }
@@ -107,6 +113,74 @@ fn enclosing_owner(blocks: &[OwnerBlock], at: usize) -> Option<&str> {
         .filter(|block| block.open < at && at < block.close)
         .max_by_key(|block| block.open)
         .map(|block| block.name.as_str())
+}
+
+struct ModuleBlock {
+    name: String,
+    open: usize,
+    close: usize,
+}
+
+/// The module path containing `at`: `outer::inner` for a function inside
+/// inline modules, empty at file scope.
+fn enclosing_module(blocks: &[ModuleBlock], at: usize) -> String {
+    let mut containing: Vec<&ModuleBlock> = blocks
+        .iter()
+        .filter(|block| block.open < at && at < block.close)
+        .collect();
+    containing.sort_by_key(|block| block.open);
+    containing
+        .iter()
+        .map(|block| block.name.as_str())
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+/// Every inline `mod name { … }` block. Out-of-line `mod name;` declarations
+/// have no body here.
+fn module_blocks(source: &str) -> Vec<ModuleBlock> {
+    let mask = code_mask(source);
+    let mut out = Vec::new();
+    let mut from = 0usize;
+    while let Some(at) = keyword_at(source, &mask, "mod", from) {
+        from = at + 3;
+        let Some(name_start) = source[from..]
+            .char_indices()
+            .find(|(_, ch)| !ch.is_whitespace())
+            .map(|(offset, _)| from + offset)
+        else {
+            break;
+        };
+        let name: String = source[name_start..]
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        let after_name = name_start + name.len();
+        let Some(brace) = source[after_name..]
+            .char_indices()
+            .find(|(offset, ch)| {
+                let at = after_name + offset;
+                mask.get(at).copied().unwrap_or(false) && !ch.is_whitespace()
+            })
+            .map(|(offset, _)| after_name + offset)
+        else {
+            break;
+        };
+        if source.as_bytes().get(brace) != Some(&b'{') {
+            continue;
+        }
+        if let Some(close) = masked_brace(source, &mask, brace) {
+            out.push(ModuleBlock {
+                name,
+                open: brace,
+                close,
+            });
+        }
+    }
+    out
 }
 
 /// Every `impl`/`trait` block with the owner's printed name.
@@ -261,17 +335,11 @@ pub fn library_function_names(source: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every literal function with a body, including test helpers, parsed against
-/// one mask.
+/// Every literal function with a body, including tests and nested modules,
+/// parsed against one mask.
 pub fn function_slices(source: &str) -> Vec<(String, usize, usize)> {
     let mask = code_mask(source);
-    function_entries(source)
-        .into_iter()
-        .filter_map(|(name, at)| {
-            let slice = cut_function_masked(source, &mask, at)?;
-            Some((name, at, at + slice.len()))
-        })
-        .collect()
+    function_slices_masked(source, &mask, true)
 }
 
 /// Functions carrying a test attribute (`#[test]`, `#[tokio::test]`, …).
@@ -315,18 +383,28 @@ fn has_test_attribute(source: &str, at: usize) -> bool {
 /// name: on a large file that is quadratic (a 17k-line file took minutes).
 pub fn library_function_slices(source: &str) -> Vec<(String, usize, usize)> {
     let mask = code_mask(source);
-    library_function_slices_masked(source, &mask)
+    function_slices_masked(source, &mask, false)
 }
 
-fn library_function_slices_masked(source: &str, mask: &[bool]) -> Vec<(String, usize, usize)> {
-    let tests = cfg_test_ranges_masked(source, mask);
+fn function_slices_masked(
+    source: &str,
+    mask: &[bool],
+    include_tests: bool,
+) -> Vec<(String, usize, usize)> {
+    let excluded_tests = if include_tests {
+        Vec::new()
+    } else {
+        cfg_test_ranges_masked(source, mask)
+    };
     // A `fn` inside `macro_rules!` is template text, not a function: its body
     // is a fragment and its braces are the macro's.
     let templates = block_ranges_masked(source, mask, "macro_rules!");
     function_entries(source)
         .into_iter()
         .filter(|(_, at)| {
-            !tests.iter().any(|(start, end)| at >= start && at <= end)
+            !excluded_tests
+                .iter()
+                .any(|(start, end)| at >= start && at <= end)
                 && !templates
                     .iter()
                     .any(|(start, end)| at >= start && at <= end)
@@ -446,14 +524,32 @@ fn skip_generics(text: &str) -> Option<&str> {
     None
 }
 
+/// Resolve one printed name: exact first, then a unique module-suffix for a
+/// bare request. A duplicate bare name refuses instead of picking a body.
+fn function_entry(source: &str, name: &str) -> Option<(String, usize)> {
+    let entries = function_entries(source);
+    if let Some((printed, at)) = entries.iter().find(|(printed, _)| printed == name) {
+        return Some((printed.clone(), *at));
+    }
+    if name.contains('.') || name.contains("::") {
+        return None;
+    }
+    let suffix = format!("::{name}");
+    let mut matches = entries
+        .iter()
+        .filter(|(printed, _)| printed.ends_with(&suffix));
+    let (printed, at) = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some((printed.clone(), *at))
+}
+
 pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     // Resolve the printed name exactly: `Item.label` is the body inside
     // `Item`'s block, and a bare `label` that occurs twice is not a name the
     // audit prints, so it refuses instead of silently dropping a body.
-    let at = function_entries(source)
-        .into_iter()
-        .find(|(printed, _)| printed == name)?
-        .1;
+    let (_, at) = function_entry(source, name)?;
     cut_function(source, at)
 }
 
@@ -461,10 +557,7 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
 /// entry resolution as [`function_slice`], so a duplicate slice cannot move
 /// the range to an earlier body.
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
-    let at = function_entries(source)
-        .into_iter()
-        .find(|(printed, _)| printed == name)?
-        .1;
+    let (_, at) = function_entry(source, name)?;
     let slice = cut_function(source, at)?;
     Some((at, at + slice.len()))
 }
@@ -472,10 +565,7 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
 /// A function item: from its line start (including visibility, doc comments
 /// and attributes) through its closing brace.
 pub fn function_item<'a>(source: &'a str, name: &str) -> Option<&'a str> {
-    let at = function_entries(source)
-        .into_iter()
-        .find(|(printed, _)| printed == name)?
-        .1;
+    let (_, at) = function_entry(source, name)?;
     let start = item_start(source, at);
     let end = at + cut_function(source, at)?.len();
     Some(&source[start..end])
@@ -1123,7 +1213,7 @@ fn tidy(text: &str) -> String {
 /// The `///` block immediately above the function's own line. A blank line or
 /// an ordinary comment ends it; attributes are skipped.
 pub fn documented_contract(source: &str, name: &str) -> Option<String> {
-    let at = source.find(&format!("fn {name}("))?;
+    let (_, at) = function_entry(source, name)?;
     let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let mut doc = Vec::new();
     for line in source[..line_start].lines().rev() {
@@ -1232,6 +1322,60 @@ mod tests {
         assert!(function_slice(source, "Item.label").is_some_and(|slice| slice.contains("\"i\"")));
         assert!(
             function_slice(source, "Service.label").is_some_and(|slice| slice.contains("\"s\""))
+        );
+    }
+
+    #[test]
+    fn module_functions_are_qualified_and_resolvable() {
+        let source = "pub fn top() -> i64 { 1 }\n\nmod inner {\n    pub fn helper() -> i64 { 2 }\n\n    pub mod deep {\n        pub fn leaf() -> i64 { 3 }\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn checks() { assert_eq!(super::top(), 1); }\n}\n\nmod alpha {\n    /// Returns four.\n    pub fn shared() -> i64 { 4 }\n}\n\nmod beta {\n    pub fn shared() -> i64 { 5 }\n}\n";
+        let names = function_names(source);
+        assert_eq!(
+            names,
+            vec![
+                "top".to_string(),
+                "inner::helper".to_string(),
+                "inner::deep::leaf".to_string(),
+                "tests::checks".to_string(),
+                "alpha::shared".to_string(),
+                "beta::shared".to_string(),
+            ]
+        );
+        assert_eq!(
+            library_function_names(source),
+            vec![
+                "top".to_string(),
+                "inner::helper".to_string(),
+                "inner::deep::leaf".to_string(),
+                "alpha::shared".to_string(),
+                "beta::shared".to_string(),
+            ]
+        );
+        assert_eq!(
+            function_slices(source)
+                .into_iter()
+                .map(|(name, _, _)| name)
+                .collect::<Vec<_>>(),
+            names
+        );
+        assert!(
+            function_slice(source, "tests::checks")
+                .is_some_and(|slice| slice.contains("super::top()"))
+        );
+        assert!(
+            function_slice(source, "checks").is_some_and(|slice| slice.contains("super::top()"))
+        );
+        assert!(function_range(source, "tests::checks").is_some());
+        assert!(function_slice(source, "shared").is_none());
+        assert!(
+            function_slice(source, "alpha::shared").is_some_and(|slice| slice.contains("{ 4 }"))
+        );
+        assert!(
+            function_slice(source, "inner::deep::leaf")
+                .is_some_and(|slice| slice.contains("{ 3 }"))
+        );
+        assert_eq!(
+            documented_contract(source, "alpha::shared").as_deref(),
+            Some("Returns four.")
         );
     }
 
