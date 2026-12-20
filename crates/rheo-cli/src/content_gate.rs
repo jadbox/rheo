@@ -274,6 +274,7 @@ enum EditKind {
     Prose,
     Rust,
     Script(rheo_code::code_reader::Language),
+    Shell,
 }
 
 impl EditKind {
@@ -291,6 +292,7 @@ impl EditKind {
             "ts" | "tsx" | "js" | "mjs" | "cjs" => {
                 Ok(Self::Script(rheo_code::code_reader::Language::TypeScript))
             }
+            "sh" | "bash" => Ok(Self::Shell),
             "wgsl" => Err(
                 "heal: WGSL reads; the adapter has no write pass. Use `audit` or `check` \
                  (read-only), or edit the file outside Rheo."
@@ -298,7 +300,7 @@ impl EditKind {
             ),
             other => Err(format!(
                 "heal: --content on .{other} has no gate; use --claim (prose), \
-                 --goal (code), or --content on .json/.yaml/.md/.rs"
+                 --goal (code), or --content on .json/.yaml/.md/.rs/.py/.ts/.sh"
             )),
         }
     }
@@ -309,6 +311,7 @@ impl EditKind {
             Self::Prose => prose_content(file, content, options),
             Self::Rust => rust_content(file, content, options),
             Self::Script(language) => script_content(file, content, language, options),
+            Self::Shell => shell_content(file, content, options),
         }
     }
 }
@@ -475,6 +478,9 @@ fn structured_content(
     let mut suite_warning = None;
     let mut worktree_witness = None;
     if let Some(command) = suite.command.as_deref() {
+        let file_exists = Path::new(file).exists();
+        let effective_snapshot_files =
+            effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
         let verdict = run_document_oracle(
             &root,
             &relative,
@@ -483,7 +489,7 @@ fn structured_content(
             "structured-oracle",
             command,
             suite,
-            snapshot_files,
+            &effective_snapshot_files,
         )?;
         match &verdict {
             OracleVerdict::Failed { witness } => {
@@ -619,6 +625,63 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
 
 // ---------------------------------------------------------------- script
 
+/// Shell scripts have a syntax check but no function contract or suite; the
+/// syntax check is the whole gate.
+fn shell_content(
+    file: &str,
+    content: &str,
+    options: GateOptions<'_>,
+) -> Result<ExitCode, String> {
+    let before = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("heal: {file}: {error}")),
+    };
+    if before == content {
+        return refused(file, options.goal, "the content is unchanged", options.as_json);
+    }
+    if let Err(reason) = shell_syntax_check(content) {
+        return refused(
+            file,
+            options.goal,
+            &format!("bash syntax: {reason}"),
+            options.as_json,
+        );
+    }
+    syntax_only_content(file, content, &before, options, "shell")
+}
+
+fn shell_syntax_check(source: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut child = Command::new("bash")
+        .arg("-n")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("bash is required for the syntax gate: {error}"))?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or("bash has no stdin")?
+        .write_all(source.as_bytes())
+        .map_err(|error| format!("bash stdin: {error}"))?;
+    drop(child.stdin.take());
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("bash: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if reason.is_empty() {
+            "bash -n failed".to_string()
+        } else {
+            reason
+        })
+    }
+}
+
 /// A new script file has no tracked before-image to revert; the adapter's
 /// syntax check is the gate and the receipt says `red: none (syntax)`.
 #[allow(clippy::too_many_arguments)]
@@ -670,6 +733,11 @@ fn syntax_only_content(
         }
     };
     let existed = Path::new(file).exists();
+    if existed && !tracked_at_head(&root, &relative)? {
+        return Err(format!(
+            "heal: {file} is not tracked in HEAD; commit it first so the write gate has a clean before-image (for bootstrap scaffolding, use your native editor and run the suite)"
+        ));
+    }
     let write = crate::edit_gate::commit_file(
         &root,
         &relative,
@@ -904,6 +972,9 @@ fn script_content(
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
     let relative = relative_path(&root, file)?;
+    let file_exists = Path::new(file).exists();
+    let effective_snapshot_files =
+        effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
     let test = suite.command_for(&root, Path::new(file))?;
     let mut diffs = String::new();
     for name in &changed {
@@ -918,7 +989,7 @@ fn script_content(
         ));
     }
     let diff_summary = rheo_host::write_report::diff_summary(&diffs);
-    let preview_tree = tree_preview(&root, snapshot_files)?;
+    let preview_tree = tree_preview(&root, &effective_snapshot_files, file_exists)?;
     let preview_oracle = oracle_view(
         &test,
         suite.test_source(),
@@ -989,8 +1060,14 @@ fn script_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let tree = tree_state_for_write(&root, &relative, file, true, snapshot_files)?;
-    let worktree = gate_worktree(&root, content, snapshot_files)?;
+    let tree = tree_state_for_write(
+        &root,
+        &relative,
+        file,
+        file_exists,
+        &effective_snapshot_files,
+    )?;
+    let worktree = gate_worktree(&root, content, &effective_snapshot_files)?;
     let oracle = oracle_view(
         &test,
         suite.test_source(),
@@ -1782,13 +1859,16 @@ fn prose_content(
     let mut suite_warning = None;
     let mut worktree_witness = None;
     let mut tree_state = None;
+    let file_exists = Path::new(file).exists();
+    let effective_snapshot_files =
+        effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
     if let Some(command) = suite.command.as_deref() {
         let tree = tree_state_for_write(
             &root,
             &relative,
             file,
-            Path::new(file).exists(),
-            snapshot_files,
+            file_exists,
+            &effective_snapshot_files,
         )?;
         tree_state = Some(tree);
         let verdict = run_document_oracle(
@@ -1799,7 +1879,7 @@ fn prose_content(
             "doc-oracle",
             command,
             suite,
-            snapshot_files,
+            &effective_snapshot_files,
         )?;
         match &verdict {
             OracleVerdict::Failed { witness } => {
@@ -2141,6 +2221,9 @@ fn rust_content(
     .collect();
     let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
     let relative = relative_path(&root, file)?;
+    let file_exists = Path::new(file).exists();
+    let effective_snapshot_files =
+        effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
     let test = suite.command_for(&root, Path::new(file))?;
     let mut diff = String::new();
     for changed_name in &changed {
@@ -2170,7 +2253,7 @@ fn rust_content(
         &before,
         content,
     );
-    let preview_tree = tree_preview(&root, snapshot_files)?;
+    let preview_tree = tree_preview(&root, &effective_snapshot_files, file_exists)?;
     let preview_oracle = oracle_view(
         &test,
         suite.test_source(),
@@ -2262,7 +2345,13 @@ fn rust_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let tree = tree_state_for_write(&root, &relative, file, Path::new(file).exists(), snapshot_files)?;
+    let tree = tree_state_for_write(
+        &root,
+        &relative,
+        file,
+        file_exists,
+        &effective_snapshot_files,
+    )?;
     let Some(red) = red_content(&before, content) else {
         return refused(
             file,
@@ -2274,7 +2363,7 @@ fn rust_content(
     let existed = changed
         .iter()
         .any(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
-    let worktree = gate_worktree(&root, content, snapshot_files)?;
+    let worktree = gate_worktree(&root, content, &effective_snapshot_files)?;
     let oracle = oracle_view(
         &test,
         suite.test_source(),
@@ -2471,12 +2560,16 @@ fn coverage_content(
     } = options;
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
+    let relative = relative_path(&root, file)?;
+    let file_exists = Path::new(file).exists();
+    let effective_snapshot_files =
+        effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
     let test = suite.command_for(&root, Path::new(file))?;
     let kind = rheo_code::code_reader::adapter_for(Path::new(file))
         .and_then(|adapter| adapter.language)
         .map(|language| language.name().to_ascii_lowercase())
         .unwrap_or_else(|| "code".to_string());
-    let preview_tree = tree_preview(&root, snapshot_files)?;
+    let preview_tree = tree_preview(&root, &effective_snapshot_files, file_exists)?;
     let preview_oracle = oracle_view(
         &test,
         suite.test_source(),
@@ -2523,9 +2616,14 @@ fn coverage_content(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let relative = relative_path(&root, file)?;
-    let tree = tree_state_for_write(&root, &relative, file, Path::new(file).exists(), snapshot_files)?;
-    let worktree = gate_worktree(&root, content, snapshot_files)?;
+    let tree = tree_state_for_write(
+        &root,
+        &relative,
+        file,
+        file_exists,
+        &effective_snapshot_files,
+    )?;
+    let worktree = gate_worktree(&root, content, &effective_snapshot_files)?;
     let oracle = oracle_view(
         &test,
         suite.test_source(),
@@ -2654,9 +2752,16 @@ fn coverage_content(
 
 /// A file the contract/suite law does not judge: manifests, data, benches,
 /// examples, a build script. Named `unchecked` with a digest, never silent.
+fn is_shell_path(path: &str) -> bool {
+    matches!(
+        Path::new(path).extension().and_then(|extension| extension.to_str()),
+        Some("sh" | "bash")
+    )
+}
+
 fn unchecked_path(path: &str) -> bool {
     let prose = path.ends_with(".md") || path.ends_with(".txt");
-    if prose {
+    if prose || is_shell_path(path) {
         return false;
     }
     let gate = rheo_code::code_reader::adapter_for(Path::new(path))
@@ -2688,6 +2793,8 @@ fn next_step(reason: &str) -> Option<&'static str> {
         )
     } else if reason.contains("python syntax") {
         Some("fix the Python syntax named above; the file was not written")
+    } else if reason.contains("bash syntax") {
+        Some("fix the shell syntax named above; the file was not written")
     } else if reason.contains("the content is unchanged") {
         Some("edit the content before writing")
     } else if reason.contains("regressed") {
@@ -3245,16 +3352,44 @@ fn normalize_snapshot_files(
     Ok(files)
 }
 
-fn tree_preview(root: &Path, snapshot_files: &[String]) -> Result<serde_json::Value, String> {
+/// The explicit snapshot list plus the edited target itself when that target
+/// differs from HEAD. Other dirty files are never pulled in silently.
+fn effective_snapshot_files(
+    root: &Path,
+    relative: Option<&Path>,
+    file_exists: bool,
+    snapshot_files: &[String],
+) -> Result<Vec<String>, String> {
+    let mut files = normalize_snapshot_files(root, snapshot_files)?;
+    if let Some(relative) = relative
+        && file_exists
+        && dirty(root)?
+        && crate::worktree::path_dirty(root, relative)?
+    {
+        let normalized = relative.to_string_lossy().replace('\\', "/");
+        if !files.contains(&normalized) {
+            files.push(normalized);
+            files.sort();
+        }
+    }
+    Ok(files)
+}
+
+fn tree_preview(
+    root: &Path,
+    snapshot_files: &[String],
+    file_exists: bool,
+) -> Result<serde_json::Value, String> {
     if !dirty(root)? {
         return Ok(TreeState::Clean.to_json());
     }
     let files = normalize_snapshot_files(root, snapshot_files)?;
+    let apply = files.is_empty() && file_exists;
     Ok(json!({
         "state": if files.is_empty() { "dirty" } else { "dirty-snapshot" },
         "clean": false,
         "snapshot_files": files,
-        "apply": if files.is_empty() {
+        "apply": if apply {
             Some("the tree is dirty; pass snapshot_files (the working files to overlay) to write through the gate")
         } else {
             None
@@ -3278,7 +3413,7 @@ fn tree_state_for_write(
         return Ok(TreeState::Clean);
     }
     let files = normalize_snapshot_files(root, snapshot_files)?;
-    if files.is_empty() {
+    if files.is_empty() && file_exists {
         return Err(
             "heal: the tree has uncommitted changes; commit first, pass `snapshot_files` listing the working files to overlay explicitly (labelled non-clean), or use your native editor for untracked scaffolding"
                 .to_string(),
@@ -3287,7 +3422,7 @@ fn tree_state_for_write(
     Ok(TreeState::DirtySnapshot(files))
 }
 
-fn overlay_snapshot(root: &Path, worktree: &Path, snapshot_files: &[String]) -> Result<(), String> {
+pub(crate) fn overlay_snapshot(root: &Path, worktree: &Path, snapshot_files: &[String]) -> Result<(), String> {
     for relative in snapshot_files {
         let source = root.join(relative);
         let target = worktree.join(relative);
@@ -3398,7 +3533,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     // not require a clean tree, because the patch is the caller's working diff
     // and the gate applies it in its own worktree.
     if !write && !check {
-        let code = crate::diff_receipt::diff_receipt(
+        let code = crate::diff_receipt::diff_receipt_with_snapshot(
             patch_arg,
             root_arg,
             scopes,
@@ -3406,6 +3541,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             strict,
             false,
             as_json,
+            &snapshot,
         )?;
         if !as_json {
             println!("intent: {}", intent_label(intent));
@@ -3414,7 +3550,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(code));
     }
     // The receipt is the gate; a finding or a refusal stops the write.
-    let gate = crate::diff_receipt::diff_receipt(
+    let gate = crate::diff_receipt::diff_receipt_with_snapshot(
         patch_arg,
         root_arg,
         scopes,
@@ -3422,9 +3558,10 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         strict,
         true,
         false,
+        &snapshot,
     )?;
     if gate != 0 {
-        let code = crate::diff_receipt::diff_receipt(
+        let code = crate::diff_receipt::diff_receipt_with_snapshot(
             patch_arg,
             root_arg,
             scopes,
@@ -3432,6 +3569,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             strict,
             false,
             as_json,
+            &snapshot,
         )?;
         return Ok(ExitCode::from(code));
     }
@@ -3443,7 +3581,9 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     if files.is_empty() {
         return diff_refused(patch_arg, "the patch names no file", None, 1, as_json);
     }
-    if !check && base.is_none() && snapshot.is_empty() && dirty(&root)? {
+    let tree_dirty = dirty(&root)?;
+    let creates_only = files.iter().all(|path| !root.join(path).exists());
+    if !check && base.is_none() && snapshot.is_empty() && tree_dirty && !creates_only {
         return Err("heal: the tree has uncommitted changes; commit first, pass --base REV, or pass snapshot_files listing the working files to overlay explicitly (labelled non-clean)".to_string());
     }
     let rev = git_rev(&root, base.unwrap_or("HEAD"))?;
@@ -3477,14 +3617,13 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     }
     let worktree = Worktree::new(&root, &rev, "diff-write", &patch_text)?;
     link_local_inputs(&root, worktree.dir());
-    let extras: Vec<String> = snapshot
-        .iter()
-        .filter(|path| !files.contains(path))
-        .cloned()
-        .collect();
-    overlay_snapshot(&root, worktree.dir(), &extras)?;
+    overlay_snapshot(&root, worktree.dir(), &snapshot)?;
     let tree = if snapshot.is_empty() {
-        TreeState::Clean
+        if tree_dirty {
+            TreeState::DirtySnapshot(Vec::new())
+        } else {
+            TreeState::Clean
+        }
     } else {
         TreeState::DirtySnapshot(snapshot.clone())
     };
@@ -3502,6 +3641,20 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             path.clone(),
             fs::read_to_string(worktree.dir().join(path)).ok(),
         );
+    }
+    for path in &files {
+        if is_shell_path(path)
+            && let Some(Some(source)) = after.get(path)
+            && let Err(reason) = shell_syntax_check(source)
+        {
+            return diff_refused(
+                patch_arg,
+                &format!("{path}: bash syntax: {reason}"),
+                None,
+                1,
+                as_json,
+            );
+        }
     }
     // The changed production functions, excluding test files.
     let mut changed: Vec<(String, String)> = Vec::new();
@@ -3722,8 +3875,11 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         }
     });
     let coverage = production_unchanged && changed.is_empty() && goal.is_none();
+    let shell_only = files.iter().all(|path| is_shell_path(path));
     let mut red_kind = if tests.is_empty() && !unchecked.is_empty() {
         "none (no suite; unchecked only)"
+    } else if tests.is_empty() && shell_only {
+        "none (syntax)"
     } else if tests.is_empty() {
         "none (prose)"
     } else if coverage {
@@ -4243,6 +4399,8 @@ mod tests {
             EditKind::Script(rheo_code::code_reader::Language::TypeScript)
         );
         assert_eq!(EditKind::classify("a.md").unwrap(), EditKind::Prose);
+        assert_eq!(EditKind::classify("a.sh").unwrap(), EditKind::Shell);
+        assert_eq!(EditKind::classify("a.bash").unwrap(), EditKind::Shell);
         assert_eq!(EditKind::classify("a.json").unwrap(), EditKind::Structured("json"));
         assert_eq!(EditKind::classify("a.yml").unwrap(), EditKind::Structured("yaml"));
         assert!(EditKind::classify("a.wgsl").unwrap_err().contains("has no write pass"));

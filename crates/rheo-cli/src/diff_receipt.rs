@@ -50,6 +50,7 @@ impl DiffReport {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn diff_receipt(
     patch_arg: &str,
     root_arg: Option<&str>,
@@ -58,6 +59,25 @@ pub(crate) fn diff_receipt(
     strict: bool,
     quiet: bool,
     as_json: bool,
+) -> Result<u8, String> {
+    diff_receipt_with_snapshot(
+        patch_arg, root_arg, scopes, base, strict, quiet, as_json, &[],
+    )
+}
+
+/// The same receipt with explicit working-tree snapshot files overlaid on the
+/// detached base worktree before the patch applies. A generated `change`
+/// patch is based on the working files, so its dirty targets arrive here.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn diff_receipt_with_snapshot(
+    patch_arg: &str,
+    root_arg: Option<&str>,
+    scopes: &[String],
+    base: Option<&str>,
+    strict: bool,
+    quiet: bool,
+    as_json: bool,
+    snapshot_files: &[String],
 ) -> Result<u8, String> {
     let patch_text = if patch_arg == "-" {
         let mut text = String::new();
@@ -81,6 +101,7 @@ pub(crate) fn diff_receipt(
     }
     let rev = git_rev(&root, base)?;
     let worktree = Worktree::new(&root, &rev, "diff", &patch_text)?;
+    crate::content_gate::overlay_snapshot(&root, worktree.dir(), snapshot_files)?;
     let files = patch.paths();
     let added: BTreeMap<String, Vec<usize>> = patch
         .files

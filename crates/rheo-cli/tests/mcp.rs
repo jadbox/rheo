@@ -1230,6 +1230,16 @@ fn rheo_write_advertises_the_patch_shape() {
         "array",
         "{write}"
     );
+    assert_eq!(
+        write["inputSchema"]["properties"]["edits"]["type"],
+        "array",
+        "{write}"
+    );
+    assert_eq!(
+        write["inputSchema"]["properties"]["create"]["type"],
+        "boolean",
+        "{write}"
+    );
     for absent in ["target", "lossy", "document", "prompt"] {
         assert!(
             write["inputSchema"]["properties"].get(absent).is_none(),
@@ -3085,4 +3095,319 @@ fn read_only_ask_refuses_build_and_publishes_tool_annotations() {
         "read-only ask must not create the build target"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn change_edits_transact_multiple_files_create_files_and_gate_shell() {
+    let dir = git_crate("multi-edit");
+    let lib = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&lib).expect("lib");
+    let root = dir.to_string_lossy().to_string();
+    let arguments = json!({
+        "root": root,
+        "red_before": "required",
+        "edits": [
+            {
+                "path": "src/lib.rs",
+                "old_string": "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64\n}",
+                "new_string": "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}"
+            },
+            {
+                "path": "src/lib.rs",
+                "old_string": "assert_eq!(super::total(&[1, 2]), 2);",
+                "new_string": "assert_eq!(super::total(&[1, 2]), 3);"
+            },
+            {
+                "path": "tests/smoke.rs",
+                "create": true,
+                "content": "#[test]\nfn smoke() {\n    assert_eq!(mcp_content_fixture::total(&[1, 2]), 3);\n}\n"
+            },
+            {
+                "path": "scripts/audit.sh",
+                "create": true,
+                "content": "#!/usr/bin/env bash\nset -eu\necho ok\n"
+            }
+        ]
+    });
+    let mut preview_arguments = arguments.clone();
+    preview_arguments["write"] = json!(false);
+    let run = |id: u32, args: &Value| -> Value {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .env("RHEO_MCP_LOG", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":id,"method":"tools/call",
+                "params":{"name":"change","arguments":args}
+            })
+        )
+        .expect("request");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+            .find(|response| response["id"] == id)
+            .expect("response")
+    };
+    let preview = run(1, &preview_arguments);
+    assert_eq!(preview["result"]["isError"], false, "{preview}");
+    assert_eq!(
+        std::fs::read_to_string(&lib).expect("lib"),
+        before,
+        "a multi-edit preview must not write"
+    );
+    assert!(!dir.join("tests/smoke.rs").exists());
+    assert!(!dir.join("scripts/audit.sh").exists());
+
+    let mut write_arguments = arguments;
+    write_arguments["write"] = json!(true);
+    let write = run(2, &write_arguments);
+    let result = &write["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    let structured = &result["structuredContent"];
+    assert_eq!(structured["status"], "written", "{structured}");
+    assert!(
+        structured["report"]["impact"]["files"]
+            .as_array()
+            .is_some_and(|files| files.len() == 3),
+        "{structured}"
+    );
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("written: 3 files"), "{text}");
+    assert!(text.contains("--- rheo report ---"), "{text}");
+    assert!(
+        std::fs::read_to_string(&lib)
+            .expect("lib")
+            .contains("values.iter().sum()"),
+        "{text}"
+    );
+    assert!(
+        dir.join("tests/smoke.rs").is_file(),
+        "multi-edit must create the new test file: {text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("scripts/audit.sh")).expect("shell"),
+        "#!/usr/bin/env bash\nset -eu\necho ok\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn change_edits_refuses_a_bad_edit_without_partial_writes() {
+    let dir = git_crate("multi-edit-refuse");
+    let lib = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&lib).expect("lib");
+    let response = {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .env("RHEO_MCP_LOG", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"change","arguments":{
+                    "root": dir.to_string_lossy(),
+                    "write": true,
+                    "edits": [
+                        {"path": "src/lib.rs", "old_string": "values.len() as i64", "new_string": "values.iter().sum()"},
+                        {"path": "src/lib.rs", "old_string": "does not exist", "new_string": "x"},
+                        {"path": "new.md", "content": "# New\n"}
+                    ]
+                }}
+            })
+        )
+        .expect("request");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+            .find(|response| response["id"] == 1)
+            .expect("response")
+    };
+    assert_eq!(response["result"]["isError"], true, "{response}");
+    assert_eq!(std::fs::read_to_string(&lib).expect("lib"), before);
+    assert!(!dir.join("new.md").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn change_edits_auto_snapshots_a_dirty_target() {
+    let dir = git_crate("multi-edit-dirty");
+    let lib = dir.join("src/lib.rs");
+    let dirty = "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64 + 0\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn count() {\n        assert_eq!(super::total(&[1, 2]), 2);\n    }\n}\n";
+    std::fs::write(&lib, dirty).expect("dirty target");
+    let response = {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .env("RHEO_MCP_LOG", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"change","arguments":{
+                    "root": dir.to_string_lossy(),
+                    "write": true,
+                    "edits": [
+                        {
+                            "path": "src/lib.rs",
+                            "old_string": "/// Returns the number of values.\npub fn total(values: &[i64]) -> i64 {\n    values.len() as i64 + 0\n}",
+                            "new_string": "/// Returns the sum of the values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}"
+                        },
+                        {
+                            "path": "src/lib.rs",
+                            "old_string": "assert_eq!(super::total(&[1, 2]), 2);",
+                            "new_string": "assert_eq!(super::total(&[1, 2]), 3);"
+                        }
+                    ]
+                }}
+            })
+        )
+        .expect("request");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+            .find(|response| response["id"] == 1)
+            .expect("response")
+    };
+    let result = &response["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    let structured = &result["structuredContent"];
+    assert_eq!(structured["status"], "written", "{structured}");
+    assert_eq!(
+        structured["report"]["accepted"]["oracle"]["tree"]["state"], "dirty-snapshot",
+        "{structured}"
+    );
+    let written = std::fs::read_to_string(&lib).expect("lib");
+    assert!(written.contains("values.iter().sum()"), "{written}");
+    assert!(written.contains("total(&[1, 2]), 3"), "{written}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn change_edits_refuses_bad_shell_syntax_without_partial_writes() {
+    let dir = git_crate("multi-edit-shell-refuse");
+    let lib = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&lib).expect("lib");
+    let response = {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .env("RHEO_MCP_LOG", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"change","arguments":{
+                    "root": dir.to_string_lossy(),
+                    "write": true,
+                    "edits": [
+                        {"path": "src/lib.rs", "old_string": "values.len() as i64", "new_string": "values.iter().sum()"},
+                        {"path": "scripts/bad.sh", "create": true, "content": "if true; then\n"}
+                    ]
+                }}
+            })
+        )
+        .expect("request");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+            .find(|response| response["id"] == 1)
+            .expect("response")
+    };
+    assert_eq!(response["result"]["isError"], true, "{response}");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("bash syntax"), "{text}");
+    assert_eq!(std::fs::read_to_string(&lib).expect("lib"), before);
+    assert!(!dir.join("scripts/bad.sh").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn change_create_refuses_an_existing_file() {
+    let dir = git_crate("create-guard");
+    let lib = dir.join("src/lib.rs");
+    let before = std::fs::read_to_string(&lib).expect("lib");
+    let response = {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["mcp", "serve"])
+            .env("RHEO_MCP_LOG", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rheo-mcp");
+        let mut stdin = child.stdin.take().expect("stdin");
+        writeln!(
+            stdin,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"change","arguments":{
+                    "root": dir.to_string_lossy(),
+                    "path": "src/lib.rs",
+                    "content": "pub fn replaced() {}\n",
+                    "create": true,
+                    "write": true
+                }}
+            })
+        )
+        .expect("request");
+        drop(stdin);
+        let output = child.wait_with_output().expect("mcp output");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+            .find(|response| response["id"] == 1)
+            .expect("response")
+    };
+    assert_eq!(response["result"]["isError"], true, "{response}");
+    assert!(
+        response["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("create refused")),
+        "{response}"
+    );
+    assert_eq!(std::fs::read_to_string(&lib).expect("lib"), before);
+    let _ = std::fs::remove_dir_all(&dir);
 }

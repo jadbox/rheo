@@ -1122,3 +1122,137 @@ fn a_python_syntax_error_is_refused() {
     assert!(!target.exists(), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_shell_script_is_syntax_gated() {
+    let dir = repo("shell-write", "pub fn f() -> i64 { 1 }\n");
+    let target = dir.join("scripts/check.sh");
+    let proposal = dir.join("check.sh");
+    let good = "#!/usr/bin/env bash\nset -eu\necho \"ok\"\n";
+    fs::write(&proposal, good).expect("proposal");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            target.to_str().expect("target"),
+            "--from",
+            proposal.to_str().expect("proposal"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("syntax ok"), "{text}");
+    assert_eq!(fs::read_to_string(&target).expect("script"), good);
+
+    fs::write(&proposal, "if true; then\n").expect("bad proposal");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            target.to_str().expect("target"),
+            "--from",
+            proposal.to_str().expect("proposal"),
+            "--write",
+        ])
+        .output()
+        .expect("heal bad");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("bash syntax"), "{text}");
+    assert_eq!(
+        fs::read_to_string(&target).expect("script"),
+        good,
+        "a syntax refusal must not overwrite the script"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_dirty_target_is_auto_snapshotted_without_extra_flags() {
+    let dir = repo("auto-snapshot", COUNT);
+    fs::write(
+        dir.join("src/lib.rs"),
+        format!("{COUNT}\n// dirty working edit\n"),
+    )
+    .expect("dirty target");
+    let after = dir.join("after.rs");
+    fs::write(&after, SUM).expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            dir.join("src/lib.rs").to_str().expect("file"),
+            "--from",
+            after.to_str().expect("after"),
+            "--goal",
+            "returns the sum of values",
+            "--write",
+            "--json",
+        ])
+        .output()
+        .expect("heal");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let written: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(written["status"], "written", "{written}");
+    assert_eq!(written["tree"]["state"], "dirty-snapshot", "{written}");
+    assert_eq!(written["tree"]["snapshot_files"][0], "src/lib.rs", "{written}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        SUM
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_test_file_is_created_on_a_dirty_tree_without_snapshot_files() {
+    let dir = repo("new-test-dirty", COUNT);
+    fs::write(dir.join("src/extra.rs"), "pub fn extra() -> i64 { 1 }\n").expect("extra");
+    assert!(git(&dir, &["add", "."]).status.success());
+    assert!(
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "extra",
+            ],
+        )
+        .status
+        .success()
+    );
+    fs::write(dir.join("src/extra.rs"), "pub fn extra() -> i64 { 2 }\n").expect("dirty extra");
+    let target = dir.join("tests/smoke.rs");
+    let proposal = dir.join("smoke.rs");
+    fs::write(
+        &proposal,
+        "#[test]\nfn smoke() {\n    assert_eq!(content_gate_fixture::total(&[1, 2]), 2);\n}\n",
+    )
+    .expect("smoke");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            target.to_str().expect("target"),
+            "--from",
+            proposal.to_str().expect("proposal"),
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(target.is_file(), "{text}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/extra.rs")).expect("extra"),
+        "pub fn extra() -> i64 { 2 }\n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

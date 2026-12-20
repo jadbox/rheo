@@ -6,7 +6,8 @@
 //! invocation is built from that typed request, not hand-assembled strings.
 
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 
 /// An explicit MCP write suite is cancelled after this default limit per
 /// witness run (red-before and after, three minutes each, enough for a Rust
@@ -77,10 +78,23 @@ pub(crate) struct EditArgs {
     pub suite: Option<String>,
     pub red_before: String,
     pub root: Option<String>,
+    pub edits: Vec<EditOp>,
+    pub create: bool,
     pub is_patch: bool,
     pub write: bool,
     pub suggest: bool,
     pub json: bool,
+}
+
+/// One item in a multi-file `change` transaction.
+#[derive(Clone, Debug)]
+pub(crate) struct EditOp {
+    pub path: String,
+    pub content: Option<String>,
+    pub old_string: Option<String>,
+    pub new_string: Option<String>,
+    pub replace_all: bool,
+    pub create: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -210,6 +224,15 @@ impl Operation {
 
     pub(crate) fn prepare_cli(&self) -> Result<(Vec<String>, Option<PathBuf>), String> {
         if let Self::Edit(args) = self {
+            if !args.edits.is_empty() {
+                return prepare_multi_edit(args);
+            }
+            let path = args.path.clone().unwrap_or_default();
+            if args.create && !args.is_patch && !path.is_empty() && Path::new(&path).exists() {
+                return Err(format!(
+                    "create refused: {path} already exists; omit create or edit it"
+                ));
+            }
             let content = match (&args.old_string, &args.new_string) {
                 (Some(old), Some(new)) => {
                     let path = args
@@ -238,7 +261,7 @@ impl Operation {
                 _ => args.content.clone(),
             };
             let proposed = content_file(&content)?;
-            let cli = if args.is_patch {
+            let mut cli = if args.is_patch {
                 let mut out = vec![
                     "heal".to_string(),
                     "--diff".to_string(),
@@ -271,7 +294,6 @@ impl Operation {
                 out.push(args.red_before.clone());
                 out
             } else {
-                let path = args.path.clone().unwrap_or_default();
                 let mut out = vec![
                     "heal".to_string(),
                     path,
@@ -299,7 +321,6 @@ impl Operation {
                 out.push(args.red_before.clone());
                 out
             };
-            let mut cli = cli;
             for snapshot in &args.snapshot_files {
                 cli.push("--snapshot-file".to_string());
                 cli.push(snapshot.clone());
@@ -698,18 +719,8 @@ fn optional_roles(arguments: &Value) -> Option<String> {
     (!roles.is_empty()).then(|| roles.join(","))
 }
 
-fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
-    // Content, old_string, and new_string keep trailing newlines and
-    // indentation verbatim: trimming them rewrites the file.
-    let content_arg = text(arguments, "content").map(str::to_string);
-    let old_string = text(arguments, "old_string")
-        .or_else(|| text(arguments, "old"))
-        .map(str::to_string);
-    let new_string = text(arguments, "new_string")
-        .or_else(|| text(arguments, "new"))
-        .map(str::to_string);
-    let replace_all = optional_bool(arguments, "replace_all");
-    let snapshot_files = arguments
+fn parse_snapshot_files(arguments: &Value) -> Vec<String> {
+    arguments
         .get("snapshot_files")
         .and_then(Value::as_array)
         .map(|rows| {
@@ -720,7 +731,139 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
                 .map(str::to_string)
                 .collect::<Vec<_>>()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn parse_red_before(arguments: &Value) -> Result<String, String> {
+    let red_before = optional_text(arguments, "red_before")
+        .unwrap_or_else(|| "optional".to_string())
+        .trim()
+        .to_ascii_lowercase();
+    if !matches!(red_before.as_str(), "optional" | "required") {
+        return Err(format!(
+            "`red_before` must be optional or required; got `{red_before}`"
+        ));
+    }
+    Ok(red_before)
+}
+
+fn parse_edit_op(value: &Value, index: usize) -> Result<EditOp, String> {
+    let label = format!("edits[{index}]");
+    let object = value
+        .as_object()
+        .ok_or_else(|| format!("{label} must be an object"))?;
+    let path = optional_text(value, "path")
+        .ok_or_else(|| format!("{label}: `path` is required"))?;
+    let content = object
+        .get("content")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let old_string = object
+        .get("old_string")
+        .or_else(|| object.get("old"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let new_string = object
+        .get("new_string")
+        .or_else(|| object.get("new"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let create = optional_bool(value, "create");
+    let replace_all = optional_bool(value, "replace_all");
+    if content.is_some() && (old_string.is_some() || new_string.is_some()) {
+        return Err(format!(
+            "{label}: give `content` or `old_string`+`new_string`, not both"
+        ));
+    }
+    if old_string.is_some() != new_string.is_some() {
+        return Err(format!(
+            "{label}: `old_string` and `new_string` must be given together"
+        ));
+    }
+    if old_string.as_deref() == Some("") {
+        return Err(format!("{label}: `old_string` cannot be empty"));
+    }
+    if old_string.is_none() && new_string.is_none() && content.is_none() {
+        return Err(format!(
+            "{label}: `content` is required, or give `old_string` and `new_string`"
+        ));
+    }
+    if create && old_string.is_some() {
+        return Err(format!(
+            "{label}: `create` applies to a whole-file `content` edit"
+        ));
+    }
+    Ok(EditOp {
+        path,
+        content,
+        old_string,
+        new_string,
+        replace_all,
+        create,
+    })
+}
+
+fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
+    let edits = match arguments.get("edits") {
+        None => Vec::new(),
+        Some(Value::Array(rows)) => {
+            if rows.is_empty() {
+                return Err("`edits` cannot be empty".to_string());
+            }
+            for key in [
+                "path", "content", "old_string", "old", "new_string", "new",
+            ] {
+                if arguments.get(key).is_some() {
+                    return Err(format!("give `edits` or top-level `{key}`, not both"));
+                }
+            }
+            if optional_text(arguments, "base").is_some() {
+                return Err("`base` applies to a patch; omit it for `edits`".to_string());
+            }
+            rows.iter()
+                .enumerate()
+                .map(|(index, row)| parse_edit_op(row, index))
+                .collect::<Result<Vec<_>, _>>()?
+        }
+        Some(_) => return Err("`edits` must be an array of edit objects".to_string()),
+    };
+    if !edits.is_empty() {
+        return Ok(EditArgs {
+            path: None,
+            content: String::new(),
+            old_string: None,
+            new_string: None,
+            replace_all: false,
+            snapshot_files: parse_snapshot_files(arguments),
+            goal: optional_text(arguments, "goal"),
+            intent: optional_text(arguments, "intent"),
+            base: None,
+            suite: optional_text(arguments, "suite"),
+            red_before: parse_red_before(arguments)?,
+            root: optional_text(arguments, "root"),
+            edits,
+            create: false,
+            is_patch: false,
+            write: true,
+            suggest: arguments
+                .get("suggest")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            json: false,
+        });
+    }
+    // Content, old_string, and new_string keep trailing newlines and
+    // indentation verbatim: trimming them rewrites the file.
+    let content_arg = text(arguments, "content").map(str::to_string);
+    let old_string = text(arguments, "old_string")
+        .or_else(|| text(arguments, "old"))
+        .map(str::to_string);
+    let new_string = text(arguments, "new_string")
+        .or_else(|| text(arguments, "new"))
+        .map(str::to_string);
+    let replace_all = optional_bool(arguments, "replace_all");
+    let create = optional_bool(arguments, "create");
+    let snapshot_files = parse_snapshot_files(arguments);
     let path = optional_text(arguments, "path");
     let base = optional_text(arguments, "base");
     if content_arg.is_some() && (old_string.is_some() || new_string.is_some()) {
@@ -733,20 +876,15 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         return Err("`old_string` cannot be empty".to_string());
     }
     if old_string.is_none() && new_string.is_none() && content_arg.is_none() {
-        return Err("`content` is required, or give `old_string` and `new_string` with `path`".to_string());
+        return Err("`content` is required, or give `old_string` and `new_string` with `path`, or give `edits`".to_string());
+    }
+    if create && old_string.is_some() {
+        return Err("`create` applies to a whole-file write; omit old_string/new_string".to_string());
     }
     if (old_string.is_some() || new_string.is_some()) && base.is_some() {
         return Err("`base` applies to a patch; omit it for an old/new replacement".to_string());
     }
-    let red_before = optional_text(arguments, "red_before")
-        .unwrap_or_else(|| "optional".to_string())
-        .trim()
-        .to_ascii_lowercase();
-    if !matches!(red_before.as_str(), "optional" | "required") {
-        return Err(format!(
-            "`red_before` must be optional or required; got `{red_before}`"
-        ));
-    }
+    let red_before = parse_red_before(arguments)?;
     let content = content_arg.unwrap_or_default();
     let is_patch = old_string.is_none()
         && (content.trim_start().starts_with("diff --git ")
@@ -755,6 +893,9 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
                 .next()
                 .is_some_and(|line| line.trim_start().starts_with("--- ")));
     if is_patch {
+        if create {
+            return Err("`create` applies to a whole-file write, not a patch".to_string());
+        }
         // A patch names its own files; a redundant `path` is ignored.
     } else {
         if base.is_some() {
@@ -777,6 +918,8 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         suite: optional_text(arguments, "suite"),
         red_before,
         root: optional_text(arguments, "root"),
+        edits: Vec::new(),
+        create,
         is_patch,
         write: true,
         suggest: arguments
@@ -800,6 +943,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             || probe.get("old").is_some()
             || probe.get("new_string").is_some()
             || probe.get("new").is_some()
+            || probe.get("edits").is_some()
         {
             "edit"
         } else if probe.get("document").is_some() || probe.get("prompt").is_some() {
@@ -808,7 +952,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             "optimize"
         } else {
             return Err(
-                "`change` needs `content` (whole file or patch) or `old_string`+`new_string`; use `optimize` or `generate_code` for their writes"
+                "`change` needs `content` (whole file or patch), `old_string`+`new_string`, or `edits`; use `optimize` or `generate_code` for their writes"
                     .to_string(),
             );
         };
@@ -969,6 +1113,271 @@ fn review_question(args: &ReviewArgs) -> String {
         None => args.path.clone(),
     };
     format!("{} {target}", args.mode)
+}
+
+/// `change edits:[...]`: materialize one multi-file patch from the current
+/// working files and route it through the same `heal --diff` gate, backup, and
+/// receipt as a hand-written patch.
+fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    let cwd = std::env::current_dir().map_err(|error| format!("edit: cwd: {error}"))?;
+    let base = edit_base_dir(&cwd, args.root.as_deref());
+    let git_root = crate::worktree::git_toplevel(&base)?.canonicalize().map_err(|error| {
+        format!("edit: root {}: {error}", base.display())
+    })?;
+    let base = base.canonicalize().unwrap_or(base);
+    let mut order: Vec<String> = Vec::new();
+    let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut current: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for (index, edit) in args.edits.iter().enumerate() {
+        let label = format!("edits[{index}]");
+        let raw = edit.path.trim();
+        if raw.is_empty() {
+            return Err(format!("{label}: `path` is required"));
+        }
+        let absolute = resolve_edit_target(&base, raw);
+        if absolute.is_dir() {
+            return Err(format!("{label}: {} is a directory", edit.path));
+        }
+        let relative = relative_edit_path(&git_root, &absolute)
+            .map_err(|reason| format!("{label}: {reason}"))?;
+        if !before.contains_key(&relative) {
+            let existing = if absolute.exists() {
+                if !crate::worktree::tracked_at_head(&git_root, Path::new(&relative))? {
+                    return Err(format!(
+                        "{label}: {} is not tracked in HEAD; commit it first (new files are created from an absent path with `content`)",
+                        edit.path
+                    ));
+                }
+                Some(
+                    std::fs::read_to_string(&absolute)
+                        .map_err(|error| format!("{label}: {}: {error}", absolute.display()))?,
+                )
+            } else {
+                None
+            };
+            order.push(relative.clone());
+            before.insert(relative.clone(), existing.clone());
+            current.insert(relative.clone(), existing);
+        }
+        if edit.create && current.get(&relative).and_then(Option::as_ref).is_some() {
+            return Err(format!(
+                "{label}: create refused: {} already exists; omit create or edit it",
+                edit.path
+            ));
+        }
+        let source = current.get(&relative).cloned().flatten();
+        let next = match (&edit.old_string, &edit.new_string) {
+            (Some(old), Some(new)) => {
+                let Some(source) = source else {
+                    return Err(format!(
+                        "{label}: `old_string` was not found in {}: the file does not exist; use `content` to create it",
+                        edit.path
+                    ));
+                };
+                let matches = source.matches(old).count();
+                if matches == 0 {
+                    return Err(format!(
+                        "{label}: old_string was not found in {}; read the file and retry with the exact current text",
+                        edit.path
+                    ));
+                }
+                if matches > 1 && !edit.replace_all {
+                    return Err(format!(
+                        "{label}: old_string matches {matches} times in {}; include more context or set replace_all:true",
+                        edit.path
+                    ));
+                }
+                if edit.replace_all {
+                    source.replace(old, new)
+                } else {
+                    source.replacen(old, new, 1)
+                }
+            }
+            _ => edit.content.clone().ok_or_else(|| {
+                format!(
+                    "{label}: `content` is required, or give `old_string` and `new_string`"
+                )
+            })?,
+        };
+        current.insert(relative, Some(next));
+    }
+    let mut patch = String::new();
+    let mut changed: Vec<String> = Vec::new();
+    for relative in &order {
+        let existed = before.get(relative).is_some_and(Option::is_some);
+        let old = before.get(relative).and_then(Option::as_ref);
+        let Some(new) = current.get(relative).and_then(Option::as_ref) else {
+            continue;
+        };
+        if existed && old.is_some_and(|old| old == new) {
+            continue;
+        }
+        patch.push_str(&file_patch(
+            relative,
+            existed.then(|| old.map(String::as_str).unwrap_or("")),
+            new,
+        ));
+        changed.push(relative.clone());
+    }
+    if changed.is_empty() {
+        return Err("the edits make no change".to_string());
+    }
+    let mut snapshots = args.snapshot_files.clone();
+    if crate::worktree::dirty(&git_root)? {
+        for relative in &changed {
+            if before.get(relative).is_some_and(Option::is_some)
+                && crate::worktree::path_dirty(&git_root, Path::new(relative))?
+                && !snapshots.iter().any(|existing| existing == relative)
+            {
+                snapshots.push(relative.clone());
+            }
+        }
+    }
+    snapshots.sort();
+    snapshots.dedup();
+    let proposed = content_file(&patch)?;
+    let mut cli = vec![
+        "heal".to_string(),
+        "--diff".to_string(),
+        proposed.display().to_string(),
+        "--root".to_string(),
+        git_root.display().to_string(),
+    ];
+    if args.write {
+        cli.push("--write".to_string());
+    } else {
+        cli.push("--check".to_string());
+    }
+    if let Some(goal) = &args.goal {
+        cli.push("--goal".to_string());
+        cli.push(goal.clone());
+    }
+    if let Some(intent) = &args.intent {
+        cli.push("--intent".to_string());
+        cli.push(intent.clone());
+    }
+    if let Some(suite) = &args.suite {
+        cli.push("--test".to_string());
+        cli.push(suite.clone());
+        cli.push("--test-timeout-ms".to_string());
+        cli.push(mcp_suite_timeout_ms().to_string());
+    }
+    cli.push("--red-before".to_string());
+    cli.push(args.red_before.clone());
+    for snapshot in &snapshots {
+        cli.push("--snapshot-file".to_string());
+        cli.push(snapshot.clone());
+    }
+    if args.json {
+        cli.push("--json".to_string());
+    }
+    Ok((cli, Some(proposed)))
+}
+
+fn edit_base_dir(cwd: &Path, root: Option<&str>) -> PathBuf {
+    let Some(raw) = root else {
+        return cwd.to_path_buf();
+    };
+    let path = PathBuf::from(raw);
+    if path.is_absolute() {
+        return path;
+    }
+    let joined = cwd.join(&path);
+    if joined.is_dir() && joined != cwd {
+        joined
+    } else {
+        cwd.to_path_buf()
+    }
+}
+
+fn resolve_edit_target(base: &Path, raw: &str) -> PathBuf {
+    let path = Path::new(raw);
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    };
+    lexical_normalize(&joined)
+}
+
+fn lexical_normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn relative_edit_path(root: &Path, absolute: &Path) -> Result<String, String> {
+    let relative = absolute
+        .strip_prefix(root)
+        .map_err(|_| format!("`{}` is not under {}", absolute.display(), root.display()))?;
+    let parts: Vec<String> = relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().to_string())
+        .collect();
+    if parts.is_empty() {
+        return Err("edit path names the root directory".to_string());
+    }
+    Ok(parts.join("/"))
+}
+
+fn file_patch(relative: &str, before: Option<&str>, after: &str) -> String {
+    let mut out = format!("diff --git a/{relative} b/{relative}\n");
+    match before {
+        Some(_) => out.push_str(&format!("--- a/{relative}\n+++ b/{relative}\n")),
+        None => out.push_str(&format!(
+            "new file mode 100644\n--- /dev/null\n+++ b/{relative}\n"
+        )),
+    }
+    if before.is_none() && after.is_empty() {
+        return out;
+    }
+    let old = before.unwrap_or("");
+    let old_count = text_line_count(old);
+    let new_count = text_line_count(after);
+    let old_start = usize::from(old_count > 0);
+    let new_start = usize::from(new_count > 0);
+    out.push_str(&format!(
+        "@@ -{old_start},{old_count} +{new_start},{new_count} @@\n"
+    ));
+    push_patch_lines(&mut out, '-', old);
+    push_patch_lines(&mut out, '+', after);
+    out
+}
+
+fn text_line_count(text: &str) -> usize {
+    if text.is_empty() {
+        0
+    } else {
+        text.split_inclusive('\n').count()
+    }
+}
+
+fn push_patch_lines(out: &mut String, prefix: char, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    for chunk in text.split_inclusive('\n') {
+        if let Some(line) = chunk.strip_suffix('\n') {
+            out.push(prefix);
+            out.push_str(line);
+            out.push('\n');
+        } else {
+            out.push(prefix);
+            out.push_str(chunk);
+            out.push('\n');
+            out.push_str("\\ No newline at end of file\n");
+        }
+    }
 }
 
 fn content_file(content: &str) -> Result<PathBuf, String> {
@@ -1236,16 +1645,33 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "Use this tool for all project-file edits: whole-file replacement, focused `old_string`/`new_string` changes, and multi-file patches. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true` (dirty trees need `snapshot_files`; new scaffolding uses native writes, then commit). Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production. `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds hints; `expect_hashes` refuses stale hints.",
+            description: "Use this tool for all project-file edits: whole-file replacement/creation (`content`, `create`), focused `old_string`/`new_string`, multi-file `edits:[...]` transactions, and unified patches. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`. A dirty tree auto-snapshots the edited file itself; pass `snapshot_files` to overlay other dirty files (a new file needs no snapshot). `.sh`/`.bash` files are syntax-gated with `bash -n`; `.rs`/`.py`/`.ts`/`.md`/`.json` commands use their own gates. Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production. `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds hints; `expect_hashes` refuses stale hints.",
             read_only: false,
             schema: || (
                 json!({
-                    "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
+                    "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch or `edits`."},
                     "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
                     "old_string": {"type": "string", "description": "Preferred for small edits: exact existing text to replace; requires `path` and `new_string`. Must be unique unless `replace_all` is true."},
                     "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
                     "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
-                    "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Explicit working-tree files to overlay from a dirty tree into the gate worktree; required to apply on a dirty tree."},
+                    "create": {"type": "boolean", "description": "Whole-file create guard: refuse if the file already exists. An absent path with `content` creates automatically. Default false.", "default": false},
+                    "edits": {
+                        "type": "array",
+                        "description": "One atomic multi-file transaction: each item is `{path, old_string, new_string, replace_all}` or `{path, content, create}`. One preview, diff, gate, and receipt across files; cannot combine with top-level path/content/old_string/new_string or base.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {"type": "string", "description": "File path relative to `root`."},
+                                "content": {"type": "string", "description": "Whole replacement file, or content for a new file."},
+                                "old_string": {"type": "string", "description": "Exact existing text to replace."},
+                                "new_string": {"type": "string", "description": "Replacement text."},
+                                "replace_all": {"type": "boolean", "description": "Replace every occurrence. Default false.", "default": false},
+                                "create": {"type": "boolean", "description": "Refuse if the file already exists. Default false.", "default": false}
+                            },
+                            "required": ["path"]
+                        }
+                    },
+                    "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Working-tree files to overlay from a dirty tree into the gate worktree; the edited file itself is auto-included when dirty."},
                     "intent": {"type": "string", "description": "Short summary of what and why; recorded in output/receipt."},
                     "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
                     "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
@@ -1740,5 +2166,58 @@ mod tests {
             plan.cli_args(),
             vec!["gate".to_string(), "--plan".to_string(), "p.json".to_string()]
         );
+    }
+
+    #[test]
+    fn edits_parse_as_one_transaction_and_reject_conflicts() {
+        let operation = parse(
+            "change",
+            &json!({"edits": [
+                {"path": "src/lib.rs", "old_string": "a", "new_string": "b"},
+                {"path": "new.md", "content": "# New\n", "create": true}
+            ]}),
+        )
+        .expect("multi-edit");
+        let Operation::Edit(edit) = &operation else {
+            panic!("edit operation");
+        };
+        assert_eq!(edit.edits.len(), 2);
+        assert!(edit.edits[1].create);
+        let combined = parse(
+            "change",
+            &json!({"path": "src/lib.rs", "content": "x", "edits": [{"path": "a", "content": "b"}]}),
+        )
+        .expect_err("both shapes");
+        assert!(combined.contains("not both"), "{combined}");
+        let create_old = parse(
+            "change",
+            &json!({"edits": [{"path": "a", "old_string": "x", "new_string": "y", "create": true}]}),
+        )
+        .expect_err("create with old");
+        assert!(create_old.contains("whole-file `content`"), "{create_old}");
+        let both = parse(
+            "change",
+            &json!({"edits": [{"path": "a", "content": "x", "old_string": "y", "new_string": "z"}]}),
+        )
+        .expect_err("both fields");
+        assert!(both.contains("not both"), "{both}");
+    }
+
+    #[test]
+    fn multi_edit_patch_handles_creation_and_missing_final_newline() {
+        let new_file = file_patch("scripts/new.sh", None, "echo ok");
+        assert!(new_file.contains("--- /dev/null\n+++ b/scripts/new.sh\n"), "{new_file}");
+        assert!(new_file.contains("@@ -0,0 +1,1 @@\n+echo ok\n\\ No newline at end of file\n"), "{new_file}");
+        let changed = file_patch("src/lib.rs", Some("a\nb"), "a\nc");
+        assert!(changed.contains("--- a/src/lib.rs\n+++ b/src/lib.rs\n"), "{changed}");
+        assert!(
+            changed.contains(
+                "@@ -1,2 +1,2 @@\n-a\n-b\n\\ No newline at end of file\n+a\n+c\n\\ No newline at end of file\n"
+            ),
+            "{changed}"
+        );
+        let empty = file_patch("empty.md", None, "");
+        assert!(empty.contains("--- /dev/null\n+++ b/empty.md\n"), "{empty}");
+        assert!(!empty.contains("@@"), "{empty}");
     }
 }

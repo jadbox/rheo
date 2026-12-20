@@ -223,3 +223,24 @@ pub(crate) fn dirty(root: &Path) -> Result<bool, String> {
     }
     Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
 }
+
+/// Whether one tracked path differs from HEAD in the working tree (staged or
+/// unstaged). Used to auto-snapshot the file an edit is changing without
+/// pulling unrelated dirty files into the gate worktree.
+pub(crate) fn path_dirty(root: &Path, relative: &Path) -> Result<bool, String> {
+    let output = git(
+        root,
+        &["diff", "--quiet", "HEAD", "--", &relative.to_string_lossy()],
+    )?;
+    if output.status.success() {
+        Ok(false)
+    } else if output.status.code() == Some(1) {
+        Ok(true)
+    } else {
+        Err(format!(
+            "git diff {}: {}",
+            relative.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}

@@ -1031,9 +1031,14 @@ rheo overview src/lib.rs
   against the body/docstring, runs `unittest` (with a bare pytest-style
   fallback), and requires red-before; a new `.py` file is syntax-gated.
   TypeScript existing whole-file and diff writes run the same red-before gate
-  with `node --test`; Python also supports `rebuild`. The diff write handles
-  `.rs`/`.py`/`.ts`/`.tsx`/`.js`/`.mjs`/`.cjs`/`.md`/`.txt`. MCP follow-up
-  hints are bounded to changed functions and skip oversized scans.
+  with `node --test`; Python also supports `rebuild`. `.sh`/`.bash` writes use
+  a syntax-only `bash -n` gate (receipt `red: none (syntax)`). The diff write
+  handles `.rs`/`.py`/`.ts`/`.tsx`/`.js`/`.mjs`/`.cjs`/`.md`/`.txt`/`.sh`/`.bash`.
+  A new file needs no working-tree snapshot; when the edited file itself is
+  dirty, the gate auto-snapshots that target (`dirty-snapshot`) while refusing
+  to pull unrelated dirty files in silently; pass `snapshot_files` to overlay
+  those explicitly. MCP follow-up hints are bounded to changed functions and
+  skip oversized scans.
 - **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
   scope); `2` is a contradiction. Each names a next step; JSON carries `next`.
 
@@ -1099,15 +1104,21 @@ or `ask` with `audit <path>`, `explain <path>[:<fn>]`, `check <path>[:<fn>]`,
 and `report <dir>`; it also answers report/audit/explain/check/simplify
 library and prose questions. `check` is round-trip and documented-contract only
 and never runs tests (WGSL `check` is its static review with the scope named,
-not a write round-trip); `change` takes a whole file, an exact
-`old_string`/`new_string` replacement (`replace_all` optional), or a unified
-patch. It refuses without a discriminating test, a tracked file with a clean
-before-image, and a clean tree — pass `snapshot_files` to overlay an explicit
-working file set on a dirty tree (receipt labelled `dirty-snapshot`), and use
-native writes for new/untracked scaffolding before committing. `change` with
-`write: false` previews by default: a whole file shows full-function diffs
-(visibility, docs, attributes, and tests) and planned red-before; a patch runs
-the read-only gate check; `write: true` applies through the plan. Writes accept
+not a write round-trip); `change` takes a whole file (an absent `path` +
+`content` creates it; `create: true` refuses an existing target), an exact
+`old_string`/`new_string` replacement (`replace_all` optional), an atomic
+`edits: [{path, old_string, new_string, replace_all} | {path, content, create}]`
+transaction across files, or a unified patch. Multi-file edits preview, diff,
+gate, and receipt as one transaction; any bad edit refuses before writing.
+`.sh`/`.bash` files are syntax-gated with `bash -n`. It refuses without a
+discriminating test and a tracked existing file with a clean before-image;
+a new file needs no snapshot, and a dirty edited target is auto-snapshotted
+(receipt labelled `dirty-snapshot`). Pass `snapshot_files` to overlay other
+working files explicitly; unrelated dirty files are never pulled in silently.
+`change` with `write: false` previews by default: a whole file shows
+full-function diffs (visibility, docs, attributes, and tests) and planned
+red-before; a patch or `edits` transaction runs the read-only gate check;
+`write: true` applies through the plan. Writes accept
 optional `intent` metadata (echoed in output and stored in the receipt; omitted
 writes record `intent: unset`) and `suggest` (default true) to append
 change-anchored read-only hints after a successful code write (rewrites,

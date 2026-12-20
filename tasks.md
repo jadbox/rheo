@@ -1432,3 +1432,26 @@ tier, scope, interval, or order level.
   `rheo-cli`, `rheo-host`, `rheo-rust`, `rheo-reason`, `rheo-serve`,
   `rheo-read`, `rheo-code`, `rheo-library`, and `plugin-lsp`. MCP/service
   restarted.
+
+- `[x]` **V11.8 — Multi-edit transactions, shell gate, and dirty-target
+  snapshots.** MCP `change` accepts `edits:[{path, old_string, new_string,
+  replace_all} | {path, content, create}]`, materializes one multi-file patch
+  from the current working files, and routes it through one `heal --diff`
+  preview/gate/backup/receipt; overlapping edits to one file apply
+  sequentially, a bad edit refuses before any write, and new files are created
+  from an absent path plus `content` (or guarded with `create:true`; an
+  existing file refuses). `.sh`/`.bash` files get a syntax-only `bash -n` gate
+  in both whole-file `heal --content` and diff writes, with `red: none
+  (syntax)` receipts. Dirty-tree handling auto-snapshots the edited target
+  itself when that target differs from HEAD, passes snapshots into the diff
+  receipt/worktree, and allows new files without a snapshot while unrelated
+  dirty files remain explicitly opt-in via `snapshot_files`. Help, README, MCP
+  tool schema, and the global agent rule document the new shapes. Falsifiers:
+  `rheo-cli --test mcp` **43** (multi-edit preview/write creating code + test +
+  shell, bad-edit refusal with no partial writes, dirty-target auto-snapshot,
+  bad shell syntax refusal, create guard), `content_gate` **30** (shell
+  syntax gate, dirty target auto-snapshot, new test file on a dirty tree),
+  `diff_write` **26**, `operations` **3**, `ask` **54**, `check_named` **6**,
+  `image` **17**, `surface_parity` **1**, `rheo-cli --bin rheo` operations and
+  content_gate unit tests; clippy `-D warnings` clean for `rheo-cli`,
+  `rheo-host`, and `rheo-serve`. MCP/service restarted.
