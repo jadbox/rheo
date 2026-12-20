@@ -551,3 +551,25 @@
     `UNCERTAIN`, 28 refusals. `try_*_frame` methods are removed and all
     constructor provenance remains in `Outcome.frames` / `reading_provenance`.
     MCP and service restarted.
+
+- `[x]` **V4.27 — General light-head modifiers, coordinated conditional
+  antecedents, and ProofWriter corpus calibration.** Make the reader generally
+  smarter from real ProofWriter findings: treat comma-separated adjectives
+  before light generic heads (`things`, `people`) as conjunctive sortal
+  modifiers while preserving compound adjective tokens (`four-sided`); parse a
+  generic consequent introduced by a different definite subject as a ground
+  sentence instead of reusing the antecedent variable; combine coordinated
+  conditional antecedents with a shared quantified subject (including
+  pronominal/negated predicate conjuncts). Extend the adapter to accept the
+  official `translation.en`/`translation.ro` record format, parse sentence IDs
+  in context, and report `naf` (negation-as-failure) gold proofs separately
+  without adopting closed-world negation. No corpus is committed.
+  - **Evidence.** Local ProofWriter dev slice (199 valid records, external
+    file): **181/199 correct**, **18 wrong (all 18 NAF-dependent)**, **0
+    refused**, **199 replayed**. General changes are covered by
+    `first_order::tests::light_heads_and_coordinated_conditionals_compose`;
+    first-order **32 passed**, ProofWriter **3 passed**, self-dogfood **2**,
+    CLI `ask` 53, JustLogic manual sample **32/32**, clippy `-D warnings`
+    clean. FOLIO validation CLI preserved: **99/204 correct (48.5%)**, **0
+    wrong definite `TRUE`/`FALSE`**, 77 `UNCERTAIN`, 28 refusals. MCP and
+    service restarted.

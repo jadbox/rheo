@@ -1865,6 +1865,11 @@ fn token_variants(token: &str) -> BTreeSet<String> {
     out
 }
 
+fn is_light_class_head(token: &str) -> bool {
+    let variants = token_variants(token);
+    variants.contains("thing") || variants.contains("people")
+}
+
 fn is_stop_word(word: &str) -> bool {
     matches!(
         word,
@@ -3866,6 +3871,42 @@ impl Parser {
         &mut self,
         tokens: &[String],
     ) -> Result<Vec<(Option<Formula>, Formula)>, String> {
+        if let Some(and_at) = tokens.iter().position(|token| token == "and")
+            && and_at > 0
+            && and_at + 1 < tokens.len()
+        {
+            let left_tokens = trim_commas(&tokens[..and_at]);
+            let right_tokens = trim_commas(&tokens[and_at + 1..]);
+            let mut trial = self.clone();
+            if let Ok(left) = trial.parse_generic_antecedent(left_tokens) {
+                let var = Term::Var("x".to_string());
+                let right = if right_tokens.first().is_some_and(|token| {
+                    is_pronoun(token) || is_aux(token) || matches!(token.as_str(), "not" | "never")
+                }) {
+                    trial.parse_predicate(right_tokens, &var)
+                } else {
+                    trial
+                        .parse_tokens(right_tokens)
+                        .or_else(|_| trial.parse_predicate(right_tokens, &var))
+                };
+                if let Ok(right) = right {
+                    *self = trial;
+                    let mut out = Vec::new();
+                    for (guard, body) in left {
+                        for item in &right {
+                            out.push((
+                                guard.clone(),
+                                ReadingAlgebra::and(body.clone(), item.clone()),
+                            ));
+                        }
+                    }
+                    if out.len() > MAX_SENTENCE_READINGS {
+                        return Err("too many conditional antecedent readings".to_string());
+                    }
+                    return Ok(out);
+                }
+            }
+        }
         if let Some((kind, head, rest)) = classify_quantifier(tokens) {
             if matches!(kind, QuantifierKind::NegForall) {
                 return Err("negative generic conditional is outside the fragment".to_string());
@@ -3933,6 +3974,11 @@ impl Parser {
             return self.parse_predicate(&split.main, &var);
         }
         let first = tokens.first().map(String::as_str).unwrap_or("");
+        if first == "the"
+            && let Ok(readings) = self.parse_tokens(tokens)
+        {
+            return Ok(readings);
+        }
         if matches!(
             first,
             "a" | "an" | "the" | "all" | "every" | "each" | "any" | "no" | "some"
@@ -4204,6 +4250,43 @@ impl Parser {
         tokens: &[String],
         var: &Term,
     ) -> Result<Option<Formula>, String> {
+        if tokens.iter().any(|token| token == ",")
+            && tokens
+                .iter()
+                .rev()
+                .find(|token| token.as_str() != ",")
+                .is_some_and(|last| is_light_class_head(last))
+        {
+            let mut chunks: Vec<Vec<String>> = vec![Vec::new()];
+            for token in tokens {
+                if token == "," {
+                    if !chunks.last().expect("chunk").is_empty() {
+                        chunks.push(Vec::new());
+                    }
+                } else {
+                    chunks.last_mut().expect("chunk").push(token.clone());
+                }
+            }
+            if let Some(last) = chunks.last_mut()
+                && last.last().is_some_and(|token| is_light_class_head(token))
+            {
+                last.pop();
+            }
+            let mut formulas = Vec::new();
+            for chunk in chunks {
+                let chunk = trim_commas(&chunk);
+                if chunk.is_empty() {
+                    continue;
+                }
+                if let Some(formula) = self.parse_class_part(chunk, var)? {
+                    formulas.push(formula);
+                }
+            }
+            if !formulas.is_empty() {
+                self.note_rule(RuleId::ClassPhrase);
+                return Ok(Some(ReadingAlgebra::and_all(formulas)));
+            }
+        }
         let mut cleaned: Vec<String> = tokens
             .iter()
             .filter(|token| token.as_str() != ",")
@@ -4234,6 +4317,33 @@ impl Parser {
         let part = trim_commas(part);
         if part.is_empty() {
             return Ok(None);
+        }
+        if part.len() >= 2 && part.last().is_some_and(|token| is_light_class_head(token)) {
+            let modifier_tokens = trim_commas(&part[..part.len() - 1]);
+            let mut chunks: Vec<Vec<String>> = vec![Vec::new()];
+            for token in modifier_tokens {
+                if token == "," || token == "and" {
+                    if !chunks.last().expect("chunk").is_empty() {
+                        chunks.push(Vec::new());
+                    }
+                } else {
+                    chunks.last_mut().expect("chunk").push(token.clone());
+                }
+            }
+            let mut formulas = Vec::new();
+            for chunk in chunks {
+                let chunk = trim_commas(&chunk);
+                if chunk.is_empty() {
+                    continue;
+                }
+                if let Some(formula) = self.parse_class_part(chunk, var)? {
+                    formulas.push(formula);
+                }
+            }
+            if !formulas.is_empty() {
+                self.note_rule(RuleId::ClassPhrase);
+                return Ok(Some(ReadingAlgebra::and_all(formulas)));
+            }
         }
         if let Some(marker) = part.iter().enumerate().skip(1).find_map(|(index, token)| {
             matches!(token.as_str(), "that" | "which" | "who").then_some(index)
@@ -7281,6 +7391,19 @@ mod tests {
         let outcome = evaluate_document("Alice is happy.", "Alice is happy.").expect("entailed");
         assert_eq!(outcome.truth, Truth::True);
         assert!(outcome.missing_links.is_empty());
+    }
+
+    #[test]
+    fn light_heads_and_coordinated_conditionals_compose() {
+        let text = "The bear is furry.\nFurry people are nice.\nAll nice people are big.";
+        assert_eq!(check(text, "The bear is big."), Truth::True);
+        let text = "Rina is nice.\nRina is kind.\nAll nice, kind people are gentle.";
+        assert_eq!(check(text, "Rina is gentle."), Truth::True);
+        let text =
+            "The tiger chases the bear.\nIf someone chases the bear then the bear chases the cat.";
+        assert_eq!(check(text, "The bear chases the cat."), Truth::True);
+        let text = "The fox eats the hen.\nThe fox does not eat the duck.\nIf something eats the hen and it does not eat the duck then it needs the farmer.";
+        assert_eq!(check(text, "The fox needs the farmer."), Truth::True);
     }
 
     #[test]

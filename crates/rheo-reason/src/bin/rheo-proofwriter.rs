@@ -18,11 +18,17 @@ fn main() -> ExitCode {
                         .refusal
                         .clone()
                         .unwrap_or_else(|| format!("expected {:?}", evaluation.expected));
+                    let suffix = if evaluation.naf_dependent {
+                        " [NAF-dependent]"
+                    } else {
+                        ""
+                    };
                     println!(
-                        "{}: {} ({})",
+                        "{}: {} ({}){}",
                         evaluation.id,
                         evaluation.status.code(),
-                        detail
+                        detail,
+                        suffix
                     );
                 }
             }

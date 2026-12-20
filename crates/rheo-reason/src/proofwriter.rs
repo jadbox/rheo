@@ -59,6 +59,14 @@ impl ProofWriterExample {
     pub fn theory_text(&self) -> String {
         self.theory.clone()
     }
+
+    pub fn proof_uses_naf(&self) -> bool {
+        self.official_proof.iter().any(|chunk| {
+            chunk
+                .split(|ch: char| !ch.is_ascii_alphanumeric())
+                .any(|word| word.to_ascii_lowercase().starts_with("naf"))
+        })
+    }
 }
 
 fn flatten_proof_value(value: &Value, out: &mut Vec<String>) {
@@ -136,7 +144,120 @@ fn extract_theory(value: &Value) -> Result<String, String> {
     }
 }
 
+fn split_context_sentences(context: &str) -> Vec<String> {
+    let bytes = context.as_bytes();
+    let mut markers = Vec::new();
+    for index in 0..bytes.len() {
+        if (index == 0 || bytes[index - 1].is_ascii_whitespace())
+            && context[index..].starts_with("sent")
+        {
+            let mut digits = index + 4;
+            while digits < bytes.len() && bytes[digits].is_ascii_digit() {
+                digits += 1;
+            }
+            if digits > index + 4 && bytes.get(digits) == Some(&b':') {
+                markers.push((index, digits + 1));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (offset, (start, content)) in markers.iter().enumerate() {
+        let end = markers
+            .get(offset + 1)
+            .map(|(next, _)| *next)
+            .unwrap_or(bytes.len());
+        let sentence = context[*content..end].trim();
+        if !sentence.is_empty() {
+            out.push(sentence.to_string());
+        }
+        let _ = start;
+    }
+    out
+}
+
+fn parse_marker_value(text: &str, marker: &str) -> Option<String> {
+    let at = text.find(marker)?;
+    let rest = &text[at + marker.len()..];
+    let value = rest.split(';').next().unwrap_or(rest).trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+fn parse_translation_record(value: &Value, en: &str) -> Result<ProofWriterExample, String> {
+    let question_marker = "$question$ = ";
+    let context_marker = "$context$ = ";
+    let question_at = en
+        .find(question_marker)
+        .ok_or_else(|| "ProofWriter translation missing $question$".to_string())?
+        + question_marker.len();
+    let context_at = en
+        .find(context_marker)
+        .ok_or_else(|| "ProofWriter translation missing $context$".to_string())?;
+    let question = en[question_at..context_at]
+        .trim()
+        .trim_end_matches(';')
+        .trim()
+        .to_string();
+    if question.is_empty() {
+        return Err("ProofWriter translation has empty question".to_string());
+    }
+    let context = en[context_at + context_marker.len()..].trim();
+    let sentences = split_context_sentences(context);
+    if sentences.is_empty() {
+        return Err("ProofWriter translation has empty context".to_string());
+    }
+    let mut answer_text = value
+        .get("answer")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let mut proof_chunks = Vec::new();
+    let ro = value
+        .get("translation")
+        .and_then(|translation| translation.get("ro"))
+        .and_then(Value::as_str);
+    if let Some(ro) = ro {
+        if let Some(answer) = parse_marker_value(ro, "$answer$ = ") {
+            answer_text = Some(answer);
+        }
+        if let Some(proof_at) = ro.find("$proof$ = ") {
+            let proof_text = &ro[proof_at + "$proof$ = ".len()..];
+            for chunk in proof_text.split(" ; ") {
+                let chunk = chunk.trim();
+                if !chunk.is_empty() {
+                    proof_chunks.push(chunk.to_string());
+                }
+            }
+        }
+    }
+    let answer = answer_text
+        .as_deref()
+        .ok_or_else(|| "ProofWriter translation missing answer".to_string())?;
+    let answer = GoldAnswer::parse(answer)?;
+    let id = value
+        .get("id")
+        .map(|id| match id {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .unwrap_or_default();
+    Ok(ProofWriterExample {
+        id,
+        theory: sentences.join("\n"),
+        question,
+        answer,
+        official_proof: proof_chunks,
+    })
+}
+
 pub fn parse_example_value(value: &Value) -> Result<ProofWriterExample, String> {
+    if let Some(en) = value
+        .get("translation")
+        .and_then(|translation| translation.get("en"))
+        .and_then(Value::as_str)
+        && en.contains("$question$")
+        && en.contains("$context$")
+    {
+        return parse_translation_record(value, en);
+    }
     let id = value
         .get("id")
         .map(|id| match id {
@@ -290,10 +411,12 @@ pub struct Evaluation {
     pub status: EvalStatus,
     pub refusal: Option<String>,
     pub replayed: bool,
+    pub naf_dependent: bool,
     pub certificate: Option<ProofCertificate>,
 }
 
 pub fn evaluate_example(example: &ProofWriterExample) -> Evaluation {
+    let naf_dependent = example.proof_uses_naf();
     match evaluate_document(&example.theory_text(), &example.question) {
         Ok(outcome) => {
             let predicted = GoldAnswer::from_truth(outcome.truth);
@@ -311,6 +434,7 @@ pub fn evaluate_example(example: &ProofWriterExample) -> Evaluation {
                 status,
                 refusal: None,
                 replayed,
+                naf_dependent,
                 certificate: Some(certificate),
             }
         }
@@ -321,6 +445,7 @@ pub fn evaluate_example(example: &ProofWriterExample) -> Evaluation {
             status: EvalStatus::Refused,
             refusal: Some(error.to_string()),
             replayed: false,
+            naf_dependent,
             certificate: None,
         },
     }
@@ -333,14 +458,20 @@ pub struct AdapterReport {
     pub wrong: usize,
     pub refused: usize,
     pub replayed: usize,
+    pub naf_disagreements: usize,
     pub evaluations: Vec<Evaluation>,
 }
 
 impl AdapterReport {
     pub fn summary(&self) -> String {
         format!(
-            "proofwriter: {}/{} correct, {} wrong, {} refused, {} replayed",
-            self.correct, self.total, self.wrong, self.refused, self.replayed
+            "proofwriter: {}/{} correct, {} wrong ({} NAF-dependent), {} refused, {} replayed",
+            self.correct,
+            self.total,
+            self.wrong,
+            self.naf_disagreements,
+            self.refused,
+            self.replayed
         )
     }
 }
@@ -360,6 +491,9 @@ pub fn evaluate_examples(examples: &[ProofWriterExample]) -> AdapterReport {
         }
         if evaluation.replayed {
             report.replayed += 1;
+        }
+        if evaluation.status == EvalStatus::Wrong && evaluation.naf_dependent {
+            report.naf_disagreements += 1;
         }
     }
     report
@@ -444,5 +578,33 @@ mod tests {
         );
         assert_eq!(wrong.status, EvalStatus::Wrong);
         assert_eq!(wrong.predicted, Some(GoldAnswer::True));
+
+        let naf = evaluate_example(
+            &parse_jsonl(
+                r#"{"id":"pw-naf","theory":"The cat is furry. If someone is furry and not round then they are red.","question":"The cat is red.","answer":"True","proof":"naf1"}"#,
+            )
+            .expect("parse")[0],
+        );
+        assert_eq!(naf.status, EvalStatus::Wrong);
+        assert!(naf.naf_dependent);
+        assert_eq!(naf.predicted, Some(GoldAnswer::Unknown));
+    }
+
+    #[test]
+    fn parses_official_translation_en_ro_records() {
+        let sample = r#"{"translation":{"en":"$answer$ ; $proof$ ; $question$ = Gary is big. ; $context$ = sent1: Gary is blue. sent2: All blue people are big.","ro":"$answer$ = True ; $proof$ = sent1"}}"#;
+        let examples = parse_jsonl(sample).expect("translation jsonl");
+        assert_eq!(examples.len(), 1);
+        assert_eq!(
+            examples[0].theory,
+            "Gary is blue.\nAll blue people are big."
+        );
+        assert_eq!(examples[0].question, "Gary is big.");
+        assert_eq!(examples[0].answer, GoldAnswer::True);
+        assert_eq!(examples[0].official_proof, vec!["sent1".to_string()]);
+        let evaluation = evaluate_example(&examples[0]);
+        assert_eq!(evaluation.status, EvalStatus::Correct, "{evaluation:?}");
+        assert!(evaluation.replayed);
+        assert!(!evaluation.naf_dependent);
     }
 }

@@ -89,10 +89,14 @@ edit-loop step.
 ## ProofWriter adapter and self-dogfood suite
 
 The local-frame ProofWriter adapter reads local JSONL records without embedding
-a corpus. Each record is mapped through the first-order local-frame reader; a
-certificate carries spans, frames, reading provenance, missing links, and the
-official proof text. Certificate replay re-evaluates the example and checks
-every atom/guard frame/span path.
+a corpus, including translation-style `translation.en`/`translation.ro`
+records and theory/question/answer/proof objects. Each record is mapped
+through the first-order local-frame reader; a certificate carries spans,
+frames, reading provenance, missing links, and the official proof text.
+Certificate replay re-evaluates the example and checks every atom/guard
+frame/span path. Negation-as-failure gold proofs (where a `naf` step assumes an
+unproved negative fact) are classified separately; Rheo keeps its open-world
+semantics and does not adopt closed-world negation.
 
 ```bash
 cargo run -p rheo-reason --bin rheo-proofwriter -- /path/to/proofwriter.jsonl
