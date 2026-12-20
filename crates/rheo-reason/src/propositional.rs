@@ -68,6 +68,8 @@ enum Formula {
     Implies(Box<Formula>, Box<Formula>),
 }
 
+type DisjunctionCandidates = (Vec<(Formula, u8)>, Option<String>);
+
 impl Formula {
     fn collect_atoms(&self, out: &mut BTreeSet<String>) {
         match self {
@@ -1161,34 +1163,33 @@ fn parse_disjunction(
             parse_formula_depth(right, depth + 1, context)?,
         ]))
     };
-    let collect =
-        |rest: &str, marker: &str| -> Result<(Vec<(Formula, u8)>, Option<String>), String> {
-            let positions = positions_outside_quotes(rest, marker);
-            if positions.is_empty() {
-                return Err(format!("disjunction has no `{marker}` boundary"));
+    let collect = |rest: &str, marker: &str| -> Result<DisjunctionCandidates, String> {
+        let positions = positions_outside_quotes(rest, marker);
+        if positions.is_empty() {
+            return Err(format!("disjunction has no `{marker}` boundary"));
+        }
+        let mut valid = Vec::new();
+        let mut fallback: Option<String> = None;
+        for at in positions {
+            let left = rest[..at].trim();
+            let right = rest[at + marker.len()..].trim();
+            if left.is_empty() || right.is_empty() {
+                fallback.get_or_insert_with(|| "empty disjunct".to_string());
+                continue;
             }
-            let mut valid = Vec::new();
-            let mut fallback: Option<String> = None;
-            for at in positions {
-                let left = rest[..at].trim();
-                let right = rest[at + marker.len()..].trim();
-                if left.is_empty() || right.is_empty() {
-                    fallback.get_or_insert_with(|| "empty disjunct".to_string());
-                    continue;
+            match disjoin(left, right) {
+                Ok(formula) => {
+                    let score = u8::from(mentioned_in_context(left, context))
+                        + u8::from(mentioned_in_context(right, context));
+                    valid.push((formula, score));
                 }
-                match disjoin(left, right) {
-                    Ok(formula) => {
-                        let score = u8::from(mentioned_in_context(left, context))
-                            + u8::from(mentioned_in_context(right, context));
-                        valid.push((formula, score));
-                    }
-                    Err(error) => {
-                        fallback.get_or_insert(error);
-                    }
+                Err(error) => {
+                    fallback.get_or_insert(error);
                 }
             }
-            Ok((valid, fallback))
-        };
+        }
+        Ok((valid, fallback))
+    };
     let resolve_scored = |valid: &[(Formula, u8)]| -> Option<Formula> {
         let best_score = valid.iter().map(|(_, score)| *score).max()?;
         if best_score == 0 {
