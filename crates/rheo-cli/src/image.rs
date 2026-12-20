@@ -2784,12 +2784,46 @@ fn detect_composite_grid(width: usize, height: usize, rgb: &[u8]) -> Option<(usi
                     horizontal_coverage,
                 )
             });
-            if ok {
+            if ok && !mirror_symmetric_strip(width, height, &luma, cols, rows) {
                 best = Some((cols, rows));
             }
         }
     }
     best
+}
+
+fn mirror_symmetric_strip(
+    width: usize,
+    height: usize,
+    luma: &[f32],
+    cols: usize,
+    rows: usize,
+) -> bool {
+    let mut sum = 0f64;
+    let mut count = 0usize;
+    match (cols, rows) {
+        (2, 1) => {
+            for y in 0..height {
+                for x in 0..width / 2 {
+                    sum += f64::from(
+                        (luma[y * width + x] - luma[y * width + (width - 1 - x)]).abs(),
+                    );
+                    count += 1;
+                }
+            }
+        }
+        (1, 2) => {
+            for y in 0..height / 2 {
+                for x in 0..width {
+                    sum +=
+                        f64::from((luma[y * width + x] - luma[(height - 1 - y) * width + x]).abs());
+                    count += 1;
+                }
+            }
+        }
+        _ => return false,
+    }
+    count > 0 && sum / count as f64 <= 4.0
 }
 
 fn median_f32(values: &mut [f32]) -> f32 {
@@ -2816,8 +2850,13 @@ fn seam_ok(
     if boundary == 0 || boundary >= length {
         return false;
     }
-    let lo = boundary.saturating_sub(radius).max(1);
-    let hi = (boundary + radius).min(length - 1);
+    let separator = separators
+        [boundary.saturating_sub(radius + 1)..=(boundary + radius + 1).min(length - 1)]
+        .iter()
+        .any(|value| *value);
+    let search = if separator { radius.max(16) } else { radius };
+    let lo = boundary.saturating_sub(search).max(1);
+    let hi = (boundary + search).min(length - 1);
     if lo > hi {
         return false;
     }
@@ -2827,13 +2866,6 @@ fn seam_ok(
             peak = *value;
             at = lo + offset;
         }
-    }
-    let sep = separators
-        [boundary.saturating_sub(radius + 1)..=(boundary + radius + 1).min(length - 1)]
-        .iter()
-        .any(|value| *value);
-    if sep {
-        return true;
     }
     if peak < threshold {
         return false;
@@ -3166,6 +3198,70 @@ mod tests {
             }
         }
         assert_eq!(detect_composite_grid(w, h, &scene), None);
+    }
+
+    #[test]
+    fn a_symmetric_scene_with_a_centered_dark_gap_is_not_a_contact_sheet() {
+        let (w, h) = (128usize, 64usize);
+        let mut scene = vec![0u8; w * 3 * h];
+        for y in 0..h {
+            for x in 0..w {
+                let edge = x.min(w - 1 - x);
+                let value = if (w / 2 - 1..=w / 2).contains(&x) {
+                    0
+                } else if edge % 8 < 4 {
+                    30
+                } else {
+                    220
+                };
+                let i = (y * w + x) * 3;
+                scene[i] = value;
+                scene[i + 1] = value;
+                scene[i + 2] = value;
+            }
+        }
+        assert_eq!(detect_composite_grid(w, h, &scene), None);
+    }
+
+    #[test]
+    fn a_dark_scene_with_a_small_detail_is_not_a_contact_sheet() {
+        let (w, h) = (128usize, 64usize);
+        let mut scene = vec![0u8; w * 3 * h];
+        for y in 20..23 {
+            for x in 20..23 {
+                let i = (y * w + x) * 3;
+                scene[i] = 255;
+                scene[i + 1] = 255;
+                scene[i + 2] = 255;
+            }
+        }
+        assert_eq!(detect_composite_grid(w, h, &scene), None);
+    }
+
+    #[test]
+    fn a_tiled_sheet_with_black_gutters_is_detected() {
+        let (w, h) = (160usize, 96usize);
+        let mut sheet = vec![0u8; w * 3 * h];
+        let gutter = 8usize;
+        let cell_w = (w - gutter * 3) / 2;
+        let cell_h = (h - gutter * 3) / 2;
+        let tones = [40u8, 120, 200, 250];
+        for row in 0..2 {
+            for col in 0..2 {
+                let x0 = gutter + col * (cell_w + gutter);
+                let y0 = gutter + row * (cell_h + gutter);
+                let tone = tones[row * 2 + col];
+                for y in y0..y0 + cell_h {
+                    for x in x0..x0 + cell_w {
+                        let i = (y * w + x) * 3;
+                        sheet[i] = tone;
+                        sheet[i + 1] = tone;
+                        sheet[i + 2] = tone;
+                    }
+                }
+            }
+        }
+        assert_eq!(detect_composite_grid(w, h, &sheet), Some((2, 2)));
     }
 
     fn synthetic_scene_cut(frames: usize, cut_at: usize) -> Vec<u8> {
