@@ -116,9 +116,11 @@ deterministically with source spans, and CLI JSON provenance/active-rules/
 missing-links are checked end to end. A constructor-ablation test proves every
 frame constructor is causally active by comparing reading digests with the
 constructor disabled. The cross-projection ledger test feeds own prose reading
-frames and an own-code function explanation into one claim graph, answers a
-single distinction query with a replayable both-projection certificate, and
-names the missing projection for one-sided distinctions.
+frames/claims and an own-code function explanation into one claim graph, answers
+a single distinction query with a replayable both-projection certificate, and
+names the missing projection for one-sided distinctions. Semantic claim
+certificates carry subject/predicate/object, distinction sets, rules, source
+spans/digests, and replay through `query_claim_distinction`/`replay_claim`.
 
 ```bash
 cargo test -p rheo-cli --test self_dogfood

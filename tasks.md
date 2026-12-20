@@ -642,3 +642,21 @@
     replayed** (previously 498/500 with 2 inconsistent refusals). FOLIO
     validation preserved **99/204 correct**, **0 wrong definite `TRUE`/`FALSE`**,
     77 `UNCERTAIN`, 28 refusals. MCP and service restarted.
+
+- `[x]` **V4.32 — Semantic cross-projection claim ledger.** Upgrade the
+  bounded cross-projection ledger from lexical word nodes to first-class
+  `SemanticClaimNode`s (subject, predicate, object, polarity, distinctions,
+  rules, source span/digest) extracted from prose `Outcome.claims` and code
+  function/explanation claims. Add `query_claim_distinction` and
+  `replay_claim`: a single query returns a `SemanticClaimCertificate` with both
+  claim nodes and explicit prose/code attestation edges, or a typed `CrossGap`
+  naming the missing projection/claim. Replay rejects changed source spans or
+  digests.
+  - **Evidence.** `cross_ledger::tests::*` **1 passed** with semantic claim
+    assertions; self-dogfood **4 passed** with own-prose/own-code semantic
+    claim certificate and stale-replay rejection; first-order **35 passed**;
+    ProofWriter **3 passed**; FOLIO preserved **99/204 correct**, **0 wrong
+    definite `TRUE`/`FALSE`**; ProofWriter random dev slice open-world
+    **457/500** (43 NAF-dependent) and consistency-checked closed-world
+    **500/500**, 0 refused, 500 replayed; clippy `-D warnings` clean; MCP and
+    service restarted.

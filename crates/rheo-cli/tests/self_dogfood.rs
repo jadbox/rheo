@@ -241,6 +241,27 @@ fn cross_projection_ledger_connects_own_prose_and_code() {
     assert!(certificate.prose.span.contains(&prose_line.to_string()));
     assert!(certificate.code.span.contains(&code_line.to_string()));
     assert!(ledger.replay(&certificate));
+    let claim_certificate = ledger
+        .query_claim_distinction("provenance")
+        .expect("shared semantic claim");
+    assert_eq!(claim_certificate.prose.projection, Projection::Prose);
+    assert_eq!(claim_certificate.code.projection, Projection::Code);
+    assert!(claim_certificate.prose.subject.contains("provenance"));
+    assert!(claim_certificate.prose.predicate.contains("part"));
+    assert!(claim_certificate.code.subject.contains("provenance"));
+    assert!(
+        claim_certificate
+            .edges
+            .iter()
+            .any(|edge| edge.rule == "prose_claim_attests_distinction")
+    );
+    assert!(
+        claim_certificate
+            .edges
+            .iter()
+            .any(|edge| edge.rule == "code_claim_attests_distinction")
+    );
+    assert!(ledger.replay_claim(&claim_certificate));
     let auto = ledger
         .query_shared_distinction()
         .expect("automatic shared distinction");
@@ -268,4 +289,5 @@ fn cross_projection_ledger_connects_own_prose_and_code() {
         )
         .expect("changed projection");
     assert!(!changed.replay(&certificate));
+    assert!(!changed.replay_claim(&claim_certificate));
 }

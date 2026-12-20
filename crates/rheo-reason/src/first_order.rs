@@ -68,6 +68,14 @@ impl fmt::Display for FirstOrderError {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ClaimFact {
+    pub predicate: String,
+    pub words: Vec<String>,
+    pub args: Vec<String>,
+    pub polarity: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub truth: Truth,
@@ -86,6 +94,7 @@ pub struct Outcome {
     pub reading_digest: String,
     pub hypothetical_assumptions: Vec<String>,
     pub named_terms: Vec<String>,
+    pub claims: Vec<ClaimFact>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -6738,6 +6747,46 @@ fn dedup_formulas(readings: Vec<Formula>) -> Vec<Formula> {
         .collect()
 }
 
+fn collect_ground_claims(
+    formula: &Formula,
+    negated: bool,
+    frames: &BTreeMap<&str, &[String]>,
+    out: &mut BTreeSet<ClaimFact>,
+) {
+    match formula {
+        Formula::Atom(atom) => {
+            if atom.args.iter().all(|arg| matches!(arg, Term::Const(_))) {
+                let words = frames
+                    .get(atom.predicate.as_str())
+                    .map(|words| words.to_vec())
+                    .unwrap_or_else(|| vec![atom_label(atom)]);
+                out.insert(ClaimFact {
+                    predicate: atom.predicate.clone(),
+                    words,
+                    args: atom
+                        .args
+                        .iter()
+                        .map(|arg| match arg {
+                            Term::Const(name) | Term::Var(name) => name.clone(),
+                        })
+                        .collect(),
+                    polarity: !negated,
+                });
+            }
+        }
+        Formula::Not(inner) => collect_ground_claims(inner, !negated, frames, out),
+        Formula::And(items) | Formula::Or(items) => {
+            for item in items {
+                collect_ground_claims(item, negated, frames, out);
+            }
+        }
+        Formula::Implies(_, _) => {}
+        Formula::Forall(_, body) | Formula::Exists(_, body) => {
+            collect_ground_claims(body, negated, frames, out)
+        }
+    }
+}
+
 // ---------------------------------------------------------------- entry points
 
 /// Evaluate a truth-value query over `text`. The document is parsed first so
@@ -6936,6 +6985,20 @@ fn evaluate_document_inner(
         });
     };
     let frames = parser.frames.frames();
+    let frame_words: BTreeMap<&str, &[String]> = frames
+        .iter()
+        .map(|frame| (frame.key.as_str(), frame.words.as_slice()))
+        .collect();
+    let mut claim_set = BTreeSet::new();
+    for (_, readings) in &premise_readings {
+        for formula in readings {
+            collect_ground_claims(formula, false, &frame_words, &mut claim_set);
+        }
+    }
+    for formula in &query_readings {
+        collect_ground_claims(formula, false, &frame_words, &mut claim_set);
+    }
+    let claims: Vec<ClaimFact> = claim_set.into_iter().collect();
     let active_rules: Vec<String> = parser
         .frames
         .active_rules(&reading_provenance)
@@ -7031,6 +7094,7 @@ fn evaluate_document_inner(
         reading_digest,
         hypothetical_assumptions,
         named_terms,
+        claims,
     })
 }
 
