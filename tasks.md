@@ -420,3 +420,28 @@
     (46.6%)**, 79 `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**),
     30 named refusals; up from V4.17's 93/204 (+2: rows 6 and 150). MCP and
     service restarted.
+
+- `[x]` **V4.19 — Typed local frames and proof-carrying first-order readings.**
+  Add `local_frame` with typed `FrameProvenance` (key, words, arity, roles,
+  directions, guards, rules, spans), `ReadingProvenance` (line, span, rules,
+  frames, guards, atoms, ambiguity), typed `RuleId`/`AmbiguityKind`, and data
+  rule tables. The whole-argument prepass now records local frame spans; the
+  main parser merges them and every parsed atom/guard receives frame, rule,
+  and span provenance. Ambiguity alternatives mark their reason (`either`
+  inclusive/exclusive, indefinite generic/existential, negation scope, bare
+  number, passive bare role); subjects/objects retain explicit guards with no
+  dropping. Raw special checks for named lists, possessive partitives,
+  selected-into membership, `along with`, and departure/arrival non-sameness
+  now dispatch through rule tables (`RAW_FRAME_RULES`, `PHRASE_REWRITES`,
+  `COMPANION_RULES`, `DISJOINTNESS_RULES`) rather than inline literals.
+  `Outcome` exposes `frames` and `reading_provenance`; CLI JSON emits both.
+  - **Falsifiers and evidence.** `first_order::tests::*` **29 passed** (new
+    provenance test checks every reading atom and guard maps to a frame with
+    rules/spans, passive direction/arity, ambiguity reasons, and rule tables);
+    propositional 12; CLI `ask` 53 passed (JSON provenance assertions);
+    JustLogic manual validation sample **32/32**; clippy `-D warnings` clean.
+    FOLIO validation CLI preserved: **95/204 correct (46.6%)**, 79
+    `UNCERTAIN` mismatches, **0 wrong definite `TRUE`/`FALSE`**, 30 refusals.
+    Dogfood: `rheo ask` on the whitepaper sentence `Every claim is a clause
+    with a span.` returns `TRUE` with `p1/query` reading provenance and
+    `p0:claim`/`p1:clause`/`p2:span` frames. MCP and service restarted.

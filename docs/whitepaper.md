@@ -960,7 +960,7 @@ frames.
 | **One order law** | Form, term, and rule distinctions lower to one grid; highest connector, frontier, or named refusal; body/scope preserved; omitted members named; order level cap refuses by name. |
 | **Counterfactual active information** | A connector is causal only when applying it changes emitted plan output, the real answer envelope, or the `TestReport` digest; unchanged is advisory; no consumer is `not_selected`. |
 | **Active learning** | Forms/domains are text-free projections of one ledger; causal premises, latent potentials, mirror omissions, and feedback are recorded. |
-| **Bounded truth fragments** | Propositional frames use SAT; quantified/relational arguments use a bounded first-order fragment with unary/binary local relation distinctions, active/passive voice projection, tableau plus finite-model/CNF fallback, spans, and two open models for `Uncertain`; alternative readings are not collapsed, and out-of-fragment or bounded searches refuse by name. |
+| **Bounded truth fragments** | Propositional frames use SAT; quantified/relational arguments use a bounded first-order fragment with typed local frames (key, words, arity, roles, directions, guards, rules, spans), proof-carrying readings with frame/rule/span provenance, active/passive voice projection, tableau plus finite-model/CNF fallback, spans, and two open models for `Uncertain`; guards are never dropped, alternative readings are not collapsed, and out-of-fragment or bounded searches refuse by name. |
 
 **Falsifiers.** The claim fails if any of these holds:
 

@@ -1341,8 +1341,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         && options.constants.is_none()
         && options.map_path.is_none()
         && options.questions.len() == 1
-        && let Some(statement) =
-            rheo_reason::propositional::truth_query(&options.questions[0])
+        && let Some(statement) = rheo_reason::propositional::truth_query(&options.questions[0])
     {
         let text = load_document_with_progress(
             &options.document,
@@ -1351,9 +1350,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             options.progress(),
         )?;
         return Ok(ExitCode::from(emit_propositional_answer(
-            &options,
-            &text,
-            &statement,
+            &options, &text, &statement,
         )));
     }
     if let Some(code) = crate::tool_exec::maybe_tool(args)? {
@@ -1437,8 +1434,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if options.constants.is_none()
         && options.map_path.is_none()
         && options.questions.len() == 1
-        && let Some(statement) =
-            rheo_reason::propositional::truth_query(&options.questions[0])
+        && let Some(statement) = rheo_reason::propositional::truth_query(&options.questions[0])
     {
         let text = load_document_with_progress(
             &options.document,
@@ -1447,9 +1443,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             options.progress(),
         )?;
         return Ok(ExitCode::from(emit_propositional_answer(
-            &options,
-            &text,
-            &statement,
+            &options, &text, &statement,
         )));
     }
     // A directive in the prompt ("respond in json") is the same as `--json`.
@@ -2051,9 +2045,7 @@ fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> 
         Ok(outcome) => {
             let label = outcome.truth.label();
             let explanation = match outcome.truth {
-                rheo_reason::propositional::Truth::True => {
-                    "the premises entail the statement"
-                }
+                rheo_reason::propositional::Truth::True => "the premises entail the statement",
                 rheo_reason::propositional::Truth::False => {
                     "the premises entail the negation of the statement"
                 }
@@ -2175,6 +2167,169 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                             spans
                                 .iter()
                                 .map(|span| plugin_api::Json::string(span.clone()))
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        "frames",
+                        plugin_api::Json::array(
+                            outcome
+                                .frames
+                                .iter()
+                                .map(|frame| {
+                                    plugin_api::Json::object(vec![
+                                        ("key", plugin_api::Json::string(frame.key.clone())),
+                                        (
+                                            "words",
+                                            plugin_api::Json::array(
+                                                frame
+                                                    .words
+                                                    .iter()
+                                                    .map(|word| {
+                                                        plugin_api::Json::string(word.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        ("arity", plugin_api::Json::number(frame.arity)),
+                                        (
+                                            "roles",
+                                            plugin_api::Json::array(
+                                                frame
+                                                    .roles
+                                                    .iter()
+                                                    .map(|role| {
+                                                        plugin_api::Json::string(role.code())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "directions",
+                                            plugin_api::Json::array(
+                                                frame
+                                                    .directions
+                                                    .iter()
+                                                    .map(|direction| {
+                                                        plugin_api::Json::string(direction.code())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "guards",
+                                            plugin_api::Json::array(
+                                                frame
+                                                    .guards
+                                                    .iter()
+                                                    .map(|guard| {
+                                                        plugin_api::Json::string(guard.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "rules",
+                                            plugin_api::Json::array(
+                                                frame
+                                                    .rules
+                                                    .iter()
+                                                    .map(|rule| {
+                                                        plugin_api::Json::string(rule.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "spans",
+                                            plugin_api::Json::array(
+                                                frame
+                                                    .spans
+                                                    .iter()
+                                                    .map(|span| {
+                                                        plugin_api::Json::string(span.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                    ])
+                                })
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        "reading_provenance",
+                        plugin_api::Json::array(
+                            outcome
+                                .reading_provenance
+                                .iter()
+                                .map(|trace| {
+                                    plugin_api::Json::object(vec![
+                                        ("span", plugin_api::Json::string(trace.span.clone())),
+                                        (
+                                            "line",
+                                            trace.line.map_or(
+                                                plugin_api::Json::Null,
+                                                plugin_api::Json::number,
+                                            ),
+                                        ),
+                                        (
+                                            "rules",
+                                            plugin_api::Json::array(
+                                                trace
+                                                    .rules
+                                                    .iter()
+                                                    .map(|rule| {
+                                                        plugin_api::Json::string(rule.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "frames",
+                                            plugin_api::Json::array(
+                                                trace
+                                                    .frames
+                                                    .iter()
+                                                    .map(|frame| {
+                                                        plugin_api::Json::string(frame.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "guards",
+                                            plugin_api::Json::array(
+                                                trace
+                                                    .guards
+                                                    .iter()
+                                                    .map(|guard| {
+                                                        plugin_api::Json::string(guard.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "atoms",
+                                            plugin_api::Json::array(
+                                                trace
+                                                    .atoms
+                                                    .iter()
+                                                    .map(|atom| {
+                                                        plugin_api::Json::string(atom.clone())
+                                                    })
+                                                    .collect(),
+                                            ),
+                                        ),
+                                        (
+                                            "ambiguity",
+                                            trace.ambiguity.clone().map_or(
+                                                plugin_api::Json::Null,
+                                                plugin_api::Json::string,
+                                            ),
+                                        ),
+                                    ])
+                                })
                                 .collect(),
                         ),
                     ),
@@ -6397,9 +6552,7 @@ fn answer_library_howto(options: &Options) -> Result<Option<u8>, String> {
                         ("steps", Json::Array(steps)),
                         (
                             "gaps",
-                            Json::Array(
-                                composition.gaps.iter().map(Json::string).collect(),
-                            ),
+                            Json::Array(composition.gaps.iter().map(Json::string).collect()),
                         ),
                     ]),
                 ));

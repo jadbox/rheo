@@ -7,8 +7,14 @@
 //! is a named `Unknown` refusal. Alternative readings (inclusive/exclusive
 //! `either … or …`, generic/existential `a/an …`) are evaluated separately:
 //! agreement yields that answer, disagreement refuses as ambiguous. Nothing
-//! is supplied from outside the argument.
+//! is supplied from outside the argument. Readings and their atoms/guards
+//! carry typed frame, rule, and span provenance from the whole-argument
+//! prepass through each parse.
 
+use crate::local_frame::{
+    AmbiguityKind, FrameProvenance, LocalFrameLedger, RawFrameKind, RawFrameRule,
+    ReadingProvenance, RelationDirection, RuleId, SemanticRole,
+};
 use crate::propositional::Truth;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -72,6 +78,8 @@ pub struct Outcome {
     pub branches: usize,
     pub readings: usize,
     pub model_terms: Vec<usize>,
+    pub frames: Vec<FrameProvenance>,
+    pub reading_provenance: Vec<ReadingProvenance>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2675,24 +2683,42 @@ struct SubjectShape {
 #[derive(Clone, Debug)]
 struct Parser {
     lex: Lexicon,
+    frames: LocalFrameLedger,
     fresh: usize,
     known_constants: BTreeSet<String>,
     anaphor: Option<Term>,
     direction_disjoint: bool,
     decompose: bool,
     sentence_possessive: bool,
+    current_line: Option<usize>,
+    current_span: String,
+    sentence_rules: BTreeSet<String>,
+    sentence_frames: BTreeSet<String>,
+    sentence_guards: BTreeSet<String>,
+    sentence_atoms: BTreeSet<String>,
+    sentence_ambiguities: BTreeSet<String>,
+    last_reading: Option<ReadingProvenance>,
 }
 
 impl Parser {
     fn new() -> Self {
         Self {
             lex: Lexicon::default(),
+            frames: LocalFrameLedger::default(),
             fresh: 0,
             known_constants: BTreeSet::new(),
             anaphor: None,
             direction_disjoint: false,
             decompose: true,
             sentence_possessive: false,
+            current_line: None,
+            current_span: "inline".to_string(),
+            sentence_rules: BTreeSet::new(),
+            sentence_frames: BTreeSet::new(),
+            sentence_guards: BTreeSet::new(),
+            sentence_atoms: BTreeSet::new(),
+            sentence_ambiguities: BTreeSet::new(),
+            last_reading: None,
         }
     }
 
@@ -2708,7 +2734,91 @@ impl Parser {
         Ok(key)
     }
 
+    fn set_source(&mut self, line: Option<usize>, span: String) {
+        self.current_line = line;
+        self.current_span = span;
+    }
+
+    fn last_reading(&self) -> Option<ReadingProvenance> {
+        self.last_reading.clone()
+    }
+
+    fn note_rule(&mut self, rule: RuleId) {
+        self.sentence_rules.insert(rule.code().to_string());
+    }
+
+    fn note_ambiguity(&mut self, kind: AmbiguityKind) {
+        self.sentence_ambiguities.insert(kind.code().to_string());
+    }
+
+    fn collect_formula_atoms(formula: &Formula, out: &mut Vec<(String, usize)>) {
+        match formula {
+            Formula::Atom(atom) => out.push((atom.predicate.clone(), atom.args.len())),
+            Formula::Not(inner) => Self::collect_formula_atoms(inner, out),
+            Formula::And(items) | Formula::Or(items) => {
+                for item in items {
+                    Self::collect_formula_atoms(item, out);
+                }
+            }
+            Formula::Implies(left, right) => {
+                Self::collect_formula_atoms(left, out);
+                Self::collect_formula_atoms(right, out);
+            }
+            Formula::Forall(_, body) | Formula::Exists(_, body) => {
+                Self::collect_formula_atoms(body, out);
+            }
+        }
+    }
+
+    fn note_formula_atoms(&mut self, formula: &Formula) {
+        let mut keys = Vec::new();
+        Self::collect_formula_atoms(formula, &mut keys);
+        let span = self.current_span.clone();
+        for (key, arity) in keys {
+            self.frames.claim_atom(&key, arity, &span);
+            self.sentence_frames.insert(key.clone());
+            self.sentence_atoms.insert(key);
+        }
+    }
+
+    fn note_guard_formula(&mut self, formula: &Formula) {
+        let mut keys = Vec::new();
+        Self::collect_formula_atoms(formula, &mut keys);
+        for (key, _) in keys {
+            self.sentence_guards.insert(key);
+        }
+        self.note_rule(RuleId::SubjectGuard);
+        self.note_formula_atoms(formula);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn intern_frame(
+        &mut self,
+        words: &[String],
+        as_property: bool,
+        verbal: bool,
+        arity: usize,
+        roles: &[SemanticRole],
+        direction: RelationDirection,
+        guard: Option<&str>,
+        rule: RuleId,
+    ) -> Result<String, String> {
+        let key = self.lex.intern(words, as_property, verbal)?;
+        let span = self.current_span.clone();
+        self.frames
+            .observe(&key, words, arity, roles, direction, guard, rule, &span);
+        self.note_rule(rule);
+        self.sentence_frames.insert(key.clone());
+        Ok(key)
+    }
+
     fn parse_sentence(&mut self, raw: &str) -> Result<Vec<Formula>, String> {
+        self.sentence_rules.clear();
+        self.sentence_frames.clear();
+        self.sentence_guards.clear();
+        self.sentence_atoms.clear();
+        self.sentence_ambiguities.clear();
+        self.last_reading = None;
         let lowered = raw.to_ascii_lowercase();
         let previous_possessive = self.sentence_possessive;
         self.sentence_possessive = lowered.contains("'s")
@@ -2716,11 +2826,17 @@ impl Parser {
             || lowered.contains("s'")
             || lowered.contains("s\u{2019}");
         let parsed = (|| {
-            if let Some(readings) = self.parse_named_list_sentence(raw)? {
-                return Ok(readings);
-            }
-            if let Some(readings) = self.parse_possessive_partitive_sentence(raw)? {
-                return Ok(readings);
+            for spec in crate::local_frame::RAW_FRAME_RULES {
+                let maybe = match spec.kind {
+                    RawFrameKind::NamedList => self.build_named_list_frame(raw, spec)?,
+                    RawFrameKind::PossessivePartitive => {
+                        self.build_possessive_partitive_frame(raw, spec)?
+                    }
+                };
+                if let Some(readings) = maybe {
+                    self.note_rule(spec.rule);
+                    return Ok(readings);
+                }
             }
             let tokens = normalize_tokens(raw);
             if tokens.is_empty() {
@@ -2738,10 +2854,46 @@ impl Parser {
             Ok(readings)
         })();
         self.sentence_possessive = previous_possessive;
+        if let Ok(readings) = &parsed {
+            for formula in readings {
+                self.note_formula_atoms(formula);
+            }
+            let ambiguity = if self.sentence_ambiguities.is_empty() {
+                None
+            } else {
+                Some(
+                    self.sentence_ambiguities
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(","),
+                )
+            };
+            self.last_reading = Some(ReadingProvenance {
+                line: self.current_line,
+                span: self.current_span.clone(),
+                rules: self.sentence_rules.clone(),
+                frames: self.sentence_frames.clone(),
+                guards: self.sentence_guards.clone(),
+                atoms: self.sentence_atoms.clone(),
+                ambiguity,
+            });
+        }
         parsed
     }
 
-    fn direction_disjoint_axiom(&self) -> Option<Formula> {
+    fn direction_disjoint_axiom(&mut self) -> Option<Formula> {
+        self.note_rule(RuleId::DirectionalityAxiom);
+        let from_token = crate::local_frame::DISJOINTNESS_RULES
+            .iter()
+            .find(|rule| rule.rule == RuleId::DirectionalNonSameness)
+            .map(|rule| rule.from_token)
+            .unwrap_or("from");
+        let to_token = crate::local_frame::DISJOINTNESS_RULES
+            .iter()
+            .find(|rule| rule.rule == RuleId::DirectionalNonSameness)
+            .map(|rule| rule.to_token)
+            .unwrap_or("to");
         let entries: Vec<&LexEntry> = self
             .lex
             .entries
@@ -2751,12 +2903,14 @@ impl Parser {
         let mut axioms = Vec::new();
         for from_entry in &entries {
             let from_last = from_entry.variants.last().expect("variants");
-            if !from_last.contains("from") {
+            if !from_last.contains(from_token) {
                 continue;
             }
             for to_entry in &entries {
                 let to_last = to_entry.variants.last().expect("variants");
-                if !to_last.contains("to") || to_entry.variants.len() != from_entry.variants.len() {
+                if !to_last.contains(to_token)
+                    || to_entry.variants.len() != from_entry.variants.len()
+                {
                     continue;
                 }
                 let same_stem = from_entry
@@ -2768,6 +2922,37 @@ impl Parser {
                 if !same_stem {
                     continue;
                 }
+                let span = self.current_span.clone();
+                let words_from = from_entry
+                    .variants
+                    .iter()
+                    .map(|set| set.iter().next().cloned().unwrap_or_default())
+                    .collect::<Vec<_>>();
+                let words_to = to_entry
+                    .variants
+                    .iter()
+                    .map(|set| set.iter().next().cloned().unwrap_or_default())
+                    .collect::<Vec<_>>();
+                self.frames.observe(
+                    &from_entry.key,
+                    &words_from,
+                    2,
+                    &[SemanticRole::Subject, SemanticRole::Object],
+                    RelationDirection::Active,
+                    None,
+                    RuleId::DirectionalityAxiom,
+                    &span,
+                );
+                self.frames.observe(
+                    &to_entry.key,
+                    &words_to,
+                    2,
+                    &[SemanticRole::Subject, SemanticRole::Object],
+                    RelationDirection::Active,
+                    None,
+                    RuleId::DirectionalityAxiom,
+                    &span,
+                );
                 let x = Term::Var("x".to_string());
                 let y = Term::Var("y".to_string());
                 let from_atom = Atom {
@@ -2802,19 +2987,22 @@ impl Parser {
         }
     }
 
-    fn parse_possessive_partitive_sentence(
+    fn build_possessive_partitive_frame(
         &mut self,
         raw: &str,
+        spec: &RawFrameRule,
     ) -> Result<Option<Vec<Formula>>, String> {
         let lower = raw.trim().to_ascii_lowercase();
-        if !lower.starts_with("all of ") {
+        let heading = spec.heading.join(" ");
+        let prefix = format!("{heading} ");
+        if !lower.starts_with(&prefix) {
             return Ok(None);
         }
-        let Some(apostrophe) = lower.find("'s ") else {
+        let Some(marker_at) = lower.find(spec.marker) else {
             return Ok(None);
         };
-        let owner_tokens = normalize_tokens(&raw[7..apostrophe]);
-        let after_tokens = normalize_tokens(&raw[apostrophe + 3..]);
+        let owner_tokens = normalize_tokens(&raw[prefix.len()..marker_at]);
+        let after_tokens = normalize_tokens(&raw[marker_at + spec.marker.len()..]);
         if owner_tokens.is_empty()
             || after_tokens.len() < 2
             || !is_passive_participle(&after_tokens[0])
@@ -2832,7 +3020,17 @@ impl Parser {
         let Some(head_key) = self.intern_class_phrase(head_tokens)? else {
             return Ok(None);
         };
-        let relation_key = self.lex.intern(&[after_tokens[0].clone()], true, true)?;
+        let relation_words = vec![after_tokens[0].clone()];
+        let relation_key = self.intern_frame(
+            &relation_words,
+            true,
+            true,
+            2,
+            &[SemanticRole::Agent, SemanticRole::Patient],
+            RelationDirection::Passive,
+            None,
+            RuleId::PossessivePartitive,
+        )?;
         let var = Term::Var("x".to_string());
         let guard = Formula::and(vec![
             Formula::Atom(Atom {
@@ -2855,23 +3053,37 @@ impl Parser {
         Ok(Some(dedup_formulas(out)))
     }
 
-    fn parse_named_list_sentence(&mut self, raw: &str) -> Result<Option<Vec<Formula>>, String> {
-        let Some((heading, body)) = raw.split_once(':') else {
+    fn build_named_list_frame(
+        &mut self,
+        raw: &str,
+        spec: &RawFrameRule,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        let Some((heading, body)) = raw.split_once(spec.marker) else {
             return Ok(None);
         };
         let heading_tokens = normalize_tokens(heading);
-        if heading_tokens.len() <= 3
-            || heading_tokens[0] != "a"
-            || heading_tokens[1] != "list"
-            || heading_tokens[2] != "of"
+        if heading_tokens.len() <= spec.heading.len()
+            || !heading_tokens
+                .iter()
+                .zip(spec.heading.iter())
+                .all(|(left, right)| left == right)
         {
             return Ok(None);
         }
-        let class_words = content_words(&heading_tokens[3..]);
+        let class_words = content_words(&heading_tokens[spec.heading.len()..]);
         if class_words.is_empty() {
             return Ok(None);
         }
-        let key = self.lex.intern(&class_words, true, false)?;
+        let key = self.intern_frame(
+            &class_words,
+            true,
+            false,
+            1,
+            &[SemanticRole::Class],
+            RelationDirection::Property,
+            None,
+            RuleId::NamedListAssertion,
+        )?;
         let body_tokens = normalize_tokens(body);
         let mut chunks: Vec<Vec<String>> = vec![Vec::new()];
         for token in body_tokens {
@@ -2909,19 +3121,16 @@ impl Parser {
         if tokens.is_empty() {
             return Err("empty sentence".to_string());
         }
-        if tokens.windows(3).any(|window| {
-            window
-                == [
-                    "departure".to_string(),
-                    "and".to_string(),
-                    "arrival".to_string(),
-                ]
-        }) && tokens.iter().any(|token| token == "not")
-            && tokens.iter().any(|token| token == "same")
-        {
+        if let Some(rule) = crate::local_frame::DISJOINTNESS_RULES.iter().find(|rule| {
+            rule.required_tokens
+                .iter()
+                .all(|required| tokens.iter().any(|token| token == required))
+                && tokens.iter().any(|token| token == "and")
+        }) {
+            self.note_rule(rule.rule);
             self.direction_disjoint = true;
             let placeholder = Formula::Atom(Atom {
-                predicate: "rule_same_airport".to_string(),
+                predicate: "rule_same_place".to_string(),
                 args: vec![Term::Const("placeholder".to_string())],
             });
             return Ok(vec![Formula::or(vec![
@@ -2988,6 +3197,7 @@ impl Parser {
             return self.parse_conditional(tokens);
         }
         if matches!(first, "when" | "whenever") {
+            self.note_rule(RuleId::TemporalConditional);
             let mut rewritten = tokens.to_vec();
             rewritten[0] = "if".to_string();
             return self.parse_conditional(&rewritten);
@@ -3000,6 +3210,7 @@ impl Parser {
                 matches!(token.as_str(), "when" | "whenever").then_some(index)
             })
         {
+            self.note_rule(RuleId::TemporalConditional);
             return self.parse_postposed_conditional(
                 &tokens[..when_at],
                 &tokens[when_at + 1..],
@@ -3121,6 +3332,8 @@ impl Parser {
                 }
             }
             *self = trial;
+            self.note_rule(RuleId::InclusiveExclusiveEither);
+            self.note_ambiguity(AmbiguityKind::EitherInclusiveExclusive);
             return Ok(dedup_formulas(out));
         }
         // Verbless class partition: `Either <class> or <class>.`
@@ -3137,6 +3350,7 @@ impl Parser {
     }
 
     fn parse_conditional(&mut self, tokens: &[String]) -> Result<Vec<Formula>, String> {
+        self.note_rule(RuleId::Conditional);
         // `If A, then B`, `If A then B`, `If A, B`, and `If and only if A, B`.
         let (rest, biconditional) = if tokens.len() >= 4
             && tokens[1] == "and"
@@ -3181,6 +3395,7 @@ impl Parser {
         if let Some(readings) =
             self.try_donkey_conditional(&antecedent, &consequent, biconditional)?
         {
+            self.note_rule(RuleId::DonkeyConditional);
             return Ok(readings);
         }
 
@@ -3480,7 +3695,16 @@ impl Parser {
         let Some(words) = classify_relation_tokens(relation_tokens, false)? else {
             return Ok(None);
         };
-        let key = self.lex.intern(&words, true, true)?;
+        let key = self.intern_frame(
+            &words,
+            true,
+            true,
+            2,
+            &[SemanticRole::Subject, SemanticRole::Object],
+            RelationDirection::Active,
+            None,
+            RuleId::RelationAtom,
+        )?;
         Ok(Some(Formula::Atom(Atom {
             predicate: key,
             args: vec![subject.clone(), object],
@@ -3656,6 +3880,10 @@ impl Parser {
         head: QuantifierHead,
         rest: &[String],
     ) -> Result<Vec<Formula>, String> {
+        self.note_rule(RuleId::Quantification);
+        if tokens.first().is_some_and(|token| token == "certain") {
+            self.note_rule(RuleId::CertainQuantifier);
+        }
         let rest_trimmed = trim_commas(rest);
         if rest_trimmed.len() >= 2
             && matches!(
@@ -3681,6 +3909,9 @@ impl Parser {
                 "never" | "always" | "usually" | "often" | "sometimes" | "seldom"
             )
         });
+        if matches!(kind, QuantifierKind::Indefinite) && !generic_only {
+            self.note_ambiguity(AmbiguityKind::IndefiniteGenericExistential);
+        }
         let parts = self.parse_quantified_parts(tokens, kind, head, rest, false)?;
         let mut out = Vec::new();
         for (guard, body) in parts {
@@ -3783,6 +4014,9 @@ impl Parser {
             && !split.coordinator
             && !split_main_is_plural(&split.main);
 
+        if both_readings {
+            self.note_ambiguity(AmbiguityKind::BareNumberGenericGround);
+        }
         let mut out = Vec::new();
         if generic || both_readings {
             let guards = self.subject_guard(&shape, &var)?;
@@ -3850,6 +4084,7 @@ impl Parser {
         if let Some(marker) = part.iter().enumerate().skip(1).find_map(|(index, token)| {
             matches!(token.as_str(), "that" | "which" | "who").then_some(index)
         }) {
+            self.note_rule(RuleId::RelativeObjectClass);
             let head = self.parse_class_part(&part[..marker], var)?;
             let rel = self.parse_predicate(&part[marker + 1..], var)?;
             if rel.len() == 1 {
@@ -3928,7 +4163,16 @@ impl Parser {
         if words.is_empty() {
             return Ok(None);
         }
-        let key = self.lex.intern(&words, true, false)?;
+        let key = self.intern_frame(
+            &words,
+            true,
+            false,
+            1,
+            &[SemanticRole::Property],
+            RelationDirection::Property,
+            None,
+            RuleId::PredicatePhrase,
+        )?;
         let atom = Formula::Atom(Atom {
             predicate: key,
             args: vec![var.clone()],
@@ -3947,7 +4191,16 @@ impl Parser {
         if words.is_empty() {
             return Ok(None);
         }
-        Ok(Some(self.lex.intern(&words, false, false)?))
+        Ok(Some(self.intern_frame(
+            &words,
+            false,
+            false,
+            1,
+            &[SemanticRole::Class],
+            RelationDirection::Property,
+            None,
+            RuleId::ClassPhrase,
+        )?))
     }
 
     fn subject_guard(
@@ -3990,6 +4243,9 @@ impl Parser {
                 }
             }
             guards = next;
+        }
+        for guard in guards.iter().flatten() {
+            self.note_guard_formula(guard);
         }
         Ok(guards)
     }
@@ -4118,7 +4374,16 @@ impl Parser {
             words.extend(content_words(&tokens[1..with_at]));
             words.push("with".to_string());
             if words.len() > 2 {
-                let key = self.lex.intern(&words, true, true)?;
+                let key = self.intern_frame(
+                    &words,
+                    true,
+                    true,
+                    2,
+                    &[SemanticRole::Subject, SemanticRole::Object],
+                    RelationDirection::Active,
+                    None,
+                    RuleId::LightVerbWith,
+                )?;
                 let readings = self.relation_object_readings(
                     &key,
                     subject,
@@ -4130,12 +4395,16 @@ impl Parser {
             }
         }
         let allow_internal_copula = leading_possessive || is_object_determiner(first);
-        if first == "selected"
-            && tokens.get(1).is_some_and(|token| token == "into")
-            && tokens.len() > 2
-        {
-            let mut rewritten = vec!["in".to_string()];
-            rewritten.extend_from_slice(&tokens[2..]);
+        if let Some(rewrite) = crate::local_frame::PHRASE_REWRITES.iter().find(|rule| {
+            tokens.len() > rule.trigger.len()
+                && tokens
+                    .iter()
+                    .zip(rule.trigger.iter())
+                    .all(|(left, right)| left == right)
+        }) {
+            self.note_rule(rewrite.rule);
+            let mut rewritten = vec![rewrite.replacement.to_string()];
+            rewritten.extend_from_slice(&tokens[rewrite.trigger.len()..]);
             return self.parse_predicate_mode(&rewritten, subject, allow_active);
         }
         if matches!(
@@ -4169,6 +4438,7 @@ impl Parser {
                 | "tasted"
         ) && tokens.len() > 1
         {
+            self.note_rule(RuleId::Copula);
             return self.parse_predicate_mode(&tokens[1..], subject, false);
         }
         if tokens.iter().any(|token| {
@@ -4238,6 +4508,7 @@ impl Parser {
             ));
         }
         if is_modal(first) {
+            self.note_rule(RuleId::Modal);
             if tokens
                 .get(1)
                 .is_some_and(|token| matches!(token.as_str(), "not" | "never"))
@@ -4248,6 +4519,7 @@ impl Parser {
                 return self.parse_negated_mode(&shaped, subject, allow_active);
             }
         } else if is_strip_aux(first) {
+            self.note_rule(RuleId::Copula);
             let negated_aux = tokens
                 .get(1)
                 .is_some_and(|token| matches!(token.as_str(), "not" | "never"));
@@ -4310,39 +4582,49 @@ impl Parser {
             return Ok(dedup_formulas(out));
         }
 
-        // Predicate sharing with a companion: `Nautico is a football club
-        // along with Braga`.
+        // Predicate sharing with a companion from the frame-rule table.
         if tokens
             .first()
             .is_some_and(|token| is_object_determiner(token))
-            && let Some(along) = tokens
-                .iter()
-                .enumerate()
-                .skip(1)
-                .find_map(|(index, token)| {
-                    (token == "along" && tokens.get(index + 1).is_some_and(|next| next == "with"))
-                        .then_some(index)
-                })
-            && along + 2 < tokens.len()
         {
-            let left = trim_commas(&tokens[..along]);
-            let companion = trim_commas(&tokens[along + 2..]);
-            if !left.is_empty()
-                && !companion.is_empty()
-                && !companion.iter().any(|token| is_aux(token))
-                && let Ok(companion_key) = constant_key(companion)
-            {
-                let left_readings = self.parse_predicate_mode(left, subject, allow_active)?;
-                let companion_subject = Term::Const(companion_key);
-                let companion_readings =
-                    self.parse_predicate_mode(left, &companion_subject, allow_active)?;
-                let mut out = Vec::new();
-                for a in &left_readings {
-                    for b in &companion_readings {
-                        out.push(Formula::and(vec![a.clone(), b.clone()]));
-                    }
+            for rule in crate::local_frame::COMPANION_RULES {
+                let Some(at) = tokens.iter().enumerate().skip(1).find_map(|(index, _)| {
+                    tokens
+                        .get(index..index + rule.connector.len())
+                        .is_some_and(|window| {
+                            window
+                                .iter()
+                                .zip(rule.connector.iter())
+                                .all(|(left, right)| left == right)
+                        })
+                        .then_some(index)
+                }) else {
+                    continue;
+                };
+                let after = at + rule.connector.len();
+                if after >= tokens.len() {
+                    continue;
                 }
-                return Ok(dedup_formulas(out));
+                let left = trim_commas(&tokens[..at]);
+                let companion = trim_commas(&tokens[after..]);
+                if !left.is_empty()
+                    && !companion.is_empty()
+                    && !companion.iter().any(|token| is_aux(token))
+                    && let Ok(companion_key) = constant_key(companion)
+                {
+                    self.note_rule(rule.rule);
+                    let left_readings = self.parse_predicate_mode(left, subject, allow_active)?;
+                    let companion_subject = Term::Const(companion_key);
+                    let companion_readings =
+                        self.parse_predicate_mode(left, &companion_subject, allow_active)?;
+                    let mut out = Vec::new();
+                    for a in &left_readings {
+                        for b in &companion_readings {
+                            out.push(Formula::and(vec![a.clone(), b.clone()]));
+                        }
+                    }
+                    return Ok(dedup_formulas(out));
+                }
             }
         }
 
@@ -4368,7 +4650,16 @@ impl Parser {
             && object_start > 0
             && let Some(words) = classify_relation_tokens(&tokens[..object_start], false)?
         {
-            let key = self.lex.intern(&words, true, true)?;
+            let key = self.intern_frame(
+                &words,
+                true,
+                true,
+                2,
+                &[SemanticRole::Subject, SemanticRole::Object],
+                RelationDirection::Active,
+                None,
+                RuleId::ObjectListRelation,
+            )?;
             let mut chunks: Vec<Vec<String>> = vec![Vec::new()];
             for token in &tokens[object_start..] {
                 if token == "," || token == "and" {
@@ -4400,6 +4691,7 @@ impl Parser {
 
         // Plain disjunction, then conjunction.
         if let Some(pos) = tokens.iter().position(|token| token == "or") {
+            self.note_rule(RuleId::Coordination);
             let left = self.parse_predicate_mode(&tokens[..pos], subject, allow_active)?;
             let right = self.parse_predicate_mode(&tokens[pos + 1..], subject, allow_active)?;
             let mut out = Vec::new();
@@ -4411,6 +4703,7 @@ impl Parser {
             return Ok(dedup_formulas(out));
         }
         if let Some(pos) = tokens.iter().position(|token| token == "and") {
+            self.note_rule(RuleId::Coordination);
             let left = self.parse_predicate_mode(&tokens[..pos], subject, allow_active)?;
             let right = self.parse_predicate_mode(&tokens[pos + 1..], subject, allow_active)?;
             let mut out = Vec::new();
@@ -4515,7 +4808,16 @@ impl Parser {
             let head_is_known =
                 self.lex.has_head(&head_words) || self.lex.find_any(&head_words).is_some();
             if !head_words.is_empty() && (head_is_known || (article && head_words.len() == 1)) {
-                let head_key = self.lex.intern(&head_words, true, false)?;
+                let head_key = self.intern_frame(
+                    &head_words,
+                    true,
+                    false,
+                    1,
+                    &[SemanticRole::Class],
+                    RelationDirection::Property,
+                    None,
+                    RuleId::ClassPhrase,
+                )?;
                 if let Some(modifier) = self.parse_modifier_formula(&tokens[rel_prep..], subject)? {
                     let head = Formula::Atom(Atom {
                         predicate: head_key,
@@ -4539,19 +4841,36 @@ impl Parser {
                     (1..=words.len() - 2).collect()
                 };
                 for split_at in splits {
-                    let prefix_key = self.lex.find_any(&words[..split_at]).or_else(|| {
-                        self.lex
-                            .find_prepositional_property("in", &words[..split_at])
-                    });
+                    let direct_prefix = self.lex.find_any(&words[..split_at]);
+                    let prepositional_prefix = if direct_prefix.is_none() {
+                        self.lex.find_prepositional_property(
+                            crate::local_frame::ATTRIBUTIVE_IN_PREPOSITION,
+                            &words[..split_at],
+                        )
+                    } else {
+                        None
+                    };
+                    let prefix_key = direct_prefix.or(prepositional_prefix.clone());
                     if words.len() == 2 && prefix_key.is_none() {
                         continue;
                     }
                     if let Some(suffix_key) = self.lex.find_any(&words[split_at..]) {
-                        let head_key = prefix_key.unwrap_or(self.lex.intern(
-                            &words[..split_at],
-                            true,
-                            false,
-                        )?);
+                        if prepositional_prefix.is_some() {
+                            self.note_rule(RuleId::AttributiveInProperty);
+                        }
+                        let head_key = match prefix_key {
+                            Some(key) => key,
+                            None => self.intern_frame(
+                                &words[..split_at],
+                                true,
+                                false,
+                                1,
+                                &[SemanticRole::Property],
+                                RelationDirection::Property,
+                                None,
+                                RuleId::AttestedNominalPrefix,
+                            )?,
+                        };
                         let head = Formula::Atom(Atom {
                             predicate: head_key,
                             args: vec![subject.clone()],
@@ -4575,6 +4894,7 @@ impl Parser {
             && at > 0
             && is_temporal_phrase(&tokens[at + 1..])
         {
+            self.note_rule(RuleId::TemporalAdjunct);
             let left = self.parse_predicate_mode(&tokens[..at], subject, allow_active)?;
             let right = self.parse_predicate_mode(&tokens[at..], subject, false)?;
             let mut out = Vec::new();
@@ -4590,7 +4910,16 @@ impl Parser {
             return Err(format!("empty predicate phrase `{}`", tokens.join(" ")));
         }
         let verbal = !is_object_determiner(first);
-        let key = self.lex.intern(&words, true, verbal)?;
+        let key = self.intern_frame(
+            &words,
+            true,
+            verbal,
+            1,
+            &[SemanticRole::Property],
+            RelationDirection::Property,
+            None,
+            RuleId::PredicatePhrase,
+        )?;
         Ok(vec![Formula::Atom(Atom {
             predicate: key,
             args: vec![subject.clone()],
@@ -4636,7 +4965,16 @@ impl Parser {
         if agent_tokens.is_empty() || !object_np_supported(agent_tokens) {
             return Ok(None);
         }
-        let key = self.lex.intern(&words, true, true)?;
+        let key = self.intern_frame(
+            &words,
+            true,
+            true,
+            2,
+            &[SemanticRole::Agent, SemanticRole::Patient],
+            RelationDirection::Passive,
+            None,
+            RuleId::PassiveRelation,
+        )?;
         let readings = self.relation_object_readings(&key, subject, agent_tokens, true, true)?;
         Ok(Some(readings))
     }
@@ -4678,7 +5016,16 @@ impl Parser {
                 key_words.push("to".to_string());
                 key_words.extend(content_words(recipient_tokens));
                 if key_words.len() > 1 {
-                    let key = self.lex.intern(&key_words, true, true)?;
+                    let key = self.intern_frame(
+                        &key_words,
+                        true,
+                        true,
+                        2,
+                        &[SemanticRole::Agent, SemanticRole::Theme],
+                        RelationDirection::Active,
+                        None,
+                        RuleId::DativeRelation,
+                    )?;
                     return Ok(Some(vec![Formula::Atom(Atom {
                         predicate: key,
                         args: vec![subject.clone(), theme],
@@ -4692,7 +5039,16 @@ impl Parser {
             && let Some(anaphor) = self.anaphor.clone()
             && let Some(words) = classify_relation_tokens(&tokens[..tokens.len() - 1], false)?
         {
-            let key = self.lex.intern(&words, true, true)?;
+            let key = self.intern_frame(
+                &words,
+                true,
+                true,
+                2,
+                &[SemanticRole::Subject, SemanticRole::Object],
+                RelationDirection::Active,
+                None,
+                RuleId::BoundPronounRelation,
+            )?;
             return Ok(Some(vec![Formula::Atom(Atom {
                 predicate: key,
                 args: vec![subject.clone(), anaphor],
@@ -4723,7 +5079,16 @@ impl Parser {
             {
                 let words = content_words(&tokens[..=prep_at]);
                 if !words.is_empty() {
-                    let key = self.lex.intern(&words, true, true)?;
+                    let key = self.intern_frame(
+                        &words,
+                        true,
+                        true,
+                        2,
+                        &[SemanticRole::Subject, SemanticRole::Object],
+                        RelationDirection::Active,
+                        None,
+                        RuleId::PrepositionalRelation,
+                    )?;
                     let readings =
                         self.relation_object_readings(&key, subject, object_tokens, false, false)?;
                     return Ok(Some(readings));
@@ -4751,8 +5116,18 @@ impl Parser {
             let Some(words) = classify_relation_tokens(relation_tokens, false)? else {
                 return Ok(None);
             };
-            let key = self.lex.intern(&words, true, true)?;
+            let key = self.intern_frame(
+                &words,
+                true,
+                true,
+                2,
+                &[SemanticRole::Subject, SemanticRole::Object],
+                RelationDirection::Active,
+                None,
+                RuleId::ActiveRelation,
+            )?;
             if let Some((class_tokens, name_tokens)) = named_appositive_object(object_tokens) {
+                self.note_rule(RuleId::NamedAppositive);
                 let name = self.constant(name_tokens)?;
                 let name_term = Term::Const(name);
                 let guard = self.parse_class_formula(class_tokens, &name_term)?;
@@ -4789,7 +5164,16 @@ impl Parser {
         let Some(words) = classify_relation_tokens(relation_tokens, false)? else {
             return Ok(None);
         };
-        let key = self.lex.intern(&words, true, true)?;
+        let key = self.intern_frame(
+            &words,
+            true,
+            true,
+            2,
+            &[SemanticRole::Subject, SemanticRole::Object],
+            RelationDirection::Active,
+            None,
+            RuleId::ActiveRelation,
+        )?;
         let readings = self.relation_object_readings(&key, subject, object_tokens, false, false)?;
         Ok(Some(readings))
     }
@@ -4811,6 +5195,7 @@ impl Parser {
                 .get(comma + 1)
                 .is_some_and(|token| matches!(token.as_str(), "including" | "such"))
         {
+            self.note_rule(RuleId::IncludingAppositive);
             trim_commas(&object_tokens[..comma])
         } else {
             object_tokens
@@ -4841,6 +5226,7 @@ impl Parser {
                 && !is_aux(class_tokens.last().expect("last"))
                 && name_tokens.len() > 1
             {
+                self.note_rule(RuleId::TitledAppositive);
                 let constant = self.constant(name_tokens)?;
                 let name_term = Term::Const(constant);
                 let guard = self.parse_class_formula(class_tokens, &name_term)?;
@@ -4854,6 +5240,9 @@ impl Parser {
         if first == "the" || matches!(first, "this" | "that" | "these" | "those") {
             let constant = self.constant(object_tokens)?;
             return Ok(vec![atom(relation_key, Term::Const(constant))]);
+        }
+        if first == "certain" {
+            self.note_rule(RuleId::CertainQuantifier);
         }
         let (kind, class_tokens) = if matches!(first, "a" | "an" | "some" | "certain") {
             (ObjectQuantifier::Exists, &object_tokens[1..])
@@ -4880,12 +5269,15 @@ impl Parser {
                 let var_name = self.fresh_var("y");
                 let var = Term::Var(var_name.clone());
                 if let Some(guard) = self.parse_class_formula(object_tokens, &var)? {
+                    self.note_guard_formula(&guard);
+                    self.note_rule(RuleId::ObjectGuard);
+                    self.note_ambiguity(AmbiguityKind::PassiveBareRole);
                     out.push(Formula::Exists(
                         var_name,
                         Box::new(Formula::and(vec![guard, atom(relation_key, var)])),
                     ));
-                    return Ok(dedup_formulas(out));
                 }
+                return Ok(dedup_formulas(out));
             }
             return Ok(dedup_formulas(out));
         } else {
@@ -4895,6 +5287,10 @@ impl Parser {
         let var_name = self.fresh_var("y");
         let var = Term::Var(var_name.clone());
         let guard = self.parse_class_formula(class_tokens, &var)?;
+        if let Some(guard_formula) = &guard {
+            self.note_guard_formula(guard_formula);
+            self.note_rule(RuleId::ObjectGuard);
+        }
         let relation = atom(relation_key, var);
         let quantified = match kind {
             ObjectQuantifier::Exists => Formula::Exists(
@@ -4928,6 +5324,7 @@ impl Parser {
         subject: &Term,
         allow_active: bool,
     ) -> Result<Vec<Formula>, String> {
+        self.note_rule(RuleId::Negation);
         let rest = trim_commas(tokens);
         let inner = self.parse_predicate_mode(rest, subject, allow_active)?;
         let mut out: Vec<Formula> = inner.into_iter().map(Formula::not).collect();
@@ -4951,6 +5348,7 @@ impl Parser {
                     out.push(narrow);
                 }
             }
+            self.note_ambiguity(AmbiguityKind::NegationScope);
         }
         Ok(dedup_formulas(out))
     }
@@ -4978,6 +5376,8 @@ impl Parser {
                 ]));
             }
         }
+        self.note_rule(RuleId::InclusiveExclusiveEither);
+        self.note_ambiguity(AmbiguityKind::EitherInclusiveExclusive);
         Ok(dedup_formulas(out))
     }
 }
@@ -5550,16 +5950,21 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
     // compositional readings are order-independent.
     let mut prepass = Parser::new();
     prepass.decompose = false;
-    for (_, sentence) in &premises_sentences {
+    for (line, sentence) in &premises_sentences {
+        prepass.set_source(Some(*line), format!("p{line}"));
         let _ = prepass.parse_sentence(sentence);
     }
+    prepass.set_source(None, "query".to_string());
     let _ = prepass.parse_sentence(query);
     let mut parser = Parser::new();
     parser.lex = prepass.lex;
+    parser.frames = prepass.frames;
     let mut premise_readings: Vec<(usize, Vec<Formula>)> = Vec::new();
+    let mut reading_provenance: Vec<ReadingProvenance> = Vec::new();
     let mut direction_line = None;
     for (line, sentence) in premises_sentences {
         let was_disjoint = parser.direction_disjoint;
+        parser.set_source(Some(line), format!("p{line}"));
         let readings = parser
             .parse_sentence(&sentence)
             .map_err(|reason| FirstOrderError {
@@ -5568,11 +5973,15 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
                 reason,
                 kind: RefusalKind::OutsideFragment,
             })?;
+        if let Some(trace) = parser.last_reading() {
+            reading_provenance.push(trace);
+        }
         if parser.direction_disjoint && !was_disjoint {
             direction_line = Some(line);
         }
         premise_readings.push((line, readings));
     }
+    parser.set_source(None, "query".to_string());
     let query_readings = parser.parse_sentence(query).map_err(|reason| {
         let kind = if reason.contains("too many") || reason.contains("ambiguous") {
             RefusalKind::AmbiguousReading
@@ -5590,6 +5999,9 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
         && let Some(axiom) = parser.direction_disjoint_axiom()
     {
         premise_readings.push((direction_line.unwrap_or(1), vec![axiom]));
+    }
+    if let Some(trace) = parser.last_reading() {
+        reading_provenance.push(trace);
     }
 
     let mut combinations: Vec<(Vec<Formula>, Formula)> =
@@ -5693,6 +6105,8 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, FirstOrderE
         branches: decisions.iter().map(|d| d.branches).sum(),
         readings: decisions.len(),
         model_terms: first_decision.model_terms.clone(),
+        frames: parser.frames.frames(),
+        reading_provenance,
     })
 }
 
@@ -6077,6 +6491,90 @@ mod tests {
         assert_eq!(check(text, "There is an animal."), Truth::True);
         let text = "All of Press House's published books are in English.\nNeapolitan is a book published by Press House.";
         assert_eq!(check(text, "Neapolitan is an English book."), Truth::True);
+    }
+
+    #[test]
+    fn readings_and_atoms_carry_frame_rule_and_span_provenance() {
+        let outcome = evaluate_document(
+            "Every guide is a mentor.\nAll mentors guide Bob.\nAlice is a mentor.",
+            "Alice guides Bob.",
+        )
+        .expect("provenance");
+        assert_eq!(outcome.truth, Truth::True);
+        assert!(outcome.reading_provenance.len() >= 4);
+        assert!(outcome.frames.iter().any(|frame| {
+            frame.roles.contains(&SemanticRole::Class)
+                && frame.rules.contains(RuleId::ClassPhrase.code())
+        }));
+        for trace in &outcome.reading_provenance {
+            assert!(!trace.rules.is_empty(), "{trace:?}");
+            assert!(!trace.frames.is_empty(), "{trace:?}");
+            assert!(!trace.atoms.is_empty(), "{trace:?}");
+            assert!(trace.line.is_some() || trace.span == "query", "{trace:?}");
+            for atom in &trace.atoms {
+                let frame = outcome
+                    .frames
+                    .iter()
+                    .find(|frame| &frame.key == atom)
+                    .unwrap_or_else(|| panic!("missing frame provenance for {atom}"));
+                assert!(!frame.rules.is_empty(), "{frame:?}");
+                assert!(!frame.spans.is_empty(), "{frame:?}");
+                assert!(frame.arity >= 1, "{frame:?}");
+                assert!(
+                    frame.spans.contains(&trace.span),
+                    "frame {frame:?} lacks span {} in {trace:?}",
+                    trace.span
+                );
+            }
+        }
+        let guarded = evaluate_document(
+            "All students who regularly drink coffee are dependent on caffeine.\nRina is a student.\nRina regularly drinks coffee.",
+            "Rina is dependent on caffeine.",
+        )
+        .expect("guard provenance");
+        assert_eq!(guarded.truth, Truth::True);
+        let guarded_trace = guarded
+            .reading_provenance
+            .iter()
+            .find(|trace| {
+                !trace.guards.is_empty() && trace.rules.contains(RuleId::SubjectGuard.code())
+            })
+            .expect("guard trace");
+        for guard in &guarded_trace.guards {
+            assert!(
+                guarded.frames.iter().any(|frame| &frame.key == guard),
+                "missing guard frame {guard}"
+            );
+        }
+        let passive = evaluate_document("Alice leads Bob.", "Bob is led by Alice.")
+            .expect("passive provenance");
+        assert!(passive.frames.iter().any(|frame| {
+            frame.directions.contains(&RelationDirection::Passive) && frame.arity == 2
+        }));
+        let ambiguous = evaluate_document(
+            "A duster is a household appliance that does not suck.",
+            "If something is a household appliance, it sucks.",
+        )
+        .expect("ambiguous provenance");
+        assert!(ambiguous.reading_provenance.iter().any(|trace| {
+            trace
+                .ambiguity
+                .as_deref()
+                .is_some_and(|value| value.contains("generic_vs_existential"))
+        }));
+        assert!(
+            crate::local_frame::RAW_FRAME_RULES
+                .iter()
+                .any(|rule| rule.kind == RawFrameKind::NamedList)
+        );
+        assert!(
+            crate::local_frame::RAW_FRAME_RULES
+                .iter()
+                .any(|rule| rule.kind == RawFrameKind::PossessivePartitive)
+        );
+        assert!(!crate::local_frame::PHRASE_REWRITES.is_empty());
+        assert!(!crate::local_frame::COMPANION_RULES.is_empty());
+        assert!(!crate::local_frame::DISJOINTNESS_RULES.is_empty());
     }
 
     #[test]

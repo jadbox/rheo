@@ -1,0 +1,421 @@
+//! Typed local frames and reading provenance for the first-order reader.
+//!
+//! The whole argument is prior to its parts: the prepass gathers every local
+//! lexical distinction with its span, and each sentence unfolds into readings
+//! that name the frames, rules, guards, and ambiguity they used. Open-class
+//! words are never supplied from a fixed ontology; only the construction
+//! grammar below is built in.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SemanticRole {
+    Class,
+    Property,
+    Subject,
+    Object,
+    Agent,
+    Patient,
+    Theme,
+    Recipient,
+    Location,
+}
+
+impl SemanticRole {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Class => "class",
+            Self::Property => "property",
+            Self::Subject => "subject",
+            Self::Object => "object",
+            Self::Agent => "agent",
+            Self::Patient => "patient",
+            Self::Theme => "theme",
+            Self::Recipient => "recipient",
+            Self::Location => "location",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RelationDirection {
+    Property,
+    Active,
+    Passive,
+    Inverted,
+}
+
+impl RelationDirection {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Property => "property",
+            Self::Active => "active",
+            Self::Passive => "passive",
+            Self::Inverted => "inverted",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RuleId {
+    FormulaAtom,
+    ClassPhrase,
+    PredicatePhrase,
+    AttestedNominalPrefix,
+    ActiveRelation,
+    PassiveRelation,
+    DativeRelation,
+    BoundPronounRelation,
+    LightVerbWith,
+    PrepositionalRelation,
+    RelationAtom,
+    ObjectListRelation,
+    RelativeObjectClass,
+    TitledAppositive,
+    NamedAppositive,
+    IncludingAppositive,
+    NamedListAssertion,
+    PossessivePartitive,
+    SelectedIntoMembership,
+    AlongWithSharing,
+    DirectionalNonSameness,
+    DirectionalityAxiom,
+    CertainQuantifier,
+    AttributiveInProperty,
+    SubjectGuard,
+    ObjectGuard,
+    Conditional,
+    DonkeyConditional,
+    Quantification,
+    ExistentialGenericReading,
+    InclusiveExclusiveEither,
+    NegationScope,
+    BareNumberAmbiguity,
+    PassiveBareRole,
+    TemporalAdjunct,
+    TemporalConditional,
+    Copula,
+    Modal,
+    Negation,
+    Coordination,
+    Relation,
+}
+
+impl RuleId {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::FormulaAtom => "rule:formula_atom",
+            Self::ClassPhrase => "frame:class_phrase",
+            Self::PredicatePhrase => "frame:predicate_phrase",
+            Self::AttestedNominalPrefix => "frame:attested_nominal_prefix",
+            Self::ActiveRelation => "frame:active_relation",
+            Self::PassiveRelation => "frame:passive_relation",
+            Self::DativeRelation => "frame:dative_relation",
+            Self::BoundPronounRelation => "frame:bound_pronoun_relation",
+            Self::LightVerbWith => "frame:light_verb_with",
+            Self::PrepositionalRelation => "frame:prepositional_relation",
+            Self::RelationAtom => "frame:relation_atom",
+            Self::ObjectListRelation => "frame:object_list_relation",
+            Self::RelativeObjectClass => "rule:relative_object_class",
+            Self::TitledAppositive => "rule:titled_appositive",
+            Self::NamedAppositive => "rule:named_appositive",
+            Self::IncludingAppositive => "rule:including_appositive",
+            Self::NamedListAssertion => "rule:named_list_assertion",
+            Self::PossessivePartitive => "rule:possessive_partitive",
+            Self::SelectedIntoMembership => "rule:selected_into_membership",
+            Self::AlongWithSharing => "rule:along_with_sharing",
+            Self::DirectionalNonSameness => "rule:directional_non_sameness",
+            Self::DirectionalityAxiom => "rule:directional_no_same_place",
+            Self::CertainQuantifier => "rule:certain_existential",
+            Self::AttributiveInProperty => "rule:attributive_in_property",
+            Self::SubjectGuard => "guard:subject_sortal",
+            Self::ObjectGuard => "guard:object_sortal",
+            Self::Conditional => "rule:conditional",
+            Self::DonkeyConditional => "rule:donkey_conditional",
+            Self::Quantification => "rule:quantification",
+            Self::ExistentialGenericReading => "reading:generic_vs_existential",
+            Self::InclusiveExclusiveEither => "reading:inclusive_vs_exclusive_either",
+            Self::NegationScope => "reading:negation_scope",
+            Self::BareNumberAmbiguity => "reading:bare_number_generic_vs_ground",
+            Self::PassiveBareRole => "reading:passive_bare_role",
+            Self::TemporalAdjunct => "rule:temporal_adjunct",
+            Self::TemporalConditional => "rule:temporal_conditional",
+            Self::Copula => "rule:copula",
+            Self::Modal => "rule:modal",
+            Self::Negation => "rule:negation",
+            Self::Coordination => "rule:coordination",
+            Self::Relation => "rule:relation",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::FormulaAtom => "atom collected from a parsed formula",
+            Self::ClassPhrase => "local class predicate from a nominal phrase",
+            Self::PredicatePhrase => "local unary predicate or property",
+            Self::AttestedNominalPrefix => "decomposition using a local attested head",
+            Self::ActiveRelation => "active binary relation projection",
+            Self::PassiveRelation => "passive binary relation projection",
+            Self::DativeRelation => "binary dative relation with recipient in key",
+            Self::BoundPronounRelation => "object pronoun bound to antecedent variable",
+            Self::LightVerbWith => "light-verb relational noun with complement",
+            Self::PrepositionalRelation => "verb plus preposition relation",
+            Self::RelationAtom => "relation atom from a frame",
+            Self::ObjectListRelation => "coordinated objects under one relation",
+            Self::RelativeObjectClass => "relative clause inside an object class",
+            Self::TitledAppositive => "the <class> the <title> appositive",
+            Self::NamedAppositive => "a <class> called <name> appositive",
+            Self::IncludingAppositive => "including/such-as object appositive",
+            Self::NamedListAssertion => "explicit named list membership",
+            Self::PossessivePartitive => "owner possessive partitive guard",
+            Self::SelectedIntoMembership => "selected into X implies in X",
+            Self::AlongWithSharing => "predicate shared with companion",
+            Self::DirectionalNonSameness => "explicit departure/arrival non-sameness",
+            Self::DirectionalityAxiom => "paired from/to relation exclusion",
+            Self::CertainQuantifier => "certain as existential determiner",
+            Self::AttributiveInProperty => "locally attested in-X attributive modifier",
+            Self::SubjectGuard => "sortal guard on subject",
+            Self::ObjectGuard => "sortal guard on object",
+            Self::Conditional => "conditional reading",
+            Self::DonkeyConditional => "donkey anaphora conditional reading",
+            Self::Quantification => "quantified reading",
+            Self::ExistentialGenericReading => "generic and existential alternatives",
+            Self::InclusiveExclusiveEither => "inclusive and exclusive either alternatives",
+            Self::NegationScope => "wide and narrow negation alternatives",
+            Self::BareNumberAmbiguity => "bare number generic and ground alternatives",
+            Self::PassiveBareRole => "bare singular passive role alternatives",
+            Self::TemporalAdjunct => "temporal adjunct detachment",
+            Self::TemporalConditional => "when/whenever conditional projection",
+            Self::Copula => "copular projection",
+            Self::Modal => "modal auxiliary handling",
+            Self::Negation => "negation projection",
+            Self::Coordination => "coordination projection",
+            Self::Relation => "binary relation projection",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AmbiguityKind {
+    EitherInclusiveExclusive,
+    IndefiniteGenericExistential,
+    NegationScope,
+    BareNumberGenericGround,
+    PassiveBareRole,
+}
+
+impl AmbiguityKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::EitherInclusiveExclusive => RuleId::InclusiveExclusiveEither.code(),
+            Self::IndefiniteGenericExistential => RuleId::ExistentialGenericReading.code(),
+            Self::NegationScope => RuleId::NegationScope.code(),
+            Self::BareNumberGenericGround => RuleId::BareNumberAmbiguity.code(),
+            Self::PassiveBareRole => RuleId::PassiveBareRole.code(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameProvenance {
+    pub key: String,
+    pub words: Vec<String>,
+    pub arity: usize,
+    pub roles: Vec<SemanticRole>,
+    pub directions: BTreeSet<RelationDirection>,
+    pub guards: BTreeSet<String>,
+    pub rules: BTreeSet<String>,
+    pub spans: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadingProvenance {
+    pub line: Option<usize>,
+    pub span: String,
+    pub rules: BTreeSet<String>,
+    pub frames: BTreeSet<String>,
+    pub guards: BTreeSet<String>,
+    pub atoms: BTreeSet<String>,
+    pub ambiguity: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LocalFrameLedger {
+    frames: BTreeMap<String, FrameProvenance>,
+}
+
+impl LocalFrameLedger {
+    #[allow(clippy::too_many_arguments)]
+    pub fn observe(
+        &mut self,
+        key: &str,
+        words: &[String],
+        arity: usize,
+        roles: &[SemanticRole],
+        direction: RelationDirection,
+        guard: Option<&str>,
+        rule: RuleId,
+        span: &str,
+    ) {
+        let entry = self
+            .frames
+            .entry(key.to_string())
+            .or_insert_with(|| FrameProvenance {
+                key: key.to_string(),
+                words: words.to_vec(),
+                arity,
+                roles: Vec::new(),
+                directions: BTreeSet::new(),
+                guards: BTreeSet::new(),
+                rules: BTreeSet::new(),
+                spans: BTreeSet::new(),
+            });
+        if entry.words.is_empty() {
+            entry.words = words.to_vec();
+        }
+        entry.arity = entry.arity.max(arity);
+        for role in roles {
+            if !entry.roles.contains(role) {
+                entry.roles.push(*role);
+            }
+        }
+        entry.directions.insert(direction);
+        if let Some(guard) = guard {
+            entry.guards.insert(guard.to_string());
+        }
+        entry.rules.insert(rule.code().to_string());
+        entry.spans.insert(span.to_string());
+    }
+
+    pub fn claim_atom(&mut self, key: &str, arity: usize, span: &str) {
+        let words = key
+            .split_once(':')
+            .map(|(_, rest)| rest.split('_').map(str::to_string).collect())
+            .unwrap_or_else(|| vec![key.to_string()]);
+        self.observe(
+            key,
+            &words,
+            arity,
+            &[],
+            RelationDirection::Property,
+            None,
+            RuleId::FormulaAtom,
+            span,
+        );
+    }
+
+    pub fn add_guard(&mut self, key: &str, guard_key: &str, span: &str) {
+        if let Some(entry) = self.frames.get_mut(key) {
+            entry.guards.insert(guard_key.to_string());
+            entry.rules.insert(RuleId::ObjectGuard.code().to_string());
+            entry.spans.insert(span.to_string());
+        }
+    }
+
+    pub fn merge_from(&mut self, other: &Self) {
+        for (key, incoming) in &other.frames {
+            let entry = self
+                .frames
+                .entry(key.clone())
+                .or_insert_with(|| incoming.clone());
+            if entry.words.is_empty() {
+                entry.words = incoming.words.clone();
+            }
+            entry.arity = entry.arity.max(incoming.arity);
+            for role in &incoming.roles {
+                if !entry.roles.contains(role) {
+                    entry.roles.push(*role);
+                }
+            }
+            entry.directions.extend(incoming.directions.iter().copied());
+            entry.guards.extend(incoming.guards.iter().cloned());
+            entry.rules.extend(incoming.rules.iter().cloned());
+            entry.spans.extend(incoming.spans.iter().cloned());
+        }
+    }
+
+    pub fn frames(&self) -> Vec<FrameProvenance> {
+        self.frames.values().cloned().collect()
+    }
+
+    pub fn frame(&self, key: &str) -> Option<&FrameProvenance> {
+        self.frames.get(key)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RawFrameKind {
+    NamedList,
+    PossessivePartitive,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RawFrameRule {
+    pub rule: RuleId,
+    pub kind: RawFrameKind,
+    pub heading: &'static [&'static str],
+    pub marker: &'static str,
+    pub description: &'static str,
+}
+
+pub const RAW_FRAME_RULES: &[RawFrameRule] = &[
+    RawFrameRule {
+        rule: RuleId::NamedListAssertion,
+        kind: RawFrameKind::NamedList,
+        heading: &["a", "list", "of"],
+        marker: ":",
+        description: "A list of <class>: <names> asserts class membership",
+    },
+    RawFrameRule {
+        rule: RuleId::PossessivePartitive,
+        kind: RawFrameKind::PossessivePartitive,
+        heading: &["all", "of"],
+        marker: "'s ",
+        description: "All of <owner>'s <participle> <head> ... asserts a guarded universal",
+    },
+];
+
+#[derive(Clone, Copy, Debug)]
+pub struct PhraseRewriteRule {
+    pub rule: RuleId,
+    pub trigger: &'static [&'static str],
+    pub replacement: &'static str,
+    pub description: &'static str,
+}
+
+pub const PHRASE_REWRITES: &[PhraseRewriteRule] = &[PhraseRewriteRule {
+    rule: RuleId::SelectedIntoMembership,
+    trigger: &["selected", "into"],
+    replacement: "in",
+    description: "selected into X entails membership in X",
+}];
+
+#[derive(Clone, Copy, Debug)]
+pub struct CompanionRule {
+    pub rule: RuleId,
+    pub connector: &'static [&'static str],
+}
+
+pub const COMPANION_RULES: &[CompanionRule] = &[CompanionRule {
+    rule: RuleId::AlongWithSharing,
+    connector: &["along", "with"],
+}];
+
+#[derive(Clone, Copy, Debug)]
+pub struct DisjointnessRule {
+    pub rule: RuleId,
+    pub required_tokens: &'static [&'static str],
+    pub from_token: &'static str,
+    pub to_token: &'static str,
+    pub description: &'static str,
+}
+
+pub const DISJOINTNESS_RULES: &[DisjointnessRule] = &[DisjointnessRule {
+    rule: RuleId::DirectionalNonSameness,
+    required_tokens: &["departure", "arrival", "not", "same"],
+    from_token: "from",
+    to_token: "to",
+    description: "departure and arrival cannot be the same place; paired from/to relations exclude each other",
+}];
+
+pub const ATTRIBUTIVE_IN_PREPOSITION: &str = "in";

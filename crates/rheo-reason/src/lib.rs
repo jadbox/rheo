@@ -46,6 +46,7 @@ pub mod evidence;
 pub mod factoring;
 pub mod feature;
 pub mod first_order;
+pub mod local_frame;
 pub mod fold;
 pub mod form;
 pub mod form_document;

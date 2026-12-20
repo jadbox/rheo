@@ -1482,6 +1482,35 @@ fn truth_query_first_order_entails_models_and_refuses_with_spans() {
         serde_json::json!(["p1", "p2"]),
         "{stdout}"
     );
+    let frames = value["rows"][0]["frames"]
+        .as_array()
+        .expect("frame provenance");
+    assert!(!frames.is_empty(), "{stdout}");
+    for frame in frames {
+        assert!(frame["arity"].as_u64().is_some_and(|arity| arity >= 1));
+        assert!(
+            frame["rules"]
+                .as_array()
+                .is_some_and(|rules| !rules.is_empty())
+        );
+        assert!(
+            frame["spans"]
+                .as_array()
+                .is_some_and(|spans| !spans.is_empty())
+        );
+    }
+    let provenance = value["rows"][0]["reading_provenance"]
+        .as_array()
+        .expect("reading provenance");
+    assert!(provenance.len() >= 3, "{stdout}");
+    assert!(provenance.iter().all(|trace| {
+        trace["rules"]
+            .as_array()
+            .is_some_and(|rules| !rules.is_empty())
+            && trace["atoms"]
+                .as_array()
+                .is_some_and(|atoms| !atoms.is_empty())
+    }));
 
     let open = dir.join("open.md");
     fs::write(
