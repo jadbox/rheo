@@ -7,6 +7,10 @@
 //! document text. Both call this function: one law, two fact sources — the
 //! residual boundary is the fact derivation, never the reasoning.
 
+use rheo_reason::complex::Tier;
+use rheo_reason::field::{Cell, CellSpan, Field};
+use rheo_reason::field_views::FieldProjection;
+
 /// One stated definition with its provenance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {
@@ -618,8 +622,8 @@ fn clause_key(text: &str) -> Option<(String, String, bool)> {
     // the clause it states is what follows it.
     let without_lead = match lower.split_once(' ') {
         Some((
-            "when" | "whenever" | "if" | "unless" | "while" | "whereas" | "because"
-            | "although" | "though" | "since" | "after" | "before" | "until" | "once",
+            "when" | "whenever" | "if" | "unless" | "while" | "whereas" | "because" | "although"
+            | "though" | "since" | "after" | "before" | "until" | "once",
             rest,
         )) => rest,
         _ => &lower,
@@ -641,24 +645,78 @@ fn contains(facts: &[DerivedFact], subject: &str, predicate: &str) -> bool {
         .any(|fact| fact.subject == subject && fact.predicate == predicate)
 }
 
-fn push_unique(facts: &mut Vec<DerivedFact>, fact: DerivedFact) {
-    if !contains(facts, &fact.subject, &fact.predicate) {
-        facts.push(fact);
+fn record_closure_fact(field: &mut Field, kind: &str, fact: &DerivedFact, tier: Tier) {
+    let path = vec![
+        "prose".to_string(),
+        "closure".to_string(),
+        kind.to_string(),
+        fact.subject.clone(),
+        fact.predicate.clone(),
+    ];
+    let mut cell = Cell::new(path, "fact")
+        .with_law("prose:chain")
+        .with_tier(tier);
+    cell.support.spans = fact
+        .proof
+        .iter()
+        .map(|(page, sentence)| CellSpan::new(sentence.clone(), *page))
+        .collect();
+    // A derived proof cites its premise cells when their spans are a proper
+    // subset of its steps, so one premise retraction cascades through the
+    // whole closure movement.
+    if fact.proof.len() > 1 {
+        let steps: std::collections::BTreeSet<(usize, String)> =
+            fact.proof.iter().cloned().collect();
+        for (key, existing) in field.cells() {
+            if existing.path.len() == 5
+                && existing.path[0] == "prose"
+                && existing.path[1] == "closure"
+                && !existing.support.spans.is_empty()
+                && existing.support.spans.len() < fact.proof.len()
+                && existing
+                    .support
+                    .spans
+                    .iter()
+                    .all(|span| steps.contains(&(span.line, span.source.clone())))
+            {
+                cell.support.premises.push(key.clone());
+            }
+        }
     }
+    field.observe(cell);
 }
 
-/// Close the document's facts under all five rules to a fixed point.
-/// Bounded by the fact count squared; documents are small.
-pub fn close(
+fn push_unique(
+    field: &mut Field,
+    kind: &str,
+    tier: Tier,
+    facts: &mut Vec<DerivedFact>,
+    fact: DerivedFact,
+) -> bool {
+    if contains(facts, &fact.subject, &fact.predicate) {
+        return false;
+    }
+    record_closure_fact(field, kind, &fact, tier);
+    facts.push(fact);
+    true
+}
+
+/// Close the document's facts under all five rules to a fixed point, recording
+/// every fact and its proof steps in one field movement.
+pub fn close_with_field(
     definitions: &[Definition],
     possessions: &[HasFact],
     negatives: &[Negative],
     rules: &[RuleFact],
-) -> Closure {
+) -> (Closure, Field) {
+    let mut field = Field::new();
     let mut closure = Closure::default();
     for definition in definitions {
         if !definition.subject.is_empty() && !definition.object.is_empty() {
             push_unique(
+                &mut field,
+                "is",
+                Tier::Observed,
                 &mut closure.is_facts,
                 DerivedFact {
                     subject: key(&definition.subject),
@@ -670,6 +728,9 @@ pub fn close(
     }
     for fact in possessions {
         push_unique(
+            &mut field,
+            "has",
+            Tier::Observed,
             &mut closure.has_facts,
             DerivedFact {
                 subject: key(&fact.subject),
@@ -680,6 +741,9 @@ pub fn close(
     }
     for fact in negatives {
         push_unique(
+            &mut field,
+            "not_is",
+            Tier::Observed,
             &mut closure.not_facts,
             DerivedFact {
                 subject: key(&fact.subject),
@@ -702,6 +766,9 @@ pub fn close(
                     let mut proof = first.proof.clone();
                     proof.extend(second.proof.clone());
                     push_unique(
+                        &mut field,
+                        "is",
+                        Tier::Inferred,
                         &mut closure.is_facts,
                         DerivedFact {
                             subject: first.subject.clone(),
@@ -720,6 +787,9 @@ pub fn close(
                     let mut proof = fact.proof.clone();
                     proof.extend(has.proof.clone());
                     push_unique(
+                        &mut field,
+                        "has",
+                        Tier::Inferred,
                         &mut closure.has_facts,
                         DerivedFact {
                             subject: fact.subject.clone(),
@@ -738,6 +808,9 @@ pub fn close(
                     let mut proof = fact.proof.clone();
                     proof.extend(negative.proof.clone());
                     push_unique(
+                        &mut field,
+                        "not_is",
+                        Tier::Inferred,
                         &mut closure.not_facts,
                         DerivedFact {
                             subject: fact.subject.clone(),
@@ -769,6 +842,9 @@ pub fn close(
                 let mut proof = vec![(rule.page, rule.sentence.clone())];
                 proof.extend(premise);
                 push_unique(
+                    &mut field,
+                    "is",
+                    Tier::Inferred,
                     &mut closure.is_facts,
                     DerivedFact {
                         subject: cons_subj.clone(),
@@ -787,6 +863,9 @@ pub fn close(
                 let mut proof = vec![(rule.page, rule.sentence.clone())];
                 proof.extend(denial);
                 push_unique(
+                    &mut field,
+                    "not_is",
+                    Tier::Inferred,
                     &mut closure.not_facts,
                     DerivedFact {
                         subject: cond_subj.clone(),
@@ -805,7 +884,70 @@ pub fn close(
             break;
         }
     }
-    closure
+    let view = Closure::from_field(&field).unwrap_or(closure);
+    (view, field)
+}
+
+/// Close the document's facts under all five rules to a fixed point.
+pub fn close(
+    definitions: &[Definition],
+    possessions: &[HasFact],
+    negatives: &[Negative],
+    rules: &[RuleFact],
+) -> Closure {
+    close_with_field(definitions, possessions, negatives, rules).0
+}
+
+impl FieldProjection for Closure {
+    fn project_into(&self, field: &mut Field) {
+        for fact in &self.is_facts {
+            record_closure_fact(field, "is", fact, Tier::Inferred);
+        }
+        for fact in &self.has_facts {
+            record_closure_fact(field, "has", fact, Tier::Inferred);
+        }
+        for fact in &self.not_facts {
+            record_closure_fact(field, "not_is", fact, Tier::Inferred);
+        }
+    }
+
+    fn from_field(field: &Field) -> Result<Self, String> {
+        let mut closure = Closure::default();
+        for (_, cell) in field.cells() {
+            if cell.path.len() != 5 || cell.path[0] != "prose" || cell.path[1] != "closure" {
+                continue;
+            }
+            let proof: Vec<(usize, String)> = cell
+                .support
+                .spans
+                .iter()
+                .map(|span| (span.line, span.source.clone()))
+                .collect();
+            if proof.is_empty() {
+                return Err(format!(
+                    "closure projection: fact `{}`/`{}` has no proof step",
+                    cell.path[3], cell.path[4]
+                ));
+            }
+            let fact = DerivedFact {
+                subject: cell.path[3].clone(),
+                predicate: cell.path[4].clone(),
+                proof,
+            };
+            let target = match cell.path[2].as_str() {
+                "is" => &mut closure.is_facts,
+                "has" => &mut closure.has_facts,
+                "not_is" => &mut closure.not_facts,
+                other => {
+                    return Err(format!("closure projection: unknown fact kind `{other}`"));
+                }
+            };
+            if !contains(target, &fact.subject, &fact.predicate) {
+                target.push(fact);
+            }
+        }
+        Ok(closure)
+    }
 }
 
 impl Closure {
@@ -887,6 +1029,40 @@ mod closure_tests {
     }
 
     #[test]
+    fn closure_round_trips_through_field_and_premise_retraction_cascades() {
+        let definitions = vec![def("a dog", "a mammal", 1), def("a mammal", "an animal", 2)];
+        let (closure, field) = close_with_field(&definitions, &[], &[], &[]);
+        let fact = closure.is("a dog", "an animal").expect("derived fact");
+        assert_eq!(fact.proof.len(), 2, "{fact:?}");
+        let mut projected = Field::new();
+        closure.project_into(&mut projected);
+        let replayed =
+            Closure::from_field(&Field::replay(projected.events())).expect("closure replay");
+        assert_eq!(
+            replayed.is("a dog", "an animal").map(|fact| &fact.proof),
+            Some(&fact.proof)
+        );
+        let base_key = field
+            .cells()
+            .find(|(_, cell)| {
+                cell.path.len() == 5
+                    && cell.path[0] == "prose"
+                    && cell.path[1] == "closure"
+                    && cell.path[2] == "is"
+                    && cell.path[3] == "dog"
+                    && cell.path[4] == "mammal"
+            })
+            .map(|(key, _)| key.clone())
+            .expect("base fact cell");
+        let mut retracted = field.clone();
+        let removed = retracted.retract_cascade(&base_key, "definition withdrawn");
+        assert!(removed.contains(&base_key));
+        let after = Closure::from_field(&retracted).expect("retracted closure");
+        assert!(after.is("a mammal", "an animal").is_some());
+        assert!(after.is("a dog", "an animal").is_none());
+    }
+
+    #[test]
     fn a_broken_chain_derives_nothing() {
         let definitions = vec![def("a dog", "a mammal", 1)];
         let possessions = vec![has("an animal", "a heartbeat", 2)];
@@ -939,6 +1115,16 @@ impl FactBundle {
     /// The fixed-point closure over this bundle's facts.
     pub fn close(&self) -> Closure {
         close(
+            &self.definitions,
+            &self.possessions,
+            &self.negatives,
+            &self.rules,
+        )
+    }
+
+    /// The same closure plus its field movement (facts, proof spans, tiers).
+    pub fn close_with_field(&self) -> (Closure, Field) {
+        close_with_field(
             &self.definitions,
             &self.possessions,
             &self.negatives,

@@ -224,7 +224,6 @@ pub fn record_outcome(
         }
         if feedback_added {
             ledger::save(&dir, &ledger_model)?;
-            let _ = crate::form_model::refresh_holon_projections(Some(&dir));
         }
     }
     Ok(Some(event_id))

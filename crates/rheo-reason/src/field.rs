@@ -543,6 +543,39 @@ impl Field {
         true
     }
 
+    /// Retract one cell and every cell whose support transitively names it as
+    /// a premise. The cascade is one movement: every removed key has a
+    /// `Retract` event, and replay reconstructs the same field. A key that is
+    /// already absent removes nothing and starts no cascade.
+    pub fn retract_cascade(&mut self, key: &str, reason: impl Into<String>) -> BTreeSet<String> {
+        let reason = reason.into();
+        let mut removed = BTreeSet::new();
+        let mut pending = vec![key.to_string()];
+        while let Some(current) = pending.pop() {
+            if removed.contains(&current) || self.cells.remove(&current).is_none() {
+                continue;
+            }
+            removed.insert(current.clone());
+            self.events.push(FieldEvent::Retract {
+                cell: current.clone(),
+                reason: reason.clone(),
+            });
+            let dependents: Vec<String> = self
+                .cells
+                .iter()
+                .filter(|(_, cell)| {
+                    cell.support
+                        .premises
+                        .iter()
+                        .any(|premise| premise == &current)
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            pending.extend(dependents);
+        }
+        removed
+    }
+
     /// Absorb another movement into this field, preserving events, support,
     /// and laws. Replaying the result reconstructs the same cells.
     pub fn absorb(&mut self, other: &Field) {
@@ -631,7 +664,8 @@ impl Field {
         }
     }
 
-    /// Retract a law and every cell supported by it (named falsification).
+    /// Retract a law, every cell supported by it, and every dependent cell
+    /// (named falsification through one cascade).
     pub fn retract_law(&mut self, law: &str, reason: impl Into<String>) -> usize {
         let keys: Vec<String> = self
             .cells
@@ -640,13 +674,11 @@ impl Field {
             .map(|(key, _)| key.clone())
             .collect();
         let reason = reason.into();
-        let mut removed = 0usize;
+        let mut removed = BTreeSet::new();
         for key in keys {
-            if self.retract(&key, reason.clone()) {
-                removed += 1;
-            }
+            removed.extend(self.retract_cascade(&key, reason.clone()));
         }
-        removed
+        removed.len()
     }
 
     /// Counterfactual projection with one law masked. Any cell supported by
@@ -776,6 +808,33 @@ mod tests {
         assert_ne!(field.digest(), digest);
         assert!(!field.retract(&key, "already gone"));
         assert_eq!(Field::replay(field.events()), field);
+    }
+
+    #[test]
+    fn cascade_retraction_removes_dependents_and_replays() {
+        let mut field = Field::new();
+        let root = field.observe(cell("predicate"));
+        let middle = field.enfold(
+            "rule:middle",
+            vec![root.clone()],
+            Cell::new(vec!["middle".to_string()], "middle"),
+        );
+        let leaf = field.enfold(
+            "rule:leaf",
+            vec![middle.clone()],
+            Cell::new(vec!["leaf".to_string()], "leaf"),
+        );
+        let keep = field.observe(Cell::new(vec!["keep".to_string()], "keep"));
+        let removed = field.retract_cascade(&root, "source withdrawn");
+        assert!(removed.contains(&root));
+        assert!(removed.contains(&middle));
+        assert!(removed.contains(&leaf));
+        assert!(!removed.contains(&keep));
+        assert_eq!(field.len(), 1);
+        assert!(field.get(&keep).is_some());
+        assert_eq!(Field::replay(field.events()), field);
+        let replay = Field::replay(field.events());
+        assert!(replay.get(&leaf).is_none());
     }
 
     #[test]

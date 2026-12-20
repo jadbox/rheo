@@ -1864,3 +1864,11 @@ are later features with their own gates.
   a file can compile locally and be missing its committed dependency (`HEAD`
   once failed to build `rheo-serve` because `audit_report` lived only in the
   working tree).
+
+V9 adds the field-authority witnesses: cascade retraction and round-trip
+`FieldProjection` views for `Spec`, `CoreIR`, `Complex`, `ProofGraph`,
+`FeatureSpec`, `Obligations`, `Closure`, `DiscourseGraph`, `FieldReport`,
+`MovementField`, and `AnswerEnvelope`; whole-context candidate reading in
+`rheo-reason::reading`; capability-form order checks for codegen obligations;
+strategy/oracle feedback; and the `rheo-cli --test v9_field` fixture. Measured
+gates are recorded in `tasks.md` and decision 0232.

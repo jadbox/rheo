@@ -7,9 +7,11 @@
 //! field with a guess.
 
 use crate::proposal::Citation;
-use rheo_reason::field::Field;
+use rheo_reason::field::{Cell, Field};
+use rheo_reason::field_views::FieldProjection;
 use rheo_reason::local_frame::apply_learned_rewrites;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeatureStatus {
@@ -159,6 +161,130 @@ impl FeatureSpec {
             "definitions": self.definitions,
             "rules": self.rules,
             "assets": self.assets,
+        })
+    }
+}
+
+fn feature_cell(path: Vec<String>, label: impl Into<String>) -> Cell {
+    Cell::new(path, label).with_law("feature:view")
+}
+
+impl FieldProjection for FeatureSpec {
+    fn project_into(&self, field: &mut Field) {
+        let mut scalar = |name: &str, value: &str| {
+            field.observe(feature_cell(
+                vec!["feature".to_string(), name.to_string()],
+                value,
+            ));
+        };
+        scalar("id", &self.id);
+        scalar("claim", &self.claim);
+        scalar("status", self.status.label());
+        scalar("span/source", &self.span.file.display().to_string());
+        scalar("span/line", &self.span.line.to_string());
+        scalar("span/sentence", &self.span.sentence);
+        let optional = [
+            ("reason", self.reason.as_deref()),
+            ("storage", self.storage.as_deref()),
+            ("surface", self.surface.as_deref()),
+            ("graphics", self.graphics.as_deref()),
+            ("level", self.level.as_deref()),
+            ("assets", self.assets.as_deref()),
+        ];
+        for (name, value) in optional {
+            if let Some(value) = value {
+                scalar(name, value);
+            }
+        }
+        let lists: [(&str, &[String]); 6] = [
+            ("inputs", &self.inputs),
+            ("outputs", &self.outputs),
+            ("acceptance", &self.acceptance),
+            ("commands", &self.commands),
+            ("definitions", &self.definitions),
+            ("rules", &self.rules),
+        ];
+        for (name, items) in lists {
+            for (index, item) in items.iter().enumerate() {
+                field.observe(feature_cell(
+                    vec!["feature".to_string(), name.to_string(), index.to_string()],
+                    item.clone(),
+                ));
+            }
+        }
+    }
+
+    fn from_field(field: &Field) -> Result<Self, String> {
+        let mut cells: BTreeMap<Vec<String>, &Cell> = BTreeMap::new();
+        for (_, cell) in field.cells() {
+            if cell.path.first().map(String::as_str) != Some("feature") {
+                continue;
+            }
+            if let Some(existing) = cells.insert(cell.path.clone(), cell)
+                && existing.label != cell.label
+            {
+                return Err(format!(
+                    "feature projection: conflicting cells at `{:?}`",
+                    cell.path
+                ));
+            }
+        }
+        let scalar = |name: &str| -> Option<&str> {
+            cells
+                .get(&vec!["feature".to_string(), name.to_string()])
+                .map(|cell| cell.label.as_str())
+        };
+        let required = |name: &str| -> Result<&str, String> {
+            scalar(name).ok_or_else(|| format!("feature projection: missing `{name}`"))
+        };
+        let status = match required("status")? {
+            "defined" => FeatureStatus::Defined,
+            "ambiguous" => FeatureStatus::Ambiguous,
+            "missing" => FeatureStatus::Missing,
+            other => return Err(format!("feature projection: unknown status `{other}`")),
+        };
+        let line = required("span/line")?
+            .parse::<usize>()
+            .map_err(|_| "feature projection: invalid span line".to_string())?;
+        let list = |name: &str| -> Result<Vec<String>, String> {
+            let mut items: BTreeMap<usize, String> = BTreeMap::new();
+            for (path, cell) in &cells {
+                if path.len() == 3 && path[0] == "feature" && path[1] == name {
+                    let index = path[2]
+                        .parse::<usize>()
+                        .map_err(|_| format!("feature projection: invalid `{name}` index"))?;
+                    items.insert(index, cell.label.clone());
+                }
+            }
+            let mut out = Vec::new();
+            for index in 0..items.len() {
+                out.push(
+                    items
+                        .get(&index)
+                        .cloned()
+                        .ok_or_else(|| format!("feature projection: gap in `{name}`"))?,
+                );
+            }
+            Ok(out)
+        };
+        let optional = |name: &str| scalar(name).map(str::to_string);
+        Ok(FeatureSpec {
+            id: required("id")?.to_string(),
+            claim: required("claim")?.to_string(),
+            span: Citation::new(required("span/source")?, line, required("span/sentence")?),
+            inputs: list("inputs")?,
+            outputs: list("outputs")?,
+            acceptance: list("acceptance")?,
+            status,
+            reason: optional("reason"),
+            storage: optional("storage"),
+            commands: list("commands")?,
+            surface: optional("surface"),
+            graphics: optional("graphics"),
+            level: optional("level"),
+            definitions: list("definitions")?,
+            rules: list("rules")?,
+            assets: optional("assets"),
         })
     }
 }
@@ -602,6 +728,41 @@ Acceptance: eating a pellet changes the score
         assert!(laws.retract_law("learned:rewrite:requirement_label", "falsified") >= 1);
         let after = parse_document_with_learned(source, text, &laws);
         assert_eq!(after[0].status, FeatureStatus::Missing);
+    }
+
+    #[test]
+    fn feature_spec_round_trips_through_field_and_refuses_after_retraction() {
+        let feature = FeatureSpec {
+            id: "feature-1".to_string(),
+            claim: "a small key-value store".to_string(),
+            span: Citation::new("docs/feature.md", 3, "a small key-value store"),
+            inputs: vec!["key".to_string(), "value".to_string()],
+            outputs: vec!["value".to_string()],
+            acceptance: vec!["write then read returns the value".to_string()],
+            status: FeatureStatus::Defined,
+            reason: Some("explicit".to_string()),
+            storage: Some("sqlite".to_string()),
+            commands: vec!["write".to_string(), "read".to_string()],
+            surface: Some("cli".to_string()),
+            graphics: Some("ascii".to_string()),
+            level: Some("@ actor".to_string()),
+            definitions: vec!["key: a string".to_string()],
+            rules: vec!["write stores the value".to_string()],
+            assets: Some("assets/level.txt".to_string()),
+        };
+        let mut field = Field::new();
+        feature.project_into(&mut field);
+        let replayed =
+            FeatureSpec::from_field(&Field::replay(field.events())).expect("feature replay");
+        assert_eq!(replayed, feature);
+        let claim_key = field
+            .cells()
+            .find(|(_, cell)| cell.path == ["feature", "claim"])
+            .map(|(key, _)| key.clone())
+            .expect("claim cell");
+        let mut retracted = field;
+        assert!(retracted.retract(&claim_key, "claim withdrawn"));
+        assert!(FeatureSpec::from_field(&retracted).is_err());
     }
 
     #[test]

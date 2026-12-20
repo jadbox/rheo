@@ -6,7 +6,12 @@
 //! selected backend names any obligation it cannot discharge.
 
 use crate::feature_spec::FeatureSpec;
+use rheo_reason::field::{Cell, Field};
+use rheo_reason::field_views::FieldProjection;
+use rheo_reason::form_spec::{FormBody, FormScheme, FormSpec, FormTier};
+use rheo_reason::order::{Highest, highest};
 use rheo_reason::requirements::Requirements;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObligationKind {
@@ -80,29 +85,13 @@ impl Backend {
         }
     }
 
-    fn supports_surface(self, surface: &str) -> bool {
+    fn operations(self) -> &'static [&'static str] {
         match self {
-            Self::SqliteKv
-            | Self::Counts
-            | Self::WordCount
-            | Self::TaskList
-            | Self::Neighbours
-            | Self::Retry
-            | Self::LineCount => surface == "cli",
-            Self::HttpRoute => surface == "http",
-            Self::MarksTs | Self::Board => matches!(surface, "board" | "game"),
-            Self::Application => matches!(surface, "game" | "application"),
-        }
-    }
-
-    fn supports_operation(self, operation: &str) -> bool {
-        let supported: &[&str] = match self {
             Self::SqliteKv => &["sqlite_kv"],
             Self::HttpRoute => &["http_route"],
             Self::MarksTs => &["typescript_marks"],
             Self::Board => &["board"],
-            Self::Counts => &["word_count"],
-            Self::WordCount => &["word_count"],
+            Self::Counts | Self::WordCount => &["word_count"],
             Self::TaskList => &["task_list"],
             Self::Neighbours => &["neighbours"],
             Self::Retry => &["retry"],
@@ -120,8 +109,97 @@ impl Backend {
                 "projectile",
                 "resource_placement",
             ],
-        };
-        supported.contains(&operation)
+        }
+    }
+
+    /// The backend's declared capabilities as one set of typed capability
+    /// atoms. These are the contact points of its capability form.
+    pub fn capabilities(self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for surface in ["cli", "http", "board", "game", "application"] {
+            if self.supports_surface(surface) {
+                out.insert(format!("surface:{surface}"));
+            }
+        }
+        if self.supports_storage("sqlite") {
+            out.insert("storage:sqlite".to_string());
+        }
+        if self.supports_declared_command() {
+            out.insert("interface:command".to_string());
+        }
+        if self.supports_http_route() {
+            out.insert("interface:http-route".to_string());
+        }
+        for operation in self.operations() {
+            out.insert(format!("operation:{operation}"));
+        }
+        if self.supports_presentation() {
+            out.insert("presentation:any".to_string());
+        }
+        if self.supports_layout() {
+            out.insert("layout:any".to_string());
+        }
+        out
+    }
+
+    /// One backend as a capability form in the shared `FormSpec` IR.
+    pub fn capability_form(self) -> FormSpec {
+        let mut form = FormSpec::new(
+            format!("backend:{:?}", self).to_ascii_lowercase(),
+            FormScheme::Operation,
+            FormBody::Atom {
+                effect: "codegen".to_string(),
+                backend: self.label().to_string(),
+                params: Vec::new(),
+                fields: Vec::new(),
+            },
+            FormTier::Builtin,
+        )
+        .with_scope(
+            &[],
+            format!(
+                "a declared obligation outside backend `{}` capabilities refuses it",
+                self.label()
+            ),
+        );
+        form.effects = self.capabilities().into_iter().collect();
+        form.obligations = vec!["no declared obligation is dropped".to_string()];
+        form.provenance.sources = vec!["builtin:rheo-code".to_string()];
+        form
+    }
+
+    pub fn all_capability_forms() -> Vec<FormSpec> {
+        [
+            Self::SqliteKv,
+            Self::HttpRoute,
+            Self::MarksTs,
+            Self::Board,
+            Self::Counts,
+            Self::WordCount,
+            Self::TaskList,
+            Self::Neighbours,
+            Self::Retry,
+            Self::LineCount,
+            Self::Application,
+        ]
+        .into_iter()
+        .map(Self::capability_form)
+        .collect()
+    }
+
+    fn supports_surface(self, surface: &str) -> bool {
+        match self {
+            Self::SqliteKv
+            | Self::Counts
+            | Self::WordCount
+            | Self::TaskList
+            | Self::Neighbours
+            | Self::Retry
+            | Self::LineCount => surface == "cli",
+            Self::HttpRoute => surface == "http",
+            Self::MarksTs | Self::Board => matches!(surface, "board" | "game"),
+            Self::Application => matches!(surface, "game" | "application"),
+        }
     }
 
     fn supports_storage(self, storage: &str) -> bool {
@@ -260,78 +338,198 @@ impl Obligations {
         Ok(Backend::Application)
     }
 
-    /// Check the selected backend against every declared/inferred obligation.
+    pub fn demand_form(&self) -> FormSpec {
+        let effects: Vec<String> = self
+            .items
+            .iter()
+            .filter_map(capability_atom)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let digest = rheo_reason::canonical::fnv1a64(effects.join("|").as_bytes());
+        let mut form = FormSpec::new(
+            format!("demand:{digest:016x}"),
+            FormScheme::Operation,
+            FormBody::Atom {
+                effect: "demand".to_string(),
+                backend: "obligation".to_string(),
+                params: Vec::new(),
+                fields: Vec::new(),
+            },
+            FormTier::Inferred,
+        )
+        .with_scope(
+            &[],
+            "an obligation outside the joined capability form refuses the backend",
+        );
+        form.effects = effects;
+        form.obligations = vec!["carry every declared obligation".to_string()];
+        form.provenance.sources = vec!["builtin:rheo-code".to_string()];
+        form
+    }
+
+    /// Check the selected backend against every declared/inferred obligation,
+    /// using the backend's capability form as the contact surface.
     pub fn check_backend(&self, backend: Backend) -> Result<(), String> {
+        let capabilities = backend.capabilities();
         for item in &self.items {
-            match item.kind {
-                ObligationKind::Surface => {
-                    if !backend.supports_surface(&item.value) {
-                        return Err(format!(
-                            "backend `{}` cannot satisfy declared surface `{}`",
-                            backend.label(),
-                            item.value
-                        ));
-                    }
+            let Some(capability) = capability_atom(item) else {
+                continue;
+            };
+            if capabilities.contains(&capability) {
+                continue;
+            }
+            return Err(match item.kind {
+                ObligationKind::Operation => format!(
+                    "backend `{}` does not model obligation `{}`",
+                    backend.label(),
+                    item.value
+                ),
+                ObligationKind::Interface if item.value.starts_with("http ") => format!(
+                    "backend `{}` cannot satisfy declared {} route",
+                    backend.label(),
+                    item.value
+                ),
+                ObligationKind::Presentation => format!(
+                    "backend `{}` cannot satisfy declared presentation `{}`",
+                    backend.label(),
+                    item.value
+                ),
+                _ => format!(
+                    "backend `{}` cannot satisfy declared {} `{}`",
+                    backend.label(),
+                    item.kind.label(),
+                    item.value
+                ),
+            });
+        }
+        let demand = self.demand_form();
+        if demand.effects.is_empty() {
+            return Ok(());
+        }
+        let backend_form = backend.capability_form();
+        match highest(&[demand.clone(), backend_form]) {
+            Highest::Found(found) => {
+                if demand
+                    .effects
+                    .iter()
+                    .all(|effect| found.form.common_effects.contains(effect))
+                {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "backend `{}` capability form does not cover every obligation",
+                        backend.label()
+                    ))
                 }
-                ObligationKind::Storage => {
-                    if !backend.supports_storage(&item.value) {
-                        return Err(format!(
-                            "backend `{}` cannot satisfy declared storage `{}`",
-                            backend.label(),
-                            item.value
-                        ));
-                    }
-                }
-                ObligationKind::Interface => {
-                    if item.value.starts_with("http ") {
-                        if !backend.supports_http_route() {
-                            return Err(format!(
-                                "backend `{}` cannot satisfy declared {} route",
-                                backend.label(),
-                                item.value
-                            ));
-                        }
-                    } else if item.value.starts_with("command ")
-                        && !backend.supports_declared_command()
-                    {
-                        return Err(format!(
-                            "backend `{}` cannot satisfy declared {}",
-                            backend.label(),
-                            item.value
-                        ));
-                    }
-                }
-                ObligationKind::Operation => {
-                    if !backend.supports_operation(&item.value) {
-                        return Err(format!(
-                            "backend `{}` does not model obligation `{}`",
-                            backend.label(),
-                            item.value
-                        ));
-                    }
-                }
-                ObligationKind::Acceptance => {}
-                ObligationKind::Presentation => {
-                    if !backend.supports_presentation() {
-                        return Err(format!(
-                            "backend `{}` cannot satisfy declared presentation `{}`",
-                            backend.label(),
-                            item.value
-                        ));
-                    }
-                }
-                ObligationKind::Layout => {
-                    if !backend.supports_layout() {
-                        return Err(format!(
-                            "backend `{}` cannot satisfy declared {}",
-                            backend.label(),
-                            item.value
-                        ));
-                    }
+            }
+            Highest::Refused(refusal) => Err(format!(
+                "backend `{}` capability order refused: {refusal:?}",
+                backend.label()
+            )),
+            Highest::Frontier(_) => Err(format!(
+                "backend `{}` capability order is a frontier",
+                backend.label()
+            )),
+        }
+    }
+}
+
+fn capability_atom(item: &Obligation) -> Option<String> {
+    let value = item.value.trim().to_ascii_lowercase();
+    match item.kind {
+        ObligationKind::Surface => Some(format!("surface:{value}")),
+        ObligationKind::Storage => Some(format!("storage:{value}")),
+        ObligationKind::Interface => {
+            if item.value.starts_with("http ") {
+                Some("interface:http-route".to_string())
+            } else if item.value.starts_with("command ") {
+                Some("interface:command".to_string())
+            } else {
+                Some(format!("interface:{value}"))
+            }
+        }
+        ObligationKind::Operation => Some(format!("operation:{value}")),
+        ObligationKind::Acceptance => None,
+        ObligationKind::Presentation => Some("presentation:any".to_string()),
+        ObligationKind::Layout => Some("layout:any".to_string()),
+    }
+}
+
+impl FieldProjection for Obligations {
+    fn project_into(&self, field: &mut Field) {
+        for (index, item) in self.items.iter().enumerate() {
+            field.observe(
+                Cell::new(
+                    vec![
+                        "obligation".to_string(),
+                        index.to_string(),
+                        "kind".to_string(),
+                    ],
+                    item.kind.label(),
+                )
+                .with_law("obligation:view")
+                .with_contact(false),
+            );
+            field.observe(
+                Cell::new(
+                    vec![
+                        "obligation".to_string(),
+                        index.to_string(),
+                        "value".to_string(),
+                    ],
+                    item.value.clone(),
+                )
+                .with_law("obligation:view")
+                .with_contact(false),
+            );
+        }
+    }
+
+    fn from_field(field: &Field) -> Result<Self, String> {
+        let mut rows: std::collections::BTreeMap<usize, (Option<String>, Option<String>)> =
+            std::collections::BTreeMap::new();
+        for (_, cell) in field.cells() {
+            if cell.path.len() != 3 || cell.path[0] != "obligation" {
+                continue;
+            }
+            let index = cell.path[1]
+                .parse::<usize>()
+                .map_err(|_| format!("obligation projection: invalid index `{}`", cell.path[1]))?;
+            let row = rows.entry(index).or_default();
+            match cell.path[2].as_str() {
+                "kind" => row.0 = Some(cell.label.clone()),
+                "value" => row.1 = Some(cell.label.clone()),
+                other => {
+                    return Err(format!("obligation projection: unknown field `{other}`"));
                 }
             }
         }
-        Ok(())
+        let mut items = Vec::new();
+        for index in 0..rows.len() {
+            let (kind, value) = rows
+                .get(&index)
+                .ok_or_else(|| format!("obligation projection: gap at index {index}"))?;
+            let kind = match kind.as_deref() {
+                Some("surface") => ObligationKind::Surface,
+                Some("storage") => ObligationKind::Storage,
+                Some("interface") => ObligationKind::Interface,
+                Some("operation") => ObligationKind::Operation,
+                Some("acceptance") => ObligationKind::Acceptance,
+                Some("presentation") => ObligationKind::Presentation,
+                Some("layout") => ObligationKind::Layout,
+                other => {
+                    return Err(format!("obligation projection: unknown kind `{other:?}`"));
+                }
+            };
+            items.push(Obligation {
+                kind,
+                value: value
+                    .clone()
+                    .ok_or_else(|| format!("obligation projection: index {index} missing value"))?,
+            });
+        }
+        Ok(Self { items })
     }
 }
 
@@ -483,6 +681,36 @@ mod tests {
             error.contains("cannot satisfy") || error.contains("does not model"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn obligations_round_trip_through_field_and_capability_forms_join_by_order() {
+        use rheo_reason::field::Field;
+        use rheo_reason::field_views::FieldProjection;
+        let http = feature(
+            "Feature: a Rust HTTP server with GET /hello that returns hello\nInputs: GET /hello\nOutputs: hello\nAcceptance: the route returns hello\n",
+        );
+        let obligations = Obligations::from_feature(&http);
+        let mut field = Field::new();
+        obligations.project_into(&mut field);
+        let replayed =
+            Obligations::from_field(&Field::replay(field.events())).expect("obligation replay");
+        assert_eq!(replayed, obligations);
+        let demand = obligations.demand_form();
+        let backend = Backend::HttpRoute.capability_form();
+        match highest(&[demand.clone(), backend]) {
+            Highest::Found(found) => assert!(
+                demand
+                    .effects
+                    .iter()
+                    .all(|effect| found.form.common_effects.contains(effect)),
+                "{found:?}"
+            ),
+            other => panic!("expected capability contact, got {other:?}"),
+        }
+        assert_eq!(Backend::all_capability_forms().len(), 11);
+        assert!(obligations.check_backend(Backend::HttpRoute).is_ok());
+        assert!(obligations.check_backend(Backend::Board).is_err());
     }
 
     #[test]

@@ -7,6 +7,8 @@
 
 use crate::canonical::fnv1a64;
 pub use crate::field::CounterfactualReceipt;
+use crate::field::{Cell, Field, Support};
+use crate::field_views::FieldProjection;
 use crate::form_spec::{
     Cardinality, FormBody, FormCatalog, FormDemand, FormParticipation, FormProvenance, FormScheme,
     FormScope, FormSlot, FormSpec, FormTier, Grounding, LatentForm, SlotKind,
@@ -1297,6 +1299,14 @@ pub enum InsightKind {
     Form,
     Domain,
     Higher,
+    Strategy,
+    Oracle,
+}
+
+impl InsightKind {
+    pub fn is_organizing(self) -> bool {
+        matches!(self, Self::Higher | Self::Strategy | Self::Oracle)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1380,6 +1390,27 @@ impl MovementField {
         );
     }
 
+    /// A strategy/tactic/oracle form organizes lower forms and is revised by
+    /// the same verified-feedback path as a higher connector.
+    pub fn insert_strategy(
+        &mut self,
+        kind: InsightKind,
+        id: &str,
+        requires: &[&str],
+        falsifier: &str,
+    ) {
+        self.nodes.insert(
+            id.to_string(),
+            InsightNode {
+                id: id.to_string(),
+                kind,
+                requires: requires.iter().map(|item| (*item).to_string()).collect(),
+                falsifier: falsifier.to_string(),
+                active: true,
+            },
+        );
+    }
+
     pub fn add_requires(&mut self, id: &str, required: &str) -> Result<(), String> {
         let node = self
             .nodes
@@ -1400,7 +1431,7 @@ impl MovementField {
     }
 
     /// A lower verified outcome retracts the target and every dependent
-    /// higher form/domain insight through the one field.
+    /// higher form/domain insight through the one field movement.
     pub fn apply_feedback(
         &mut self,
         target: &str,
@@ -1410,11 +1441,6 @@ impl MovementField {
         if !self.nodes.contains_key(target) {
             return Err(format!("unknown feedback target `{target}`"));
         }
-        self.feedback.push(FeedbackEvent {
-            target: target.to_string(),
-            outcome: outcome.to_string(),
-            witness: witness.to_string(),
-        });
         let mut removed = BTreeSet::new();
         let mut queue = vec![target.to_string()];
         while let Some(current) = queue.pop() {
@@ -1427,11 +1453,44 @@ impl MovementField {
                 }
             }
         }
+        let mut field = Field::new();
+        self.project_into(&mut field);
         for id in &removed {
-            if let Some(node) = self.nodes.get_mut(id) {
-                node.active = false;
+            let active_path = vec![
+                "insight".to_string(),
+                "node".to_string(),
+                id.clone(),
+                "active".to_string(),
+            ];
+            let key = field
+                .cells()
+                .find(|(_, cell)| cell.path == active_path)
+                .map(|(key, _)| key.clone());
+            if let Some(key) = key {
+                field.retract_cascade(&key, format!("{outcome}: {witness}"));
             }
         }
+        let index = self.feedback.len();
+        for (name, value) in [
+            ("target", target),
+            ("outcome", outcome),
+            ("witness", witness),
+        ] {
+            field.observe(
+                Cell::new(
+                    vec![
+                        "insight".to_string(),
+                        "feedback".to_string(),
+                        index.to_string(),
+                        name.to_string(),
+                    ],
+                    value.to_string(),
+                )
+                .with_law("insight:feedback")
+                .with_contact(false),
+            );
+        }
+        *self = Self::from_field(&field)?;
         Ok(removed)
     }
 
@@ -1440,18 +1499,235 @@ impl MovementField {
         let Some(higher) = self.nodes.get(higher_id) else {
             return Vec::new();
         };
-        if !higher.active || higher.kind != InsightKind::Higher {
+        if !higher.active || !higher.kind.is_organizing() {
             return Vec::new();
         }
         let mut out: BTreeSet<String> = higher.requires.iter().cloned().collect();
         out.extend(
             self.nodes
                 .values()
-                .filter(|node| node.kind != InsightKind::Higher && node.active)
+                .filter(|node| !node.kind.is_organizing() && node.active)
                 .filter(|node| node.requires.iter().any(|required| required == higher_id))
                 .map(|node| node.id.clone()),
         );
         out.into_iter().collect()
+    }
+}
+
+fn insight_kind_label(kind: InsightKind) -> &'static str {
+    match kind {
+        InsightKind::Form => "form",
+        InsightKind::Domain => "domain",
+        InsightKind::Higher => "higher",
+        InsightKind::Strategy => "strategy",
+        InsightKind::Oracle => "oracle",
+    }
+}
+
+fn insight_kind_from_label(label: &str) -> Result<InsightKind, String> {
+    match label {
+        "form" => Ok(InsightKind::Form),
+        "domain" => Ok(InsightKind::Domain),
+        "higher" => Ok(InsightKind::Higher),
+        "strategy" => Ok(InsightKind::Strategy),
+        "oracle" => Ok(InsightKind::Oracle),
+        other => Err(format!("movement field: unknown insight kind `{other}`")),
+    }
+}
+
+impl FieldProjection for MovementField {
+    fn project_into(&self, field: &mut Field) {
+        let mut active_keys: BTreeMap<String, String> = BTreeMap::new();
+        for node in self.nodes.values() {
+            if node.active {
+                active_keys.insert(
+                    node.id.clone(),
+                    Cell::new(
+                        vec![
+                            "insight".to_string(),
+                            "node".to_string(),
+                            node.id.clone(),
+                            "active".to_string(),
+                        ],
+                        "true",
+                    )
+                    .key(),
+                );
+            }
+        }
+        for node in self.nodes.values() {
+            let base = vec!["insight".to_string(), "node".to_string(), node.id.clone()];
+            let mut kind_path = base.clone();
+            kind_path.push("kind".to_string());
+            field.observe(
+                Cell::new(kind_path, insight_kind_label(node.kind))
+                    .with_law("insight:node")
+                    .with_contact(false),
+            );
+            let mut falsifier_path = base.clone();
+            falsifier_path.push("falsifier".to_string());
+            field.observe(
+                Cell::new(falsifier_path, node.falsifier.clone())
+                    .with_law("insight:node")
+                    .with_contact(false),
+            );
+            for (index, required) in node.requires.iter().enumerate() {
+                let mut path = base.clone();
+                path.push("requires".to_string());
+                path.push(index.to_string());
+                field.observe(
+                    Cell::new(path, required.clone())
+                        .with_law("insight:node")
+                        .with_contact(false),
+                );
+            }
+            if node.active {
+                let mut path = base;
+                path.push("active".to_string());
+                let premises: Vec<String> = node
+                    .requires
+                    .iter()
+                    .filter_map(|required| active_keys.get(required).cloned())
+                    .collect();
+                field.observe(
+                    Cell::new(path, "true")
+                        .with_law("insight:active")
+                        .with_support(Support {
+                            premises,
+                            ..Support::default()
+                        }),
+                );
+            }
+        }
+        for (index, feedback) in self.feedback.iter().enumerate() {
+            for (name, value) in [
+                ("target", &feedback.target),
+                ("outcome", &feedback.outcome),
+                ("witness", &feedback.witness),
+            ] {
+                field.observe(
+                    Cell::new(
+                        vec![
+                            "insight".to_string(),
+                            "feedback".to_string(),
+                            index.to_string(),
+                            name.to_string(),
+                        ],
+                        value.clone(),
+                    )
+                    .with_law("insight:feedback")
+                    .with_contact(false),
+                );
+            }
+        }
+    }
+
+    fn from_field(field: &Field) -> Result<Self, String> {
+        let mut cells: BTreeMap<Vec<String>, &Cell> = BTreeMap::new();
+        for (_, cell) in field.cells() {
+            if cell.path.first().map(String::as_str) != Some("insight") {
+                continue;
+            }
+            if let Some(existing) = cells.insert(cell.path.clone(), cell)
+                && existing.label != cell.label
+            {
+                return Err(format!(
+                    "movement field: conflicting cells at `{:?}`",
+                    cell.path
+                ));
+            }
+        }
+        let mut ids = BTreeSet::new();
+        for path in cells.keys() {
+            if path.get(1).map(String::as_str) == Some("node") && path.len() >= 4 {
+                ids.insert(path[2].clone());
+            }
+        }
+        let mut nodes = BTreeMap::new();
+        for id in ids {
+            let base = vec!["insight".to_string(), "node".to_string(), id.clone()];
+            let mut kind_path = base.clone();
+            kind_path.push("kind".to_string());
+            let kind = insight_kind_from_label(
+                cells
+                    .get(&kind_path)
+                    .ok_or_else(|| format!("movement field: node `{id}` has no kind"))?
+                    .label
+                    .as_str(),
+            )?;
+            let mut falsifier_path = base.clone();
+            falsifier_path.push("falsifier".to_string());
+            let falsifier = cells
+                .get(&falsifier_path)
+                .map(|cell| cell.label.clone())
+                .unwrap_or_default();
+            let mut requires: BTreeMap<usize, String> = BTreeMap::new();
+            for (path, cell) in &cells {
+                if path.len() == 5 && path[..3] == base[..] && path[3] == "requires" {
+                    let index = path[4].parse::<usize>().map_err(|_| {
+                        format!("movement field: invalid requires index for `{id}`")
+                    })?;
+                    requires.insert(index, cell.label.clone());
+                }
+            }
+            let mut requires_values = Vec::new();
+            for index in 0..requires.len() {
+                requires_values.push(
+                    requires
+                        .get(&index)
+                        .cloned()
+                        .ok_or_else(|| format!("movement field: node `{id}` has a requires gap"))?,
+                );
+            }
+            let mut active_path = base.clone();
+            active_path.push("active".to_string());
+            nodes.insert(
+                id.clone(),
+                InsightNode {
+                    id,
+                    kind,
+                    requires: requires_values,
+                    falsifier,
+                    active: cells.contains_key(&active_path),
+                },
+            );
+        }
+        let mut feedback_indices = BTreeSet::new();
+        for path in cells.keys() {
+            if path.get(1).map(String::as_str) == Some("feedback")
+                && let Some(index) = path.get(2)
+            {
+                feedback_indices.insert(
+                    index
+                        .parse::<usize>()
+                        .map_err(|_| format!("movement field: invalid feedback index `{index}`"))?,
+                );
+            }
+        }
+        let mut feedback = Vec::new();
+        for index in 0..feedback_indices.len() {
+            if !feedback_indices.contains(&index) {
+                return Err(format!("movement field: feedback gap at {index}"));
+            }
+            let field_value = |name: &str| -> Result<String, String> {
+                let path = vec![
+                    "insight".to_string(),
+                    "feedback".to_string(),
+                    index.to_string(),
+                    name.to_string(),
+                ];
+                cells
+                    .get(&path)
+                    .map(|cell| cell.label.clone())
+                    .ok_or_else(|| format!("movement field: feedback {index} missing `{name}`"))
+            };
+            feedback.push(FeedbackEvent {
+                target: field_value("target")?,
+                outcome: field_value("outcome")?,
+                witness: field_value("witness")?,
+            });
+        }
+        Ok(Self { nodes, feedback })
     }
 }
 
@@ -1837,6 +2113,73 @@ mod tests {
         assert_eq!(field.feedback.len(), 1);
         // With the higher form inactive it no longer constrains lower forms.
         assert!(field.constrained_by(&higher.id).is_empty());
+    }
+
+    #[test]
+    fn strategy_and_oracle_forms_constrain_lower_forms_and_retract_with_them() {
+        let mut movement = MovementField::default();
+        movement.insert_domain("build_plan", &[], "a failed build revises it");
+        movement.insert_strategy(
+            InsightKind::Strategy,
+            "strategy:repair",
+            &["build_plan"],
+            "a failed oracle revises the repair strategy",
+        );
+        movement.insert_strategy(
+            InsightKind::Oracle,
+            "oracle:test_suite",
+            &["strategy:repair"],
+            "a surviving mutant revises the oracle",
+        );
+        assert!(
+            movement
+                .constrained_by("strategy:repair")
+                .contains(&"build_plan".to_string())
+        );
+        let removed = movement
+            .apply_feedback("build_plan", "failed_test", "test:build")
+            .expect("feedback");
+        assert!(removed.contains("build_plan"));
+        assert!(removed.contains("strategy:repair"));
+        assert!(removed.contains("oracle:test_suite"));
+        assert!(movement.active().is_empty());
+        let mut field = Field::new();
+        movement.project_into(&mut field);
+        let replayed =
+            MovementField::from_field(&Field::replay(field.events())).expect("strategy replay");
+        assert_eq!(replayed, movement);
+    }
+
+    #[test]
+    fn movement_field_round_trips_through_one_field_and_feedback_uses_cascade() {
+        let mut movement = MovementField::default();
+        movement.insert_domain("parent_insight", &[], "a failed test revises it");
+        movement.insert_domain(
+            "child_insight",
+            &["parent_insight"],
+            "depends on parent_insight",
+        );
+        let mut field = Field::new();
+        movement.project_into(&mut field);
+        let replayed = Field::replay(field.events());
+        assert_eq!(
+            MovementField::from_field(&replayed).expect("round trip"),
+            movement
+        );
+        let removed = movement
+            .apply_feedback("parent_insight", "failed_test", "test:contract")
+            .expect("feedback");
+        assert!(removed.contains("parent_insight"));
+        assert!(removed.contains("child_insight"));
+        assert!(!movement.active().contains("parent_insight"));
+        assert!(!movement.active().contains("child_insight"));
+        assert_eq!(movement.feedback.len(), 1);
+        let mut field = Field::new();
+        movement.project_into(&mut field);
+        assert_eq!(
+            MovementField::from_field(&Field::replay(field.events())).expect("retracted replay"),
+            movement
+        );
     }
 
     #[test]

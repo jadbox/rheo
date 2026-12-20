@@ -8,7 +8,9 @@
 //! text does not answer is a named refusal.
 
 use regex::Regex;
-use std::collections::BTreeSet;
+use rheo_reason::field::{Cell, Field};
+use rheo_reason::field_views::FieldProjection;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 /// A source line. The book is the authority; the line is the citation.
@@ -69,7 +71,7 @@ pub struct Passage {
 }
 
 /// The book's discourse structure, in source order.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiscourseGraph {
     pub passages: Vec<Passage>,
 }
@@ -994,6 +996,209 @@ impl DiscourseGraph {
     }
 }
 
+fn discourse_cell(path: Vec<String>, label: impl Into<String>) -> Cell {
+    Cell::new(path, label)
+        .with_law("discourse:view")
+        .with_contact(false)
+}
+
+fn project_cite(field: &mut Field, base: &[String], cite: &Cite) {
+    let mut source = base.to_vec();
+    source.push("source".to_string());
+    field.observe(discourse_cell(source, cite.source.clone()));
+    let mut line = base.to_vec();
+    line.push("line".to_string());
+    field.observe(discourse_cell(line, cite.line.to_string()));
+}
+
+fn push_relation(field: &mut Field, base: &[String], name: &str, value: impl Into<String>) {
+    let mut path = base.to_vec();
+    path.push(name.to_string());
+    field.observe(discourse_cell(path, value));
+}
+
+impl FieldProjection for DiscourseGraph {
+    fn project_into(&self, field: &mut Field) {
+        for (index, passage) in self.passages.iter().enumerate() {
+            let base = vec![
+                "discourse".to_string(),
+                "passage".to_string(),
+                index.to_string(),
+            ];
+            let mut path = base.clone();
+            path.push("text".to_string());
+            field.observe(discourse_cell(path, passage.text.clone()));
+            let mut cite = base.clone();
+            cite.push("cite".to_string());
+            project_cite(field, &cite, &passage.cite);
+            let mut paragraph = base.clone();
+            paragraph.push("paragraph".to_string());
+            field.observe(discourse_cell(paragraph, passage.paragraph.to_string()));
+            let relation_base = {
+                let mut path = base;
+                path.push("relation".to_string());
+                path
+            };
+            let mut kind = relation_base.clone();
+            kind.push("kind".to_string());
+            match &passage.relation {
+                Relation::Definition { term, definiens } => {
+                    field.observe(discourse_cell(kind, "definition"));
+                    push_relation(field, &relation_base, "term", term.clone());
+                    push_relation(field, &relation_base, "definiens", definiens.clone());
+                }
+                Relation::Argument {
+                    premise,
+                    conclusion,
+                    cue,
+                    premise_cite,
+                } => {
+                    field.observe(discourse_cell(kind, "argument"));
+                    push_relation(field, &relation_base, "premise", premise.clone());
+                    push_relation(field, &relation_base, "conclusion", conclusion.clone());
+                    push_relation(field, &relation_base, "cue", cue.clone());
+                    if let Some(cite) = premise_cite {
+                        let mut cite_base = relation_base.clone();
+                        cite_base.push("premise_cite".to_string());
+                        project_cite(field, &cite_base, cite);
+                    }
+                }
+                Relation::Contrast { left, right, cue } => {
+                    field.observe(discourse_cell(kind, "contrast"));
+                    push_relation(field, &relation_base, "left", left.clone());
+                    push_relation(field, &relation_base, "right", right.clone());
+                    push_relation(field, &relation_base, "cue", cue.clone());
+                }
+                Relation::Example {
+                    concept,
+                    instance,
+                    cue,
+                } => {
+                    field.observe(discourse_cell(kind, "example"));
+                    push_relation(field, &relation_base, "concept", concept.clone());
+                    push_relation(field, &relation_base, "instance", instance.clone());
+                    push_relation(field, &relation_base, "cue", cue.clone());
+                }
+                Relation::Question { text } => {
+                    field.observe(discourse_cell(kind, "question"));
+                    push_relation(field, &relation_base, "text", text.clone());
+                }
+                Relation::Claim { text } => {
+                    field.observe(discourse_cell(kind, "claim"));
+                    push_relation(field, &relation_base, "text", text.clone());
+                }
+            }
+        }
+    }
+
+    fn from_field(field: &Field) -> Result<Self, String> {
+        let mut cells: BTreeMap<Vec<String>, &Cell> = BTreeMap::new();
+        for (_, cell) in field.cells() {
+            if cell.path.first().map(String::as_str) != Some("discourse") {
+                continue;
+            }
+            if let Some(existing) = cells.insert(cell.path.clone(), cell)
+                && existing.label != cell.label
+            {
+                return Err(format!(
+                    "discourse projection: conflicting cells at `{:?}`",
+                    cell.path
+                ));
+            }
+        }
+        let mut indices = BTreeSet::new();
+        for path in cells.keys() {
+            if path.get(1).map(String::as_str) == Some("passage")
+                && let Some(index) = path.get(2)
+            {
+                indices.insert(
+                    index
+                        .parse::<usize>()
+                        .map_err(|_| format!("discourse projection: invalid passage `{index}`"))?,
+                );
+            }
+        }
+        let mut passages = Vec::new();
+        for index in 0..indices.len() {
+            if !indices.contains(&index) {
+                return Err(format!("discourse projection: gap at passage {index}"));
+            }
+            let base = vec![
+                "discourse".to_string(),
+                "passage".to_string(),
+                index.to_string(),
+            ];
+            let get = |suffix: &[&str]| -> Option<&str> {
+                let mut path = base.clone();
+                path.extend(suffix.iter().map(|part| (*part).to_string()));
+                cells.get(&path).map(|cell| cell.label.as_str())
+            };
+            let required = |suffix: &[&str]| -> Result<&str, String> {
+                get(suffix).ok_or_else(|| {
+                    format!("discourse projection: passage {index} missing `{suffix:?}`")
+                })
+            };
+            let cite = Cite {
+                source: required(&["cite", "source"])?.to_string(),
+                line: required(&["cite", "line"])?
+                    .parse::<usize>()
+                    .map_err(|_| "discourse projection: invalid cite line".to_string())?,
+            };
+            let paragraph = required(&["paragraph"])?
+                .parse::<usize>()
+                .map_err(|_| "discourse projection: invalid paragraph".to_string())?;
+            let relation = match required(&["relation", "kind"])? {
+                "definition" => Relation::Definition {
+                    term: required(&["relation", "term"])?.to_string(),
+                    definiens: required(&["relation", "definiens"])?.to_string(),
+                },
+                "argument" => Relation::Argument {
+                    premise: required(&["relation", "premise"])?.to_string(),
+                    conclusion: required(&["relation", "conclusion"])?.to_string(),
+                    cue: required(&["relation", "cue"])?.to_string(),
+                    premise_cite: match get(&["relation", "premise_cite", "source"]) {
+                        Some(source) => Some(Cite {
+                            source: source.to_string(),
+                            line: required(&["relation", "premise_cite", "line"])?
+                                .parse::<usize>()
+                                .map_err(|_| {
+                                    "discourse projection: invalid premise cite line".to_string()
+                                })?,
+                        }),
+                        None => None,
+                    },
+                },
+                "contrast" => Relation::Contrast {
+                    left: required(&["relation", "left"])?.to_string(),
+                    right: required(&["relation", "right"])?.to_string(),
+                    cue: required(&["relation", "cue"])?.to_string(),
+                },
+                "example" => Relation::Example {
+                    concept: required(&["relation", "concept"])?.to_string(),
+                    instance: required(&["relation", "instance"])?.to_string(),
+                    cue: required(&["relation", "cue"])?.to_string(),
+                },
+                "question" => Relation::Question {
+                    text: required(&["relation", "text"])?.to_string(),
+                },
+                "claim" => Relation::Claim {
+                    text: required(&["relation", "text"])?.to_string(),
+                },
+                other => {
+                    return Err(format!("discourse projection: unknown relation `{other}`"));
+                }
+            };
+            passages.push(Passage {
+                text: required(&["text"])?.to_string(),
+                cite,
+                paragraph,
+                relation,
+            });
+        }
+        Ok(Self { passages })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AnswerKind, read, why_targets};
@@ -1255,5 +1460,32 @@ Which order is primary?
                 "invented quote: {quote}"
             );
         }
+    }
+
+    #[test]
+    fn discourse_graph_round_trips_through_field_and_refuses_after_retraction() {
+        use rheo_reason::field::Field;
+        use rheo_reason::field_views::FieldProjection;
+        let text = "An explicate structure has parts that are separate and outside each other.\nOn the other hand, an implicate order has the whole enfolded in each part.\nA field is a physical quantity.\n";
+        let graph = read("book.md", text);
+        let mut field = Field::new();
+        graph.project_into(&mut field);
+        let replayed = super::DiscourseGraph::from_field(&Field::replay(field.events()))
+            .expect("discourse replay");
+        assert_eq!(replayed, graph);
+        let key = field
+            .cells()
+            .find(|(_, cell)| {
+                cell.path.len() == 4
+                    && cell.path[0] == "discourse"
+                    && cell.path[1] == "passage"
+                    && cell.path[2] == "0"
+                    && cell.path[3] == "text"
+            })
+            .map(|(key, _)| key.clone())
+            .expect("passage text cell");
+        let mut retracted = field;
+        assert!(retracted.retract(&key, "passage withdrawn"));
+        assert!(super::DiscourseGraph::from_field(&retracted).is_err());
     }
 }

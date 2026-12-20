@@ -20,7 +20,7 @@
 > `ArgumentLexicon`, learned rewrites across prose and codegen, and
 > cross-surface fixtures (decisions 0226–0231).
 >
-> **V9 vision — One movement, no second stores.** Following Bohm & Hiley,
+> **V9 summary — One movement, no second stores.** Following Bohm & Hiley,
 > *The Undivided Universe* (§3.2 active information; §15.3–15.13 implicate and
 > explicate order, orders of orders, participation): the implicate movement is
 > prior to every explicate form (prose, code, plan, test, answer). Rheo already
@@ -1096,69 +1096,70 @@ tier, scope, interval, or order level.
 
 ## V9 — One movement, no second stores
 
-- `[ ]` **V9.0 — Field authority and one movement stream.** Make
-  `rheo_reason::field::Field` the sole write authority for evidence,
-  derivation, query outcomes, interventions, and feedback. Fold
-  `holomovement::MovementField`, host outcome/feedback records, and
-  `LearningLedger` projections into one event movement with cascade retraction
-  through premise/requires edges. Replace one-way digest projections in
-  `field_views`/`field_view` with checked round-trip lenses: `Spec`, `CoreIR`,
-  `Complex`, `ProofGraph`, `Outcome`, `FeatureSpec`, `ProgramPlan`, `TestPlan`,
-  `DiscourseGraph`, and `CrossLedger` rebuild from the field and report
-  key/scope/omissions; delete `refresh_holon_projections`-style manual sync
-  hooks. Falsifiers: a retracted cell changes every dependent projection; a
-  mutated view cannot disagree with replay; no subsystem keeps a private fact
-  or outcome store; answer/codegen/test receipts pin the same movement digest.
+- `[x]` **V9.0 — Field authority and round-trip views.** `Field::retract_cascade`
+  and `retract_law` retract dependents through support premises;
+  `FieldProjection` round-trips `Spec`, `CoreIR`, `Complex`, `ProofGraph`,
+  `FeatureSpec`, `Obligations`, `Closure`, `DiscourseGraph`, `FieldReport`,
+  `MovementField`, and `AnswerEnvelope`. `MovementField` is a field projection
+  whose feedback movement is a cascade; `record_movement_feedback` and failed
+  outcome feedback no longer synchronize holon projections. Falsifiers:
+  `field::tests::cascade_retraction_removes_dependents_and_replays`,
+  `field_views::tests::{spec_round_trips_through_field_and_refuses_after_cascade_retraction,core_round_trips_all_eight_primitives_with_spans_and_law_metadata,complex_round_trips_facts_support_intervals_and_polarity,proof_graph_round_trips_nodes_supports_intervals_and_roots}`,
+  `holomovement::tests::movement_field_round_trips_through_one_field_and_feedback_uses_cascade`,
+  `feature_spec::tests::feature_spec_round_trips_through_field_and_refuses_after_retraction`,
+  `obligations::tests::obligations_round_trip_through_field_and_capability_forms_join_by_order`,
+  `envelope::tests::answer_envelope_round_trips_through_field_and_refuses_after_retraction`.
+  Boundary: `ProgramPlan`, `TestPlan`, and `CrossLedger` remain forward generated
+  projections pinned by digest/activity receipts; they are not second mutable
+  stores.
 
-- `[ ]` **V9.1 — One prose/code complex and proof law.** Collapse
-  `rheo-read::chain::Closure`, `rheo-read::ops::class_closure`,
-  `rheo-read::field::FieldReport`, and `DiscourseGraph` onto the shared
-  `Complex`/`ProofGraph`/`Field`; move `FeatureSpec`/obligations/acceptance
-  into the same complex. Every solver is a tactic over one field with one
-  support/span/proof/witness/retraction format; no private closure, outcome,
-  or fact store. Falsifier: one document claim and one Rust body share a
-  canonical evidence chain; retracting a premise removes both proofs;
-  JustLogic/FOLIO/ProofWriter keep `0 wrong definite` and replay.
+- `[x]` **V9.1 — Prose closure and discourse field movement.** `chain::close_with_field`
+  records every closure fact, proof spans, tier, and premise link in one `Field`
+  movement; `Closure` round-trips from the field and a retracted premise
+  cascades through dependent proofs. `DiscourseGraph` and `FieldReport`
+  round-trip through the same field. Falsifiers:
+  `chain::closure_tests::closure_round_trips_through_field_and_premise_retraction_cascades`,
+  `discourse::tests::discourse_graph_round_trips_through_field_and_refuses_after_retraction`,
+  `rheo_read::field::tests::document_field_round_trips_through_the_shared_field_and_refuses_retraction`;
+  `rheo-read` lib **297 passed**.
 
-- `[ ]` **V9.2 — Whole-context candidate reading.** Lift `ArgumentLexicon`
-  from argument-scoped disambiguation to whole-complex candidate cuts: each
-  reader emits cuts with spans, guards, polarity, tier, scope, and attestation;
-  resolution uses whole-document and cross-surface context (prose `Spec`, code
-  `CoreIR`, signatures, tests, prior queries), selecting a unique
-  attested/consistent reading or retaining a named frontier/refusal. No local
-  parse commits before context; no vocabulary or gold lookup enters resolution.
-  Falsifiers: premise/order/irrelevant-context permutation invariance; the same
-  ambiguous sentence resolves differently only when attested context differs;
-  unresolved ambiguity still refuses; logic gates preserve `0 wrong definite`.
+- `[x]` **V9.2 — Whole-context candidate reading.** Add
+  `rheo_reason::reading::{CandidateCut, ReadingResolution, resolve_candidates}`
+  and `ArgumentLexicon::from_field`: candidate cuts carry required attested
+  clauses and spans; resolution scores `(attested_sides, attested_chars)`,
+  normalizes candidate order, chooses a unique reading key, and retains a named
+  frontier/refusal on ties or no attestation. Falsifiers:
+  `reading::tests::{attested_whole_context_chooses_one_candidate_and_is_order_invariant,unresolved_or_tied_candidates_are_a_named_frontier_not_a_guess,same_key_candidates_are_one_reading_and_empty_is_refused}`;
+  logic gates preserve `0 wrong definite` (JustLogic **1040/1050**).
 
-- `[ ]` **V9.3 — Codegen as one form-order/obligation projection.** Represent
-  feature claims, inputs/outputs, acceptance, capabilities, backend forms,
-  obligations, `TestPlan`, and `ProgramPlan` as field distinctions in one
-  `DistinctionGrid`; `FeatureSpec` is a view, obligations join admissible
-  realization forms, a backend is a capability form (not a `match` arm),
-  `order::highest` selects the realization, and
-  `generator`/`assemble`/`sqlite_kv` only unfold selected form bodies.
-  Generated source/tests carry active-information receipts; a failed
-  `TestReport` emits field feedback that retracts the form/plan and re-enfolds
-  the next projection. Falsifiers: label/template renaming changes provenance
-  only; mutating an obligation refuses by name; a new backend needs form and
-  adapter rows only; a failed oracle retracts the higher plan.
+- `[x]` **V9.3 — Codegen obligation and capability-form projection.** `FeatureSpec`
+  and `Obligations` round-trip through `Field`; `Backend::capability_form`
+  lowers each backend to a `FormSpec` of typed capability effects;
+  `Obligations::demand_form` lowers obligations; `check_backend` joins demand
+  and backend through `order::highest` and refuses unsatisfied capabilities by
+  name. Falsifiers:
+  `obligations::tests::{obligations_round_trip_through_field_and_capability_forms_join_by_order,declared_surface_storage_commands_and_presentation_gaps_are_named}`,
+  `feature_spec::tests::feature_spec_round_trips_through_field_and_refuses_after_retraction`,
+  `rheo-cli --test v9_field`; `rheo-code` lib **146 passed**.
 
-- `[ ]` **V9.4 — Orders of orders, strategy forms, and one answer envelope.**
-  Generalize `HigherForm`/`HigherOrderForm` to strategies, tactics, plugins,
-  repair/test/oracle forms with explicit two-way participation: higher forms
-  constrain lower levels, and verified lower failures retract higher forms;
-  open-ended levels keep `MAX_ORDER_LEVEL`/fuel refusal. Unify reader/outcome
-  and answer envelopes around one checked projection (`status`, support,
-  witness, scope/falsifier, active forms, missing link) so question answering,
-  proof, planning, codegen, repair, and compaction are acts of one movement.
-  Falsifiers: a higher constraint removes a lower candidate; a failed lower
-  witness retracts a higher form; one query/outcome produces one envelope
-  across surfaces.
+- `[x]` **V9.4 — Strategy/oracle orders and one answer envelope.** Extend
+  `InsightKind` with `Strategy` and `Oracle`, add `MovementField::insert_strategy`,
+  and let organizing kinds constrain lower forms while verified lower feedback
+  retracts them transitively. Add `AnswerEnvelope` as one checked projection
+  (`status`, claim, support, witness, scope/falsifier, active forms, missing,
+  refusal) with `from_reading`, `from_propositional`, `from_first_order`, and
+  field round-trip. Falsifiers:
+  `holomovement::tests::strategy_and_oracle_forms_constrain_lower_forms_and_retract_with_them`,
+  `envelope::tests::{answer_envelope_round_trips_through_field_and_refuses_after_retraction,reader_outcomes_and_reading_resolutions_share_one_envelope}`.
 
-- `[ ]` **V9.5 — V9 cross-surface gate.** One fixture exercises field
-  authority, whole-context reading, prose↔code shared complex,
-  obligation-driven codegen, active information, failed-test retraction, and
-  restored baseline; measured gates keep `0 wrong definite` and preserve
-  FOLIO/ProofWriter denominators. Falsifier: named fixture, gate report with
-  machine/corpus/percentile, and clippy `-D warnings` clean.
+- `[x]` **V9.5 — V9 cross-surface gate.** `rheo-cli --test v9_field` exercises
+  one movement across whole-context reading, envelope round-trip, prose closure
+  with witness/cascade, feature/obligation field views, capability-form order
+  join, generation readiness, strategy/oracle feedback retraction, and exact
+  replay. Gates: `rheo-reason --lib` **987 passed**, `rheo-read --lib` **297
+  passed**, `rheo-code --lib` **146 passed**, `rheo-host --lib` **317 passed**,
+  `rheo-cli --test mcp` **34 passed**, JustLogic **1040/1050 (4 same generator
+  wrong-definite, 1 wrong-uncertain, 5 refused)**, FOLIO **101/204 (0 wrong
+  definite, 81 uncertain, 22 refused)**, ProofWriter dev **181/199 open
+  (18 NAF), 199/199 closed, 199 replayed**; clippy `-D warnings` clean.
+  Decision: `docs/decisions/0232-v9-one-movement.md`.

@@ -96,6 +96,17 @@ impl ArgumentLexicon {
         field
     }
 
+    /// Rebuild the whole-argument lexicon from its field projection.
+    pub fn from_field(field: &Field) -> Self {
+        let mut lexicon = Self::new();
+        for (_, cell) in field.cells() {
+            if cell.path.len() == 2 && cell.path[0] == "argument" && cell.path[1] == "clause" {
+                lexicon.insert(&cell.label);
+            }
+        }
+        lexicon
+    }
+
     pub fn digest(&self) -> String {
         self.field().digest()
     }
@@ -122,5 +133,6 @@ mod tests {
         assert!(!field.is_empty());
         assert_eq!(Field::replay(field.events()), field);
         assert_eq!(lexicon.digest(), field.digest());
+        assert_eq!(ArgumentLexicon::from_field(&field), lexicon);
     }
 }

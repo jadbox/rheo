@@ -297,16 +297,19 @@ answer that cited it must rebuild or refuse.
 
 ### The V9 integration law — one movement, views only
 
-The V9 target is not another subsystem; it is the removal of the remaining
-parallel authorities. One `Field` movement of `Observe`, `Admit`, `Enfold`,
-and `Retract`—with typed query, intervention, verification, and feedback
-records carried as field cells—is the sole write authority. `Spec`, `CoreIR`,
-`Complex`, `ProofGraph`, `FeatureSpec`, `ProgramPlan`, `TestPlan`, `Outcome`,
-`DiscourseGraph`, `FieldReport`, and `CrossLedger` are checked projections with
-canonical keys, scope/omission metadata, and round-trip replay; caches are
-disposable indexes. Retraction cascades through premise/requires edges in the
-field; a view that disagrees with replay refuses as stale. No subsystem keeps
-a private fact or outcome store or requires a manual sync hook.
+The V9 integration law is not another subsystem; it is the removal of the
+remaining parallel authorities. One `Field` movement of `Observe`, `Admit`,
+`Enfold`, and `Retract`—with typed query, intervention, verification, and
+feedback records carried as field cells—is the sole write authority. `Spec`,
+`CoreIR`, `Complex`, `ProofGraph`, `FeatureSpec`, `Obligations`, `Closure`,
+`DiscourseGraph`, `FieldReport`, `MovementField`, and `AnswerEnvelope` are
+checked projections with canonical keys, scope/omission metadata, and
+round-trip replay; `ProgramPlan`, `TestPlan`, and `CrossLedger` are forward
+generated projections pinned by digest and activity receipts, not second
+mutable stores. Caches are disposable indexes. Retraction cascades through
+premise/requires edges in the field; a view that disagrees with replay refuses
+as stale. No subsystem keeps a private fact or outcome store or requires a
+manual sync hook.
 
 1. **One order of orders.** Every semantic carrier lowers to one
    `DistinctionGrid`: clauses, effects, body nodes, obligations, acceptance,
@@ -367,7 +370,9 @@ contract projection emit the same support, proof step, witness, and retraction
 records. A solver may keep its own search strategy and bounded fragment, but no
 private fact store or private answer ontology. The field records which tactic
 produced a step; a failed or retracted witness cascades through the shared
-complex.
+complex. Prose closure, discourse relations, document fields, code obligations,
+and the answer envelope are round-tripping field views; a plan or test is a
+forward projection with its active-information receipt.
 
 **Four operations on one lattice.**
 
