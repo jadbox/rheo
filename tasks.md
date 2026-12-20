@@ -1620,3 +1620,21 @@ tier, scope, interval, or order level.
   filter), `content_gate` **35** (targeted covering test), `diff_write` **28**,
   `structured_write` **8**, `preview` **11**; clippy `-D warnings` clean for
   `rheo-cli`, `rheo-host`, `rheo-code`.
+
+- `[x]` **V11.17 — E4 feedback fixes (`edits` base, large-file diff stats,
+  fresh restore mtimes).** Critical read of `feedback.md`:
+  - `edits` now accepts `base` and forwards `--base` to `heal --diff`, so a
+    dirty tree with a clean edited target no longer offers `base` then refuses
+    it; `snapshot_files` remains the alternative for dirty overlays.
+  - Mixed camel/snake aliases (`oldString` + `new_string`) already parsed on
+    the current binary; the earlier transient failure was the pre-fix server
+    process. Regression coverage kept.
+  - Large multi-hunk files (e.g. 9000-line `whitepaper.md`) now use Myers
+    line distance when the quadratic DP would exceed 16M cells, so a small
+    two-hunk edit reports `+2/-2` instead of whole-file churn.
+  - Diff restore hints use `cp -a --no-preserve=timestamps` (shared
+    `write_report::diff_restore_command`) so restored files get fresh mtimes
+    and Cargo rebuilds instead of reusing stale artifacts.
+  Falsifiers: `operations` unit **17** (base + edits forwarding without
+  snapshots), `rheo-host --lib diff_summary` **4** (large two-hunk delta,
+  restore command); MCP dogfooded write for all three files.

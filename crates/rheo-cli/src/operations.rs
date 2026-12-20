@@ -960,9 +960,6 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
                     return Err(format!("give `edits` or top-level `{key}`, not both"));
                 }
             }
-            if optional_text(arguments, "base").is_some() {
-                return Err("`base` applies to a patch; omit it for `edits`".to_string());
-            }
             rows.iter()
                 .enumerate()
                 .map(|(index, row)| parse_edit_op(row, index))
@@ -981,7 +978,7 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
             snapshot_files: parse_snapshot_files(arguments),
             goal: optional_text(arguments, "goal"),
             intent: optional_text(arguments, "intent"),
-            base: None,
+            base: optional_text(arguments, "base"),
             suite: optional_text(arguments, "suite"),
             red_before: parse_red_before(arguments)?,
             root: optional_text(arguments, "root"),
@@ -1761,6 +1758,10 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
     if let Some(intent) = &args.intent {
         cli.push("--intent".to_string());
         cli.push(intent.clone());
+    }
+    if let Some(base) = &args.base {
+        cli.push("--base".to_string());
+        cli.push(base.clone());
     }
     if let Some(suite) = &args.suite {
         cli.push("--test".to_string());
@@ -2899,6 +2900,63 @@ mod tests {
         };
         assert_eq!(edit.edits.len(), 2);
         assert!(edit.edits[1].create);
+        let dir = std::env::temp_dir().join(format!("rheo-op-edits-base-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).expect("dir");
+        std::fs::write(dir.join("src/lib.rs"), "fn a() {}\n").expect("lib");
+        std::fs::write(dir.join("notes.txt"), "base\n").expect("notes");
+        for args in [
+            vec!["init", "-q"],
+            vec!["add", "."],
+            vec![
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        ] {
+            assert!(
+                std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&dir)
+                    .args(&args)
+                    .status()
+                    .expect("git")
+                    .success()
+            );
+        }
+        std::fs::write(dir.join("notes.txt"), "dirty\n").expect("dirty notes");
+        let with_base = parse(
+            "change",
+            &json!({
+                "root": dir.display().to_string(),
+                "edits": [{"path": "src/lib.rs", "old_string": "fn a() {}", "new_string": "fn a() { }"}],
+                "base": "HEAD"
+            }),
+        )
+        .expect("base with edits");
+        let Operation::Edit(edit) = &with_base else {
+            panic!("edit operation");
+        };
+        assert_eq!(edit.base.as_deref(), Some("HEAD"));
+        let (cli, cleanup) = with_base.prepare_cli().expect("edits cli");
+        assert!(
+            cli.windows(2)
+                .any(|pair| pair[0] == "--base" && pair[1] == "HEAD"),
+            "{cli:?}"
+        );
+        assert!(
+            !cli.iter().any(|arg| arg == "--snapshot-file"),
+            "clean target with base needs no snapshot: {cli:?}"
+        );
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
         let combined = parse(
             "change",
             &json!({"path": "src/lib.rs", "content": "x", "edits": [{"path": "a", "content": "b"}]}),

@@ -1048,10 +1048,12 @@ rheo overview src/lib.rs
   A new file needs no working-tree snapshot; when the edited file itself is
   dirty, the gate auto-snapshots that target (`dirty-snapshot`) while refusing
   to pull unrelated dirty files in silently; pass `snapshot_files` to overlay
-  those explicitly. Multi-edit patches use git's minimal line diff for the
-  receipt `diff_summary` (a two-line edit reports `+2/-2`, not whole-file
-  counts). MCP follow-up hints are bounded to changed functions and skip
-  oversized scans.
+  those explicitly (`base` works on patches and `edits`). Diff summaries use
+  git-style line deltas (Myers for large multi-hunk files), so a small edit
+  in a long document reports its real delta, not whole-file churn. Diff
+  restore hints use `cp -a --no-preserve=timestamps` so restored sources get
+  fresh mtimes and Cargo rebuilds. MCP follow-up hints are bounded to changed
+  functions and skip oversized scans.
 - **Refusals write nothing.** `1` is a refusal (suite, weak red, frozen path,
   scope); `2` is a contradiction. Each names a next step; JSON carries `next`.
 

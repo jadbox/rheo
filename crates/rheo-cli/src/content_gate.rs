@@ -4453,9 +4453,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         );
         println!("backup: {}", backup_root.display());
         println!(
-            "restore: cp -a {}/. {}/",
-            backup_root.display(),
-            root.display()
+            "restore: {}",
+            rheo_host::write_report::diff_restore_command(&backup_root, &root)
         );
         println!("plan receipt: {}", applied.receipt.display());
         println!("receipt: {receipt}");

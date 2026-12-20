@@ -90,9 +90,52 @@ fn line_change_counts(before: &str, after: &str) -> (usize, usize) {
         return (0, old_mid.len());
     }
     if old_mid.len().saturating_mul(new_mid.len()) > 16_000_000 {
-        // A pathological rewrite is bounded: count every middle line without
-        // allocating a huge DP table.
-        return (new_mid.len(), old_mid.len());
+        // Large files with a small multi-hunk delta: Myers O(D^2) avoids the
+        // quadratic DP table while still counting the real line delta.
+        let max = old_mid.len() + new_mid.len();
+        let limit = max.min(4096);
+        let offset = max as isize + 1;
+        let mut frontier = vec![0isize; 2 * max + 3];
+        let mut distance = None;
+        'search: for d in 0..=limit {
+            let d = d as isize;
+            let mut k = -d;
+            while k <= d {
+                let x = if k == -d
+                    || (k != d
+                        && frontier[(k - 1 + offset) as usize]
+                            < frontier[(k + 1 + offset) as usize])
+                {
+                    frontier[(k + 1 + offset) as usize]
+                } else {
+                    frontier[(k - 1 + offset) as usize] + 1
+                };
+                let mut x = x;
+                let mut y = x - k;
+                while x < old_mid.len() as isize
+                    && y < new_mid.len() as isize
+                    && old_mid[x as usize] == new_mid[y as usize]
+                {
+                    x += 1;
+                    y += 1;
+                }
+                frontier[(k + offset) as usize] = x;
+                if x >= old_mid.len() as isize && y >= new_mid.len() as isize {
+                    distance = Some(d);
+                    break 'search;
+                }
+                k += 2;
+            }
+        }
+        return if let Some(distance) = distance {
+            let delta = new_mid.len() as isize - old_mid.len() as isize;
+            (
+                ((distance + delta) / 2) as usize,
+                ((distance - delta) / 2) as usize,
+            )
+        } else {
+            (new_mid.len(), old_mid.len())
+        };
     }
     let mut previous = vec![0usize; new_mid.len() + 1];
     let mut current = vec![0usize; new_mid.len() + 1];
@@ -111,6 +154,16 @@ fn line_change_counts(before: &str, after: &str) -> (usize, usize) {
     (new_mid.len() - common, old_mid.len() - common)
 }
 
+/// Restore command for a diff/worktree backup; fresh mtimes avoid stale
+/// Cargo artifacts after restored sources land.
+pub fn diff_restore_command(backup: &Path, root: &Path) -> String {
+    format!(
+        "cp -a --no-preserve=timestamps {}/. {}/",
+        backup.display(),
+        root.display()
+    )
+}
+
 fn restore_command(receipt: &Value) -> Option<String> {
     let root = receipt.get("root").and_then(Value::as_str)?;
     let backup = receipt.get("backup").and_then(Value::as_str)?;
@@ -118,7 +171,7 @@ fn restore_command(receipt: &Value) -> Option<String> {
         return None;
     }
     if receipt.get("semantics").and_then(Value::as_str) == Some("diff/v1") {
-        Some(format!("cp -a {backup}/. {root}/"))
+        Some(diff_restore_command(Path::new(backup), Path::new(root)))
     } else {
         Some(format!("rheo undo --root {root}"))
     }
@@ -1116,6 +1169,16 @@ mod tests {
         assert_eq!(summary["files"], json!(["a.md"]));
         assert_eq!(summary["added"], 2);
         assert_eq!(summary["removed"], 1);
+        let restore = restore_command(&json!({
+            "semantics": "diff/v1",
+            "root": "/tmp/root",
+            "backup": "/tmp/root/.rheo/proposal/abc"
+        }))
+        .expect("diff restore");
+        assert_eq!(
+            restore,
+            "cp -a --no-preserve=timestamps /tmp/root/.rheo/proposal/abc/. /tmp/root/"
+        );
     }
 
     #[test]
@@ -1143,6 +1206,18 @@ mod tests {
         assert_eq!(summary["files"], json!(["tasks.md"]));
         assert_eq!(summary["added"], 2, "{summary}");
         assert_eq!(summary["removed"], 2, "{summary}");
+        let large_before: String = (1..=4500).map(|n| format!("line {n}\n")).collect();
+        let large_after = large_before
+            .replace("line 100\n", "line hundred\n")
+            .replace("line 4400\n", "line forty-four hundred\n");
+        let large = diff_summary_changes(&[(
+            "docs/whitepaper.md".to_string(),
+            Some(large_before.as_str()),
+            Some(large_after.as_str()),
+        )]);
+        assert_eq!(large["files"], json!(["docs/whitepaper.md"]));
+        assert_eq!(large["added"], 2, "{large}");
+        assert_eq!(large["removed"], 2, "{large}");
     }
 
     #[test]
