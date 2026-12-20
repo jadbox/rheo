@@ -196,6 +196,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         suite_timeout_ms: None,
         snapshot_files: &[],
         check: true,
+        red_required: true,
     });
     let _ = std::fs::remove_file(&patch_path);
     code

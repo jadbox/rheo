@@ -2177,6 +2177,42 @@ fn doc_memberships_of(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Opposite presence polarity on the same identifier: the doc says `X is
+/// nonempty` and the body tests `X.is_empty()`. A different receiver stays
+/// Unknown; only a shared identifier is a two-citation finding.
+fn presence_polarity_difference(doc: &str, body: &str) -> Option<String> {
+    let doc_facts = doc_condition_facts(doc);
+    let body_facts = body_condition_facts(body);
+    let (Some(doc_presence), Some(body_presence)) = (doc_facts.presence, body_facts.presence)
+    else {
+        return None;
+    };
+    if doc_presence == body_presence {
+        return None;
+    }
+    let identifier = |word: &str| {
+        word.trim_matches(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+            .to_lowercase()
+    };
+    let doc_words: std::collections::BTreeSet<String> = doc
+        .split_whitespace()
+        .map(identifier)
+        .filter(|word| word.len() >= 3 && !matches!(word.as_str(), "the" | "and" | "not"))
+        .collect();
+    let shared = body
+        .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+        .map(str::to_lowercase)
+        .any(|word| doc_words.contains(&word));
+    if !shared {
+        return None;
+    }
+    Some(format!(
+        "doc says `{}` but body returns `{}`",
+        doc.trim().trim_end_matches('.'),
+        body.trim()
+    ))
+}
+
 /// Do the doc's condition and the body's expression state one condition?
 /// A plain doc accepts any quantifier; a stated comparison must match; a doc
 /// with no method, quantifier, or comparison never agrees (no vacuous proof).
@@ -3867,11 +3903,21 @@ fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<V
                 return None;
             }
             if let Some((rest, _)) = return_cue_rest(doc)
-                && let Some((body_text, _)) = body_return_predicate(source, name)
+                && let Some((body_text, body_line)) = body_return_predicate(source, name)
             {
                 if condition_agrees(&rest, &body_text) || worded_threshold_agrees(&rest, &body_text)
                 {
                     return Some(Verdict::Satisfied);
+                }
+                // Opposite presence polarity on the same receiver is a
+                // finding, not a paraphrase: `text is nonempty` against
+                // `text.trim().is_empty()`.
+                if let Some(difference) = presence_polarity_difference(&rest, &body_text) {
+                    return Some(Verdict::Violated {
+                        law: "condition",
+                        doc_span: doc_span.to_string(),
+                        source_span: format!("line {body_line}: {difference}"),
+                    });
                 }
                 // The agreement law is one-sided: a different number used to
                 // fall through to the section law and vanish. A worded

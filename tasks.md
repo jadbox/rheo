@@ -1404,3 +1404,31 @@ tier, scope, interval, or order level.
   `a_loop_reduction_doc_proves_the_accumulating_loop`, `rheo-host --lib`
   insight tests, `rheo-cli --test mcp/operations/content_gate/optimize/check_named/change_plan/gate/surface_parity`,
   `rheo-serve --lib` 57 and native write test; clippy `-D warnings` clean for `rheo-cli`, `rheo-host`, `rheo-rust`, `rheo-reason`, `rheo-serve`. MCP/service restarted after each of the five slices.
+
+- `[x]` **V11.7 — Adoption, optional red-before, and MCP/service speed.** MCP
+  `change` defaults to `red_before:"optional"` (CLI `heal` stays strict unless
+  `--red-before optional`): a green suite writes with a labelled `weak_oracle`
+  warning and `red_before:not-failed` instead of forcing a new test;
+  `red_before:"required"` keeps the red witness refusal. MCP instructions, tool
+  descriptions, help, README, and the global agent rule tell agents to use
+  `rheo_read`/`rheo_grep`/`rheo_change` instead of Bash/Python heredocs/sed,
+  and to call `change` once with `write:true` for intended edits. Hot paths:
+  read/grep skip the whole-workspace snapshot scan; edit preview runs once
+  (JSON rendered to text), skips the repeated model-snapshot pin, batches the
+  BM25 scorer and caches parsed passages/WordNet ask maps, and compares words
+  without allocations. Measured fixture grep/read ~36/27ms, repo grep/read
+  ~0.12/0.3s, repo README preview 11s → ~2.5s; OpenAI attached prose/code
+  questions now use the readers, uploads dedupe identical bytes, service write
+  previews show uniform report/tips with a real root, and image/video
+  comparison prompts plus multiple media paths refuse with one-item guidance.
+  Also fixed contradiction phrasing after whole-document cue stripping,
+  document-topic theft by prior imperatives, Markdown heading feature parsing,
+  presence-contract violations, test-function grep roles, and prose report
+  links. Falsifiers: `rheo-cli --test mcp` **38**, `operations` **3**,
+  `content_gate` **27**, `check_named` **6**, `image` comparison test,
+  `rheo-serve --lib` **57**, attached prose/code tests, `rheo-library` bm25
+  batch parity, `rheo-host` write_report/insight, `rheo-read` consistency,
+  `rheo-code` feature_spec/realization; clippy `-D warnings` clean for
+  `rheo-cli`, `rheo-host`, `rheo-rust`, `rheo-reason`, `rheo-serve`,
+  `rheo-read`, `rheo-code`, `rheo-library`, and `plugin-lsp`. MCP/service
+  restarted.

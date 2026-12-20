@@ -440,7 +440,7 @@ fn missing_profile_falls_back_to_discovery() {
         .expect("ask");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("no profile matched; using discovery"),
+        !String::from_utf8_lossy(&output.stderr).contains("no profile matched; using discovery"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

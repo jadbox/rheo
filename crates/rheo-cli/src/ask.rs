@@ -1331,6 +1331,9 @@ pub(crate) fn read_only_refusal(question: &str) -> Option<&'static str> {
     {
         return Some("replace-and-overwrite mutates files; use `change` with `write: true`");
     }
+    if plugin_lsp::read_only_query(trimmed) {
+        return None;
+    }
     match crate::route::classify(trimmed) {
         crate::route::Request::Question { .. } => None,
         crate::route::Request::Repair { .. } => {

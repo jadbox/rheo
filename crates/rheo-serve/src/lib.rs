@@ -2102,46 +2102,9 @@ impl Server {
             && self.reader.is_none()
             && !is_code_document(&documents[0])
             && rheo_read::query::is_consistency_question(&prompt)
+            && let Some(intent) = self.attached_prose_answer(&prompt, documents, json)
         {
-            let question = question_without_document(&prompt, documents);
-            match self.reader_answer(&documents[0].name, &question, documents, None, json, None) {
-                Ok(answer) if json => {
-                    let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
-                    let (text, cites) = reader_envelope_view(&value);
-                    let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
-                        "supported"
-                    } else {
-                        "refused"
-                    };
-                    let cites: Vec<String> = if cites.is_empty() {
-                        vec![documents[0].name.clone()]
-                    } else {
-                        cites
-                            .into_iter()
-                            .map(|cite| {
-                                if cite.contains("/cache/") || cite.contains("\\cache\\") {
-                                    documents[0].name.clone()
-                                } else {
-                                    cite
-                                }
-                            })
-                            .collect()
-                    };
-                    return Ok(Intent::Direct(json!({
-                        "status": status,
-                        "answer": text,
-                        "cites": cites,
-                        "source": {"kind": "explicit", "target": documents[0].name},
-                    })));
-                }
-                Ok(answer) => {
-                    return Ok(Intent::Observed(format!(
-                        "source: {}\n{answer}",
-                        documents[0].name
-                    )));
-                }
-                Err(error) => return Ok(Intent::Refuse(format!("reader: {error}"))),
-            }
+            return Ok(intent);
         }
         // A tool result answers the turn that requested it. A newer user
         // message is a new turn, so an old tool result is not its answer.
@@ -2626,11 +2589,16 @@ impl Server {
         {
             return Ok(intent);
         }
-        // A document with no reader is a resource the client reads, not prose
-        // the engine reads: report it as the boundary. An action request is
-        // built or refused below by its own path; a resource note must never
-        // stand in for code.
+        // A content question over an attached prose document uses the same
+        // prose reader as the CLI; the upload is a real scope, not a
+        // resource-only dead end. A meta-question that names the document
+        // itself ("What is in facts.md?") still reports the resource.
         if !documents.is_empty() && self.reader.is_none() && !rheo_build::code_request(&user) {
+            if !names_a_document(&user, documents)
+                && let Some(intent) = self.attached_prose_answer(&user, documents, json)
+            {
+                return Ok(intent);
+            }
             if json {
                 return Ok(Intent::Direct(self.document_report(documents)));
             }
@@ -3798,27 +3766,38 @@ impl Server {
             })
             .collect();
         let name = if name.is_empty() { "upload.bin" } else { &name };
-        let mut path = dir.join(name);
-        let mut index = 1usize;
-        while path.exists() {
-            let stem = Path::new(name)
-                .file_stem()
-                .and_then(|value| value.to_str())
-                .unwrap_or("upload");
-            let extension = Path::new(name)
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or("");
-            let candidate = if extension.is_empty() {
+        let stem = Path::new(name)
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("upload");
+        let extension = Path::new(name)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        let mut index = 0usize;
+        loop {
+            let candidate = if index == 0 {
+                name.to_string()
+            } else if extension.is_empty() {
                 format!("{stem}-{index}")
             } else {
                 format!("{stem}-{index}.{extension}")
             };
-            path = dir.join(candidate);
+            let path = dir.join(candidate);
+            match fs::read(&path) {
+                Ok(existing) if existing == bytes => return Ok(path),
+                Ok(_) => {}
+                Err(_) => {
+                    fs::write(&path, bytes)
+                        .map_err(|error| format!("{}: {error}", path.display()))?;
+                    return Ok(path);
+                }
+            }
             index += 1;
+            if index > 10_000 {
+                return Err(format!("{}: too many uploads", dir.display()));
+            }
         }
-        fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-        Ok(path)
     }
 
     fn program_from_documents(&self, documents: &[Document]) -> Option<String> {
@@ -4419,13 +4398,35 @@ impl Server {
                 .arg("--test-timeout-ms")
                 .arg("60000");
         }
+        let red_before = args
+            .get("red_before")
+            .and_then(Value::as_str)
+            .unwrap_or("optional");
+        if !matches!(red_before, "optional" | "required") {
+            return Err((
+                -32602,
+                format!("`red_before` must be optional or required; got `{red_before}`"),
+            ));
+        }
+        command.arg("--red-before").arg(red_before);
         command.arg("--json");
         let output = command
             .output()
             .map_err(|error| (-32603, format!("the write gate: {error}")))?;
         let _ = fs::remove_file(&proposed);
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if let Ok(value) = serde_json::from_str::<Value>(&stdout) {
+        if let Ok(mut value) = serde_json::from_str::<Value>(&stdout) {
+            if let Some(object) = value.as_object_mut() {
+                object
+                    .entry("root".to_string())
+                    .or_insert_with(|| json!(root.display().to_string()));
+            }
+            if value.get("status").and_then(Value::as_str) == Some("preview") {
+                let report = rheo_host::write_report::from_preview(&value);
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("report".to_string(), report);
+                }
+            }
             return Ok(value);
         }
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -4908,6 +4909,57 @@ impl Server {
             command.env("RHEO_LIBRARY_ENTRY", entry);
         }
         command
+    }
+
+    /// Answer a prose question over an attached document with the CLI's
+    /// reader, mapping the wire envelope to the clean chat reply.
+    fn attached_prose_answer(
+        &self,
+        prompt: &str,
+        documents: &[Document],
+        json: bool,
+    ) -> Option<Intent> {
+        let document = documents.first()?;
+        if is_code_document(document) {
+            return None;
+        }
+        let question = question_without_document(prompt, documents);
+        match self.reader_answer(&document.name, &question, documents, None, json, None) {
+            Ok(answer) if json => {
+                let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
+                let (text, cites) = reader_envelope_view(&value);
+                let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
+                    "supported"
+                } else {
+                    "refused"
+                };
+                let cites: Vec<String> = if cites.is_empty() {
+                    vec![document.name.clone()]
+                } else {
+                    cites
+                        .into_iter()
+                        .map(|cite| {
+                            if cite.contains("/cache/") || cite.contains("\\cache\\") {
+                                document.name.clone()
+                            } else {
+                                cite
+                            }
+                        })
+                        .collect()
+                };
+                Some(Intent::Direct(json!({
+                    "status": status,
+                    "answer": text,
+                    "cites": cites,
+                    "source": {"kind": "explicit", "target": document.name},
+                })))
+            }
+            Ok(answer) => Some(Intent::Observed(format!(
+                "source: {}\n{answer}",
+                document.name
+            ))),
+            Err(error) => Some(Intent::Refuse(format!("reader: {error}"))),
+        }
     }
 
     /// A normal prompt goes to the same reader the CLI uses (`rheo-read`).
@@ -6205,7 +6257,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": TOOL_WRITE,
-            "description": "Write a whole file or unified patch through the shared write gate. Preview by default; write=true applies through ChangePlan with backup, undo, checks, oracle evidence, warnings, and hash-guarded next actions. Args: path+content (whole file) or content patch, optional goal, intent, suite, write, suggest.",
+            "description": "Write a whole file or unified patch through the shared write gate. Preview by default; write=true applies through ChangePlan with backup, undo, checks, oracle evidence, warnings, and hash-guarded next actions. Code edits default red_before optional (green suite + weak-oracle warning); set required to demand a covering red test. Args: path+content (whole file) or content patch, optional goal, intent, suite, red_before, write, suggest.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -6215,6 +6267,7 @@ fn tool_definitions() -> Value {
                     "intent": {"type":"string", "description":"short write intent"},
                     "write": {"type":"boolean", "description":"false (default): preview; true: apply through the gate"},
                     "suite": {"type":"string", "description":"optional verification command; 60s timeout"},
+                    "red_before": {"type":"string", "enum":["optional","required"], "description":"code edits: optional (default) writes on a green suite with a weak-oracle warning; required refuses until a covering test fails on the old production"},
                     "suggest": {"type":"boolean", "description":"append follow-up hints after write (default true)"}
                 },
                 "required": ["content"]
@@ -7717,11 +7770,42 @@ fn question_without_document(prompt: &str, documents: &[Document]) -> String {
 fn code_question(prompt: &str) -> Option<&str> {
     let text = prompt.trim();
     let lower = text.to_ascii_lowercase();
-    CODE_VERBS.iter().find_map(|verb| {
+    if let Some(found) = CODE_VERBS.iter().find_map(|verb| {
         lower
             .strip_prefix(verb)
             .map(|_| text[verb.len()..].trim().trim_matches('"').trim())
-    })
+    }) {
+        return Some(found);
+    }
+    for (prefix, suffix) in [
+        ("what does ", " do"),
+        ("what does ", " return"),
+        ("how does ", " work"),
+        ("what is ", " for"),
+    ] {
+        let Some(rest) = lower.strip_prefix(prefix) else {
+            continue;
+        };
+        let Some(core) = rest
+            .strip_suffix(suffix)
+            .or_else(|| rest.strip_suffix(&format!("{suffix}?")))
+        else {
+            continue;
+        };
+        let start = prefix.len();
+        let end = start + core.len();
+        let Some(found) = text.get(start..end) else {
+            continue;
+        };
+        let found = found
+            .trim()
+            .trim_matches(['`', '"', '\''])
+            .trim();
+        if !found.is_empty() {
+            return Some(found);
+        }
+    }
+    None
 }
 
 fn is_code_document(document: &Document) -> bool {

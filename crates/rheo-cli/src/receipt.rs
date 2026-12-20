@@ -802,6 +802,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
     let mut check = false;
     let mut write = false;
     let mut as_json = false;
+    let mut red_required = true;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -811,10 +812,10 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                     "       rheo heal <FILE> --claim SENTENCE [--replace OLD] [--write] [--json]"
                 );
                 println!(
-                    "       rheo heal <FILE> --content DOC|--from PATH|- [--goal CLAIM] [--test CMD] [--write] [--json]"
+                    "       rheo heal <FILE> --content DOC|--from PATH|- [--goal CLAIM] [--test CMD] [--red-before optional|required] [--write] [--json]"
                 );
                 println!(
-                    "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--test-timeout-ms N] [--root DIR] [--base REV] [--scope PATH]... [--strict] [--write] [--json]"
+                    "       rheo heal --diff <PATCH|-> [--goal CLAIM] [--test CMD] [--test-timeout-ms N] [--root DIR] [--base REV] [--scope PATH]... [--red-before optional|required] [--strict] [--write] [--json]"
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -841,6 +842,18 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 &mut index,
                 "heal: --snapshot-file needs a path",
             )?),
+            "--red-before" => {
+                let raw = value(args, &mut index, "heal: --red-before needs optional|required")?;
+                red_required = match raw.as_str() {
+                    "optional" => false,
+                    "required" => true,
+                    other => {
+                        return Err(format!(
+                            "heal: --red-before expects optional|required; got `{other}`"
+                        ));
+                    }
+                };
+            }
             "--test-timeout-ms" => {
                 let raw = value(args, &mut index, "heal: --test-timeout-ms needs milliseconds")?;
                 suite_timeout_ms = Some(
@@ -891,6 +904,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             suite_timeout_ms,
             snapshot_files: &snapshot_files,
             check,
+            red_required,
         });
     }
     if !scopes.is_empty() || base.is_some() || strict {
@@ -916,6 +930,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             snapshot_files: &snapshot_files,
             write,
             as_json,
+            red_required,
         });
     }
     if let Some(content) = content {
@@ -929,6 +944,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             snapshot_files: &snapshot_files,
             write,
             as_json,
+            red_required,
         });
     }
     if let Some(claim) = claim {
@@ -1821,12 +1837,34 @@ fn diff_shape(path: &str, old: &Node, new: &Node, out: &mut Vec<String>) {
     }
 }
 
-pub(crate) fn prose_wordnet() -> Result<rheo_read::wordnet::WordNet, String> {
+type ProseWordNet = std::sync::Arc<rheo_read::wordnet::WordNet>;
+type ProseWordNetCache = std::sync::Mutex<Option<(PathBuf, ProseWordNet)>>;
+
+pub(crate) fn prose_wordnet() -> Result<ProseWordNet, String> {
+    static CACHE: std::sync::OnceLock<ProseWordNetCache> = std::sync::OnceLock::new();
     let Some((dir, _)) = crate::ask::find_lexicons() else {
         return Err("heal: no WordNet found; set RHEO_LEXICONS".to_string());
     };
-    rheo_read::wordnet::WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir()))
-        .map_err(|error| format!("heal: load WordNet: {error}"))
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let mut guard = cache
+        .lock()
+        .map_err(|_| "heal: WordNet cache poisoned".to_string())?;
+    if let Some((cached, wordnet)) = guard.as_ref()
+        && *cached == dir
+    {
+        return Ok(wordnet.clone());
+    }
+    // Prose checks only need verb forms; `load_ask` skips the 14 MB full
+    // lexicon artifact and caches the 4 MB map in the long-lived MCP process.
+    let wordnet = std::sync::Arc::new(
+        rheo_read::wordnet::WordNet::load_ask(
+            &dir,
+            Some(&rheo_read::wordnet::shared_cache_dir()),
+        )
+        .map_err(|error| format!("heal: load WordNet: {error}"))?,
+    );
+    *guard = Some((dir, wordnet.clone()));
+    Ok(wordnet)
 }
 
 pub(crate) fn prose_contradictions(

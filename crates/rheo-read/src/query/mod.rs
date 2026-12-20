@@ -203,6 +203,15 @@ pub fn reply_with_plugins(
         text.as_str()
     };
     let check_lower = check.to_lowercase();
+    // A document-level consistency question is about the whole text, not an
+    // unknown entity named by its first word (`Find ...`, `Is there ...`).
+    // Check the unstripped question too: `strip_whole_document_cue` removes
+    // the `in this document` phrase the consistency shape depends on.
+    if let Some(kind) = consistency_question(&question.to_lowercase())
+        .or_else(|| consistency_question(&check_lower))
+    {
+        return consistency(question, document, &answer_scope, wordnet, roster, kind);
+    }
     let term_question = check_lower.starts_with("what is ")
         || check_lower.starts_with("what are ")
         || check_lower.starts_with("what about ")
@@ -300,9 +309,6 @@ pub fn reply_with_plugins(
     }
     let lower = text.to_lowercase();
     let field = document.map(|document| crate::field::FieldReport::build(index, graph, document));
-    if let Some(kind) = consistency_question(&lower) {
-        return consistency(question, document, &answer_scope, wordnet, roster, kind);
-    }
     if refers_to_the_document(&lower) {
         return Ok(Reply::unknown(
             question,

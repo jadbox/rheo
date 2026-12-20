@@ -35,7 +35,7 @@ cd "$ROOT"
 if ((BUILD)); then
     PROFILE=()
     [[ "$BIN" == */release/* ]] && PROFILE=(--release)
-    cargo build -p rheo-cli "${PROFILE[@]}"
+    cargo build -p rheo-cli -p rheo-read-plugins "${PROFILE[@]}"
 fi
 if [[ ! -x "$BIN" ]]; then
     echo "missing $BIN; run: cargo build -p rheo-cli" >&2

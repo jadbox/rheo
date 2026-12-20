@@ -707,6 +707,42 @@ fn uploaded_documents_are_resources_and_rhl_is_knowledge() {
 }
 
 #[test]
+fn attached_prose_content_questions_use_the_reader() {
+    let service = Service::start("attached-prose-reader");
+    wait_for_health(&service);
+    let markdown = base64(
+        b"# Guide\n\nThe gate requires a widget.\n\nThe gate forbids a gadget.\n",
+    );
+    for (question, expected) in [
+        ("What does the gate require?", "requires a widget"),
+        ("What does the gate forbid?", "forbids a gadget"),
+    ] {
+        let (status, answer) = service.request(
+            "POST",
+            "/v1/chat/completions",
+            Some(json!({
+                "model":"rheo-llm",
+                "messages":[{"role":"user","content":[
+                    {"type":"input_file","filename":"guide.md","file_data":markdown},
+                    {"type":"text","text":question}
+                ]}]
+            })),
+        );
+        assert_eq!(status, 200, "{answer}");
+        let content = answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains(expected), "{content}");
+        assert!(
+            !content.contains("does not interpret attached prose"),
+            "{content}"
+        );
+        assert!(content.contains("uploads/"), "{content}");
+    }
+    service.stop();
+}
+
+#[test]
 fn unknown_fact_requests_research_when_a_research_tool_is_declared() {
     let service = Service::start("research");
     wait_for_health(&service);
@@ -2185,6 +2221,10 @@ fn an_attached_code_document_is_explained_and_audited() {
     assert!(explain.contains("[lib.rs:1]"), "{explain}");
     let described = ask("describe inc in lib.rs");
     assert_eq!(described, explain);
+    let natural = ask("What does `inc` do?");
+    assert_eq!(natural, explain, "{natural}");
+    let returning = ask("What does inc return?");
+    assert_eq!(returning, explain, "{returning}");
     // The code-reader verb owns the attached code document before the
     // compaction verb: an audit is a read, not a diff.
     let audit = ask("audit lib.rs");
@@ -3083,10 +3123,40 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
         "write":false
     }));
     let preview_text = chat_text(&preview);
+    let root_text = service.root.display().to_string();
     assert!(preview_text.contains("status: preview"), "{preview_text}");
     assert!(preview_text.contains("--- rheo report ---"), "{preview_text}");
     assert!(preview_text.contains("--- rheo write tips ---"), "{preview_text}");
     assert_eq!(fs::read_to_string(&file).expect("file"), "{\"a\":1}\n");
+    let notes = service.root.join("notes.md");
+    fs::write(&notes, "The widget is blue.\n").expect("notes");
+    let (status, mcp_preview) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"rheo_write",
+                "arguments":{
+                    "path":"notes.md",
+                    "content":"The widget is green.\n",
+                    "write":false
+                }
+            }
+        })),
+    );
+    assert_eq!(status, 200, "{mcp_preview}");
+    let structured = &mcp_preview["result"]["structuredContent"];
+    assert_eq!(structured["root"], root_text, "{structured}");
+    assert!(
+        structured["report"]["next"].as_array().is_some_and(|rows| {
+            rows.iter()
+                .any(|row| row["arguments"]["root"] == root_text)
+        }),
+        "{structured}"
+    );
 
     let applied = call(json!({
         "path":"config.json",
@@ -3130,6 +3200,11 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
     assert!(mcp_text.contains("--- rheo write tips ---"), "{mcp_text}");
     let mcp_value = &mcp["result"]["structuredContent"];
     assert_eq!(mcp_value["status"], "written", "{mcp_value}");
+    assert_eq!(
+        mcp_value["root"],
+        service.root.display().to_string(),
+        "{mcp_value}"
+    );
     assert!(
         mcp_value["report"]["receipt"]["plan_id"].is_string(),
         "{mcp_value}"

@@ -89,14 +89,96 @@ pub fn query_ranked(
         return Vec::new();
     };
     let embedder = build_embedder(config.avgdl);
-    let query_embedding = embedder.embed(query);
     let scorer = scorer_for(records);
-    let mut scored: Vec<(String, f32)> = scorer
+    query_with_scorer(first, &scorer, &embedder, records, query, top)
+}
+
+/// Batch form for one ledger: postings are built once from the sparse record
+/// embeddings, then each query is scored without cloning document ids into an
+/// inverted HashSet per token. Prose preview sends several claim queries at
+/// once; rebuilding the generic scorer per claim dominated write latency.
+pub fn query_ranked_many(
+    records: &[LedgerRecord],
+    queries: &[String],
+    config: &EmbedderConfig,
+    top: usize,
+) -> Vec<Vec<(String, f32)>> {
+    let searchable: Vec<&LedgerRecord> = records
+        .iter()
+        .filter(|record| record.is_searchable())
+        .collect();
+    let Some(first) = searchable
+        .iter()
+        .min_by(|a, b| a.relpath.cmp(&b.relpath))
+    else {
+        return vec![Vec::new(); queries.len()];
+    };
+    let embedder = build_embedder(config.avgdl);
+    // token index -> (document index, first sparse weight) once per document.
+    let mut postings: std::collections::HashMap<u32, Vec<(usize, f32)>> =
+        std::collections::HashMap::new();
+    for (doc_index, record) in searchable.iter().enumerate() {
+        let mut seen = std::collections::HashSet::new();
+        for &(index, value) in &record.embedding {
+            if seen.insert(index) {
+                postings.entry(index).or_default().push((doc_index, value));
+            }
+        }
+    }
+    let doc_count = searchable.len() as f32;
+    queries
+        .iter()
+        .map(|query| {
+            let query_embedding = embedder.embed(query);
+            let mut scores = vec![0f32; searchable.len()];
+            let mut touched = vec![false; searchable.len()];
+            for token in query_embedding.iter() {
+                let Some(docs) = postings.get(&token.index) else {
+                    continue;
+                };
+                let frequency = docs.len() as f32;
+                let idf = (1f32 + ((doc_count - frequency + 0.5) / (frequency + 0.5))).ln();
+                for &(doc_index, value) in docs {
+                    scores[doc_index] += idf * value;
+                    touched[doc_index] = true;
+                }
+            }
+            let scored: Vec<(String, f32)> = searchable
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| touched[*index] && scores[*index] > 0.0)
+                .map(|(index, record)| (record.relpath.clone(), scores[index]))
+                .collect();
+            finalize_ranked(scored, first, records, query, top)
+        })
+        .collect()
+}
+
+fn query_with_scorer(
+    first: &LedgerRecord,
+    scorer: &Scorer<String, u32>,
+    embedder: &IndexEmbedder,
+    records: &[LedgerRecord],
+    query: &str,
+    top: usize,
+) -> Vec<(String, f32)> {
+    let query_embedding = embedder.embed(query);
+    let scored: Vec<(String, f32)> = scorer
         .matches(&query_embedding)
         .into_iter()
         .filter(|s| s.score > 0.0)
         .map(|s| (s.id, s.score))
         .collect();
+    finalize_ranked(scored, first, records, query, top)
+}
+
+fn finalize_ranked(
+    mut scored: Vec<(String, f32)>,
+    first: &LedgerRecord,
+    records: &[LedgerRecord],
+    query: &str,
+    top: usize,
+) -> Vec<(String, f32)> {
     // Title tokens are evidence too: a question naming the work itself
     // ("who wrote The Undivided Universe?") must find that book even when
     // other books discuss it more often. Quadratic in matched title tokens.
@@ -251,5 +333,52 @@ mod tests {
         assert_eq!(corpus_avgdl(0, 0), FALLBACK_AVGDL);
         assert_eq!(corpus_avgdl(0, 3), FALLBACK_AVGDL);
         assert_eq!(corpus_avgdl(30, 3), 10.0);
+    }
+
+    #[test]
+    fn batch_ranking_matches_single_queries() {
+        let avgdl = 16.0;
+        let records = vec![
+            record(
+                "books/rust.md",
+                "ownership memory rules borrow checker",
+                avgdl,
+            ),
+            record(
+                "books/bash.md",
+                "shell words pipes and redirection in bash",
+                avgdl,
+            ),
+            record(
+                "books/writing.md",
+                "clear prose sentence order and editing",
+                avgdl,
+            ),
+        ];
+        let config = EmbedderConfig {
+            avgdl,
+            ..EmbedderConfig::default()
+        };
+        let queries = vec![
+            "ownership memory rules".to_string(),
+            "shell pipes bash".to_string(),
+            "prose editing".to_string(),
+            "zebra".to_string(),
+        ];
+        let batch = query_ranked_many(&records, &queries, &config, 5);
+        for (query, got) in queries.iter().zip(batch.iter()) {
+            let want = query_ranked(&records, query, &config, 5);
+            assert_eq!(
+                got.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+                want.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+                "{query}: {got:?} vs {want:?}"
+            );
+            for (left, right) in got.iter().zip(want.iter()) {
+                assert!(
+                    (left.1 - right.1).abs() < 1e-5,
+                    "{query}: {left:?} vs {right:?}"
+                );
+            }
+        }
     }
 }

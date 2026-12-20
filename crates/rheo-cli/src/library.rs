@@ -615,7 +615,9 @@ pub(crate) fn query_terms(text: &str) -> Vec<String> {
 }
 
 fn word_matches(term: &str, word: &str) -> bool {
-    if word == term {
+    let term = term.as_bytes();
+    let word = word.as_bytes();
+    if word.eq_ignore_ascii_case(term) {
         return true;
     }
     let (short, long) = if term.len() <= word.len() {
@@ -623,28 +625,17 @@ fn word_matches(term: &str, word: &str) -> bool {
     } else {
         (word, term)
     };
-    if short.len() < 4 || !long.starts_with(short) {
+    if short.len() < 4 || !long[..short.len()].eq_ignore_ascii_case(short) {
         return false;
     }
     // Longer shared stems are safe prefixes; a four-letter stem needs an
     // inflectional suffix so `met` never matches `metal` or `file` `filter`.
     short.len() >= 5
-        || matches!(
-            long.strip_prefix(short),
-            Some(
-                "s" | "es"
-                    | "ed"
-                    | "d"
-                    | "ing"
-                    | "er"
-                    | "ers"
-                    | "est"
-                    | "ly"
-                    | "al"
-                    | "ion"
-                    | "ions"
-            )
-        )
+        || [
+            "s", "es", "ed", "d", "ing", "er", "ers", "est", "ly", "al", "ion", "ions",
+        ]
+        .iter()
+        .any(|suffix| long[short.len()..].eq_ignore_ascii_case(suffix.as_bytes()))
 }
 
 /// Split one page into complete sentence candidates: join wrapped lines
@@ -733,19 +724,13 @@ fn passage_min_match(term_count: usize) -> usize {
     if term_count >= 6 { 3 } else { 2 }
 }
 
-fn best_passage(
-    text: &str,
-    terms: &[String],
-    requirement_terms: &[String],
-) -> Option<(usize, String, Vec<String>)> {
-    let min_match = passage_min_match(terms.len());
-    let min_requirement = requirement_terms.len().min(2);
-    let mut best: Option<(usize, usize, usize, String, Vec<String>)> = None;
-    // Cross-domain questions (a concept from one book, a language from
-    // another) rarely co-occur in one sentence. Require a majority only for
-    // long queries; short queries keep the two-term floor.
+/// Parse a document once into candidate sentences with their page index.
+/// The filters are term-independent, so a batch of queries can share one pass
+/// over a large book instead of re-splitting its megabytes per claim.
+fn passage_sentences(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
     for (page_index, page) in text.split('\u{c}').enumerate() {
-        for (sentence_index, sentence) in page_sentences(page).into_iter().enumerate() {
+        for sentence in page_sentences(page) {
             if sentence.len() < 24
                 || sentence.chars().count() > 240
                 || sentence.ends_with('-')
@@ -757,50 +742,75 @@ fn best_passage(
             {
                 continue;
             }
-            let mut matched: Vec<String> = Vec::new();
-            for word in sentence.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
-                let lower = word.to_ascii_lowercase();
-                if lower.len() < 3 {
-                    continue;
-                }
-                for term in terms {
-                    if !matched.iter().any(|known| known == term) && word_matches(term, &lower) {
-                        matched.push(term.clone());
-                    }
-                }
-            }
-            if matched.len() < min_match {
+            out.push((page_index, sentence));
+        }
+    }
+    out
+}
+
+fn best_passage_sentences(
+    sentences: &[(usize, String)],
+    terms: &[String],
+    requirement_terms: &[String],
+) -> Option<(usize, String, Vec<String>)> {
+    let min_match = passage_min_match(terms.len());
+    let min_requirement = requirement_terms.len().min(2);
+    let mut best: Option<(usize, usize, usize, String, Vec<String>)> = None;
+    // Cross-domain questions (a concept from one book, a language from
+    // another) rarely co-occur in one sentence. Require a majority only for
+    // long queries; short queries keep the two-term floor.
+    for (sentence_index, (page_index, sentence)) in sentences.iter().enumerate() {
+        let mut matched: Vec<String> = Vec::new();
+        for word in sentence.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
+            if word.len() < 3 {
                 continue;
             }
-            if !requirement_terms.is_empty() {
-                let hits = matched
-                    .iter()
-                    .filter(|term| requirement_terms.contains(term))
-                    .count();
-                if hits < min_requirement {
-                    continue;
+            for term in terms {
+                if !matched.iter().any(|known| known == term) && word_matches(term, word) {
+                    matched.push(term.clone());
                 }
             }
-            let score = matched.len();
-            let quote = if sentence.chars().count() > 240 {
-                format!("{}…", sentence.chars().take(239).collect::<String>())
-            } else {
-                sentence
-            };
-            let replace = match &best {
-                None => true,
-                Some((best_score, best_page, best_line, _, _)) => {
-                    score > *best_score
-                        || (score == *best_score
-                            && (page_index, sentence_index) < (*best_page, *best_line))
-                }
-            };
-            if replace {
-                best = Some((score, page_index, sentence_index, quote, matched));
+        }
+        if matched.len() < min_match {
+            continue;
+        }
+        if !requirement_terms.is_empty() {
+            let hits = matched
+                .iter()
+                .filter(|term| requirement_terms.contains(term))
+                .count();
+            if hits < min_requirement {
+                continue;
             }
+        }
+        let score = matched.len();
+        let replace = match &best {
+            None => true,
+            Some((best_score, best_page, best_line, _, _)) => {
+                score > *best_score
+                    || (score == *best_score
+                        && (*page_index, sentence_index) < (*best_page, *best_line))
+            }
+        };
+        if replace {
+            best = Some((
+                score,
+                *page_index,
+                sentence_index,
+                sentence.clone(),
+                matched,
+            ));
         }
     }
     best.map(|(_, page, _, quote, matched)| (page + 1, quote, matched))
+}
+
+fn best_passage(
+    text: &str,
+    terms: &[String],
+    requirement_terms: &[String],
+) -> Option<(usize, String, Vec<String>)> {
+    best_passage_sentences(&passage_sentences(text), terms, requirement_terms)
 }
 
 /// Which library documents a passage search may draw from. Evidence aspects
@@ -966,20 +976,33 @@ pub(crate) fn passages_for_many(
         return (true, out);
     }
     let records: Vec<lib::ledger::LedgerRecord> = ledger.records.values().cloned().collect();
-    for (index, query) in queries.iter().enumerate() {
-        let terms = query_terms(query);
+    let terms_by_query: Vec<Vec<String>> = queries.iter().map(|q| query_terms(q)).collect();
+    let query_strings: Vec<String> = terms_by_query
+        .iter()
+        .map(|terms| terms.join(" "))
+        .collect();
+    let candidate_count = (limit * 3).clamp(5, 10);
+    let ranked_batches = if limit == 0 {
+        vec![Vec::new(); queries.len()]
+    } else {
+        lib::bm25::query_ranked_many(
+            &records,
+            &query_strings,
+            &ledger.config,
+            candidate_count,
+        )
+    };
+    let mut sentence_cache: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
+    for (index, terms) in terms_by_query.iter().enumerate() {
         if terms.len() < 2 || limit == 0 {
             continue;
         }
-        let candidate_count = (limit * 3).clamp(5, 10);
-        let ranked =
-            lib::bm25::query_ranked(&records, &terms.join(" "), &ledger.config, candidate_count);
         let mut passages: Vec<LibraryPassage> = Vec::new();
-        for (relpath, score) in ranked {
-            if score <= 0.0 || passages.len() >= limit {
+        for (relpath, score) in &ranked_batches[index] {
+            if *score <= 0.0 || passages.len() >= limit {
                 continue;
             }
-            let Some(record) = ledger.records.get(&relpath) else {
+            let Some(record) = ledger.records.get(relpath.as_str()) else {
                 continue;
             };
             let path = PathBuf::from(&record.abs_path);
@@ -989,21 +1012,25 @@ pub(crate) fn passages_for_many(
             if text.is_empty() {
                 continue;
             }
-            let Some((page, quote, matched)) = best_passage(text, &terms, &[]) else {
+            let sentences = sentence_cache
+                .entry(path.clone())
+                .or_insert_with(|| passage_sentences(text));
+            let Some((page, quote, matched)) = best_passage_sentences(sentences, terms, &[])
+            else {
                 continue;
             };
             if passages
                 .iter()
-                .any(|passage| passage.document == relpath && passage.quote == quote)
+                .any(|passage| passage.document == *relpath && passage.quote == quote)
             {
                 continue;
             }
             passages.push(LibraryPassage {
-                document: relpath,
+                document: relpath.clone(),
                 path: path.clone(),
                 page,
                 quote,
-                score,
+                score: *score,
                 matched,
             });
         }

@@ -174,6 +174,39 @@ impl StepKind for Located {
 }
 
 /// Whether any clause in `prompt` is an LSP clause. Cheap: no server.
+/// Whether every detected clause is a read-only LSP query (`describe`,
+/// `list`, `where`, `find`) with no mutation clause. Used by read-only `ask`.
+pub fn read_only_query(prompt: &str) -> bool {
+    let clauses = plugin_api::split_clauses(prompt.trim(), &|clause| {
+        let clause = clause.trim();
+        read_only_clause(clause) || mutating_clause(clause)
+    });
+    !clauses.is_empty()
+        && clauses
+            .iter()
+            .all(|clause| read_only_clause(clause.trim()) && !mutating_clause(clause.trim()))
+}
+
+fn read_only_clause(clause: &str) -> bool {
+    parse_describe(clause).is_some()
+        || parse_list(clause).is_some()
+        || parse_where(clause).is_some()
+        || parse_find(clause).is_some()
+}
+
+fn mutating_clause(clause: &str) -> bool {
+    parse_rename(clause).is_some()
+        || parse_extract(clause).is_some()
+        || parse_create(clause).is_some()
+        || parse_update(clause).is_some()
+        || parse_remove(clause).is_some()
+        || parse_move(clause).is_some()
+        || parse_write_call(clause).is_some()
+        || parse_api(clause).is_some()
+        || parse_import(clause).is_some()
+        || parse_format(clause).is_some()
+}
+
 pub fn detects(prompt: &str) -> bool {
     // The whole prompt first: a quoted source may contain separators
     // (commas, `and`, `;`) that must not split the clause.

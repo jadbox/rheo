@@ -131,7 +131,14 @@ fn realize_application(
     if let Some(level) = &feature.level {
         planning_text.push_str(&format!(" level: {level}"));
     }
-    let plan = plan_program_with_learned(&planning_text, learned)?;
+    let plan = plan_program_with_learned(&planning_text, learned).map_err(|reason| {
+        if reason.contains("a plan needs a grid") {
+            "no deterministic backend for this feature: no declared codegen shape matches; name a supported target (grid/board game, line/word count, task list, retry, HTTP route, SQLite KV, or TypeScript marks)"
+                .to_string()
+        } else {
+            reason
+        }
+    })?;
     let catalog = FormCatalog::from_context(learned);
     let application = apply_active_order(&plan, &catalog)?;
     let mut program = assemble(&application.plan, request)?;
@@ -283,6 +290,22 @@ mod tests {
             "Feature: a cli that counts words from stdin\nInputs: words\nOutputs: a count\nAcceptance: it counts words\n",
         )
         .remove(0)
+    }
+
+    #[test]
+    fn an_unsupported_feature_names_the_backend_boundary_not_a_grid() {
+        let feature = parse_document(
+            "features.md",
+            "Feature: Add `product` to `src/lib.rs` returning the product of a slice\nInputs: a slice\nOutputs: a number\nAcceptance: it returns 24\n",
+        )
+        .remove(0);
+        let generation =
+            crate::generator::generate_feature_with_learned(&feature, &LearnedContext::default());
+        let gap = generation.gap.expect("gap");
+        assert!(gap.contains("no deterministic backend"), "{gap}");
+        assert!(gap.contains("name a supported target"), "{gap}");
+        assert!(!gap.contains("a plan needs a grid"), "{gap}");
+        assert!(!gap.contains(";  "), "{gap}");
     }
 
     #[test]

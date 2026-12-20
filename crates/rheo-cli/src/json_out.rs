@@ -3,11 +3,29 @@
 //! from.
 
 use serde_json::Value;
+use std::cell::Cell;
 use std::path::Path;
+
+thread_local! {
+    static SKIP_PIN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run a JSON-emitting in-process operation without re-hashing the workspace
+/// and verifying the model snapshot. The MCP layer attaches its own session
+/// metadata; the CLI path keeps the pinned contract.
+pub(crate) fn without_pin<T>(action: impl FnOnce() -> T) -> T {
+    SKIP_PIN.with(|skip| skip.set(true));
+    let result = action();
+    SKIP_PIN.with(|skip| skip.set(false));
+    result
+}
 
 /// Pin `snapshot`, `policy_digest`, and `model_snapshot` on a JSON value for
 /// `target`.
 pub(crate) fn pin(value: &mut Value, target: &Path) {
+    if SKIP_PIN.with(Cell::get) {
+        return;
+    }
     rheo_host::session::pin_snapshot(value, target);
 }
 

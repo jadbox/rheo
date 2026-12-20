@@ -3912,8 +3912,17 @@ fn document_topic(
             // A sentence-initial capitalized subject with no determiner
             // (`Blended was rated …`) is the discourse title a later pronoun
             // can bind to.
-            if let Some(word) = raw.get(start) {
+            if let Some(word) = raw.get(start)
+                && raw.len() > 1
+            {
                 let lower = word.to_lowercase();
+                let finite_after = tokens
+                    .iter()
+                    .skip(start + 1)
+                    .any(|token| crate::closure::is_auxiliary(token));
+                let looks_like_verb = verbs.contains(&lower)
+                    || (wordnet.inflected_lemma(&lower) != lower
+                        && wordnet.verb_lemmas().contains(&wordnet.inflected_lemma(&lower)));
                 if word.chars().all(|ch| ch.is_alphabetic())
                     && word.chars().next().is_some_and(char::is_uppercase)
                     && !crate::closure::is_determiner(&lower)
@@ -3922,6 +3931,7 @@ fn document_topic(
                     && !adjunct_preposition(&lower)
                     && !fronted_marker(&lower)
                     && number_word(&lower).is_none()
+                    && (!looks_like_verb || finite_after)
                     && !matches!(
                         lower.as_str(),
                         "less"
@@ -4014,6 +4024,11 @@ fn object_names(document: &str, scope: &Scope) -> BTreeSet<String> {
                 while index < raw.len() && raw[index].chars().next().is_some_and(char::is_uppercase)
                 {
                     index += 1;
+                }
+                if start == 0 {
+                    // Sentence-initial capitalization is not a proper-name cue:
+                    // `Hello.` is not a title that later descriptions bind to.
+                    continue;
                 }
                 let mut run = &raw[start..index];
                 if run.len() > 1 && matches!(run[0].to_lowercase().as_str(), "the" | "a" | "an") {

@@ -1043,14 +1043,14 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                 .filter(|(_, start, end, _)| *start <= line_number && *end >= line_number)
                 .max_by_key(|(_, start, _, _)| *start)
             {
-                let role = if *start == line_number {
-                    "definition"
-                } else if *start > 1
+                let is_test = *start > 1
                     && lines[start.saturating_sub(3)..*start]
                         .iter()
-                        .any(|line| line.contains("#[test]"))
-                {
+                        .any(|line| line.contains("#[test]") || line.contains("::test]"));
+                let role = if is_test {
                     "test"
+                } else if *start == line_number {
+                    "definition"
                 } else {
                     "reference"
                 };
@@ -1622,6 +1622,21 @@ mod tests {
 
         let missing = grep_report(&dir, "absent", &GrepOptions::default()).expect("empty");
         assert_eq!(missing["status"], "empty");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grep_marks_a_test_function_as_test_on_its_definition_line() {
+        let dir = scratch("grep-test-role");
+        std::fs::write(
+            dir.join("lib.rs"),
+            "pub fn total() -> i64 { 1 }\n\n#[test]\nfn total_adds() {\n    assert_eq!(total(), 1);\n}\n",
+        )
+        .expect("write");
+        let report = grep_report(&dir, "total_adds", &GrepOptions::default()).expect("grep");
+        let entry = &report["files"][0]["matches"][0];
+        assert_eq!(entry["role"], "test", "{report}");
+        assert_eq!(entry["symbol"]["role"], "test", "{report}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

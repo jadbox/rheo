@@ -23,7 +23,8 @@ use serde_json::json;
 use crate::worktree::{Worktree, dirty, git_rev, git_toplevel, tracked_at_head};
 use rheo_host::session::ProjectSession;
 use rheo_host::witness::{
-    BaselinePolicy, OracleSpec, RedBefore, RedRequirement, Witness, finish_witness, probe_before,
+    BaselinePolicy, OracleSpec, RedBefore, RedRequirement, Witness, WitnessOutcome, finish_witness,
+    probe_before,
 };
 
 fn intent_label(intent: Option<&str>) -> &str {
@@ -94,6 +95,7 @@ struct GateOptions<'a> {
     snapshot_files: &'a [String],
     write: bool,
     as_json: bool,
+    red_required: bool,
 }
 
 pub(crate) struct ContentHeal<'a> {
@@ -106,6 +108,7 @@ pub(crate) struct ContentHeal<'a> {
     pub snapshot_files: &'a [String],
     pub write: bool,
     pub as_json: bool,
+    pub red_required: bool,
 }
 
 pub(crate) struct DiffWrite<'a> {
@@ -122,6 +125,7 @@ pub(crate) struct DiffWrite<'a> {
     pub suite_timeout_ms: Option<u64>,
     pub snapshot_files: &'a [String],
     pub check: bool,
+    pub red_required: bool,
 }
 
 enum OracleVerdict {
@@ -209,6 +213,25 @@ fn run_oracle_verdict(
         "coverage"
     };
     Ok(OracleVerdict::Passed { witness, red })
+}
+
+/// A caller that opted out of requiring a red-before still gets the honest
+/// probe: if the suite passes on both old and new production, keep the write
+/// with a labelled weak-oracle warning instead of refusing for lack of a test.
+fn accept_weak_oracle(verdict: OracleVerdict, red_required: bool) -> OracleVerdict {
+    match verdict {
+        OracleVerdict::WeakOracle { mut witness } if !red_required => {
+            witness.outcome = WitnessOutcome::Passed;
+            witness.summary =
+                "suite green; the reverted production also passed (weak oracle; no covering test failed)"
+                    .to_string();
+            OracleVerdict::Passed {
+                witness,
+                red: "weak (no covering test)",
+            }
+        }
+        other => other,
+    }
 }
 
 /// Run one explicit verification command for a non-code write through the
@@ -379,6 +402,7 @@ fn structured_content(
         snapshot_files,
         write,
         as_json,
+        red_required: _,
     } = options;
     let before = fs::read_to_string(file).ok();
     let shape = match crate::receipt::structured_shape(format, before.as_deref(), content) {
@@ -577,6 +601,7 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         snapshot_files,
         write,
         as_json,
+        red_required,
     } = request;
     let suite = OraclePolicy::new(suite, suite_timeout_ms);
     let options = GateOptions {
@@ -586,6 +611,7 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         snapshot_files,
         write,
         as_json,
+        red_required,
     };
     let kind = EditKind::classify(file)?;
     kind.heal(file, content, options)
@@ -715,6 +741,7 @@ fn script_content(
         snapshot_files,
         write,
         as_json,
+        red_required,
     } = options;
     let before = match fs::read_to_string(file) {
         Ok(text) => text,
@@ -741,6 +768,7 @@ fn script_content(
                 snapshot_files,
                 write,
                 as_json,
+                red_required,
             },
             &kind,
         );
@@ -985,6 +1013,7 @@ fn script_content(
         suite.cancels_on_timeout(),
         || write_at(worktree.dir(), &relative, content),
     )?;
+    let verdict = accept_weak_oracle(verdict, red_required);
     let suite_cancelled = verdict.cancelled();
     let red_output = verdict
         .witness()
@@ -1123,8 +1152,12 @@ fn script_content(
 
 // ---------------------------------------------------------------- prose
 
-fn print_library_context(checked: bool, hints: &[crate::library::LibraryPassage]) {
-    if !checked {
+fn print_library_context(
+    checked: bool,
+    hints: &[crate::library::LibraryPassage],
+    compared: usize,
+) {
+    if !checked || compared == 0 {
         return;
     }
     if hints.is_empty() {
@@ -1410,6 +1443,7 @@ fn prose_content(
         snapshot_files,
         write,
         as_json,
+        red_required: _,
     } = options;
     let before = match fs::read_to_string(file) {
         Ok(text) => text,
@@ -1706,7 +1740,7 @@ fn prose_content(
         } else {
             println!("content: {file}");
             println!("intent: {}", intent_label(intent));
-            print_library_context(library_checked, &library_hints);
+            print_library_context(library_checked, &library_hints, comparison.compared);
             print_claims();
             println!("contradictions: none introduced (internal claims only)");
             print_library_comparison();
@@ -1894,7 +1928,7 @@ fn prose_content(
     } else {
         println!("content: {file}");
         println!("intent: {}", intent_label(intent));
-        print_library_context(library_checked, &library_hints);
+        print_library_context(library_checked, &library_hints, comparison.compared);
         print_claims();
         print_library_comparison();
         if let Some(check) = &goal_check {
@@ -1929,6 +1963,7 @@ fn rust_content(
         snapshot_files,
         write,
         as_json,
+        red_required,
     } = options;
     let before = match fs::read_to_string(file) {
         Ok(text) => text,
@@ -2264,6 +2299,7 @@ fn rust_content(
         suite.cancels_on_timeout(),
         || write_at(worktree.dir(), &relative, content),
     )?;
+    let verdict = accept_weak_oracle(verdict, red_required);
     let suite_cancelled = verdict.cancelled();
     let red_output = verdict
         .witness()
@@ -2431,6 +2467,7 @@ fn coverage_content(
         snapshot_files,
         write,
         as_json,
+        red_required: _,
     } = options;
     let parent = Path::new(file).parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
@@ -2643,7 +2680,7 @@ fn test_module(source: &str) -> &str {
 fn next_step(reason: &str) -> Option<&'static str> {
     if reason.contains("UnknownWeakOracle") {
         Some(
-            "add or strengthen a test that fails against the old production; a test-only change is a coverage write and needs no goal",
+            "add or strengthen a test that fails against the old production; or pass red_before:\"optional\" to write with a green-suite weak-oracle warning; a test-only change is a coverage write and needs no goal",
         )
     } else if reason.contains("the production change is not inside a function") {
         Some(
@@ -3348,6 +3385,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         suite_timeout_ms,
         snapshot_files,
         check,
+        red_required,
     } = request;
     let suite = OraclePolicy::new(suite, suite_timeout_ms);
     let root = root_arg
@@ -3714,6 +3752,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 suite.cancels_on_timeout(),
                 || Ok(()),
             )?;
+            let verdict = accept_weak_oracle(verdict, red_required);
             suite_cancelled = verdict.cancelled();
             if let OracleVerdict::Failed { witness } = &verdict {
                 return diff_refused(
@@ -3765,6 +3804,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                     Ok(())
                 },
             )?;
+            let verdict = accept_weak_oracle(verdict, red_required);
             suite_cancelled = verdict.cancelled();
             if suite_cancelled {
                 red_kind = "none (suite cancelled)";

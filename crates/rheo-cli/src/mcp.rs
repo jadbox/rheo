@@ -139,11 +139,12 @@ impl SessionCache {
         }
     }
 
-    fn stats(&mut self, root: &Path) -> Option<Value> {
+    /// Cache stats for the view already pinned/refreshed by this call. The
+    /// caller refreshes through `snapshot`/`refresh`; scanning here again
+    /// repeated a whole-tree hash on every request.
+    fn stats_current(&self, root: &Path) -> Option<Value> {
         let key = Self::root_key(root).ok()?;
-        let view = self.views.get_mut(&key)?;
-        let _ = view.refresh_if_stale();
-        Some(view.cache_stats())
+        self.views.get(&key).map(WorkspaceView::cache_stats)
     }
 }
 
@@ -184,6 +185,29 @@ fn operation_mutates(operation: &crate::operations::Operation) -> bool {
         crate::operations::Operation::Optimize(args) => args.write,
         crate::operations::Operation::GenerateCode(args) => args.write,
         crate::operations::Operation::Move(_) => true,
+    }
+}
+
+/// Read and preview tools do not need a whole-tree snapshot: hashing every
+/// project file before grep/read is pure latency. Mutations and the snapshot
+/// witness surfaces still pin/refresh one.
+fn operation_attaches_snapshot(operation: &crate::operations::Operation) -> bool {
+    match operation {
+        crate::operations::Operation::Read(_)
+        | crate::operations::Operation::Grep(_)
+        | crate::operations::Operation::Ask(_)
+        | crate::operations::Operation::Review(_)
+        | crate::operations::Operation::InspectMedia(_)
+        | crate::operations::Operation::Help { .. }
+        | crate::operations::Operation::Demo { .. } => false,
+        crate::operations::Operation::Edit(args) => args.write,
+        crate::operations::Operation::Optimize(args) => args.write,
+        crate::operations::Operation::GenerateCode(args) => args.write,
+        crate::operations::Operation::Summarize(_)
+        | crate::operations::Operation::Verify(_)
+        | crate::operations::Operation::Gate(_)
+        | crate::operations::Operation::Undo(_)
+        | crate::operations::Operation::Move(_) => true,
     }
 }
 
@@ -246,7 +270,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow. Start with `read` (content + outline, contracts, hashes, next calls) and `grep` (grouped matches with insight). Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` is the preview-first gated file-edit tool (`write:true` applies; tracked clean tree or `snapshot_files`; native writes for new scaffolding, then commit). `optimize` and `generate_code` are the other preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_media` handles images/clips. Write responses include a compact report block in text and `report` (`oracle`, `impact`, `warnings`, `tips`, `next`) plus `follow_up` hints: follow `next`/`apply` with `expect_hashes` unchanged; stale hashes refuse. Call `help` once for the compact guide (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; use shell for builds and tests. `read` gives content + outline/contracts/hashes/next; `grep` groups matches by function/section with insight. Use `review` (audit/explain/check/report) or `ask` for cited answers; `change` applies edits in one call with `write:true` (preview only for risky diffs; tracked clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before:required` to demand a covering red test. `optimize` and `generate_code` are preview-first writes; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_media` handles images/clips. Write text carries a compact report/tips block; `structuredContent.report` has `oracle`, `impact`, `warnings`, `tips`, `next`; follow `follow_up` `apply` arguments with `expect_hashes` unchanged. Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -1083,6 +1107,16 @@ fn follow_up_for_edit(
                     .get("reason")
                     .and_then(Value::as_str)
                     .unwrap_or("unparsed");
+                if matches!(
+                    reason,
+                    "heading"
+                        | "noun phrase, not a clause"
+                        | "table row"
+                        | "code fence"
+                        | "horizontal rule"
+                ) {
+                    continue;
+                }
                 let id = hint_id(&["unparsed_claim", &file, &line.to_string(), reason]);
                 if !seen_ids.insert(id.clone()) {
                     continue;
@@ -1451,7 +1485,12 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             .map(Path::new)
             .unwrap_or_else(|| Path::new("."));
         let root_path = operation_root(&operation);
-        let snapshot_before = sessions.snapshot(&root_path).ok();
+        let attaches_snapshot = operation_attaches_snapshot(&operation);
+        let snapshot_before = if attaches_snapshot {
+            sessions.snapshot(&root_path).ok()
+        } else {
+            None
+        };
         let started = Instant::now();
         return match crate::generate::run_operation(
             root,
@@ -1468,7 +1507,11 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 } else {
                     snapshot_before
                 };
-                let stats = sessions.stats(&root_path);
+                let stats = if attaches_snapshot {
+                    sessions.stats_current(&root_path)
+                } else {
+                    None
+                };
                 log_usage(
                     canonical,
                     started.elapsed().as_millis(),
@@ -1503,9 +1546,27 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     if std::env::var_os("RHEO_BIN").is_none() {
         let root = operation.root();
         let root_path = operation_root(&operation);
-        let snapshot_before = sessions.snapshot(&root_path).ok();
+        let attaches_snapshot = operation_attaches_snapshot(&operation);
+        let snapshot_before = if attaches_snapshot {
+            sessions.snapshot(&root_path).ok()
+        } else {
+            None
+        };
         let started = Instant::now();
-        let result = match crate::operations::execute_in_process(&operation) {
+        let edit_preview =
+            matches!(&operation, crate::operations::Operation::Edit(args) if !args.write);
+        // An edit preview runs once in JSON mode; the human text is rendered
+        // from that envelope instead of paying for the gate twice.
+        let run_operation = if edit_preview {
+            let mut json_operation = operation.clone();
+            if let crate::operations::Operation::Edit(args) = &mut json_operation {
+                args.json = true;
+            }
+            json_operation
+        } else {
+            operation.clone()
+        };
+        let result = match crate::operations::execute_in_process(&run_operation) {
             Ok(result) => result,
             Err(reason) => {
                 log_usage(canonical, started.elapsed().as_millis(), true, root);
@@ -1521,8 +1582,12 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 }));
             }
         };
-        let mut content = result.stdout.clone();
-        if let Err(error) = &result.code {
+        let mut content = if edit_preview {
+            String::new()
+        } else {
+            result.stdout.clone()
+        };
+        if !edit_preview && let Err(error) = &result.code {
             if !content.is_empty() && !content.ends_with('\n') {
                 content.push('\n');
             }
@@ -1542,7 +1607,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         } else {
             result.stderr.clone()
         };
-        if !filtered_stderr.is_empty() {
+        if !edit_preview && !filtered_stderr.is_empty() {
             if !content.is_empty() && !content.ends_with('\n') {
                 content.push('\n');
             }
@@ -1558,7 +1623,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         } else {
             !success
         };
-        let follow_up = if !is_error {
+        let follow_up = if !is_error && !edit_preview {
             follow_up_for_edit(&operation, &result.stdout)
         } else {
             None
@@ -1569,15 +1634,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             }
             content.push_str(follow_text);
         }
-        let preview_json = if matches!(&operation, crate::operations::Operation::Edit(args) if !args.write)
-        {
-            let mut json_operation = operation.clone();
-            if let crate::operations::Operation::Edit(args) = &mut json_operation {
-                args.json = true;
-            }
-            crate::operations::execute_in_process(&json_operation)
-                .ok()
-                .and_then(|result| serde_json::from_str::<Value>(result.stdout.trim()).ok())
+        let preview_json = if edit_preview {
+            serde_json::from_str::<Value>(result.stdout.trim()).ok()
         } else {
             None
         };
@@ -1621,7 +1679,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         {
             object.insert("follow_up".to_string(), value);
         }
-        let (content, structured) = attach_suite_warning(content, structured, &operation);
+        let (mut content, structured) = attach_suite_warning(content, structured, &operation);
         let structured = attach_edit_intent(structured, &operation);
         let structured = if let Some(preview) = &preview_json {
             attach_preview_fields(structured, preview, root)
@@ -1629,17 +1687,34 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             attach_receipt_fields(structured, &result.stdout)
         };
         let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
-        let snapshot = if operation_mutates(&operation) {
-            sessions.refresh(&root_path).ok()
+        let snapshot = if attaches_snapshot {
+            if operation_mutates(&operation) {
+                sessions.refresh(&root_path).ok()
+            } else {
+                snapshot_before
+            }
         } else {
-            snapshot_before
+            None
         };
-        let stats = sessions.stats(&root_path);
+        let stats = if attaches_snapshot {
+            sessions.stats_current(&root_path)
+        } else {
+            None
+        };
         let structured = attach_view(attach_snapshot(structured, snapshot), stats);
-        let content = structured
-            .get("report")
-            .map(|report| rheo_host::write_report::append_uniform_report(content.clone(), report))
-            .unwrap_or(content);
+        if edit_preview {
+            content = rheo_host::write_report::render_value_text(&structured);
+            if !filtered_stderr.is_empty() {
+                if !content.ends_with('\n') {
+                    content.push('\n');
+                }
+                content.push_str(&filtered_stderr);
+                if result.stderr.ends_with('\n') {
+                    content.push('\n');
+                }
+            }
+        }
+        let content = attach_uniform_report(content, &structured);
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
         return Ok(json!({
             "content": [{"type": "text", "text": content}],
@@ -1748,16 +1823,25 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let structured = attach_edit_intent(structured, &operation);
     let structured = attach_receipt_fields(structured, &stdout_text);
     let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
-    let content = structured
-        .get("report")
-        .map(|report| rheo_host::write_report::append_uniform_report(content.clone(), report))
-        .unwrap_or(content);
+    let content = attach_uniform_report(content, &structured);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],
         "structuredContent": structured,
         "isError": is_error
     }))
+}
+
+/// CLI human output already carries the uniform report/tips block; attach it
+/// only when the CLI did not emit one, so MCP text has exactly one copy.
+fn attach_uniform_report(content: String, structured: &Value) -> String {
+    if content.contains("\n--- rheo report ---\n") {
+        return content;
+    }
+    structured
+        .get("report")
+        .map(|report| rheo_host::write_report::append_uniform_report(content.clone(), report))
+        .unwrap_or(content)
 }
 
 /// Local usage log: tool, duration, error, root. No arguments, no content.

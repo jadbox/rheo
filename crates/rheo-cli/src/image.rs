@@ -78,6 +78,9 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
         .windows(2)
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
+    if vision_references(args, root.as_deref()).len() > 1 {
+        return Err(MULTIPLE_MEDIA_DENIED.to_string());
+    }
     // Verb-first: `assess <path>`, with an optional trailing question.
     for arg in args {
         let trimmed = arg.trim();
@@ -187,6 +190,9 @@ pub(crate) fn inspect_media_command(args: &[String]) -> Result<ExitCode, String>
         .windows(2)
         .find(|pair| pair[0] == "--root")
         .map(|pair| PathBuf::from(&pair[1]));
+    if vision_references(args, root.as_deref()).len() > 1 {
+        return Err(MULTIPLE_MEDIA_DENIED.to_string());
+    }
     let path =
         first_positional(args).ok_or_else(|| "inspect_media: `path` is required".to_string())?;
     let path = unquote_path(path).to_string();
@@ -326,6 +332,42 @@ fn generic_question(question: &str) -> bool {
 
 /// A comparison question across a two-panel sheet uses the full sheet once, so
 /// both panels are visible; independent panel assessment keeps crops separate.
+/// A comparison prompt asks the model to judge multiple frames in one call.
+/// Images are reviewed individually; the calling agents compare the returned
+/// descriptions instead.
+fn denies_comparison_prompt(question: &str) -> bool {
+    let lower = question.to_ascii_lowercase();
+    lower.contains("side by side")
+        || lower.contains("side-by-side")
+        || lower.contains("compare")
+}
+
+const COMPARISON_DENIED: &str =
+    "media comparison prompts are not supported: feed one image or one video at a time; images must be fed individually and agents can compare the description results";
+
+const MULTIPLE_MEDIA_DENIED: &str =
+    "media review accepts one image or one video at a time: images must be fed individually and agents can compare the description results";
+
+/// Distinct vision paths named in the command line or prompt.
+fn vision_references(args: &[String], root: Option<&Path>) -> Vec<String> {
+    let mut out = Vec::new();
+    for arg in args {
+        for token in arg.split_whitespace() {
+            let token = unquote_path(token);
+            if token.is_empty() || token.starts_with('-') || !has_vision_extension(token) {
+                continue;
+            }
+            let exists = Path::new(token).is_file()
+                || root.is_some_and(|root| root.join(token).is_file())
+                || path_like(token);
+            if exists && !out.iter().any(|seen| seen == token) {
+                out.push(token.to_string());
+            }
+        }
+    }
+    out
+}
+
 fn asks_for_panel_comparison(question: &str) -> bool {
     let lower = question.to_lowercase();
     [
@@ -939,6 +981,9 @@ fn run(
     region: Option<Region>,
     roles: &[String],
 ) -> Result<ExitCode, String> {
+    if denies_comparison_prompt(question) {
+        return Err(COMPARISON_DENIED.to_string());
+    }
     let mut file = PathBuf::from(path);
     if !file.is_file() {
         if file.is_absolute() {
@@ -1554,6 +1599,9 @@ fn run_video(
     question: &str,
     region: Option<Region>,
 ) -> Result<ExitCode, String> {
+    if denies_comparison_prompt(question) {
+        return Err(COMPARISON_DENIED.to_string());
+    }
     if !command_exists("ffmpeg") {
         return Err("video assessment needs `ffmpeg` (install ffmpeg)".to_string());
     }
@@ -3410,5 +3458,19 @@ mod tests {
             0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x05, 0x00, 0x07, 0x03,
         ];
         assert_eq!(dimensions(&bytes), Some((7, 5)));
+    }
+
+    #[test]
+    fn comparison_prompts_are_denied_for_images_and_videos() {
+        for prompt in [
+            "show them side by side",
+            "side-by-side review",
+            "Compare the source and render",
+        ] {
+            assert!(denies_comparison_prompt(prompt), "{prompt}");
+        }
+        for prompt in ["assess this image", "describe the scene", "inspect artifacts"] {
+            assert!(!denies_comparison_prompt(prompt), "{prompt}");
+        }
     }
 }

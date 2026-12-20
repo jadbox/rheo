@@ -664,6 +664,16 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
     assert!(
         hints
             .iter()
+            .filter(|hint| hint["kind"] == "unparsed_claim")
+            .all(|hint| !matches!(
+                hint["detail"].as_str(),
+                Some("heading" | "noun phrase, not a clause" | "table row" | "code fence" | "horizontal rule")
+            )),
+        "structural skips are not follow-up claims: {hints:?}"
+    );
+    assert!(
+        hints
+            .iter()
             .any(|hint| hint["kind"] == "duplicate_heading"),
         "{hints:?}"
     );
@@ -851,6 +861,7 @@ fn a_mcp_preview_diff_shows_visibility_and_counts_the_whole_file_change() {
     let text = response["result"]["content"][0]["text"]
         .as_str()
         .expect("preview text");
+    assert!(text.contains("file: src/lib.rs"), "{text}");
     assert!(text.contains("--- rheo report ---"), "{text}");
     assert!(text.contains("diff: +10/-0"), "{text}");
     let tips = structured["report"]["tips"].as_array().expect("tips");
@@ -2197,6 +2208,135 @@ fn mcp_session_snapshot_refreshes_after_an_external_edit() {
     );
     drop(stdin);
     let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn change_writes_a_small_edit_with_optional_red_before_and_warns() {
+    let dir = git_crate("change-weak-optional");
+    let file = dir.join("src/lib.rs");
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    std::fs::write(&file, before).expect("before");
+    assert!(
+        Command::new("git")
+            .args(["-C", dir.to_str().expect("dir"), "add", "."])
+            .status()
+            .expect("add")
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .args([
+                "-C",
+                dir.to_str().expect("dir"),
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ])
+            .status()
+            .expect("commit")
+            .success()
+    );
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"change","arguments":{
+                "path":"src/lib.rs","content":after,"goal":"returns 2","write":true,"root":root
+            }}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str::<Value>(line).expect("json"))
+        .find(|response| response["id"] == 2)
+        .expect("response");
+    let result = &response["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("status: written"), "{text}");
+    assert!(text.contains("red-before: weak"), "{text}");
+    assert!(text.contains("warnings: weak_oracle"), "{text}");
+    let report = &result["structuredContent"]["report"];
+    assert_eq!(report["oracle"]["red_before"], "not-failed", "{report}");
+    assert!(
+        report["warnings"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["code"] == "weak_oracle")),
+        "{report}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), after);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn read_and_grep_skip_the_workspace_snapshot_scan() {
+    let root = rheo_host::test_support::temp_crate("rheo-mcp-read-fast", &[]);
+    std::fs::create_dir_all(root.join("src")).expect("src");
+    std::fs::write(root.join("src/lib.rs"), "pub fn total() -> i64 { 1 }\n").expect("write");
+    let root_text = root.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"read","arguments":{"path":"src/lib.rs","root":root_text}}
+        }),
+        json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"grep","arguments":{"pattern":"total","root":root_text}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json"))
+        .collect();
+    for id in [2, 3] {
+        let result = &responses
+            .iter()
+            .find(|response| response["id"] == id)
+            .unwrap_or_else(|| panic!("missing response {id}"))["result"];
+        assert_eq!(result["isError"], false, "{result}");
+        let structured = &result["structuredContent"];
+        assert!(structured.get("snapshot").is_none(), "{structured}");
+        assert!(structured.get("view").is_none(), "{structured}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

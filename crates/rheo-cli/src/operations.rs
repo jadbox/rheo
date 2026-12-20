@@ -75,6 +75,7 @@ pub(crate) struct EditArgs {
     pub intent: Option<String>,
     pub base: Option<String>,
     pub suite: Option<String>,
+    pub red_before: String,
     pub root: Option<String>,
     pub is_patch: bool,
     pub write: bool,
@@ -266,6 +267,8 @@ impl Operation {
                     out.push("--test-timeout-ms".to_string());
                     out.push(mcp_suite_timeout_ms().to_string());
                 }
+                out.push("--red-before".to_string());
+                out.push(args.red_before.clone());
                 out
             } else {
                 let path = args.path.clone().unwrap_or_default();
@@ -292,6 +295,8 @@ impl Operation {
                     out.push("--test-timeout-ms".to_string());
                     out.push(mcp_suite_timeout_ms().to_string());
                 }
+                out.push("--red-before".to_string());
+                out.push(args.red_before.clone());
                 out
             };
             let mut cli = cli;
@@ -733,6 +738,15 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
     if (old_string.is_some() || new_string.is_some()) && base.is_some() {
         return Err("`base` applies to a patch; omit it for an old/new replacement".to_string());
     }
+    let red_before = optional_text(arguments, "red_before")
+        .unwrap_or_else(|| "optional".to_string())
+        .trim()
+        .to_ascii_lowercase();
+    if !matches!(red_before.as_str(), "optional" | "required") {
+        return Err(format!(
+            "`red_before` must be optional or required; got `{red_before}`"
+        ));
+    }
     let content = content_arg.unwrap_or_default();
     let is_patch = old_string.is_none()
         && (content.trim_start().starts_with("diff --git ")
@@ -761,6 +775,7 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         intent: optional_text(arguments, "intent"),
         base,
         suite: optional_text(arguments, "suite"),
+        red_before,
         root: optional_text(arguments, "root"),
         is_patch,
         write: true,
@@ -1089,7 +1104,7 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         .ok_or_else(|| "operation has no CLI arguments".to_string())?
         .to_vec();
     let canonical = operation.canonical_name();
-    let (result, stdout, stderr) = capture_io(|| match canonical {
+    let run = || match canonical {
         "ask" | "review" => crate::ask::ask_command(&args),
         "read" => crate::insight::read_command(&args),
         "grep" => crate::insight::grep_command(&args),
@@ -1103,7 +1118,18 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         "gate" => crate::gate::gate_command(&args),
         "demo" => crate::demo::demo_command(&args),
         other => Err(format!("operation `{other}` is not in-process yet")),
-    })?;
+    };
+    // Write/gate previews are JSON inside MCP only to populate structured
+    // content; skip the repeated full-tree/model snapshot pin there because
+    // the MCP layer owns its session metadata and text rendering.
+    let (result, stdout, stderr) = if matches!(
+        canonical,
+        "edit" | "optimize" | "gate" | "verify" | "undo" | "move"
+    ) {
+        crate::json_out::without_pin(|| capture_io(run))?
+    } else {
+        capture_io(run)?
+    };
     if let Some(path) = cleanup {
         let _ = std::fs::remove_file(path);
     }
@@ -1138,7 +1164,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "read",
-            description: "Read a file or directory: content plus code outline/contracts/hashes or document headings, and concrete next calls. Supports a line range or a function name.",
+            description: "Read a file or directory: content plus code outline/contracts/hashes or document headings, and concrete next calls. Prefer over shell cat/head/sed; supports a line range or a function name.",
             read_only: true,
             schema: || {
                 (
@@ -1155,7 +1181,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "grep",
-            description: "Search file contents with matches grouped by enclosing function or section plus insight. Fixed-string by default; set `regex` or `ignore_case`.",
+            description: "Search file contents with matches grouped by enclosing function or section plus insight. Prefer over shell grep/rg; fixed-string by default; set `regex` or `ignore_case`.",
             read_only: true,
             schema: || {
                 (
@@ -1210,13 +1236,13 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "Preview or apply a gated file edit or unified patch. Omit `write` to preview; set `write:true` to apply through the tracked clean-tree gate (dirty trees need `snapshot_files`; new scaffolding uses native writes, then commit). `suite` overrides the derived covering test; each red-before/after run has a 180s cap (`RHEO_MCP_SUITE_TIMEOUT_MS` overrides) and still lands with a warning. `suggest` adds read-only follow-up hints; `expect_hashes` refuses stale hints before writing.",
+            description: "Use this tool for all project-file edits: whole-file replacement, focused `old_string`/`new_string` changes, and multi-file patches. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true` (dirty trees need `snapshot_files`; new scaffolding uses native writes, then commit). Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production. `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds hints; `expect_hashes` refuses stale hints.",
             read_only: false,
             schema: || (
                 json!({
                     "path": {"type": "string", "description": "File to write for a whole-file edit; omit for a patch."},
                     "content": {"type": "string", "description": "Whole file or unified patch for an edit."},
-                    "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`. Must be unique unless `replace_all` is true."},
+                    "old_string": {"type": "string", "description": "Preferred for small edits: exact existing text to replace; requires `path` and `new_string`. Must be unique unless `replace_all` is true."},
                     "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
                     "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
                     "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Explicit working-tree files to overlay from a dirty tree into the gate worktree; required to apply on a dirty tree."},
@@ -1226,7 +1252,8 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
                     "base": {"type": "string", "description": "Patch base revision."},
                     "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
-                    "write": {"type": "boolean", "description": "Apply the change; preview is the default.", "default": false},
+                    "red_before": {"type": "string", "enum": ["optional", "required"], "description": "For code edits: optional (default) writes on a green suite with a weak-oracle warning when no test fails on the old production; required refuses until a covering test fails on the old production.", "default": "optional"},
+                    "write": {"type": "boolean", "description": "Set true to apply in one call; default false previews.", "default": false},
                     "root": root_property()
                 }),
                 &[],
@@ -1679,6 +1706,21 @@ mod tests {
         }
         assert_eq!(canonical_name("help"), Some("help"));
         assert_eq!(canonical_name("rheo-help"), Some("help"));
+    }
+
+    #[test]
+    fn edit_tools_describe_the_required_workflow_for_agents() {
+        let tools = tools();
+        let change = tools
+            .iter()
+            .find(|tool| tool.name == "change")
+            .expect("change");
+        assert!(change.description.contains("Do not use Bash, Python heredocs"), "{}", change.description);
+        assert!(change.description.contains("call once with `write:true`"), "{}", change.description);
+        for name in ["read", "grep"] {
+            let tool = tools.iter().find(|tool| tool.name == name).expect(name);
+            assert!(tool.description.contains("Prefer over shell"), "{}: {}", name, tool.description);
+        }
     }
 
     #[test]

@@ -209,6 +209,23 @@ fn warning_rows(value: &Value) -> Vec<Value> {
             "next": "verify unmatched claims manually or add library context",
         }));
     }
+    let red_before = value
+        .get("worktree_witness")
+        .and_then(|witness| witness.get("red_before"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            value
+                .get("witness")
+                .and_then(|witness| witness.get("red_before"))
+                .and_then(Value::as_str)
+        });
+    if red_before == Some("not-failed") {
+        rows.push(json!({
+            "code": "weak_oracle",
+            "message": "the suite is green, but it also passed with the production reverted; no covering test witnesses this change",
+            "next": "add a covering test when this logic becomes critical; the write is recorded with a labelled weak oracle",
+        }));
+    }
     let red_compile = value.get("red_new_surface").and_then(Value::as_bool) == Some(true)
         || value
             .get("worktree_witness")
@@ -408,6 +425,11 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
                 "accepted: covering test `{}` failed before the change and passed after; red-before confirmed",
                 test.unwrap_or("derived suite")
             )
+        } else if outcome == "passed" && red_before == Some("not-failed") {
+            format!(
+                "accepted: suite `{}` passed, but the reverted production also passed (weak oracle; no covering test)",
+                test.unwrap_or("derived suite")
+            )
         } else {
             format!(
                 "accepted: witness outcome `{outcome}` for `{}` with red-before `{}`",
@@ -561,7 +583,12 @@ fn tips_from(
                 "warning"
             },
             "code": code,
-            "text": if next.is_empty() { message.to_string() } else { format!("{message}; {next}") },
+            "text": match (message.is_empty(), next.is_empty()) {
+                (true, true) => code.to_string(),
+                (true, false) => next.to_string(),
+                (false, true) => message.to_string(),
+                (false, false) => format!("{message}; {next}"),
+            },
         }));
     }
     if preview && accepted.get("status").and_then(Value::as_str) == Some("preview") {
@@ -757,6 +784,35 @@ pub fn render_value_text(value: &Value) -> String {
     }
     if let Some(intent) = value.get("intent").and_then(Value::as_str) {
         header.push_str(&format!("intent: {intent}\n"));
+    }
+    if let Some(goal) = value
+        .get("goal")
+        .and_then(Value::as_str)
+        .filter(|goal| !goal.is_empty())
+    {
+        header.push_str(&format!("goal: {goal}\n"));
+    }
+    if let Some(reason) = value
+        .get("reason")
+        .and_then(Value::as_str)
+        .filter(|reason| !reason.is_empty())
+    {
+        header.push_str(&format!("reason: {reason}\n"));
+    }
+    if let Some(claims) = value.get("claims") {
+        let parsed = claims.get("parsed").and_then(Value::as_u64).unwrap_or(0);
+        let skipped = claims.get("skipped").and_then(Value::as_u64).unwrap_or(0);
+        header.push_str(&format!("claims: {parsed} parsed, {skipped} skipped\n"));
+    }
+    if let Some(diff) = value
+        .get("diff")
+        .and_then(Value::as_str)
+        .filter(|diff| !diff.is_empty())
+    {
+        header.push_str(diff);
+        if !diff.ends_with('\n') {
+            header.push('\n');
+        }
     }
     let text = append_uniform_value_report(header, value);
     text.trim_end().to_string()
@@ -1109,5 +1165,25 @@ mod tests {
                 .any(|tip| tip["kind"] == "next" && tip["action"] == "apply"),
             "{report}"
         );
+    }
+
+    #[test]
+    fn render_value_text_keeps_preview_claims_and_full_diff() {
+        let preview = json!({
+            "status": "preview",
+            "file": "doc.md",
+            "intent": "fix wording",
+            "claims": {"parsed": 2, "skipped": 1},
+            "diff": "--- a/doc.md\n+++ b/doc.md\n@@ -1 +1 @@\n-old\n+new\n",
+            "checks": [],
+            "changed_units": [{"kind": "section", "file": "doc.md", "name": "notes"}]
+        });
+        let text = render_value_text(&preview);
+        assert!(text.contains("status: preview"), "{text}");
+        assert!(text.contains("intent: fix wording"), "{text}");
+        assert!(text.contains("claims: 2 parsed, 1 skipped"), "{text}");
+        assert!(text.contains("--- a/doc.md"), "{text}");
+        assert!(text.contains("+new"), "{text}");
+        assert!(text.contains("--- rheo report ---"), "{text}");
     }
 }

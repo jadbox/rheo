@@ -184,6 +184,44 @@ fn a_test_that_passes_on_the_reverted_production_refuses() {
 }
 
 #[test]
+fn optional_red_before_writes_a_weak_oracle_with_a_warning() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn positive() {\n        assert!(super::f() > 0);\n    }\n}\n";
+    let dir = repo("weak-optional", before);
+    let after_file = dir.join("after.rs");
+    fs::write(&after_file, after).expect("after");
+    let output = Command::new(binary())
+        .args([
+            "heal",
+            dir.join("src/lib.rs").to_str().expect("file"),
+            "--from",
+            after_file.to_str().expect("after"),
+            "--goal",
+            "returns 2",
+            "--red-before",
+            "optional",
+            "--write",
+        ])
+        .output()
+        .expect("heal");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("status: written"), "{text}");
+    assert!(text.contains("red-before: weak"), "{text}");
+    assert!(text.contains("warnings: weak_oracle"), "{text}");
+    assert!(text.contains("no covering test witnesses this change"), "{text}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_dirty_tree_applies_with_explicit_snapshot_files_and_refuses_without_them() {
     let dir = repo("dirty-snapshot", COUNT);
     fs::write(dir.join("src/extra.rs"), "pub fn extra() -> i64 { 1 }\n").expect("extra");

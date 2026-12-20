@@ -113,3 +113,20 @@ fn a_missing_name_is_not_a_function() {
     assert!(text.contains("sample.py"), "{text}");
     let _ = fs::remove_dir_all(file.parent().unwrap());
 }
+
+#[test]
+fn check_reports_an_opposite_presence_doc_contract() {
+    let dir = std::env::temp_dir().join(format!("rheo-check-presence-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("lib.rs");
+    let red = "/// Returns true when text is nonempty.\npub fn is_blank(text: &str) -> bool {\n    text.trim().is_empty()\n}\n";
+    fs::write(&file, red).unwrap();
+    let (ok, text) = run(&format!("check {}:is_blank", file.display()));
+    assert!(!ok, "{text}");
+    assert!(text.contains("contract: violated"), "{text}");
+    let (ok, text) = run(&format!("check {}", file.display()));
+    assert!(!ok, "{text}");
+    assert!(text.contains("contract: violated"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}

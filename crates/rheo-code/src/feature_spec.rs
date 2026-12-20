@@ -306,13 +306,20 @@ impl FieldProjection for FeatureSpec {
 pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
     let mut rows = Vec::new();
     let mut current: Option<Builder> = None;
+    let mut section: Option<&'static str> = None;
+    let mut section_body_seen = false;
     for (index, raw) in text.lines().enumerate() {
         let line = index + 1;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
         let parts: Vec<&str> = if field_count(raw) > 1 {
             raw.split(';').collect()
         } else {
             vec![raw]
         };
+        let mut inline = false;
         for part in parts {
             if let Some(claim) = field(part, "feature:") {
                 if let Some(builder) = current.take() {
@@ -333,54 +340,169 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
                     rules: Vec::new(),
                     assets: None,
                 });
-            } else if let Some(value) = field(part, "inputs:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.inputs.extend(split_items(value));
-            } else if let Some(value) = field(part, "outputs:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.outputs.extend(split_items(value));
-            } else if let Some(value) = field(part, "acceptance:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.acceptance.extend(split_items(value));
-            } else if let Some(value) = field(part, "storage:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.storage = Some(value.trim().to_string());
-            } else if let Some(value) = field(part, "commands:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.commands.extend(split_commands(value));
-            } else if let Some(value) = field(part, "surface:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.surface = Some(value.trim().to_string());
-            } else if let Some(value) = field(part, "graphics:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.graphics = Some(value.trim().to_string());
-            } else if let Some(value) = field(part, "assets:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.assets = Some(value.trim().to_string());
-            } else if let Some(value) = field(part, "definition:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.definitions.push(value.trim().to_string());
-            } else if let Some(value) = field(part, "rule:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.rules.extend(split_rules(value));
-            } else if let Some(value) = field(part, "rules:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.rules.extend(split_rules(value));
-            } else if let Some(value) = field(part, "level:")
-                && let Some(builder) = current.as_mut()
-            {
-                builder.level = Some(value.trim().to_string());
+                section = None;
+                section_body_seen = false;
+                inline = true;
+            } else if let Some(value) = field(part, "inputs:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("inputs");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.inputs.extend(split_items(value));
+                }
+            } else if let Some(value) = field(part, "outputs:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("outputs");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.outputs.extend(split_items(value));
+                }
+            } else if let Some(value) = field(part, "acceptance:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("acceptance");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.acceptance.extend(split_items(value));
+                }
+            } else if let Some(value) = field(part, "storage:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("storage");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.storage = Some(value.trim().to_string());
+                }
+            } else if let Some(value) = field(part, "commands:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("commands");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.commands.extend(split_commands(value));
+                }
+            } else if let Some(value) = field(part, "surface:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("surface");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.surface = Some(value.trim().to_string());
+                }
+            } else if let Some(value) = field(part, "graphics:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("graphics");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.graphics = Some(value.trim().to_string());
+                }
+            } else if let Some(value) = field(part, "assets:") {
+                inline = true;
+                if value.trim().is_empty() {
+                    section = Some("assets");
+                    section_body_seen = false;
+                } else if let Some(builder) = current.as_mut() {
+                    builder.assets = Some(value.trim().to_string());
+                }
+            } else if let Some(value) = field(part, "definition:") {
+                inline = true;
+                if let Some(builder) = current.as_mut() {
+                    builder.definitions.push(value.trim().to_string());
+                }
+            } else if let Some(value) = field(part, "rule:") {
+                inline = true;
+                if let Some(builder) = current.as_mut() {
+                    builder.rules.extend(split_rules(value));
+                }
+            } else if let Some(value) = field(part, "rules:") {
+                inline = true;
+                if let Some(builder) = current.as_mut() {
+                    builder.rules.extend(split_rules(value));
+                }
+            } else if let Some(value) = field(part, "level:") {
+                inline = true;
+                if let Some(builder) = current.as_mut() {
+                    builder.level = Some(value.trim().to_string());
+                }
+            }
+        }
+        if inline {
+            continue;
+        }
+        // Markdown heading sections: `## Inputs` followed by prose lines, or
+        // `## Feature` with the actionable claim below it.
+        if let Some(label) = markdown_heading(raw) {
+            let normalized = label.trim_end_matches(':').trim().to_ascii_lowercase();
+            section = match normalized.as_str() {
+                "feature" => {
+                    if current.is_none() {
+                        current = Some(Builder {
+                            line,
+                            claim: String::new(),
+                            inputs: Vec::new(),
+                            outputs: Vec::new(),
+                            acceptance: Vec::new(),
+                            storage: None,
+                            commands: Vec::new(),
+                            surface: None,
+                            graphics: None,
+                            level: None,
+                            definitions: Vec::new(),
+                            rules: Vec::new(),
+                            assets: None,
+                        });
+                    }
+                    Some("feature")
+                }
+                "inputs" => Some("inputs"),
+                "outputs" => Some("outputs"),
+                "acceptance" => Some("acceptance"),
+                "storage" => Some("storage"),
+                "commands" => Some("commands"),
+                "surface" => Some("surface"),
+                "graphics" => Some("graphics"),
+                "level" => Some("level"),
+                "definition" | "definitions" => Some("definition"),
+                "rule" | "rules" => Some("rules"),
+                "assets" => Some("assets"),
+                _ => None,
+            };
+            section_body_seen = false;
+            continue;
+        }
+        if let Some(builder) = current.as_mut()
+            && let Some(kind) = section
+        {
+            match kind {
+                "feature" => {
+                    if builder.claim.is_empty()
+                        || (!section_body_seen
+                            && builder.inputs.is_empty()
+                            && builder.outputs.is_empty()
+                            && builder.acceptance.is_empty())
+                    {
+                        builder.claim = trimmed.to_string();
+                    } else {
+                        builder.claim.push(' ');
+                        builder.claim.push_str(trimmed);
+                    }
+                    section_body_seen = true;
+                }
+                "inputs" => builder.inputs.extend(split_items(trimmed)),
+                "outputs" => builder.outputs.extend(split_items(trimmed)),
+                "acceptance" => builder.acceptance.extend(split_items(trimmed)),
+                "storage" => builder.storage = Some(trimmed.to_string()),
+                "commands" => builder.commands.extend(split_commands(trimmed)),
+                "surface" => builder.surface = Some(trimmed.to_string()),
+                "graphics" => builder.graphics = Some(trimmed.to_string()),
+                "level" => builder.level = Some(trimmed.to_string()),
+                "definition" => builder.definitions.push(trimmed.to_string()),
+                "rules" => builder.rules.extend(split_rules(trimmed)),
+                "assets" => builder.assets = Some(trimmed.to_string()),
+                _ => {}
             }
         }
     }
@@ -395,6 +517,16 @@ pub fn parse_document(source: &str, text: &str) -> Vec<FeatureSpec> {
         ));
     }
     rows
+}
+
+fn markdown_heading(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    let hashes = trimmed.chars().take_while(|ch| *ch == '#').count();
+    if !(1..=6).contains(&hashes) {
+        return None;
+    }
+    let body = trimmed[hashes..].trim();
+    (!body.is_empty()).then_some(body)
 }
 
 /// Parse feature blocks after applying admitted learned rewrite laws from
@@ -573,6 +705,19 @@ fn split_commands(value: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_heading_sections_define_a_feature() {
+        let text = "# Feature: Product Helper\n\n## Feature\nAdd `product` to `src/lib.rs` returning the product of a slice.\n\n## Inputs\nA slice of integers.\n\n## Outputs\n`product(values: &[i64]) -> i64`.\n\n## Acceptance\n`product(&[2, 3, 4])` returns 24 and the crate suite passes.\n";
+        let rows = parse_document("features.md", text);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let row = &rows[0];
+        assert_eq!(row.status, FeatureStatus::Defined, "{row:?}");
+        assert!(row.claim.contains("`product`"), "{row:?}");
+        assert_eq!(row.inputs, ["A slice of integers."]);
+        assert_eq!(row.outputs, ["`product(values: &[i64]) -> i64`."]);
+        assert!(row.acceptance[0].contains("returns 24"), "{row:?}");
+    }
 
     #[test]
     fn a_graphics_field_is_parsed_as_explicit_presentation() {

@@ -390,6 +390,57 @@ fn print_model_matches(model_id: &str, matches: &[rheo_host::model::SourceShapeM
     }
 }
 
+/// Documented-contract findings for a whole-file check: a contract violation
+/// or a real refusal is a finding; a doc with no recognized contract is not.
+fn contract_findings(
+    file: &Path,
+    report: &rheo_host::update::CheckReport,
+) -> Vec<(String, String)> {
+    let Some(language) =
+        rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
+    else {
+        return Vec::new();
+    };
+    let Ok(source) = fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    for name in report.exact.iter().chain(report.not_exact.iter()) {
+        match contract_line(language, &source, name, file) {
+            Some(ContractLine::Violated(detail)) => {
+                findings.push((name.clone(), format!("contract: violated {detail}")));
+            }
+            Some(ContractLine::Refused(reason)) => {
+                findings.push((name.clone(), format!("contract: refused: {reason}")));
+            }
+            _ => {}
+        }
+    }
+    findings
+}
+
+fn attach_contract_findings(
+    mut envelope: rheo_effect::Envelope,
+    target: &str,
+    findings: &[(String, String)],
+) -> rheo_effect::Envelope {
+    if findings.is_empty() {
+        return envelope;
+    }
+    if let rheo_effect::Body::Rows(rows) = &mut envelope.body {
+        for (name, detail) in findings {
+            rows.push(rheo_effect::row(
+                format!("{target}:{name}:contract"),
+                detail.clone(),
+            ));
+        }
+    }
+    envelope = envelope.with_status(rheo_effect::Status::Refused);
+    envelope.reason_code = "contract_violated".to_string();
+    envelope.reason = format!("{} contract finding(s)", findings.len());
+    envelope
+}
+
 /// `check <path>`: the read-only report, printed or as one envelope.
 pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode, String> {
     let file = Path::new(path);
@@ -404,11 +455,17 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
         }
         return Ok(ExitCode::SUCCESS);
     };
-    let code = check_exit(&report);
+    let findings = contract_findings(file, &report);
+    let code = if findings.is_empty() {
+        check_exit(&report)
+    } else {
+        ExitCode::FAILURE
+    };
     let projection = model_source_projection(file, None);
     if json {
         let label = file.display().to_string();
         let mut envelope = check_envelope(path, &[(label, report)]);
+        envelope = attach_contract_findings(envelope, path, &findings);
         if let Some((model_id, matches)) = &projection {
             append_model_matches(&mut envelope, matches);
             crate::json_out::print_envelope_with_model(&envelope, Path::new(path), Some(model_id));
@@ -417,6 +474,9 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
         }
     } else {
         print_check(&file.display().to_string(), &report);
+        for (name, detail) in &findings {
+            println!("  {name:<24} {detail}");
+        }
         if let Some((model_id, matches)) = &projection {
             print_model_matches(model_id, matches);
         }
@@ -4321,11 +4381,30 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 return Ok(Some(cut_certificate_path(Path::new(certificate), json)?));
             }
         }
+        if lower.starts_with("report ") {
+            let target = trimmed["report ".len()..].trim().trim_matches('"').trim();
+            if !target.is_empty()
+                && let Ok(Target::File(file)) = resolve_target_in(root.as_deref(), target)
+                && rheo_code::code_reader::is_prose_path(&file)
+            {
+                reject_unknown_flags(&rest)?;
+                return Ok(Some(prose_report(&file)?));
+            }
+        }
         if lower.starts_with("check ") || lower.starts_with("check --diff ") {
-            let (diff, path) = match trimmed.strip_prefix("check --diff ") {
+            let (diff, mut path) = match trimmed.strip_prefix("check --diff ") {
                 Some(path) => (true, path.trim()),
                 None => (false, trimmed["check ".len()..].trim()),
             };
+            if let Some(stripped) = [" contracts", " contract"]
+                .iter()
+                .find_map(|suffix| path.strip_suffix(suffix))
+            {
+                let candidate = stripped.trim();
+                if resolve_target_in(root.as_deref(), candidate).is_ok() {
+                    path = candidate;
+                }
+            }
             if !path.is_empty() {
                 // `--root <dir>` names the workspace a relative target is
                 // resolved under (the service passes its root this way).

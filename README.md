@@ -1039,7 +1039,10 @@ rheo overview src/lib.rs
 
 **Why this is not a linter.** A linter judges the new code. Rheo also judges
 the test: it reverts the production change, keeps the test, and runs the suite.
-The test must fail. If it still passes, the change is unwitnessed:
+The test must fail. If it still passes, the change is unwitnessed; CLI `heal`
+refuses by default, while MCP `change` defaults to `red_before:optional`
+(writes on a green suite with a labelled `weak_oracle` warning; set
+`red_before:required` to refuse).
 
 ```text
 status: refused
@@ -1129,7 +1132,9 @@ named reason.
 
 #### MCP write operation (`change`)
 
-Use `change`: preview first (`write: false` is the default) and apply with
+Prefer `read`, `grep`, and `change` over shell/Python file writes; do not
+modify project files through Bash/Python heredocs, sed, or redirection. Use
+`change`: preview first (`write: false` is the default) and apply with
 `write: true`. `edit`/`rheo_write` remain compatibility aliases that apply
 immediately; they are not advertised.
 

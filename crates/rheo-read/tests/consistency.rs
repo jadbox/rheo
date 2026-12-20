@@ -487,3 +487,61 @@ fn an_exclusive_definition_conflicts_without_a_declared_group() {
         "{logical}"
     );
 }
+
+#[test]
+fn a_contradiction_question_with_in_this_document_keeps_its_cue() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let wordnet = WordNet::load_cached(
+        &wordnet_dir().expect("wordnet"),
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet");
+    let text = "The gate is open. The gate is not open.\n";
+    let index = index::build(text, None);
+    let graph = graph::build(text, &index, &wordnet);
+    for question in [
+        "Find contradictions in this document",
+        "Is there any contradiction in this document?",
+    ] {
+        let reply = query::reply_with_text(question, &index, &graph, &wordnet, None, Some(text))
+            .expect("reply")
+            .to_string();
+        assert!(reply.contains("inconsistency"), "{question}: {reply}");
+        assert!(reply.contains("gate"), "{question}: {reply}");
+    }
+}
+
+#[test]
+fn a_prior_imperative_or_greeting_does_not_steal_the_contradiction_subject() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let wordnet = WordNet::load_cached(
+        &wordnet_dir().expect("wordnet"),
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet");
+    for prefix in [
+        "Hello.\n\n",
+        "Call `total` with integer slices. See details.\n\n",
+    ] {
+        let text = format!("{prefix}The gate is open. The gate is not open.\n");
+        let index = index::build(&text, None);
+        let graph = graph::build(&text, &index, &wordnet);
+        let reply = query::reply_with_text(
+            "Are there contradictions in this document?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(&text),
+        )
+        .expect("reply")
+        .to_string();
+        assert!(reply.contains("yes: 1 inconsistency"), "{prefix:?}: {reply}");
+    }
+}

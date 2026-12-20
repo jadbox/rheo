@@ -405,6 +405,63 @@ fn a_panel_comparison_is_refused_while_two_frames_are_disabled() {
 }
 
 #[test]
+fn comparison_prompts_are_denied_before_vision_runs() {
+    let (dir, image, model, mmproj) = fixture("comparison-denied");
+    for (index, question) in [
+        "show these two frames side by side",
+        "Compare the source and render.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let capture = dir.join(format!("denied-{index}-args.txt"));
+        let output = Command::new(binary())
+            .args([
+                "ask",
+                image.to_str().expect("image"),
+                question,
+            ])
+            .env("RHEO_VISION_SERVER", "0")
+            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+            .env("RHEO_VISION_MODEL", &model)
+            .env("RHEO_VISION_MMPROJ", &mmproj)
+            .env("RHEO_TEST_ARGS", &capture)
+            .output()
+            .expect("assess");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(3), "{question}: {text}");
+        assert!(text.contains("fed individually"), "{text}");
+        assert!(text.contains("agents can compare"), "{text}");
+        assert!(!capture.exists(), "vision should not run for {question}");
+    }
+    let second = dir.join("second.png");
+    fs::write(&second, PNG).expect("second image");
+    let capture = dir.join("two-images-args.txt");
+    let output = Command::new(binary())
+        .args([
+            "inspect-media",
+            image.to_str().expect("image"),
+            second.to_str().expect("second"),
+            "--root",
+            dir.to_str().expect("root"),
+        ])
+        .env("RHEO_VISION_SERVER", "0")
+        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+        .env("RHEO_VISION_MODEL", &model)
+        .env("RHEO_VISION_MMPROJ", &mmproj)
+        .env("RHEO_TEST_ARGS", &capture)
+        .output()
+        .expect("inspect");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("one image or one video at a time"), "{text}");
+    assert!(!capture.exists(), "vision should not run for two images");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_text_only_shared_server_is_refused_by_name() {
     let (dir, image, model, mmproj) = fixture("text-only");
     let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
