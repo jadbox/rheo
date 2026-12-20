@@ -10,6 +10,7 @@
 //! This is a reasoning law, not a benchmark adapter: no entity names or
 //! domain words are special.
 
+use crate::abduction::AbductiveProbe;
 use crate::argument::ArgumentLexicon;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -39,6 +40,8 @@ pub struct Outcome {
     pub truth: Truth,
     pub atoms: usize,
     pub premises: Vec<usize>,
+    /// Typed probe for an `Uncertain` verdict; empty when decided.
+    pub probes: Vec<AbductiveProbe>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,11 +72,10 @@ enum Formula {
     Implies(Box<Formula>, Box<Formula>),
 }
 
-/// Attested side count followed by total attested clause length. A single
-/// attested side is stronger evidence when it covers more of the clause than
-/// a short fragment that happens to match inside another sentence.
-type AttestationScore = (u8, usize);
-type DisjunctionCandidates = (Vec<(Formula, AttestationScore)>, Option<String>);
+/// One parsed disjunction boundary: formula, boundary sides, and the source
+/// cuts used by the shared whole-context reading resolver.
+type ScoredCandidate = (Formula, String, String);
+type DisjunctionCandidates = (Vec<ScoredCandidate>, Option<String>);
 
 impl Formula {
     fn collect_atoms(&self, out: &mut BTreeSet<String>) {
@@ -257,10 +259,21 @@ pub fn evaluate_document(text: &str, query: &str) -> Result<Outcome, Proposition
         premise.collect_atoms(&mut atoms);
     }
     query_formula.collect_atoms(&mut atoms);
+    let probes = if truth == Truth::Uncertain {
+        vec![AbductiveProbe::question(
+            query,
+            "premises entail neither the statement nor its negation",
+            vec![query.to_string()],
+            "propositional:uncertain",
+        )]
+    } else {
+        Vec::new()
+    };
     Ok(Outcome {
         truth,
         atoms: atoms.len(),
         premises: lines,
+        probes,
     })
 }
 
@@ -1174,19 +1187,7 @@ fn parse_disjunction(
             }
             match disjoin(left, right) {
                 Ok(formula) => {
-                    let attest = |side: &str| {
-                        if context.contains_clause(side) {
-                            ArgumentLexicon::normalize(side).len()
-                        } else {
-                            0
-                        }
-                    };
-                    let score = (
-                        u8::from(context.contains_clause(left))
-                            + u8::from(context.contains_clause(right)),
-                        attest(left) + attest(right),
-                    );
-                    valid.push((formula, score));
+                    valid.push((formula, left.to_string(), right.to_string()));
                 }
                 Err(error) => {
                     fallback.get_or_insert(error);
@@ -1195,32 +1196,44 @@ fn parse_disjunction(
         }
         Ok((valid, fallback))
     };
-    let resolve_scored = |valid: &[(Formula, AttestationScore)]| -> Option<Formula> {
-        let best_score = valid.iter().map(|(_, score)| *score).max()?;
-        if best_score.0 == 0 {
-            return None;
-        }
-        let best: Vec<&Formula> = valid
+    let resolve_scored = |valid: &[ScoredCandidate]| -> Option<Formula> {
+        let cuts: Vec<crate::reading::CandidateCut> = valid
             .iter()
-            .filter(|(_, score)| *score == best_score)
-            .map(|(formula, _)| formula)
+            .enumerate()
+            .map(|(index, (formula, left, right))| {
+                crate::reading::CandidateCut::new(format!("cut-{index}"), format!("{formula:?}"))
+                    .requiring(&[left.as_str(), right.as_str()])
+            })
             .collect();
-        let first = *best.first()?;
-        best.iter()
-            .all(|other| *other == first)
-            .then(|| first.clone())
+        match crate::reading::resolve_candidates_with_lexicon(&cuts, context) {
+            crate::reading::ReadingResolution::Chosen(chosen) => valid
+                .iter()
+                .find(|(formula, left, right)| {
+                    format!("{formula:?}") == chosen.key
+                        && *left == chosen.required[0]
+                        && *right == chosen.required[1]
+                })
+                .map(|(formula, _, _)| formula.clone())
+                .or_else(|| {
+                    valid
+                        .iter()
+                        .find(|(formula, _, _)| format!("{formula:?}") == chosen.key)
+                        .map(|(formula, _, _)| formula.clone())
+                }),
+            crate::reading::ReadingResolution::Frontier(_)
+            | crate::reading::ReadingResolution::Refused(_) => None,
+        }
     };
-    let resolve_unique =
-        |mut valid: Vec<(Formula, AttestationScore)>| -> Result<Option<Formula>, String> {
-            if valid.is_empty() {
-                return Ok(None);
-            }
-            let first = valid.remove(0).0;
-            if valid.iter().any(|(other, _)| *other != first) {
-                return Err("ambiguous disjunction boundary".to_string());
-            }
-            Ok(Some(first))
-        };
+    let resolve_unique = |mut valid: Vec<ScoredCandidate>| -> Result<Option<Formula>, String> {
+        if valid.is_empty() {
+            return Ok(None);
+        }
+        let first = valid.remove(0).0;
+        if valid.iter().any(|(other, _, _)| *other != first) {
+            return Err("ambiguous disjunction boundary".to_string());
+        }
+        Ok(Some(first))
+    };
     let candidate = |rest: &str, marker: &str| -> Result<Option<Formula>, String> {
         let (valid, fallback) = collect(rest, marker)?;
         if let Some(formula) = resolve_scored(&valid) {

@@ -825,6 +825,20 @@ name with the retracted identities. `TestPlan` round-trips through one field
 projection, so plan/test output and realization choice share the same checked
 movement as learning feedback.
 
+**V11 live feedback and abductive probes.** The active-learning loop reaches
+the real compiler/test boundary and repair acts: a `fix` or `repair` candidate
+records one outcome per real compiler/test trial—restored on rejection,
+verified on green, unknown when no attested repair exists—and planner search
+returns every trial in order; `build` records a real `cargo test`/demo failure
+as `restored` with causal targets and retries only when re-enfoldment changes
+emitted files. The propositional and first-order readers both resolve candidate
+boundaries through `reading::resolve_candidates_with_lexicon` over the
+whole-argument lexicon, so order never changes a reading and a tie stays a
+named frontier. An `Unknown` gap becomes a typed `AbductiveProbe`
+(`lookup`/`probe`/`question`) projected into the same field as non-contact
+`Hypothetical` cells; probes round-trip, refuse retraction/upgrade, surface in
+answer JSON/text, and never enter the proof as asserted facts.
+
 **One application plan IR and capability order.** Board, CLI, HTTP, storage,
 and construction backends share `ProgramPlan`/`PlanSurface`, so learned
 templates, laws, and structural forms reach non-game code. Demand is a typed
@@ -1122,6 +1136,11 @@ frames.
 - a failed outcome records no causal revision target, retracts an advisory or
   unrelated form, or a retry re-emits an unchanged plan instead of refusing
   or re-enfolding a changed one;
+- a fix/repair attempt or real compiler/test failure leaves no outcome, a fix
+  candidate outcome is duplicated, or a retry re-emits an unchanged program;
+- a live reader chooses a boundary outside the shared whole-context resolver,
+  candidate order changes the reading, or an abductive probe becomes an
+  asserted fact or survives retraction/upgrade;
 - a higher-orders projection disagrees with the snapshot, a derived
   higher-order event is missing or tier-promoted, or a prose `Spec`/code
   `CoreIR` pair is joined without a shared grid contact;

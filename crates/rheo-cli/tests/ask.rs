@@ -1568,3 +1568,77 @@ fn truth_query_first_order_entails_models_and_refuses_with_spans() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn truth_query_unknown_gaps_expose_hypothetical_abductive_probes() {
+    let dir = temp("abductive-probes");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("probe dir");
+    let model_dir = dir.join("no-model");
+    fs::create_dir_all(&model_dir).expect("empty model dir");
+
+    let open = dir.join("open.md");
+    fs::write(
+        &open,
+        "All rabbits are cute.\nSome turtles exist.\nRock is still.\n",
+    )
+    .expect("open");
+    let output = Command::new(binary())
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .args([
+            open.to_str().expect("path"),
+            "true, false, or uncertain: Rock is a turtle.",
+            "--json",
+        ])
+        .output()
+        .expect("first-order open");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    let probes = value["rows"][0]["abductive_probes"]
+        .as_array()
+        .expect("probes");
+    assert!(!probes.is_empty(), "{stdout}");
+    assert!(probes.iter().all(|probe| {
+        probe["tier"] == "hypothetical"
+            && probe["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("probe_"))
+            && matches!(probe["kind"].as_str(), Some("lookup" | "question" | "probe"))
+            && !probe["gap"].as_str().unwrap_or("").is_empty()
+    }), "{stdout}");
+
+    let text = Command::new(binary())
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .args([
+            open.to_str().expect("path"),
+            "true, false, or uncertain: Rock is a turtle.",
+        ])
+        .output()
+        .expect("first-order open text");
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(stdout.contains("probe: "), "{stdout}");
+    assert!(stdout.contains("hypothetical"), "{stdout}");
+
+    let simple = dir.join("simple.md");
+    fs::write(&simple, "It is a fact that the lamp is on.\n").expect("simple");
+    let output = Command::new(binary())
+        .env("RHEO_MODEL_DIR", &model_dir)
+        .args([
+            simple.to_str().expect("path"),
+            "true, false, or uncertain: The door is open.",
+            "--json",
+        ])
+        .output()
+        .expect("propositional open");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    let probes = value["rows"][0]["abductive_probes"]
+        .as_array()
+        .expect("probes");
+    assert_eq!(probes.len(), 1, "{stdout}");
+    assert_eq!(probes[0]["kind"], "question", "{stdout}");
+    assert_eq!(probes[0]["tier"], "hypothetical", "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -1887,3 +1887,13 @@ retraction, alternative rejoin (or named exhaustion refusal), and
 `FieldProjection for TestPlan`. The user-facing fixture is
 `rheo-cli --test v1010_realization`; `rheo generate` and `rheo build` exercise
 the lattice through their CLI suites.
+
+V11 adds live-loop witnesses: candidate-level fix/repair outcomes and real
+compiler/test `Attempt` traces (`rheo-repair --lib`, including
+`search_returns_each_real_candidate_outcome_in_order`); real build-test failure
+outcomes and bounded re-enfold retry (`rheo-cli --test outcome_loop`); shared
+whole-context candidate resolution in propositional and first-order readers;
+and `Hypothetical` field-projected abductive probes with CLI JSON/text
+(`rheo-reason --test abduce_unknown`,
+`rheo-cli --test ask truth_query_unknown_gaps_expose_hypothetical_abductive_probes`).
+Measured gates are in `tasks.md` and decision 0235.

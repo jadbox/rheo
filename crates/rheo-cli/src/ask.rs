@@ -2040,6 +2040,61 @@ fn envelope_target(options: &Options) -> &Path {
     }
 }
 
+fn abductive_probe_json(probe: &rheo_reason::abduction::AbductiveProbe) -> plugin_api::Json {
+    plugin_api::Json::object(vec![
+        ("id", plugin_api::Json::string(probe.id.clone())),
+        ("query", plugin_api::Json::string(probe.query.clone())),
+        ("gap", plugin_api::Json::string(probe.gap.clone())),
+        ("kind", plugin_api::Json::string(probe.kind.label())),
+        (
+            "missing",
+            plugin_api::Json::array(
+                probe
+                    .missing
+                    .iter()
+                    .map(|item| plugin_api::Json::string(item.clone()))
+                    .collect(),
+            ),
+        ),
+        (
+            "property",
+            probe
+                .property
+                .clone()
+                .map(plugin_api::Json::string)
+                .unwrap_or(plugin_api::Json::Null),
+        ),
+        ("tier", plugin_api::Json::string(probe.tier.label())),
+        ("witness", plugin_api::Json::string(probe.witness.clone())),
+    ])
+}
+
+fn abductive_probes_json(
+    probes: &[rheo_reason::abduction::AbductiveProbe],
+) -> plugin_api::Json {
+    plugin_api::Json::array(probes.iter().map(abductive_probe_json).collect())
+}
+
+fn print_abductive_probes(probes: &[rheo_reason::abduction::AbductiveProbe]) {
+    for probe in probes {
+        let detail = probe
+            .property
+            .as_deref()
+            .map(str::to_string)
+            .unwrap_or_else(|| probe.missing.join(", "));
+        println!(
+            "probe: {} · {} · hypothetical{}",
+            probe.kind.label(),
+            probe.gap,
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(" · {detail}")
+            }
+        );
+    }
+}
+
 fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> u8 {
     if rheo_reason::first_order::looks_first_order(text, statement) {
         return emit_first_order_answer(options, text, statement);
@@ -2080,6 +2135,10 @@ fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> 
                                 .collect(),
                         ),
                     ),
+                    (
+                        "abductive_probes",
+                        abductive_probes_json(&outcome.probes),
+                    ),
                 ]);
                 let envelope = rheo_effect::Envelope::rows(
                     Some(options.document.clone()),
@@ -2098,6 +2157,7 @@ fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> 
                 if !spans.is_empty() {
                     println!("spans: {}", spans.join(", "));
                 }
+                print_abductive_probes(&outcome.probes);
             }
             0
         }
@@ -2396,6 +2456,10 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                                 .collect(),
                         ),
                     ),
+                    (
+                        "abductive_probes",
+                        abductive_probes_json(&outcome.probes.probes),
+                    ),
                 ]);
                 let envelope = rheo_effect::Envelope::rows(
                     Some(options.document.clone()),
@@ -2424,6 +2488,7 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                 for link in &outcome.missing_links {
                     println!("missing: {}", link.detail);
                 }
+                print_abductive_probes(&outcome.probes.probes);
                 if !spans.is_empty() {
                     println!("spans: {}", spans.join(", "));
                 }

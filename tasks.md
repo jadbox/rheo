@@ -1252,3 +1252,54 @@ tier, scope, interval, or order level.
   `build` **13 passed** (1 ignored), `v10_learning` **1 passed**, `v9_field`
   **1 passed**; `rheo-code --lib` **151 passed**; clippy `-D warnings` clean.
   Decision: `docs/decisions/0234-realization-lattice.md`.
+
+
+## V11 — Live feedback, whole-context readers, and abductive probes
+
+- `[x]` **V11.0 — Fix/repair and real compiler/test outcomes feed the loop.**
+  `fix` records one candidate-level outcome per attempt in the shared ledger:
+  failed candidates are `restored` with `source/action` steps and the red
+  digest, planner search returns every real compiler/test `Attempt` in order,
+  success is `verified` with the repair ledger and plan digest, and no attested
+  repair is `unknown`; `ChangePlan` no longer duplicates fix outcomes.
+  `agent::verify_and_repair` records its compiler-fix rounds. `build_into`
+  records a real `cargo test`/node or demo failure as a `restored` outcome with
+  causal targets and performs the same bounded, changed-files re-enfold retry
+  (unchanged program refuses by name). Falsifiers:
+  `rheo_repair::planner::tests::search_returns_each_real_candidate_outcome_in_order`;
+  `rheo-cli --test outcome_loop::a_fix_records_compiler_red_green_outcomes_in_the_same_ledger`,
+  `a_build_records_a_real_test_failure_as_a_restored_outcome`;
+  `rheo-cli --test outcome_loop` **4 passed**, `movement` **6 passed**,
+  `build` **13 passed** (1 ignored), `generate` **9 passed**.
+
+- `[x]` **V11.1 — Whole-context candidate reading in the live readers.**
+  `resolve_candidates_with_lexicon` shares the field-backed whole-argument
+  resolver with the two live readers: propositional disjunction boundaries and
+  first-order top-level `either` boundaries no longer carry private attestation
+  scoring. Candidate order is normalized, unique attested coverage wins, and a
+  tie/unattested set stays a named frontier rather than a guess. Falsifiers:
+  `rheo_reason::propositional::tests::whole_argument_glossary_resolves_ambiguous_disjunction`,
+  `glossary_prefers_longer_attested_clause_over_short_fragment`,
+  `rheo_reason::first_order::tests::argument_lexicon_selects_attested_top_level_either_boundary`;
+  `rheo-reason --lib` **987 passed**; JustLogic **1040/1050** (4 same
+  generator wrong-definite, 1 wrong-uncertain, 5 refused), ProofWriter dev
+  **181/199 open (18 NAF), 199/199 closed, 199 replayed**.
+
+- `[x]` **V11.2 — Abductive probes from Unknown gaps into the field.**
+  `rheo_reason::abduction` adds `AbductiveProbe`/`AbductiveProbes`: typed
+  `lookup`/`probe`/`question` distinctions derived from Datalog
+  `Knowledge::abduce_probe_into_field`, first-order `MissingLink`s, and
+  propositional `Uncertain`. Probes are non-contact `Hypothetical` cells
+  (`abduction/query` and `abduction/probe/<id>/...`), round-trip through
+  `FieldProjection`, refuse retraction/upgrade, never enter the proof as facts,
+  and surface in `rheo ask` JSON (`rows[].abductive_probes`) and text
+  (`probe: ... hypothetical`). Falsifiers:
+  `rheo_reason::abduce_unknown::an_unknown_query_probe_projects_into_the_field_without_promotion`,
+  `unknown_reader_outcomes_carry_hypothetical_field_probes`;
+  `rheo-cli --test ask::truth_query_unknown_gaps_expose_hypothetical_abductive_probes`;
+  `rheo-reason --test abduce_unknown` **7 passed**, `rheo-cli --test ask`
+  **54 passed**; `rheo-host --lib` **318 passed**, `rheo-code --lib` **151
+  passed**, `rheo-repair --lib` **6 passed**, `v9_field`/`v10_learning`/
+  `v1010_realization` **1/1/2 passed**; clippy `-D warnings` clean for
+  `rheo-reason`, `rheo-repair`, `rheo-cli`. Decision:
+  `docs/decisions/0235-live-feedback-reading-and-probes.md`.

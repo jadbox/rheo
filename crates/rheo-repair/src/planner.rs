@@ -14,6 +14,15 @@ use std::path::{Path, PathBuf};
 pub struct Plan {
     pub steps: Vec<RepairAction>,
     pub ledger: Ledger,
+    pub attempts: Vec<Attempt>,
+}
+
+/// One real compiler/test trial of a repair candidate, in search order.
+#[derive(Debug, Clone)]
+pub struct Attempt {
+    pub action: RepairAction,
+    pub green: bool,
+    pub digest: String,
 }
 
 pub struct Request<'a> {
@@ -29,6 +38,13 @@ pub struct Request<'a> {
 }
 
 pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
+    search_with_attempts(request).map(|(plan, _)| plan)
+}
+
+/// The same search plus every real compiler/test trial it observed, including
+/// failed candidates that were restored. Callers use the attempts as one
+/// movement's outcome evidence; the planner never guesses a verdict.
+pub fn search_with_attempts(request: &Request<'_>) -> Result<(Option<Plan>, Vec<Attempt>), String> {
     let red = run(request)?;
     if red.status.success() {
         return Err("reproduction is already green".to_string());
@@ -48,13 +64,21 @@ pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
         }
     }
     let mut steps = Vec::new();
+    let mut attempts = Vec::new();
     let mut seen = HashSet::new();
     let mut initial = BTreeMap::new();
-    let green = match visit(request, 0, &mut steps, &mut seen, &mut initial) {
+    let green = match visit(
+        request,
+        0,
+        &mut steps,
+        &mut attempts,
+        &mut seen,
+        &mut initial,
+    ) {
         Ok(Some(green)) => green,
         Ok(None) => {
             restore_initial(&initial)?;
-            return Ok(None);
+            return Ok((None, attempts));
         }
         Err(error) => {
             restore_initial(&initial)?;
@@ -64,9 +88,13 @@ pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
     let green = match request.suite {
         Some(suite) => match run_command(request, suite) {
             Ok(output) if output.status.success() => output,
-            Ok(_) => {
+            Ok(output) => {
+                if let Some(last) = attempts.last_mut() {
+                    last.green = false;
+                    last.digest = digest_output(&output);
+                }
                 restore_initial(&initial)?;
-                return Ok(None);
+                return Ok((None, attempts));
             }
             Err(error) => {
                 restore_initial(&initial)?;
@@ -82,7 +110,14 @@ pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
             return Err(error);
         }
     };
-    Ok(Some(Plan { steps, ledger }))
+    Ok((
+        Some(Plan {
+            steps,
+            ledger,
+            attempts: attempts.clone(),
+        }),
+        attempts,
+    ))
 }
 
 /// One action only: this is the measured baseline.
@@ -124,6 +159,7 @@ fn visit(
     request: &Request<'_>,
     depth: usize,
     steps: &mut Vec<RepairAction>,
+    attempts: &mut Vec<Attempt>,
     seen: &mut HashSet<String>,
     initial: &mut BTreeMap<PathBuf, Option<Vec<u8>>>,
 ) -> Result<Option<std::process::Output>, String> {
@@ -163,13 +199,19 @@ fn visit(
                 return Err(error);
             }
         };
-        if output.status.success() {
+        let green = output.status.success();
+        attempts.push(Attempt {
+            action: action.clone(),
+            green,
+            digest: digest_output(&output),
+        });
+        if green {
             steps.push(action);
             return Ok(Some(output));
         }
         if depth + 1 < request.max_depth {
             steps.push(action.clone());
-            if let Some(green) = visit(request, depth + 1, steps, seen, initial)? {
+            if let Some(green) = visit(request, depth + 1, steps, attempts, seen, initial)? {
                 return Ok(Some(green));
             }
             steps.pop();
@@ -429,6 +471,7 @@ impl RuleVerifier for Green {
 mod tests {
     use super::*;
     use crate::provider::StaticProvider;
+    use plugin_api::{Position, Range, TextEdit, make_file_edit};
 
     #[test]
     fn pack_declares_the_repair_semantics_and_rules() {
@@ -466,6 +509,66 @@ mod tests {
         };
         let error = search(&request).expect_err("a green repro cannot be repaired");
         assert!(error.contains("already green"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_returns_each_real_candidate_outcome_in_order() {
+        let dir = std::env::temp_dir().join(format!("rheo-repair-attempts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let flag = dir.join("flag.txt");
+        fs::write(&flag, "bad").unwrap();
+        let action = |id: &str, replacement: &str| {
+            let edits = vec![make_file_edit(
+                &flag,
+                vec![TextEdit {
+                    range: Range {
+                        start: Position {
+                            line: 0,
+                            character: 0,
+                        },
+                        end: Position {
+                            line: 0,
+                            character: 3,
+                        },
+                    },
+                    new_text: replacement.to_string(),
+                }],
+            )
+            .unwrap()];
+            RepairAction {
+                id: id.to_string(),
+                source: "test".to_string(),
+                diagnostic: format!("set {replacement}"),
+                file: flag.clone(),
+                line: 0,
+                insertion: false,
+                edits,
+                predicted_effect: None,
+            }
+        };
+        let provider = StaticProvider {
+            actions: vec![action("first", "worse"), action("second", "good")],
+        };
+        let request = Request {
+            root: &dir,
+            repro: "grep -qx good flag.txt",
+            suite: None,
+            provider: &provider,
+            sandbox: SandboxPolicy::None,
+            frozen: &[],
+            max_depth: 1,
+        };
+        let (plan, attempts) = search_with_attempts(&request).expect("search");
+        let plan = plan.expect("second candidate is green");
+        assert_eq!(plan.steps.len(), 1);
+        assert_eq!(plan.steps[0].id, "second");
+        assert_eq!(attempts.len(), 2);
+        assert!(!attempts[0].green);
+        assert!(attempts[1].green);
+        assert!(!attempts[0].digest.is_empty());
+        assert_eq!(fs::read_to_string(&flag).unwrap(), "good");
         let _ = fs::remove_dir_all(&dir);
     }
 }

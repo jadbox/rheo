@@ -11,10 +11,12 @@
 //! carry typed frame, rule, and span provenance from the whole-argument
 //! prepass through each parse.
 
+use crate::abduction::{AbductiveProbe, AbductiveProbes};
 use crate::argument::ArgumentLexicon;
 use crate::field::{
     Cell, CellSpan, CounterfactualReceipt, Field, Polarity, Support, Witness, WitnessStep,
 };
+use crate::field_views::FieldProjection;
 use crate::local_frame::{
     AmbiguityKind, ConstructorStage, FrameConstructorKind, FrameProvenance, LearnedRewrite,
     LocalFrameLedger, MissingLink, MissingLinkKind, RawFrameKind, RawFrameRule, ReadingProvenance,
@@ -110,6 +112,8 @@ pub struct Outcome {
     pub named_terms: Vec<String>,
     pub claims: Vec<ClaimFact>,
     pub argument_forms: Vec<OutcomeForm>,
+    /// Abductive probes derived from an `Unknown` gap; empty when decided.
+    pub probes: AbductiveProbes,
     /// One movement over the formula readings and admitted parser/frame laws.
     pub field: Field,
     /// One replayable witness over that field and the deciding proof step.
@@ -4372,7 +4376,7 @@ impl Parser {
         if positions.len() <= 1 {
             return first;
         }
-        let scored: Vec<(usize, u8)> = positions
+        let cuts: Vec<crate::reading::CandidateCut> = positions
             .iter()
             .filter_map(|&candidate| {
                 let left = trim_commas(&rest[..candidate]);
@@ -4380,24 +4384,26 @@ impl Parser {
                 if left.is_empty() || right.is_empty() {
                     return None;
                 }
-                let score = u8::from(self.argument.contains_clause(&left.join(" ")))
-                    + u8::from(self.argument.contains_clause(&right.join(" ")));
-                Some((candidate, score))
+                let left = left.join(" ");
+                let right = right.join(" ");
+                Some(
+                    crate::reading::CandidateCut::new(
+                        candidate.to_string(),
+                        candidate.to_string(),
+                    )
+                    .requiring(&[left.as_str(), right.as_str()]),
+                )
             })
             .collect();
-        let best = scored.iter().map(|(_, score)| *score).max().unwrap_or(0);
-        if best == 0 {
-            return first;
-        }
-        let winners: Vec<usize> = scored
-            .iter()
-            .filter(|(_, score)| *score == best)
-            .map(|(candidate, _)| *candidate)
-            .collect();
-        if winners.len() == 1 {
-            winners[0]
-        } else {
-            first
+        match crate::reading::resolve_candidates_with_lexicon(&cuts, &self.argument) {
+            crate::reading::ReadingResolution::Chosen(chosen) => chosen
+                .id
+                .parse::<usize>()
+                .ok()
+                .filter(|position| positions.contains(position))
+                .unwrap_or(first),
+            crate::reading::ReadingResolution::Frontier(_)
+            | crate::reading::ReadingResolution::Refused(_) => first,
         }
     }
 
@@ -7995,7 +8001,6 @@ fn evaluate_document_inner(
         .with_support(support);
         field.enfold(step.rule.clone(), step.premises.clone(), cell);
     }
-    let proof_witness = Witness::from_field(&field, "first_order", conclusion);
     let frame_words: BTreeMap<&str, &[String]> = frames
         .iter()
         .map(|frame| (frame.key.as_str(), frame.words.as_slice()))
@@ -8055,6 +8060,21 @@ fn evaluate_document_inner(
         missing_links.sort();
         missing_links.dedup();
     }
+    let mut probes = AbductiveProbes::new(query);
+    if first_decision.truth == Truth::Uncertain {
+        for link in &missing_links {
+            probes.push(AbductiveProbe::from_missing_link(query, link));
+        }
+        if probes.is_empty() {
+            probes.push(AbductiveProbe::from_unknown(
+                query,
+                "premises entail neither the statement nor its negation",
+                "first_order:model_pair",
+            ));
+        }
+        probes.project_into(&mut field);
+    }
+    let proof_witness = Witness::from_field(&field, "first_order", conclusion);
     let mut predicates = BTreeSet::new();
     let mut terms = BTreeSet::new();
     for (premises, query_formula) in &full {
@@ -8109,6 +8129,7 @@ fn evaluate_document_inner(
         named_terms,
         claims,
         argument_forms,
+        probes,
         field,
         proof_witness,
     })

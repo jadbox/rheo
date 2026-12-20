@@ -38,6 +38,24 @@ struct Patch {
     insertion: String,
 }
 
+fn record_fix_outcome(
+    repro: &str,
+    status: &str,
+    witness: &str,
+    plan_id: Option<&str>,
+    artifacts: Vec<String>,
+    steps: Vec<String>,
+) {
+    let mut draft = rheo_host::outcome::OutcomeDraft::new("fix", repro, status, witness)
+        .with_artifacts(artifacts)
+        .with_steps(steps);
+    if let Some(plan_id) = plan_id {
+        draft = draft.with_plan_digest(plan_id);
+    }
+    let model_dir = rheo_host::model::model_dir(None).ok();
+    let _ = rheo_host::outcome::record_outcome(model_dir.as_deref(), draft);
+}
+
 pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     let request = parse(args)?;
     let root = request
@@ -90,9 +108,40 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
             if let Some(success) = success {
                 return finish_repair(&request, &root, &session, &success, &first);
             }
+            record_fix_outcome(
+                &request.repro,
+                "restored",
+                &format!(
+                    "fix_candidate:{}:{}:attempt={attempts}:red={}",
+                    candidate.source,
+                    candidate.title,
+                    crate::repair_ledger::digest_output(&first)
+                ),
+                None,
+                candidate
+                    .edits()
+                    .iter()
+                    .map(|edit| edit.path.display().to_string())
+                    .collect(),
+                vec![
+                    format!("source:{}", candidate.source),
+                    format!("action:{}", candidate.title),
+                ],
+            );
         }
     }
 
+    record_fix_outcome(
+        &request.repro,
+        "unknown",
+        &format!(
+            "fix_no_attested:{}",
+            crate::repair_ledger::digest_output(&first)
+        ),
+        None,
+        Vec::new(),
+        vec!["reason:no_attested_answer".to_string()],
+    );
     if request.json {
         println!(
             "{}",
@@ -195,6 +244,18 @@ fn finish_repair(
         live: &live,
     })?;
     let certificate = crate::ledger_io::write(root, &success.plan_id, &ledger)?;
+    record_fix_outcome(
+        &request.repro,
+        "verified",
+        &format!("fix_ledger:{}", ledger.claim.key()),
+        Some(&success.plan_id),
+        vec![success.file.display().to_string()],
+        vec![
+            format!("source:{}", success.source),
+            format!("action:{}", success.action),
+            format!("repair_live:{}", success.mutant_killed.is_some()),
+        ],
+    );
     print_repair_success(request, root, session, success, &certificate);
     Ok(ExitCode::SUCCESS)
 }
@@ -265,8 +326,38 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
         frozen: &request.frozen,
         max_depth: 6,
     };
-    match rheo_repair::planner::search(&planner_request) {
-        Ok(Some(plan)) => {
+    let (plan, attempts) = match rheo_repair::planner::search_with_attempts(&planner_request) {
+        Ok(result) => result,
+        Err(error) => {
+            backup.restore(root)?;
+            backup.discard();
+            eprintln!("fix: multi-step planner: {error}");
+            return Ok(None);
+        }
+    };
+    for attempt in attempts.iter().filter(|attempt| !attempt.green) {
+        record_fix_outcome(
+            &request.repro,
+            "restored",
+            &format!(
+                "fix_candidate:{}:{}:planner:red={}",
+                attempt.action.source, attempt.action.diagnostic, attempt.digest
+            ),
+            None,
+            attempt
+                .action
+                .edits
+                .iter()
+                .map(|edit| edit.path.display().to_string())
+                .collect(),
+            vec![
+                format!("source:{}", attempt.action.source),
+                format!("action:{}", attempt.action.diagnostic),
+            ],
+        );
+    }
+    match plan {
+        Some(plan) => {
             // The search leaves the green tree in place. Revert to the
             // pre-search snapshot and commit the same result through one
             // ChangePlan row per changed file, with the reproduction as the
@@ -370,6 +461,21 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
                 }
             };
             let certificate = crate::ledger_io::write(root, &applied.plan_id, &plan.ledger)?;
+            record_fix_outcome(
+                &request.repro,
+                "verified",
+                &format!("repair_ledger:{}", plan.ledger.claim.key()),
+                Some(&applied.plan_id),
+                plan.steps
+                    .iter()
+                    .flat_map(|step| step.edits.iter())
+                    .map(|edit| edit.path.display().to_string())
+                    .collect(),
+                plan.steps
+                    .iter()
+                    .map(|step| format!("source:{}:{}", step.source, step.diagnostic))
+                    .collect(),
+            );
             print_plan_success(
                 request,
                 root,
@@ -381,15 +487,9 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
             );
             Ok(Some(ExitCode::SUCCESS))
         }
-        Ok(None) => {
+        None => {
             backup.restore(root)?;
             backup.discard();
-            Ok(None)
-        }
-        Err(error) => {
-            backup.restore(root)?;
-            backup.discard();
-            eprintln!("fix: multi-step planner: {error}");
             Ok(None)
         }
     }

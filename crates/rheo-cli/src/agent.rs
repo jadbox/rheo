@@ -1840,6 +1840,24 @@ fn apply_repair_plan(
     })
 }
 
+fn record_verify_fix_outcome(
+    request: &Request,
+    status: &str,
+    witness: &str,
+    steps: Vec<String>,
+    artifacts: Vec<String>,
+) {
+    let draft = rheo_host::outcome::OutcomeDraft::new(
+        "fix",
+        format!("verify:{}", request.prompt),
+        status,
+        witness,
+    )
+    .with_steps(steps)
+    .with_artifacts(artifacts);
+    let _ = rheo_host::outcome::record_outcome(None, draft);
+}
+
 fn verify_and_repair(
     request: &Request,
     root: &Path,
@@ -1853,13 +1871,65 @@ fn verify_and_repair(
         if check.ok {
             outcome.ok = true;
             outcome.diagnostics = check.diagnostics;
+            if outcome.rounds > 0 {
+                let artifacts: Vec<String> = outcome
+                    .applied
+                    .iter()
+                    .flat_map(|applied| applied.files.iter().map(|(path, _)| path.display().to_string()))
+                    .collect();
+                record_verify_fix_outcome(
+                    request,
+                    "verified",
+                    "cargo_check:ok",
+                    outcome
+                        .repairs
+                        .iter()
+                        .map(|fix| format!("source:compiler:{}", fix.title))
+                        .collect(),
+                    artifacts,
+                );
+            }
             return Ok(outcome);
         }
+        let check_witness = format!(
+            "cargo_check:errors={}:{}",
+            check.diagnostics.len(),
+            rheo_host::learn::short_digest(
+                &check
+                    .diagnostics
+                    .iter()
+                    .map(|diagnostic| diagnostic.summary())
+                    .collect::<Vec<_>>()
+                    .join("|")
+            )
+        );
         let fix = match verifier.repair(root, &check) {
             Ok(Some(fix)) => fix,
             Ok(None) => {
                 outcome.ok = false;
                 outcome.diagnostics = check.diagnostics;
+                if outcome.rounds > 0 {
+                    record_verify_fix_outcome(
+                        request,
+                        "refused",
+                        &check_witness,
+                        outcome
+                            .repairs
+                            .iter()
+                            .map(|fix| format!("source:compiler:{}", fix.title))
+                            .collect(),
+                        outcome
+                            .applied
+                            .iter()
+                            .flat_map(|applied| {
+                                applied
+                                    .files
+                                    .iter()
+                                    .map(|(path, _)| path.display().to_string())
+                            })
+                            .collect(),
+                    );
+                }
                 return Ok(outcome);
             }
             Err(error) => {

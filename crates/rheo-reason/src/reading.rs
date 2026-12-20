@@ -55,10 +55,19 @@ pub enum ReadingResolution {
 /// side with multiple candidates is also a frontier rather than a guess.
 /// Candidate order is normalized before resolution.
 pub fn resolve_candidates(candidates: &[CandidateCut], field: &Field) -> ReadingResolution {
+    let lexicon = ArgumentLexicon::from_field(field);
+    resolve_candidates_with_lexicon(candidates, &lexicon)
+}
+
+/// Resolve candidates against an already-built argument lexicon. Used by live
+/// readers whose whole-argument context is a field-backed `ArgumentLexicon`.
+pub fn resolve_candidates_with_lexicon(
+    candidates: &[CandidateCut],
+    lexicon: &ArgumentLexicon,
+) -> ReadingResolution {
     if candidates.is_empty() {
         return ReadingResolution::Refused("no candidate cuts".to_string());
     }
-    let lexicon = ArgumentLexicon::from_field(field);
     let mut unique: Vec<CandidateCut> = Vec::new();
     for candidate in candidates {
         if !unique.contains(candidate) {

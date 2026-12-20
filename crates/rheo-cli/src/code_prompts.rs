@@ -3570,26 +3570,92 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
         }
     }
     // The program is accepted only if its own tests pass and the demo runs.
-    let test = if typescript {
-        std::process::Command::new("node")
-            .arg("--test")
-            .current_dir(dir)
-            .output()
-            .map_err(|error| format!("node --test: {error}"))?
-    } else {
-        std::process::Command::new("cargo")
-            .arg("test")
-            .arg("--quiet")
-            .current_dir(dir)
-            .output()
-            .map_err(|error| format!("cargo test: {error}"))?
+    // A real compiler/test failure is an outcome in the same movement: its
+    // causal learned forms/connectors retract and a changed re-enfold retries.
+    let max_iterations = std::env::var("RHEO_TEST_ITERATIONS")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(3)
+        .clamp(1, 3);
+    let mut test_iteration = 1u32;
+    let test = loop {
+        let test = if typescript {
+            std::process::Command::new("node")
+                .arg("--test")
+                .current_dir(dir)
+                .output()
+                .map_err(|error| format!("node --test: {error}"))?
+        } else {
+            std::process::Command::new("cargo")
+                .arg("test")
+                .arg("--quiet")
+                .current_dir(dir)
+                .output()
+                .map_err(|error| format!("cargo test: {error}"))?
+        };
+        if test.status.success() {
+            break test;
+        }
+        let witness = format!(
+            "build_test:{}:{}",
+            test.status.code().unwrap_or(-1),
+            rheo_host::learn::short_digest(&format!(
+                "{}{}",
+                String::from_utf8_lossy(&test.stdout),
+                String::from_utf8_lossy(&test.stderr)
+            ))
+        );
+        record_build_outcome(request, &program, dir, "restored", &witness);
+        let targets = program.causal_targets();
+        if test_iteration >= max_iterations {
+            return Err(format!(
+                "the generated program does not pass its tests:\n{}\nretracted causal target(s) {targets:?}; retry bound reached",
+                String::from_utf8_lossy(&test.stderr)
+            ));
+        }
+        let revised = match assemble_request_program(request) {
+            Ok((revised, _)) => revised,
+            Err(reason) => {
+                return Err(format!(
+                    "the generated program does not pass its tests:\n{}\nrecompiled plan refused after retracting causal target(s) {targets:?}: {reason}",
+                    String::from_utf8_lossy(&test.stderr)
+                ));
+            }
+        };
+        let changes = changed_program_files(&program.files, &revised.files);
+        if changes.is_empty() {
+            let note = if targets.is_empty() {
+                "no causal revision target was retracted; no alternative realization changed the program"
+                    .to_string()
+            } else {
+                format!(
+                    "recompiled plan unchanged; no alternative realization after retracting causal target(s) {targets:?}"
+                )
+            };
+            return Err(format!(
+                "the generated program does not pass its tests:\n{}\n{note}",
+                String::from_utf8_lossy(&test.stderr)
+            ));
+        }
+        for (path, source) in &changes {
+            let target = dir.join(path);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|error| format!("{}: {error}", parent.display()))?;
+            }
+            std::fs::write(&target, source)
+                .map_err(|error| format!("{}: {error}", target.display()))?;
+        }
+        build_say(
+            json,
+            &format!(
+                "revision after failed test pass: causal target(s) {targets:?} retracted; rewrote {} file(s)",
+                changes.len()
+            ),
+        );
+        program = revised;
+        test_iteration += 1;
     };
-    if !test.status.success() {
-        return Err(format!(
-            "the generated program does not pass its tests:\n{}",
-            String::from_utf8_lossy(&test.stderr)
-        ));
-    }
     let passed = String::from_utf8_lossy(&test.stdout)
         .lines()
         .filter(|line| line.contains("test result"))
@@ -3599,11 +3665,6 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
     build_say(json, &passed);
     if program.test_plan.is_some() {
         let runner = rheo_host::test_runner::TestRunner::new(dir);
-        let max_iterations = std::env::var("RHEO_TEST_ITERATIONS")
-            .ok()
-            .and_then(|value| value.parse::<u32>().ok())
-            .unwrap_or(3)
-            .clamp(1, 3);
         let mut last_report = None;
         let mut last_path = None;
         let mut iterations = 0u32;
@@ -3741,9 +3802,16 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
             .wait_with_output()
             .map_err(|error| format!("cargo run: {error}"))?;
         if !demo.status.success() {
+            let witness = format!(
+                "build_demo:{}:{}",
+                demo.status.code().unwrap_or(-1),
+                rheo_host::learn::short_digest(&String::from_utf8_lossy(&demo.stderr))
+            );
+            record_build_outcome(request, &program, dir, "restored", &witness);
             return Err(format!(
-                "the generated program does not run:\n{}",
-                String::from_utf8_lossy(&demo.stderr)
+                "the generated program does not run:\n{}\nretracted causal target(s) {:?}",
+                String::from_utf8_lossy(&demo.stderr),
+                program.causal_targets()
             ));
         }
         build_say(
@@ -3761,9 +3829,16 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
         .output()
         .map_err(|error| format!("cargo run: {error}"))?;
     if !demo.status.success() {
+        let witness = format!(
+            "build_demo:{}:{}",
+            demo.status.code().unwrap_or(-1),
+            rheo_host::learn::short_digest(&String::from_utf8_lossy(&demo.stderr))
+        );
+        record_build_outcome(request, &program, dir, "restored", &witness);
         return Err(format!(
-            "the generated program does not run in demo mode:\n{}",
-            String::from_utf8_lossy(&demo.stderr)
+            "the generated program does not run in demo mode:\n{}\nretracted causal target(s) {:?}",
+            String::from_utf8_lossy(&demo.stderr),
+            program.causal_targets()
         ));
     }
     let last = String::from_utf8_lossy(&demo.stdout)

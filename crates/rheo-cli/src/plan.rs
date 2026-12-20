@@ -870,8 +870,11 @@ fn record_plan_outcome(
     receipt: Option<&Path>,
 ) {
     // The generation surface records its own outcome with the program's
-    // active forms and order connectors; do not duplicate it here.
-    if spec_id.is_some_and(|id| id == "generate") {
+    // active forms and order connectors; fix/repair records candidate-level
+    // outcomes with compiler/test witnesses. Do not duplicate either here.
+    if spec_id.is_some_and(|id| {
+        id == "generate" || id.contains("fix") || id.contains("repair")
+    }) {
         return;
     }
     let touched = touched_paths(&plan.rows);
