@@ -220,9 +220,7 @@ review rules that matter most.
   numbers in the whitepaper.
 - **Stuck ≠ guess.** Consult `docs/brainstorming.md`, then Neon
   (`skills.md`). Prefer a named refusal or `Unknown` over a plausible answer.
-- **Dogfood as a Gödel machine.** Run rheo on its own prose and code; adopt a
-  self-rewrite only when a measured gate proves it better. Read the answer
-  before acting; rheo never writes project files directly.
+- **Dogfood as a Gödel machine.** Run rheo on its own prose and code; use the connected `rheo_*` MCP tools (`rheo_read`, `rheo_grep`, `rheo_change`) to make changes to Rheo itself instead of shell/Python/native edits; adopt a self-rewrite only when a measured gate proves it better. Read the answer before acting; rheo never writes project files directly.
 
 ## Test targets
 
