@@ -116,12 +116,17 @@ deterministically with source spans, and CLI JSON provenance/active-rules/
 missing-links are checked end to end. A constructor-ablation test proves every
 frame constructor is causally active by comparing reading digests with the
 constructor disabled. The cross-projection ledger test feeds own prose readings/
-specs and own code explanations/`CoreIR` into one graph: lexical-only overlap
-refuses `no_lawful_connector`, one-sided distinctions refuse
-`missing_prose_support`/`missing_code_support`, and a lawful own mechanism/code
-pair answers only through the shared `cross_order` connector with a replayable
-certificate carrying the connector atoms, typed edges, source spans, and source
-digests. Certificates replay through `query_claim_distinction`/`replay_claim`.
+specs and own code explanations/`CoreIR`/contracts into one graph: natural
+`Outcome` claims lower automatically to canonical `Spec` effects
+(`Outcome::claim_specs`) with frame words, arguments, polarity, guards, and
+spans; lexical-only overlap refuses `no_lawful_connector`; one-sided
+distinctions refuse `missing_prose_support`/`missing_code_support`; incompatible
+canonical forms preserve the named `cross_order` refusal (`order_refused`);
+multiple lawful connectors return an `ambiguous_connector` frontier naming the
+competing connectors; and a lawful own mechanism/code pair answers only through
+the shared `cross_order` connector with a replayable certificate carrying the
+connector atoms, typed edges, source spans, and source digests. Certificates
+replay through `query_claim_distinction`/`replay_claim`.
 
 ```bash
 cargo test -p rheo-cli --test self_dogfood

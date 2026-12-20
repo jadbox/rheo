@@ -17,6 +17,7 @@ use crate::local_frame::{
     RuleId, SemanticRole,
 };
 use crate::propositional::Truth;
+use crate::spec::{Effect, Span, Spec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -95,6 +96,149 @@ pub struct Outcome {
     pub hypothetical_assumptions: Vec<String>,
     pub named_terms: Vec<String>,
     pub claims: Vec<ClaimFact>,
+}
+
+fn claim_frame_line(frame: Option<&FrameProvenance>) -> usize {
+    frame
+        .and_then(|frame| {
+            frame
+                .spans
+                .iter()
+                .filter_map(|span| span.strip_prefix('p')?.parse::<usize>().ok())
+                .min()
+        })
+        .unwrap_or(1)
+}
+
+fn claim_predicate_label(claim: &ClaimFact, frame: Option<&FrameProvenance>) -> String {
+    let words = frame
+        .map(|frame| frame.words.as_slice())
+        .filter(|words| !words.is_empty())
+        .unwrap_or(claim.words.as_slice());
+    if words.is_empty() {
+        claim
+            .predicate
+            .rsplit_once(':')
+            .map(|(_, tail)| tail)
+            .unwrap_or(claim.predicate.as_str())
+            .to_string()
+    } else {
+        crate::spec::ident(&words.join(" "))
+    }
+}
+
+fn claim_identifier(text: &str) -> String {
+    crate::spec::ident(&text.to_ascii_lowercase())
+}
+
+impl Outcome {
+    /// Deterministic projection of each grounded claim into the shared `Spec`
+    /// effect language. Fields come only from attested frame words, term
+    /// arguments, polarity, and frame guards; no surface sentence is re-parsed
+    /// and no new vocabulary is introduced.
+    pub fn claim_specs(&self, source: &str) -> Vec<Spec> {
+        self.claims
+            .iter()
+            .map(|claim| self.claim_spec(source, claim))
+            .collect()
+    }
+
+    fn claim_spec(&self, source: &str, claim: &ClaimFact) -> Spec {
+        let frame = self
+            .frames
+            .iter()
+            .find(|frame| frame.key == claim.predicate);
+        let line = claim_frame_line(frame);
+        let span = Span {
+            source: source.to_string(),
+            line,
+        };
+        let subject = claim
+            .args
+            .first()
+            .map(|argument| claim_identifier(argument))
+            .unwrap_or_default();
+        let label = claim_predicate_label(claim, frame);
+        let arity = claim.args.len().max(frame.map_or(0, |frame| frame.arity));
+        let mut effects = Vec::new();
+        if let Some(frame) = frame {
+            for guard in &frame.guards {
+                let guard_label = guard
+                    .rsplit_once(':')
+                    .map(|(_, tail)| tail)
+                    .unwrap_or(guard.as_str());
+                effects.push(Effect {
+                    kind: "guard",
+                    subject: claim_identifier(guard_label),
+                    relation: "holds".to_string(),
+                    object: String::new(),
+                    declaration: String::new(),
+                    form: String::new(),
+                    binders: String::new(),
+                    span: span.clone(),
+                });
+            }
+        }
+        let (kind, relation, object, sentence) = if arity <= 1 {
+            (
+                if claim.polarity {
+                    "predicate"
+                } else {
+                    "negated_predicate"
+                },
+                "is".to_string(),
+                label.clone(),
+                format!(
+                    "{subject} {} {label}",
+                    if claim.polarity { "is" } else { "is not" }
+                ),
+            )
+        } else {
+            let object = claim
+                .args
+                .get(1)
+                .map(|argument| claim_identifier(argument))
+                .unwrap_or_default();
+            let extra = claim
+                .args
+                .iter()
+                .skip(2)
+                .map(|argument| claim_identifier(argument))
+                .collect::<Vec<_>>();
+            let object = if extra.is_empty() {
+                object
+            } else {
+                format!("{object},{}", extra.join(","))
+            };
+            (
+                if claim.polarity {
+                    "relation"
+                } else {
+                    "negated_relation"
+                },
+                label.clone(),
+                object.clone(),
+                format!(
+                    "{subject} {}{label} {object}",
+                    if claim.polarity { "" } else { "not " }
+                ),
+            )
+        };
+        effects.push(Effect {
+            kind,
+            subject,
+            relation,
+            object,
+            declaration: String::new(),
+            form: String::new(),
+            binders: String::new(),
+            span,
+        });
+        Spec {
+            claim: sentence,
+            effects,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -7732,6 +7876,37 @@ mod tests {
                 .any(|assumption| assumption.contains("round(cat)"))
         );
         assert_ne!(open.reading_digest, hypothetical.reading_digest);
+    }
+
+    #[test]
+    fn outcome_claims_lower_to_canonical_specs() {
+        let text =
+            "Provenance is part of the answer.\nThe cat eats the fish.\nThe cat is not hungry.";
+        let outcome = evaluate_document(text, "The cat eats the fish.").expect("outcome");
+        let specs = outcome.claim_specs("doc.md");
+        assert_eq!(specs.len(), 3, "{specs:?}");
+        let provenance = specs
+            .iter()
+            .find(|spec| spec.claim.contains("provenance"))
+            .expect("provenance spec");
+        assert_eq!(
+            provenance.key(),
+            "predicate|provenance|is|part_of_answer|||"
+        );
+        let eats = specs
+            .iter()
+            .find(|spec| spec.claim.contains("eats"))
+            .expect("relation spec");
+        assert_eq!(eats.key(), "relation|cat|eats|fish|||");
+        let hungry = specs
+            .iter()
+            .find(|spec| spec.claim.contains("hungry"))
+            .expect("negative spec");
+        assert_eq!(hungry.key(), "negated_predicate|cat|is|hungry|||");
+        for spec in &specs {
+            assert_eq!(spec.effects.last().expect("effect").span.source, "doc.md");
+            assert!(spec.effects.last().expect("effect").span.line >= 1);
+        }
     }
 
     #[test]

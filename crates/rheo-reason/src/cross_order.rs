@@ -17,13 +17,32 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CrossMember {
-    Spec { id: String, spec: Spec },
-    Core { id: String, core: CoreIR },
+    Spec {
+        id: String,
+        spec: Spec,
+    },
+    /// A code-side contract/claim `Spec`; its key is projection-distinct from a
+    /// prose `Spec` so equal contracts still form a two-member connector.
+    Contract {
+        id: String,
+        spec: Spec,
+    },
+    Core {
+        id: String,
+        core: CoreIR,
+    },
 }
 
 impl CrossMember {
     pub fn spec(id: impl Into<String>, spec: Spec) -> Self {
         Self::Spec {
+            id: id.into(),
+            spec,
+        }
+    }
+
+    pub fn contract(id: impl Into<String>, spec: Spec) -> Self {
+        Self::Contract {
             id: id.into(),
             spec,
         }
@@ -38,13 +57,14 @@ impl CrossMember {
 
     fn id(&self) -> &str {
         match self {
-            Self::Spec { id, .. } | Self::Core { id, .. } => id,
+            Self::Spec { id, .. } | Self::Contract { id, .. } | Self::Core { id, .. } => id,
         }
     }
 
     fn key_string(&self) -> String {
         match self {
             Self::Spec { spec, .. } => format!("spec:{}", spec.key()),
+            Self::Contract { spec, .. } => format!("contract:{}", spec.key()),
             Self::Core { core, .. } => format!("core:{}", core.key()),
         }
     }
@@ -108,7 +128,7 @@ impl Distinction for CrossMember {
 
     fn grid(&self) -> DistinctionGrid {
         match self {
-            Self::Spec { spec, .. } => spec_grid(spec),
+            Self::Spec { spec, .. } | Self::Contract { spec, .. } => spec_grid(spec),
             Self::Core { core, .. } => core_grid(core),
         }
     }

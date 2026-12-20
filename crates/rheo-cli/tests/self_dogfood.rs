@@ -205,7 +205,6 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
         .map(|index| index + 1)
         .expect("prose line");
     let outcome = evaluate_document(quote, quote).expect("own prose reading");
-    let prose_spec = rheo_reason::spec::project_prose(prose_rel, quote).expect("own prose spec");
 
     let code_rel = "crates/rheo-reason/src/proofwriter.rs";
     let code_source = fs::read_to_string(root.join(code_rel)).expect("proofwriter.rs");
@@ -230,14 +229,11 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
             &outcome,
         )
         .expect("prose reading");
-    lexical
-        .add_prose_spec(
-            prose_rel,
-            &format!("line {prose_line}"),
-            &source_digest(&prose_source),
-            &prose_spec,
-        )
-        .expect("prose form");
+    assert!(lexical.claims().iter().any(|node| {
+        node.projection == Projection::Prose
+            && node.form_key.is_some()
+            && !node.grid_atoms.is_empty()
+    }));
     lexical
         .add_code_explanation(
             code_rel,
@@ -247,6 +243,23 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
             &explanation,
         )
         .expect("code explanation");
+    let gap = lexical
+        .query_claim_distinction("provenance")
+        .expect_err("code has no canonical form");
+    assert_eq!(gap.kind, CrossGapKind::NoLawfulConnector);
+    assert_eq!(gap.kind.code(), "no_lawful_connector");
+    assert_eq!(gap.missing_projection, None);
+    assert!(gap.detail.contains("one or both lack"));
+    let missing_code = lexical
+        .query_claim_distinction("answer")
+        .expect_err("prose-only distinction");
+    assert_eq!(missing_code.kind, CrossGapKind::MissingCodeSupport);
+    assert_eq!(missing_code.missing_projection, Some(Projection::Code));
+    let missing_prose = lexical
+        .query_claim_distinction("complete")
+        .expect_err("code-only distinction");
+    assert_eq!(missing_prose.kind, CrossGapKind::MissingProseSupport);
+    assert_eq!(missing_prose.missing_projection, Some(Projection::Prose));
     lexical
         .add_code_core(
             code_rel,
@@ -257,23 +270,13 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
             &code_core,
         )
         .expect("code form");
-    let gap = lexical
+    let refused = lexical
         .query_claim_distinction("provenance")
-        .expect_err("lexical-only overlap must refuse");
-    assert_eq!(gap.kind, CrossGapKind::NoLawfulConnector);
-    assert_eq!(gap.kind.code(), "no_lawful_connector");
-    assert_eq!(gap.missing_projection, None);
-    assert!(gap.detail.contains("prose and code both attest"));
-    let missing_code = lexical
-        .query_claim_distinction("answer")
-        .expect_err("prose-only distinction");
-    assert_eq!(missing_code.kind, CrossGapKind::MissingCodeSupport);
-    assert_eq!(missing_code.missing_projection, Some(Projection::Code));
-    let missing_prose = lexical
-        .query_claim_distinction("frames")
-        .expect_err("code-only distinction");
-    assert_eq!(missing_prose.kind, CrossGapKind::MissingProseSupport);
-    assert_eq!(missing_prose.missing_projection, Some(Projection::Prose));
+        .expect_err("incompatible canonical forms");
+    assert_eq!(refused.kind, CrossGapKind::OrderRefused);
+    assert_eq!(refused.kind.code(), "order_refused");
+    assert_eq!(refused.order_refusal.as_deref(), Some("no_common_form"));
+    assert!(refused.detail.contains("cross-projection order refused"));
 
     // A lawful own pair: the deterministic explanation sentence projects to a
     // Spec that joins the function's CoreIR through the one cross-order law.
@@ -351,6 +354,25 @@ fn cross_projection_ledger_requires_lawful_own_form_connector() {
         .expect("automatic lawful shared distinction");
     assert_eq!(auto.connector.rule, "cross_order_highest");
     assert!(ledger.replay_claim(&auto));
+
+    let mut ambiguous = ledger.clone();
+    ambiguous
+        .add_code_core(
+            form_rel,
+            &format!("line {}", form_line + 1),
+            &form_digest,
+            "active_rules_alt",
+            &form_explanation,
+            &form_core,
+        )
+        .expect("second code form");
+    let frontier = ambiguous
+        .query_claim_distinction("rules")
+        .expect_err("two lawful connectors must preserve the frontier");
+    assert_eq!(frontier.kind, CrossGapKind::AmbiguousConnector);
+    assert_eq!(frontier.kind.code(), "ambiguous_connector");
+    assert!(frontier.candidates.len() >= 2, "{frontier:?}");
+    assert!(frontier.detail.contains("frontier"));
 
     let mut changed = ledger.clone();
     changed

@@ -687,3 +687,35 @@
     lexical refusal and own `active_rules` explanation/`CoreIR` lawful
     connector replay; first-order **35 passed**; ProofWriter **3 passed**;
     clippy `-D warnings` clean. FOLIO/ProofWriter behavior unchanged.
+
+- `[x]` **V4.35 — Preserve cross-projection frontier and order refusals.**
+  Replace first-pair selection with a typed join result that preserves
+  `Highest::Found` unique certificates, `Highest::Frontier` as a named
+  `ambiguous_connector` gap listing competing candidates, and
+  `Highest::Refused` as `order_refused` with the exact refusal code
+  (`no_common_form`, `not_connected`, `conflict`, `fuel_exhausted`,
+  `malformed_grid`, `lossy`, etc.). One-sided distinctions remain
+  `missing_prose_support`/`missing_code_support`; lexical-only overlap remains
+  `no_lawful_connector`. Replay rejects changed source digests and certificate
+  drift; no insertion-order tie break.
+  - **Evidence.** `cross_ledger::tests` **4 passed** (unique connector, lexical/
+    order refusal separation, ambiguous frontier naming ≥2 candidates, natural
+    Outcome claim connector); self-dogfood proves an own `active_rules` frontier
+    refusal and unique connector replay; first-order **36 passed**; ProofWriter
+    **3 passed**; clippy `-D warnings` clean.
+
+- `[x]` **V4.36 — Natural prose Outcome claims → canonical Spec lowering.**
+  Add `Outcome::claim_specs` to project every grounded `ClaimFact` into one
+  canonical `Spec` effect using only attested frame words, term arguments,
+  polarity, sortal guards, and frame spans; unary properties become
+  `predicate`/`negated_predicate` effects, binary claims become
+  `relation`/`negated_relation`, and no surface sentence is re-parsed.
+  `add_prose_reading` attaches these canonical forms automatically; add
+  projection-distinct `CrossMember::Contract` and `CrossLedger::add_code_spec`
+  so code contracts can connect to natural prose claims through the same order
+  law.
+  - **Evidence.** `first_order::tests::outcome_claims_lower_to_canonical_specs`
+    passed; first-order **36 passed**; `cross_ledger::tests::
+    natural_outcome_claims_attach_canonical_spec_and_join_code_contract` passed;
+    `cross_ledger` **4 passed**; self-dogfood **4 passed**; ProofWriter **3
+    passed**; clippy `-D warnings` clean; FOLIO/ProofWriter semantics unchanged.
