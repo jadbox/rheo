@@ -1374,18 +1374,19 @@ fn instantiate_negative_templates(
         }
     }
     let mut assumptions = Vec::new();
+    let mut selected = Vec::new();
     for atom in candidates {
-        let atom_formula = Formula::Atom(atom.clone());
+        let negative = Formula::not(Formula::Atom(atom.clone()));
+        if selected.contains(&negative) {
+            continue;
+        }
+        let mut test = base.clone();
+        test.extend(selected.iter().cloned());
+        test.push(negative.clone());
         let mut budget = Budget::default();
-        let entailed = matches!(
-            satisfiable(&base, Some((&atom_formula, false)), &mut budget),
-            Sat::Unsat
-        );
-        if !entailed {
-            assumptions.push((
-                format!("not {}", atom_label(&atom)),
-                Formula::not(atom_formula),
-            ));
+        if matches!(satisfiable(&test, None, &mut budget), Sat::Model { .. }) {
+            assumptions.push((format!("not {}", atom_label(&atom)), negative.clone()));
+            selected.push(negative);
         }
     }
     assumptions
@@ -7667,6 +7668,22 @@ mod tests {
                 .any(|assumption| assumption.contains("round(cat)"))
         );
         assert_ne!(open.reading_digest, hypothetical.reading_digest);
+    }
+
+    #[test]
+    fn closed_world_hypotheses_stay_consistent_when_negative_rules_interact() {
+        let text = "The rabbit likes the lion.\nIf something likes the lion then it is rough.\nIf something is rough then it eats the bear.\nIf something eats the bear and it does not eat the rabbit then the bear likes the lion.";
+        let open = evaluate_document(text, "The bear likes the lion.").expect("open world");
+        assert_eq!(open.truth, Truth::Uncertain);
+        let closed = evaluate_closed_world_hypothesis(text, "The bear likes the lion.")
+            .expect("consistent hypothesis");
+        assert_eq!(closed.truth, Truth::True, "{closed:?}");
+        assert!(
+            !closed
+                .hypothetical_assumptions
+                .iter()
+                .any(|assumption| assumption.contains("like(bear, lion)"))
+        );
     }
 
     #[test]

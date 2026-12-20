@@ -625,3 +625,20 @@
     CLI `ask` 53 passed; FOLIO **99/204 correct**, **0 wrong definite**;
     ProofWriter dev slice open-world **181/199**, closed-world hypothesis
     **199/199**; clippy clean; MCP and service restarted.
+
+- `[x]` **V4.31 — Consistency-checked closed-world hypothesis completion.**
+  Select each hypothetical negation only when premises plus already-selected
+  assumptions plus that negation are satisfiable (`Sat::Model`), preventing
+  interacting negative rules from producing contradictory assumptions. Add a
+  regression test where NAF-like rules derive a positive atom only via another
+  negative assumption; closed-world mode derives it instead of assuming its
+  negation. This generalizes the V4.29 hypothesis projection for any first-order
+  rule interaction.
+  - **Evidence.** First-order **35 passed** (new consistent-hypothesis test);
+    ProofWriter **3 passed**; self-dogfood **4 passed**; clippy `-D warnings`
+    clean. ProofWriter random dev sample (500 records): open-world **457/500
+    correct, 43 wrong (all NAF-dependent), 0 refused, 500 replayed**;
+    consistency-checked closed-world **500/500 correct, 0 wrong, 0 refused, 500
+    replayed** (previously 498/500 with 2 inconsistent refusals). FOLIO
+    validation preserved **99/204 correct**, **0 wrong definite `TRUE`/`FALSE`**,
+    77 `UNCERTAIN`, 28 refusals. MCP and service restarted.
