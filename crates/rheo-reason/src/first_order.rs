@@ -3849,6 +3849,28 @@ impl Parser {
         if tokens.is_empty() {
             return Err("empty existential sentence".to_string());
         }
+        if let Some(and_at) = tokens.iter().position(|token| token == "and")
+            && and_at > 0
+            && and_at + 1 < tokens.len()
+        {
+            let left_tokens = trim_commas(&tokens[..and_at]);
+            let right_tokens = trim_commas(&tokens[and_at + 1..]);
+            let mut trial = self.clone();
+            if let (Ok(left), Ok(right)) = (
+                trial.parse_there(left_tokens),
+                trial.parse_tokens(right_tokens),
+            ) {
+                *self = trial;
+                self.note_rule(RuleId::Coordination);
+                let mut out = Vec::new();
+                for l in &left {
+                    for r in &right {
+                        out.push(Formula::and(vec![l.clone(), r.clone()]));
+                    }
+                }
+                return Ok(dedup_formulas(out));
+            }
+        }
         if tokens[0] == "no" {
             let var = Term::Var("x".to_string());
             let body = self.parse_predicate(&tokens[1..], &var)?;
@@ -6759,6 +6781,8 @@ mod tests {
                 && frame.arity == 2
                 && frame.roles.contains(&SemanticRole::Theme)
         }));
+        let text = "There was one tie on the board and one person was from Belgium.";
+        assert_eq!(check(text, "There is one tie on the board."), Truth::True);
     }
 
     #[test]

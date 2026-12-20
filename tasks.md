@@ -459,3 +459,16 @@
     FOLIO validation CLI: **96/204 correct (47.1%)**, 78 `UNCERTAIN`
     mismatches (**0 wrong definite `TRUE`/`FALSE`**), 30 named refusals; up
     from V4.19's 95/204 (+1: row 60). MCP and service restarted.
+
+- `[x]` **V4.21 — Existential coordination with role frames.** Split `There was
+  <NP1> and <clause2>` into a conjunction of the existential reading of NP1 and
+  the compositional sentence reading of clause2 when both sides parse; this
+  joins with V4.20 role frames so event/winner queries and existential
+  conjunctions parse without swallowing the second clause into the first.
+  - **Evidence.** `first_order::tests::*` **30 passed** (role/containment test
+    includes existential coordination); propositional 12; CLI `ask` 53
+    passed; JustLogic manual validation sample **32/32**; clippy
+    `-D warnings` clean. FOLIO validation CLI: **98/204 correct (47.5%)**, 78
+    `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**), 28 named
+    refusals; up from V4.20's 96/204 (+2: rows 194–195). MCP and service
+    restarted.
