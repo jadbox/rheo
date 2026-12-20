@@ -673,3 +673,17 @@
     failure is the pre-existing global-library fallback in
     `missing_explicit_code_paths_refuse_instead_of_reading_the_library`);
     self-dogfood **4 passed**; clippy `-D warnings` clean.
+
+- `[x]` **V4.34 — Lawful cross-projection connector.** Require the
+  cross-projection ledger to connect prose and code only through the shared
+  `cross_order` law over canonical `Spec`/`CoreIR` forms. Add
+  `add_prose_spec` and `add_code_core`, `CrossConnector` with canonical form
+  id/common atoms/rule, typed derivation edges, and `CrossGapKind` naming
+  `missing_prose_support`, `missing_code_support`, or `no_lawful_connector`.
+  Shared vocabulary alone refuses; one-sided support names the projection;
+  replay rejects changed source digests; no manual pair table or sync hook.
+  - **Evidence.** `cross_ledger::tests` **2 passed** (canonical connector and
+    lexical-only refusal); self-dogfood **4 passed** with own docs/prose
+    lexical refusal and own `active_rules` explanation/`CoreIR` lawful
+    connector replay; first-order **35 passed**; ProofWriter **3 passed**;
+    clippy `-D warnings` clean. FOLIO/ProofWriter behavior unchanged.

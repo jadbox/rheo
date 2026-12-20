@@ -4,7 +4,7 @@
 //! quotes, missing spans, or missing provenance fail.
 
 use rheo_reason::adapter::CodeAdapter;
-use rheo_reason::cross_ledger::{CrossLedger, Projection, source_digest};
+use rheo_reason::cross_ledger::{CrossGapKind, CrossLedger, Projection, source_digest};
 use rheo_reason::first_order::evaluate_document;
 use rheo_reason::propositional::Truth;
 use std::fs;
@@ -190,8 +190,11 @@ fn self_dogfood_cli_json_carries_provenance_and_missing_links() {
 }
 
 #[test]
-fn cross_projection_ledger_connects_own_prose_and_code() {
+fn cross_projection_ledger_requires_lawful_own_form_connector() {
     let root = repo_root();
+
+    // Shared words are not a connector: own prose and own code that merely
+    // mention `provenance` refuse with the named no-lawful-connector gap.
     let prose_rel = "docs/testing.md";
     let quote = "Provenance is part of the answer.";
     let prose_source = fs::read_to_string(root.join(prose_rel)).expect("testing.md");
@@ -202,6 +205,7 @@ fn cross_projection_ledger_connects_own_prose_and_code() {
         .map(|index| index + 1)
         .expect("prose line");
     let outcome = evaluate_document(quote, quote).expect("own prose reading");
+    let prose_spec = rheo_reason::spec::project_prose(prose_rel, quote).expect("own prose spec");
 
     let code_rel = "crates/rheo-reason/src/proofwriter.rs";
     let code_source = fs::read_to_string(root.join(code_rel)).expect("proofwriter.rs");
@@ -210,20 +214,31 @@ fn cross_projection_ledger_connects_own_prose_and_code() {
         .function_range(&code_source, function)
         .expect("function range");
     let code_line = code_source[..start].lines().count() + 1;
+    let code_slice =
+        rheo_reason::adapter::function_slice(&code_source, function).expect("function slice");
     let explanation = rheo_rust::ADAPTER
         .explain(&code_source, function)
         .expect("function explanation");
+    let code_core = rheo_rust::code_prose::core_of(code_slice).expect("function core");
 
-    let mut ledger = CrossLedger::new();
-    ledger
+    let mut lexical = CrossLedger::new();
+    lexical
         .add_prose_reading(
             prose_rel,
             &format!("line {prose_line}"),
             &source_digest(&prose_source),
             &outcome,
         )
-        .expect("prose projection");
-    ledger
+        .expect("prose reading");
+    lexical
+        .add_prose_spec(
+            prose_rel,
+            &format!("line {prose_line}"),
+            &source_digest(&prose_source),
+            &prose_spec,
+        )
+        .expect("prose form");
+    lexical
         .add_code_explanation(
             code_rel,
             &format!("line {code_line}"),
@@ -231,63 +246,122 @@ fn cross_projection_ledger_connects_own_prose_and_code() {
             function,
             &explanation,
         )
-        .expect("code projection");
+        .expect("code explanation");
+    lexical
+        .add_code_core(
+            code_rel,
+            &format!("line {code_line}"),
+            &source_digest(&code_source),
+            function,
+            &explanation,
+            &code_core,
+        )
+        .expect("code form");
+    let gap = lexical
+        .query_claim_distinction("provenance")
+        .expect_err("lexical-only overlap must refuse");
+    assert_eq!(gap.kind, CrossGapKind::NoLawfulConnector);
+    assert_eq!(gap.kind.code(), "no_lawful_connector");
+    assert_eq!(gap.missing_projection, None);
+    assert!(gap.detail.contains("prose and code both attest"));
+    let missing_code = lexical
+        .query_claim_distinction("answer")
+        .expect_err("prose-only distinction");
+    assert_eq!(missing_code.kind, CrossGapKind::MissingCodeSupport);
+    assert_eq!(missing_code.missing_projection, Some(Projection::Code));
+    let missing_prose = lexical
+        .query_claim_distinction("frames")
+        .expect_err("code-only distinction");
+    assert_eq!(missing_prose.kind, CrossGapKind::MissingProseSupport);
+    assert_eq!(missing_prose.missing_projection, Some(Projection::Prose));
 
+    // A lawful own pair: the deterministic explanation sentence projects to a
+    // Spec that joins the function's CoreIR through the one cross-order law.
+    let form_rel = "crates/rheo-reason/src/local_frame.rs";
+    let form_source = fs::read_to_string(root.join(form_rel)).expect("local_frame.rs");
+    let form_function = "active_rules";
+    let (form_start, _) = rheo_rust::ADAPTER
+        .function_range(&form_source, form_function)
+        .expect("function range");
+    let form_line = form_source[..form_start].lines().count() + 1;
+    let form_slice =
+        rheo_reason::adapter::function_slice(&form_source, form_function).expect("function slice");
+    let form_explanation = rheo_rust::ADAPTER
+        .explain(&form_source, form_function)
+        .expect("function explanation");
+    let form_spec = rheo_reason::spec::project_prose("explanation", &form_explanation)
+        .expect("own mechanism prose");
+    let form_core = rheo_rust::code_prose::core_of(form_slice).expect("own core");
+    let explanation_digest = source_digest(&form_explanation);
+    let form_digest = source_digest(&form_source);
+
+    let mut ledger = CrossLedger::new();
+    ledger
+        .add_prose_spec(
+            "own:active_rules explanation",
+            "line 1",
+            &explanation_digest,
+            &form_spec,
+        )
+        .expect("prose form");
+    ledger
+        .add_code_core(
+            form_rel,
+            &format!("line {form_line}"),
+            &form_digest,
+            form_function,
+            &form_explanation,
+            &form_core,
+        )
+        .expect("code form");
     let certificate = ledger
-        .query_distinction("provenance")
-        .expect("shared provenance distinction");
+        .query_claim_distinction("rules")
+        .expect("lawful own connector");
     assert_eq!(certificate.prose.projection, Projection::Prose);
     assert_eq!(certificate.code.projection, Projection::Code);
-    assert!(certificate.prose.span.contains(&prose_line.to_string()));
-    assert!(certificate.code.span.contains(&code_line.to_string()));
-    assert!(ledger.replay(&certificate));
-    let claim_certificate = ledger
-        .query_claim_distinction("provenance")
-        .expect("shared semantic claim");
-    assert_eq!(claim_certificate.prose.projection, Projection::Prose);
-    assert_eq!(claim_certificate.code.projection, Projection::Code);
-    assert!(claim_certificate.prose.subject.contains("provenance"));
-    assert!(claim_certificate.prose.predicate.contains("part"));
-    assert!(claim_certificate.code.subject.contains("provenance"));
+    assert_eq!(certificate.prose.source_digest, explanation_digest);
+    assert_eq!(certificate.code.source_digest, form_digest);
+    assert!(certificate.prose.span.contains("line 1"));
+    assert!(certificate.code.span.contains(&form_line.to_string()));
+    assert!(certificate.connector.id.starts_with("cross_"));
+    assert!(!certificate.connector.common_atoms.is_empty());
     assert!(
-        claim_certificate
+        certificate
+            .connector
+            .common_atoms
+            .iter()
+            .any(|atom| atom.contains("seq"))
+    );
+    assert_eq!(certificate.connector.rule, "cross_order_highest");
+    assert!(
+        certificate
             .edges
             .iter()
-            .any(|edge| edge.rule == "prose_claim_attests_distinction")
+            .any(|edge| edge.rule == "prose_spec_in_cross_order")
     );
     assert!(
-        claim_certificate
+        certificate
             .edges
             .iter()
-            .any(|edge| edge.rule == "code_claim_attests_distinction")
+            .any(|edge| edge.rule == "code_core_in_cross_order")
     );
-    assert!(ledger.replay_claim(&claim_certificate));
+    assert!(ledger.replay_claim(&certificate));
     let auto = ledger
         .query_shared_distinction()
-        .expect("automatic shared distinction");
-    assert!(ledger.replay(&auto));
-
-    let missing_code = ledger
-        .query_distinction("answer")
-        .expect_err("prose-only distinction");
-    assert_eq!(missing_code.missing_projection, Projection::Code);
-    assert!(missing_code.detail.contains("code projection"));
-    let missing_prose = ledger
-        .query_distinction("complete")
-        .expect_err("code-only distinction");
-    assert_eq!(missing_prose.missing_projection, Projection::Prose);
-    assert!(missing_prose.detail.contains("prose projection"));
+        .expect("automatic lawful shared distinction");
+    assert_eq!(auto.connector.rule, "cross_order_highest");
+    assert!(ledger.replay_claim(&auto));
 
     let mut changed = ledger.clone();
     changed
-        .add_code_explanation(
-            code_rel,
-            &format!("line {}", code_line + 1),
+        .add_code_core(
+            form_rel,
+            &format!("line {}", form_line + 1),
             &source_digest("changed source"),
-            function,
-            "changed provenance explanation",
+            form_function,
+            &form_explanation,
+            &form_core,
         )
-        .expect("changed projection");
-    assert!(!changed.replay(&certificate));
-    assert!(!changed.replay_claim(&claim_certificate));
+        .expect("changed code form");
+    assert!(!changed.replay_claim(&certificate));
 }
