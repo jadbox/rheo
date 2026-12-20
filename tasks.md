@@ -1068,3 +1068,17 @@ tier, scope, interval, or order level.
   and oracle. Resolves the last known red CLI test.
   Falsifier: `cargo test -p rheo-cli --test generate` **9 passed**; clippy
   `-D warnings` clean.
+
+- `[x]` **V8.5 — Propositional quote scanning and glossary coverage.** Share
+  one apostrophe predicate across `sentences` and `positions_outside_quotes`
+  so a spaced possessive inside a quoted clause (`children 's`) neither opens
+  nor closes a quote. Score disjunction candidates by
+  `(attested_sides, attested_clause_chars)` so a one-word substring match
+  cannot tie a fully attested disjunct; unresolved ties still refuse.
+  Falsifiers:
+  `propositional::tests::{spaced_possessive_inside_quotes_preserves_outer_frame_boundary,glossary_prefers_longer_attested_clause_over_short_fragment}`;
+  `propositional` **21 passed**, `rheo-reason --lib` **975 passed**; clippy
+  `-D warnings` clean. JustLogic **1040/1050** (was 1037), 4 wrong definite
+  (same generator artifacts), 1 wrong uncertain, 5 refused; FOLIO **101/204,
+  0 wrong definite, 81 uncertain, 22 refused**. Decision:
+  `docs/decisions/0231-propositional-quote-and-glossary.md`.

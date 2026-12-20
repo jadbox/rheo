@@ -125,7 +125,10 @@ shared `ArgumentLexicon` (`rheo-reason::argument`) used by the propositional
 and first-order readers, plus learned-rewrite surfaces for prose `Spec`
 projection and codegen feature specs. The cross-surface fixture
 `rheo-cli --test field_laws` checks question answering, prose-to-Spec, and
-feature-to-`GeneratedProgram` through one law field and retraction.
+feature-to-`GeneratedProgram` through one law field and retraction. V8.5
+treats a spaced possessive as an apostrophe inside quoted clauses and breaks
+glossary attestation ties by attested clause length (`rheo-reason --lib
+propositional` **21 passed**; JustLogic **1040/1050**, FOLIO **101/204**).
 
 V6 adds explicit field projections for `Spec`/`CoreIR`/`Complex`/`ProofGraph`/
 `Outcome` (`rheo-reason::field_views`) and host `OutcomeRecord`/`LearningLedger`

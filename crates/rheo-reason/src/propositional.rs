@@ -69,7 +69,11 @@ enum Formula {
     Implies(Box<Formula>, Box<Formula>),
 }
 
-type DisjunctionCandidates = (Vec<(Formula, u8)>, Option<String>);
+/// Attested side count followed by total attested clause length. A single
+/// attested side is stronger evidence when it covers more of the clause than
+/// a short fragment that happens to match inside another sentence.
+type AttestationScore = (u8, usize);
+type DisjunctionCandidates = (Vec<(Formula, AttestationScore)>, Option<String>);
 
 impl Formula {
     fn collect_atoms(&self, out: &mut BTreeSet<String>) {
@@ -132,13 +136,24 @@ pub(crate) fn sentences(text: &str) -> Vec<(usize, String)> {
         for (at, ch) in chars.iter().copied().enumerate() {
             if matches!(ch, '\'' | '"') {
                 match quote {
-                    Some(open) if open == ch => quote = None,
+                    Some(open) if open == ch => {
+                        let previous = at.checked_sub(1).and_then(|i| chars.get(i)).copied();
+                        let next = chars.get(at + 1).copied();
+                        let after_next = chars.get(at + 2).copied();
+                        if !(ch == '\''
+                            && (is_contraction(previous, next)
+                                || is_split_possessive(next, after_next)))
+                        {
+                            quote = None;
+                        }
+                    }
                     None => {
-                        let previous = at.checked_sub(1).and_then(|i| chars.get(i));
-                        let next = chars.get(at + 1);
+                        let previous = at.checked_sub(1).and_then(|i| chars.get(i)).copied();
+                        let next = chars.get(at + 1).copied();
+                        let after_next = chars.get(at + 2).copied();
                         let apostrophe = ch == '\''
-                            && previous.is_some_and(|c| c.is_alphanumeric())
-                            && next.is_some_and(|c| c.is_alphanumeric());
+                            && (previous.is_some_and(|c| c.is_alphanumeric())
+                                || is_split_possessive(next, after_next));
                         if !apostrophe {
                             quote = Some(ch);
                         }
@@ -587,6 +602,16 @@ fn strip_suffix_ci<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
     }
 }
 
+fn is_contraction(previous: Option<char>, next: Option<char>) -> bool {
+    previous.is_some_and(|ch| ch.is_alphanumeric()) && next.is_some_and(|ch| ch.is_alphanumeric())
+}
+
+/// A possessive suffix may be spaced (`children 's toy`); it is still an
+/// apostrophe, not a closing or opening quote.
+fn is_split_possessive(next: Option<char>, after_next: Option<char>) -> bool {
+    next == Some('s') && after_next.is_some_and(|ch| !ch.is_alphanumeric())
+}
+
 /// Byte offsets of `needle` in `text`, ignoring quoted clauses and nested
 /// brackets. Natural language has no punctuation escape, so this is the one
 /// boundary scan shared by conditionals and disjunctions.
@@ -608,17 +633,22 @@ fn positions_outside_quotes(text: &str, needle: &str) -> Vec<usize> {
         if matches!(ch, '\'' | '"') {
             match quote {
                 Some(open) if open == ch => {
-                    let contraction = ch == '\''
-                        && previous.is_some_and(|ch| ch.is_alphanumeric())
-                        && next.is_some_and(|ch| ch.is_alphanumeric());
-                    if !contraction {
+                    let after_next = chars.get(at + 2).map(|(_, ch)| *ch);
+                    let apostrophe = ch == '\''
+                        && (is_contraction(previous, next)
+                            || is_split_possessive(next, after_next));
+                    if !apostrophe {
                         quote = None;
                     }
                 }
                 None => {
                     // A single quote after a word is an apostrophe/possessive
-                    // (`dinosaurs' diet`, `it's`), not an opening quote.
-                    let apostrophe = ch == '\'' && previous.is_some_and(|ch| ch.is_alphanumeric());
+                    // (`dinosaurs' diet`, `it's`, `children 's`), not an
+                    // opening quote.
+                    let after_next = chars.get(at + 2).map(|(_, ch)| *ch);
+                    let apostrophe = ch == '\''
+                        && (previous.is_some_and(|ch| ch.is_alphanumeric())
+                            || is_split_possessive(next, after_next));
                     if !apostrophe {
                         quote = Some(ch);
                     }
@@ -1144,8 +1174,18 @@ fn parse_disjunction(
             }
             match disjoin(left, right) {
                 Ok(formula) => {
-                    let score = u8::from(context.contains_clause(left))
-                        + u8::from(context.contains_clause(right));
+                    let attest = |side: &str| {
+                        if context.contains_clause(side) {
+                            ArgumentLexicon::normalize(side).len()
+                        } else {
+                            0
+                        }
+                    };
+                    let score = (
+                        u8::from(context.contains_clause(left))
+                            + u8::from(context.contains_clause(right)),
+                        attest(left) + attest(right),
+                    );
                     valid.push((formula, score));
                 }
                 Err(error) => {
@@ -1155,9 +1195,9 @@ fn parse_disjunction(
         }
         Ok((valid, fallback))
     };
-    let resolve_scored = |valid: &[(Formula, u8)]| -> Option<Formula> {
+    let resolve_scored = |valid: &[(Formula, AttestationScore)]| -> Option<Formula> {
         let best_score = valid.iter().map(|(_, score)| *score).max()?;
-        if best_score == 0 {
+        if best_score.0 == 0 {
             return None;
         }
         let best: Vec<&Formula> = valid
@@ -1170,16 +1210,17 @@ fn parse_disjunction(
             .all(|other| *other == first)
             .then(|| first.clone())
     };
-    let resolve_unique = |mut valid: Vec<(Formula, u8)>| -> Result<Option<Formula>, String> {
-        if valid.is_empty() {
-            return Ok(None);
-        }
-        let first = valid.remove(0).0;
-        if valid.iter().any(|(other, _)| *other != first) {
-            return Err("ambiguous disjunction boundary".to_string());
-        }
-        Ok(Some(first))
-    };
+    let resolve_unique =
+        |mut valid: Vec<(Formula, AttestationScore)>| -> Result<Option<Formula>, String> {
+            if valid.is_empty() {
+                return Ok(None);
+            }
+            let first = valid.remove(0).0;
+            if valid.iter().any(|(other, _)| *other != first) {
+                return Err("ambiguous disjunction boundary".to_string());
+            }
+            Ok(Some(first))
+        };
     let candidate = |rest: &str, marker: &str| -> Result<Option<Formula>, String> {
         let (valid, fallback) = collect(rest, marker)?;
         if let Some(formula) = resolve_scored(&valid) {
@@ -1378,6 +1419,39 @@ mod tests {
         let outcome =
             evaluate_document(text, "Female polar bears enter dens.").expect("glossary list");
         assert_eq!(outcome.truth, Truth::True);
+    }
+
+    #[test]
+    fn spaced_possessive_inside_quotes_preserves_outer_frame_boundary() {
+        let text = "Given that the notion that 'either the lamp is on or the children 's toy is here' is untrue, it can be inferred that the door is open.\nIt is not true that either the lamp is on or the children 's toy is here.";
+        let outcome = evaluate_document(text, "The door is open.").expect("spaced possessive");
+        assert_eq!(outcome.truth, Truth::True);
+        let parts = sentences("Given that 'the children 's toy is here. Next' is true.");
+        assert_eq!(parts.len(), 1, "{parts:?}");
+    }
+
+    #[test]
+    fn glossary_prefers_longer_attested_clause_over_short_fragment() {
+        let context = ArgumentLexicon::from_sentences([
+            "Those that suggest either the lamp is on or the door is open are wrong.",
+            "The claim that the window is open is false.",
+            "The switch was released.",
+        ]);
+        let text = "at least one of two things is true: either the lamp is on or the door is open, or either the window is open or the bell rings if the switch is pulled, pressed, or released";
+        let formula = parse_formula_with_context(text, &context).expect("long attested side wins");
+        let expected = Formula::Or(vec![
+            Formula::Or(vec![
+                Formula::Atom("the lamp is on".to_string()),
+                Formula::Atom("the door is open".to_string()),
+            ]),
+            Formula::Or(vec![
+                Formula::Atom("the window is open".to_string()),
+                Formula::Atom(
+                    "the bell rings if the switch is pulled pressed or released".to_string(),
+                ),
+            ]),
+        ]);
+        assert_eq!(formula, expected);
     }
 
     #[test]
