@@ -210,11 +210,30 @@ fn warning_rows(value: &Value) -> Vec<Value> {
     if let Some(claims) = value.get("claims")
         && claims.get("skipped").and_then(Value::as_u64).unwrap_or(0) > 0
     {
+        let skipped = claims.get("skipped").and_then(Value::as_u64).unwrap_or(0);
+        let parsed = claims.get("parsed").and_then(Value::as_u64).unwrap_or(0);
+        let reasons = claims
+            .get("skipped_reasons")
+            .and_then(Value::as_object)
+            .map(|reasons| {
+                reasons
+                    .iter()
+                    .filter_map(|(name, count)| count.as_u64().map(|count| format!("{name} {count}")))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let message = if reasons.is_empty() {
+            format!("{skipped} skipped, {parsed} parsed")
+        } else {
+            format!("{skipped} skipped ({reasons}), {parsed} parsed")
+        };
         rows.push(json!({
             "code": "claims_unparsed",
-            "count": claims.get("skipped"),
+            "count": skipped,
             "reasons": claims.get("skipped_reasons"),
             "rows": claims.get("skipped_rows"),
+            "message": message,
             "next": "rephrase skipped sentences or treat them as unverified prose",
         }));
     }
@@ -226,9 +245,11 @@ fn warning_rows(value: &Value) -> Vec<Value> {
             .unwrap_or(0)
             > 0
     {
+        let unknown = comparison.get("unknown").and_then(Value::as_u64).unwrap_or(0);
         rows.push(json!({
             "code": "library_unknown",
-            "count": comparison.get("unknown"),
+            "count": unknown,
+            "message": format!("{unknown} claim(s) had no attested library match"),
             "next": "verify unmatched claims manually or add library context",
         }));
     }
@@ -280,6 +301,17 @@ fn warning_rows(value: &Value) -> Vec<Value> {
             let status = check.get("status").and_then(Value::as_str).unwrap_or("");
             if matches!(status, "unknown" | "finding" | "refused" | "violated") {
                 if name == "goal" {
+                    continue;
+                }
+                let detail = check
+                    .get("detail")
+                    .or_else(|| check.get("summary"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if name == "library_comparison"
+                    && (detail.starts_with("0 candidate claims")
+                        || detail.contains("not checked (no library books)"))
+                {
                     continue;
                 }
                 rows.push(json!({
@@ -347,8 +379,8 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
                 }
                 actions.push(json!({
                     "action": "review",
-                    "tool": "ask",
-                    "arguments": {"question": format!("explain {file}"), "root": root},
+                    "tool": "review",
+                    "arguments": {"path": file, "mode": "report", "root": root},
                 }));
                 reviewed += 1;
             }
@@ -378,6 +410,20 @@ fn next_actions(root: Option<&str>, value: &Value, preview: bool) -> Vec<Value> 
         }));
     }
     actions
+}
+
+fn test_label(test: Option<&str>, default: &str) -> String {
+    let text = test.unwrap_or(default).trim();
+    let first = text.lines().next().unwrap_or(text).trim();
+    let head = first.split(" || ").next().unwrap_or(first).trim();
+    let mut out: String = head.chars().take(120).collect();
+    if head.chars().count() > 120 {
+        out.push('…');
+    }
+    if text.lines().count() > 1 || first.contains(" || ") {
+        out.push_str(" (with fallback)");
+    }
+    out
 }
 
 fn accepted_from(value: &Value, preview: bool) -> Value {
@@ -427,7 +473,7 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
         } else {
             format!(
                 "not applied yet: preview only; planned oracle `{}` with red-before `{}`; review impact and tips, then re-run with write:true",
-                test.unwrap_or("derived suite"),
+                test_label(test, "derived suite"),
                 red.unwrap_or("planned")
             )
         }
@@ -437,12 +483,12 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
         if content_witness || red == Some("none (content witness)") {
             format!(
                 "patch accepted: content witness; suite `{}` passed (top-level/doc change; no red-before required)",
-                test.unwrap_or("provided suite")
+                test_label(test, "provided suite")
             )
         } else {
             format!(
                 "patch accepted: test `{}` outcome {}",
-                test.unwrap_or("provided suite"),
+                test_label(test, "provided suite"),
                 outcome.unwrap_or(if red == Some("confirmed") {
                     "red-before confirmed"
                 } else {
@@ -454,7 +500,7 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
         if outcome == "passed" && (content_witness || red == Some("none (content witness)")) {
             format!(
                 "accepted: content witness; suite `{}` passed (top-level/doc change; no red-before required)",
-                test.unwrap_or("derived suite")
+                test_label(test, "derived suite")
             )
         } else if outcome == "passed" && red_compile {
             "accepted with a compile-only red-before on a new symbol; the suite proves compilation and current tests, but the test could not run against the reverted production"
@@ -462,17 +508,17 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
         } else if outcome == "passed" && red_before == Some("confirmed") {
             format!(
                 "accepted: covering test `{}` failed before the change and passed after; red-before confirmed",
-                test.unwrap_or("derived suite")
+                test_label(test, "derived suite")
             )
         } else if outcome == "passed" && red_before == Some("not-failed") {
             format!(
                 "accepted: suite `{}` passed, but the reverted production also passed (weak oracle; no covering test)",
-                test.unwrap_or("derived suite")
+                test_label(test, "derived suite")
             )
         } else {
             format!(
                 "accepted: witness outcome `{outcome}` for `{}` with red-before `{}`",
-                test.unwrap_or("derived suite"),
+                test_label(test, "derived suite"),
                 red_before.unwrap_or("not recorded")
             )
         }
@@ -511,19 +557,38 @@ fn accepted_from(value: &Value, preview: bool) -> Value {
     })
 }
 
+fn insert_impact_file(files: &mut std::collections::BTreeSet<String>, file: &str) {
+    if file.is_empty() {
+        return;
+    }
+    let suffix = format!("/{file}");
+    if files.iter().any(|seen| seen == file || seen.ends_with(&suffix)) {
+        return;
+    }
+    let replacements: Vec<String> = files
+        .iter()
+        .filter(|seen| file.ends_with(&format!("/{seen}")))
+        .cloned()
+        .collect();
+    for old in replacements {
+        files.remove(&old);
+    }
+    files.insert(file.to_string());
+}
+
 fn impact_from(value: &Value, diff: &Value, preview: bool) -> Value {
     let mut files = std::collections::BTreeSet::new();
     if let Some(items) = diff.get("files").and_then(Value::as_array) {
         for file in items.iter().filter_map(Value::as_str) {
-            files.insert(file.to_string());
+            insert_impact_file(&mut files, file);
         }
     }
     if let Some(file) = value.get("file").and_then(Value::as_str) {
-        files.insert(file.to_string());
+        insert_impact_file(&mut files, file);
     }
     if let Some(items) = value.get("files").and_then(Value::as_array) {
         for file in items.iter().filter_map(Value::as_str) {
-            files.insert(file.to_string());
+            insert_impact_file(&mut files, file);
         }
     }
     let mut units = Vec::new();
@@ -534,7 +599,7 @@ fn impact_from(value: &Value, diff: &Value, preview: bool) -> Value {
             let kind = unit.get("kind").and_then(Value::as_str).unwrap_or("unit");
             let name = unit.get("name").and_then(Value::as_str).unwrap_or("");
             if !file.is_empty() {
-                files.insert(file.to_string());
+                insert_impact_file(&mut files, file);
             }
             if kind == "function" && !name.is_empty() {
                 symbols.push(json!({"file": file, "name": name}));
@@ -1241,5 +1306,81 @@ mod tests {
         assert!(text.contains("--- a/doc.md"), "{text}");
         assert!(text.contains("+new"), "{text}");
         assert!(text.contains("--- rheo report ---"), "{text}");
+    }
+
+    #[test]
+    fn impact_keeps_one_file_when_root_and_git_relative_paths_differ() {
+        let preview = json!({
+            "status": "preview",
+            "root": "/tmp/proj",
+            "file": "math_ops.py",
+            "changed_units": [{"kind": "function", "file": "math_ops.py", "name": "product"}],
+            "diff_summary": {"files": ["py-app/math_ops.py"], "added": 6, "removed": 0},
+            "checks": []
+        });
+        let report = from_preview(&preview);
+        assert_eq!(report["impact"]["files"], json!(["py-app/math_ops.py"]));
+        assert!(
+            report["impact"]["summary"]
+                .as_str()
+                .is_some_and(|summary| summary.contains("(1 file(s), +6 / -0 line(s)")),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn prose_preview_tips_explain_skips_and_skip_empty_library_checks() {
+        let preview = json!({
+            "status": "preview",
+            "root": "/tmp/proj",
+            "file": "doc.md",
+            "claims": {
+                "parsed": 0,
+                "skipped": 2,
+                "skipped_reasons": {"heading": 1, "noun phrase": 1}
+            },
+            "checks": [{
+                "name": "library_comparison",
+                "status": "unknown",
+                "detail": "0 candidate claims, 0 compared, 0 conflicts, 0 unknown"
+            }],
+            "changed_units": [{"kind": "section", "file": "doc.md", "name": "notes"}]
+        });
+        let report = from_preview(&preview);
+        let warnings = report["warnings"].as_array().expect("warnings");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("2 skipped") && message.contains("heading 1")),
+            "{warnings:?}"
+        );
+        let next = report["next"].as_array().expect("next");
+        let review = next
+            .iter()
+            .find(|row| row["action"] == "review")
+            .unwrap_or_else(|| panic!("missing review action: {next:?}"));
+        assert_eq!(review["tool"], "review", "{review}");
+        assert_eq!(review["arguments"]["mode"], "report", "{review}");
+    }
+
+    #[test]
+    fn preview_tip_summarizes_long_shell_oracles() {
+        let preview = json!({
+            "status": "preview",
+            "file": "math_ops.py",
+            "test": "python3 -B -m unittest discover -s py-app -p 'test*.py' || { status=$?; if [ \"$status\" -eq 5 ]; then python3 -B -c 'long fallback'; else exit \"$status\"; fi; }",
+            "red": "planned",
+            "changed_units": [{"kind": "function", "file": "math_ops.py", "name": "product"}],
+            "checks": []
+        });
+        let report = from_preview(&preview);
+        let accepted = report["accepted"]["reason"]
+            .as_str()
+            .expect("accepted reason");
+        assert!(accepted.contains("unittest discover -s py-app"), "{accepted}");
+        assert!(accepted.contains("(with fallback)"), "{accepted}");
+        assert!(!accepted.contains("long fallback"), "{accepted}");
+        assert!(accepted.len() < 260, "{accepted}");
     }
 }

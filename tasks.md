@@ -1567,3 +1567,26 @@ tier, scope, interval, or order level.
   (change alias/write tests), `rheo-host --lib write_report` **9**,
   `rheo-py --lib` **58**; clippy `-D warnings` clean for `rheo-cli`,
   `rheo-host`, `rheo-py`. `feedback.md` addressed.
+
+- `[x]` **V11.15 — tmpagents MCP user-test polish.** Fresh fixtures in
+  `tmpagents/mcp-usertest-run` and `tmpagents/mcp-usertest-git` exposed:
+  - Write tips now summarize long shell oracles (`... (with fallback)`)
+    instead of embedding the whole inline harness; `claims_unparsed` reports
+    skipped counts/reasons, zero-candidate `library_comparison` checks no
+    longer emit warning noise, and prose doc review next-steps call `review
+    mode=report` (not the noisy `ask explain`). `impact_from` dedupes
+    root-relative vs git-relative paths for one changed file.
+  - Structured JSON/YAML previews now include the real text diff and line
+    delta (`+1/-1`) instead of "no write" / `+0/-0`.
+  - Nested Python projects use their own directory as the unittest discovery
+    start (`-s py-app`) and py_compile paths are root-relative; write
+    oracles no longer fail with `No module named math_ops`.
+  - Optimize previews lead with MCP arguments (`write:true`, `lossy:true`)
+    instead of CLI-only flags; read prose next-step wording matches the
+    actual prose audit.
+  Falsifiers: `rheo-host --lib write_report` **12** (new path-dedupe, skip
+  wording, long-oracle summary tests), `rheo-py --lib` **59** (nested Python
+  start), `structured_write` **8** (JSON preview diff/lines), `preview` **11**,
+  `compaction_prompts` condense test, `operations` unit **16**; clippy
+  `-D warnings` clean for `rheo-cli`, `rheo-host`, `rheo-py`,
+  `rheo-simplify`.

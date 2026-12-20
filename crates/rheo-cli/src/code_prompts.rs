@@ -1641,7 +1641,7 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: 
         if rheo_code::code_reader::is_prose_path(file) {
             let copy = rheo_simplify::save::condensed_output_path(file);
             println!(
-                "  save copy: call optimize with lossy:true, write:true (CLI: `and save`) — saves {}",
+                "  save copy: call optimize with lossy:true, write:true — saves {} (CLI: `and save`)",
                 copy.display()
             );
         }
@@ -1651,11 +1651,11 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: 
             .is_some_and(|extension| extension.eq_ignore_ascii_case("wgsl"))
         {
             println!(
-                "  apply: call optimize with write:true (CLI: `and overwrite` or --write) — writes in place (static proof + backup)"
+                "  apply: call optimize with write:true — writes in place (static proof + backup); CLI: `and overwrite` or --write"
             );
         } else {
             println!(
-                "  apply: call optimize with write:true (CLI: `and overwrite` or --write) — writes in place (backup + covering tests)"
+                "  apply: call optimize with write:true — writes in place (backup + covering tests); CLI: `and overwrite`/--write, or save a copy with `and save`"
             );
         }
     }

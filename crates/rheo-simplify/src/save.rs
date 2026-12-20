@@ -97,7 +97,7 @@ pub fn offer_or_save_condensed(
         }
     } else if !json_mode {
         println!(
-            "save options: overwrite `{}` (--overwrite) | save condensed `{}` (--save-condensed)",
+            "save options: overwrite `{}` (write:true / --overwrite) | save condensed `{}` (lossy:true / --save-condensed)",
             source_path.display(),
             condensed_path.display()
         );

@@ -326,6 +326,7 @@ fn structured_output(
     restored: bool,
     checks: &[crate::edit_gate::GateCheck],
     changed_units: &[serde_json::Value],
+    diff: &str,
     test_source: &str,
     diff_summary: &serde_json::Value,
     write: Option<&crate::edit_gate::AppliedWrite>,
@@ -351,6 +352,11 @@ fn structured_output(
         "suite_cancelled": suite_cancelled,
         "warning": warning,
     });
+    if !diff.is_empty()
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert("diff".to_string(), json!(diff));
+    }
     if let Some(write) = write
         && let Some(object) = value.as_object_mut()
     {
@@ -374,6 +380,12 @@ fn structured_output(
         println!("reason: {reason}");
         for row in shape {
             println!("  shape: {row}");
+        }
+        if !diff.is_empty() {
+            print!("{diff}");
+            if !diff.ends_with('\n') {
+                println!();
+            }
         }
         if let Some(warning) = warning {
             println!("{warning}");
@@ -424,6 +436,7 @@ fn structured_content(
                     reason.clone(),
                 )],
                 &[],
+                "",
                 suite.test_source(),
                 &json!({"shape": []}),
                 None,
@@ -447,21 +460,27 @@ fn structured_content(
             .iter()
             .map(crate::edit_gate::ChangedUnit::to_json)
             .collect();
-    let diff_summary = json!({
-        "files": [file],
-        "shape_changes": shape.len(),
-        "changed_paths": changed_units.len(),
-    });
+    let diff_text = rheo_host::docdrift::unified_diff(Path::new(file), before_text, content);
+    let mut diff_summary = rheo_host::write_report::diff_summary_between(
+        &[file.to_string()],
+        before_text,
+        content,
+    );
+    if let Some(object) = diff_summary.as_object_mut() {
+        object.insert("shape_changes".to_string(), json!(shape.len()));
+        object.insert("changed_paths".to_string(), json!(changed_units.len()));
+    }
     if !write {
         return structured_output(
             file,
             format,
             "preview",
-            "the document parses; no write",
+            "the document parses; preview only",
             &shape,
             false,
             &checks,
             &changed_units,
+            &diff_text,
             suite.test_source(),
             &diff_summary,
             None,
@@ -569,6 +588,7 @@ fn structured_content(
                 true,
                 &checks,
                 &changed_units,
+                "",
                 suite.test_source(),
                 &diff_summary,
                 None,
@@ -587,6 +607,7 @@ fn structured_content(
         false,
         &checks,
         &changed_units,
+        "",
         suite.test_source(),
         &diff_summary,
         Some(&write),

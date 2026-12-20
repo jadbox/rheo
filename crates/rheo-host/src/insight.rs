@@ -615,7 +615,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
         next.push(json!({
             "tool": "review",
             "arguments": {"path": relative_path, "mode": "report", "root": root.display().to_string()},
-            "why": "document report with links and contract checks"
+            "why": "prose audit for numeric and contrast contradictions"
         }));
     } else {
         let mut summary = format!("text/data file: {total} line(s)");

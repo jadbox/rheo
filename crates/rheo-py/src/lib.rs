@@ -4226,6 +4226,23 @@ fn test_file_references(test: &Path, target_stem: &str) -> bool {
     std::fs::read_to_string(test).is_ok_and(|text| mentions_stem(&text, target_stem))
 }
 
+fn python_relative(root: &Path, file: &Path) -> std::path::PathBuf {
+    if let Ok(relative) = file.strip_prefix(root) {
+        return relative.to_path_buf();
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let absolute = if file.is_absolute() {
+            file.to_path_buf()
+        } else {
+            cwd.join(file)
+        };
+        if let Ok(relative) = absolute.strip_prefix(root) {
+            return relative.to_path_buf();
+        }
+    }
+    file.to_path_buf()
+}
+
 /// Whether the derived oracle has a test for this file. A project may carry
 /// tests for other scripts; a Python file with no covering test uses the
 /// short `py_compile` source check instead of the long inline test harness.
@@ -4242,7 +4259,7 @@ fn has_python_tests_for(root: &Path, file: &Path, start: &str) -> bool {
     if is_python_test_name(name) {
         return true;
     }
-    let relative = file.strip_prefix(root).unwrap_or(file);
+    let relative = python_relative(root, file);
     let stem = relative
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -4275,25 +4292,26 @@ impl rheo_reason::adapter::CodeAdapter for PythonAdapter {
     }
 
     fn test_command(&self, root: &std::path::Path, file: &std::path::Path) -> Option<String> {
-        let in_tests = file
-            .strip_prefix(root)
-            .map(|relative| {
-                relative
-                    .components()
-                    .next()
-                    .is_some_and(|part| part.as_os_str() == "tests")
-            })
-            .unwrap_or(false);
+        let relative = python_relative(root, file);
+        let in_tests = relative
+            .components()
+            .next()
+            .is_some_and(|part| part.as_os_str() == "tests");
+        let parent_start = relative
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty() && *parent != Path::new("."))
+            .and_then(|parent| parent.to_str());
         let start = if in_tests || root.join("tests").is_dir() {
-            "tests"
+            "tests".to_string()
+        } else if parent_start.is_some_and(|start| has_python_tests_for(root, file, start)) {
+            parent_start.unwrap_or(".").to_string()
         } else {
-            "."
+            ".".to_string()
         };
-        if !has_python_tests_for(root, file, start) {
-            let relative = file.strip_prefix(root).unwrap_or(file);
-            return Some(py_compile_command(relative));
+        if !has_python_tests_for(root, file, &start) {
+            return Some(py_compile_command(&relative));
         }
-        Some(py_test_command(start))
+        Some(py_test_command(&start))
     }
 
     fn syntax_check(&self, source: &str) -> Result<(), String> {
@@ -4437,6 +4455,30 @@ mod tests {
             .expect("command");
         assert!(command.contains("unittest discover"), "{command}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn python_oracle_uses_the_nested_project_directory_as_start() {
+        use rheo_reason::adapter::CodeAdapter;
+        let root = std::env::temp_dir().join(format!("rheo-py-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let app = root.join("py-app");
+        std::fs::create_dir_all(&app).expect("app dir");
+        std::fs::write(app.join("math_ops.py"), "def total(values):\n    return sum(values)\n")
+            .expect("script");
+        std::fs::write(
+            app.join("test_math_ops.py"),
+            "import unittest\nimport math_ops\n\nclass T(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(math_ops.total([1, 2]), 3)\n",
+        )
+        .expect("test");
+        let command = ADAPTER
+            .test_command(&root, &app.join("math_ops.py"))
+            .expect("command");
+        assert!(
+            command.contains("unittest discover -s py-app -p 'test*.py'"),
+            "{command}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

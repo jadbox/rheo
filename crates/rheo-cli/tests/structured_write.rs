@@ -102,6 +102,22 @@ fn a_non_structured_extension_refuses_by_name() {
 
 
 #[test]
+fn a_structured_preview_shows_the_text_diff_and_real_line_delta() {
+    let file = fixture("json-preview", "config.json", "{\"a\":1}\n");
+    let (ok, stdout, stderr) = run(&file, &["--content", "{\"a\":2}\n", "--json"]);
+    assert!(ok, "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("json");
+    assert_eq!(value["status"], "preview", "{value}");
+    assert!(
+        value["diff"].as_str().is_some_and(|diff| diff.contains("+{\"a\":2}")),
+        "{value}"
+    );
+    assert_eq!(value["report"]["diff_summary"]["added"], 1, "{value}");
+    assert_eq!(value["report"]["diff_summary"]["removed"], 1, "{value}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\":1}\n");
+}
+
+#[test]
 fn a_cli_json_structured_write_includes_the_report() {
     let file = fixture("json-report", "config.json", "{\"a\":1}\n");
     let (ok, stdout, stderr) = run(
