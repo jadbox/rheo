@@ -487,3 +487,32 @@
     FOLIO validation CLI preserved: **98/204 correct (47.5%)**, 78
     `UNCERTAIN` mismatches (**0 wrong definite `TRUE`/`FALSE`**), 28 refusals.
     MCP and service restarted.
+
+- `[x]` **V4.23 — ProofWriter adapter and proof-certificate replay.** Add
+  `rheo-reason::proofwriter` accepting flexible ProofWriter JSONL (`theory`
+  strings, arrays, or facts/rules objects; `question`; `answer`
+  True/False/Unknown; optional string/list/object `proof`). Map theory and
+  question through the first-order local-frame reader, emit deterministic
+  `ProofCertificate`s carrying spans, typed frames, reading provenance,
+  missing links, and official proof steps, and replay by recomputing the
+  certificate and checking every atom/guard frame/span path. Add binary
+  `rheo-proofwriter <jsonl>` and `evaluate_jsonl_file`. No corpus is embedded.
+  - **Evidence.** `proofwriter::tests::*` **2 passed** (4-example synthetic
+    JSONL: True/False/Unknown, theory array, official proofs, replay of all
+    certificates, tamper rejection, wrong-answer classification, named
+    refusal); `cargo run -p rheo-reason --bin rheo-proofwriter -- <sample>`
+    reports `2/2 correct, 0 wrong, 0 refused, 2 replayed`; clippy
+    `-D warnings` clean. FOLIO validation preserved at V4.22's **98/204
+    correct**, **0 wrong definite**.
+
+- `[x]` **V4.24 — Self-dogfood suite over Rheo’s docs and code.** Add
+  `crates/rheo-cli/tests/self_dogfood.rs`:
+  - attested prose cases extract exact quotes from `docs/whitepaper.md` and
+    `docs/testing.md`, verify the source line, evaluate with
+    `evaluate_document`, and require reading/frame provenance for every atom;
+  - a Rust code case finds `flatten_proof_value` in
+    `crates/rheo-reason/src/proofwriter.rs`, checks its source span, and runs
+    `rheo_rust::ADAPTER.explain` twice for deterministic replay.
+  - **Evidence.** `cargo test -p rheo-cli --test self_dogfood` **2 passed**;
+    missing files, missing quotes, or missing spans fail by assertion; clippy
+    clean; MCP and service restarted.

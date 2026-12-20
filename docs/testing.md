@@ -86,6 +86,27 @@ releases. The `report` scan (~4 min) is a separate bottleneck (LSP references
 per contract node), not a test; treat a scan as a scheduled measurement, not an
 edit-loop step.
 
+## ProofWriter adapter and self-dogfood suite
+
+The local-frame ProofWriter adapter reads local JSONL records without embedding
+a corpus. Each record is mapped through the first-order local-frame reader; a
+certificate carries spans, frames, reading provenance, missing links, and the
+official proof text. Certificate replay re-evaluates the example and checks
+every atom/guard frame/span path.
+
+```bash
+cargo run -p rheo-reason --bin rheo-proofwriter -- /path/to/proofwriter.jsonl
+cargo test -p rheo-reason --lib proofwriter
+```
+
+The self-dogfood suite runs Rheo over its own docs and Rust source: quotes are
+checked against the live files, evaluated with reading/frame provenance, and an
+own Rust function is explained deterministically with its source span.
+
+```bash
+cargo test -p rheo-cli --test self_dogfood
+```
+
 ## OpenAI service probe
 
 [`scripts/openai-probe.py`](../scripts/openai-probe.py) is the reusable smoke
