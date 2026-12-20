@@ -583,18 +583,25 @@ fn positions_outside_quotes(text: &str, needle: &str) -> Vec<usize> {
     let mut at = 0usize;
     while at < chars.len() {
         let (byte_at, ch) = chars[at];
+        let previous = at
+            .checked_sub(1)
+            .and_then(|index| chars.get(index))
+            .map(|(_, ch)| *ch);
+        let next = chars.get(at + 1).map(|(_, ch)| *ch);
         if matches!(ch, '\'' | '"') {
             match quote {
-                Some(open) if open == ch => quote = None,
-                None => {
-                    let previous = at
-                        .checked_sub(1)
-                        .and_then(|index| chars.get(index))
-                        .map(|(_, ch)| *ch);
-                    let next = chars.get(at + 1).map(|(_, ch)| *ch);
-                    let apostrophe = ch == '\''
+                Some(open) if open == ch => {
+                    let contraction = ch == '\''
                         && previous.is_some_and(|ch| ch.is_alphanumeric())
                         && next.is_some_and(|ch| ch.is_alphanumeric());
+                    if !contraction {
+                        quote = None;
+                    }
+                }
+                None => {
+                    // A single quote after a word is an apostrophe/possessive
+                    // (`dinosaurs' diet`, `it's`), not an opening quote.
+                    let apostrophe = ch == '\'' && previous.is_some_and(|ch| ch.is_alphanumeric());
                     if !apostrophe {
                         quote = Some(ch);
                     }
@@ -847,6 +854,20 @@ fn parse_formula_depth(input: &str, depth: usize) -> Result<Formula, String> {
     Ok(Formula::Atom(canonical_atom(&text)?))
 }
 
+fn starts_consequent_frame(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with('\'')
+        || text.starts_with('"')
+        || strip_prefixes(text, POSITIVE_PREFIXES).is_some()
+        || strip_prefixes(text, NEGATIVE_PREFIXES).is_some()
+        || strip_prefix_ci(text, "those that suggest ").is_some()
+        || strip_prefix_ci(text, "those who suggest ").is_some()
+        || strip_claim_frame(text).is_some()
+        || ["the statement", "the claim", "the notion", "the idea"]
+            .iter()
+            .any(|prefix| strip_prefix_ci(text, prefix).is_some())
+}
+
 fn parse_conditional(text: &str, depth: usize) -> Result<Option<Formula>, String> {
     let frame = |condition: &str, consequent: &str| -> Result<Formula, String> {
         let condition = parse_formula_depth(condition, depth + 1)?;
@@ -937,13 +958,20 @@ fn parse_conditional(text: &str, depth: usize) -> Result<Option<Formula>, String
         }
         let cuts: Vec<usize> = positions_outside_quotes(rest, ", ");
         let mut valid = Vec::new();
+        let mut cued = Vec::new();
         for at in cuts.into_iter().rev() {
             let condition = rest[..at].trim();
             let consequent = rest[at + 2..].trim();
             let condition = strip_suffix_ci(condition, " is true").unwrap_or(condition);
             if let Ok(formula) = frame(condition, consequent) {
+                if starts_consequent_frame(consequent) {
+                    cued.push(formula.clone());
+                }
                 valid.push(formula);
             }
+        }
+        if let Some(formula) = unique(cued)? {
+            return Ok(Some(formula));
         }
         if let Some(formula) = unique(valid)? {
             return Ok(Some(formula));
@@ -970,6 +998,45 @@ fn parse_conditional(text: &str, depth: usize) -> Result<Option<Formula>, String
         }
     }
     Ok(None)
+}
+
+fn matching_correlative_or(text: &str) -> Option<usize> {
+    let eithers: Vec<usize> = positions_outside_quotes(text, "either ")
+        .into_iter()
+        .filter(|at| {
+            text[..*at]
+                .chars()
+                .next_back()
+                .is_none_or(|ch| !ch.is_alphanumeric())
+        })
+        .collect();
+    let ors = positions_outside_quotes(text, " or ");
+    let mut depth = 0usize;
+    let mut either_index = 0usize;
+    let mut or_index = 0usize;
+    while either_index < eithers.len() || or_index < ors.len() {
+        let next_either = eithers.get(either_index).copied();
+        let next_or = ors.get(or_index).copied();
+        match (next_either, next_or) {
+            (Some(either), Some(or)) if either < or => {
+                depth += 1;
+                either_index += 1;
+            }
+            (Some(_), None) => {
+                depth += 1;
+                either_index += 1;
+            }
+            (_, Some(or)) => {
+                if depth == 0 {
+                    return Some(or);
+                }
+                depth -= 1;
+                or_index += 1;
+            }
+            (None, None) => break,
+        }
+    }
+    None
 }
 
 fn parse_disjunction(text: &str, depth: usize) -> Result<Option<Formula>, String> {
@@ -1022,6 +1089,16 @@ fn parse_disjunction(text: &str, depth: usize) -> Result<Option<Formula>, String
         return candidate(rest, ", or ");
     }
     if let Some(rest) = strip_prefix_ci(text, "either ") {
+        if let Some(at) = matching_correlative_or(rest) {
+            let left = rest[..at].trim();
+            let right = rest[at + " or ".len()..].trim();
+            if !left.is_empty()
+                && !right.is_empty()
+                && let Ok(formula) = disjoin(left, right)
+            {
+                return Ok(Some(formula));
+            }
+        }
         return candidate(rest, " or ");
     }
     Ok(None)
@@ -1118,6 +1195,28 @@ mod tests {
         assert_eq!(outcome.truth, Truth::True);
         let text = "The claim that the bell is either ringing, buzzing or silent is true.";
         let outcome = evaluate_document(text, "The bell is either ringing, buzzing or silent.").unwrap();
+        assert_eq!(outcome.truth, Truth::True);
+    }
+
+    #[test]
+    fn possessive_apostrophe_does_not_hide_conditional_marker() {
+        let text = "When dinosaurs' diet is known is true, it follows that if it rains, then the ground is wet.\nDinosaurs' diet is known.";
+        let outcome =
+            evaluate_document(text, "If it rains then the ground is wet.").expect("conditional");
+        assert_eq!(outcome.truth, Truth::True);
+    }
+
+    #[test]
+    fn comma_conditional_prefers_quoted_consequent_over_condition_lists() {
+        let text = "Whenever it is true that gems include garnet, pyroxene, and organic stones, 'the lamp is on' is true.\nGems include garnet, pyroxene, and organic stones.";
+        let outcome = evaluate_document(text, "The lamp is on.").expect("quoted consequent");
+        assert_eq!(outcome.truth, Truth::True);
+    }
+
+    #[test]
+    fn correlative_either_matches_outer_or_across_nested_either() {
+        let text = "It is a fact that either either the lamp is on or the door is open or the window is open.\nThe claim that either the lamp is on or the door is open has no merit.";
+        let outcome = evaluate_document(text, "The window is open.").expect("nested either");
         assert_eq!(outcome.truth, Truth::True);
     }
 

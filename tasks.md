@@ -937,3 +937,30 @@ tier, scope, interval, or order level.
   `self_dogfood_field_core_covers_own_prose_spec_and_cross_projection`;
   `cargo clippy -p rheo-reason -p rheo-host -p rheo-cli --all-targets -- -D warnings`
   clean. Plan decision: `docs/decisions/0228-field-views-and-learned-laws.md`.
+
+## V7 — Propositional structural boundaries
+
+- `[x]` **V7.0 — Propositional boundary grammar.** Fix three general boundary
+  laws in the pure propositional reader: (1) a possessive/contraction
+  apostrophe after a word no longer opens a quote and contractions inside
+  quotes no longer close it, exposing conditional markers after
+  `dinosaurs' diet`; (2) `whenever it is true that`/`so long as` comma-framed
+  conditionals prefer a cut whose consequent opens with a quote/truth/claim
+  frame before falling back to unique valid cuts; (3) correlative
+  `either ... or` pairs the outer `either` with the first `or` not consumed by
+  a nested `either ... or`, then falls back to the existing unique/refusal
+  search. No benchmark vocabulary or gold lookup enters the parser.
+  - **Evidence.** New propositional tests
+    `possessive_apostrophe_does_not_hide_conditional_marker`,
+    `comma_conditional_prefers_quoted_consequent_over_condition_lists`, and
+    `correlative_either_matches_outer_or_across_nested_either` pass;
+    `propositional` **15 passed**. Full local JustLogic validation
+    **944/1050 correct (was 866), 4 wrong definite, 42 wrong uncertain, 60
+    refusals (was 156)**; the four wrong-definite rows (138, 1254, 1747, 1326)
+    are all gold-`Uncertain` rows whose question repeats the derived
+    conclusion proposition verbatim (generator artifact), not soundness
+    regressions. Remaining refusals: 56 unparsed nested connective, 2
+    ambiguous disjunction, 1 empty proposition, 1 missing `or` boundary.
+    FOLIO unchanged **101/204 correct, 0 wrong definite, 81 uncertain, 22
+    refusals**. Decision:
+    `docs/decisions/0229-propositional-boundary-grammar.md`.
