@@ -162,6 +162,7 @@ impl CrossLedger {
         self.nodes.values().collect()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn insert_word(
         &mut self,
         projection: Projection,
