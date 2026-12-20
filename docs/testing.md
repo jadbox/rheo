@@ -109,6 +109,14 @@ cargo run -p rheo-reason --bin rheo-proofwriter -- --closed-world /path/to/proof
 cargo test -p rheo-reason --lib proofwriter
 ```
 
+The order-field carrier (`rheo-reason::field`) stores one content-addressed
+`Cell` per distinction, merges repeated support spans on one form, lowers to
+the shared rooted `DistinctionGrid`, and replays an append-only
+`Observe`/`Admit`/`Retract` movement. `Outcome` formula readings store these
+cells and project `Spec` from them; `field::tests::*` and
+`first_order::tests::formula_readings_are_field_cells_projected_to_specs`
+cover the carrier and projection.
+
 First-order relative clauses use one guard law: a relative predicate is
 admitted only when it is subject-relative (`animals that are extinct`) and its
 guard composes with the object's class guard; explicit-subject/object-gap

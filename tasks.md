@@ -777,3 +777,52 @@
     refused → uncertain, row 143 refused → uncertain but gold true); ProofWriter
     dev slice open-world **181/199** (18 NAF-dependent), closed-world
     **199/199**, 0 refused, 199 replayed — unchanged.
+
+## V5 — The Order Field
+
+Plan decision: [`docs/decisions/0227-order-field.md`](./docs/decisions/0227-order-field.md).
+One carrier, one movement, one law, many projections: extend the order law
+from forms/rules/code to the whole semantic core without flattening polarity,
+tier, scope, interval, or order level.
+
+- `[x]` **V5.0 — The Order Field carrier (`Formula` → cells → `Spec` pilot).**
+  Add decision 0227 and `rheo-reason::field`: content-addressed `Cell`
+  (`path`, `label`, `contact`, `polarity`, `tier`, `scope`, `support`),
+  support-excluded identity, `Cell::grid()` lowering to `DistinctionGrid` with
+  qualifier-sensitive contact, append-only `Field` movement
+  (`Observe`/`Admit`/`Retract`), replay, and digest. Route `Outcome` formula
+  projections through cells: `OutcomeForm` stores claim label plus cells;
+  `Outcome::argument_specs` re-spans cells and projects `Spec` from them.
+  Falsifiers: `field::tests::*` (support merge on repeated observation, named
+  retraction/replay, rooted prefix-closed qualifier-sensitive grid);
+  `first_order::tests::formula_readings_are_field_cells_projected_to_specs`;
+  first-order **41**, `cross_ledger` **6**, `rheo-host cross_answer` **2**,
+  `self_dogfood` **5**, clippy `-D warnings` clean; FOLIO **100/204 correct,
+  0 wrong definite**; ProofWriter open **181/199** (18 NAF-dependent), closed
+  **199/199**, 0 refused, 199 replayed.
+
+- `[ ]` **V5.1 — Express one parser law as an admitted enfoldment.** Pilot the
+  V4.39 relative guard as field data: one enfoldment/guard cell projects once
+  to the formula reading, `Spec`, proof, and cross-projection; masking it
+  changes a digest or reports `advisory`. Falsifiers: relative-guard tests,
+  first-order, FOLIO `0 wrong definite`, ProofWriter.
+
+- `[ ]` **V5.2 — One proof/witness carrier.** Move first-order tableau/readings
+  onto the shared proof/witness/field events; the tableau stays a search
+  strategy, not a second semantic store. Falsifiers: proof replay,
+  first-order, ProofWriter replay.
+
+- `[ ]` **V5.3 — Cross-ledger as field projection.** Replace
+  `SemanticClaimNode`/`CrossLedger` storage with field cells/projections; keep
+  cross-projection joins on the same order law and stale replay refusal.
+  Falsifiers: `cross_ledger` **6**, `cross_answer` **2**, `self_dogfood` **5**.
+
+- `[ ]` **V5.4 — One active-information delta.** One mask/project/compare-digest
+  law for readings, frames, connectors, plans, tests, and answers; only changed
+  digests are causal. Falsifiers: `cross_answer`, `order_plan`, `form_order`
+  mask tests.
+
+- `[ ]` **V5.5 — Parser/frame laws as data.** Move open-class construction
+  branches into admitted enfoldments/construction tables; surface adapters
+  propose only. Falsifiers: constructor ablation, benchmark gates with zero
+  wrong definite answers, replay from the field.

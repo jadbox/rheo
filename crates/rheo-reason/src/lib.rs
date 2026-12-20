@@ -46,6 +46,7 @@ pub mod error;
 pub mod evidence;
 pub mod factoring;
 pub mod feature;
+pub mod field;
 pub mod first_order;
 pub mod fold;
 pub mod form;

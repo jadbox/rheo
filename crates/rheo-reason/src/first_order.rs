@@ -11,6 +11,7 @@
 //! carry typed frame, rule, and span provenance from the whole-argument
 //! prepass through each parse.
 
+use crate::field::{Cell, CellSpan, Polarity, Support};
 use crate::local_frame::{
     AmbiguityKind, ConstructorStage, FrameConstructorKind, FrameProvenance, LocalFrameLedger,
     MissingLink, MissingLinkKind, RawFrameKind, RawFrameRule, ReadingProvenance, RelationDirection,
@@ -80,7 +81,10 @@ pub struct ClaimFact {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutcomeForm {
     pub line: Option<usize>,
-    pub spec: Spec,
+    pub claim: String,
+    /// The canonical carrier of one source reading. `argument_specs` projects
+    /// `Spec` from these cells rather than storing a second semantic copy.
+    pub cells: Vec<Cell>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -256,14 +260,14 @@ impl Outcome {
             .iter()
             .map(|form| {
                 let line = form.line.unwrap_or(0);
-                let mut spec = form.spec.clone();
-                for effect in &mut spec.effects {
-                    effect.span = Span {
-                        source: source.to_string(),
-                        line,
-                    };
-                }
-                spec
+                let cells: Vec<Cell> = form
+                    .cells
+                    .iter()
+                    .cloned()
+                    .map(|cell| cell.respan(source, line))
+                    .collect();
+                formula_spec_from_cells(&form.claim, &cells)
+                    .expect("formula field cells always project to a spec")
             })
             .collect()
     }
@@ -291,28 +295,86 @@ fn formula_atom_label(atom: &Atom, frame: Option<&FrameProvenance>) -> String {
     }
 }
 
-fn structural_effect(
-    kind: &'static str,
+#[allow(clippy::too_many_arguments)]
+fn formula_effect_cells(
+    index: usize,
+    kind: &str,
     form: &str,
     subject: String,
     relation: &str,
     object: String,
     binders: &str,
     span: &Span,
-) -> Effect {
-    Effect {
-        kind,
-        subject,
-        relation: relation.to_string(),
-        object,
-        declaration: String::new(),
-        form: form.to_string(),
-        binders: binders.to_string(),
-        span: span.clone(),
+) -> Vec<Cell> {
+    let polarity = if kind == "negation" || kind.starts_with("negated_") {
+        Polarity::Negative
+    } else {
+        Polarity::Positive
+    };
+    let support = Support {
+        spans: vec![CellSpan::new(span.source.clone(), span.line)],
+        premises: Vec::new(),
+        rule: None,
+    };
+    let fields = [
+        ("kind", kind.to_string()),
+        ("subject", subject),
+        ("relation", relation.to_string()),
+        ("object", object),
+        ("declaration", String::new()),
+        ("form", form.to_string()),
+        ("binders", binders.to_string()),
+    ];
+    fields
+        .into_iter()
+        .map(|(field, value)| {
+            Cell::new(
+                vec!["effect".to_string(), index.to_string(), field.to_string()],
+                value,
+            )
+            .with_polarity(polarity)
+            .with_support(support.clone())
+        })
+        .collect()
+}
+
+struct FormulaProjection {
+    cells: Vec<Cell>,
+    next_effect: usize,
+}
+
+impl FormulaProjection {
+    fn new() -> Self {
+        Self {
+            cells: Vec::new(),
+            next_effect: 0,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push(
+        &mut self,
+        kind: &str,
+        form: &str,
+        subject: String,
+        relation: &str,
+        object: String,
+        binders: &str,
+        span: &Span,
+    ) {
+        let index = self.next_effect;
+        self.next_effect += 1;
+        self.cells.extend(formula_effect_cells(
+            index, kind, form, subject, relation, object, binders, span,
+        ));
     }
 }
 
-fn push_guard_effects(effects: &mut Vec<Effect>, frame: Option<&FrameProvenance>, span: &Span) {
+fn push_guard_effects(
+    projection: &mut FormulaProjection,
+    frame: Option<&FrameProvenance>,
+    span: &Span,
+) {
     let Some(frame) = frame else {
         return;
     };
@@ -321,7 +383,7 @@ fn push_guard_effects(effects: &mut Vec<Effect>, frame: Option<&FrameProvenance>
             .rsplit_once(':')
             .map(|(_, tail)| tail)
             .unwrap_or(guard.as_str());
-        effects.push(structural_effect(
+        projection.push(
             "guard",
             "",
             claim_identifier(guard_label),
@@ -329,7 +391,7 @@ fn push_guard_effects(effects: &mut Vec<Effect>, frame: Option<&FrameProvenance>
             String::new(),
             "",
             span,
-        ));
+        );
     }
 }
 
@@ -338,10 +400,10 @@ fn push_atom_effects(
     negated: bool,
     frames: &[FrameProvenance],
     span: &Span,
-    effects: &mut Vec<Effect>,
+    projection: &mut FormulaProjection,
 ) -> String {
     let frame = frames.iter().find(|frame| frame.key == atom.predicate);
-    push_guard_effects(effects, frame, span);
+    push_guard_effects(projection, frame, span);
     let label = formula_atom_label(atom, frame);
     let subject = atom.args.first().map(formula_term).unwrap_or_default();
     let arity = atom.args.len().max(frame.map_or(0, |frame| frame.arity));
@@ -351,15 +413,7 @@ fn push_atom_effects(
         } else {
             "predicate"
         };
-        effects.push(structural_effect(
-            kind,
-            "",
-            subject.clone(),
-            "is",
-            label.clone(),
-            "",
-            span,
-        ));
+        projection.push(kind, "", subject.clone(), "is", label.clone(), "", span);
         if negated {
             format!("{subject} is not {label}")
         } else {
@@ -383,15 +437,7 @@ fn push_atom_effects(
         } else {
             "relation"
         };
-        effects.push(structural_effect(
-            kind,
-            "",
-            subject.clone(),
-            &label,
-            object.clone(),
-            "",
-            span,
-        ));
+        projection.push(kind, "", subject.clone(), &label, object.clone(), "", span);
         if negated {
             format!("{subject} not {label} {object}")
         } else {
@@ -404,29 +450,21 @@ fn push_formula_effects(
     formula: &Formula,
     frames: &[FrameProvenance],
     span: &Span,
-    effects: &mut Vec<Effect>,
+    projection: &mut FormulaProjection,
 ) -> String {
     match formula {
-        Formula::Atom(atom) => push_atom_effects(atom, false, frames, span, effects),
+        Formula::Atom(atom) => push_atom_effects(atom, false, frames, span, projection),
         Formula::Not(inner) => {
             if let Formula::Atom(atom) = inner.as_ref() {
-                push_atom_effects(atom, true, frames, span, effects)
+                push_atom_effects(atom, true, frames, span, projection)
             } else {
-                effects.push(structural_effect(
-                    "negation",
-                    "",
-                    String::new(),
-                    "",
-                    String::new(),
-                    "",
-                    span,
-                ));
-                let text = push_formula_effects(inner, frames, span, effects);
+                projection.push("negation", "", String::new(), "", String::new(), "", span);
+                let text = push_formula_effects(inner, frames, span, projection);
                 format!("not {text}")
             }
         }
         Formula::And(items) => {
-            effects.push(structural_effect(
+            projection.push(
                 "conjunction",
                 "n_ary",
                 items.len().to_string(),
@@ -434,10 +472,10 @@ fn push_formula_effects(
                 String::new(),
                 "",
                 span,
-            ));
+            );
             let texts: Vec<String> = items
                 .iter()
-                .map(|item| push_formula_effects(item, frames, span, effects))
+                .map(|item| push_formula_effects(item, frames, span, projection))
                 .collect();
             if texts.is_empty() {
                 "true".to_string()
@@ -446,7 +484,7 @@ fn push_formula_effects(
             }
         }
         Formula::Or(items) => {
-            effects.push(structural_effect(
+            projection.push(
                 "disjunction",
                 "n_ary",
                 items.len().to_string(),
@@ -454,10 +492,10 @@ fn push_formula_effects(
                 String::new(),
                 "",
                 span,
-            ));
+            );
             let texts: Vec<String> = items
                 .iter()
-                .map(|item| push_formula_effects(item, frames, span, effects))
+                .map(|item| push_formula_effects(item, frames, span, projection))
                 .collect();
             if texts.is_empty() {
                 "false".to_string()
@@ -466,7 +504,7 @@ fn push_formula_effects(
             }
         }
         Formula::Implies(left, right) => {
-            effects.push(structural_effect(
+            projection.push(
                 "implication",
                 "if_then",
                 String::new(),
@@ -474,13 +512,13 @@ fn push_formula_effects(
                 String::new(),
                 "",
                 span,
-            ));
-            let left_text = push_formula_effects(left, frames, span, effects);
-            let right_text = push_formula_effects(right, frames, span, effects);
+            );
+            let left_text = push_formula_effects(left, frames, span, projection);
+            let right_text = push_formula_effects(right, frames, span, projection);
             format!("if {left_text} then {right_text}")
         }
         Formula::Forall(binder, body) => {
-            effects.push(structural_effect(
+            projection.push(
                 "forall",
                 "quantifier",
                 String::new(),
@@ -488,12 +526,12 @@ fn push_formula_effects(
                 String::new(),
                 binder,
                 span,
-            ));
-            let body_text = push_formula_effects(body, frames, span, effects);
+            );
+            let body_text = push_formula_effects(body, frames, span, projection);
             format!("every {binder}: {body_text}")
         }
         Formula::Exists(binder, body) => {
-            effects.push(structural_effect(
+            projection.push(
                 "exists",
                 "quantifier",
                 String::new(),
@@ -501,21 +539,121 @@ fn push_formula_effects(
                 String::new(),
                 binder,
                 span,
-            ));
-            let body_text = push_formula_effects(body, frames, span, effects);
+            );
+            let body_text = push_formula_effects(body, frames, span, projection);
             format!("some {binder}: {body_text}")
         }
     }
 }
 
-fn formula_spec(formula: &Formula, frames: &[FrameProvenance], line: usize) -> Spec {
+fn formula_projection(
+    formula: &Formula,
+    frames: &[FrameProvenance],
+    line: usize,
+) -> (String, Vec<Cell>) {
     let span = Span {
         source: String::new(),
         line,
     };
-    let mut effects = Vec::new();
-    let claim = push_formula_effects(formula, frames, &span, &mut effects);
-    Spec { claim, effects }
+    let mut projection = FormulaProjection::new();
+    let claim = push_formula_effects(formula, frames, &span, &mut projection);
+    (claim, projection.cells)
+}
+
+fn formula_effect_kind(kind: &str) -> Result<&'static str, String> {
+    match kind {
+        "guard" => Ok("guard"),
+        "predicate" => Ok("predicate"),
+        "negated_predicate" => Ok("negated_predicate"),
+        "relation" => Ok("relation"),
+        "negated_relation" => Ok("negated_relation"),
+        "negation" => Ok("negation"),
+        "conjunction" => Ok("conjunction"),
+        "disjunction" => Ok("disjunction"),
+        "implication" => Ok("implication"),
+        "forall" => Ok("forall"),
+        "exists" => Ok("exists"),
+        other => Err(format!("unknown formula effect kind `{other}`")),
+    }
+}
+
+#[derive(Default)]
+struct FormulaEffectFields {
+    values: std::collections::BTreeMap<String, String>,
+    span: Option<Span>,
+}
+
+fn formula_spec_from_cells(claim: &str, cells: &[Cell]) -> Result<Spec, String> {
+    let mut effects: std::collections::BTreeMap<usize, FormulaEffectFields> =
+        std::collections::BTreeMap::new();
+    for cell in cells {
+        if cell.path.len() != 3 || cell.path[0] != "effect" {
+            return Err(format!(
+                "formula cell has non-effect path `{:?}`",
+                cell.path
+            ));
+        }
+        let index: usize = cell.path[1]
+            .parse()
+            .map_err(|_| format!("formula cell has invalid effect index `{}`", cell.path[1]))?;
+        let entry = effects.entry(index).or_default();
+        entry
+            .values
+            .insert(cell.path[2].clone(), cell.label.clone());
+        if entry.span.is_none()
+            && let Some(span) = cell.support.spans.first()
+        {
+            entry.span = Some(Span {
+                source: span.source.clone(),
+                line: span.line,
+            });
+        }
+    }
+    let mut out = Vec::with_capacity(effects.len());
+    for (expected, (index, mut fields)) in effects.into_iter().enumerate() {
+        if index != expected {
+            return Err(format!(
+                "formula effect index gap: expected {expected}, found {index}"
+            ));
+        }
+        if fields.values.len() != 7 {
+            return Err(format!(
+                "formula effect {index} has {} fields, expected 7",
+                fields.values.len()
+            ));
+        }
+        let kind = fields
+            .values
+            .remove("kind")
+            .ok_or_else(|| format!("formula effect {index} missing kind"))?;
+        let kind = formula_effect_kind(&kind)?;
+        let subject = fields.values.remove("subject").unwrap_or_default();
+        let relation = fields.values.remove("relation").unwrap_or_default();
+        let object = fields.values.remove("object").unwrap_or_default();
+        let declaration = fields.values.remove("declaration").unwrap_or_default();
+        let form = fields.values.remove("form").unwrap_or_default();
+        let binders = fields.values.remove("binders").unwrap_or_default();
+        if !fields.values.is_empty() {
+            return Err(format!("formula effect {index} has unknown fields"));
+        }
+        let span = fields
+            .span
+            .ok_or_else(|| format!("formula effect {index} has no span"))?;
+        out.push(Effect {
+            kind,
+            subject,
+            relation,
+            object,
+            declaration,
+            form,
+            binders,
+            span,
+        });
+    }
+    Ok(Spec {
+        claim: claim.to_string(),
+        effects: out,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -7554,16 +7692,20 @@ fn evaluate_document_inner(
     let mut argument_forms = Vec::new();
     for (line, readings) in &source_premise_readings {
         for formula in readings {
+            let (claim, cells) = formula_projection(formula, &frames, *line);
             argument_forms.push(OutcomeForm {
                 line: Some(*line),
-                spec: formula_spec(formula, &frames, *line),
+                claim,
+                cells,
             });
         }
     }
     for formula in &query_readings {
+        let (claim, cells) = formula_projection(formula, &frames, 0);
         argument_forms.push(OutcomeForm {
             line: None,
-            spec: formula_spec(formula, &frames, 0),
+            claim,
+            cells,
         });
     }
     let frame_words: BTreeMap<&str, &[String]> = frames
@@ -8505,6 +8647,63 @@ mod tests {
             form.effects.iter().any(
                 |effect| effect.kind == "predicate" && effect.object == "dependent_on_caffeine"
             )
+        );
+    }
+
+    #[test]
+    fn formula_readings_are_field_cells_projected_to_specs() {
+        let outcome = evaluate_document("Every cat is an animal.", "Every cat is an animal.")
+            .expect("universal");
+        assert!(!outcome.argument_forms.is_empty());
+        for form in &outcome.argument_forms {
+            assert!(!form.cells.is_empty());
+            for cell in &form.cells {
+                assert_eq!(cell.path.first().map(String::as_str), Some("effect"));
+                let grid = cell.grid();
+                assert!(grid.is_rooted() && grid.is_prefix_closed());
+            }
+        }
+        let specs = outcome.argument_specs("doc.md");
+        let forall = specs
+            .iter()
+            .find(|spec| {
+                spec.effects
+                    .first()
+                    .is_some_and(|effect| effect.kind == "forall")
+            })
+            .expect("forall spec");
+        assert!(
+            forall.key().contains("predicate|x|is|cat"),
+            "{}",
+            forall.key()
+        );
+        assert!(
+            forall.key().contains("predicate|x|is|animal"),
+            "{}",
+            forall.key()
+        );
+        assert!(
+            forall
+                .effects
+                .iter()
+                .all(|effect| effect.span.source == "doc.md")
+        );
+        let form = outcome
+            .argument_forms
+            .iter()
+            .find(|form| form.claim.starts_with("every"))
+            .expect("formula form");
+        assert!(form.cells.iter().any(|cell| {
+            cell.path.get(2).map(String::as_str) == Some("kind")
+                && cell.label == "forall"
+                && cell.polarity == Polarity::Positive
+        }));
+        assert!(
+            form.cells.iter().all(|cell| cell
+                .support
+                .spans
+                .iter()
+                .all(|span| span.source.is_empty()))
         );
     }
 
