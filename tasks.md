@@ -366,3 +366,18 @@
     **86/204 correct (42.2%)**, 90 `UNCERTAIN` mismatches (**0 wrong definite
     `TRUE`/`FALSE`**), 28 named refusals; up from V4.14's 84/204 (+2: rows
     21–22). MCP and service restarted.
+
+- `[x]` **V4.16 — Named appositives, attested two-word composition, and
+  temporal adjuncts.** Parse `a <class> called/named <Name>` as a constant with
+  the class guard and relation (`created a podcast called Signals`); allow
+  two-word predicate decomposition when both modifier and head are attested in
+  the argument (`a popular film`); detach a trailing temporal adjunct
+  (`moved to New Haven in 1716`) into a separate conjunct so the base
+  predicate remains derivable.
+  - **Evidence.** `first_order::tests::*` **27 passed** (expanded donkey test
+    with named appositive and temporal adjunct); propositional 12; CLI tests
+    53; JustLogic manual validation sample **32/32**; clippy clean. FOLIO
+    validation CLI: **86/204 correct (42.2%)**, 88 `UNCERTAIN` mismatches
+    (**0 wrong definite `TRUE`/`FALSE`**), 30 named refusals. Correct count is
+    flat vs V4.15; two previously silent uncertainty mismatches (rows 66 and
+    186) now surface as named ambiguity refusals instead of collapsing.

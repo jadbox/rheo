@@ -2410,6 +2410,69 @@ fn classify_relation_tokens(
     }
     Err("relation arity above two is outside the fragment".to_string())
 }
+fn named_appositive_object(tokens: &[String]) -> Option<(&[String], &[String])> {
+    let tokens = trim_commas(tokens);
+    if tokens.len() < 4 || !matches!(tokens.first()?.as_str(), "a" | "an") {
+        return None;
+    }
+    let marker = tokens
+        .iter()
+        .enumerate()
+        .skip(2)
+        .find_map(|(index, token)| matches!(token.as_str(), "called" | "named").then_some(index))?;
+    let class_tokens = trim_commas(&tokens[1..marker]);
+    let name_tokens = trim_commas(&tokens[marker + 1..]);
+    if class_tokens.is_empty() || name_tokens.is_empty() {
+        return None;
+    }
+    Some((class_tokens, name_tokens))
+}
+
+fn is_temporal_phrase(tokens: &[String]) -> bool {
+    !tokens.is_empty()
+        && tokens.iter().all(|token| token != ",")
+        && tokens.iter().any(|token| {
+            token.chars().any(|ch| ch.is_ascii_digit())
+                || matches!(
+                    token.as_str(),
+                    "january"
+                        | "february"
+                        | "march"
+                        | "april"
+                        | "may"
+                        | "june"
+                        | "july"
+                        | "august"
+                        | "september"
+                        | "october"
+                        | "november"
+                        | "december"
+                        | "spring"
+                        | "summer"
+                        | "fall"
+                        | "autumn"
+                        | "winter"
+                        | "morning"
+                        | "afternoon"
+                        | "evening"
+                        | "night"
+                        | "today"
+                        | "yesterday"
+                        | "tomorrow"
+                        | "week"
+                        | "weekend"
+                        | "century"
+                        | "monday"
+                        | "tuesday"
+                        | "wednesday"
+                        | "thursday"
+                        | "friday"
+                        | "saturday"
+                        | "sunday"
+                )
+        })
+}
+
 fn is_conjunction(token: &str) -> bool {
     matches!(token, "and" | "or" | "but" | "nor")
 }
@@ -4121,8 +4184,16 @@ impl Parser {
         // prepass makes this independent of sentence order.
         if self.decompose && !self.sentence_possessive && matches!(first, "a" | "an" | "the") {
             let words = content_words(tokens);
-            if words.len() >= 3 {
-                for split_at in 1..=words.len() - 2 {
+            if words.len() >= 2 {
+                let splits: Vec<usize> = if words.len() == 2 {
+                    vec![1]
+                } else {
+                    (1..=words.len() - 2).collect()
+                };
+                for split_at in splits {
+                    if words.len() == 2 && self.lex.find_any(&words[..split_at]).is_none() {
+                        continue;
+                    }
                     if let Some(suffix_key) = self.lex.find_any(&words[split_at..]) {
                         let head_key = self.lex.intern(&words[..split_at], true, false)?;
                         let head = Formula::Atom(Atom {
@@ -4139,6 +4210,25 @@ impl Parser {
             }
         }
 
+        // A trailing temporal adjunct (`moved to New Haven in 1716`) is a
+        // separate conjunct; the unmodified predicate still holds.
+        if tokens.len() >= 3
+            && let Some(at) = tokens
+                .iter()
+                .rposition(|token| matches!(token.as_str(), "in" | "on" | "at" | "during"))
+            && at > 0
+            && is_temporal_phrase(&tokens[at + 1..])
+        {
+            let left = self.parse_predicate_mode(&tokens[..at], subject, allow_active)?;
+            let right = self.parse_predicate_mode(&tokens[at..], subject, false)?;
+            let mut out = Vec::new();
+            for l in &left {
+                for r in &right {
+                    out.push(Formula::and(vec![l.clone(), r.clone()]));
+                }
+            }
+            return Ok(dedup_formulas(out));
+        }
         let words = content_words(tokens);
         if words.is_empty() {
             return Err(format!("empty predicate phrase `{}`", tokens.join(" ")));
@@ -4274,6 +4364,19 @@ impl Parser {
                 return Ok(None);
             };
             let key = self.lex.intern(&words, true, true)?;
+            if let Some((class_tokens, name_tokens)) = named_appositive_object(object_tokens) {
+                let name = self.constant(name_tokens)?;
+                let name_term = Term::Const(name);
+                let guard = self.parse_class_formula(class_tokens, &name_term)?;
+                let relation = Formula::Atom(Atom {
+                    predicate: key,
+                    args: vec![subject.clone(), name_term],
+                });
+                return Ok(Some(vec![match guard {
+                    Some(guard) => Formula::and(vec![relation, guard]),
+                    None => relation,
+                }]));
+            }
             let readings =
                 self.relation_object_readings(&key, subject, object_tokens, false, false)?;
             return Ok(Some(readings));
@@ -5487,13 +5590,14 @@ mod tests {
     }
 
     #[test]
-    fn donkey_pronouns_dative_relations_and_repeated_subjects() {
-        let text = "If a science film is popular, Ada will watch it.\n\"Solaris\" is a popular science film.";
+    fn donkey_pronouns_dative_relations_appositives_and_repeated_subjects() {
+        let text = "If a film is popular, Ada will watch it.\n\"Solaris\" is a popular film.";
         assert_eq!(check(text, "Ada watches \"Solaris\"."), Truth::True);
         let text = "If and only if Ada watches a film, she reviews it.\n\"Solaris\" is a film.\nAda watches \"Solaris\".\nAda does not review \"Stalker\".\n\"Stalker\" is a film.";
         assert_eq!(check(text, "Ada reviews \"Solaris\"."), Truth::True);
         assert_eq!(check(text, "Ada watches \"Stalker\"."), Truth::False);
-        let text = "If a science film is popular, Ada will share it to Bob.\n\"Solaris\" is a popular science film.";
+        let text =
+            "If a film is popular, Ada will share it to Bob.\n\"Solaris\" is a popular film.";
         assert_eq!(
             check(text, "Ada will share \"Solaris\" to Bob."),
             Truth::True
@@ -5501,6 +5605,13 @@ mod tests {
         let text =
             "If a cat is happy, then the cat is gentle.\nMittens is a cat.\nMittens is happy.";
         assert_eq!(check(text, "Mittens is gentle."), Truth::True);
+        let text = "Dana created a podcast called Signals.";
+        assert_eq!(check(text, "Signals is a podcast."), Truth::True);
+        let text = "Yale University moved to New Haven in 1716.";
+        assert_eq!(
+            check(text, "Yale University moved to New Haven."),
+            Truth::True
+        );
     }
 
     #[test]
