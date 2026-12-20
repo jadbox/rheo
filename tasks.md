@@ -1049,3 +1049,13 @@ tier, scope, interval, or order level.
   uncertain, 7 refused**; FOLIO **101/204 correct, 0 wrong definite, 81
   uncertain, 22 refusals**; ProofWriter dev **181/199** open, **199/199**
   closed, 199 replayed; `rheo-reason`, `rheo-code`, `rheo-cli` clippy clean.
+
+- `[x]` **V8.3 — Quality polish: no library side effect on missing-path refusal.**
+  Guard the early propositional truth-query probe in `ask_command` so it only
+  parses options when an argument actually contains a truth-value query. A
+  missing explicit path (`explain missing.rs`, `audit missing.py`) now refuses
+  by name without first resolving/printing an implicit library book. Resolves
+  the long-standing MCP test failure
+  `missing_explicit_code_paths_refuse_instead_of_reading_the_library`.
+  Falsifier: `cargo test -p rheo-cli --test mcp` **34 passed**; clippy
+  `-D warnings` clean.

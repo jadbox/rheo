@@ -1337,7 +1337,10 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
-    if let Ok(options) = parse_options(args)
+    if args
+        .iter()
+        .any(|arg| rheo_reason::propositional::truth_query(arg).is_some())
+        && let Ok(options) = parse_options(args)
         && options.constants.is_none()
         && options.map_path.is_none()
         && options.questions.len() == 1
