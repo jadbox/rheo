@@ -2334,6 +2334,16 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                         ),
                     ),
                     (
+                        "active_rules",
+                        plugin_api::Json::array(
+                            outcome
+                                .active_rules
+                                .iter()
+                                .map(|rule| plugin_api::Json::string(rule.clone()))
+                                .collect(),
+                        ),
+                    ),
+                    (
                         "missing_links",
                         plugin_api::Json::array(
                             outcome
@@ -2356,6 +2366,16 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
                                         ),
                                     ])
                                 })
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        "active_rules",
+                        plugin_api::Json::array(
+                            outcome
+                                .active_rules
+                                .iter()
+                                .map(|rule| plugin_api::Json::string(rule.clone()))
                                 .collect(),
                         ),
                     ),

@@ -531,3 +531,23 @@
     correct (48.5%)**, 77 `UNCERTAIN` mismatches (**0 wrong definite
     `TRUE`/`FALSE`**), 28 named refusals; up from V4.24's 98/204 (+1: row 69).
     MCP and service restarted.
+
+- `[x]` **V4.26 — One frame-composition law and active-rule accounting.**
+  Add `ReadingAlgebra` (atom, not, and/all, or, implies, forall, exists,
+  map-not, product-and/or/implies) as the single formula-construction path for
+  frame constructors, conditionals, guards, negation, disjunction/conjunction,
+  and quantifiers. Replace the separate `try_*_frame` methods with one
+  `FRAME_CONSTRUCTORS` table and a stage-dispatched
+  `apply_frame_constructors` / `build_frame_constructor` path for named-role,
+  subject-role, containment, and role-predicate frames. Add
+  `LocalFrameLedger::active_rules`: rules are active only when they appear in
+  emitted reading traces or in frames referenced by those traces; expose
+  `Outcome.active_rules` and CLI JSON `active_rules`.
+  - **Evidence.** `first_order::tests::*` **31 passed** (role/containment test
+    now asserts active rules and constructor-table stages); ProofWriter **2
+    passed**; self-dogfood **2 passed**; CLI `ask` 53 passed; JustLogic manual
+    sample **32/32**; clippy `-D warnings` clean. FOLIO validation CLI preserved:
+    **99/204 correct (48.5%)**, **0 wrong definite `TRUE`/`FALSE`**, 77
+    `UNCERTAIN`, 28 refusals. `try_*_frame` methods are removed and all
+    constructor provenance remains in `Outcome.frames` / `reading_provenance`.
+    MCP and service restarted.

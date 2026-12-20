@@ -369,6 +369,25 @@ impl LocalFrameLedger {
         self.frames.values().cloned().collect()
     }
 
+    /// Rules that causally participated in at least one emitted reading:
+    /// reading rules plus rules of frames actually referenced by a reading.
+    pub fn active_rules(&self, readings: &[ReadingProvenance]) -> BTreeSet<String> {
+        let referenced: BTreeSet<&String> = readings
+            .iter()
+            .flat_map(|trace| trace.frames.iter())
+            .collect();
+        let mut out = BTreeSet::new();
+        for trace in readings {
+            out.extend(trace.rules.iter().cloned());
+        }
+        for frame in self.frames.values() {
+            if referenced.contains(&frame.key) {
+                out.extend(frame.rules.iter().cloned());
+            }
+        }
+        out
+    }
+
     pub fn frame(&self, key: &str) -> Option<&FrameProvenance> {
         self.frames.get(key)
     }
@@ -512,6 +531,60 @@ pub const CONTAINMENT_RULES: &[ContainmentRule] = &[
         remaining_is_first_arg: false,
         list: false,
         description: "X is a city in Y",
+    },
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ConstructorStage {
+    Sentence,
+    Predicate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FrameConstructorKind {
+    NamedRoleSubject,
+    SubjectRole,
+    Containment,
+    RolePredicate,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FrameConstructorSpec {
+    pub kind: FrameConstructorKind,
+    pub stage: ConstructorStage,
+    pub rule: RuleId,
+    pub name: &'static str,
+    pub description: &'static str,
+}
+
+pub const FRAME_CONSTRUCTORS: &[FrameConstructorSpec] = &[
+    FrameConstructorSpec {
+        kind: FrameConstructorKind::NamedRoleSubject,
+        stage: ConstructorStage::Sentence,
+        rule: RuleId::NamedRoleFrame,
+        name: "named_role_subject",
+        description: "The <role> <Title> was used for <Object>",
+    },
+    FrameConstructorSpec {
+        kind: FrameConstructorKind::SubjectRole,
+        stage: ConstructorStage::Sentence,
+        rule: RuleId::RoleFrame,
+        name: "subject_role",
+        description: "The <role> <prep> <Object> was <Name>",
+    },
+    FrameConstructorSpec {
+        kind: FrameConstructorKind::Containment,
+        stage: ConstructorStage::Predicate,
+        rule: RuleId::ContainmentFrame,
+        name: "containment",
+        description: "includes cities / home to city / a city in",
+    },
+    FrameConstructorSpec {
+        kind: FrameConstructorKind::RolePredicate,
+        stage: ConstructorStage::Predicate,
+        rule: RuleId::RoleFrame,
+        name: "role_predicate",
+        description: "<Name> was the <role> <prep> <Object>",
     },
 ];
 
