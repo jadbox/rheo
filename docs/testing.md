@@ -1872,3 +1872,11 @@ V9 adds the field-authority witnesses: cascade retraction and round-trip
 `rheo-reason::reading`; capability-form order checks for codegen obligations;
 strategy/oracle feedback; and the `rheo-cli --test v9_field` fixture. Measured
 gates are recorded in `tasks.md` and decision 0232.
+
+V10 adds the active-learning witnesses: `LearningLedger` as a round-tripping
+`FieldProjection`; causal codegen revision targets from active-information
+premises and order connectors; failed/restored outcome feedback that retracts
+causal forms without touching advisory or unrelated forms; and the bounded
+adaptive re-enfold retry loop with an unchanged-plan refusal. The cross-surface
+fixture is `rheo-cli --test v10_learning`; measured gates are in `tasks.md`
+and decision 0233.

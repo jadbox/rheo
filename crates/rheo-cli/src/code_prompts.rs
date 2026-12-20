@@ -81,11 +81,9 @@ fn check_summary(report: &rheo_host::update::CheckReport) -> String {
         .iter()
         .filter(|(name, _)| name == "<file>")
         .count();
-    let total = report.exact.len()
-        + report.not_exact.len()
-        + report.reviewed.len()
-        + report.refused.len()
-        - file_level;
+    let total =
+        report.exact.len() + report.not_exact.len() + report.reviewed.len() + report.refused.len()
+            - file_level;
     if !report.reviewed.is_empty() {
         return format!(
             "{total} functions, {} reviewed, {} refused",
@@ -3292,11 +3290,32 @@ fn record_build_outcome(
         .iter()
         .map(|(path, _)| format!("file:{}:{}", dir.display(), path))
         .collect();
-    let draft = rheo_host::outcome::OutcomeDraft::new("generate", request, status, witness)
+    let mut draft = rheo_host::outcome::OutcomeDraft::new("generate", request, status, witness)
         .with_participation(&program.participation)
         .with_connectors(connectors)
         .with_artifacts(artifacts);
-    let _ = rheo_host::outcome::record_outcome(None, draft);
+    let targets = program.causal_targets();
+    if status != "verified" && !targets.is_empty() {
+        draft = draft.with_revision_targets(targets);
+    }
+    let model_dir = rheo_host::model::model_dir(None).ok();
+    let _ = rheo_host::outcome::record_outcome(model_dir.as_deref(), draft);
+}
+
+/// Files whose emitted source changed. An unchanged retry is not a retry.
+fn changed_program_files(
+    before: &[(String, String)],
+    after: &[(String, String)],
+) -> Vec<(String, String)> {
+    let before: std::collections::BTreeMap<&str, &str> = before
+        .iter()
+        .map(|(path, source)| (path.as_str(), source.as_str()))
+        .collect();
+    after
+        .iter()
+        .filter(|(path, source)| before.get(path.as_str()).copied() != Some(source.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn record_program_refusal(request: &str, refusal: &str) {
@@ -3504,7 +3523,7 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
     // The sentence selects the family. A ranked frequency is its own
     // mechanism; a sentence with no grid may still be a line-stream CLI;
     // anything else refuses.
-    let (program, typescript) = match assemble_request_program(request) {
+    let (mut program, typescript) = match assemble_request_program(request) {
         Ok(program) => program,
         Err(reason) => {
             record_program_refusal(request, "build_refused");
@@ -3578,62 +3597,108 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
         .collect::<Vec<_>>()
         .join("; ");
     build_say(json, &passed);
-    if let Some(test_plan) = &program.test_plan {
+    if program.test_plan.is_some() {
         let runner = rheo_host::test_runner::TestRunner::new(dir);
         let max_iterations = std::env::var("RHEO_TEST_ITERATIONS")
             .ok()
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(3)
             .clamp(1, 3);
-        let outcome =
-            rheo_host::test_runner::run_test_loop(&runner, test_plan, max_iterations, |report| {
-                // A failed pass resumes the codegen loop: re-emit from the
-                // current declared templates and write only differing files
-                // through this same Rheo writer.
-                let (revised, _) = assemble_request_program(request)?;
-                let mut changed = false;
-                for (path, source) in &revised.files {
-                    let target = dir.join(path);
-                    let existing = std::fs::read_to_string(&target).unwrap_or_default();
-                    if existing != *source {
-                        if let Some(parent) = target.parent() {
-                            std::fs::create_dir_all(parent)
-                                .map_err(|error| format!("{}: {error}", parent.display()))?;
-                        }
-                        std::fs::write(&target, source)
-                            .map_err(|error| format!("{}: {error}", target.display()))?;
-                        changed = true;
-                    }
-                }
-                if changed {
-                    build_say(json, "revision after failed pass: templates re-emitted");
-                } else {
-                    eprintln!("revision found no template delta; keeping failure report");
-                    let _ = report;
-                }
-                Ok(changed)
-            })
-            .map_err(|error| format!("test plan: {error}"))?;
-        if json {
-            eprintln!("{}", outcome.report.render_text());
-            eprintln!("iterations: {}/{}", outcome.iterations, max_iterations);
-            eprintln!("test report: {}", outcome.report_path.display());
-        } else {
-            print!("{}", outcome.report.render_text());
-            println!("iterations: {}/{}", outcome.iterations, max_iterations);
-            println!("test report: {}", outcome.report_path.display());
-        }
-        if outcome.report.status() != rheo_code::test_plan::CaseStatus::Matched {
+        let mut last_report = None;
+        let mut last_path = None;
+        let mut iterations = 0u32;
+        let mut failed_note: Option<String> = None;
+        for iteration in 1..=max_iterations {
+            let Some(test_plan) = program.test_plan.as_ref() else {
+                break;
+            };
+            let report = runner.run(test_plan)?;
+            let report_path = runner.write_report(&report)?;
+            iterations = iteration;
+            if report.status() == rheo_code::test_plan::CaseStatus::Matched
+                || iteration == max_iterations
+            {
+                last_report = Some(report);
+                last_path = Some(report_path);
+                break;
+            }
+            // A failed pass is an outcome in the model ledger. Causal targets
+            // retract before recompiling; an unchanged plan is not retried.
             record_build_outcome(
                 request,
                 &program,
                 dir,
                 "restored",
-                &format!("test_report:{}", outcome.report.stable_digest()),
+                &format!("test_report:{}", report.stable_digest()),
             );
+            let targets = program.causal_targets();
+            let revised = match assemble_request_program(request) {
+                Ok((revised, _)) => revised,
+                Err(reason) => {
+                    failed_note = Some(format!(
+                        "recompiled plan refused after retracting causal target(s) {targets:?}: {reason}"
+                    ));
+                    last_report = Some(report);
+                    last_path = Some(report_path);
+                    break;
+                }
+            };
+            let changes = changed_program_files(&program.files, &revised.files);
+            if changes.is_empty() {
+                failed_note = Some(format!(
+                    "recompiled plan unchanged; no alternative realization after retracting causal target(s) {targets:?}"
+                ));
+                last_report = Some(report);
+                last_path = Some(report_path);
+                break;
+            }
+            for (path, source) in &changes {
+                let target = dir.join(path);
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|error| format!("{}: {error}", parent.display()))?;
+                }
+                std::fs::write(&target, source)
+                    .map_err(|error| format!("{}: {error}", target.display()))?;
+            }
+            build_say(
+                json,
+                &format!(
+                    "revision after failed pass: causal target(s) {targets:?} retracted; rewrote {} file(s)",
+                    changes.len()
+                ),
+            );
+            program = revised;
+        }
+        let report = last_report.ok_or_else(|| "test plan produced no report".to_string())?;
+        let report_path =
+            last_path.ok_or_else(|| "test plan produced no report path".to_string())?;
+        if json {
+            eprintln!("{}", report.render_text());
+            eprintln!("iterations: {iterations}/{max_iterations}");
+            eprintln!("test report: {}", report_path.display());
+        } else {
+            print!("{}", report.render_text());
+            println!("iterations: {iterations}/{max_iterations}");
+            println!("test report: {}", report_path.display());
+        }
+        if report.status() != rheo_code::test_plan::CaseStatus::Matched {
+            record_build_outcome(
+                request,
+                &program,
+                dir,
+                "restored",
+                &format!("test_report:{}", report.stable_digest()),
+            );
+            let note = failed_note.unwrap_or_else(|| {
+                format!(
+                    "retracted causal target(s) {:?}; no alternative realization remained",
+                    program.causal_targets()
+                )
+            });
             return Err(format!(
-                "the generated program did not match its test plan:\n{}",
-                outcome.report.render_text()
+                "the generated program did not match its test plan:\n{}\n{note}",
+                report.render_text()
             ));
         }
         record_build_outcome(
@@ -3641,7 +3706,7 @@ fn build_into(request: &str, dir: &std::path::Path, json: bool) -> Result<ExitCo
             &program,
             dir,
             "verified",
-            &format!("test_report:{}", outcome.report.stable_digest()),
+            &format!("test_report:{}", report.stable_digest()),
         );
         if json {
             print_build_json(&program, dir);
@@ -5097,5 +5162,28 @@ mod loser_tests {
         // A changed body is a different site, so the record expires itself.
         let changed = "let close = rest.rfind('y').map(|at| at + 1).unwrap_or(0);";
         assert!(!pack.skips_body(changed), "changed body: shown");
+    }
+
+    #[test]
+    fn unchanged_program_files_are_not_a_retry_and_changed_files_are_diffed() {
+        let before = vec![
+            ("src/main.rs".to_string(), "fn main() {}".to_string()),
+            ("Cargo.toml".to_string(), "name = \"a\"".to_string()),
+        ];
+        assert!(crate::code_prompts::changed_program_files(&before, &before).is_empty());
+        let after = vec![
+            (
+                "src/main.rs".to_string(),
+                "fn main() { println!(); }".to_string(),
+            ),
+            ("Cargo.toml".to_string(), "name = \"a\"".to_string()),
+        ];
+        assert_eq!(
+            crate::code_prompts::changed_program_files(&before, &after),
+            vec![(
+                "src/main.rs".to_string(),
+                "fn main() { println!(); }".to_string()
+            )]
+        );
     }
 }

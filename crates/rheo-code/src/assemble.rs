@@ -55,6 +55,31 @@ impl GeneratedProgram {
             .map(|(_, source)| source.as_str())
     }
 
+    /// Causal learned forms and applied order connectors that changed this
+    /// emitted program. Advisory premises and unrelated builtin forms are
+    /// excluded: only these targets are falsified by a failed outcome.
+    pub fn causal_targets(&self) -> Vec<String> {
+        let mut targets = std::collections::BTreeSet::new();
+        if let Some(graph) = &self.active_information {
+            for premise in &graph.premises {
+                if !premise.causal {
+                    continue;
+                }
+                if let Some(rest) = premise.id.strip_prefix("learned:")
+                    && let Some((_scheme, form)) = rest.split_once('/')
+                {
+                    targets.insert(form.to_string());
+                }
+            }
+        }
+        for item in &self.derived {
+            if let Some(connector) = item.strip_prefix("order_contract:") {
+                targets.insert(connector.to_string());
+            }
+        }
+        targets.into_iter().collect()
+    }
+
     /// Cite the active premise and mirror receipt in every emitted source and
     /// test artifact that does not already carry the full header.
     pub fn cite_movement(&mut self) {
@@ -3012,5 +3037,48 @@ mod retry_tests {
     #[test]
     fn a_retry_without_a_connection_is_not_this_family() {
         assert!(!is_retry("a program that retries five times"));
+    }
+
+    #[test]
+    fn causal_targets_select_causal_learned_forms_and_order_connectors_only() {
+        let program = GeneratedProgram {
+            files: Vec::new(),
+            derived: vec![
+                "order_contract:connector_ab".to_string(),
+                "wrap".to_string(),
+            ],
+            templated: Vec::new(),
+            test_plan: None,
+            participation: FormParticipation::default(),
+            active_information: Some(ActiveInformationGraph {
+                demand: Vec::new(),
+                premises: vec![
+                    ActivePremise {
+                        id: "learned:operation/portal_form".to_string(),
+                        causal: true,
+                        witness: None,
+                    },
+                    ActivePremise {
+                        id: "form:game_loop".to_string(),
+                        causal: true,
+                        witness: None,
+                    },
+                    ActivePremise {
+                        id: "learned:operation/advisory_form".to_string(),
+                        causal: false,
+                        witness: None,
+                    },
+                ],
+                artifacts: Vec::new(),
+                advisory: vec!["learned:operation/advisory_form".to_string()],
+                edges: Vec::new(),
+                output_digest: "digest".to_string(),
+            }),
+            mirror_report: None,
+        };
+        assert_eq!(
+            program.causal_targets(),
+            vec!["connector_ab".to_string(), "portal_form".to_string()]
+        );
     }
 }

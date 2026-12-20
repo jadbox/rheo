@@ -523,9 +523,10 @@ fn record_generate_outcome(
     witness: &str,
     active_forms: &BTreeSet<String>,
     connectors: &BTreeSet<String>,
+    causal_targets: &BTreeSet<String>,
     artifacts: Vec<String>,
 ) {
-    let draft = rheo_host::outcome::OutcomeDraft::new(
+    let mut draft = rheo_host::outcome::OutcomeDraft::new(
         "generate",
         format!("generate:{source}"),
         status,
@@ -534,7 +535,11 @@ fn record_generate_outcome(
     .with_forms(active_forms.iter().cloned().collect())
     .with_connectors(connectors.iter().cloned().collect())
     .with_artifacts(artifacts);
-    let _ = rheo_host::outcome::record_outcome(None, draft);
+    if status != "verified" && !causal_targets.is_empty() {
+        draft = draft.with_revision_targets(causal_targets.iter().cloned().collect());
+    }
+    let model_dir = rheo_host::model::model_dir(None).ok();
+    let _ = rheo_host::outcome::record_outcome(model_dir.as_deref(), draft);
 }
 
 pub(crate) fn run_generate(
@@ -566,6 +571,7 @@ pub(crate) fn run_generate(
     let mut planned_tests: Vec<rheo_code::test_plan::TestPlan> = Vec::new();
     let mut active_forms: BTreeSet<String> = BTreeSet::new();
     let mut connectors: BTreeSet<String> = BTreeSet::new();
+    let mut causal_targets: BTreeSet<String> = BTreeSet::new();
 
     let construction = if rheo_code::fidelity::request_gap(&text).is_some() {
         Ok(None)
@@ -579,6 +585,7 @@ pub(crate) fn run_generate(
             review = attempt.review;
             active_forms.extend(attempt.generation.active_forms.iter().cloned());
             connectors.extend(attempt.generation.connectors.iter().cloned());
+            causal_targets.extend(attempt.generation.revision_targets());
             plans.push(FeaturePlan {
                 ready: true,
                 gap: None,
@@ -605,6 +612,7 @@ pub(crate) fn run_generate(
                         review = attempt.review;
                         active_forms.extend(attempt.generation.active_forms.iter().cloned());
                         connectors.extend(attempt.generation.connectors.iter().cloned());
+                        causal_targets.extend(attempt.generation.revision_targets());
                         plans.push(FeaturePlan {
                             ready: true,
                             gap: None,
@@ -848,6 +856,7 @@ pub(crate) fn run_generate(
             }
             active_forms.extend(generation.active_forms.iter().cloned());
             connectors.extend(generation.connectors.iter().cloned());
+            causal_targets.extend(generation.revision_targets());
             for change in &generation.changes {
                 for file in &change.files {
                     planned_paths.insert(file.path.clone());
@@ -1076,6 +1085,7 @@ pub(crate) fn run_generate(
                             &witness,
                             &active_forms,
                             &connectors,
+                            &causal_targets,
                             artifacts,
                         );
                         // The receipt describes the tree after the gate wrote it.
@@ -1108,6 +1118,7 @@ pub(crate) fn run_generate(
                             &witness,
                             &active_forms,
                             &connectors,
+                            &causal_targets,
                             artifacts,
                         );
                         refusals.push(format!("{}: {}", refusal.code, refusal.detail));
@@ -1295,6 +1306,7 @@ fn build_attempt(text: &str, source: &str) -> Result<Option<ConstructionAttempt>
         .iter()
         .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
         .collect();
+    let causal_targets = program.causal_targets();
     let generation = rheo_code::generator::Generation {
         feature_id: feature.id.clone(),
         changes: vec![change],
@@ -1304,6 +1316,7 @@ fn build_attempt(text: &str, source: &str) -> Result<Option<ConstructionAttempt>
         test_plan: None,
         active_forms,
         connectors,
+        causal_targets,
     };
     let plan_json = json!({
         "kind": "build_request",
@@ -1440,6 +1453,7 @@ fn construction_attempt(
         .iter()
         .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
         .collect();
+    let causal_targets = program.causal_targets();
     let generation = rheo_code::generator::Generation {
         feature_id: feature.id.clone(),
         changes: vec![change],
@@ -1449,6 +1463,7 @@ fn construction_attempt(
         test_plan: None,
         active_forms,
         connectors,
+        causal_targets,
     };
     let plan_json = json!({
         "shape_id": plan.shape_id,

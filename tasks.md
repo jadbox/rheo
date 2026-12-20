@@ -36,6 +36,14 @@
 > Each projection is a limited mirror; the whole remains in the movement that
 > produces, tests and revises it.
 >
+> **V10 summary — The active learning loop.** A failed test, oracle, or
+> generation is not merely restored; it is an event in the same field movement.
+> The learning ledger and compiled models are round-tripping field projections,
+> and causal learned forms/connectors from the active-information graph are the
+> revision targets. Feedback retracts a target and its dependents, recompiles
+> the context, and changes the next plan or refuses by name. A bounded retry
+> never re-emits an unchanged plan; an unrelated or advisory form survives.
+>
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier.
 
@@ -1163,3 +1171,47 @@ tier, scope, interval, or order level.
   definite, 81 uncertain, 22 refused)**, ProofWriter dev **181/199 open
   (18 NAF), 199/199 closed, 199 replayed**; clippy `-D warnings` clean.
   Decision: `docs/decisions/0232-v9-one-movement.md`.
+
+
+## V10 — The active learning loop
+
+- `[x]` **V10.0 — Learning ledger as a round-tripping field projection.**
+  `FieldProjection for LearningLedger` projects metadata (`semantics`, `root`,
+  `ledger_id`), the parent-linked event/payload chain, and outcome cells into
+  one `Field`; `from_field` reconstructs the exact event order, parent chain,
+  `ledger_id`, and verifies the ledger, refusing a missing/retracted event.
+  Falsifier:
+  `rheo_host::field_view::tests::learning_ledger_round_trips_through_one_field_and_refuses_after_event_retraction`;
+  `rheo-host --lib` **318 passed**.
+
+- `[x]` **V10.1 — Causal codegen outcome targets.** `GeneratedProgram::causal_targets`
+  selects causal learned forms from `ActiveInformationGraph` premises plus
+  applied `order_contract` connectors, excluding advisory and unrelated builtin
+  forms; `Generation::revision_targets` unions causal targets and connectors.
+  Failed/restored `generate` and build outcomes attach those targets as
+  `revision_targets` in the model ledger, emitting `Feedback` and retracting
+  target dependents through the same movement. Falsifiers:
+  `assemble::retry_tests::causal_targets_select_causal_learned_forms_and_order_connectors_only`,
+  `generator::tests::revision_targets_union_causal_forms_and_order_connectors`,
+  `rheo-cli --test v10_learning::v10_causal_failure_retracts_form_and_ledger_round_trips_through_field`;
+  `rheo-cli --test outcome_loop` **2 passed**.
+
+- `[x]` **V10.2 — Bounded adaptive re-enfold retry.** `build_into` now records
+  each failed test report as a restored outcome with causal revision targets,
+  reassembles from the recompiled learned context, writes only differing files,
+  and continues within the bounded iteration cap. An unchanged program is not a
+  retry: it stops with a named refusal naming the retracted causal targets and
+  missing realization; blind template re-emission is removed. Falsifiers:
+  `code_prompts::loser_tests::unchanged_program_files_are_not_a_retry_and_changed_files_are_diffed`;
+  `rheo-cli --test build` **13 passed** (1 ignored); `rheo-cli --test generate`
+  **9 passed**.
+
+- `[x]` **V10.3 — V10 cross-surface gate.** `rheo-cli --test v10_learning`
+  exercises ledger field round-trip, causal failure feedback, form retraction,
+  unrelated-form survival, recompiled snapshot, and restored baseline. Gates:
+  JustLogic **1040/1050** (4 same generator wrong-definite, 1 wrong-uncertain,
+  5 refused), FOLIO **101/204 (0 wrong definite, 81 uncertain, 22 refused)**,
+  ProofWriter dev **181/199 open (18 NAF), 199/199 closed, 199 replayed**;
+  `rheo-host` **318**, `rheo-code` **148**, `rheo-cli` build/generate/outcome/V9/V10
+  green; clippy `-D warnings` clean. Decision:
+  `docs/decisions/0233-v10-active-learning-loop.md`.

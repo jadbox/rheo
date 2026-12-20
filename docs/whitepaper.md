@@ -750,6 +750,37 @@ and a learned construction form may guide a plan, but neither supplies a
 citation, upgrades a tier, or enters codegen/repair without the ordinary proof,
 test, and `ChangePlan` gate.
 
+### The V10 active-learning law — outcome is feedback
+
+Learning is not a separate model store beside the field. The append-only
+`LearningLedger`—observations, proposals, judgments, conflicts, ablations,
+retractions, queries, outcomes, feedback, and distinctions—is a round-tripping
+`Field` projection. Shape, domain, structural, guide, form-catalog, and
+snapshot views are compiled projections of that movement with one digest; a
+retracted event changes the next compiled context without a manual sync.
+
+A failed oracle, test report, or generation is an event in the same movement,
+not only a restored file. The emitted program's `ActiveInformationGraph` names
+its causal premises; causal learned forms and applied order connectors become
+the outcome's `revision_targets`, never advisory or unrelated forms. Feedback
+retracts the target and its dependents through the field cascade. The next plan
+recompiles from the changed context: if a realization remains, a bounded retry
+must change the plan or emitted output; if none remains, the act refuses by
+name with the retracted target and missing realization. Blind template
+re-emission is not a retry. Verified outcomes add support and tier evidence;
+they never become confidence scores or upgrade a hypothesis.
+
+The loop is therefore:
+
+```text
+observe → plan → generate → verify/test → outcome/feedback move
+        → retract causal target → recompile → re-enfold next plan or refuse
+```
+
+Each turn is a participation in the one holomovement: the failed form is
+retracted where it was admitted, its dependents lose support, and the next
+explication is generated from the re-enfolded whole.
+
 ## 10. Generation, testing, and certified rewrites
 
 **A feature is a spec; a program is a plan with an oracle.** An explicit
@@ -1045,6 +1076,7 @@ frames.
 | **One field authority** | The field movement is the sole write authority; semantic IRs are round-trip projections; retraction cascades; no parallel store or manual sync hook. |
 | **Whole-context reading** | Readers propose candidate cuts; whole-complex consistency selects a unique attested reading or retains a named frontier or refusal. |
 | **One intervention loop** | Question answering, codegen, repair, compaction, and verification are projections and events of one movement; a verified lower failure retracts higher forms. |
+| **Active learning feedback** | The learning ledger and compiled models are field projections; failed codegen/test outcomes retract causal forms/connectors and re-enfold the next plan or refuse by name. |
 | **Counterfactual active information** | A connector is causal only when applying it changes emitted plan output, the real answer envelope, or the `TestReport` digest; unchanged is advisory; no consumer is `not_selected`. |
 | **Active learning** | Forms/domains are text-free projections of one ledger; causal premises, latent potentials, mirror omissions, and feedback are recorded. |
 | **Bounded truth fragments** | Propositional frames use SAT; quantified/relational arguments use a bounded first-order fragment with typed local frames (key, words, arity, roles, directions, guards, rules, spans), proof-carrying readings with frame/rule/span provenance, active/passive voice projection, tableau plus finite-model/CNF fallback, spans, and two open models for `Uncertain`; guards are never dropped, alternative readings are not collapsed, and out-of-fragment or bounded searches refuse by name. |
@@ -1075,6 +1107,9 @@ frames.
   frontier of incomparable readings is forced into one answer;
 - a codegen feature, obligation, backend, test plan, or failed oracle lives
   outside the field, order, and active-information law;
+- a failed outcome records no causal revision target, retracts an advisory or
+  unrelated form, or a retry re-emits an unchanged plan instead of refusing
+  or re-enfolding a changed one;
 - a higher-orders projection disagrees with the snapshot, a derived
   higher-order event is missing or tier-promoted, or a prose `Spec`/code
   `CoreIR` pair is joined without a shared grid contact;

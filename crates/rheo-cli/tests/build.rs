@@ -185,7 +185,7 @@ fn a_tetris_is_built_from_one_description() {
 fn a_pacman_is_built_from_one_description() {
     let (stdout, dir, ok) = build("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd");
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("1 derived, 14 templated"), "{stdout}");
+    assert!(stdout.contains("2 derived, 14 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
     assert!(
         stdout.contains("test plan: 5 cases") || stdout.contains("test plan: 6 cases"),
@@ -256,7 +256,7 @@ fn a_collectible_grid_is_assembled_without_role_support() {
         "a 12x12 grid game where a player collects coins and keeps score with arrow keys",
     );
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("1 derived, 10 templated"), "{stdout}");
+    assert!(stdout.contains("2 derived, 10 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
     assert!(
         stdout.contains("summary: 3 matched") || stdout.contains("summary: 4 matched"),

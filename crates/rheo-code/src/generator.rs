@@ -39,11 +39,20 @@ pub struct Generation {
     pub active_forms: Vec<String>,
     /// Order connectors emitted as replayable contracts into the plan.
     pub connectors: Vec<String>,
+    /// Causal learned forms/connectors this generation used; a failed outcome
+    /// retracts these, never advisory or unrelated active forms.
+    pub causal_targets: Vec<String>,
 }
 
 impl Generation {
     pub fn ready(&self) -> bool {
         self.gap.is_none() && !self.changes.is_empty()
+    }
+
+    pub fn revision_targets(&self) -> Vec<String> {
+        let mut targets: BTreeSet<String> = self.causal_targets.iter().cloned().collect();
+        targets.extend(self.connectors.iter().cloned());
+        targets.into_iter().collect()
     }
 }
 
@@ -248,6 +257,7 @@ fn changes_from_program(
             .iter()
             .filter_map(|item| item.strip_prefix("order_contract:").map(str::to_string))
             .collect(),
+        causal_targets: program.causal_targets(),
     }
 }
 
@@ -303,6 +313,7 @@ fn gap(feature: &FeatureSpec, reason: impl Into<String>) -> Generation {
         test_plan: None,
         active_forms: Vec::new(),
         connectors: Vec::new(),
+        causal_targets: Vec::new(),
     }
 }
 
@@ -887,6 +898,7 @@ mod tests {
             test_plan: None,
             active_forms: Vec::new(),
             connectors: Vec::new(),
+            causal_targets: Vec::new(),
         }
     }
 
@@ -976,6 +988,7 @@ mod tests {
             test_plan: None,
             active_forms: Vec::new(),
             connectors: Vec::new(),
+            causal_targets: Vec::new(),
         };
         let root =
             std::env::temp_dir().join(format!("rheo-generation-escape-{}", std::process::id()));
@@ -985,5 +998,29 @@ mod tests {
         assert_eq!(error.code, "path", "{error:?}");
         assert!(!root.parent().expect("parent").join("escape.rs").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn revision_targets_union_causal_forms_and_order_connectors() {
+        let generation = Generation {
+            feature_id: "f".to_string(),
+            changes: Vec::new(),
+            derived: Vec::new(),
+            templated: Vec::new(),
+            gap: None,
+            test_plan: None,
+            active_forms: vec!["game_loop".to_string(), "builtin_unrelated".to_string()],
+            connectors: vec!["connector_ab".to_string()],
+            causal_targets: vec!["learned_form".to_string()],
+        };
+        assert_eq!(
+            generation.revision_targets(),
+            vec!["connector_ab".to_string(), "learned_form".to_string()]
+        );
+        assert!(
+            !generation
+                .revision_targets()
+                .contains(&"game_loop".to_string())
+        );
     }
 }
