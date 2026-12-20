@@ -445,3 +445,17 @@
     Dogfood: `rheo ask` on the whitepaper sentence `Every claim is a clause
     with a span.` returns `TRUE` with `p1/query` reading provenance and
     `p0:claim`/`p1:clause`/`p2:span` frames. MCP and service restarted.
+
+- `[x]` **V4.20 — Role and containment frames.** Reify copular role nouns
+  (`The winner of E was S` / `S was the winner of E`; `The script editor for B
+  was A` / `A was the script editor for B`) into binary relation frames with
+  declared argument order, and project local containment cues (`includes the
+  city/cities of`, `home to the city of`, `a city in`) into one `city_in`
+  relation frame from the rule tables. Frames record `RoleFrame` /
+  `ContainmentFrame` rules and roles in the V4.19 provenance ledger.
+  - **Evidence.** `first_order::tests::*` **30 passed** (new role/containment
+    composition and provenance test); propositional 12; CLI `ask` 53 passed;
+    JustLogic manual validation sample **32/32**; clippy `-D warnings` clean.
+    FOLIO validation CLI: **96/204 correct (47.1%)**, 78 `UNCERTAIN`
+    mismatches (**0 wrong definite `TRUE`/`FALSE`**), 30 named refusals; up
+    from V4.19's 95/204 (+1: row 60). MCP and service restarted.

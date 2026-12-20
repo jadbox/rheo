@@ -3259,6 +3259,9 @@ impl Parser {
         {
             return self.parse_there(&tokens[2..]);
         }
+        if let Some(readings) = self.try_subject_role_frame(tokens)? {
+            return Ok(readings);
+        }
         if let Some(readings) = self.try_sentence_coordination(tokens)? {
             return Ok(readings);
         }
@@ -4323,6 +4326,236 @@ impl Parser {
         self.parse_predicate_mode(tokens, subject, true)
     }
 
+    fn try_containment_frame(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        for rule in crate::local_frame::CONTAINMENT_RULES {
+            if tokens.len() <= rule.trigger.len()
+                || !tokens
+                    .iter()
+                    .zip(rule.trigger.iter())
+                    .all(|(left, right)| left == right)
+            {
+                continue;
+            }
+            let remaining = trim_commas(&tokens[rule.trigger.len()..]);
+            if remaining.is_empty() {
+                continue;
+            }
+            let key = self.intern_frame(
+                &rule
+                    .relation_words
+                    .iter()
+                    .map(|word| word.to_string())
+                    .collect::<Vec<_>>(),
+                true,
+                true,
+                2,
+                &[SemanticRole::Theme, SemanticRole::Location],
+                RelationDirection::Active,
+                None,
+                rule.rule,
+            )?;
+            let mut name_chunks: Vec<Vec<String>> = Vec::new();
+            if rule.list {
+                let mut current = Vec::new();
+                for token in remaining {
+                    if token == "," || token == "and" {
+                        if !current.is_empty() {
+                            name_chunks.push(std::mem::take(&mut current));
+                        }
+                    } else {
+                        current.push(token.clone());
+                    }
+                }
+                if !current.is_empty() {
+                    name_chunks.push(current);
+                }
+            } else {
+                name_chunks.push(remaining.to_vec());
+            }
+            let mut formulas = Vec::new();
+            for chunk in name_chunks {
+                let name_tokens = trim_commas(&chunk);
+                if name_tokens.is_empty() {
+                    continue;
+                }
+                let name = self.constant(name_tokens)?;
+                let object = Term::Const(name);
+                let atom = if rule.remaining_is_first_arg {
+                    Atom {
+                        predicate: key.clone(),
+                        args: vec![object, subject.clone()],
+                    }
+                } else {
+                    Atom {
+                        predicate: key.clone(),
+                        args: vec![subject.clone(), object],
+                    }
+                };
+                formulas.push(Formula::Atom(atom));
+            }
+            if !formulas.is_empty() {
+                self.note_rule(rule.rule);
+                return Ok(Some(vec![Formula::and(formulas)]));
+            }
+        }
+        Ok(None)
+    }
+
+    fn try_role_predicate_frame(
+        &mut self,
+        tokens: &[String],
+        subject: &Term,
+    ) -> Result<Option<Vec<Formula>>, String> {
+        if tokens.first().is_none_or(|token| token != "the") || tokens.len() < 4 {
+            return Ok(None);
+        }
+        for rule in crate::local_frame::ROLE_FRAME_RULES {
+            let Some(prep_at) = tokens
+                .iter()
+                .enumerate()
+                .skip(2)
+                .find_map(|(index, token)| (token == rule.preposition).then_some(index))
+            else {
+                continue;
+            };
+            if prep_at <= 1 || prep_at + 1 >= tokens.len() {
+                continue;
+            }
+            let role_words = content_words(&tokens[1..prep_at]);
+            let object_tokens = trim_commas(&tokens[prep_at + 1..]);
+            if role_words.is_empty()
+                || object_tokens.is_empty()
+                || !object_np_supported(object_tokens)
+            {
+                continue;
+            }
+            let mut key_words = role_words;
+            key_words.push(rule.preposition.to_string());
+            let object_key = self.constant(object_tokens)?;
+            let key = self.intern_frame(
+                &key_words,
+                true,
+                true,
+                2,
+                &[SemanticRole::Agent, SemanticRole::Theme],
+                RelationDirection::Active,
+                None,
+                rule.rule,
+            )?;
+            let atom = if rule.subject_first {
+                Atom {
+                    predicate: key,
+                    args: vec![subject.clone(), Term::Const(object_key)],
+                }
+            } else {
+                Atom {
+                    predicate: key,
+                    args: vec![Term::Const(object_key), subject.clone()],
+                }
+            };
+            return Ok(Some(vec![Formula::Atom(atom)]));
+        }
+        Ok(None)
+    }
+
+    fn try_subject_role_frame(
+        &mut self,
+        tokens: &[String],
+    ) -> Result<Option<Vec<Formula>>, String> {
+        if tokens.first().is_none_or(|token| token != "the") || tokens.len() < 5 {
+            return Ok(None);
+        }
+        for copula in 2..tokens.len() {
+            if !matches!(
+                tokens[copula].as_str(),
+                "is" | "was" | "are" | "were" | "be" | "been"
+            ) {
+                continue;
+            }
+            let left = trim_commas(&tokens[..copula]);
+            let right = trim_commas(&tokens[copula + 1..]);
+            if right.is_empty() {
+                continue;
+            }
+            let (negated, name_tokens) = if right
+                .first()
+                .is_some_and(|token| matches!(token.as_str(), "not" | "never"))
+            {
+                (true, trim_commas(&right[1..]))
+            } else {
+                (false, right)
+            };
+            if name_tokens.is_empty()
+                || name_tokens.iter().any(|token| {
+                    is_aux(token)
+                        || is_preposition(token)
+                        || is_relative_marker(token)
+                        || matches!(token.as_str(), "and" | "or" | "not" | "never")
+                        || is_object_determiner(token)
+                })
+            {
+                continue;
+            }
+            for rule in crate::local_frame::ROLE_FRAME_RULES {
+                let Some(prep_at) = left
+                    .iter()
+                    .enumerate()
+                    .skip(2)
+                    .find_map(|(index, token)| (token == rule.preposition).then_some(index))
+                else {
+                    continue;
+                };
+                if prep_at <= 1 || prep_at + 1 >= left.len() {
+                    continue;
+                }
+                let role_words = content_words(&left[1..prep_at]);
+                let object_tokens = trim_commas(&left[prep_at + 1..]);
+                if role_words.is_empty()
+                    || object_tokens.is_empty()
+                    || object_tokens.iter().any(|token| is_aux(token))
+                {
+                    continue;
+                }
+                let mut key_words = role_words;
+                key_words.push(rule.preposition.to_string());
+                let object_key = self.constant(object_tokens)?;
+                let name_key = self.constant(name_tokens)?;
+                let key = self.intern_frame(
+                    &key_words,
+                    true,
+                    true,
+                    2,
+                    &[SemanticRole::Agent, SemanticRole::Theme],
+                    RelationDirection::Active,
+                    None,
+                    rule.rule,
+                )?;
+                let atom = if rule.subject_first {
+                    Atom {
+                        predicate: key,
+                        args: vec![Term::Const(name_key), Term::Const(object_key)],
+                    }
+                } else {
+                    Atom {
+                        predicate: key,
+                        args: vec![Term::Const(object_key), Term::Const(name_key)],
+                    }
+                };
+                let formula = if negated {
+                    Formula::not(Formula::Atom(atom))
+                } else {
+                    Formula::Atom(atom)
+                };
+                return Ok(Some(vec![formula]));
+            }
+        }
+        Ok(None)
+    }
+
     fn parse_predicate_mode(
         &mut self,
         tokens: &[String],
@@ -4406,6 +4639,12 @@ impl Parser {
             let mut rewritten = vec![rewrite.replacement.to_string()];
             rewritten.extend_from_slice(&tokens[rewrite.trigger.len()..]);
             return self.parse_predicate_mode(&rewritten, subject, allow_active);
+        }
+        if let Some(readings) = self.try_containment_frame(tokens, subject)? {
+            return Ok(readings);
+        }
+        if let Some(readings) = self.try_role_predicate_frame(tokens, subject)? {
+            return Ok(readings);
         }
         if matches!(
             first,
@@ -6491,6 +6730,35 @@ mod tests {
         assert_eq!(check(text, "There is an animal."), Truth::True);
         let text = "All of Press House's published books are in English.\nNeapolitan is a book published by Press House.";
         assert_eq!(check(text, "Neapolitan is an English book."), Truth::True);
+    }
+
+    #[test]
+    fn role_frames_and_containment_frames_compose() {
+        let text = "Montana includes the cities of Butte, Helena, and Missoula.";
+        assert_eq!(
+            check(text, "Montana is home to the city of Missoula."),
+            Truth::True
+        );
+        let text = "The winner of the 1992 Classic was Steinhauer.";
+        assert_eq!(
+            check(text, "Steinhauer was not the winner of the 1992 Classic."),
+            Truth::False
+        );
+        let text = "Andrew was the script editor for Badults.";
+        assert_eq!(
+            check(text, "The script editor for Badults was Andrew."),
+            Truth::True
+        );
+        let outcome = evaluate_document(
+            "Billings is a city in Montana.\nMontana includes the cities of Butte, Helena, and Missoula.",
+            "Montana is home to the city of Missoula.",
+        )
+        .expect("containment provenance");
+        assert!(outcome.frames.iter().any(|frame| {
+            frame.rules.contains(RuleId::ContainmentFrame.code())
+                && frame.arity == 2
+                && frame.roles.contains(&SemanticRole::Theme)
+        }));
     }
 
     #[test]

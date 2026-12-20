@@ -62,6 +62,8 @@ pub enum RuleId {
     ClassPhrase,
     PredicatePhrase,
     AttestedNominalPrefix,
+    RoleFrame,
+    ContainmentFrame,
     ActiveRelation,
     PassiveRelation,
     DativeRelation,
@@ -108,6 +110,8 @@ impl RuleId {
             Self::ClassPhrase => "frame:class_phrase",
             Self::PredicatePhrase => "frame:predicate_phrase",
             Self::AttestedNominalPrefix => "frame:attested_nominal_prefix",
+            Self::RoleFrame => "frame:role_frame",
+            Self::ContainmentFrame => "frame:containment_frame",
             Self::ActiveRelation => "frame:active_relation",
             Self::PassiveRelation => "frame:passive_relation",
             Self::DativeRelation => "frame:dative_relation",
@@ -154,6 +158,8 @@ impl RuleId {
             Self::ClassPhrase => "local class predicate from a nominal phrase",
             Self::PredicatePhrase => "local unary predicate or property",
             Self::AttestedNominalPrefix => "decomposition using a local attested head",
+            Self::RoleFrame => "copular role noun projected to a binary relation",
+            Self::ContainmentFrame => "local inclusion/home-to frame projected to city-in relation",
             Self::ActiveRelation => "active binary relation projection",
             Self::PassiveRelation => "passive binary relation projection",
             Self::DativeRelation => "binary dative relation with recipient in key",
@@ -417,5 +423,71 @@ pub const DISJOINTNESS_RULES: &[DisjointnessRule] = &[DisjointnessRule {
     to_token: "to",
     description: "departure and arrival cannot be the same place; paired from/to relations exclude each other",
 }];
+
+pub struct RoleFrameRule {
+    pub rule: RuleId,
+    pub preposition: &'static str,
+    pub subject_first: bool,
+    pub description: &'static str,
+}
+
+pub const ROLE_FRAME_RULES: &[RoleFrameRule] = &[
+    RoleFrameRule {
+        rule: RuleId::RoleFrame,
+        preposition: "of",
+        subject_first: false,
+        description: "The <role> of <object> was <name> / <name> was the <role> of <object>",
+    },
+    RoleFrameRule {
+        rule: RuleId::RoleFrame,
+        preposition: "for",
+        subject_first: true,
+        description: "<name> was the <role> for <object> / The <role> for <object> was <name>",
+    },
+];
+
+pub struct ContainmentRule {
+    pub rule: RuleId,
+    pub trigger: &'static [&'static str],
+    pub relation_words: &'static [&'static str],
+    pub remaining_is_first_arg: bool,
+    pub list: bool,
+    pub description: &'static str,
+}
+
+pub const CONTAINMENT_RULES: &[ContainmentRule] = &[
+    ContainmentRule {
+        rule: RuleId::ContainmentFrame,
+        trigger: &["includes", "the", "cities", "of"],
+        relation_words: &["city", "in"],
+        remaining_is_first_arg: true,
+        list: true,
+        description: "X includes the cities of A, B, and C",
+    },
+    ContainmentRule {
+        rule: RuleId::ContainmentFrame,
+        trigger: &["includes", "the", "city", "of"],
+        relation_words: &["city", "in"],
+        remaining_is_first_arg: true,
+        list: false,
+        description: "X includes the city of A",
+    },
+    ContainmentRule {
+        rule: RuleId::ContainmentFrame,
+        trigger: &["home", "to", "the", "city", "of"],
+        relation_words: &["city", "in"],
+        remaining_is_first_arg: true,
+        list: false,
+        description: "X is home to the city of A",
+    },
+    ContainmentRule {
+        rule: RuleId::ContainmentFrame,
+        trigger: &["a", "city", "in"],
+        relation_words: &["city", "in"],
+        remaining_is_first_arg: false,
+        list: false,
+        description: "X is a city in Y",
+    },
+];
 
 pub const ATTRIBUTIVE_IN_PREPOSITION: &str = "in";
