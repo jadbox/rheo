@@ -205,6 +205,431 @@ pub struct Review {
     pub largest_struct: Option<(String, usize)>,
 }
 
+/// One line-cited static WGSL performance/hazard finding (heuristic, not a
+/// measured GPU benchmark).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Footgun {
+    pub line: usize,
+    pub function: String,
+    pub kind: &'static str,
+    pub message: String,
+}
+
+const LARGE_LOCAL_ARRAY: usize = 16;
+const LARGE_HELPER_LINES: usize = 50;
+const LOOP_DEPTH_WARN: usize = 2;
+const FANOUT_CALL_WARN: usize = 3;
+const HIGH_LOOP_BOUND: usize = 32;
+
+const EXPENSIVE_LOOP_MATH: &[&str] = &[
+    "pow",
+    "exp",
+    "exp2",
+    "log",
+    "log2",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "sqrt",
+    "inverseSqrt",
+];
+
+fn line_number_at(source: &str, byte_offset: usize) -> usize {
+    source[..byte_offset.min(source.len())]
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count()
+        + 1
+}
+
+fn is_keyword_at(code: &str, keyword: &str) -> bool {
+    let Some(rest) = code.strip_prefix(keyword) else {
+        return false;
+    };
+    match rest.as_bytes().first() {
+        None => true,
+        Some(b) => !is_ident(*b),
+    }
+}
+
+fn parse_array_length(text: &str) -> Option<(String, usize)> {
+    let idx = text.find("array<")?;
+    let inner = &text[idx + 6..];
+    let mut depth = 0usize;
+    let mut comma = None;
+    let mut close = None;
+    for (offset, byte) in inner.bytes().enumerate() {
+        match byte {
+            b'<' => depth += 1,
+            b'>' => {
+                if depth == 0 {
+                    close = Some(offset);
+                    break;
+                }
+                depth -= 1;
+            }
+            b',' if depth == 0 => comma = Some(offset),
+            _ => {}
+        }
+    }
+    let (comma, close) = (comma?, close?);
+    let ty = inner[..comma].trim();
+    let len_raw = inner[comma + 1..close].trim().trim_end_matches(['u', 'i']);
+    let len = len_raw.parse::<usize>().ok()?;
+    Some((format!("array<{ty}, {len}>"), len))
+}
+
+fn local_var_array_name(trimmed: &str) -> Option<(String, Option<(String, usize)>)> {
+    if !is_keyword_at(trimmed, "var") {
+        return None;
+    }
+    let mut rest = trimmed[3..].trim_start();
+    // Skip address-space qualifier like `var<function>` if present.
+    if rest.starts_with('<') {
+        let close = rest.find('>')?;
+        rest = rest[close + 1..].trim_start();
+    }
+    let name_len = rest
+        .bytes()
+        .take_while(|byte| is_ident(*byte))
+        .count();
+    if name_len == 0 {
+        return None;
+    }
+    let name = rest[..name_len].to_string();
+    let tail = &rest[name_len..];
+    if !tail.contains("array<") {
+        return None;
+    }
+    Some((name, parse_array_length(tail)))
+}
+
+fn loop_has_high_bound(trimmed: &str) -> Option<usize> {
+    if !is_keyword_at(trimmed, "for") {
+        return None;
+    }
+    let open = trimmed.find('(')?;
+    let close = trimmed[open..].find(')').map(|o| open + o)?;
+    let parts: Vec<&str> = trimmed[open + 1..close].split(';').collect();
+    let cond = parts.get(1)?.trim();
+    let rhs = if let Some((_, rhs)) = cond.split_once("<=") {
+        rhs.trim()
+    } else if let Some((_, rhs)) = cond.split_once('<') {
+        rhs.trim()
+    } else {
+        return None;
+    };
+    let digits = rhs.trim_end_matches(['u', 'i']);
+    let bound = digits.parse::<usize>().ok()?;
+    (bound >= HIGH_LOOP_BOUND).then_some(bound)
+}
+
+fn has_call_token(text: &str, name: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while let Some(offset) = text[at..].find(name) {
+        let start = at + offset;
+        let end = start + name.len();
+        let before_ok = start.checked_sub(1).is_none_or(|i| !is_ident(bytes[i]));
+        let after_ok = bytes
+            .get(end..)
+            .is_some_and(|rest| rest.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'('));
+        if before_ok && after_ok {
+            return true;
+        }
+        at = start + name.len();
+    }
+    false
+}
+
+fn dynamic_index_of_var(text: &str, var_name: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while let Some(offset) = text[at..].find(var_name) {
+        let start = at + offset;
+        let end = start + var_name.len();
+        let before_ok = start.checked_sub(1).is_none_or(|i| !is_ident(bytes[i]));
+        if before_ok {
+            let rest = text[end..].trim_start();
+            if let Some(after) = rest.strip_prefix('[')
+                && let Some(close) = after.find(']')
+            {
+                let raw = after[..close].trim();
+                let is_int_literal = !raw.is_empty() && {
+                    let digits = raw
+                        .strip_suffix(['u', 'i'])
+                        .filter(|prefix| !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_digit()))
+                        .unwrap_or(raw);
+                    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+                };
+                if !raw.is_empty() && !is_int_literal {
+                    return true;
+                }
+            }
+        }
+        at = start + var_name.len();
+    }
+    false
+}
+
+/// Static line-cited WGSL performance and stage-hazard findings. Pure syntax
+/// and call-graph heuristics — never a measured GPU benchmark.
+pub fn footguns(source: &str, line_ranges: Option<&[(usize, usize)]>) -> Vec<Footgun> {
+    let masked = masked(source);
+    let fn_ranges = ranges(source);
+    let mut fn_lines: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut fn_has_loop: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for (name, start, end) in &fn_ranges {
+        let body = &masked[*start..*end];
+        let lines = body.bytes().filter(|b| *b == b'\n').count() + 1;
+        fn_lines.insert(name.clone(), lines);
+        if body.lines().any(|line| {
+            let t = line.trim_start();
+            is_keyword_at(t, "for") || is_keyword_at(t, "while") || is_keyword_at(t, "loop")
+        }) {
+            fn_has_loop.insert(name.clone());
+        }
+    }
+
+    let in_scope = |line: usize| match line_ranges {
+        None => true,
+        Some(ranges) => ranges.iter().any(|(from, to)| line >= *from && line <= *to),
+    };
+
+    let mut findings = Vec::new();
+    for (name, start, end) in &fn_ranges {
+        let body = &masked[*start..*end];
+        let mut brace_depth = 0usize;
+        let mut loop_stack: Vec<usize> = Vec::new();
+        let mut branch_stack: Vec<usize> = Vec::new();
+        let mut local_arrays: Vec<String> = Vec::new();
+        let mut saw_texture_read = false;
+        let mut call_counts: std::collections::BTreeMap<String, (usize, usize)> =
+            std::collections::BTreeMap::new();
+        let mut offset = *start;
+
+        for raw_line in body.split_inclusive('\n') {
+            let line_no = line_number_at(source, offset);
+            offset += raw_line.len();
+            let trimmed = raw_line.trim();
+            let opens_loop = is_keyword_at(trimmed, "for")
+                || is_keyword_at(trimmed, "while")
+                || is_keyword_at(trimmed, "loop");
+            let opens_branch = is_keyword_at(trimmed, "if")
+                || is_keyword_at(trimmed, "else")
+                || is_keyword_at(trimmed, "switch");
+
+            let pending_loop_depth = loop_stack.len() + usize::from(opens_loop);
+            let pending_branch_depth = branch_stack.len() + usize::from(opens_branch);
+
+            if opens_loop {
+                if pending_loop_depth >= LOOP_DEPTH_WARN && in_scope(line_no) {
+                    findings.push(Footgun {
+                        line: line_no,
+                        function: name.clone(),
+                        kind: "nested_loop",
+                        message: format!(
+                            "nested loop (depth {pending_loop_depth}) — watch O(N*M) work"
+                        ),
+                    });
+                }
+                if let Some(bound) = loop_has_high_bound(trimmed)
+                    && in_scope(line_no)
+                {
+                    findings.push(Footgun {
+                        line: line_no,
+                        function: name.clone(),
+                        kind: "high_bound_loop",
+                        message: format!(
+                            "loop bound {bound} (>= {HIGH_LOOP_BOUND}) — verify body cost and early exit"
+                        ),
+                    });
+                }
+            }
+
+            if let Some((var_name, array_info)) = local_var_array_name(trimmed) {
+                if let Some((ty, len)) = array_info
+                    && len >= LARGE_LOCAL_ARRAY
+                    && in_scope(line_no)
+                {
+                    findings.push(Footgun {
+                        line: line_no,
+                        function: name.clone(),
+                        kind: "large_local_array",
+                        message: format!(
+                            "local var `{var_name}: {ty}` (register-spill / occupancy risk)"
+                        ),
+                    });
+                }
+                local_arrays.push(var_name);
+            }
+
+            let has_tex_sample = has_call_token(trimmed, "textureSample")
+                || has_call_token(trimmed, "textureSampleBias")
+                || has_call_token(trimmed, "textureSampleCompare");
+            let has_tex_any = has_tex_sample
+                || has_call_token(trimmed, "textureSampleLevel")
+                || has_call_token(trimmed, "textureLoad")
+                || has_call_token(trimmed, "textureStore");
+            if has_tex_any {
+                saw_texture_read = true;
+            }
+            if !loop_stack.is_empty() && has_tex_any && in_scope(line_no) {
+                let advice = if has_tex_sample {
+                    "implicit-derivative sample inside loop — uniformity/latency hazard; prefer textureSampleLevel(..., 0.0) if mip 0 is valid"
+                } else {
+                    "texture read/write inside loop — latency amplification hazard"
+                };
+                findings.push(Footgun {
+                    line: line_no,
+                    function: name.clone(),
+                    kind: "texture_in_loop",
+                    message: advice.to_string(),
+                });
+            }
+
+            let has_derivative = has_call_token(trimmed, "dpdx")
+                || has_call_token(trimmed, "dpdy")
+                || has_call_token(trimmed, "fwidth")
+                || has_tex_sample;
+            if pending_branch_depth >= 1
+                && loop_stack.is_empty()
+                && has_derivative
+                && !opens_branch
+                && in_scope(line_no)
+            {
+                findings.push(Footgun {
+                    line: line_no,
+                    function: name.clone(),
+                    kind: "derivative_in_branch",
+                    message: "implicit derivative / textureSample inside branch — uniformity hazard"
+                        .to_string(),
+                });
+            }
+
+            if !loop_stack.is_empty() && in_scope(line_no) {
+                if let Some(arr) = local_arrays
+                    .iter()
+                    .find(|var_name| dynamic_index_of_var(trimmed, var_name))
+                {
+                    findings.push(Footgun {
+                        line: line_no,
+                        function: name.clone(),
+                        kind: "dynamic_local_array_in_loop",
+                        message: format!(
+                            "dynamic index into local array `{arr}` inside loop — register-spill risk"
+                        ),
+                    });
+                }
+                let math_hits: Vec<&str> = EXPENSIVE_LOOP_MATH
+                    .iter()
+                    .copied()
+                    .filter(|fn_name| has_call_token(trimmed, fn_name))
+                    .collect();
+                if !math_hits.is_empty() {
+                    findings.push(Footgun {
+                        line: line_no,
+                        function: name.clone(),
+                        kind: "expensive_math_in_loop",
+                        message: format!(
+                            "expensive math inside loop ({}) — hoist invariants if possible",
+                            math_hits.join(", ")
+                        ),
+                    });
+                }
+            }
+
+            if saw_texture_read && is_keyword_at(trimmed, "discard") && in_scope(line_no) {
+                findings.push(Footgun {
+                    line: line_no,
+                    function: name.clone(),
+                    kind: "late_discard",
+                    message: "`discard` after texture access — can defeat early-Z rejection"
+                        .to_string(),
+                });
+            }
+
+            let mut line_loop_called = std::collections::BTreeSet::new();
+            for callee in calls(trimmed) {
+                if callee == name {
+                    continue;
+                }
+                if let Some(callee_len) = fn_lines.get(callee) {
+                    if *callee_len >= LARGE_HELPER_LINES {
+                        let entry = call_counts
+                            .entry(callee.to_string())
+                            .or_insert((0, line_no));
+                        entry.0 += 1;
+                    }
+                    if !loop_stack.is_empty()
+                        && fn_has_loop.contains(callee)
+                        && line_loop_called.insert(callee)
+                        && in_scope(line_no)
+                    {
+                        findings.push(Footgun {
+                            line: line_no,
+                            function: name.clone(),
+                            kind: "loop_calls_loop",
+                            message: format!(
+                                "loop calls `{callee}` (which also contains a loop) — O(N*M) risk"
+                            ),
+                        });
+                    }
+                }
+            }
+
+            let mut line_opens_loop = opens_loop;
+            let mut line_opens_branch = opens_branch;
+            for byte in raw_line.bytes() {
+                match byte {
+                    b'{' => {
+                        brace_depth += 1;
+                        if line_opens_loop {
+                            loop_stack.push(brace_depth);
+                            line_opens_loop = false;
+                        }
+                        if line_opens_branch {
+                            branch_stack.push(brace_depth);
+                            line_opens_branch = false;
+                        }
+                    }
+                    b'}' => {
+                        while loop_stack.last().is_some_and(|d| *d >= brace_depth) {
+                            loop_stack.pop();
+                        }
+                        while branch_stack.last().is_some_and(|d| *d >= brace_depth) {
+                            branch_stack.pop();
+                        }
+                        brace_depth = brace_depth.saturating_sub(1);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        for (callee, (count, first_line)) in call_counts {
+            if count >= FANOUT_CALL_WARN && in_scope(first_line) {
+                let callee_len = fn_lines.get(&callee).copied().unwrap_or(0);
+                findings.push(Footgun {
+                    line: first_line,
+                    function: name.clone(),
+                    kind: "large_helper_fanout",
+                    message: format!(
+                        "large helper `{callee}` ({callee_len} lines) called {count}x — inlining / register-pressure risk"
+                    ),
+                });
+            }
+        }
+    }
+    findings.sort_by_key(|f| (f.line, f.kind));
+    findings
+}
+
 /// One source cut with its static proof. A safe edit never needs a GPU
 /// benchmark: an unreachable function cannot execute, and a duplicate pure
 /// `let` in the same block has the same value as its first binding.
@@ -966,5 +1391,75 @@ fn main() {
         let slice = function_slice(source, "f").expect("f");
         assert!(slice.contains("return 1u;"), "{slice}");
         assert!(!slice.contains("fn g"), "{slice}");
+    }
+
+    #[test]
+    fn footguns_detects_loop_memory_stage_hazards_and_respects_line_ranges() {
+        let source = r#"
+fn inner_loop(n: u32) -> f32 {
+    var acc = 0.0;
+    for (var j = 0u; j < n; j = j + 1u) {
+        acc = acc + f32(j);
+    }
+    return acc;
+}
+
+@fragment
+fn fs_main(uv: vec2<f32>, flag: bool) -> @location(0) vec4<f32> {
+    var cache: array<f32, 32>;
+    var sum = 0.0;
+    for (var i = 0u; i < 64u; i = i + 1u) {
+        for (var k = 0u; k < 4u; k = k + 1u) {
+            sum = sum + textureSample(tex, samp, uv).r;
+            sum = sum + cache[i];
+            sum = sum + pow(sum, 2.2);
+            sum = sum + inner_loop(k);
+        }
+    }
+    if (flag) {
+        sum = sum + dpdx(uv.x);
+    }
+    let c = textureSampleLevel(tex, samp, uv, 0.0);
+    if (c.a < 0.5) {
+        discard;
+    }
+    return vec4<f32>(sum);
+}
+"#;
+        let all = footguns(source, None);
+        let kinds: Vec<&str> = all.iter().map(|f| f.kind).collect();
+        for expected in [
+            "large_local_array",
+            "high_bound_loop",
+            "nested_loop",
+            "texture_in_loop",
+            "dynamic_local_array_in_loop",
+            "expensive_math_in_loop",
+            "loop_calls_loop",
+            "derivative_in_branch",
+            "late_discard",
+        ] {
+            assert!(kinds.contains(&expected), "missing {expected}: {all:?}");
+        }
+        let scoped = footguns(source, Some(&[(12, 12)]));
+        assert!(
+            scoped.iter().all(|f| f.line == 12),
+            "expected only line 12 findings: {scoped:?}"
+        );
+        assert!(
+            scoped.iter().any(|f| f.kind == "large_local_array"),
+            "{scoped:?}"
+        );
+
+        let clean = r#"
+@fragment
+fn fs_clean(uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = textureSampleLevel(tex, samp, uv, 0.0);
+    var small: array<f32, 4>;
+    small[0] = c.r;
+    return vec4<f32>(small[0]);
+}
+"#;
+        assert!(footguns(clean, None).is_empty(), "{:?}", footguns(clean, None));
     }
 }

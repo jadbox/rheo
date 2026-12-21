@@ -1718,6 +1718,11 @@ fn optimize_wgsl(file: &Path, preview: bool) -> Result<rheo_host::update::Optimi
     let source =
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let edits = rheo_wgsl::safe_edits(&source)?;
+    let footgun_notes: Vec<String> = rheo_code::code_reader::wgsl_footgun_review(&source, None)
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.trim_start().to_string())
+        .collect();
     let mut report = rheo_host::update::OptimizeReport {
         rewritten: Vec::new(),
         unchanged: Vec::new(),
@@ -1730,7 +1735,7 @@ fn optimize_wgsl(file: &Path, preview: bool) -> Result<rheo_host::update::Optimi
         gate_refused_with_law: 0,
         gate_refused_with_law_names: Vec::new(),
         refused: Vec::new(),
-        folds: Vec::new(),
+        folds: footgun_notes,
         backup: None,
         edits: edits
             .iter()
@@ -2613,6 +2618,10 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
         );
         if language == rheo_code::code_reader::Language::Wgsl {
             print!("{}", rheo_code::code_reader::wgsl_review(&source));
+            print!(
+                "{}",
+                rheo_code::code_reader::wgsl_footgun_review(&source, None)
+            );
             print!(
                 "{}",
                 rheo_code::code_reader::wgsl_binding_review(file, &source)

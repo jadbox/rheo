@@ -272,7 +272,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; reserve shell for builds and tests. `read` gives content + outline/contracts/hashes/next and a cross-file impact panel on focused `function` reads (supports `reads:[...]`, `sections:[...]`, and `meta_only:true` to batch or probe hashes in one call); `grep` groups matches by function/section with insight and compact impacts. Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:function\": hash}` (module/test symbols are qualified, e.g. `tests::name`); it also accepts whole-file/patch/`edits:[...]`, previews by default, and applies with `write:true` (clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a weak-oracle warning; set `red_before:required` for a covering assert-red test (compile-red is for new surfaces only). `optimize`/`generate_code` are preview-first; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-3 `paths`, or single-strip grids (`1`, `2x1`, `1x2`, `3x1`, `1x3`; max 3 panels, never mixed; independent assessments; comparison prompts allowed, caller compares); `inspect_video` handles one short clip. Writes carry a compact report + ranked `follow_up.hints` (`rank`/`priority`, executable `apply`; keep `expect_hashes` unchanged). Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` edits; reserve shell for builds and tests. `read` returns content + outline/contracts/hashes/next (supports `reads:[...]`, `sections:[...]`, `meta_only:true`, and impact on focused `function` reads); `grep` groups matches by function/section. Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:fn\": hash}` (qualified, e.g. `tests::name`); also accepts whole-file/patch/`edits:[...]`, previews by default, applies with `write:true` (clean tree or `snapshot_files`). Code edits default `red_before` optional (green writes with weak-oracle warning); `red_before:required` demands assert-red on existing functions. `optimize`/`generate_code` are preview-first; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` accepts 1–3 images or single-strip `panels` (`1`, `2x1`, `1x2`, `3x1`, `1x3`; never mixed); `inspect_video` accepts one short clip. Call `help` once (`full:true` for README). Not for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -544,6 +544,22 @@ fn hint_text(
         .filter(|hint| hint["kind"] == "unparsed_claim")
         .count();
     let mut unparsed_shown = 0usize;
+    let mut symbol_coverage_note: std::collections::BTreeSet<(String, String)> =
+        std::collections::BTreeSet::new();
+    let mut symbol_lines: Vec<String> = Vec::new();
+    let mut emitted_impact: std::collections::BTreeSet<(String, String)> =
+        std::collections::BTreeSet::new();
+    for hint in hints {
+        if hint["kind"] == "coverage" {
+            let file = hint["file"].as_str().unwrap_or("?").to_string();
+            let function = hint["function"]
+                .as_str()
+                .or_else(|| hint["anchor"].as_str())
+                .unwrap_or("?")
+                .to_string();
+            symbol_coverage_note.insert((file, function));
+        }
+    }
     for hint in hints {
         let id = hint["id"].as_str().unwrap_or("h_");
         let kind = hint["kind"].as_str().unwrap_or("hint");
@@ -552,6 +568,47 @@ fn hint_text(
             .as_str()
             .or_else(|| hint["anchor"].as_str())
             .unwrap_or("?");
+        if kind == "coverage" {
+            // Merged into the compact per-symbol line below to avoid repeating
+            // full read apply JSON for functions just edited.
+            continue;
+        }
+        if kind == "impact" {
+            let key = (file.to_string(), function.to_string());
+            emitted_impact.insert(key.clone());
+            let counts = &hint["counts"];
+            let refs = counts["references"].as_u64().unwrap_or(0);
+            let tests = counts["tests"].as_u64().unwrap_or(0);
+            let docs = counts["docs"].as_u64().unwrap_or(0);
+            let cov = if symbol_coverage_note.contains(&key) || tests == 0 {
+                ", no covering test"
+            } else {
+                ""
+            };
+            let test_locs = hint["tests"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(2)
+                .filter_map(|row| {
+                    Some(format!(
+                        "{}:{}",
+                        row["file"].as_str()?,
+                        row["line"].as_u64()?
+                    ))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let loc_suffix = if test_locs.is_empty() {
+                String::new()
+            } else {
+                format!(" [{test_locs}]")
+            };
+            symbol_lines.push(format!(
+                "  - {file}:{function} — {refs} ref(s), {tests} test(s){loc_suffix}, {docs} doc(s){cov}\n"
+            ));
+            continue;
+        }
         match kind {
             "rewrite" => {
                 let covering = hint["covering_test"].as_bool().unwrap_or(false);
@@ -597,14 +654,6 @@ fn hint_text(
                     text.push_str(&format!("    next: {next}\n"));
                 }
             }
-            "coverage" => {
-                text.push_str(&format!(
-                    "  hint {id} [coverage] {file}:{function} — no covering test names it\n"
-                ));
-                if let Some(next) = hint["next"].as_str() {
-                    text.push_str(&format!("    next: {next}\n"));
-                }
-            }
             "broken_link" => {
                 text.push_str(&format!(
                     "  hint {id} [broken_link] {file}:{} — {}\n",
@@ -639,34 +688,6 @@ fn hint_text(
                     text.push_str(&format!("    next: {next}\n"));
                 }
             }
-            "impact" => {
-                let counts = &hint["counts"];
-                text.push_str(&format!(
-                    "  hint {id} [impact] {file}:{function} — {} source ref(s), {} test mention(s), {} doc mention(s) (identifier scan)\n",
-                    counts["references"].as_u64().unwrap_or(0),
-                    counts["tests"].as_u64().unwrap_or(0),
-                    counts["docs"].as_u64().unwrap_or(0),
-                ));
-                for (label, key) in [("tests", "tests"), ("docs", "docs")] {
-                    let shown = hint[key]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .take(2)
-                        .filter_map(|row| {
-                            Some(format!(
-                                "{}:{}",
-                                row["file"].as_str()?,
-                                row["line"].as_u64()?
-                            ))
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    if !shown.is_empty() {
-                        text.push_str(&format!("    {label}: {shown}\n"));
-                    }
-                }
-            }
             _ => {}
         }
         if kind != "rewrite" && !hint["apply"].is_null() {
@@ -677,6 +698,17 @@ fn hint_text(
         }
         if let Some(why) = hint["why"].as_str() {
             text.push_str(&format!("    why: {why}\n"));
+        }
+    }
+    for (file, function) in symbol_coverage_note {
+        if !emitted_impact.contains(&(file.clone(), function.clone())) {
+            symbol_lines.push(format!("  - {file}:{function} — no covering test\n"));
+        }
+    }
+    if !symbol_lines.is_empty() {
+        text.push_str("  symbols (identifier scan):\n");
+        for line in symbol_lines {
+            text.push_str(&line);
         }
     }
     if unparsed_total > unparsed_shown {

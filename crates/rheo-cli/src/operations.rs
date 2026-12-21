@@ -1486,6 +1486,100 @@ fn nearest_match_detail(source: &str, old: &str) -> Option<String> {
     nearest_match_detail_at(source, old, 1)
 }
 
+fn compact_window_diff(
+    old_lines: &[&str],
+    actual_lines: &[&str],
+    window_start_line: usize,
+) -> (usize, String) {
+    let mut out = Vec::new();
+    let mut shown = 0usize;
+    let mut omitted = 0usize;
+    let mut matched = 0usize;
+    const MAX_DIFF_LINES: usize = 12;
+
+    if old_lines.len() <= 80 && actual_lines.len() <= 80 {
+        let m = old_lines.len();
+        let n = actual_lines.len();
+        let mut dp = vec![vec![0usize; n + 1]; m + 1];
+        for i in (0..m).rev() {
+            let ot = old_lines[i].trim();
+            for j in (0..n).rev() {
+                dp[i][j] = if ot == actual_lines[j].trim() {
+                    dp[i + 1][j + 1] + 1
+                } else {
+                    dp[i + 1][j].max(dp[i][j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < m && j < n {
+            if old_lines[i].trim() == actual_lines[j].trim() {
+                matched += 1;
+                i += 1;
+                j += 1;
+            } else if dp[i + 1][j] >= dp[i][j + 1] {
+                if shown < MAX_DIFF_LINES {
+                    out.push(format!("  - {}", old_lines[i]));
+                    shown += 1;
+                } else {
+                    omitted += 1;
+                }
+                i += 1;
+            } else {
+                if shown < MAX_DIFF_LINES {
+                    out.push(format!(
+                        "  + {:>4}: {}",
+                        window_start_line + j,
+                        actual_lines[j]
+                    ));
+                    shown += 1;
+                } else {
+                    omitted += 1;
+                }
+                j += 1;
+            }
+        }
+        while i < m {
+            if shown < MAX_DIFF_LINES {
+                out.push(format!("  - {}", old_lines[i]));
+                shown += 1;
+            } else {
+                omitted += 1;
+            }
+            i += 1;
+        }
+        while j < n {
+            if shown < MAX_DIFF_LINES {
+                out.push(format!(
+                    "  + {:>4}: {}",
+                    window_start_line + j,
+                    actual_lines[j]
+                ));
+                shown += 1;
+            } else {
+                omitted += 1;
+            }
+            j += 1;
+        }
+    } else {
+        for (idx, (o, a)) in old_lines.iter().zip(actual_lines.iter()).enumerate() {
+            if o.trim() == a.trim() {
+                matched += 1;
+            } else if shown < MAX_DIFF_LINES {
+                out.push(format!("  - {o}"));
+                out.push(format!("  + {:>4}: {a}", window_start_line + idx));
+                shown += 2;
+            } else {
+                omitted += 1;
+            }
+        }
+    }
+    if omitted > 0 {
+        out.push(format!("  … {omitted} more differing line(s)"));
+    }
+    (matched, out.join("\n"))
+}
+
 fn nearest_match_detail_at(source: &str, old: &str, first_line: usize) -> Option<String> {
     let old_trimmed = old.trim();
     if old_trimmed.is_empty() {
@@ -1495,7 +1589,8 @@ fn nearest_match_detail_at(source: &str, old: &str, first_line: usize) -> Option
     if lines.is_empty() {
         return None;
     }
-    let old_lines: Vec<&str> = old_trimmed.lines().map(str::trim).collect();
+    let old_raw_lines: Vec<&str> = old_trimmed.lines().collect();
+    let old_lines: Vec<&str> = old_raw_lines.iter().map(|line| line.trim()).collect();
     if !old_lines.is_empty() {
         for start in 0..lines.len() {
             if start + old_lines.len() > lines.len() {
@@ -1522,8 +1617,9 @@ fn nearest_match_detail_at(source: &str, old: &str, first_line: usize) -> Option
         }
     }
     let old_text = old_lines.join("\n");
+    let old_first = old_lines.first().copied().unwrap_or("");
     let window = old_lines.len().max(1);
-    let mut best: Option<(f32, usize)> = None;
+    let mut best: Option<(f32, bool, usize)> = None;
     for start in 0..=lines.len().saturating_sub(window) {
         let candidate = lines[start..start + window]
             .iter()
@@ -1531,20 +1627,40 @@ fn nearest_match_detail_at(source: &str, old: &str, first_line: usize) -> Option
             .collect::<Vec<_>>()
             .join("\n");
         let score = line_similarity(&candidate, &old_text);
-        if score > best.map(|(score, _)| score).unwrap_or(0.0) {
-            best = Some((score, start));
+        let first_match = !old_first.is_empty() && lines[start].trim() == old_first;
+        let is_better = match best {
+            None => true,
+            Some((best_score, best_first, _)) => {
+                score > best_score + f32::EPSILON
+                    || ((score - best_score).abs() <= f32::EPSILON && first_match && !best_first)
+            }
+        };
+        if is_better {
+            best = Some((score, first_match, start));
         }
     }
-    if let Some((score, index)) = best
+    if let Some((score, _, index)) = best
         && score >= 0.5
     {
-        let start = index.saturating_sub(1);
-        let end = (index + window + 1).min(lines.len());
+        let end = (index + window).min(lines.len());
+        let actual_slice = &lines[index..end];
+        let (matched, diff) = compact_window_diff(&old_raw_lines, actual_slice, first_line + index);
+        let body = if diff.is_empty() {
+            numbered_lines(
+                &lines,
+                index.saturating_sub(1),
+                (end + 1).min(lines.len()),
+                first_line,
+            )
+        } else {
+            diff
+        };
         return Some(format!(
-            "nearest match is around line {} (similarity {:.0}%):\n{}",
+            "nearest match is line(s) {}-{} ({matched} of {} lines match, {:.0}% similar; `-` old_string, `+` file):\n{body}",
             first_line + index,
-            score * 100.0,
-            numbered_lines(&lines, start, end, first_line)
+            first_line + end.saturating_sub(1),
+            old_raw_lines.len(),
+            score * 100.0
         ));
     }
     None
@@ -1615,8 +1731,38 @@ fn unescape_double_escaped(text: &str) -> Option<String> {
     (out != text).then_some(out)
 }
 
+fn literal_escape_lines(text: &str) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            line.contains("\\n")
+                || line.contains("\\r")
+                || line.contains("\\t")
+                || line.contains("\\\"")
+        })
+        .take(4)
+        .map(|(idx, line)| {
+            let trimmed = line.trim();
+            let snippet: String = trimmed.chars().take(100).collect();
+            let suffix = if trimmed.chars().count() > 100 {
+                "…"
+            } else {
+                ""
+            };
+            format!("  old_string line {}: `{snippet}{suffix}`", idx + 1)
+        })
+        .collect();
+    if lines.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", lines.join("\n"))
+    }
+}
+
 fn double_escape_hint(container: &str, old: &str, first_line: usize) -> Option<String> {
     let unescaped = unescape_double_escaped(old)?;
+    let where_hint = literal_escape_lines(old);
     if container.contains(&unescaped) {
         let lines = match_lines(container, &unescaped);
         let shifted = if first_line > 1 {
@@ -1630,12 +1776,12 @@ fn double_escape_hint(container: &str, old: &str, first_line: usize) -> Option<S
             lines
         };
         return Some(format!(
-            "note: `old_string` contains literal escape sequences (e.g. \\n or \\\"); unescaped text matches line(s) {shifted} — retry without double-escaping"
+            "note: `old_string` contains literal escape sequences (e.g. \\n or \\\"); unescaped text matches line(s) {shifted} — retry without double-escaping{where_hint}"
         ));
     }
     nearest_match_detail_at(container, &unescaped, first_line).map(|detail| {
         format!(
-            "note: `old_string` contains literal escape sequences (e.g. \\n or \\\"); after unescaping:\n{detail}"
+            "note: `old_string` contains literal escape sequences (e.g. \\n or \\\"); after unescaping:{where_hint}\n{detail}"
         )
     })
 }
@@ -1964,8 +2110,9 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
                     {
                         Ok(next) => next,
                         Err(reason) => {
+                            // Keep validating subsequent edits on the same unmodified file
+                            // so every stale old_string in one file is reported together.
                             edit_errors.push(format!("{label}: {reason}"));
-                            failed_files.insert(relative);
                             continue;
                         }
                     }
@@ -3637,7 +3784,9 @@ mod tests {
             "#[test]\nfn alpha() {\n    let x = 1;\n}\n\n#[test]\nfn beta() {\n    let y = 2;\n}\n";
         let detail = nearest_match_detail(source, "#[test]\nfn gamma() {\n    let y = 2;\n}")
             .expect("detail");
-        assert!(detail.contains("fn beta"), "{detail}");
+        assert!(detail.contains("3 of 4 lines match"), "{detail}");
+        assert!(detail.contains("- fn gamma() {"), "{detail}");
+        assert!(detail.contains("+    7: fn beta() {"), "{detail}");
         assert!(!detail.contains("fn alpha"), "{detail}");
         assert!(!detail.contains("similarity 100%"), "{detail}");
     }
@@ -3655,7 +3804,49 @@ mod tests {
         .expect_err("double-escaped old_string must not silently match");
         assert!(error.contains("literal escape sequences"), "{error}");
         assert!(error.contains("line(s) 2"), "{error}");
+        assert!(error.contains("old_string line 1:"), "{error}");
         assert!(error.contains("double-escaping"), "{error}");
+    }
+
+    #[test]
+    fn multi_edit_reports_all_missing_old_strings_in_the_same_file() {
+        let dir = std::env::temp_dir().join(format!("rheo-multi-same-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&dir)
+            .status()
+            .expect("git init");
+        std::fs::write(dir.join("same.txt"), "one\ntwo\nthree\n").expect("same");
+        std::process::Command::new("git")
+            .args(["add", "."])
+            .current_dir(&dir)
+            .status()
+            .expect("git add");
+        std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"])
+            .current_dir(&dir)
+            .status()
+            .expect("git commit");
+        let op = parse(
+            "change",
+            &json!({
+                "root": dir.display().to_string(),
+                "edits": [
+                    {"path": "same.txt", "old_string": "MISS_1", "new_string": "a"},
+                    {"path": "same.txt", "old_string": "MISS_2", "new_string": "b"}
+                ]
+            }),
+        )
+        .expect("parse");
+        let Operation::Edit(edit) = op else {
+            panic!("edit");
+        };
+        let error = prepare_multi_edit(&edit).expect_err("both edits fail");
+        assert!(error.contains("edits[0]"), "{error}");
+        assert!(error.contains("edits[1]"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

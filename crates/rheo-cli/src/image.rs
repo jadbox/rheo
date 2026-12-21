@@ -1114,6 +1114,76 @@ fn server_enabled() -> bool {
     )
 }
 
+fn missing_image_hint(target: &Path) -> String {
+    let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return String::new();
+    };
+    let stem = target
+        .file_name()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let prefix: String = stem.chars().take(6).collect();
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return String::new();
+    };
+    let mut images: Vec<(usize, String)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_file() {
+                return None;
+            }
+            let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+            if !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+                return None;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let lower = name.to_ascii_lowercase();
+            let score = if !prefix.is_empty() && lower.starts_with(&prefix) {
+                0
+            } else if stem
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|tok| tok.len() >= 3 && lower.contains(tok))
+            {
+                1
+            } else {
+                2
+            };
+            Some((score, name))
+        })
+        .collect();
+    if images.is_empty() {
+        return String::new();
+    }
+    images.sort();
+    let sample: Vec<String> = images.into_iter().take(3).map(|(_, name)| name).collect();
+    format!("; nearby images: {}", sample.join(", "))
+}
+
+fn image_missing_error(path: &str, root: Option<&Path>) -> String {
+    let file = PathBuf::from(path);
+    if file.is_absolute() {
+        let hint = missing_image_hint(&file);
+        return format!(
+            "image not found: {path} (absolute path does not exist; check the path or retry once the writer finishes{hint})"
+        );
+    }
+    let Some(root) = root else {
+        let cwd = std::env::current_dir()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_else(|_| ".".to_string());
+        let hint = missing_image_hint(&Path::new(&cwd).join(path));
+        return format!(
+            "image not found: {path} (relative to {cwd}; pass root/--root or an absolute path{hint})"
+        );
+    };
+    let hint = missing_image_hint(&root.join(path));
+    format!(
+        "image not found: {path} (not under {}{hint})",
+        root.display()
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run(
     path: &str,
@@ -1128,24 +1198,14 @@ fn run(
     let mut file = PathBuf::from(path);
     if !file.is_file() {
         if file.is_absolute() {
-            return Err(format!(
-                "image not found: {path} (absolute path does not exist; check the path or retry once the writer finishes)"
-            ));
+            return Err(image_missing_error(path, root));
         }
-        let Some(root) = root else {
-            let cwd = std::env::current_dir()
-                .map(|dir| dir.display().to_string())
-                .unwrap_or_else(|_| ".".to_string());
-            return Err(format!(
-                "image not found: {path} (relative to {cwd}; pass root/--root or an absolute path)"
-            ));
+        let Some(root_dir) = root else {
+            return Err(image_missing_error(path, None));
         };
-        let candidate = root.join(path);
+        let candidate = root_dir.join(path);
         if !candidate.is_file() {
-            return Err(format!(
-                "image not found: {path} (not under {})",
-                root.display()
-            ));
+            return Err(image_missing_error(path, Some(root_dir)));
         }
         file = candidate;
     }
@@ -2386,24 +2446,14 @@ fn run_images(
         let mut file = PathBuf::from(path);
         if !file.is_file() {
             if file.is_absolute() {
-                return Err(format!(
-                    "image not found: {path} (absolute path does not exist; check the path or retry once the writer finishes)"
-                ));
+                return Err(image_missing_error(path, root));
             }
-            let Some(root) = root else {
-                let cwd = std::env::current_dir()
-                    .map(|dir| dir.display().to_string())
-                    .unwrap_or_else(|_| ".".to_string());
-                return Err(format!(
-                    "image not found: {path} (relative to {cwd}; pass root/--root or an absolute path)"
-                ));
+            let Some(root_dir) = root else {
+                return Err(image_missing_error(path, None));
             };
-            let candidate = root.join(path);
+            let candidate = root_dir.join(path);
             if !candidate.is_file() {
-                return Err(format!(
-                    "image not found: {path} (not under {})",
-                    root.display()
-                ));
+                return Err(image_missing_error(path, Some(root_dir)));
             }
             file = candidate;
         }
@@ -2879,7 +2929,17 @@ fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
         );
         match stats.convention {
             Some(convention) => format!("{base} (interpreted as {convention})"),
-            None => base,
+            None => {
+                let looks_normalized = parsed.iter().all(|occ| {
+                    let (a, b, c, d) = occ.values;
+                    a <= 1000 && b <= 1000 && c <= 1000 && d <= 1000
+                }) && (width < 1000 || height < 1000);
+                if looks_normalized {
+                    format!("{base} (values in 0..=1000 often indicate normalized coords, not pixels)")
+                } else {
+                    base
+                }
+            }
         }
     };
     (format!("{checked}\n\n{note}"), stats)

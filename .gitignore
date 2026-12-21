@@ -83,6 +83,7 @@ colmap/
 
 # Agent test/workspace root (never commit)
 /tmpagent/
+/tmpagents/
 /experiments/optimization/target/
 /experiments/self-improve/language-timings.json
 /experiments/self-improve/review-open.json

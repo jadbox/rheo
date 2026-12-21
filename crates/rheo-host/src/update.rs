@@ -420,6 +420,11 @@ fn check_wgsl(
             report.notes.push(line.to_string());
         }
     }
+    for line in rheo_code::code_reader::wgsl_footgun_review(source, lines).lines() {
+        if !line.trim().is_empty() {
+            report.notes.push(line.to_string());
+        }
+    }
     for line in rheo_code::code_reader::wgsl_binding_review(file, source).lines() {
         if !line.trim().is_empty() {
             report.notes.push(line.to_string());

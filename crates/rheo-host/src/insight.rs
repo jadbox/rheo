@@ -441,13 +441,28 @@ fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, 
         return Err("`start_line` is 1-based".to_string());
     }
     if end < start {
+        let hint = if end >= 1 && start <= total {
+            format!("; did you mean start_line={end}, end_line={start}?")
+        } else {
+            format!(" (file has {total} line(s))")
+        };
         return Err(format!(
-            "`end_line` ({end}) is before `start_line` ({start})"
+            "`end_line` ({end}) is before `start_line` ({start}){hint}"
         ));
     }
     if start > total {
+        let tail_start = total.saturating_sub(7);
+        let tail = lines[tail_start..]
+            .iter()
+            .enumerate()
+            .map(|(idx, line)| {
+                format!("  {}: {}", tail_start + idx + 1, line.trim_end_matches('\n'))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let digest = content_digest(source.as_bytes());
         return Err(format!(
-            "range {start}..{end} is outside the file (1..{total})"
+            "range {start}..{end} is outside the file (1..{total}); hash: {digest}; pass `meta_only:true` for outline/hashes\nlast lines:\n{tail}"
         ));
     }
     let end = end.min(total);
@@ -816,15 +831,44 @@ fn read_report_with_cache(
                     "text": format!("outline shows {MAX_OUTLINE} of {} functions; use review audit for the full list", audit.len())
                 }));
             }
+            let is_range_slice = options.function.is_none()
+                && (options.start_line.is_some() || options.end_line.is_some());
+            let is_large = source.len() > MAX_INLINE_CHECK_BYTES;
+            if is_range_slice && is_large {
+                insights.push(json!({
+                    "kind": "tip",
+                    "text": format!(
+                        "large file ({} KB); batch slices with `sections:[...]` or `reads:[...]`, or pass `meta_only:true` for hashes/outline",
+                        source.len().div_ceil(1024)
+                    )
+                }));
+            }
             if adapter.has(Verb::Check) {
-                let scoped = options.function.is_some()
-                    || options.start_line.is_some()
-                    || options.end_line.is_some();
-                let inline = if options.meta_only && source.len() > MAX_INLINE_CHECK_BYTES {
+                let inline = if options.meta_only && is_large {
                     false
+                } else if options.function.is_some() {
+                    source.len() <= MAX_INLINE_CHECK_BYTES * 2
                 } else {
-                    scoped || source.len() <= MAX_INLINE_CHECK_BYTES
+                    !is_large
                 };
+                if !inline && language == Language::Wgsl {
+                    let scoped = (is_range_slice || options.function.is_some())
+                        .then_some([(start, end)]);
+                    for note in code_reader::wgsl_footgun_review(
+                        &source,
+                        scoped.as_ref().map(|slice| slice.as_slice()),
+                    )
+                    .lines()
+                    .take(14)
+                    {
+                        if !note.trim().is_empty() {
+                            insights.push(json!({
+                                "kind": "wgsl_footgun",
+                                "text": note.trim_end(),
+                            }));
+                        }
+                    }
+                }
                 if !inline {
                     insights.push(json!({
                         "kind": "consideration",
@@ -834,6 +878,9 @@ fn read_report_with_cache(
                         )
                     }));
                 } else {
+                    let scoped = options.function.is_some()
+                        || options.start_line.is_some()
+                        || options.end_line.is_some();
                     let range = scoped.then_some([(start, end)]);
                     match crate::update::check_file_lines(
                         &target,
@@ -868,11 +915,15 @@ fn read_report_with_cache(
                                     "text": format!("check found {} unread: {}", body_count(report.unread.len()), report.unread.iter().take(4).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", "))
                                 }));
                             }
-                            for note in report.notes.iter().take(6) {
-                                insights.push(json!({
-                                    "kind": "review",
-                                    "text": note.trim_end(),
-                                }));
+                            // File-level static review notes (unused/largest/deepest/counts)
+                            // belong on full-file or meta_only reads, not repeated per slice.
+                            if !is_range_slice {
+                                for note in report.notes.iter().take(6) {
+                                    insights.push(json!({
+                                        "kind": "review",
+                                        "text": note.trim_end(),
+                                    }));
+                                }
                             }
                             if report.not_exact.is_empty()
                                 && report.refused.is_empty()
@@ -899,7 +950,35 @@ fn read_report_with_cache(
                     }
                 }
             }
-            if let Some(name) = focus {
+            let huge_enclosing_slice = is_range_slice
+                && focus.as_deref().is_some_and(|name| {
+                    slice_ranges
+                        .get(name)
+                        .map(|(at, end_at)| {
+                            let first = line_at(&line_index, *at);
+                            let last = line_at(&line_index, end_at.saturating_sub(1).max(*at));
+                            last.saturating_sub(first) > 200
+                        })
+                        .unwrap_or(false)
+                });
+            if huge_enclosing_slice && let Some(name) = focus.as_deref() {
+                let (first, last) = slice_ranges
+                    .get(name)
+                    .map(|(at, end_at)| {
+                        (
+                            line_at(&line_index, *at),
+                            line_at(&line_index, end_at.saturating_sub(1).max(*at)),
+                        )
+                    })
+                    .unwrap_or((start, end));
+                insights.push(json!({
+                    "kind": "enclosing",
+                    "line": first,
+                    "text": format!(
+                        "slice sits inside `{name}` (lines {first}-{last}); pass `function:\"{name}\"` for full contract and impact"
+                    ),
+                }));
+            } else if let Some(name) = focus {
                 let name = name.as_str();
                 let found = audit.iter().find(|function| function.name == name);
                 let line = found.map(|function| function.line).unwrap_or(0);
@@ -983,7 +1062,7 @@ fn read_report_with_cache(
                         "text": format!("`{bare}` appears on line(s) {}", refs.iter().take(8).map(ToString::to_string).collect::<Vec<_>>().join(", ")),
                     }));
                 }
-                if language == Language::Rust {
+                if language == Language::Rust && !(is_range_slice && is_large) {
                     let facts = rheo_rust::census::bodies_in_source(&target, &source);
                     for group in rheo_rust::census::duplicate_groups(&facts) {
                         if group.members.iter().any(|member| {
@@ -1745,11 +1824,37 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
     for file in &files {
         let path = file["path"].as_str().unwrap_or("");
         for symbol in file["symbols"].as_array().into_iter().flatten() {
-            let key = (
-                path.to_string(),
-                symbol["start_line"].as_u64().unwrap_or(0),
-                symbol["end_line"].as_u64().unwrap_or(0),
-            );
+            let sym_name = symbol["name"].as_str().unwrap_or("symbol");
+            let sym_start = symbol["start_line"].as_u64().unwrap_or(0);
+            let sym_end = symbol["end_line"].as_u64().unwrap_or(sym_start);
+            let (read_start, read_end, why) = if sym_end.saturating_sub(sym_start) > 120 {
+                let first_match = file["matches"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|entry| entry.pointer("/symbol/name").and_then(Value::as_str) == Some(sym_name))
+                    .and_then(|entry| entry["line"].as_u64())
+                    .unwrap_or(sym_start);
+                let win_start = first_match.saturating_sub(15).max(sym_start).max(1);
+                let win_end = (first_match + 25).min(sym_end);
+                (
+                    win_start,
+                    win_end,
+                    format!(
+                        "read window around match in `{sym_name}` (lines {sym_start}-{sym_end})"
+                    ),
+                )
+            } else {
+                (
+                    sym_start,
+                    sym_end,
+                    format!(
+                        "read `{sym_name}` ({}) with contract and coverage insight",
+                        symbol["role"].as_str().unwrap_or("symbol")
+                    ),
+                )
+            };
+            let key = (path.to_string(), read_start, read_end);
             if next.len() >= 3 || !seen_ranges.insert(key.clone()) {
                 continue;
             }
@@ -1761,11 +1866,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                     "end_line": key.2,
                     "root": root.display().to_string(),
                 },
-                "why": format!(
-                    "read `{}` ({}) with contract and coverage insight",
-                    symbol["name"].as_str().unwrap_or("symbol"),
-                    symbol["role"].as_str().unwrap_or("symbol")
-                ),
+                "why": why,
             }));
         }
         for entry in file["matches"].as_array().into_iter().flatten() {
@@ -2000,6 +2101,25 @@ pub fn render_read_batch(report: &Value) -> String {
     out
 }
 
+/// Shorten long `mechanism: composes ...` lists in inline grep/outline headers.
+fn compact_summary(summary: &str) -> String {
+    const MARKER: &str = "mechanism: composes ";
+    let Some(idx) = summary.find(MARKER) else {
+        return summary.to_string();
+    };
+    let head = &summary[..idx + MARKER.len()];
+    let rest = &summary[idx + MARKER.len()..];
+    let items: Vec<&str> = rest.split(", ").collect();
+    if items.len() <= 6 {
+        return summary.to_string();
+    }
+    format!(
+        "{head}{}, … (+{} more)",
+        items[..6].join(", "),
+        items.len() - 6
+    )
+}
+
 /// Human-readable rendering of a grep report for CLI and MCP text content.
 pub fn render_grep(report: &Value) -> String {
     let mut out = String::new();
@@ -2010,6 +2130,7 @@ pub fn render_grep(report: &Value) -> String {
         .flatten()
     {
         let path = file.get("path").and_then(Value::as_str).unwrap_or("?");
+        let mut last_group: Option<String> = None;
         for entry in file
             .get("matches")
             .and_then(Value::as_array)
@@ -2018,34 +2139,51 @@ pub fn render_grep(report: &Value) -> String {
         {
             let line = entry.get("line").and_then(Value::as_u64).unwrap_or(0);
             let text = entry.get("text").and_then(Value::as_str).unwrap_or("");
-            out.push_str(&format!("{path}:{line}: {text}\n"));
             if let Some(symbol) = entry.get("symbol") {
-                let role = symbol
-                    .get("role")
-                    .or_else(|| entry.get("role"))
-                    .and_then(Value::as_str)
-                    .map(|role| format!(" [{role}]"))
-                    .unwrap_or_default();
-                out.push_str(&format!(
-                    "  in {}{role} (lines {}-{}) — {}\n",
-                    symbol.get("name").and_then(Value::as_str).unwrap_or("?"),
-                    symbol
-                        .get("start_line")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0),
-                    symbol.get("end_line").and_then(Value::as_u64).unwrap_or(0),
-                    symbol.get("summary").and_then(Value::as_str).unwrap_or(""),
-                ));
+                let name = symbol.get("name").and_then(Value::as_str).unwrap_or("?");
+                let start = symbol
+                    .get("start_line")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let end = symbol.get("end_line").and_then(Value::as_u64).unwrap_or(0);
+                let group_key = format!("fn:{name}:{start}-{end}");
+                if last_group.as_deref() != Some(group_key.as_str()) {
+                    let role = symbol
+                        .get("role")
+                        .or_else(|| entry.get("role"))
+                        .and_then(Value::as_str)
+                        .map(|role| format!(" [{role}]"))
+                        .unwrap_or_default();
+                    let summary = compact_summary(
+                        symbol.get("summary").and_then(Value::as_str).unwrap_or(""),
+                    );
+                    out.push_str(&format!(
+                        "{path} :: in {name}{role} (lines {start}-{end}) — {summary}\n"
+                    ));
+                    last_group = Some(group_key);
+                }
+                out.push_str(&format!("  {line}: {text}\n"));
             } else if let Some(section) = entry.get("section") {
-                out.push_str(&format!(
-                    "  in section `{}` (lines {}-{})\n",
-                    section.get("title").and_then(Value::as_str).unwrap_or("?"),
-                    section
-                        .get("start_line")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0),
-                    section.get("end_line").and_then(Value::as_u64).unwrap_or(0),
-                ));
+                let title = section.get("title").and_then(Value::as_str).unwrap_or("?");
+                let start = section
+                    .get("start_line")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let end = section
+                    .get("end_line")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let group_key = format!("sec:{title}:{start}-{end}");
+                if last_group.as_deref() != Some(group_key.as_str()) {
+                    out.push_str(&format!(
+                        "{path} :: in section `{title}` (lines {start}-{end})\n"
+                    ));
+                    last_group = Some(group_key);
+                }
+                out.push_str(&format!("  {line}: {text}\n"));
+            } else {
+                last_group = None;
+                out.push_str(&format!("{path}:{line}: {text}\n"));
             }
         }
     }
@@ -2340,7 +2478,8 @@ mod tests {
             "{source}"
         );
         let text = render_grep(&report);
-        assert!(text.contains("lib.rs:1:"), "{text}");
+        assert!(text.contains("lib.rs :: in total [definition]"), "{text}");
+        assert!(text.contains("  1: pub fn total"), "{text}");
         assert!(text.contains("[definition]"), "{text}");
         assert!(text.contains("rheo grep insight"), "{text}");
         assert!(!text.contains("summarize"), "{text}");
@@ -2650,6 +2789,83 @@ mod tests {
         assert!(rendered.contains("2 ok, 1 error(s) of 3"), "{rendered}");
         assert!(rendered.contains("rheo read error: notes.md"), "{rendered}");
         assert!(rendered.contains("expect_hashes:"), "{rendered}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn range_errors_and_grep_grouping_are_actionable_and_compact() {
+        let dir = std::env::temp_dir().join(format!("rheo-range-grep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("sample.rs"),
+            "fn a() {\n    let x = 1;\n    let y = 2;\n    let z = 3;\n}\n",
+        )
+        .expect("sample.rs");
+
+        let swapped = read_report(
+            &dir,
+            "sample.rs",
+            &ReadOptions {
+                start_line: Some(4),
+                end_line: Some(2),
+                ..ReadOptions::default()
+            },
+        )
+        .expect_err("swapped range");
+        assert!(swapped.contains("did you mean start_line=2, end_line=4?"), "{swapped}");
+
+        let oob = read_report(
+            &dir,
+            "sample.rs",
+            &ReadOptions {
+                start_line: Some(50),
+                end_line: Some(60),
+                ..ReadOptions::default()
+            },
+        )
+        .expect_err("out of bounds");
+        assert!(oob.contains("hash:"), "{oob}");
+        assert!(oob.contains("meta_only:true"), "{oob}");
+        assert!(oob.contains("last lines:"), "{oob}");
+
+        let rendered = render_grep(&json!({
+            "pattern": "let",
+            "files": [{
+                "path": "sample.rs",
+                "matches": [
+                    {
+                        "line": 2,
+                        "text": "let x = 1;",
+                        "symbol": {
+                            "name": "a",
+                            "role": "reference",
+                            "start_line": 1,
+                            "end_line": 5,
+                            "summary": "mechanism: composes f1, f2, f3, f4, f5, f6, f7, f8"
+                        }
+                    },
+                    {
+                        "line": 3,
+                        "text": "let y = 2;",
+                        "symbol": {
+                            "name": "a",
+                            "role": "reference",
+                            "start_line": 1,
+                            "end_line": 5,
+                            "summary": "mechanism: composes f1, f2, f3, f4, f5, f6, f7, f8"
+                        }
+                    }
+                ]
+            }],
+            "impacts": [],
+            "insights": [],
+            "next": []
+        }));
+        assert_eq!(rendered.matches(":: in a [reference]").count(), 1, "{rendered}");
+        assert!(rendered.contains("… (+2 more)"), "{rendered}");
+        assert!(rendered.contains("  2: let x = 1;"), "{rendered}");
+        assert!(rendered.contains("  3: let y = 2;"), "{rendered}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

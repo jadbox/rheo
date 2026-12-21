@@ -4698,8 +4698,25 @@ fn diff_red(
                     } else if let Some(content) = revert_production_language(language, b, a) {
                         red.insert(path.clone(), Some(content));
                     } else {
+                        let first_lines: Vec<String> = b
+                            .lines()
+                            .zip(a.lines())
+                            .enumerate()
+                            .filter(|(_, (bl, al))| bl != al)
+                            .take(5)
+                            .map(|(i, _)| (i + 1).to_string())
+                            .collect();
+                        let line_hint = if first_lines.is_empty() {
+                            if b.lines().count() != a.lines().count() {
+                                format!(" (around line {})", b.lines().count().min(a.lines().count()) + 1)
+                            } else {
+                                String::new()
+                            }
+                        } else {
+                            format!(" (changed line(s) {})", first_lines.join(", "))
+                        };
                         return Err(format!(
-                            "{path}: the production change is not inside a function; split the change"
+                            "{path}: the production change is not inside a function{line_hint}; split top-level/const/struct edits from function edits, or pass `suite` with `edits`"
                         ));
                     }
                 }

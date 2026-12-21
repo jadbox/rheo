@@ -336,6 +336,7 @@ pub fn audit_report(path: &Path) -> Result<String, String> {
     }
     if language == Language::Wgsl {
         out.push_str(&wgsl_review(&source));
+        out.push_str(&wgsl_footgun_review(&source, None));
         out.push_str(&wgsl_binding_review(path, &source));
     }
     Ok(out)
@@ -410,6 +411,33 @@ pub fn wgsl_review(source: &str) -> String {
         ));
     }
     out.push_str("  a review list, not a measured 10x; benchmark the pipeline\n");
+    out
+}
+
+/// Line-cited static WGSL performance/hazard findings, optionally scoped to
+/// the given 1-based inclusive line ranges. Capped at 12 findings per report.
+pub fn wgsl_footgun_review(source: &str, lines: Option<&[(usize, usize)]>) -> String {
+    const MAX_SHOWN: usize = 12;
+    let findings = rheo_wgsl::footguns(source, lines);
+    if findings.is_empty() {
+        return String::new();
+    }
+    let mut out = format!(
+        "wgsl footguns (static heuristics, not a GPU benchmark): {} finding(s)\n",
+        findings.len()
+    );
+    for finding in findings.iter().take(MAX_SHOWN) {
+        out.push_str(&format!(
+            "  line {} ({}) [{}]: {}\n",
+            finding.line, finding.function, finding.kind, finding.message
+        ));
+    }
+    if findings.len() > MAX_SHOWN {
+        out.push_str(&format!(
+            "  … {} more finding(s); narrow line range or run review check\n",
+            findings.len() - MAX_SHOWN
+        ));
+    }
     out
 }
 
