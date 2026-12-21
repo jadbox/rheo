@@ -554,7 +554,7 @@ fn push_answer_requirement(prompt: &mut String, question: &str, sections: &str) 
         prompt.push_str("The reviewer asks:\n");
         prompt.push_str(question);
         prompt.push_str(&format!(
-            "\n\nStart with `ANSWER:` followed by one or two direct sentences that answer the reviewer's question. If part of the question cannot be determined from the supplied image (for example source fidelity with no reference image), write `Unknown: <missing evidence>` for that part instead of guessing. Then address the question in the {sections} below without repeating the overall summary.\n\n"
+            "\n\nStart with `ANSWER:` followed by one or two direct sentences that answer the reviewer's question. Never assume an element mentioned in the question is present: report only what is directly visible in the pixels, and write `NOT VISIBLE` for any requested element or defect that is absent or obscured. If part of the question cannot be determined from the supplied image (for example source fidelity with no reference image), write `Unknown: <missing evidence>` for that part instead of guessing. Then address the question in the {sections} below without repeating the overall summary.\n\n"
         ));
     }
 }

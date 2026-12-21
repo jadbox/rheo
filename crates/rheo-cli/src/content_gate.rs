@@ -3508,6 +3508,39 @@ fn witness_output(witness: &Witness) -> String {
     out
 }
 
+fn has_shell_pipeline(command: &str) -> bool {
+    let mut chars = command.chars().peekable();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    while let Some(ch) = chars.next() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if !in_single && ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if !in_double && ch == '\'' {
+            in_single = !in_single;
+            continue;
+        }
+        if !in_single && ch == '"' {
+            in_double = !in_double;
+            continue;
+        }
+        if !in_single && !in_double && ch == '|' {
+            if chars.peek() == Some(&'|') {
+                let _ = chars.next();
+            } else {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[allow(dead_code)]
 fn run_suite(worktree: &Path, command: &str, real_root: &Path) -> Result<(bool, String), String> {
     // The command was built against the real root. Inside the worktree the
@@ -3518,8 +3551,19 @@ fn run_suite(worktree: &Path, command: &str, real_root: &Path) -> Result<(bool, 
         &real_root.display().to_string(),
         &worktree.display().to_string(),
     );
-    let mut process = Command::new("sh");
-    process.arg("-c").arg(&command).current_dir(worktree);
+    // A shell pipeline (`cargo test ... | rg ...`) masks a failing left-hand
+    // exit status under plain `sh -c`. Run piped suites under `bash -o pipefail`
+    // so a failing test never reports `outcome=passed`.
+    let mut process = if has_shell_pipeline(&command) {
+        let mut bash = Command::new("bash");
+        bash.arg("-o").arg("pipefail").arg("-c").arg(&command);
+        bash
+    } else {
+        let mut sh = Command::new("sh");
+        sh.arg("-c").arg(&command);
+        sh
+    };
+    process.current_dir(worktree);
     // The fixture's own target, always: inheriting the caller's shared target
     // let two tests compile over each other and fail under parallelism.
     process.env("CARGO_TARGET_DIR", real_root.join("target"));
@@ -4605,7 +4649,38 @@ fn witness_detail(root: &Path, snapshot_files: &[String], witness: &Witness) -> 
         detail.push('\n');
         detail.push_str(&hint);
     }
+    if let Some(hint) = dirty_tracked_gate_hint(root, snapshot_files) {
+        detail.push('\n');
+        detail.push_str(&hint);
+    }
     detail
+}
+
+fn dirty_tracked_gate_hint(root: &Path, snapshot_files: &[String]) -> Option<String> {
+    let dirty = crate::worktree::dirty_paths(root).ok()?;
+    let files: Vec<String> = dirty
+        .into_iter()
+        .filter(|path| !snapshot_files.iter().any(|known| known == path))
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = files.iter().take(5).cloned().collect();
+    let overlay: Vec<String> = shown
+        .iter()
+        .map(|path| format!("\"{path}\""))
+        .collect();
+    let extra = files.len().saturating_sub(5);
+    Some(format!(
+        "note: dirty tracked files were not overlaid into the gate worktree: {}{}; pass `snapshot_files:[{}]` if this change depends on them",
+        shown.join(", "),
+        if extra > 0 {
+            format!(" (+{extra} more)")
+        } else {
+            String::new()
+        },
+        overlay.join(", ")
+    ))
 }
 
 fn untracked_gate_hint(root: &Path, snapshot_files: &[String]) -> Option<String> {
@@ -4671,6 +4746,65 @@ fn diff_refused(
 /// The red map: the tests keep the after, the production takes the before. A
 /// same-file test is split at the first `#[cfg(test)]`; a test module that is
 /// not at the end is a named refusal.
+fn strip_rust_use_items(source: &str) -> String {
+    let mut out = Vec::new();
+    let mut brace_depth = 0usize;
+    let mut in_use = false;
+    let mut use_braces = 0usize;
+    for line in source.lines() {
+        let trimmed = line.trim();
+        if in_use {
+            for ch in trimmed.chars() {
+                match ch {
+                    '{' => use_braces += 1,
+                    '}' => use_braces = use_braces.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            if use_braces == 0 && trimmed.ends_with(';') {
+                in_use = false;
+            }
+            continue;
+        }
+        let is_use = brace_depth == 0
+            && (trimmed.starts_with("use ")
+                || trimmed.starts_with("pub use ")
+                || trimmed.starts_with("pub(crate) use ")
+                || trimmed.starts_with("pub(super) use "));
+        if is_use {
+            use_braces = 0;
+            for ch in trimmed.chars() {
+                match ch {
+                    '{' => use_braces += 1,
+                    '}' => use_braces = use_braces.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            if use_braces > 0 || !trimmed.ends_with(';') {
+                in_use = true;
+            }
+            continue;
+        }
+        if !trimmed.is_empty() {
+            out.push(trimmed);
+        }
+        for ch in trimmed.chars() {
+            match ch {
+                '{' => brace_depth += 1,
+                '}' => brace_depth = brace_depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    out.join("\n")
+}
+
+fn only_rust_use_imports_changed(before: &str, after: &str) -> bool {
+    let b_prod = rheo_reason::adapter::without_tests(before);
+    let a_prod = rheo_reason::adapter::without_tests(after);
+    strip_rust_use_items(&b_prod) == strip_rust_use_items(&a_prod)
+}
+
 fn diff_red(
     before: &BTreeMap<String, Option<String>>,
     after: &BTreeMap<String, Option<String>>,
@@ -4693,7 +4827,10 @@ fn diff_red(
                 (Some(b), Some(a)) => {
                     let b_prod = rheo_code::code_reader::production_source(language, b);
                     let a_prod = rheo_code::code_reader::production_source(language, a);
-                    if b_prod == a_prod {
+                    if b_prod == a_prod
+                        || (language == rheo_code::code_reader::Language::Rust
+                            && only_rust_use_imports_changed(b, a))
+                    {
                         red.insert(path.clone(), Some(a.to_string()));
                     } else if let Some(content) = revert_production_language(language, b, a) {
                         red.insert(path.clone(), Some(content));
@@ -4949,6 +5086,26 @@ mod tests {
         assert!(hint.contains("outside any function"), "{hint}");
         assert!(hint.contains("top-level const"), "{hint}");
         assert!(!hint.contains("inline `#[cfg(test)]"), "{hint}");
+    }
+
+    #[test]
+    fn piped_suites_fail_on_left_command_and_use_only_rust_edits_pass_diff_red() {
+        let tmp = std::env::temp_dir();
+        let (ok, _) = run_suite(&tmp, "false | true", &tmp).expect("run_suite");
+        assert!(!ok, "piped suite must fail when left-hand command fails");
+
+        let before_src = "use std::fs;\n\nfn run() -> usize { 1 }\n".to_string();
+        let after_use = "use std::fs;\nuse std::path::{\n    Path,\n    PathBuf,\n};\n\nfn run() -> usize { 1 }\n".to_string();
+        let after_const = "use std::fs;\nconst N: usize = 2;\nfn run() -> usize { 1 }\n".to_string();
+        let mut before = BTreeMap::new();
+        let mut after = BTreeMap::new();
+        before.insert("src/lib.rs".to_string(), Some(before_src));
+        after.insert("src/lib.rs".to_string(), Some(after_use.clone()));
+        let red = diff_red(&before, &after, &["src/lib.rs".to_string()]).expect("use-only edit");
+        assert_eq!(red.get("src/lib.rs").and_then(Option::as_deref), Some(after_use.as_str()));
+
+        after.insert("src/lib.rs".to_string(), Some(after_const));
+        assert!(diff_red(&before, &after, &["src/lib.rs".to_string()]).is_err());
     }
 
     #[test]

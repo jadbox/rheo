@@ -402,7 +402,33 @@ pub fn footguns(source: &str, line_ranges: Option<&[(usize, usize)]>) -> Vec<Foo
     };
 
     let mut findings = Vec::new();
+    let mut scan_offset = 0usize;
+    let mut scan_line = 1usize;
     for (name, start, end) in &fn_ranges {
+        // Track base line monotonically across sorted function ranges: O(N) total
+        // instead of rescanning from byte 0 on every line of a large shader.
+        let (base_line, body_lines) = if *start >= scan_offset {
+            scan_line += source.as_bytes()[scan_offset..*start]
+                .iter()
+                .filter(|b| **b == b'\n')
+                .count();
+            scan_offset = *start;
+            (scan_line, fn_lines.get(name).copied().unwrap_or(1))
+        } else {
+            (
+                line_number_at(source, *start),
+                fn_lines.get(name).copied().unwrap_or(1),
+            )
+        };
+        if let Some(ranges) = line_ranges {
+            let fn_end_line = base_line + body_lines;
+            if !ranges
+                .iter()
+                .any(|(from, to)| fn_end_line >= *from && base_line <= *to)
+            {
+                continue;
+            }
+        }
         let body = &masked[*start..*end];
         let mut brace_depth = 0usize;
         let mut loop_stack: Vec<usize> = Vec::new();
@@ -411,11 +437,9 @@ pub fn footguns(source: &str, line_ranges: Option<&[(usize, usize)]>) -> Vec<Foo
         let mut saw_texture_read = false;
         let mut call_counts: std::collections::BTreeMap<String, (usize, usize)> =
             std::collections::BTreeMap::new();
-        let mut offset = *start;
 
-        for raw_line in body.split_inclusive('\n') {
-            let line_no = line_number_at(source, offset);
-            offset += raw_line.len();
+        for (line_idx, raw_line) in body.split_inclusive('\n').enumerate() {
+            let line_no = base_line + line_idx;
             let trimmed = raw_line.trim();
             let opens_loop = is_keyword_at(trimmed, "for")
                 || is_keyword_at(trimmed, "while")
