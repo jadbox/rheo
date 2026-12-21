@@ -1674,8 +1674,16 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
     let sub_questions = split_interrogatives(&question);
     if sub_questions.len() > 1 && !options.json_mode {
         let mut code = ExitCode::SUCCESS;
-        for sub in &sub_questions {
-            match query::reply_with_plugins(sub, &context, scope.clone(), Some(&text)) {
+        let mut prev_subject: Option<String> = None;
+        for raw_sub in &sub_questions {
+            let sub = match prev_subject.as_deref() {
+                Some(subject) => query::resolve_adjacent_pronoun(raw_sub, subject),
+                None => raw_sub.clone(),
+            };
+            if let Some(subject) = query::extract_single_proper_subject(&sub) {
+                prev_subject = Some(subject);
+            }
+            match query::reply_with_plugins(&sub, &context, scope.clone(), Some(&text)) {
                 Ok(mut reply) => {
                     if let Some(profile) = support_profile.clone() {
                         reply = reply.with_support_profile(profile);

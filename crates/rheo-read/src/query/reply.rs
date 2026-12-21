@@ -285,14 +285,23 @@ impl Reply {
                     // verdict term is the fallback label only when a row
                     // carries none.
                     //
-                    // For a normative/exclusion/modal wh-question (`What are
-                    // X's obligations?`, `What is excluded from X?`, `How may
-                    // X be terminated?`), a quoted sentence carrying `shall`,
-                    // `may`, `must`, or `does not` IS the attested rule — keep
-                    // it with its marker explicitly noted instead of deleting
-                    // the answer.
+                    // For non-polar open wh-/normative/comparison passage queries
+                    // (`What ...?`, `Why ...?`, `How ...?`, `When ...?`, `Which ...?`,
+                    // `What are X's obligations?`, `What is the difference between X and Y?`),
+                    // a verbatim quoted sentence carrying `not`, `never`, `shall`, `may`,
+                    // or `if` IS often the exact attested answer — dropping it would leave
+                    // lower-ranked unrelated sentences standing alone. Keep exact mention
+                    // hits and explicitly label any marker carried by the quote.
                     let q_lower = self.question.to_ascii_lowercase();
-                    let asks_normative = [
+                    let q_first = q_lower
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .trim_matches(|ch: char| !ch.is_alphanumeric());
+                    let asks_open_or_normative = matches!(
+                        q_first,
+                        "what" | "why" | "how" | "when" | "which" | "where" | "who"
+                    ) || [
                         "obligat",
                         "shall",
                         "must",
@@ -335,7 +344,7 @@ impl Reply {
                         if checked.status == SupportStatus::Supported {
                             return true;
                         }
-                        if asks_normative
+                        if asks_open_or_normative
                             && Support::mention(&row.sentence, label).status
                                 == SupportStatus::Supported
                             && checked.detail.contains(" marker ")

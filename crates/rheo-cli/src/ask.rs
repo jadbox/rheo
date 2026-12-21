@@ -1630,6 +1630,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         let code = ask_one(&mut options)?;
         if !options.json
             && code == 0
+            && should_observe_inline_ledger()
             && let Some((participation, _)) = observe_options_prompt(&options, None)
         {
             let witness = format!(
@@ -2560,7 +2561,9 @@ fn emit_first_order_answer(options: &Options, text: &str, statement: &str) -> u8
 fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
     let refused = envelope.status() != rheo_effect::Status::Ok;
     let refusal = refused.then_some(envelope.reason_code.as_str());
-    let observed = observe_options_prompt(options, refusal);
+    let observed = should_observe_inline_ledger()
+        .then(|| observe_options_prompt(options, refusal))
+        .flatten();
     if let Some((participation, _)) = &observed {
         let status = match envelope.status() {
             rheo_effect::Status::Ok => "verified",
@@ -2597,6 +2600,25 @@ fn emit_envelope(envelope: &rheo_effect::Envelope, options: &Options) {
 /// Record the one answer outcome in the shared movement ledger. The query
 /// participation event is separate; this carries the act status, active forms
 /// and witness so later movement reports and feedback share the same ledger.
+/// Avoid blocking read-only `ask` answers on full-file SHA-256 verification
+/// and atomic rewrites of a large `learning-ledger.rheom` (> 1 MiB) unless
+/// explicitly opted in via `RHEO_OBSERVE_LEDGER=1`. Small ledgers (such as
+/// fresh test fixtures) still record inline as before.
+fn should_observe_inline_ledger() -> bool {
+    const MAX_INLINE_LEDGER_BYTES: u64 = 1024 * 1024;
+    if std::env::var_os("RHEO_OBSERVE_LEDGER").is_some() {
+        return true;
+    }
+    let Ok(dir) = rheo_host::model::model_dir(None) else {
+        return true;
+    };
+    let path = rheo_host::ledger::ledger_path(&dir);
+    match fs::metadata(&path) {
+        Ok(meta) => meta.len() <= MAX_INLINE_LEDGER_BYTES,
+        Err(_) => true,
+    }
+}
+
 fn record_answer_outcome(
     options: &Options,
     participation: &rheo_reason::form_spec::FormParticipation,
@@ -3769,6 +3791,19 @@ fn emit_order_rows(options: &Options, lines: &[String]) -> u8 {
 fn maybe_order_question(options: &mut Options) -> Option<u8> {
     let question = options.question().to_string();
     let parsed = parse_order_question(&question)?;
+    // When an explicit document is provided and the question does not ask
+    // about catalog forms/patterns, skip the multi-second `order_catalog()`
+    // snapshot load so document comparisons (`difference between X and Y`)
+    // answer directly from the named document.
+    if !options.document.is_empty() && Path::new(&options.document).is_file() {
+        let lower = question.to_ascii_lowercase();
+        let asks_catalog = ["form", "forms", "pattern", "patterns", "catalog"]
+            .iter()
+            .any(|cue| lower.split(|ch: char| !ch.is_alphanumeric()).any(|w| w == *cue));
+        if !asks_catalog {
+            return None;
+        }
+    }
     let catalog = order_catalog();
     let forms = match resolve_order_question(&catalog, &question, &parsed) {
         OrderResolution::Fallthrough => return None,
@@ -5110,7 +5145,20 @@ fn answer_conjoined(options: &mut Options) -> Result<Option<u8>, String> {
     }
     let part_count = parts.len();
     let mut severity = 0u8;
-    for part in parts {
+    let mut prev_subject: Option<String> = None;
+    for raw_part in parts {
+        let cleaned = raw_part
+            .trim()
+            .trim_end_matches([',', ';'])
+            .trim()
+            .to_string();
+        let part = match prev_subject.as_deref() {
+            Some(subject) => rheo_read::query::resolve_adjacent_pronoun(&cleaned, subject),
+            None => cleaned,
+        };
+        if let Some(subject) = rheo_read::query::extract_single_proper_subject(&part) {
+            prev_subject = Some(subject);
+        }
         let mut sub = options.clone();
         sub.questions = vec![part];
         severity = severity.max(ask_one(&mut sub)?);
@@ -5122,7 +5170,9 @@ fn answer_conjoined(options: &mut Options) -> Result<Option<u8>, String> {
         _ => "unknown",
     };
     let refusal = (severity != 0).then_some(status);
-    if let Some((participation, _)) = observe_options_prompt(options, refusal) {
+    if should_observe_inline_ledger()
+        && let Some((participation, _)) = observe_options_prompt(options, refusal)
+    {
         record_answer_outcome(
             options,
             &participation,
@@ -10278,8 +10328,9 @@ fn unknown(options: &Options, message: &str) -> u8 {
         envelope.reason = message.to_string();
         emit_envelope(&envelope, options);
     } else {
-        if let Some((participation, _)) =
-            observe_options_prompt(options, Some("no_attested_answer"))
+        if should_observe_inline_ledger()
+            && let Some((participation, _)) =
+                observe_options_prompt(options, Some("no_attested_answer"))
         {
             record_answer_outcome(
                 options,
@@ -10303,8 +10354,9 @@ fn refuse(options: &Options, message: &str) -> u8 {
         );
         emit_envelope(&envelope, options);
     } else {
-        if let Some((participation, _)) =
-            observe_options_prompt(options, Some("unsupported_request"))
+        if should_observe_inline_ledger()
+            && let Some((participation, _)) =
+                observe_options_prompt(options, Some("unsupported_request"))
         {
             record_answer_outcome(
                 options,
@@ -10338,7 +10390,9 @@ fn refusal_envelope(
     envelope.reason_code = code.to_string();
     envelope.reason = reason.to_string();
     envelope.next = vec!["rephrase the question or add a source".to_string()];
-    if let Some((participation, _)) = observe_options_prompt(options, Some(code)) {
+    if should_observe_inline_ledger()
+        && let Some((participation, _)) = observe_options_prompt(options, Some(code))
+    {
         envelope.next.push(format!(
             "{} latent form(s) and {} revision trigger(s) recorded in `participation`",
             participation.latent.len(),

@@ -360,7 +360,16 @@ pub fn reply_with_plugins(
                 .strip_prefix("no attested property `")
                 .and_then(|rest| rest.split('`').next())
             && let Some(doc) = document
-            && doc.to_lowercase().contains(&attr.to_lowercase())
+            && {
+                let doc_lower = doc.to_lowercase();
+                let attr_lower = attr.to_lowercase();
+                doc_lower.contains(&attr_lower)
+                    || (attr_lower.contains(' ')
+                        && attr_lower
+                            .split_whitespace()
+                            .filter(|w| w.len() >= 4 && !crate::reader::stopword(w) && !clause::is_question_word(w))
+                            .any(|w| doc_lower.contains(w)))
+            }
             && let Some(mut fallback) = passage_fallback(question, doc)
         {
             fallback
@@ -373,6 +382,23 @@ pub fn reply_with_plugins(
                 .and_then(|(_, rest)| rest.split('`').next())
             && let Some(doc) = document
             && doc.to_lowercase().contains(&pred.to_lowercase())
+            && let Some(mut fallback) = passage_fallback(question, doc)
+        {
+            fallback
+                .notes
+                .push("passages, not a formal clause frame".to_string());
+            Ok(fallback)
+        } else if let Verdict::Unknown(ref reason) = reply.verdict
+            && let Some(subj) = reason
+                .strip_prefix("no attested clause for subject `")
+                .and_then(|rest| rest.split('`').next())
+            && let Some(doc) = document
+            && {
+                let doc_lower = doc.to_lowercase();
+                let subj_lower = subj.to_lowercase();
+                let stem = subj_lower.strip_suffix('s').unwrap_or(&subj_lower);
+                stem.len() >= 3 && doc_lower.contains(stem)
+            }
             && let Some(mut fallback) = passage_fallback(question, doc)
         {
             fallback
@@ -4645,6 +4671,71 @@ mod passage_fallback_tests {
             reply.notes
         );
     }
+
+    #[test]
+    fn acronym_topic_and_exact_inflection_outrank_generic_meta_nouns() {
+        let doc = "A role table defines schemas across modules.\n\
+                   An LLM proposes candidates while the gate admits only checked claims.\n\
+                   The system is not a predictor of tokens.\n\
+                   It predicts the derivation, not the token.";
+        let llm_reply =
+            passage_fallback("What is the role of an LLM in Rheo?", doc).expect("llm");
+        assert!(
+            llm_reply.rows().iter().any(|r| r.quote.contains("LLM proposes")),
+            "{:?}",
+            llm_reply.rows().iter().map(|r| &r.quote).collect::<Vec<_>>()
+        );
+        let pred_reply = passage_fallback("What does Rheo predict?", doc).expect("predict");
+        assert!(
+            pred_reply.rows().first().is_some_and(|r| r.quote.contains("predicts the derivation")),
+            "{:?}",
+            pred_reply.rows().iter().map(|r| &r.quote).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// Extract the unique mid-sentence proper-noun subject from a short question
+/// (e.g. `What does Rheo predict?` -> `Some("Rheo")`). Refuses when zero or
+/// multiple capitalized non-initial tokens appear so pronoun resolution never
+/// guesses between two entities.
+pub fn extract_single_proper_subject(question: &str) -> Option<String> {
+    let mut found: Vec<String> = Vec::new();
+    for (idx, raw) in question.split_whitespace().enumerate() {
+        if idx == 0 {
+            continue;
+        }
+        let clean = raw.trim_matches(|ch: char| !ch.is_alphanumeric());
+        if clean.len() >= 2
+            && clean.chars().next().is_some_and(char::is_uppercase)
+            && !matches!(
+                clean.to_ascii_lowercase().as_str(),
+                "not" | "no" | "never" | "and" | "or" | "but" | "the" | "this" | "that"
+            )
+            && !found.iter().any(|existing| existing.eq_ignore_ascii_case(clean))
+        {
+            found.push(clean.to_string());
+        }
+    }
+    (found.len() == 1).then(|| found.remove(0))
+}
+
+/// Resolve an unambiguous subject pronoun (`does it`, `is it`, `did it`,
+/// `can it`, `will it`, `would it`, `has it`) in a follow-up sub-question
+/// using the preceding sub-question's unique proper-noun subject.
+pub fn resolve_adjacent_pronoun(question: &str, subject: &str) -> String {
+    let lower = question.to_ascii_lowercase();
+    for aux in [
+        "does it ", "is it ", "did it ", "can it ", "will it ", "would it ", "has it ",
+    ] {
+        if let Some(at) = lower.find(aux) {
+            let prefix = &question[..at];
+            let verb_end = at + aux.len() - "it ".len();
+            let verb = &question[at..verb_end];
+            let rest = &question[at + aux.len()..];
+            return format!("{prefix}{verb}{subject} {rest}");
+        }
+    }
+    question.to_string()
 }
 
 /// A fallback passage for a missing named entity is only evidence when the
@@ -4697,6 +4788,43 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
             }
         })
         .collect();
+    let acronyms: BTreeSet<String> = question
+        .split_whitespace()
+        .map(|w| w.trim_matches(|ch: char| !ch.is_alphanumeric()))
+        .filter(|w| {
+            w.len() >= 2
+                && w.chars().all(|ch| ch.is_ascii_uppercase())
+                && !matches!(*w, "NOT" | "AND" | "OR" | "THE" | "FOR" | "ARE" | "WHO" | "WHY" | "HOW")
+        })
+        .map(|w| w.to_ascii_lowercase())
+        .collect();
+    let proper_topics: BTreeSet<String> = question
+        .split_whitespace()
+        .enumerate()
+        .skip(1)
+        .map(|(_, w)| w.trim_matches(|ch: char| !ch.is_alphanumeric()))
+        .filter(|w| {
+            w.len() >= 2
+                && w.chars().next().is_some_and(char::is_uppercase)
+                && !acronyms.contains(&w.to_ascii_lowercase())
+                && !crate::reader::stopword(&w.to_ascii_lowercase())
+                && !matches!(w.to_ascii_lowercase().as_str(), "not" | "no" | "never")
+        })
+        .map(|w| w.to_ascii_lowercase())
+        .collect();
+    // Preserve explicit hyphenated compounds (e.g. `non-goals`, `read-only`,
+    // `well-formed`) so their negated/compound identity is never split into
+    // generic base nouns (`goals`).
+    let hyphen_compounds: Vec<String> = lower
+        .split_whitespace()
+        .map(|w| w.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '-'))
+        .filter(|w| w.contains('-') && w.len() >= 5)
+        .map(str::to_string)
+        .collect();
+    let asks_negation = lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .any(|w| matches!(w, "not" | "no" | "never" | "without" | "non"));
+    let asks_why = lower.trim_start().starts_with("why ");
     let sentences = folded_sentences(document);
     // Rarity weights: a stem occurring in one sentence (an `exclusions`
     // heading) outranks common question words (`confidential`) that occur
@@ -4704,12 +4832,28 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     // Stem matching is token-prefix, not substring: `end` must not match
     // inside `independently`, while `obligation` legitimately heads
     // `obligations` and `govern` heads `governed`.
+    // Exact/inflected forms (`predict`, `predicts`, `predicted`, `predicting`)
+    // outrank derivational prefix hits (`predictor`, `prediction`).
+    let token_match_kind = |token: &str, stem: &str| -> u8 {
+        let clean = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+        if !clean.starts_with(stem) {
+            return 0;
+        }
+        let suffix = &clean[stem.len()..];
+        if matches!(suffix, "" | "s" | "es" | "ed" | "d" | "ing" | "e" | "er") {
+            if matches!(suffix, "er") && stem.len() >= 5 {
+                // Keep `predictor` as derivational (1), not exact verb (2).
+                return 1;
+            }
+            2
+        } else {
+            1
+        }
+    };
     let stem_matches = |folded_lower: &str, stem: &str| {
-        folded_lower.split_whitespace().any(|token| {
-            token
-                .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
-                .starts_with(stem)
-        })
+        folded_lower
+            .split_whitespace()
+            .any(|token| token_match_kind(token, stem) > 0)
     };
     let document_frequency: Vec<usize> = stems
         .iter()
@@ -4755,6 +4899,22 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                     1000 / (df as i64 + 1)
                 };
                 weighted += idf_weight;
+                // Acronym / proper-case topic boost: in `What is the role of an
+                // LLM in Rheo?`, the acronym `LLM` is the subject and must
+                // outrank generic meta-nouns like `role`.
+                if acronyms.contains(stem.as_str()) {
+                    weighted += 1400;
+                } else if proper_topics.contains(stem.as_str()) {
+                    weighted += 400;
+                }
+                // Prefer exact/inflected matches (`predicts`) over derivational
+                // prefix hits (`predictor`, `prediction`).
+                let best_exact = folded_lower
+                    .split_whitespace()
+                    .find(|token| token_match_kind(token, stem) == 2);
+                if best_exact.is_some() {
+                    weighted += 400;
+                }
                 // An agentive match (the stem as the sentence's subject)
                 // outranks a passing mention for who/what-does questions.
                 if subject_clause(folded_lower, stem) {
@@ -4763,12 +4923,11 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                 // The row label is the sentence's own surface token for the
                 // rarest matched stem (`obligations`, not the stem
                 // `obligation`): the support check is word-boundary exact.
-                let surface = folded_lower
-                    .split_whitespace()
-                    .find(|token| {
-                        token
-                            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
-                            .starts_with(stem.as_str())
+                let surface = best_exact
+                    .or_else(|| {
+                        folded_lower
+                            .split_whitespace()
+                            .find(|token| token_match_kind(token, stem) > 0)
                     })
                     .unwrap_or(stem.as_str())
                     .trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
@@ -4781,6 +4940,26 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                 }
             }
         }
+        // Hyphenated compound match (`non-goals` vs `goals`).
+        let compound_hit = hyphen_compounds.iter().any(|comp| {
+            let spaced = comp.replace('-', " ");
+            let base_lower = sentence.to_lowercase();
+            base_lower.contains(comp.as_str())
+                || folded_lower.contains(spaced.as_str())
+                || comp
+                    .strip_suffix('s')
+                    .is_some_and(|sing| base_lower.contains(sing))
+        });
+        let negation_hit = asks_negation
+            && distinct >= 1
+            && [" not ", " never ", "non-", "no ", "without "]
+                .iter()
+                .any(|cue| folded_lower.contains(cue) || sentence.to_lowercase().contains(cue));
+        let why_hit = asks_why
+            && distinct >= 1
+            && (folded_lower.contains("why ")
+                || folded_lower.contains("because ")
+                || folded_lower.contains("needs "));
         // Structural predicate alignment (domain-neutral): boost clauses that
         // carry the exclusion, deontic, or termination form the question asks for.
         let exclusion_hit = asks_exclusion
@@ -4810,15 +4989,35 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
         });
         let temporal = how_long || lower.starts_with("when ");
         let duration = temporal && contains_duration(folded_lower);
-        let rare_locator = rarest.as_ref().is_some_and(|(df, _)| *df <= 2);
+        // Require a rare single-word match ONLY when it is not a generic light
+        // verb (`use`/`have`/`make`/`get`/`give`/`take`/`show`) and when the
+        // question does not carry an unmatched acronym/compound topic.
+        let rarest_is_light_verb = rarest.as_ref().is_some_and(|(_, label)| {
+            matches!(
+                label.as_str(),
+                "use" | "uses" | "used" | "have" | "has" | "had" | "make" | "makes" | "made" | "get" | "gets" | "give" | "gives" | "take" | "takes" | "show" | "shows" | "role" | "roles"
+            )
+        });
+        let acronym_hit = acronyms
+            .iter()
+            .any(|acr| stem_matches(folded_lower, acr));
+        let single_stem_hit = stems.len() == 1 && distinct == 1;
+        let has_unmatched_acronym = !acronyms.is_empty() && !acronym_hit;
+        let rare_locator = rarest.as_ref().is_some_and(|(df, _)| *df <= 2)
+            && !rarest_is_light_verb
+            && !has_unmatched_acronym;
         // A quoted defined term in the sentence (`("Acme")`, `("Party")`) is
         // a locator even at one matched word: definitions live there.
         let defined_term = folded_lower.contains('"');
         let signature = lower.contains("sign") && folded_lower.contains("/s/");
         if distinct >= 2
+            || single_stem_hit
+            || acronym_hit
+            || compound_hit
+            || why_hit
             || (duration && distinct >= 1)
-            || rare_locator
-            || (defined_term && distinct >= 1)
+            || (rare_locator && (stems.len() <= 2 || !has_unmatched_acronym))
+            || (defined_term && distinct >= 1 && !has_unmatched_acronym)
             || signature
             || section_hit
             || exclusion_hit
@@ -4827,6 +5026,19 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
         {
             if signature {
                 weighted += 2000;
+            }
+            if compound_hit {
+                weighted += 2000;
+            }
+            if negation_hit {
+                weighted += 600;
+            }
+            if why_hit {
+                weighted += 1800;
+                // An explicit `Why <topic>` heading/sentence directly answers `Why ... <topic>?`.
+                if folded_lower.starts_with("why ") || sentence.trim_start().starts_with("**Why ") {
+                    weighted += 1200;
+                }
             }
             if quoted_term {
                 weighted += 1500;
