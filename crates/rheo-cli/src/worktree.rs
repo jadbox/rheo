@@ -3,8 +3,9 @@
 //! so staging stays inside the target workspace and leaves no visible tree;
 //! when a manifest has a relative path dependency escaping the repository
 //! (`../dzog3d`), it falls back to a sibling worktree so that dependency still
-//! resolves. A per-tag warm worktree is reused and reset between gates so
-//! Cargo keeps its fingerprints; a busy lock falls back to a disposable path.
+//! resolves. One shared warm worktree is reused and reset between gates so
+//! Cargo keeps its fingerprints across every gate tag; a busy lock falls back
+//! to a disposable path.
 
 use std::fs::{self, OpenOptions};
 use std::os::unix::io::AsRawFd;
@@ -82,9 +83,10 @@ impl Worktree {
         Err(last_error)
     }
 
-    /// A reusable worktree per `tag` under `.git/rheo-worktrees`. The lock is
-    /// non-blocking: a concurrent gate takes the disposable fallback path.
-    fn warm(root: &Path, rev: &str, tag: &str) -> Result<Option<Self>, String> {
+    /// One reusable worktree shared by every gate tag under
+    /// `.git/rheo-worktrees`, so Cargo keeps one warm fingerprint set. The lock
+    /// is non-blocking: a concurrent gate takes the disposable fallback path.
+    fn warm(root: &Path, rev: &str, _tag: &str) -> Result<Option<Self>, String> {
         let parent = root.join(".git").join("rheo-worktrees");
         if !root.join(".git").is_dir() {
             return Ok(None);
@@ -93,15 +95,16 @@ impl Worktree {
             .map_err(|error| format!("worktree dir {}: {error}", parent.display()))?;
         let lock = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
-            .open(parent.join(format!("rheo-warm-{tag}.lock")))
+            .open(parent.join("rheo-warm-gate.lock"))
             .map_err(|error| format!("worktree lock: {error}"))?;
         let locked = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
         if !locked {
             return Ok(None);
         }
-        let dir = parent.join(format!("rheo-warm-{tag}"));
+        let dir = parent.join("rheo-warm-gate");
         let reusable = git(&dir, &["rev-parse", "--is-inside-work-tree"])
             .is_ok_and(|output| output.status.success());
         if reusable {
