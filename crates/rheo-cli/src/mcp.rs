@@ -440,6 +440,10 @@ const MAX_HINTS: usize = 16;
 /// can overshoot `HINT_BUDGET` by minutes. Oversized files skip the advisory
 /// scans and still get the cheap coverage hint.
 const HINT_SOURCE_BUDGET: usize = 256 * 1024;
+/// Deep parses (optimize preview, duplicate census, contract check) cost
+/// seconds on a 100–200 KB source; advisory hints on large files stop at this
+/// boundary while the cheap identifier-scan coverage/impact hint still runs.
+const HINT_DEEP_SOURCE_BUDGET: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ChangedFunction {
@@ -809,9 +813,10 @@ fn follow_up_for_edit(
         // function; a function focus is the hint's scope and keeps large files
         // within the advisory budget.
         let within_source_budget = source.len() <= HINT_SOURCE_BUDGET;
+        let deep_source_budget = source.len() <= HINT_DEEP_SOURCE_BUDGET;
         let pack = rheo_reason::law_pack::local();
         for name in &names {
-            if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET || !within_source_budget {
+            if hints.len() >= MAX_HINTS || start.elapsed() > HINT_BUDGET || !deep_source_budget {
                 skipped += 1;
                 continue;
             }
@@ -901,7 +906,7 @@ fn follow_up_for_edit(
         }
 
         // Relational duplicate bodies: keep groups anchored at a changed name.
-        let facts = if within_source_budget && start.elapsed() <= HINT_BUDGET {
+        let facts = if deep_source_budget && start.elapsed() <= HINT_BUDGET {
             rheo_rust::census::bodies_in_source(Path::new(&file), &source)
         } else {
             Vec::new()
@@ -936,7 +941,7 @@ fn follow_up_for_edit(
 
         // Findings and coverage for each changed function.
         for name in &names {
-            if within_source_budget && hints.len() < MAX_HINTS && start.elapsed() <= HINT_BUDGET {
+            if deep_source_budget && hints.len() < MAX_HINTS && start.elapsed() <= HINT_BUDGET {
                 let review = crate::operations::Operation::Review(crate::operations::ReviewArgs {
                     path: file.clone(),
                     mode: "check".to_string(),

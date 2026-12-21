@@ -30,7 +30,7 @@ impl Worktree {
             rheo_read::index::document_hash(key)
         );
         let external = has_external_relative_path_dependency(root);
-        if !external && let Some(warm) = Self::warm(root, rev, tag)? {
+        if let Some(warm) = Self::warm(root, rev, tag, external)? {
             return Ok(warm);
         }
         let mut candidates = Vec::new();
@@ -84,9 +84,11 @@ impl Worktree {
     }
 
     /// One reusable worktree shared by every gate tag under
-    /// `.git/rheo-worktrees`, so Cargo keeps one warm fingerprint set. The lock
-    /// is non-blocking: a concurrent gate takes the disposable fallback path.
-    fn warm(root: &Path, rev: &str, _tag: &str) -> Result<Option<Self>, String> {
+    /// `.git/rheo-worktrees` (or a stable sibling at the same depth when an
+    /// external relative path dependency requires it), so Cargo keeps one warm
+    /// fingerprint set and never recompiles from a fresh path each call. The
+    /// lock is non-blocking: a concurrent gate takes the disposable fallback.
+    fn warm(root: &Path, rev: &str, _tag: &str, external: bool) -> Result<Option<Self>, String> {
         let parent = root.join(".git").join("rheo-worktrees");
         if !root.join(".git").is_dir() {
             return Ok(None);
@@ -104,7 +106,26 @@ impl Worktree {
         if !locked {
             return Ok(None);
         }
-        let dir = parent.join("rheo-warm-gate");
+        let dir = if external {
+            let name = root
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("repo")
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                        ch
+                    } else {
+                        '_'
+                    }
+                })
+                .collect::<String>();
+            root.parent()
+                .unwrap_or(Path::new("."))
+                .join(format!(".rheo-warm-gate-{name}"))
+        } else {
+            parent.join("rheo-warm-gate")
+        };
         let reusable = git(&dir, &["rev-parse", "--is-inside-work-tree"])
             .is_ok_and(|output| output.status.success());
         if reusable {
@@ -375,6 +396,38 @@ mod tests {
                 message,
             ],
         );
+    }
+
+    #[test]
+    fn warm_worktree_handles_external_relative_path_dependency() {
+        let root = std::env::temp_dir().join(format!("rheo-worktree-ext-{}", std::process::id()));
+        let sibling = root
+            .parent()
+            .unwrap()
+            .join(format!(".rheo-warm-gate-rheo-worktree-ext-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&sibling);
+        fs::create_dir_all(root.join("src")).expect("src");
+        fs::write(root.join("Cargo.toml"), "[dependencies]\nx = { path = \"../x\" }\n").expect("manifest");
+        fs::write(root.join("src/lib.rs"), "pub fn v() -> i64 { 1 }\n").expect("one");
+        git_ok(&root, &["init", "-q"]);
+        commit(&root, "one");
+        let first = Worktree::new(&root, "HEAD", "proposal", "external-head").expect("first");
+        let first_dir = first.dir().to_path_buf();
+        assert_eq!(first_dir, sibling);
+        drop(first);
+
+        fs::write(root.join("src/lib.rs"), "pub fn v() -> i64 { 2 }\n").expect("two");
+        commit(&root, "two");
+        let second = Worktree::new(&root, "HEAD", "proposal", "external-head").expect("second");
+        assert_eq!(second.dir(), sibling, "one shared warm sibling path");
+        assert_eq!(
+            fs::read_to_string(second.dir().join("src/lib.rs")).expect("warm file"),
+            "pub fn v() -> i64 { 2 }\n"
+        );
+        drop(second);
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&sibling);
     }
 
     #[test]
