@@ -401,7 +401,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 adapter.capabilities()
             ));
         }
-        let (start, end) = code_reader::function_line_range(language, &source, function)
+        let (raw_start, end) = code_reader::function_line_range(language, &source, function)
             .ok_or_else(|| {
                 code_reader::not_a_function(
                     language,
@@ -410,6 +410,16 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     &format!("`{relative_path}`"),
                 )
             })?;
+        let start = if language == Language::Rust {
+            rheo_reason::code_source::function_item(&source, function)
+                .map(|item| {
+                    let at = item.as_ptr() as usize - source.as_ptr() as usize;
+                    source[..at].bytes().filter(|byte| *byte == b'\n').count() + 1
+                })
+                .unwrap_or(raw_start)
+        } else {
+            raw_start
+        };
         let lines: Vec<&str> = source.split_inclusive('\n').collect();
         let selected = lines
             .get(start.saturating_sub(1)..end.min(lines.len()))
@@ -2104,6 +2114,10 @@ mod tests {
                 .unwrap_or("")
                 .contains("assert_eq!(super::total(), 1)"),
             "{focused}"
+        );
+        assert!(
+            focused["content"].as_str().unwrap_or("").contains("#[test]"),
+            "focused test read keeps its attribute: {focused}"
         );
         assert!(
             focused["function_hashes"]["tests::total_adds"]

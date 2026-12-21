@@ -2704,6 +2704,16 @@ fn suite_only_content(
         None,
         "planned: detached git worktree at HEAD; CARGO_TARGET_DIR=<root>/target",
     );
+    let preview_diff = rheo_host::docdrift::unified_diff(
+        Path::new(&relative.display().to_string()),
+        before,
+        content,
+    );
+    let preview_diff_summary = rheo_host::write_report::diff_summary_between(
+        &[relative.display().to_string()],
+        before,
+        content,
+    );
     if !write {
         if as_json {
             crate::json_out::print(
@@ -2719,6 +2729,8 @@ fn suite_only_content(
                     "coverage": coverage,
                     "content_witness": !coverage,
                     "red": suite_kind.red(),
+                    "diff": preview_diff,
+                    "diff_summary": preview_diff_summary,
                 }),
                 Path::new(file),
             )?;
@@ -2728,6 +2740,7 @@ fn suite_only_content(
             println!("intent: {}", intent_label(intent));
             println!("test: {test}");
             println!("red-before: {}", suite_kind.red());
+            print!("{preview_diff}");
             println!("status: preview (not applied)");
             print_uniform_report(&json!({
                 "status": "preview",
@@ -2741,6 +2754,8 @@ fn suite_only_content(
                 "coverage": coverage,
                 "content_witness": !coverage,
                 "red": suite_kind.red(),
+                "diff": preview_diff,
+                "diff_summary": preview_diff_summary,
             }));
         }
         return Ok(ExitCode::SUCCESS);

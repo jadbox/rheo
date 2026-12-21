@@ -3762,6 +3762,13 @@ fn symbol_change_uses_hash_guard_impact_panel_and_ranked_hints() {
         test_preview_text.contains("status: preview"),
         "{test_preview_text}"
     );
+    assert!(
+        test_preview_text.contains("diff: +2/-1"),
+        "{test_preview_text}"
+    );
+    let test_diff = &test_preview["result"]["structuredContent"]["report"]["diff_summary"];
+    assert_eq!(test_diff["added"], 2, "{test_preview}");
+    assert_eq!(test_diff["removed"], 1, "{test_preview}");
     let test_write = &responses[&6];
     assert_eq!(test_write["result"]["isError"], false, "{test_write}");
     let final_file = std::fs::read_to_string(&lib).expect("written test lib");
